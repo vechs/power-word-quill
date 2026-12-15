@@ -3,6 +3,7 @@ import SwiftUI
 struct SelectablePassage: NSViewRepresentable {
     let text: String
     let ranges: [NSRange]
+    var edit: (() -> Void)? = nil
     let highlight: (NSRange) -> Void
 
     func makeNSView(context: Context) -> PassageTextView {
@@ -22,6 +23,7 @@ struct SelectablePassage: NSViewRepresentable {
 
     func updateNSView(_ view: PassageTextView, context: Context) {
         view.highlight = highlight
+        view.edit = edit
         guard view.string != text || view.highlightRanges != ranges else { return }
         let selection = view.selectedRange()
         let sameText = view.string == text
@@ -51,6 +53,12 @@ struct SelectablePassage: NSViewRepresentable {
 
 final class PassageTextView: NSTextView {
     var highlight: ((NSRange) -> Void)?
+    var edit: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let edit { edit() }
+        else { super.mouseDown(with: event) }
+    }
     var highlightRanges: [NSRange] = []
 
     override func menu(for event: NSEvent) -> NSMenu? {

@@ -62,7 +62,7 @@ timeline.observe(.init(time: 100.50, indicators: rings, manualNames: []))
 let policy = IgnoredSpeakers(["Sam's Music Player"])
 let loud = Array(repeating: Float(0.15), count: 3_600)
 func gateSpeech(names: Set<String>) -> Speech {
-    var gate = SpeechGate()
+    let gate = SpeechGate()
     _ = gate.ingest(loud, time: Date(), source: .discord, remote: names, rms: 0.15)
     return gate.finish(.discord)!
 }

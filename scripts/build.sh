@@ -12,6 +12,13 @@ if ! command -v "$cmake" >/dev/null; then
     exit 1
 fi
 
+cargo=${CARGO:-cargo}
+if ! command -v "$cargo" >/dev/null; then
+    echo "Install Rust with rustup or set CARGO to its executable path." >&2
+    exit 1
+fi
+export PATH="$(dirname "$(command -v "$cargo")"):$PATH"
+
 build="$PWD/.build"
 version=1.9.6
 archive="$build/whisper-$version.tar.gz"
@@ -41,6 +48,8 @@ tar -xzf "$archive" --strip-components=1 -C "$upstream"
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
 "$cmake" --build "$build/native" --parallel "${BUILD_JOBS:-8}"
 
+"$cargo" build --release --locked --features whisper --manifest-path Backend/Cargo.toml --target-dir "$build/rust"
+
 app="$PWD/dist/Call Notes.app"
 mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources}
 cp Native/Info.plist "$app/Contents/"
@@ -55,7 +64,8 @@ if [[ $# -gt 0 ]]; then
 fi
 
 swiftc -O -module-cache-path "$build/swift" -swift-version 6 -target arm64-apple-macosx15.0 \
-    -import-objc-header Native/CallWhisper.h -L "$build/native" -lCallWhisper \
+    -import-objc-header Native/CallNotesBridge.h -L "$build/rust/release" -lcall_notes_backend \
+    -L "$build/native" -lCallWhisper -framework Security -framework CoreFoundation \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     Sources/*.swift -o "$app/Contents/MacOS/CallNotes"
 codesign --force --sign - "$app/Contents/Frameworks/libCallWhisper.dylib"

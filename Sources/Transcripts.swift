@@ -5,16 +5,18 @@ struct TranscriptLine: Codable, Identifiable {
     let session: UUID
     let sessionStart: Date
     let time: Date
-    let speaker: String
+    var speaker: String
     let source: AudioSource
     var text: String
     var durationMs: Int? = nil
     var actor: String? = nil
     var originalText: String? = nil
+    var speakerDurationsMs: [String: Int]? = nil
 
     mutating func apply(_ correction: TranscriptCorrection) {
         switch correction {
         case .actor(let value): actor = value
+        case .speaker(let value): speaker = value
         case .text(let value):
             if originalText == nil { originalText = text }
             text = value
@@ -117,42 +119,16 @@ struct TranscriptArchive {
 
     init(folder: URL) throws {
         self.folder = folder
-        try makeDirectory(folder)
+        try RustTranscriptStorage.execute("directory", ["path": folder.path])
     }
 
     func load(inBin: Bool = false) throws -> [TranscriptLine] {
-        let contents = try items(inBin: inBin)
-        let documents = contents.compactMap { item -> URL? in
-            switch item.pathExtension {
-            case "jsonl": return item
-            case "session": return existing(item.appendingPathComponent("transcript.jsonl"))
-            default: return nil
-            }
-        }
-        let decoder = JSONDecoder()
-        let saved: [TranscriptLine] = try documents.flatMap { file in
-            try Data(contentsOf: file).split(separator: 0x0a).compactMap {
-                // A forced quit can leave an incomplete final line. Keep all intact entries.
-                try? decoder.decode(TranscriptLine.self, from: Data($0))
-            }
-        }
-        var lines = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for item in contents where item.pathExtension == "session" {
-            let journal = item.appendingPathComponent("feed-journal.jsonl")
-            for entry in try TranscriptFeed.read(journal) {
-                if let original = entry.line {
-                    lines[entry.lineID] = original
-                } else if let correction = entry.record.correction {
-                    lines[entry.lineID]?.apply(correction)
-                }
-            }
-        }
-        return lines.values.sorted { $0.time < $1.time }
+        try RustTranscriptStorage.value("archive_load", ["folder": directory(inBin: inBin).path])
     }
 
     func feedSessions() throws -> [UUID] {
-        try items(inBin: false).compactMap { item in
-            guard item.pathExtension == "session", existing(item.appendingPathComponent("feed-journal.jsonl")) != nil else { return nil }
+        try packages(inBin: false).compactMap { item in
+            guard FileManager.default.fileExists(atPath: item.appendingPathComponent("feed-journal.jsonl").path) else { return nil }
             return UUID(uuidString: item.deletingPathExtension().lastPathComponent)
         }
     }
@@ -162,17 +138,16 @@ struct TranscriptArchive {
     }
 
     func loadActors() throws -> [String] {
-        guard let file = existing(actorsFile) else { return [] }
-        return try JSONDecoder().decode([String].self, from: Data(contentsOf: file))
+        try RustTranscriptStorage.optionalValue("read_json", ["path": actorsFile.path]) ?? []
     }
 
     func writeActors(_ actors: [String]) throws {
-        try JSONEncoder().encode(actors).write(to: actorsFile, options: .atomic)
+        try write(actors, to: actorsFile)
     }
 
     func loadRecordings(inBin: Bool = false) throws -> [UUID: TranscriptRecording] {
         var recordings: [UUID: TranscriptRecording] = [:]
-        for item in try items(inBin: inBin) where item.pathExtension == "session" {
+        for item in try packages(inBin: inBin) {
             guard let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent),
                   let recording = try recording(for: id, inBin: inBin) else { continue }
             recordings[id] = recording
@@ -182,102 +157,65 @@ struct TranscriptArchive {
 
     func prepareRecording(for session: UUID, start: Date) throws -> URL {
         let package = try preparePackage(for: session)
-        try JSONEncoder().encode(start).write(to: package.appendingPathComponent("recording-start.json"), options: .atomic)
+        try write(start, to: package.appendingPathComponent("recording-start.json"))
         return package.appendingPathComponent("recording.wav")
     }
 
     func recording(for session: UUID, inBin: Bool = false) throws -> TranscriptRecording? {
         let package = package(for: session, inBin: inBin)
-        guard let url = existing(package.appendingPathComponent("recording.wav")) else { return nil }
-        let data = try Data(contentsOf: package.appendingPathComponent("recording-start.json"))
-        return TranscriptRecording(start: try JSONDecoder().decode(Date.self, from: data), url: url)
+        let url = package.appendingPathComponent("recording.wav")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let start: Date = try RustTranscriptStorage.value("read_json", [
+            "path": package.appendingPathComponent("recording-start.json").path,
+        ])
+        return TranscriptRecording(start: start, url: url)
     }
 
     func loadBinnedEntries(for session: UUID) throws -> Set<UUID> {
         let url = package(for: session, inBin: false).appendingPathComponent("binned-entries.json")
-        guard let file = existing(url) else { return [] }
-        return try JSONDecoder().decode(Set<UUID>.self, from: Data(contentsOf: file))
+        return try RustTranscriptStorage.optionalValue("read_json", ["path": url.path]) ?? []
     }
 
     func writeBinnedEntries(_ ids: Set<UUID>, for session: UUID) throws {
-        let url = try preparePackage(for: session).appendingPathComponent("binned-entries.json")
-        try JSONEncoder().encode(ids).write(to: url, options: .atomic)
+        try write(ids, to: preparePackage(for: session).appendingPathComponent("binned-entries.json"))
     }
 
     func loadHighlights(for session: UUID) throws -> [TranscriptHighlight] {
         let url = package(for: session, inBin: false).appendingPathComponent("highlights.json")
-        guard let file = existing(url) else { return [] }
-        return try JSONDecoder().decode([TranscriptHighlight].self, from: Data(contentsOf: file))
+        return try RustTranscriptStorage.optionalValue("read_json", ["path": url.path]) ?? []
     }
 
     func writeHighlights(_ highlights: [TranscriptHighlight], for session: UUID) throws {
-        let package = try preparePackage(for: session)
-        let url = package.appendingPathComponent("highlights.json")
-        try JSONEncoder().encode(highlights).write(to: url, options: .atomic)
+        try write(highlights, to: preparePackage(for: session).appendingPathComponent("highlights.json"))
     }
 
     func move(_ session: UUID, toBin: Bool) throws {
-        if toBin { try makeDirectory(bin) }
-        let destinationPackage = package(for: session, inBin: toBin)
-        let destinationLegacy = legacy(for: session, inBin: toBin)
-        guard existing(destinationPackage) == nil, existing(destinationLegacy) == nil else {
-            throw CocoaError(.fileWriteFileExists)
-        }
-        if existing(package(for: session, inBin: !toBin)) != nil {
-            let sourcePackage = try preparePackage(for: session, inBin: !toBin)
-            try FileManager.default.moveItem(at: sourcePackage, to: destinationPackage)
-        } else {
-            try FileManager.default.moveItem(at: legacy(for: session, inBin: !toBin), to: destinationLegacy)
-        }
+        try RustTranscriptStorage.execute("move_session", ["folder": folder.path, "session": session.uuidString, "to_bin": toBin])
     }
 
     func append(_ line: TranscriptLine) throws {
-        let sessionPackage = package(for: line.session, inBin: false)
-        let legacyFile = legacy(for: line.session, inBin: false)
-        let path = existing(sessionPackage) != nil && existing(legacyFile) == nil
-            ? sessionPackage.appendingPathComponent("transcript.jsonl") : legacyFile
-        var data = try JSONEncoder().encode(line)
-        data.append(0x0a)
-        if existing(path) == nil {
-            try data.write(to: path, options: .atomic)
-            return
-        }
-        let file = try FileHandle(forWritingTo: path)
-        defer { try? file.close() }
-        try file.seekToEnd()
-        try file.write(contentsOf: data)
+        try RustTranscriptStorage.execute("append_line", [
+            "folder": folder.path, "session": line.session.uuidString, "line": RustTranscriptStorage.encoded(line),
+        ])
     }
 
-    private func items(inBin: Bool) throws -> [URL] {
-        do {
-            return try FileManager.default.contentsOfDirectory(at: inBin ? bin : folder, includingPropertiesForKeys: nil)
-        } catch let error as CocoaError where inBin && error.code == .fileReadNoSuchFile {
-            return []
-        }
+    private func write(_ value: some Encodable, to url: URL) throws {
+        try RustTranscriptStorage.execute("write_json", ["path": url.path, "value": RustTranscriptStorage.encoded(value)])
     }
+
+    private func packages(inBin: Bool) throws -> [URL] {
+        let paths: [String] = try RustTranscriptStorage.value("list_packages", ["folder": directory(inBin: inBin).path])
+        return paths.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    private func directory(inBin: Bool) -> URL { inBin ? bin : folder }
 
     private func package(for session: UUID, inBin: Bool) -> URL {
-        (inBin ? bin : folder).appendingPathComponent(session.uuidString + ".session", isDirectory: true)
+        directory(inBin: inBin).appendingPathComponent(session.uuidString + ".session", isDirectory: true)
     }
 
-    private func legacy(for session: UUID, inBin: Bool) -> URL {
-        (inBin ? bin : folder).appendingPathComponent(session.uuidString + ".jsonl")
-    }
-
-    private func preparePackage(for session: UUID, inBin: Bool = false) throws -> URL {
-        let destination = package(for: session, inBin: inBin)
-        try makeDirectory(destination)
-        if let original = existing(legacy(for: session, inBin: inBin)) {
-            try FileManager.default.moveItem(at: original, to: destination.appendingPathComponent("transcript.jsonl"))
-        }
-        return destination
-    }
-
-    private func existing(_ url: URL) -> URL? {
-        FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }
-
-    private func makeDirectory(_ url: URL) throws {
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    private func preparePackage(for session: UUID) throws -> URL {
+        let path: String = try RustTranscriptStorage.value("prepare_package", ["folder": folder.path, "session": session.uuidString])
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 }
