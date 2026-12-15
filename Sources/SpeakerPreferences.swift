@@ -5,6 +5,7 @@ struct SpeakerPreferences: View {
     @ObservedObject var call: CallSession
     @ViewState private var name = ""
     @ViewState private var choosingFolder = false
+    @ViewState private var editingCampaign: Campaign?
     @ViewState private var folderError: String?
 
     var body: some View {
@@ -16,11 +17,26 @@ struct SpeakerPreferences: View {
                         .help(call.transcriptRoot.path)
                 }
                 Button("Choose Folder…") { choosingFolder = true }
-                    .disabled(call.state != .idle || call.movingTranscriptRoot || call.hasPendingFeedWrites || call.exportingZIP)
+                    .disabled(!call.canEditCampaign)
                 if call.movingTranscriptRoot { ProgressView("Moving campaign transcripts…") }
                 if let folderError {
                     Label(folderError, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
                 }
+            }
+            Section("Campaigns") {
+                Menu("Edit Campaign") {
+                    ForEach(call.campaigns) { campaign in
+                        Button(campaign.name) { editingCampaign = campaign }
+                    }
+                }
+                .disabled(call.campaigns.isEmpty || !call.canEditCampaign)
+            }
+            Section("Audio") {
+                Picker("Recording format", selection: $call.recordingCodec) {
+                    ForEach(RecordingCodec.allCases) { Text($0.label).tag($0) }
+                }
+                Text("New recordings use this format. Existing recordings keep their format.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Editing") {
                 Picker("Submit transcript edits with", selection: $call.transcriptSubmitKey) {
@@ -63,6 +79,7 @@ struct SpeakerPreferences: View {
         }
         .formStyle(.grouped)
         .frame(width: 540, height: 520)
+        .sheet(item: $editingCampaign) { NewCampaignSheet(call: call, campaign: $0) }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url):

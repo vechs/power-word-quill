@@ -103,4 +103,18 @@ check(overlapRows[0]["speaker_durations_ms"] as? [String: Int] == ["Archie": 115
 check(Set(overlapRows[1].keys) == ["seq", "type", "ref", "speaker"]
       && overlapRows[1]["ref"] as? Int == overlapRows[0]["seq"] as? Int,
       "Speaker correction references the original and changes only speaker")
-check(try archive.load().last?.speaker == "Archie", "Speaker corrections replay in the archive")
+check(try archive.load().first { $0.id == overlap.id }?.speaker == "Archie", "Speaker corrections replay in the archive")
+
+try resumed.correct(first, with: .actor("Kelemvor"), now: start)
+try resumed.correct(first, with: .entry(speaker: "Grimnar", actor: .some(nil), text: "Revised transcript."), now: start)
+_ = try resumed.publishDue(now: start.addingTimeInterval(7))
+let combined = try decode(Data(contentsOf: location)).last!
+check(Set(combined.keys) == ["seq", "type", "ref", "speaker", "actor", "text"], "The entry edit emits one correction with all changed fields")
+check(combined["ref"] as? Int == 1 && combined["actor"] is NSNull, "Combined edits refer to the original and can clear the actor")
+let edited = try archive.load()
+check(edited[0].speaker == "Grimnar" && edited[0].actor == nil && edited[0].text == "Revised transcript.",
+      "The archive replays every field from the same correction")
+check(edited.first { $0.id == overlap.id }?.speaker == "Archie" && edited.first { $0.id == second.id }?.text == second.text,
+      "The entry edit leaves its neighbours unchanged")
+_ = try TranscriptFeed(journal: archive.journal(for: session), output: location).publishDue(now: start)
+print("PASS: single-entry multi-field correction and feed restart")

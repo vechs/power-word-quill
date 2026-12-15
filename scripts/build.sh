@@ -52,6 +52,7 @@ tar -xzf "$archive" --strip-components=1 -C "$upstream"
 
 app="$PWD/dist/Call Notes.app"
 mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources}
+bash scripts/build-ffmpeg.sh "$app"
 cp Native/Info.plist "$app/Contents/"
 cp "$build/native/libCallWhisper.dylib" "$app/Contents/Frameworks/"
 cp "$upstream/LICENSE" "$app/Contents/Resources/Whisper-LICENSE.txt"

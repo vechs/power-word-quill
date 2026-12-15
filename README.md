@@ -1,6 +1,6 @@
 # Call Notes
 
-Call Notes is a native macOS app for a live, searchable transcript of a Discord call. The Swift macOS interface handles capture and playback. The Rust backend handles speech segmentation, speaker durations, WAV recording, campaign storage, feed I/O, and ZIP packaging. English Whisper runs locally through whisper.cpp, using Metal by default on Apple Silicon. To use the CPU instead, turn off **Use Metal GPU** in the capture options before starting.
+Call Notes is a native macOS app for a live, searchable transcript of a Discord call. The Swift macOS interface handles capture and playback. The Rust backend handles speech segmentation, speaker durations, AIFF and WAV recording, campaign storage, feed I/O, and ZIP packaging. English Whisper runs locally through whisper.cpp, using Metal by default on Apple Silicon. To use the CPU instead, turn off **Use Metal GPU** in the capture options before starting.
 
 ## Use the app
 
@@ -18,6 +18,8 @@ The supplied *Raduemian Codex of Law* is bundled in the build from this workspac
 
 Use **Campaigns → New Campaign** to enter the campaign name and Discord server name. When a selected Discord window exposes a recognized server name, Call Notes selects its matching campaign. Pick the campaign manually when the server name is hidden or ambiguous. The selected campaign scopes the session picker, transcripts, actors and highlights.
 
+Use the pencil beside the campaign or **Settings → Campaigns → Edit Campaign** to update a campaign. Add and remove **Channel Members** using their Discord display names. Call Notes uses the list to match live speaking indicators and populate the speaker picker.
+
 **Settings → Transcripts** controls the root folder. The default on macOS is `~/Documents/Transcripts`, using the platform's Documents directory in the Rust backend. The app stores each campaign under its own folder. Public JSONL files are directly inside the campaign folder. Recordings and private archive data are in its `.callnotes` subfolder.
 
 Existing Call Notes transcripts, recordings, binned entries, highlights and actors are copied into **PF2E**, associated with **Come Hell or Highwater**. The legacy source folders are retained as a migration backup. Discord window frames are processed in memory. The built app can transcribe offline.
@@ -26,7 +28,7 @@ Existing Call Notes transcripts, recordings, binned entries, highlights and acto
 
 Open **Call Notes → Settings** (Command–Comma), or choose **Preferences** from the transcript menu. Add the display name you use for the participant in **Speakers**. Names match in full, regardless of capitalization. The list persists between calls.
 
-Keep the person’s Discord display name and speaking indicator visible. Phrases attributed only to ignored speakers are skipped. When an ignored speaker overlaps with another recognized speaker, Call Notes keeps the other speaker's transcript from the shared Discord audio. This applies to the transcript and live JSONL feed. Ignored names are also omitted from live Discord activity. The WAV is the full mixed recording.
+Keep the person’s Discord display name and speaking indicator visible. Phrases attributed only to ignored speakers are skipped. When an ignored speaker overlaps with another recognized speaker, Call Notes keeps the other speaker's transcript from the shared Discord audio. This applies to the transcript and live JSONL feed. Ignored names are also omitted from live Discord activity. The recording contains the full mixed audio.
 
 **Skip unidentified Discord audio** is enabled by default while the ignore list contains names. It filters phrases that would otherwise appear as **Discord speaker**, including audio from an unidentified music bot. Keep names and speaking indicators visible for the people you want to transcribe, or turn off this setting to keep unidentified phrases.
 
@@ -35,9 +37,11 @@ Keep the person’s Discord display name and speaking indicator visible. Phrases
 - **Highlight a passage.** Drag to select text within a transcript entry, right-click and choose **Highlight Selection**. Open the **Highlights** tab to revisit the entry or remove the highlight. Saved highlights appear in the Obsidian export.
 - **Play a recording.** Choose a finished session in the session picker and use **Play recording**. Click a timestamp with a play icon to start at that transcript entry. Sessions recorded before this feature was added have transcript text available for reference.
 
+Set the format for new recordings under **Settings → Audio**. The default is AIFF on macOS, with MP3 as the default for a future Windows or Linux client. Each session retains its own recording format. Call Notes ships an FFmpeg helper for encoding, merging audio and playing formats macOS cannot open directly. If a new recording cannot be converted, Call Notes keeps its WAV.
+
 ## Actors and transcript corrections
 
-Add character names in **Actors**. Changing the actor on an entry applies it to the remaining entries in that speaker’s turn. The chevron beside a speaker name lets you reassign the whole turn. Double-click transcript text or use the pencil to edit it. By default **Enter** saves and **Shift+Enter** inserts a newline. Swap these in Settings. The speaker name identifies the person whose voice was captured. The actor identifies the character they are playing.
+Add character names in **Actors**. Changing the actor from the main view applies it to the remaining entries in that speaker’s turn. The chevron beside a speaker name lets you reassign the whole turn. Double-click transcript text or use its pencil to edit the speaker, actor and text for that one entry. By default **Enter** saves and **Shift+Enter** inserts a newline. Swap these in Settings. The speaker name identifies the person whose voice was captured. The actor identifies the character they are playing.
 
 ## Live JSONL feed
 
@@ -49,7 +53,7 @@ Call Notes creates `<Transcript_Path>/<Campaign_Name>/<session-UUID>.jsonl` when
 {"seq":3,"type":"correction","ref":1,"text":"When did you learn that severance would kill them?"}
 ```
 
-`seq` starts at 1 in each file and increases with every record. The capture start is time zero for `start_ms` and `end_ms`. Speech becomes eligible to append three seconds after it appears in Call Notes. An edit appends one correction with the original speech sequence in `ref` and exactly one changed field. A correction waits for any earlier records to publish in sequence. Speaker reassignment uses a `speaker` correction. Overlapping speech includes `speaker_durations_ms` in the original speech record, then emits a speaker correction for the longest observed duration. Clearing an actor emits `"actor":null`. Consumers should apply corrections in sequence and use timestamps for audio alignment.
+`seq` starts at 1 in each file and increases with every record. The capture start is time zero for `start_ms` and `end_ms`. Speech becomes eligible to append three seconds after it appears in Call Notes. A correction points to the original speech sequence in `ref` and contains the fields that changed. Only the single-entry Edit dialog can write a correction with more than one changed field. A correction waits for any earlier records to publish in sequence. Overlapping speech includes `speaker_durations_ms` in the original speech record, then emits a speaker correction for the longest observed duration. Clearing an actor emits `"actor":null`. Consumers should apply corrections in sequence. On merged entries, `recording_offset_ms` gives the playback position in the merged audio or, when `audio_session_id` is present, the named source session’s recording.
 
 Editing an older session creates its feed on demand. For entries captured before durations were stored, the end and start timestamps are the same. The JSONL feed is a separate output file from the transcript archive managed by the Bin.
 
@@ -58,8 +62,9 @@ Editing an older session creates its feed on demand. For entries captured before
 Consecutive sequences from the same speaker share a panel. Each sequence keeps its timestamp, actor, edit button and Bin button. Use the Bin button at the far right to hide just that entry from Call Notes and Obsidian exports. Restore it from **Transcript Bin → Transcript entries**.
 
 - **Move a session to the Bin.** Choose a finished session in the transcript picker, then select **Transcript actions → Move selected session to Bin**. Open the Bin using the trash icon by the Transcript heading and choose **Restore** to put a session back in the history. Binned sessions remain on disk in the archive’s `Bin` folder with their highlights and recording.
+- **Merge sessions.** Choose **Merge** beside **Sessions**, name the new session and select at least two source sessions. Select **Merge audio** to join their recordings in capture order, with gaps between sessions removed. The new session keeps original entry timestamps and uses the latest original transcription date for sorting. It appears above regular sessions from that date. The originals stay in the campaign. A text-only merge can still play entries from their source recordings.
 - **Export to Obsidian.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited article excerpts in the same note. The search field filters the view.
-- **Export to ZIP.** Package a selected session or all sessions in the current campaign. Each session folder in the ZIP contains its Markdown, JSONL and any WAV recording.
+- **Export to ZIP.** Package a selected session or all sessions in the current campaign. Each session folder in the ZIP contains its Markdown, JSONL and associated recordings in their stored formats.
 
 ## Test the microphone by yourself
 
@@ -76,7 +81,7 @@ Use an Apple Silicon Mac with macOS 15 or newer, Apple's Command Line Tools or X
 open "dist/Call Notes.app"
 ```
 
-The script downloads and verifies the pinned whisper.cpp source and the English small quantized model on the first build. The model is about 190 MB. Set `CMAKE` to the executable path if CMake is installed outside your shell's PATH. The build is ad hoc signed for local use.
+The script downloads and verifies the pinned whisper.cpp source, the English small quantized model and the source for the bundled FFmpeg audio helper on the first build. The model is about 190 MB. Building the helper requires `pkg-config`. Its source archives, build script and licenses are in `Call Notes.app/Contents/Resources/FFmpeg`. Set `CMAKE` to the executable path if CMake is installed outside your shell's PATH. The build is ad hoc signed for local use.
 
 - [Apple ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos)
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
