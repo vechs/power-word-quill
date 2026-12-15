@@ -1,0 +1,31 @@
+[package]
+name = "call-notes-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+call_notes_backend = { path = "../../Backend" }
+call-notes-wayland = { path = ".." }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dirs = "6"
+gpui = { package = "gpui-ce", version = "=0.3.0", default-features = false, features = ["wayland"] }
+gpui_ce_elements = { version = "=0.3.0", default-features = false }
+libc = "0.2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[features]
+live-whisper = ["call_notes_backend/whisper"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_linux = { package = "gpui_ce_linux", version = "=0.3.0", default-features = false, features = ["wayland"] }
+wayland-sys = { version = "0.31.11", default-features = false, features = ["client", "dlopen"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { package = "gpui_ce_platform", version = "=0.3.0", default-features = false }

@@ -1,7 +1,7 @@
-mod archive;
+pub mod archive;
 pub mod campaigns;
 mod ffi;
-mod zip_export;
+pub mod zip_export;
 pub mod speech;
 #[cfg(feature = "whisper")]
 pub mod whisper;
