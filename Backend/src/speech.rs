@@ -17,19 +17,19 @@ pub struct SpeechGate {
 }
 
 #[derive(Serialize)]
-struct Metadata {
-    time: f64,
-    speaker: String,
-    speaker_counts: BTreeMap<String, usize>,
+pub struct Metadata {
+    pub time: f64,
+    pub speaker: String,
+    pub speaker_counts: BTreeMap<String, usize>,
 }
 
 pub struct SpeechPacket {
-    metadata: Metadata,
-    samples: Vec<f32>,
+    pub metadata: Metadata,
+    pub samples: Vec<f32>,
 }
 
 impl SpeechGate {
-    fn ingest(
+    pub fn ingest(
         &mut self,
         samples: &[f32],
         time: f64,
@@ -78,7 +78,7 @@ impl SpeechGate {
         previous
     }
 
-    fn finish(&mut self, microphone: bool) -> Option<SpeechPacket> {
+    pub fn finish(&mut self, microphone: bool) -> Option<SpeechPacket> {
         let voiced = std::mem::take(&mut self.voiced);
         let mic_without_discord = std::mem::take(&mut self.mic_without_discord);
         let silence = std::mem::take(&mut self.silence);

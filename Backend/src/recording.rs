@@ -20,7 +20,7 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    fn new(path: PathBuf, host_start: f64) -> io::Result<Self> {
+    pub fn new(path: PathBuf, host_start: f64) -> io::Result<Self> {
         let parent = path.parent().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "Missing recording parent")
         })?;
@@ -49,7 +49,7 @@ impl Recorder {
         ((host_time - self.host_start) * f64::from(RATE)).round() as i64
     }
 
-    fn ingest(&mut self, input: &[f32], microphone: bool, host_time: f64) {
+    pub fn ingest(&mut self, input: &[f32], microphone: bool, host_time: f64) {
         if !host_time.is_finite() {
             return;
         }
@@ -114,7 +114,7 @@ impl Recorder {
         Ok(())
     }
 
-    fn flush(&mut self, host_time: f64) -> io::Result<()> {
+    pub fn flush(&mut self, host_time: f64) -> io::Result<()> {
         let through = self.end.min(self.frame_at(host_time - 2.5));
         while self.written + BLOCK <= through {
             self.write_block(BLOCK)?;
@@ -122,7 +122,7 @@ impl Recorder {
         Ok(())
     }
 
-    fn finish(&mut self) -> io::Result<bool> {
+    pub fn finish(&mut self) -> io::Result<bool> {
         while self.written < self.end {
             self.write_block((self.end - self.written).min(BLOCK))?;
         }

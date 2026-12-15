@@ -1,0 +1,600 @@
+use crate::store::{self, Library, Line, Settings};
+use call_notes_backend::{
+    StorageResult,
+    recording::Recorder,
+    speech::{SpeechGate, SpeechPacket},
+};
+use serde_json::Value;
+use std::{
+    collections::BTreeSet,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+use tokio::sync::mpsc::UnboundedSender;
+use uuid::Uuid;
+
+const RATE: f64 = 16_000.;
+const CHUNK: usize = 320;
+
+pub const CODECS: &[&str] = &["mp3", "aiff", "m4a", "wav", "ogg", "flac", "aac"];
+pub const ACCELERATORS: &[&str] = &["Auto", "CPU", "Vulkan", "CUDA", "ROCm"];
+
+#[derive(Clone, Default)]
+pub struct Activity {
+    pub names: BTreeSet<String>,
+    pub ignored_active: bool,
+    pub observed: Option<Instant>,
+}
+
+impl Activity {
+    fn recent(&self) -> bool {
+        self.observed
+            .is_some_and(|time| time.elapsed() < Duration::from_millis(1250))
+    }
+}
+
+#[derive(Clone)]
+pub struct Plan {
+    pub id: Uuid,
+    pub library: Library,
+    pub settings: Settings,
+    pub activity: Arc<Mutex<Activity>>,
+    pub microphone_only: bool,
+}
+
+pub enum Event {
+    Status(String),
+    SpeakerActivity(Vec<String>),
+    Microphone(bool),
+    #[cfg_attr(not(feature = "live-whisper"), allow(dead_code))]
+    Text(Line, Option<String>),
+    Finished(Option<String>),
+}
+
+pub fn packaged_file(relative: &str) -> Option<PathBuf> {
+    std::env::args_os()
+        .next()
+        .map(PathBuf::from)
+        .and_then(|path| path.canonicalize().ok())
+        .and_then(|path| path.parent().map(|directory| directory.join(relative)))
+        .filter(|path| path.is_file())
+}
+
+pub fn tool(name: &str) -> PathBuf {
+    packaged_file(name)
+        .or_else(|| packaged_file(&format!("tools/{name}")))
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+pub fn command(name: &str) -> Command {
+    let tool = tool(name);
+    if tool.is_absolute() {
+        if let (Some(loader), Some(libraries)) = (
+            std::env::var_os("CALL_NOTES_LINUX_LOADER"),
+            std::env::var_os("CALL_NOTES_LINUX_LIBRARY_PATH"),
+        ) {
+            let mut command = Command::new(loader);
+            command.arg("--library-path").arg(libraries).arg(tool);
+            return command;
+        }
+    }
+    Command::new(tool)
+}
+
+pub fn run_ffmpeg(
+    args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
+) -> StorageResult<()> {
+    let result = command("ffmpeg")
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
+        .args(args)
+        .output()
+        .map_err(|error| io::Error::other(format!("FFmpeg could not start. {error}")))?;
+    if !result.status.success() {
+        return Err(
+            io::Error::other(String::from_utf8_lossy(&result.stderr).trim().to_owned()).into(),
+        );
+    }
+    Ok(())
+}
+
+pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageResult<()> {
+    let encoder = match codec {
+        "mp3" => "libmp3lame",
+        "aiff" => "pcm_s16be",
+        "m4a" | "aac" => "aac",
+        "wav" => "pcm_s16le",
+        "ogg" => "libvorbis",
+        "flac" => "flac",
+        _ => return Err(io::Error::other("Unknown recording codec").into()),
+    };
+    let parent = output
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing audio output directory"))?;
+    let staging = tempfile::tempdir_in(parent)?;
+    let temporary = staging.path().join(format!("recording.{codec}"));
+    let mut args: Vec<&std::ffi::OsStr> = Vec::new();
+    if raw {
+        args.extend(["-f", "s16le", "-ar", "16000", "-ac", "1"].map(std::ffi::OsStr::new));
+    }
+    args.extend([std::ffi::OsStr::new("-i"), input.as_os_str()]);
+    args.extend(["-map", "0:a:0", "-vn", "-c:a", encoder].map(std::ffi::OsStr::new));
+    args.push(temporary.as_os_str());
+    run_ffmpeg(args)?;
+    std::fs::rename(temporary, output)?;
+    Ok(())
+}
+
+pub fn play(file: &Path, offset: f64) -> StorageResult<Child> {
+    // Seek in the source format before decoding, then replay the PCM through PipeWire.
+    let mut decode = command("ffmpeg")
+        .args([
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-ss",
+            &format!("{:.3}", offset.max(0.)),
+            "-i",
+        ])
+        .arg(file)
+        .args(["-f", "s16le", "-ar", "16000", "-ac", "1", "-"])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let pcm = decode.stdout.take().expect("FFmpeg stdout was piped");
+    let player = Command::new(tool("pw-play"))
+        .args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"])
+        .stdin(Stdio::from(pcm))
+        .spawn();
+    if player.is_err() {
+        let _ = decode.kill();
+    }
+    thread::spawn(move || {
+        let _ = decode.wait();
+    });
+    Ok(player?)
+}
+
+pub struct Recording {
+    stopping: Arc<AtomicBool>,
+}
+
+impl Recording {
+    pub fn start(plan: Plan, events: UnboundedSender<Event>) -> io::Result<Self> {
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = stopping.clone();
+        thread::Builder::new()
+            .name("call-notes-audio".into())
+            .spawn(move || {
+                let error = record(plan, &events, &stop)
+                    .err()
+                    .map(|error| error.to_string());
+                let _ = events.send(Event::Finished(error));
+            })?;
+        Ok(Self { stopping })
+    }
+
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Source {
+    Microphone,
+    Discord,
+}
+
+impl Source {
+    fn mic(self) -> bool {
+        matches!(self, Self::Microphone)
+    }
+    fn name(self) -> &'static str {
+        if self.mic() { "Microphone" } else { "Discord" }
+    }
+}
+
+struct Block {
+    source: Source,
+    instant: Instant,
+    samples: [f32; CHUNK],
+}
+
+struct AudioInput {
+    child: Child,
+    reader: Option<JoinHandle<()>>,
+}
+
+impl AudioInput {
+    fn open(source: Source, target: Option<&str>, sender: mpsc::Sender<Block>) -> io::Result<Self> {
+        let mut command = Command::new(tool("pw-record"));
+        command.args([
+            "--rate",
+            "16000",
+            "--channels",
+            "1",
+            "--format",
+            "f32",
+            "--latency",
+            "20ms",
+        ]);
+        if let Some(target) = target {
+            command.args([
+                "--target",
+                target,
+                "--properties",
+                r#"{"node.dont-reconnect":true}"#,
+            ]);
+        }
+        let mut child = command
+            .arg("-")
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|error| {
+                io::Error::other(format!(
+                    "Could not start PipeWire {} capture. {error}",
+                    source.name()
+                ))
+            })?;
+        let mut output = child.stdout.take().expect("PipeWire stdout was piped");
+        let reader = thread::spawn(move || {
+            let mut pcm = [0; CHUNK * 4];
+            while output.read_exact(&mut pcm).is_ok() {
+                let mut samples = [0.; CHUNK];
+                for (sample, bytes) in samples.iter_mut().zip(pcm.chunks_exact(4)) {
+                    let value = f32::from_le_bytes(bytes.try_into().expect("four PCM bytes"));
+                    *sample = if value.is_finite() {
+                        value.clamp(-1., 1.)
+                    } else {
+                        0.
+                    };
+                }
+                if sender
+                    .send(Block {
+                        source,
+                        instant: Instant::now(),
+                        samples,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            reader: Some(reader),
+        })
+    }
+
+    fn ended(&mut self) -> bool {
+        self.child.try_wait().is_ok_and(|status| status.is_some())
+    }
+}
+
+impl Drop for AudioInput {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+    }
+}
+
+fn discord_node() -> StorageResult<Option<String>> {
+    let output = Command::new(tool("pw-dump")).output()?;
+    if !output.status.success() {
+        return Err(io::Error::other("PipeWire could not list audio streams").into());
+    }
+    let nodes: Vec<Value> = serde_json::from_slice(&output.stdout)?;
+    Ok(nodes
+        .iter()
+        .filter_map(|node| {
+            let props = &node["info"]["props"];
+            if props["media.class"] != "Stream/Output/Audio" {
+                return None;
+            }
+            let discord = [
+                "application.name",
+                "application.process.binary",
+                "application.id",
+                "node.name",
+            ]
+            .iter()
+            .filter_map(|name| props[*name].as_str())
+            .any(|value| value.to_ascii_lowercase().contains("discord"));
+            if !discord {
+                return None;
+            }
+            let media = props["media.name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let voice = ["voice", "call", "webrtc"]
+                .iter()
+                .any(|part| media.contains(part));
+            let serial = props["object.serial"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .or_else(|| props["object.serial"].as_str().map(str::to_owned))?;
+            Some(((voice, node["info"]["state"] == "running"), serial))
+        })
+        .max_by_key(|(priority, _)| *priority)
+        .map(|(_, serial)| serial))
+}
+
+#[cfg(feature = "live-whisper")]
+fn decoder(
+    plan: &Plan,
+    events: &UnboundedSender<Event>,
+) -> StorageResult<(
+    mpsc::SyncSender<(Source, SpeechPacket, f64)>,
+    JoinHandle<()>,
+)> {
+    use call_notes_backend::whisper::{Acceleration, Whisper};
+    let model = std::ffi::CString::new(plan.settings.model.as_os_str().as_encoded_bytes())?;
+    let selection = match plan.settings.acceleration.as_str() {
+        "CPU" => Acceleration::Cpu,
+        "Vulkan" => Acceleration::Vulkan,
+        "CUDA" => Acceleration::Cuda,
+        "ROCm" => Acceleration::Rocm,
+        _ => Acceleration::Auto,
+    };
+    let (tx, rx) = mpsc::sync_channel::<(Source, SpeechPacket, f64)>(16);
+    let (ready_tx, ready_rx) = mpsc::sync_channel(0);
+    let events = events.clone();
+    let session = plan.id;
+    let worker = thread::spawn(move || {
+        let mut whisper = match Whisper::open_with(&model, selection) {
+            Some(whisper) => whisper,
+            None => {
+                let _ = ready_tx.send(false);
+                return;
+            }
+        };
+        let _ = events.send(Event::Status(format!(
+            "Whisper · {}",
+            whisper.acceleration().label()
+        )));
+        let _ = ready_tx.send(true);
+        while let Ok((source, packet, started)) = rx.recv() {
+            let Some(text) = whisper.decode(&packet.samples) else {
+                let _ = events.send(Event::Status("Whisper could not decode a segment".into()));
+                continue;
+            };
+            let text = text.to_string_lossy().into_owned();
+            if text.is_empty() || matches!(text.as_str(), "[BLANK_AUDIO]" | "(silence)") {
+                continue;
+            }
+            let durations = packet.metadata.speaker_counts;
+            let winner = durations
+                .iter()
+                .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| b.cmp(a)))
+                .map(|(name, _)| name.clone())
+                .filter(|name| *name != packet.metadata.speaker);
+            let line = Line {
+                id: Uuid::new_v4(),
+                session,
+                session_start: started,
+                time: started + packet.metadata.time.max(0.),
+                source: source.name().into(),
+                speaker: packet.metadata.speaker,
+                text,
+                duration_ms: Some((packet.samples.len() / 16) as u64),
+                speaker_durations_ms: Some(
+                    durations
+                        .into_iter()
+                        .map(|(name, count)| (name, count / 16))
+                        .collect(),
+                ),
+                original_text: None,
+                actor: None,
+                audio_session_id: None,
+                recording_offset: None,
+            };
+            let _ = events.send(Event::Text(line, winner));
+        }
+    });
+    if !ready_rx.recv().unwrap_or(false) {
+        let _ = worker.join();
+        return Err(io::Error::other(format!("Whisper could not open this model with {}. Select Auto or CPU in Settings, or check the model.", selection.label())).into());
+    }
+    Ok((tx, worker))
+}
+
+#[cfg(not(feature = "live-whisper"))]
+fn decoder(
+    _: &Plan,
+    _: &UnboundedSender<Event>,
+) -> StorageResult<(
+    mpsc::SyncSender<(Source, SpeechPacket, f64)>,
+    JoinHandle<()>,
+)> {
+    Err(io::Error::other("Build the desktop with the live-whisper feature to transcribe.").into())
+}
+
+fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) -> StorageResult<()> {
+    if !plan.settings.model.is_file() {
+        return Err(io::Error::other("Choose a Whisper model in Settings.").into());
+    }
+    // Model loading precedes capture. Use a separate clock for the capture
+    // timeline so model initialization never becomes silence in a recording.
+    let (speech, decoder) = decoder(&plan, events)?;
+    if stopping.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let captured_at = store::now();
+    let anchor = Instant::now();
+    let package = plan.library.package(plan.id)?;
+    call_notes_backend::archive::append(&plan.library.feed_path(plan.id), b"", false)?;
+    let codec = plan.settings.codec.as_str();
+    let base_codec = if codec == "aiff" { "aiff" } else { "wav" };
+    let audio = package.join(format!("recording.{base_codec}"));
+    let (pcm, blocks) = mpsc::channel();
+    let mut mic = AudioInput::open(Source::Microphone, None, pcm.clone())?;
+    store::write(&package.join("recording-start.json"), &captured_at)?;
+    store::write(&package.join("recording-format.json"), &base_codec)?;
+    let mut recorder = Recorder::new(audio.clone(), 0.)?;
+    let mut discord = None::<AudioInput>;
+    let mut gates = [SpeechGate::default(), SpeechGate::default()];
+    let mut next_frame = [None::<f64>; 2];
+    let mut next_scan = Instant::now();
+    let mut next_presence = Instant::now();
+    let mut remote_error = None;
+    let mut fatal = None;
+    let mut last_presence = Vec::new();
+    let no_remote_names = BTreeSet::new();
+    let mut last_mic_voice = None;
+    let mut mic_voice_until = Instant::now();
+    let send = |source, packet, blocking| {
+        if let Some(packet) = packet {
+            if blocking {
+                let _ = speech.send((source, packet, captured_at));
+            } else if speech.try_send((source, packet, captured_at)).is_err() {
+                let _ = events.send(Event::Status(
+                    "Whisper is behind live audio. The recording is still being saved.".into(),
+                ));
+            }
+        }
+    };
+    while !stopping.load(Ordering::Acquire) {
+        if Instant::now() >= next_scan {
+            next_scan = Instant::now() + Duration::from_secs(2);
+            if mic.ended() {
+                fatal = Some(io::Error::other("The PipeWire microphone stream ended."));
+                break;
+            }
+            if discord.as_mut().is_some_and(AudioInput::ended) {
+                discord = None;
+                next_frame[1] = None;
+            }
+            if discord.is_none() && !plan.microphone_only {
+                let target = discord_node().and_then(|node| {
+                    node.map(|target| {
+                        AudioInput::open(Source::Discord, Some(&target), pcm.clone())
+                            .map_err(Into::into)
+                    })
+                    .transpose()
+                });
+                let status = match target {
+                    Ok(Some(input)) => {
+                        discord = Some(input);
+                        "Discord audio connected".into()
+                    }
+                    Ok(None) => "Waiting for a Discord playback stream".into(),
+                    Err(error) => format!("Discord audio unavailable. {error}"),
+                };
+                if remote_error.as_ref() != Some(&status) {
+                    let _ = events.send(Event::Status(status.clone()));
+                    remote_error = Some(status);
+                }
+            }
+            if let Err(error) = recorder.flush(anchor.elapsed().as_secs_f64()) {
+                fatal = Some(error);
+                break;
+            }
+        }
+        let activity = plan
+            .activity
+            .lock()
+            .ok()
+            .filter(|activity| activity.recent())
+            .map(|activity| activity.clone())
+            .unwrap_or_default();
+        if Instant::now() >= next_presence {
+            next_presence = Instant::now() + Duration::from_millis(250);
+            let names: Vec<_> = activity.names.iter().cloned().collect();
+            if names != last_presence {
+                last_presence = names.clone();
+                let _ = events.send(Event::SpeakerActivity(names));
+            }
+        }
+        let Ok(block) = blocks.recv_timeout(Duration::from_millis(50)) else {
+            continue;
+        };
+        let source = block.source;
+        let index = usize::from(!source.mic());
+        let elapsed = block
+            .instant
+            .saturating_duration_since(anchor)
+            .as_secs_f64();
+        let expected = (elapsed - CHUNK as f64 / RATE).max(0.);
+        let position = next_frame[index]
+            .filter(|next| (*next - expected).abs() < 0.5)
+            .unwrap_or(expected);
+        next_frame[index] = Some(position + CHUNK as f64 / RATE);
+        recorder.ingest(&block.samples, source.mic(), position);
+        let mut rms = (block
+            .samples
+            .iter()
+            .map(|sample| sample * sample)
+            .sum::<f32>()
+            / CHUNK as f32)
+            .sqrt();
+        if source.mic() {
+            if rms >= call_notes_backend::speech::call_notes_speech_threshold(true) {
+                mic_voice_until = Instant::now() + Duration::from_millis(310);
+            }
+            let voice = Instant::now() < mic_voice_until;
+            if last_mic_voice != Some(voice) {
+                last_mic_voice = Some(voice);
+                let _ = events.send(Event::Microphone(voice));
+            }
+        }
+        if !source.mic()
+            && activity.names.is_empty()
+            && (activity.ignored_active
+                || (plan.settings.skip_unidentified && !plan.settings.ignored.is_empty()))
+        {
+            rms = 0.;
+        }
+        let packet = gates[index].ingest(
+            &block.samples,
+            position,
+            source.mic(),
+            if source.mic() {
+                &no_remote_names
+            } else {
+                &activity.names
+            },
+            rms,
+            !activity.names.is_empty(),
+        );
+        send(source, packet, false);
+    }
+    drop(mic);
+    drop(discord);
+    for (gate, source) in gates.iter_mut().zip([Source::Microphone, Source::Discord]) {
+        send(source, gate.finish(source.mic()), true);
+    }
+    drop(speech);
+    let audio_saved = recorder.finish();
+    let _ = decoder.join();
+    if audio_saved? && codec != base_codec {
+        encode(
+            &audio,
+            &package.join(format!("recording.{codec}")),
+            codec,
+            false,
+        )?;
+        store::write(&package.join("recording-format.json"), &codec)?;
+        std::fs::remove_file(audio)?;
+    }
+    if let Some(error) = fatal {
+        return Err(error.into());
+    }
+    Ok(())
+}

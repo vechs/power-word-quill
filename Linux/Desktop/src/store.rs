@@ -1,0 +1,801 @@
+use call_notes_backend::{
+    StorageResult, archive, campaigns,
+    zip_export::{Entry, Manifest, write_archive},
+};
+use chrono::{DateTime, Local};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use uuid::Uuid;
+
+const SWIFT_EPOCH: f64 = 978_307_200.0;
+
+pub fn now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        - SWIFT_EPOCH
+}
+
+fn local(time: f64) -> DateTime<Local> {
+    DateTime::from_timestamp_millis(((time + SWIFT_EPOCH) * 1000.0).round() as i64)
+        .unwrap_or(DateTime::UNIX_EPOCH)
+        .with_timezone(&Local)
+}
+
+pub fn clock(time: f64) -> String {
+    local(time).format("%H:%M:%S").to_string()
+}
+
+pub fn read<T: DeserializeOwned>(path: &Path) -> StorageResult<Option<T>> {
+    let data = archive::read_json(path)?;
+    if data.is_null() {
+        Ok(None)
+    } else {
+        Ok(Some(serde_json::from_value(data)?))
+    }
+}
+
+pub fn write(path: &Path, data: &impl Serialize) -> StorageResult<()> {
+    archive::write_json(path, &serde_json::to_value(data)?)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub root: PathBuf,
+    pub model: PathBuf,
+    pub acceleration: String,
+    pub codec: String,
+    pub shift_submits: bool,
+    pub ignored: Vec<String>,
+    pub last_campaign: Option<Uuid>,
+    pub skip_unidentified: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            root: campaigns::default_root().unwrap_or_else(|_| PathBuf::from("Transcripts")),
+            model: PathBuf::new(),
+            acceleration: "Auto".into(),
+            codec: "mp3".into(),
+            shift_submits: false,
+            ignored: Vec::new(),
+            last_campaign: None,
+            skip_unidentified: true,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load() -> StorageResult<Self> {
+        let mut settings: Self = read(&Self::path()?)?.unwrap_or_default();
+        if settings.model.as_os_str().is_empty() {
+            let guessed = std::env::args_os()
+                .next()
+                .map(PathBuf::from)
+                .and_then(|program| program.canonicalize().ok())
+                .and_then(|program| {
+                    program
+                        .parent()
+                        .map(|parent| parent.join("models/ggml-small.en-q5_1.bin"))
+                });
+            if let Some(model) = guessed.filter(|path| path.is_file()) {
+                settings.model = model;
+            }
+        }
+        Ok(settings)
+    }
+
+    pub fn save(&self) -> StorageResult<()> {
+        write(&Self::path()?, self)
+    }
+
+    fn path() -> StorageResult<PathBuf> {
+        Ok(dirs::config_dir()
+            .ok_or_else(|| io::Error::other("No configuration folder"))?
+            .join("call-notes/settings.json"))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Line {
+    pub id: Uuid,
+    pub session: Uuid,
+    pub session_start: f64,
+    pub time: f64,
+    pub speaker: String,
+    pub source: String,
+    pub text: String,
+    pub duration_ms: Option<u64>,
+    pub actor: Option<String>,
+    pub original_text: Option<String>,
+    pub speaker_durations_ms: Option<BTreeMap<String, usize>>,
+    #[serde(rename = "audioSessionID")]
+    pub audio_session_id: Option<Uuid>,
+    pub recording_offset: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Highlight {
+    pub id: Uuid,
+    #[serde(rename = "lineID")]
+    pub line: Uuid,
+    pub location: usize,
+    pub length: usize,
+    pub quote: Option<String>,
+}
+
+impl Highlight {
+    pub fn excerpt(&self, line: &Line) -> Option<String> {
+        if let Some(quote) = &self.quote {
+            return Some(quote.clone());
+        }
+        let source = line.original_text.as_deref().unwrap_or(&line.text);
+        let bytes: Vec<_> = source.encode_utf16().collect();
+        let range = self.location..self.location.checked_add(self.length)?;
+        Some(
+            String::from_utf16(bytes.get(range)?)
+                .ok()?
+                .trim()
+                .to_owned(),
+        )
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeMetadata {
+    pub name: String,
+    pub start: f64,
+    pub last_transcribed: f64,
+}
+
+#[derive(Clone)]
+pub struct Session {
+    pub id: Uuid,
+    pub start: f64,
+    pub latest: f64,
+    pub merged_name: Option<String>,
+}
+
+impl Session {
+    pub fn label(&self) -> String {
+        self.merged_name
+            .clone()
+            .unwrap_or_else(|| local(self.start).format("%e %b %Y · %H:%M:%S").to_string())
+    }
+}
+
+#[derive(Clone)]
+pub struct Library {
+    pub folder: PathBuf,
+}
+
+pub struct Transcript {
+    pub lines: Vec<Line>,
+    pub sessions: Vec<Session>,
+    pub actors: Vec<String>,
+    pub binned: BTreeSet<Uuid>,
+    pub highlights: Vec<(Uuid, Highlight)>,
+}
+
+impl Library {
+    pub fn load(&self, in_bin: bool) -> StorageResult<Transcript> {
+        let folder = if in_bin {
+            self.folder.join("Bin")
+        } else {
+            self.folder.clone()
+        };
+        let mut sessions = BTreeMap::<Uuid, Session>::new();
+        let mut binned = BTreeSet::new();
+        let mut highlights = Vec::new();
+        for package in archive::list_packages(&folder)? {
+            let Some(id) = package
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.parse().ok())
+            else {
+                continue;
+            };
+            if let Some(merged) = read::<MergeMetadata>(&package.join("merged-session.json"))? {
+                sessions.insert(
+                    id,
+                    Session {
+                        id,
+                        start: merged.start,
+                        latest: merged.last_transcribed,
+                        merged_name: Some(merged.name),
+                    },
+                );
+            } else if let Some(start) = read(&package.join("recording-start.json"))? {
+                sessions.insert(
+                    id,
+                    Session {
+                        id,
+                        start,
+                        latest: start,
+                        merged_name: None,
+                    },
+                );
+            }
+            binned.extend(
+                read::<BTreeSet<Uuid>>(&package.join("binned-entries.json"))?.unwrap_or_default(),
+            );
+            highlights.extend(
+                read::<Vec<Highlight>>(&package.join("highlights.json"))?
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|item| (id, item)),
+            );
+        }
+        let lines: Vec<Line> = serde_json::from_value(Value::Array(archive::load(&folder)?))?;
+        for line in &lines {
+            let session = sessions.entry(line.session).or_insert(Session {
+                id: line.session,
+                start: line.session_start,
+                latest: line.time,
+                merged_name: None,
+            });
+            session.latest = session.latest.max(line.time);
+        }
+        let mut sessions: Vec<_> = sessions.into_values().collect();
+        sessions.sort_by_key(|session| {
+            std::cmp::Reverse((
+                local(session.latest).date_naive(),
+                session.merged_name.is_some(),
+                (session.latest * 1000.) as i64,
+                session.id,
+            ))
+        });
+        let actors = read(&self.folder.join("actors.json"))?.unwrap_or_default();
+        Ok(Transcript {
+            lines,
+            sessions,
+            actors,
+            binned,
+            highlights,
+        })
+    }
+
+    pub fn package(&self, id: Uuid) -> StorageResult<PathBuf> {
+        archive::prepare_package(&self.folder, id)
+    }
+
+    pub fn feed_path(&self, id: Uuid) -> PathBuf {
+        self.folder
+            .parent()
+            .unwrap_or(&self.folder)
+            .join(format!("{}.jsonl", id.to_string().to_uppercase()))
+    }
+
+    pub fn recording(&self, id: Uuid, in_bin: bool) -> StorageResult<Option<(PathBuf, f64)>> {
+        let folder = if in_bin {
+            self.folder.join("Bin")
+        } else {
+            self.folder.clone()
+        };
+        let package = archive::package(&folder, id);
+        let Some(start) = read(&package.join("recording-start.json"))? else {
+            return Ok(None);
+        };
+        let codec: String =
+            read(&package.join("recording-format.json"))?.unwrap_or_else(|| "wav".into());
+        let file = package.join(format!("recording.{codec}"));
+        if file.is_file() {
+            return Ok(Some((file, start)));
+        }
+        let wav = package.join("recording.wav");
+        Ok(wav.is_file().then_some((wav, start)))
+    }
+
+    pub fn set_line_bin(&self, line: &Line, binned: bool) -> StorageResult<()> {
+        let file = self.package(line.session)?.join("binned-entries.json");
+        let mut ids: BTreeSet<Uuid> = read(&file)?.unwrap_or_default();
+        if binned {
+            ids.insert(line.id);
+        } else {
+            ids.remove(&line.id);
+        }
+        write(&file, &ids)
+    }
+
+    pub fn add_highlight(&self, line: &Line, range: std::ops::Range<usize>) -> StorageResult<()> {
+        let utf16: Vec<_> = line.text.encode_utf16().collect();
+        let selection = utf16
+            .get(range.clone())
+            .ok_or_else(|| io::Error::other("The transcript entry changed before highlighting"))?;
+        let quote = String::from_utf16(selection)?;
+        if quote.trim().is_empty() {
+            return Ok(());
+        }
+        let file = self.package(line.session)?.join("highlights.json");
+        let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
+        values.push(Highlight {
+            id: Uuid::new_v4(),
+            line: line.id,
+            location: range.start,
+            length: range.len(),
+            quote: Some(quote),
+        });
+        write(&file, &values)
+    }
+
+    pub fn remove_highlight(&self, session: Uuid, id: Uuid) -> StorageResult<()> {
+        let file = self.package(session)?.join("highlights.json");
+        let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
+        values.retain(|item| item.id != id);
+        write(&file, &values)
+    }
+
+    pub fn correct(&self, line: &Line, changes: Value) -> StorageResult<()> {
+        if changes.as_object().is_none_or(|fields| fields.is_empty()) {
+            return Ok(());
+        }
+        let mut feed = Feed::open(self, line.session)?;
+        if !feed.references.contains_key(&line.id) {
+            feed.speech(line, now())?;
+        }
+        feed.correct(line.id, changes)?;
+        feed.publish_due(now())
+    }
+
+    pub fn recover_feeds(&self) -> StorageResult<Vec<Uuid>> {
+        let mut pending = Vec::new();
+        for package in archive::list_packages(&self.folder)? {
+            if package.join("feed-journal.jsonl").is_file() {
+                if let Some(id) = package
+                    .file_stem()
+                    .and_then(|name| name.to_str())
+                    .and_then(|name| name.parse().ok())
+                {
+                    let mut feed = Feed::open(self, id)?;
+                    feed.publish_due(now())?;
+                    if feed.pending() {
+                        pending.push(id);
+                    }
+                }
+            }
+        }
+        Ok(pending)
+    }
+
+    pub fn export_zip(
+        &self,
+        destination: PathBuf,
+        transcript: &Transcript,
+        selected: Option<Uuid>,
+        title: &str,
+        codex: &crate::codex::Codex,
+    ) -> StorageResult<()> {
+        let mut entries = Vec::new();
+        let mut audio = BTreeSet::new();
+        for session in transcript
+            .sessions
+            .iter()
+            .filter(|s| selected.is_none_or(|id| id == s.id))
+        {
+            let folder = session.id.to_string();
+            let lines: Vec<_> = transcript
+                .lines
+                .iter()
+                .filter(|line| line.session == session.id && !transcript.binned.contains(&line.id))
+                .collect();
+            entries.push(Entry::Text {
+                name: format!("{folder}/Transcript.md"),
+                text: markdown(title, &lines, &transcript.highlights, codex),
+            });
+            let fallback = lines
+                .iter()
+                .enumerate()
+                .map(|(i, line)| speech_record(i + 1, line).to_string() + "\n")
+                .collect();
+            let path = self.feed_path(session.id);
+            let legacy = dirs::home_dir().map(|home| {
+                home.join("Transcript")
+                    .join(format!("{}.jsonl", session.id.to_string().to_uppercase()))
+            });
+            entries.push(Entry::Feed {
+                name: format!("{folder}/Transcript.jsonl"),
+                path: if path.is_file() { Some(path) } else { legacy },
+                fallback,
+            });
+            audio.insert(session.id);
+            audio.extend(lines.iter().filter_map(|line| line.audio_session_id));
+        }
+        for session in audio {
+            if let Some((path, _)) = self
+                .recording(session, false)?
+                .or(self.recording(session, true)?)
+            {
+                let ext = path.extension().unwrap_or_default().to_string_lossy();
+                entries.push(Entry::File {
+                    name: format!("{session}/Recording.{ext}"),
+                    path,
+                });
+            }
+        }
+        write_archive(Manifest {
+            destination,
+            entries,
+        })
+    }
+}
+
+pub fn markdown(
+    title: &str,
+    lines: &[&Line],
+    highlights: &[(Uuid, Highlight)],
+    codex: &crate::codex::Codex,
+) -> String {
+    let mut result = format!("# {}\n\n", markdown_text(title));
+    let known: BTreeMap<_, _> = lines.iter().map(|line| (line.id, *line)).collect();
+    let highlights: Vec<_> = highlights
+        .iter()
+        .filter_map(|(_, h)| h.excerpt(known.get(&h.line)?))
+        .collect();
+    if !highlights.is_empty() {
+        result.push_str("## Highlights\n\n");
+        for quote in highlights {
+            for line in quote.lines() {
+                result.push_str(&format!("> {}\n", markdown_text(line)));
+            }
+            result.push('\n');
+        }
+    }
+    let mut cited = BTreeMap::new();
+    let mut session = None;
+    for line in lines {
+        if session != Some(line.session) {
+            result.push_str(&format!(
+                "## {}\n\n",
+                local(line.session_start).format("%e %b %Y · %H:%M:%S")
+            ));
+            session = Some(line.session);
+        }
+        let speaker = line.actor.as_ref().map_or_else(
+            || line.speaker.clone(),
+            |actor| format!("{} as {actor}", line.speaker),
+        );
+        let links = codex
+            .references(&line.text)
+            .into_iter()
+            .map(|reference| {
+                let link = format!("[[#{}]]", reference.label);
+                cited.insert(reference.label, reference.preview);
+                link
+            })
+            .collect::<Vec<_>>();
+        result.push_str(&format!(
+            "**{} · {}** ({})\n\n{}{}\n\n",
+            clock(line.time),
+            markdown_text(&speaker),
+            markdown_text(&line.source),
+            markdown_text(&line.text),
+            if links.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", links.join(" · "))
+            }
+        ));
+    }
+    if !cited.is_empty() {
+        result.push_str("## Cited articles\n\n");
+    }
+    for (article, excerpt) in cited {
+        result.push_str(&format!(
+            "### {article}\n\n> {}\n\n",
+            markdown_text(&excerpt)
+        ));
+    }
+    result
+}
+
+fn markdown_text(text: &str) -> String {
+    let mut escaped = String::new();
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            _ => {
+                if "\\`*_{}[]~%|#$=".contains(character) {
+                    escaped.push('\\');
+                }
+                escaped.push(character);
+            }
+        }
+    }
+    escaped
+}
+
+#[derive(Deserialize, Serialize)]
+struct JournalEntry {
+    #[serde(rename = "lineID")]
+    line_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<Line>,
+    record: Value,
+    #[serde(rename = "publishAt")]
+    publish_at: f64,
+}
+
+pub struct Feed {
+    journal: PathBuf,
+    output: PathBuf,
+    entries: Vec<JournalEntry>,
+    references: BTreeMap<Uuid, usize>,
+    cursor: Option<(usize, usize)>,
+}
+
+fn speech_record(seq: usize, line: &Line) -> Value {
+    let start = ((line.time - line.session_start) * 1000.).round().max(0.) as u64;
+    let end = start.saturating_add(line.duration_ms.unwrap_or(0));
+    let mut record = json!({"seq":seq,"type":"speech","start_ms":start,"end_ms":end,"speaker":line.speaker,"actor":line.actor,"text":line.text});
+    if let Some(durations) = line
+        .speaker_durations_ms
+        .as_ref()
+        .filter(|durations| durations.len() > 1)
+    {
+        record["speaker_durations_ms"] = json!(durations);
+    }
+    if let Some(session) = line.audio_session_id.filter(|id| *id != line.session) {
+        record["audio_session_id"] = json!(session);
+    }
+    if let Some(offset) = line.recording_offset {
+        record["recording_offset_ms"] = json!((offset * 1000.).round() as u64);
+    }
+    record
+}
+
+fn encoded(record: &impl Serialize) -> StorageResult<Vec<u8>> {
+    let mut bytes = serde_json::to_vec(record)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+impl Feed {
+    pub fn open(library: &Library, id: Uuid) -> StorageResult<Self> {
+        let journal = library.package(id)?.join("feed-journal.jsonl");
+        let output = library.feed_path(id);
+        let entries: Vec<JournalEntry> = archive::read_complete_lines(&journal)?
+            .iter()
+            .map(|entry| serde_json::from_str(entry))
+            .collect::<Result<_, _>>()?;
+        let mut references = BTreeMap::new();
+        for (index, entry) in entries.iter().enumerate() {
+            if entry.record["type"] == "speech" {
+                references.insert(entry.line_id, index + 1);
+            }
+        }
+        // Carry over any earlier journal-backed records when present. A missing
+        // public feed is recreated from the journal without touching other copies.
+        Ok(Self {
+            journal,
+            output,
+            entries,
+            references,
+            cursor: None,
+        })
+    }
+
+    pub fn speech(&mut self, line: &Line, publish_at: f64) -> StorageResult<()> {
+        if self.references.contains_key(&line.id) {
+            return Ok(());
+        }
+        let seq = self.entries.len() + 1;
+        let entry = JournalEntry {
+            line_id: line.id,
+            line: Some(line.clone()),
+            record: speech_record(seq, line),
+            publish_at,
+        };
+        self.add(entry)?;
+        self.references.insert(line.id, seq);
+        Ok(())
+    }
+
+    pub fn correct(&mut self, line_id: Uuid, mut changes: Value) -> StorageResult<()> {
+        let reference = self
+            .references
+            .get(&line_id)
+            .ok_or_else(|| io::Error::other("Original speech record is missing"))?;
+        changes["seq"] = json!(self.entries.len() + 1);
+        changes["ref"] = json!(reference);
+        changes["type"] = json!("correction");
+        self.add(JournalEntry {
+            line_id,
+            line: None,
+            record: changes,
+            publish_at: now(),
+        })
+    }
+
+    fn add(&mut self, entry: JournalEntry) -> StorageResult<()> {
+        archive::append(&self.journal, &encoded(&entry)?, true)?;
+        self.entries.push(entry);
+        Ok(())
+    }
+
+    fn read_cursor(&self) -> StorageResult<(usize, usize)> {
+        let bytes = match fs::read(&self.output) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((0, 0)),
+            Err(error) => return Err(error.into()),
+        };
+        let mut chunks = bytes.split_inclusive(|byte| *byte == b'\n');
+        let mut seen = 0;
+        for chunk in chunks.by_ref() {
+            let entry = self
+                .entries
+                .get(seen)
+                .ok_or_else(|| io::Error::other("JSONL contains unexpected records"))?;
+            if chunk.ends_with(b"\n") {
+                if serde_json::from_slice::<Value>(chunk)? != entry.record {
+                    return Err(io::Error::other("JSONL differs from the session journal").into());
+                }
+                seen += 1;
+            } else if encoded(&entry.record)?.starts_with(chunk) {
+                return Ok((seen, chunk.len()));
+            } else {
+                return Err(io::Error::other("JSONL contains an unexpected partial record").into());
+            }
+        }
+        Ok((seen, 0))
+    }
+
+    pub fn pending(&self) -> bool {
+        self.cursor
+            .is_some_and(|(published, _)| published < self.entries.len())
+    }
+
+    pub fn publish_due(&mut self, at: f64) -> StorageResult<()> {
+        let (first, partial) = match self.cursor {
+            Some(cursor) => cursor,
+            None => self.read_cursor()?,
+        };
+        let mut next = first;
+        let mut bytes = Vec::new();
+        while let Some(entry) = self
+            .entries
+            .get(next)
+            .filter(|entry| entry.publish_at <= at)
+        {
+            let line = encoded(&entry.record)?;
+            bytes.extend_from_slice(&line[if next == first { partial } else { 0 }..]);
+            next += 1;
+        }
+        if !bytes.is_empty() {
+            self.cursor = None;
+            archive::append(&self.output, &bytes, false)?;
+        }
+        self.cursor = Some((next, if next == first { partial } else { 0 }));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(session: Uuid) -> Line {
+        Line {
+            id: Uuid::new_v4(),
+            session,
+            session_start: 100.,
+            time: 103.25,
+            speaker: "Cameron / You".into(),
+            source: "Discord".into(),
+            text: "Article 23.5".into(),
+            duration_ms: Some(950),
+            actor: None,
+            original_text: None,
+            speaker_durations_ms: Some(BTreeMap::from([
+                ("Cameron".into(), 630),
+                ("You".into(), 290),
+            ])),
+            audio_session_id: None,
+            recording_offset: None,
+        }
+    }
+
+    #[test]
+    fn live_feed_delays_first_record_and_replays_single_entry_edit() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library {
+            folder: directory.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let line = line(session);
+        let at = now() + 3.;
+        let mut feed = Feed::open(&library, session).unwrap();
+        feed.speech(&line, at).unwrap();
+        feed.correct(line.id, json!({"speaker":"Cameron"})).unwrap();
+        feed.correct(
+            line.id,
+            json!({"speaker":"You","actor":"Marigold","text":"Corrected"}),
+        )
+        .unwrap();
+        feed.publish_due(at - 1.).unwrap();
+        assert!(feed.pending());
+        assert!(
+            archive::read_complete_lines(&library.feed_path(session))
+                .unwrap()
+                .is_empty()
+        );
+        let mut feed = Feed::open(&library, session).unwrap();
+        feed.publish_due(at + 1.).unwrap();
+        assert!(!feed.pending());
+        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(session))
+            .unwrap()
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records[0]["start_ms"], 3250);
+        assert_eq!(records[0]["end_ms"], 4200);
+        assert_eq!(records[0]["speaker_durations_ms"]["Cameron"], 630);
+        assert_eq!(
+            records[1],
+            json!({"seq":2,"type":"correction","ref":1,"speaker":"Cameron"})
+        );
+        assert_eq!(
+            records[2],
+            json!({"seq":3,"type":"correction","ref":1,"speaker":"You","actor":"Marigold","text":"Corrected"})
+        );
+        let visible = library.load(false).unwrap();
+        assert_eq!(visible.lines[0].original_text, Some(line.text));
+        assert_eq!(visible.lines[0].actor.as_deref(), Some("Marigold"));
+    }
+
+    #[test]
+    fn text_merge_preserves_times_recording_references_and_highlights() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library {
+            folder: directory.path().join(".callnotes"),
+        };
+        let first = line(Uuid::new_v4());
+        let mut second = line(Uuid::new_v4());
+        second.session_start = 200.;
+        second.time = 220.;
+        for line in [&first, &second] {
+            let mut feed = Feed::open(&library, line.session).unwrap();
+            feed.speech(line, now()).unwrap();
+            feed.publish_due(now()).unwrap();
+        }
+        library.add_highlight(&first, 0..7).unwrap();
+        let id = crate::merge::sessions(
+            library.clone(),
+            "Named merge".into(),
+            BTreeSet::from([first.session, second.session]),
+            false,
+            "mp3".into(),
+        )
+        .unwrap();
+        let transcript = library.load(false).unwrap();
+        assert_eq!(transcript.sessions[0].id, id);
+        assert_eq!(transcript.sessions[0].latest, 220.);
+        let merged: Vec<_> = transcript
+            .lines
+            .iter()
+            .filter(|line| line.session == id)
+            .collect();
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].audio_session_id, Some(first.session));
+        assert_eq!(merged[1].time, 220.);
+        assert_eq!(merged[1].audio_session_id, Some(second.session));
+        assert!(
+            transcript
+                .highlights
+                .iter()
+                .any(|(session, highlight)| *session == id && highlight.line == merged[0].id)
+        );
+    }
+}

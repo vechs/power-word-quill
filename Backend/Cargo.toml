@@ -9,6 +9,10 @@ crate-type = ["staticlib", "rlib"]
 [features]
 whisper = []
 
+[[example]]
+name = "whisper-probe"
+required-features = ["whisper"]
+
 [dependencies]
 dirs = "6.0.0"
 serde = { version = "1.0.228", features = ["derive"] }
