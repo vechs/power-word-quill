@@ -9,14 +9,14 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 #[derive(Deserialize)]
-struct Manifest {
-    destination: PathBuf,
-    entries: Vec<Entry>,
+pub struct Manifest {
+    pub destination: PathBuf,
+    pub entries: Vec<Entry>,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum Entry {
+pub enum Entry {
     Text {
         name: String,
         text: String,
@@ -48,7 +48,7 @@ fn complete_feed_length(file: &mut File) -> io::Result<u64> {
     Ok(0)
 }
 
-fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
+pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
     if manifest.entries.is_empty() {
         return Err("Choose a session with a transcript or recording.".into());
     }

@@ -1,6 +1,6 @@
 # Call Notes
 
-Call Notes is a native macOS app for a live, searchable transcript of a Discord call. The Swift macOS interface handles capture and playback. The Rust backend handles speech segmentation, speaker durations, AIFF and WAV recording, campaign storage, feed I/O, and ZIP packaging. English Whisper runs locally through whisper.cpp, using Metal by default on Apple Silicon. To use the CPU instead, turn off **Use Metal GPU** in the capture options before starting.
+Call Notes provides live, searchable Discord transcripts on macOS and Linux. The apps share a Rust backend for speech segmentation, speaker durations, audio mixing, campaign storage, JSONL feeds, and ZIP packaging. macOS uses Swift and Metal. The Linux desktop uses GPUI Community Edition and runs on Wayland.
 
 ## Use the app
 
@@ -37,7 +37,7 @@ Keep the person’s Discord display name and speaking indicator visible. Phrases
 - **Highlight a passage.** Drag to select text within a transcript entry, right-click and choose **Highlight Selection**. Open the **Highlights** tab to revisit the entry or remove the highlight. Saved highlights appear in the Obsidian export.
 - **Play a recording.** Choose a finished session in the session picker and use **Play recording**. Click a timestamp with a play icon to start at that transcript entry. Sessions recorded before this feature was added have transcript text available for reference.
 
-Set the format for new recordings under **Settings → Audio**. The default is AIFF on macOS, with MP3 as the default for a future Windows or Linux client. Each session retains its own recording format. Call Notes ships an FFmpeg helper for encoding, merging audio and playing formats macOS cannot open directly. If a new recording cannot be converted, Call Notes keeps its WAV.
+Set the format for new recordings in Settings. The default is AIFF on macOS and MP3 on Linux. Each session retains its own recording format. Call Notes ships an FFmpeg helper for encoding, merging, and playing recordings. If a new recording cannot be converted, Call Notes keeps its WAV.
 
 ## Actors and transcript corrections
 
@@ -102,4 +102,43 @@ swiftc -O -swift-version 6 -module-cache-path .build/swift \
 
 ## Portability
 
-The Rust crate uses the platform Documents location and has no dependency on Apple frameworks in its default configuration. Run `cargo test --manifest-path Backend/Cargo.toml` for the portable backend tests. The macOS build enables the Whisper adapter and links whisper.cpp with Metal. A Windows or Linux client would supply its own desktop and audio capture, recording playback, and platform build of whisper.cpp.
+The Rust crate uses the platform Documents location and has no dependency on Apple frameworks in its default configuration. Run `cargo test --manifest-path Backend/Cargo.toml` for the portable backend tests. The macOS build enables the Whisper adapter and links whisper.cpp with Metal.
+
+### Linux Wayland desktop
+
+Unpack the amd64 archive and run `./call-notes-desktop` from a Wayland session on a glibc distribution. On NixOS, use `./run-nixos.sh` or `bash ./run-nixos.sh` to launch with the Bash you already have. Keep the archive's directory structure intact. The desktop session supplies the GPU driver, screen-sharing portal, and PipeWire services. The app uses the standard PipeWire commands `pw-record`, `pw-dump`, and `pw-play` for audio. On distributions that split these utilities into a separate package, install that package if the commands are missing.
+
+1. Create or choose a campaign and enter the Discord server name and exact display names of the channel members.
+2. Select **Discord source** and choose the Discord window or the display that shows the voice roster. Keep the speaker rings and names visible. App capture can find Discord and Vesktop audio streams through PipeWire.
+3. Choose **Start transcription**. For a solo check, choose **Transcribe microphone only** in **Discord source**, speak, and pause. With Discord quiet, the transcript uses **Nettle**.
+4. Open a saved session to search, double-click and edit sequences, highlight selected passages, or play recordings at the transcript timestamps. Use **Export** for Obsidian Markdown, ZIP, or the selected session's JSONL path.
+
+The amd64 distribution includes the English Whisper model, CPU and Vulkan inference, FFmpeg, local speaker-name OCR, and the supplied Codex. In **Settings**, use **Auto** to select acceleration or **CPU** to bypass GPU inference. CUDA and ROCm require a Whisper adapter built with the corresponding toolkit. Importing another text-based Codex PDF uses `pdftotext` from Poppler.
+
+The desktop source manifest is `Linux/Desktop/Cargo.toml`. Set `CALL_NOTES_WHISPER_LIB_DIR` to the directory containing the Linux `libCallWhisper.so` built from `Native/CMakeLists.txt`. Then run `bash Linux/Desktop/build-portable-amd64.sh /path/to/static-libraries` with the amd64 archives for xkbcommon, Fontconfig, FreeType, Expat, libpng, bzip2, Brotli and zlib. The script accepts the Cargo target linker and sysroot configuration of an existing cross-toolchain. Build the optional development screen-reader fallback with GStreamer PipeWire support or compile `Linux/Desktop/pipewire-frames.c` against `libpipewire-0.3` and place it beside the desktop binary as `call-notes-pipewire-frames`. The release includes the native reader.
+
+- **Whisper acceleration.** `Auto` uses the GPU devices that the compiled Whisper backend and installed driver can expose. It tries discrete GPUs before integrated GPUs, prefers a vendor-specific backend over Vulkan within each class, and falls back to CPU. Explicit CPU, Metal, CUDA, ROCm and Vulkan selections use their requested backend.
+- **Discord window or display.** Choose the Discord window if your portal supports window sharing. If sharing a display, choose the one that shows Discord and keep the voice roster or call tiles visible. Other apps can overlap the Discord window as long as they leave the speaking indicators and names visible. Speaker detection uses those pixels. Microphone and Discord playback capture are separate from screen sharing.
+
+Run the screen picker probe from the Wayland session with Cargo. It checks that the portal can open a PipeWire video stream and then closes the session.
+
+```sh
+cargo run --locked --manifest-path Linux/Cargo.toml -- --list
+cargo run --locked --manifest-path Linux/Cargo.toml -- --window
+cargo run --locked --manifest-path Linux/Cargo.toml -- --display
+```
+
+On Linux, the Whisper probe builds with Vulkan by default. It requires Cargo, CMake, a C/C++ toolchain and the Vulkan development tools, including `glslc`. Set `CALL_NOTES_WHISPER_BUILD=cpu` for a CPU-only build. A CUDA build for the GTX 1080 Ti requires a Pascal-compatible CUDA 12 toolchain with `CUDAARCHS=61`. A ROCm build for the RX 9070 XT requires a compatible HIP toolchain for `gfx1201`. Intel integrated graphics use the Vulkan build with the Mesa Intel driver when supported by the installed stack.
+
+```sh
+bash scripts/probe-whisper.sh --list
+CALL_NOTES_WHISPER_BUILD=cuda CUDAARCHS=61 bash scripts/probe-whisper.sh --list
+CALL_NOTES_WHISPER_BUILD=rocm bash scripts/probe-whisper.sh --list
+```
+
+To try automatic selection during inference, use the same build profile and supply a Whisper model and mono 16 kHz `f32le` audio. The probe reports the selected backend alongside the transcript.
+
+```sh
+ffmpeg -i sample.wav -ac 1 -ar 16000 -f f32le /tmp/call-notes-probe.f32le
+bash scripts/probe-whisper.sh auto /path/to/model.bin /tmp/call-notes-probe.f32le
+```
