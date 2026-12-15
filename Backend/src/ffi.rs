@@ -1,0 +1,181 @@
+use crate::{archive, campaigns, invalid, StorageResult};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::ffi::{c_char, CStr, CString};
+use std::path::{Path, PathBuf};
+use std::slice;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Request {
+    DefaultRoot,
+    CampaignList {
+        root: PathBuf,
+    },
+    CampaignCreate {
+        root: PathBuf,
+        name: String,
+        server_name: String,
+    },
+    MigrateLegacy {
+        root: PathBuf,
+        archive: PathBuf,
+        feeds: PathBuf,
+    },
+    Relocate {
+        source: PathBuf,
+        destination: PathBuf,
+    },
+    Directory {
+        path: PathBuf,
+    },
+    ReadJson {
+        path: PathBuf,
+    },
+    WriteJson {
+        path: PathBuf,
+        value: Value,
+    },
+    CompleteLines {
+        path: PathBuf,
+    },
+    ArchiveLoad {
+        folder: PathBuf,
+    },
+    ListPackages {
+        folder: PathBuf,
+    },
+    PreparePackage {
+        folder: PathBuf,
+        session: Uuid,
+    },
+    MoveSession {
+        folder: PathBuf,
+        session: Uuid,
+        to_bin: bool,
+    },
+    AppendLine {
+        folder: PathBuf,
+        session: Uuid,
+        line: Value,
+    },
+}
+
+fn dispatch(request: Request) -> StorageResult<Value> {
+    let value = match request {
+        Request::DefaultRoot => json!(campaigns::default_root()?),
+        Request::CampaignList { root } => json!(campaigns::load(&root)?),
+        Request::CampaignCreate {
+            root,
+            name,
+            server_name,
+        } => json!(campaigns::create(&root, name, server_name)?),
+        Request::MigrateLegacy {
+            root,
+            archive,
+            feeds,
+        } => {
+            campaigns::migrate_legacy(&root, &archive, &feeds)?;
+            json!(true)
+        }
+        Request::Relocate {
+            source,
+            destination,
+        } => {
+            campaigns::relocate(&source, &destination)?;
+            json!(true)
+        }
+        Request::Directory { path } => {
+            archive::directory(&path)?;
+            json!(true)
+        }
+        Request::ReadJson { path } => archive::read_json(&path)?,
+        Request::WriteJson { path, value } => {
+            archive::write_json(&path, &value)?;
+            json!(true)
+        }
+        Request::CompleteLines { path } => json!(archive::read_complete_lines(&path)?),
+        Request::ArchiveLoad { folder } => json!(archive::load(&folder)?),
+        Request::ListPackages { folder } => json!(archive::list_packages(&folder)?),
+        Request::PreparePackage { folder, session } => {
+            json!(archive::prepare_package(&folder, session)?)
+        }
+        Request::MoveSession {
+            folder,
+            session,
+            to_bin,
+        } => {
+            archive::move_session(&folder, session, to_bin)?;
+            json!(true)
+        }
+        Request::AppendLine {
+            folder,
+            session,
+            line,
+        } => {
+            archive::append_line(&folder, session, &line)?;
+            json!(true)
+        }
+    };
+    Ok(value)
+}
+
+fn c_string(value: String) -> *mut c_char {
+    match CString::new(value.replace('\0', "\u{FFFD}")) {
+        Ok(text) => text.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn call_notes_storage_request(data: *const u8, length: usize) -> *mut c_char {
+    let response = std::panic::catch_unwind(|| -> StorageResult<Value> {
+        if data.is_null() || length > isize::MAX as usize {
+            return Err(invalid("Invalid storage request."));
+        }
+        let bytes = unsafe { slice::from_raw_parts(data, length) };
+        dispatch(serde_json::from_slice(bytes)?)
+    });
+    let body = match response {
+        Ok(Ok(value)) => json!({ "value": value }),
+        Ok(Err(error)) => json!({ "error": error.to_string() }),
+        Err(_) => {
+            json!({ "error": "The transcript storage backend could not complete the request." })
+        }
+    };
+    c_string(body.to_string())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn call_notes_storage_append(
+    path: *const c_char,
+    data: *const u8,
+    length: usize,
+    journal: bool,
+) -> *mut c_char {
+    let response = std::panic::catch_unwind(|| -> StorageResult<()> {
+        if path.is_null() || (data.is_null() && length != 0) || length > isize::MAX as usize {
+            return Err(invalid("Invalid transcript append request."));
+        }
+        let filename = unsafe { CStr::from_ptr(path) }.to_str()?;
+        let bytes = if length == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(data, length) }
+        };
+        archive::append(Path::new(filename), bytes, journal)
+    });
+    match response {
+        Ok(Ok(())) => std::ptr::null_mut(),
+        Ok(Err(error)) => c_string(error.to_string()),
+        Err(_) => c_string("The transcript storage backend could not append to the file.".into()),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn call_notes_storage_free(value: *mut c_char) {
+    if !value.is_null() {
+        drop(unsafe { CString::from_raw(value) });
+    }
+}

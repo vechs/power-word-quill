@@ -3,6 +3,7 @@ import Foundation
 enum TranscriptCorrection {
     case actor(String?)
     case text(String)
+    case speaker(String)
 }
 
 struct TranscriptFeedRecord: Codable {
@@ -13,6 +14,7 @@ struct TranscriptFeedRecord: Codable {
     let start_ms: Int?
     let end_ms: Int?
     let speaker: String?
+    let speaker_durations_ms: [String: Int]?
     let actor: String?
     let text: String?
     let ref: Int?
@@ -25,6 +27,7 @@ struct TranscriptFeedRecord: Codable {
         start_ms = start
         end_ms = max(start, Int((offset + Double(line.durationMs ?? 0)).rounded()))
         speaker = line.speaker
+        speaker_durations_ms = line.speakerDurationsMs.flatMap { $0.count > 1 ? $0 : nil }
         actor = line.actor
         text = line.text
         ref = nil
@@ -36,14 +39,20 @@ struct TranscriptFeedRecord: Codable {
         type = .correction
         start_ms = nil
         end_ms = nil
-        speaker = nil
+        speaker_durations_ms = nil
         switch correction {
         case .actor(let value):
             actor = value
             text = nil
+            speaker = nil
         case .text(let value):
             actor = nil
             text = value
+            speaker = nil
+        case .speaker(let value):
+            actor = nil
+            text = nil
+            speaker = value
         }
     }
 
@@ -54,14 +63,16 @@ struct TranscriptFeedRecord: Codable {
         try data.encodeIfPresent(start_ms, forKey: .start_ms)
         try data.encodeIfPresent(end_ms, forKey: .end_ms)
         try data.encodeIfPresent(speaker, forKey: .speaker)
+        try data.encodeIfPresent(speaker_durations_ms, forKey: .speaker_durations_ms)
         try data.encodeIfPresent(ref, forKey: .ref)
         try data.encodeIfPresent(text, forKey: .text)
-        if type == .speech || text == nil { try data.encode(actor, forKey: .actor) }
+        if type == .speech || (speaker == nil && text == nil) { try data.encode(actor, forKey: .actor) }
     }
 
     var correction: TranscriptCorrection? {
         guard type == .correction else { return nil }
         if let text { return .text(text) }
+        if let speaker { return .speaker(speaker) }
         return .actor(actor)
     }
 }
@@ -98,12 +109,10 @@ final class TranscriptFeed {
     }
 
     nonisolated static func read(_ journal: URL) throws -> [TranscriptFeedEntry] {
-        let contents: Data
-        do { contents = try Data(contentsOf: journal) }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
-        guard let lastLine = contents.lastIndex(of: 0x0a) else { return [] }
         let decoder = JSONDecoder()
-        return try contents[..<lastLine].split(separator: 0x0a).map { try decoder.decode(TranscriptFeedEntry.self, from: Data($0)) }
+        return try RustTranscriptStorage.readCompleteLines(of: journal).map {
+            try decoder.decode(TranscriptFeedEntry.self, from: $0)
+        }
     }
 
     func contains(_ lineID: UUID) -> Bool { sequences[lineID] != nil }
@@ -176,33 +185,12 @@ final class TranscriptFeed {
 
     private func add(_ entry: TranscriptFeedEntry) throws {
         let bytes = try Self.encode(entry)
-        if FileManager.default.fileExists(atPath: journal.path) {
-            // If a failed write interrupted the last line, discard that internal fragment
-            // before writing another record. The public feed is recovered separately.
-            let file = try FileHandle(forUpdating: journal)
-            defer { try? file.close() }
-            let end = try file.seekToEnd()
-            if end > 0 {
-                try file.seek(toOffset: end - 1)
-                if try file.read(upToCount: 1)?.first != 0x0a {
-                    let data = try Data(contentsOf: journal, options: .mappedIfSafe)
-                    let lastComplete = data.lastIndex(of: 0x0a).map { $0 + 1 } ?? 0
-                    try file.truncate(atOffset: UInt64(lastComplete))
-                }
-            }
-            try file.seekToEnd()
-            try file.write(contentsOf: bytes)
-        } else {
-            try bytes.write(to: journal, options: .atomic)
-        }
+        try RustTranscriptStorage.append(bytes, to: journal, journal: true)
         entries.append(entry)
     }
 
     private static func append(_ bytes: Data, to url: URL) throws {
-        let file = try FileHandle(forWritingTo: url)
-        defer { try? file.close() }
-        try file.seekToEnd()
-        try file.write(contentsOf: bytes)
+        try RustTranscriptStorage.append(bytes, to: url)
     }
 
     private static func encode(_ value: some Encodable) throws -> Data {
