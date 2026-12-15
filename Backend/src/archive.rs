@@ -1,4 +1,4 @@
-use crate::{exists, invalid, StorageResult};
+use crate::{StorageResult, exists, invalid};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -147,11 +147,11 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
                         line["originalText"] = line["text"].clone();
                     }
                     line["text"] = text.clone();
-                } else if let Some(speaker) =
-                    correction.get("speaker").filter(|value| value.is_string())
-                {
+                }
+                if let Some(speaker) = correction.get("speaker").filter(|value| value.is_string()) {
                     line["speaker"] = speaker.clone();
-                } else if let Some(actor) = correction.get("actor") {
+                }
+                if let Some(actor) = correction.get("actor") {
                     line["actor"] = actor.clone();
                 }
             }

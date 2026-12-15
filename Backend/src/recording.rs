@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{CStr, CString, c_char};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::slice;
@@ -10,6 +10,7 @@ const BLOCK: i64 = 1_600;
 
 pub struct Recorder {
     path: PathBuf,
+    aiff: bool,
     file: Option<NamedTempFile>,
     host_start: f64,
     blocks: BTreeMap<i64, [f32; BLOCK as usize]>,
@@ -24,9 +25,17 @@ impl Recorder {
             io::Error::new(io::ErrorKind::InvalidInput, "Missing recording parent")
         })?;
         let mut file = NamedTempFile::new_in(parent)?;
-        file.write_all(&wav_header(0))?;
+        let aiff = path
+            .extension()
+            .is_some_and(|ext| ext == "aiff" || ext == "aif");
+        if aiff {
+            file.write_all(&aiff_header(0))?;
+        } else {
+            file.write_all(&wav_header(0))?;
+        }
         Ok(Self {
             path,
+            aiff,
             file: Some(file),
             host_start,
             blocks: BTreeMap::new(),
@@ -79,15 +88,22 @@ impl Recorder {
     }
 
     fn write_block(&mut self, count: i64) -> io::Result<()> {
-        if (self.written + count) * 2 > i64::from(u32::MAX - 36) {
-            return Err(io::Error::other("Recording is too large for a WAV file"));
+        if (self.written + count) * 2 > i64::from(u32::MAX - 46) {
+            return Err(io::Error::other(
+                "Recording exceeds the PCM container size limit",
+            ));
         }
         let samples = self.blocks.get(&(self.written / BLOCK));
         let mut bytes = [0; 2 * BLOCK as usize];
         for index in 0..count as usize {
             let sample = samples.map_or(0.0, |samples| samples[index]);
             let pcm = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
-            bytes[index * 2..index * 2 + 2].copy_from_slice(&pcm.to_le_bytes());
+            let encoded = if self.aiff {
+                pcm.to_be_bytes()
+            } else {
+                pcm.to_le_bytes()
+            };
+            bytes[index * 2..index * 2 + 2].copy_from_slice(&encoded);
         }
         self.file
             .as_mut()
@@ -117,7 +133,12 @@ impl Recorder {
             return Ok(false);
         }
         file.seek(SeekFrom::Start(0))?;
-        file.write_all(&wav_header((self.written * 2) as u32))?;
+        let bytes = (self.written * 2) as u32;
+        if self.aiff {
+            file.write_all(&aiff_header(bytes))?;
+        } else {
+            file.write_all(&wav_header(bytes))?;
+        }
         file.as_file().sync_all()?;
         file.persist_noclobber(&self.path)?;
         Ok(true)
@@ -131,6 +152,22 @@ fn wav_header(bytes: u32) -> [u8; 44] {
     header[24..28].copy_from_slice(&RATE.to_le_bytes());
     header[28..32].copy_from_slice(&(RATE * 2).to_le_bytes());
     header[40..44].copy_from_slice(&bytes.to_le_bytes());
+    header
+}
+
+fn aiff_header(bytes: u32) -> [u8; 54] {
+    let mut header = [0; 54];
+    header[..4].copy_from_slice(b"FORM");
+    header[4..8].copy_from_slice(&(bytes + 46).to_be_bytes());
+    header[8..16].copy_from_slice(b"AIFFCOMM");
+    header[16..20].copy_from_slice(&18_u32.to_be_bytes());
+    header[20..22].copy_from_slice(&1_u16.to_be_bytes());
+    header[22..26].copy_from_slice(&(bytes / 2).to_be_bytes());
+    header[26..28].copy_from_slice(&16_u16.to_be_bytes());
+    // 16 kHz as the 80-bit extended precision sample rate required by AIFF.
+    header[28..38].copy_from_slice(&[0x40, 0x0c, 0xfa, 0, 0, 0, 0, 0, 0, 0]);
+    header[38..42].copy_from_slice(b"SSND");
+    header[42..46].copy_from_slice(&(bytes + 8).to_be_bytes());
     header
 }
 

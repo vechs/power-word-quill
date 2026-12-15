@@ -1,7 +1,7 @@
-use crate::{archive, campaigns, invalid, StorageResult};
+use crate::{StorageResult, archive, campaigns, invalid};
 use serde::Deserialize;
-use serde_json::{json, Value};
-use std::ffi::{c_char, CStr, CString};
+use serde_json::{Value, json};
+use std::ffi::{CStr, CString, c_char};
 use std::path::{Path, PathBuf};
 use std::slice;
 use uuid::Uuid;
@@ -17,6 +17,13 @@ enum Request {
         root: PathBuf,
         name: String,
         server_name: String,
+    },
+    CampaignUpdate {
+        root: PathBuf,
+        id: Uuid,
+        name: String,
+        server_name: String,
+        channel_members: Vec<String>,
     },
     MigrateLegacy {
         root: PathBuf,
@@ -71,6 +78,19 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             name,
             server_name,
         } => json!(campaigns::create(&root, name, server_name)?),
+        Request::CampaignUpdate {
+            root,
+            id,
+            name,
+            server_name,
+            channel_members,
+        } => json!(campaigns::update(
+            &root,
+            id,
+            name,
+            server_name,
+            channel_members
+        )?),
         Request::MigrateLegacy {
             root,
             archive,

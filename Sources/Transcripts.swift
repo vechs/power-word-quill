@@ -1,6 +1,6 @@
 import Foundation
 
-struct TranscriptLine: Codable, Identifiable {
+struct TranscriptLine: Codable, Identifiable, Sendable {
     let id: UUID
     let session: UUID
     let sessionStart: Date
@@ -12,9 +12,15 @@ struct TranscriptLine: Codable, Identifiable {
     var actor: String? = nil
     var originalText: String? = nil
     var speakerDurationsMs: [String: Int]? = nil
+    var audioSessionID: UUID? = nil
+    var recordingOffset: TimeInterval? = nil
 
     mutating func apply(_ correction: TranscriptCorrection) {
         switch correction {
+        case .entry(let speaker, let actor, let text):
+            if let speaker { apply(.speaker(speaker)) }
+            if let actor { apply(.actor(actor)) }
+            if let text { apply(.text(text)) }
         case .actor(let value): actor = value
         case .speaker(let value): speaker = value
         case .text(let value):
@@ -55,20 +61,48 @@ struct TranscriptPanelRow: Identifiable {
     }
 }
 
-struct TranscriptSession: Identifiable {
+struct MergedSessionMetadata: Codable, Sendable {
+    let name: String
+    let start: Date
+    let lastTranscribed: Date
+}
+
+struct TranscriptSession: Identifiable, Sendable {
     let id: UUID
     let start: Date
+    let lastTranscribed: Date
+    let name: String?
 
-    static func list(lines: [TranscriptLine], recordings: [UUID: TranscriptRecording]) -> [Self] {
+    static func list(lines: [TranscriptLine], recordings: [UUID: TranscriptRecording],
+                     merged: [UUID: MergedSessionMetadata] = [:]) -> [Self] {
         var starts = recordings.mapValues(\.start)
-        for line in lines { starts[line.session] = line.sessionStart }
-        return starts.map { Self(id: $0.key, start: $0.value) }.sorted {
-            ($0.start, $0.id.uuidString) > ($1.start, $1.id.uuidString)
+        var latest = starts
+        for line in lines {
+            starts[line.session] = line.sessionStart
+            latest[line.session] = max(latest[line.session] ?? line.time, line.time)
         }
+        for (id, item) in merged {
+            starts[id] = item.start
+            latest[id] = item.lastTranscribed
+        }
+        let calendar = Calendar.current
+        return starts.map { id, start in
+            Self(id: id, start: start, lastTranscribed: latest[id] ?? start, name: merged[id]?.name)
+        }.sorted {
+            let firstDay = calendar.startOfDay(for: $0.lastTranscribed)
+            let secondDay = calendar.startOfDay(for: $1.lastTranscribed)
+            if firstDay != secondDay { return firstDay > secondDay }
+            if ($0.name != nil) != ($1.name != nil) { return $0.name != nil }
+            return ($0.lastTranscribed, $0.id.uuidString) > ($1.lastTranscribed, $1.id.uuidString)
+        }
+    }
+
+    var displayName: String {
+        name ?? start.formatted(date: .abbreviated, time: .standard)
     }
 }
 
-struct TranscriptHighlight: Codable, Identifiable, Equatable {
+struct TranscriptHighlight: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     let lineID: UUID
     let location: Int
@@ -106,12 +140,13 @@ struct TranscriptHighlight: Codable, Identifiable, Equatable {
     }
 }
 
-struct TranscriptRecording: Equatable {
+struct TranscriptRecording: Equatable, Sendable {
     let start: Date
     let url: URL
+    var codec: RecordingCodec = .wav
 }
 
-struct TranscriptArchive {
+struct TranscriptArchive: Sendable {
     let folder: URL
     private var bin: URL { folder.appendingPathComponent("Bin", isDirectory: true) }
     private var actorsFile: URL { folder.appendingPathComponent("actors.json") }
@@ -155,20 +190,48 @@ struct TranscriptArchive {
         return recordings
     }
 
-    func prepareRecording(for session: UUID, start: Date) throws -> URL {
+    func prepareRecording(for session: UUID, start: Date, codec: RecordingCodec = .wav) throws -> URL {
         let package = try preparePackage(for: session)
         try write(start, to: package.appendingPathComponent("recording-start.json"))
-        return package.appendingPathComponent("recording.wav")
+        try write(codec, to: package.appendingPathComponent("recording-format.json"))
+        return package.appendingPathComponent("recording." + codec.rawValue)
+    }
+
+    func finalizeRecording(for session: UUID, codec: RecordingCodec) throws {
+        let location = package(for: session, inBin: false)
+        let original = location.appendingPathComponent("recording.wav")
+        let output = location.appendingPathComponent("recording." + codec.rawValue)
+        try RecordingConversion.transcode(original, to: output, codec: codec)
+        try write(codec, to: location.appendingPathComponent("recording-format.json"))
+        try? FileManager.default.removeItem(at: original)
     }
 
     func recording(for session: UUID, inBin: Bool = false) throws -> TranscriptRecording? {
         let package = package(for: session, inBin: inBin)
-        let url = package.appendingPathComponent("recording.wav")
+        let codec: RecordingCodec = try RustTranscriptStorage.optionalValue("read_json", [
+            "path": package.appendingPathComponent("recording-format.json").path,
+        ]) ?? .wav
+        let url = package.appendingPathComponent("recording." + codec.rawValue)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let start: Date = try RustTranscriptStorage.value("read_json", [
             "path": package.appendingPathComponent("recording-start.json").path,
         ])
-        return TranscriptRecording(start: start, url: url)
+        return TranscriptRecording(start: start, url: url, codec: codec)
+    }
+
+    func loadMergedSessions(inBin: Bool = false) throws -> [UUID: MergedSessionMetadata] {
+        var sessions: [UUID: MergedSessionMetadata] = [:]
+        for item in try packages(inBin: inBin) {
+            guard let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent) else { continue }
+            sessions[id] = try RustTranscriptStorage.optionalValue("read_json", [
+                "path": item.appendingPathComponent("merged-session.json").path,
+            ])
+        }
+        return sessions
+    }
+
+    func writeMergedSession(_ metadata: MergedSessionMetadata, for id: UUID) throws {
+        try write(metadata, to: preparePackage(for: id).appendingPathComponent("merged-session.json"))
     }
 
     func loadBinnedEntries(for session: UUID) throws -> Set<UUID> {
