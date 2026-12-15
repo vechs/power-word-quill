@@ -12,6 +12,13 @@ struct Speech {
     let time: Date
     let speaker: String
     let speakerNames: Set<String>
+    var speakerCounts: [String: Int] = [:]
+
+    var dominantSpeaker: String? {
+        speakerCounts.sorted { lhs, rhs in
+            lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+        }.first?.key
+    }
 }
 
 struct IgnoredSpeakers: Equatable, Sendable {
@@ -45,7 +52,8 @@ struct IgnoredSpeakers: Equatable, Sendable {
         guard !included.isEmpty else { return nil }
         guard included != item.speakerNames else { return item }
         return Speech(source: item.source, samples: item.samples, time: item.time,
-                      speaker: included.sorted().joined(separator: " / "), speakerNames: included)
+                      speaker: included.sorted().joined(separator: " / "), speakerNames: included,
+                      speakerCounts: item.speakerCounts.filter { included.contains($0.key) })
     }
 }
 
@@ -120,77 +128,46 @@ struct AudioNormalizer {
     }
 }
 
-struct SpeechGate {
+final class SpeechGate {
     static let rate = 16_000
+    private let gate = call_notes_gate_new()!
+
+    deinit { call_notes_gate_free(gate) }
+
     static func threshold(for source: AudioSource) -> Float {
-        switch source {
-        case .microphone: 0.004
-        case .discord: 0.006
+        call_notes_speech_threshold(source == .microphone)
+    }
+
+    func ingest(_ samples: [Float], time: Date, source: AudioSource, remote: Set<String>, rms: Float, remoteSpeechPresent: Bool = false) -> Speech? {
+        let names = remote.isEmpty ? "[]" : (try? JSONEncoder().encode(remote)).map {
+            String(decoding: $0, as: UTF8.self)
+        } ?? "[]"
+        return samples.withUnsafeBufferPointer {
+            unpack(call_notes_gate_ingest(gate, $0.baseAddress, $0.count, time.timeIntervalSinceReferenceDate,
+                                          source == .microphone, names, rms, remoteSpeechPresent), source: source)
         }
     }
 
-    private var lead: [Float] = []
-    private var utterance: [Float] = []
-    private var start = Date()
-    private var voicedSamples = 0
-    private var micWithoutDiscord = 0
-    private var silence = 0
-    private var speakers = Set<String>()
-    private var overlap = false
-
-    mutating func ingest(_ samples: [Float], time: Date, source: AudioSource, remote: Set<String>, rms: Float, remoteSpeechPresent: Bool = false) -> Speech? {
-        let voiced = rms >= Self.threshold(for: source)
-        var previous: Speech?
-        if voiced, source == .discord, voicedSamples >= 3_200, speakers.count == 1,
-           remote.count == 1, speakers.isDisjoint(with: remote) {
-            previous = finish(source)
-        }
-        if voiced {
-            if utterance.isEmpty {
-                start = time.addingTimeInterval(-Double(lead.count) / Double(Self.rate))
-                utterance = lead
-                lead.removeAll(keepingCapacity: true)
-            }
-            voicedSamples += samples.count
-            if source == .microphone, !remoteSpeechPresent { micWithoutDiscord += samples.count }
-            silence = 0
-            speakers.formUnion(remote)
-            overlap = overlap || remote.count > 1
-        } else if utterance.isEmpty {
-            lead.append(contentsOf: samples)
-            if lead.count > 3_200 { lead.removeFirst(lead.count - 3_200) }
-            return nil
-        } else {
-            silence += samples.count
-        }
-        utterance.append(contentsOf: samples)
-        if silence >= 8_000 || utterance.count >= 6 * Self.rate {
-            return finish(source)
-        }
-        return previous
+    func finish(_ source: AudioSource) -> Speech? {
+        unpack(call_notes_gate_finish(gate, source == .microphone), source: source)
     }
 
-    mutating func finish(_ source: AudioSource) -> Speech? {
-        defer {
-            utterance.removeAll(keepingCapacity: true)
-            voicedSamples = 0
-            micWithoutDiscord = 0
-            silence = 0
-            speakers.removeAll(keepingCapacity: true)
-            overlap = false
+    private func unpack(_ packet: OpaquePointer?, source: AudioSource) -> Speech? {
+        guard let packet else { return nil }
+        defer { call_notes_packet_free(packet) }
+        guard let json = call_notes_packet_metadata(packet) else { return nil }
+        defer { call_notes_audio_text_free(json) }
+        struct Metadata: Decodable {
+            let time: Double
+            let speaker: String
+            let speaker_counts: [String: Int]
         }
-        guard voicedSamples >= 3_200 else { return nil }
-        let speaker: String
-        if source == .microphone {
-            speaker = micWithoutDiscord >= 3_200 ? "Nettle" : "Microphone"
-        } else if overlap || speakers.count > 1 {
-            speaker = speakers.sorted().joined(separator: " / ")
-        } else {
-            speaker = speakers.first ?? "Discord speaker"
-        }
-        let trim = max(0, silence - 2_400)
-        return Speech(source: source, samples: Array(utterance.dropLast(trim)), time: start,
-                      speaker: speaker, speakerNames: speakers)
+        var count = 0
+        guard let metadata = try? JSONDecoder().decode(Metadata.self, from: Data(String(cString: json).utf8)),
+              let samples = call_notes_packet_samples(packet, &count) else { return nil }
+        return Speech(source: source, samples: Array(UnsafeBufferPointer(start: samples, count: count)),
+                      time: Date(timeIntervalSinceReferenceDate: metadata.time), speaker: metadata.speaker,
+                      speakerNames: Set(metadata.speaker_counts.keys), speakerCounts: metadata.speaker_counts)
     }
 }
 
@@ -199,20 +176,19 @@ final class WhisperEngine {
 
     init(useGPU: Bool = true, model: URL? = Bundle.main.url(forResource: "ggml-small.en-q5_1", withExtension: "bin")) throws {
         guard let model,
-              let context = call_whisper_open(model.path, useGPU) else {
+              let context = call_notes_whisper_open(model.path, useGPU) else {
             throw AppError.message("Whisper could not load the bundled model. Rebuild Call Notes and try again.")
         }
         self.context = context
     }
 
-    deinit { call_whisper_close(context) }
+    deinit { call_notes_whisper_close(context) }
 
     func decode(_ samples: [Float]) throws -> String {
-        let prompt = "Raduemia. The Raduemian Codex. Article, subsection, Warden, Magistrate, the Sundering."
         guard let result = samples.withUnsafeBufferPointer({
-            call_whisper_decode(context, $0.baseAddress, Int32($0.count), prompt)
+            call_notes_whisper_decode(context, $0.baseAddress, $0.count)
         }) else { throw AppError.message("Whisper could not decode a speech segment.") }
-        defer { call_whisper_free_text(result) }
+        defer { call_notes_audio_text_free(result) }
         return String(cString: result).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

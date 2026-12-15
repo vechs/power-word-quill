@@ -55,7 +55,7 @@ for config in [hardware, playback] {
     check((1_550...1_650).contains(samples.count), "Resampled 100ms to ~1,600 frames, got \(samples.count)")
     let rms = vDSP.rootMeanSquare(samples)
     check(rms >= SpeechGate.threshold(for: .microphone) && rms < 0.012, "Quiet signal survives conversion and gate: \(rms)")
-    var gate = SpeechGate()
+    let gate = SpeechGate()
     let time = Date()
     for _ in 0..<4 {
         _ = gate.ingest(samples, time: time, source: .microphone, remote: [], rms: rms)
@@ -71,7 +71,7 @@ try wav.read(into: pcm)
 let clip = pcm.floatChannelData!.pointee
 let seconds = Double(pcm.frameLength) / pcm.format.sampleRate
 var micConverter = AudioNormalizer()
-var gate = SpeechGate()
+let gate = SpeechGate()
 var utterances: [Speech] = []
 let chunk = 2_205
 let totalFrames = Int((seconds + 0.7) * hardware.sampleRate)

@@ -1,11 +1,32 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SpeakerPreferences: View {
     @ObservedObject var call: CallSession
     @ViewState private var name = ""
+    @ViewState private var choosingFolder = false
+    @ViewState private var folderError: String?
 
     var body: some View {
         Form {
+            Section("Transcripts") {
+                LabeledContent("Transcript folder") {
+                    Text(call.transcriptRoot.path)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(call.transcriptRoot.path)
+                }
+                Button("Choose Folder…") { choosingFolder = true }
+                    .disabled(call.state != .idle || call.movingTranscriptRoot || call.hasPendingFeedWrites || call.exportingZIP)
+                if call.movingTranscriptRoot { ProgressView("Moving campaign transcripts…") }
+                if let folderError {
+                    Label(folderError, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+                }
+            }
+            Section("Editing") {
+                Picker("Submit transcript edits with", selection: $call.transcriptSubmitKey) {
+                    ForEach(TranscriptSubmitKey.allCases) { Text($0.rawValue).tag($0) }
+                }
+            }
             Section {
                 HStack {
                     TextField("Discord display name", text: $name)
@@ -41,7 +62,21 @@ struct SpeakerPreferences: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 490, height: 390)
+        .frame(width: 540, height: 520)
+        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url):
+                Task {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    folderError = nil
+                    do { try await call.changeTranscriptRoot(to: url) }
+                    catch { folderError = error.localizedDescription }
+                }
+            case .failure(let error):
+                folderError = error.localizedDescription
+            }
+        }
     }
 
     private var canAdd: Bool {

@@ -1,0 +1,501 @@
+use crate::{archive, exists, invalid, StorageResult};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs::{self, File};
+use std::io::{self, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
+
+const CATALOG: &str = ".call-notes-campaigns.json";
+const ARCHIVE: &str = ".callnotes";
+const LEGACY_NAME: &str = "PF2E";
+const LEGACY_SERVER: &str = "Come Hell or Highwater";
+const LEGACY_ID: Uuid = Uuid::from_u128(0x064ffa50_b272_49bc_b892_1adc08906f2e);
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Campaign {
+    pub id: Uuid,
+    pub name: String,
+    pub server_name: String,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Catalog {
+    campaigns: Vec<Campaign>,
+    legacy_migrated: bool,
+}
+
+impl Catalog {
+    fn read(root: &Path) -> StorageResult<Self> {
+        let value = archive::read_json(&root.join(CATALOG))?;
+        let result: Self = if value.is_null() {
+            Self::default()
+        } else {
+            serde_json::from_value(value)?
+        };
+        for campaign in &result.campaigns {
+            validate_name(&campaign.name)?;
+        }
+        Ok(result)
+    }
+
+    fn write(&self, root: &Path) -> StorageResult<()> {
+        archive::write_json(&root.join(CATALOG), &serde_json::to_value(self)?)
+    }
+}
+
+pub fn default_root() -> StorageResult<PathBuf> {
+    let documents = dirs::document_dir()
+        .or_else(|| dirs::home_dir().map(|home| home.join("Documents")))
+        .ok_or_else(|| invalid("The current account does not have a Documents folder."))?;
+    Ok(documents.join("Transcripts"))
+}
+
+pub fn load(root: &Path) -> StorageResult<Vec<Campaign>> {
+    let mut campaigns = Catalog::read(root)?.campaigns;
+    campaigns.sort_by_cached_key(|campaign| folded(&campaign.name));
+    Ok(campaigns)
+}
+
+fn folded(value: &str) -> String {
+    value.trim().to_lowercase()
+}
+
+fn validate_name(name: &str) -> StorageResult<()> {
+    if name.trim() != name
+        || name.is_empty()
+        || name.ends_with('.')
+        || name.starts_with('.')
+        || name.encode_utf16().count() > 160
+        || name
+            .chars()
+            .any(|character| character.is_control() || "<>:\"/\\|?*".contains(character))
+    {
+        return Err(invalid(
+            "Use a campaign name that can be a folder name on macOS, Windows and Linux.",
+        ));
+    }
+    let device = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let device_prefix = |prefix| {
+        device.strip_prefix(prefix).is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    };
+    if matches!(
+        device.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || device_prefix("COM")
+        || device_prefix("LPT")
+    {
+        return Err(invalid("That campaign name is reserved by Windows."));
+    }
+    Ok(())
+}
+
+pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<Campaign> {
+    archive::directory(root)?;
+    let name = name.trim().to_owned();
+    let server_name = server_name.trim().to_owned();
+    validate_name(&name)?;
+    if server_name.is_empty() {
+        return Err(invalid("Enter the Discord server name."));
+    }
+
+    let mut catalog = Catalog::read(root)?;
+    if catalog
+        .campaigns
+        .iter()
+        .any(|campaign| folded(&campaign.name) == folded(&name))
+        || exists(&root.join(&name))?
+    {
+        return Err(invalid(
+            "A campaign or folder with that name already exists.",
+        ));
+    }
+    let campaign = Campaign {
+        id: Uuid::new_v4(),
+        name,
+        server_name,
+    };
+    catalog.campaigns.push(campaign.clone());
+    // The archive initializes the folder before use. Writing the registry first
+    // avoids an unregistered campaign if the app closes between operations.
+    catalog.write(root)?;
+    Ok(campaign)
+}
+
+fn entries(path: &Path) -> StorageResult<Vec<PathBuf>> {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(entries
+        .map(|entry| entry.map(|item| item.path()))
+        .collect::<io::Result<_>>()?)
+}
+
+fn same_file_contents(first: &Path, second: &Path) -> StorageResult<bool> {
+    if fs::metadata(first)?.len() != fs::metadata(second)?.len() {
+        return Ok(false);
+    }
+    let (mut first, mut second) = (
+        BufReader::new(File::open(first)?),
+        BufReader::new(File::open(second)?),
+    );
+    let (mut left, mut right) = ([0u8; 65_536], [0u8; 65_536]);
+    loop {
+        let count = first.read(&mut left)?;
+        if count == 0 {
+            return Ok(true);
+        }
+        second.read_exact(&mut right[..count])?;
+        if left[..count] != right[..count] {
+            return Ok(false);
+        }
+    }
+}
+
+fn copy_tree(source: &Path, target: &Path) -> StorageResult<()> {
+    let kind = fs::symlink_metadata(source)?.file_type();
+    if kind.is_dir() {
+        if exists(target)? && !fs::symlink_metadata(target)?.file_type().is_dir() {
+            return Err(invalid(format!(
+                "A different item already exists at {}.",
+                target.display()
+            )));
+        }
+        archive::directory(target)?;
+        for child in entries(source)? {
+            copy_tree(
+                &child,
+                &target.join(child.file_name().expect("directory entry has a name")),
+            )?;
+        }
+    } else if kind.is_file() {
+        if exists(target)? {
+            if fs::symlink_metadata(target)?.is_file() && same_file_contents(source, target)? {
+                return Ok(());
+            }
+            return Err(invalid(format!(
+                "A different file already exists at {}.",
+                target.display()
+            )));
+        }
+        let folder = target
+            .parent()
+            .ok_or_else(|| invalid("A storage file has no enclosing folder."))?;
+        archive::directory(folder)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(folder)?;
+        io::copy(&mut File::open(source)?, temporary.as_file_mut())?;
+        temporary.as_file_mut().sync_all()?;
+        temporary.persist_noclobber(target)?;
+    } else {
+        return Err(invalid(format!(
+            "Transcript migration cannot copy {}.",
+            source.display()
+        )));
+    }
+    Ok(())
+}
+
+fn is_session(path: &Path, ext: &str) -> bool {
+    path.extension().is_some_and(|extension| extension == ext)
+        && path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| Uuid::parse_str(stem).is_ok())
+}
+
+pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> StorageResult<()> {
+    let mut catalog = Catalog::read(root)?;
+    if catalog.legacy_migrated {
+        return Ok(());
+    }
+    let archives: Vec<_> = entries(old_archive)?
+        .into_iter()
+        .filter(|path| {
+            is_session(path, "jsonl")
+                || is_session(path, "session")
+                || path
+                    .file_name()
+                    .is_some_and(|name| name == "Bin" || name == "actors.json")
+        })
+        .collect();
+    let feeds: Vec<_> = entries(old_feeds)?
+        .into_iter()
+        .filter(|path| is_session(path, "jsonl"))
+        .collect();
+
+    if !archives.is_empty() || !feeds.is_empty() {
+        let campaign = match catalog
+            .campaigns
+            .iter()
+            .find(|campaign| folded(&campaign.name) == folded(LEGACY_NAME))
+        {
+            Some(existing) if folded(&existing.server_name) == folded(LEGACY_SERVER) => {
+                existing.clone()
+            }
+            Some(_) => {
+                return Err(invalid(
+                    "PF2E already exists with a different Discord server.",
+                ))
+            }
+            None => {
+                let campaign = Campaign {
+                    id: LEGACY_ID,
+                    name: LEGACY_NAME.into(),
+                    server_name: LEGACY_SERVER.into(),
+                };
+                catalog.campaigns.push(campaign.clone());
+                campaign
+            }
+        };
+        let destination = root.join(&campaign.name);
+        let archive = destination.join(ARCHIVE);
+        for source in archives {
+            let basename = source.file_name().expect("legacy archive entry has a name");
+            copy_tree(&source, &archive.join(basename))?;
+        }
+        for source in feeds {
+            let basename = source.file_name().expect("feed entry has a name");
+            let target = destination.join(basename);
+            copy_tree(&source, &target)?;
+            recover_feed(&archive, &target)?;
+        }
+    }
+    catalog.legacy_migrated = true;
+    catalog.write(root)
+}
+
+fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
+    let Some(id) = file
+        .file_stem()
+        .and_then(|item| item.to_str())
+        .and_then(|id| Uuid::parse_str(id).ok())
+    else {
+        return Ok(());
+    };
+    let basename = id.to_string().to_uppercase();
+    for folder in [archive_folder.to_owned(), archive_folder.join("Bin")] {
+        let package = archive::package(&folder, id);
+        if exists(&folder.join(format!("{basename}.jsonl")))?
+            || exists(&package.join("feed-journal.jsonl"))?
+            || exists(&package.join("transcript.jsonl"))?
+            || exists(&package.join("recording.wav"))?
+        {
+            return Ok(());
+        }
+    }
+    let lines = archive::read_complete_lines(file)?;
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let metadata = fs::metadata(file)?;
+    let time = metadata
+        .created()
+        .or_else(|_| metadata.modified())
+        .unwrap_or_else(|_| SystemTime::now());
+    let start = time
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        - 978_307_200.0;
+    let mut ids = std::collections::HashMap::new();
+    let mut contents = Vec::new();
+    for line in lines {
+        let mut record: Value = serde_json::from_str(&line)?;
+        if record["type"] == "speech" {
+            let sequence = record["seq"]
+                .as_u64()
+                .ok_or_else(|| invalid("Legacy transcript sequence is missing."))?;
+            let line_id = Uuid::new_v4();
+            ids.insert(sequence, line_id);
+            let offset = record["start_ms"].as_i64().unwrap_or(0);
+            let duration = record["end_ms"]
+                .as_i64()
+                .unwrap_or(offset)
+                .saturating_sub(offset)
+                .max(0);
+            let line = json!({
+                "id": line_id, "session": id, "sessionStart": start,
+                "time": start + offset as f64 / 1000.0, "speaker": record["speaker"],
+                "source": if record["speaker"] == "Nettle" { "Microphone" } else { "Discord" },
+                "text": record["text"], "durationMs": duration, "actor": record["actor"]
+            });
+            serde_json::to_writer(
+                &mut contents,
+                &json!({ "lineID": line_id, "line": line, "record": record, "publishAt": start }),
+            )?;
+        } else if record["type"] == "correction" {
+            let reference = record["ref"]
+                .as_u64()
+                .ok_or_else(|| invalid("Legacy correction reference is missing."))?;
+            let id = ids
+                .get(&reference)
+                .ok_or_else(|| invalid("Legacy correction has no original speech record."))?;
+            if !record["text"].is_null() || !record["speaker"].is_null() {
+                // The newest clients omit the unused actor field on these corrections.
+                if let Some(fields) = record.as_object_mut() {
+                    fields.remove("actor");
+                }
+            }
+            serde_json::to_writer(
+                &mut contents,
+                &json!({ "lineID": id, "record": record, "publishAt": start }),
+            )?;
+        } else {
+            return Err(invalid("Legacy JSONL contains an unknown record type."));
+        }
+        contents.push(b'\n');
+    }
+    let package = archive::prepare_package(archive_folder, id)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(&package)?;
+    temporary.write_all(&contents)?;
+    temporary.persist_noclobber(package.join("feed-journal.jsonl"))?;
+    Ok(())
+}
+
+pub fn relocate(source: &Path, destination: &Path) -> StorageResult<()> {
+    let source = source.canonicalize()?;
+    archive::directory(destination)?;
+    let destination = destination.canonicalize()?;
+    if source == destination {
+        return Ok(());
+    }
+    if source.starts_with(&destination) || destination.starts_with(&source) {
+        return Err(invalid(
+            "Choose a transcript folder separate from the current one.",
+        ));
+    }
+
+    let source_catalog = Catalog::read(&source)?;
+    let mut target_catalog = Catalog::read(&destination)?;
+    for campaign in &source_catalog.campaigns {
+        let target = destination.join(&campaign.name);
+        if let Some(existing) = target_catalog
+            .campaigns
+            .iter()
+            .find(|item| item.id == campaign.id || folded(&item.name) == folded(&campaign.name))
+        {
+            if existing != campaign {
+                return Err(invalid(format!(
+                    "{} conflicts with a campaign at the new location.",
+                    campaign.name
+                )));
+            }
+        } else {
+            target_catalog.campaigns.push(campaign.clone());
+        }
+        let old_folder = source.join(&campaign.name);
+        if exists(&old_folder)? {
+            copy_tree(&old_folder, &target)?;
+        }
+    }
+    target_catalog.legacy_migrated |= source_catalog.legacy_migrated;
+    target_catalog.write(&destination)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fresh_root_and_portable_names() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        assert!(load(root)?.is_empty());
+        for unsafe_name in [
+            "..", "/tmp", "AUX", "LPT3.txt", "Name.", "A\\B", "A/B", "A:B",
+        ] {
+            assert!(create(root, unsafe_name.into(), "Server".into()).is_err());
+        }
+        let campaign = create(root, "Table One".into(), "Server".into())?;
+        assert!(create(root, "table one".into(), "Server".into()).is_err());
+        assert_eq!(load(root)?, vec![campaign]);
+        Ok(())
+    }
+
+    #[test]
+    fn feed_only_sessions_keep_public_records_and_restore_corrections() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("Transcripts");
+        let feeds = directory.path().join("feeds");
+        archive::directory(&feeds)?;
+        let session = Uuid::new_v4().to_string().to_uppercase();
+        let feed = feeds.join(format!("{session}.jsonl"));
+        let records = concat!(
+            "{\"seq\":1,\"type\":\"speech\",\"start_ms\":5,\"end_ms\":88,\"speaker\":\"Unknown\",",
+            "\"actor\":\"A\",\"text\":\"old\"}\n",
+            "{\"seq\":2,\"type\":\"correction\",\"ref\":1,\"speaker\":\"Name\"}\n",
+            "{\"seq\":3,\"type\":\"correction\",\"ref\":1,\"actor\":null}\n",
+            "{\"seq\":4,\"type\":\"correction\",\"ref\":1,\"text\":\"new\"}\n"
+        );
+        fs::write(&feed, records)?;
+        migrate_legacy(&root, &directory.path().join("missing archive"), &feeds)?;
+        let destination = root.join("PF2E");
+        let lines = archive::load(&destination.join(ARCHIVE))?;
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["speaker"], "Name");
+        assert_eq!(lines[0]["actor"], Value::Null);
+        assert_eq!(lines[0]["originalText"], "old");
+        assert_eq!(lines[0]["text"], "new");
+        assert_eq!(lines[0]["durationMs"], 83);
+        assert_eq!(
+            fs::read(destination.join(format!("{session}.jsonl")))?,
+            records.as_bytes()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn migration_and_relocation_preserve_campaign_assets() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("Transcripts");
+        let old = directory.path().join("old");
+        let feeds = directory.path().join("feeds");
+        archive::directory(&feeds)?;
+        let session = Uuid::new_v4().to_string().to_uppercase();
+        let package = old.join(format!("{session}.session"));
+        archive::directory(&package)?;
+        fs::write(package.join("recording.wav"), b"fake data")?;
+        fs::write(old.join("actors.json"), b"[\"An Actor\"]")?;
+        fs::write(
+            feeds.join(format!("{session}.jsonl")),
+            b"already-published\n",
+        )?;
+        migrate_legacy(&root, &old, &feeds)?;
+        migrate_legacy(&root, &old, &feeds)?;
+        assert_eq!(load(&root)?[0].server_name, LEGACY_SERVER);
+        let migrated = root.join("PF2E");
+        let public = migrated.join(format!("{session}.jsonl"));
+        assert_eq!(fs::read(public)?, b"already-published\n");
+        assert_eq!(
+            fs::read(
+                migrated
+                    .join(".callnotes")
+                    .join(format!("{session}.session"))
+                    .join("recording.wav")
+            )?,
+            b"fake data"
+        );
+        let target = directory.path().join("Different Documents");
+        relocate(&root, &target)?;
+        relocate(&root, &target)?;
+        assert_eq!(load(&target)?, load(&root)?);
+        assert!(target.join("PF2E/.callnotes/actors.json").exists());
+        assert!(old.join("actors.json").exists());
+        Ok(())
+    }
+}

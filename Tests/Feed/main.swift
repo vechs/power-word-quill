@@ -89,3 +89,18 @@ check(try archive.load(inBin: true).first?.text == loaded[0].text, "Binning reta
 try archive.move(session, toBin: false)
 check(try archive.feedSessions() == [session], "Restored sessions retain live feed history")
 print("PASS: live delays, exact JSON schemas, two simultaneous readers, partial-write recovery, and durable corrections")
+
+let overlap = TranscriptLine(id: UUID(), session: session, sessionStart: start, time: start.addingTimeInterval(7),
+                             speaker: "Archie / Grimnar", source: .discord, text: "We heard both.",
+                             durationMs: 1500, speakerDurationsMs: ["Archie": 1150, "Grimnar": 700])
+let resumed = try TranscriptFeed(journal: archive.journal(for: session), output: location)
+try resumed.addSpeech(overlap, publishAt: start.addingTimeInterval(7))
+try resumed.correct(overlap, with: .speaker("Archie"), now: start.addingTimeInterval(7))
+_ = try resumed.publishDue(now: start.addingTimeInterval(7))
+let overlapRows = Array(try decode(Data(contentsOf: location)).suffix(2))
+check(overlapRows[0]["speaker_durations_ms"] as? [String: Int] == ["Archie": 1150, "Grimnar": 700],
+      "Overlapping speech retains each person's duration")
+check(Set(overlapRows[1].keys) == ["seq", "type", "ref", "speaker"]
+      && overlapRows[1]["ref"] as? Int == overlapRows[0]["seq"] as? Int,
+      "Speaker correction references the original and changes only speaker")
+check(try archive.load().last?.speaker == "Archie", "Speaker corrections replay in the archive")

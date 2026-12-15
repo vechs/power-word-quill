@@ -78,6 +78,7 @@ struct WorkspaceView: View {
     @ViewState private var exporting = false
     @ViewState private var export: ObsidianExport?
     @ViewState private var showingBin = false
+    @ViewState private var showingNewCampaign = false
     @ViewState private var editingLine: TranscriptLine?
     @ViewState private var addActorForLine: UUID?
     @ViewState private var enlargingPreview = false
@@ -138,7 +139,7 @@ struct WorkspaceView: View {
                     case .actors:
                         ActorsPanel(call: call) { name in
                             if let id = addActorForLine {
-                                _ = call.correctLine(id, with: .actor(name))
+                                call.correctActorInTurn(id, actor: name)
                                 addActorForLine = nil
                             }
                         }
@@ -152,6 +153,13 @@ struct WorkspaceView: View {
         }
         .background(paper)
         .tint(accent)
+        .onChange(of: call.selectedCampaignID) { _, _ in
+            filterSession = nil
+            query = ""
+            passageToShow = nil
+            editingLine = nil
+            addActorForLine = nil
+        }
         .onChange(of: selectedRecording, initial: true) { _, recording in playback.load(recording) }
         .onChange(of: call.lastRecordedSession) { _, id in
             if filterSession == nil && query.isEmpty { filterSession = id }
@@ -161,10 +169,11 @@ struct WorkspaceView: View {
             if side != .actors { addActorForLine = nil }
         }
         .sheet(item: $editingLine) { line in
-            TranscriptEditSheet(line: line) { draft in
+            TranscriptEditSheet(line: line, submitKey: call.transcriptSubmitKey) { draft in
                 call.correctLine(line.id, with: .text(draft))
             }
         }
+        .sheet(isPresented: $showingNewCampaign) { NewCampaignSheet(call: call) }
         .sheet(isPresented: $enlargingPreview) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -221,19 +230,24 @@ struct WorkspaceView: View {
                     .help(microphoneHelp)
             }
             if !call.windows.isEmpty {
-                Picker("Discord window", selection: $call.windowID) {
+                Picker("Discord channel", selection: $call.windowID) {
                     ForEach(call.windows, id: \.windowID) { window in
                         Text(window.title?.isEmpty == false ? window.title! : "Discord").tag(Optional(window.windowID))
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 225)
-                .disabled(call.state != .idle)
+                .frame(maxWidth: 200)
+                .disabled(call.state != .idle || call.movingTranscriptRoot)
             }
+            campaignMenu
             if call.state == .idle {
                 Menu {
                     Button("Find Discord windows", systemImage: "arrow.clockwise") { Task { await call.findWindows() } }
                     Button("Test microphone", systemImage: "mic") {
+                        if call.campaigns.isEmpty {
+                            showingNewCampaign = true
+                            return
+                        }
                         side = .articles
                         filterSession = nil
                         query = ""
@@ -257,6 +271,7 @@ struct WorkspaceView: View {
                 Task {
                     if call.state == .live { await call.stop() }
                     else if call.selectedWindow == nil { await call.findWindows() }
+                    else if call.campaigns.isEmpty { showingNewCampaign = true }
                     else {
                         side = .speakers
                         filterSession = nil
@@ -268,12 +283,38 @@ struct WorkspaceView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(call.refreshing || call.state == .starting || call.state == .stopping)
+            .disabled(call.refreshing || call.identifyingDiscordServer || call.movingTranscriptRoot ||
+                      call.state == .starting || call.state == .stopping)
         }
         .padding(.horizontal, 24).padding(.vertical, 18)
     }
 
+    private var campaignMenu: some View {
+        Menu {
+            ForEach(call.campaigns) { campaign in
+                Button {
+                    call.selectCampaign(campaign)
+                } label: {
+                    if campaign.id == call.selectedCampaignID { Label(campaign.name, systemImage: "checkmark") }
+                    else { Text(campaign.name) }
+                }
+            }
+            Divider()
+            Button("New Campaign") { showingNewCampaign = true }
+        } label: {
+            Label(call.selectedCampaign?.name ?? "Campaigns", systemImage: "folder")
+                .lineLimit(1)
+        }
+        .frame(maxWidth: 150)
+        .help("Campaigns")
+        .accessibilityLabel("Campaigns")
+        .accessibilityValue(call.selectedCampaign?.name ?? "None selected")
+        .disabled(call.state != .idle || call.movingTranscriptRoot)
+    }
+
     private var stateLabel: String {
+        if call.movingTranscriptRoot { return "Moving campaign transcripts…" }
+        if call.identifyingDiscordServer { return "Checking the Discord server…" }
         if call.refreshing { return "Finding Discord windows…" }
         switch call.state {
         case .idle: return "Local Discord transcription"
@@ -297,7 +338,10 @@ struct WorkspaceView: View {
 
     private var actionTitle: String {
         switch call.state {
-        case .idle: call.selectedWindow == nil ? "Find Discord" : "Start transcript"
+        case .idle:
+            if call.selectedWindow == nil { "Find Discord" }
+            else if call.campaigns.isEmpty { "New Campaign" }
+            else { "Start transcript" }
         case .starting: "Starting…"
         case .live: "Stop"
         case .stopping: "Finishing…"
@@ -315,6 +359,8 @@ struct WorkspaceView: View {
                     Menu {
                         Button("Export to Obsidian…", systemImage: "square.and.arrow.up") { exportToObsidian() }
                             .disabled(!call.visibleLines.contains { filterSession == nil || $0.session == filterSession })
+                        Button("Export to ZIP…", systemImage: "archivebox") { exportToZIP() }
+                            .disabled(!hasZIPContent)
                         Button("Show JSONL in Finder", systemImage: "folder") { revealFeed() }
                         SettingsLink { Label("Preferences…", systemImage: "gear") }
                         Button("Move selected session to Bin", systemImage: "trash", role: .destructive) {
@@ -361,7 +407,9 @@ struct WorkspaceView: View {
                     systemImage: query.isEmpty ? "text.bubble" : "magnifyingglass",
                     description: Text(query.isEmpty
                         ? (call.state == .live ? "Speak, then pause for the transcript to appear."
-                            : (selectedRecording != nil ? "This session has a recording." : "Join a call in Discord, then start a transcript."))
+                            : (selectedRecording != nil ? "This session has a recording." :
+                               (call.selectedCampaign == nil ? "Choose or create a campaign to view its transcripts." :
+                                "Join a call in Discord, then start a transcript.")))
                         : "Try different words or choose another session."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -406,32 +454,58 @@ struct WorkspaceView: View {
         }
     }
 
-    private func revealFeed() {
-        if let id = filterSession ?? call.sessionID ?? sessions.first?.id {
-            let url = TranscriptFeed.output(for: id)
-            if FileManager.default.fileExists(atPath: url.path) {
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-                return
-            }
+    private var hasZIPContent: Bool {
+        guard call.state == .idle, !call.hasPendingFeedWrites, !call.movingTranscriptRoot, !call.exportingZIP else {
+            return false
         }
-        if FileManager.default.fileExists(atPath: TranscriptFeed.folder.path) {
-            NSWorkspace.shared.open(TranscriptFeed.folder)
+        return call.visibleLines.contains { filterSession == nil || $0.session == filterSession } ||
+            call.recordings.keys.contains { filterSession == nil || $0 == filterSession }
+    }
+
+    private func exportToZIP() {
+        guard hasZIPContent else { return }
+        call.exportingZIP = true
+        let lines = call.visibleLines.filter { filterSession == nil || $0.session == filterSession }
+        let recordings = call.recordings.filter { filterSession == nil || $0.key == filterSession }
+        let sessionIDs = Set(lines.map(\.session)).union(recordings.keys)
+        let feeds = Dictionary(uniqueKeysWithValues: sessionIDs.compactMap { id in
+            call.feedOutput(for: id).map { (id, $0) }
+        })
+        let codex = call.codex
+        let highlights = call.highlights
+        let filename = call.selectedCampaign?.name ?? "Call Notes"
+        Task {
+            defer { call.exportingZIP = false }
+            guard let destination = await TranscriptZIP.chooseDestination(defaultFilename: filename) else { return }
+            do {
+                try await TranscriptZIP.export(to: destination, lines: lines, recordings: recordings,
+                                               feeds: feeds, codex: codex, highlights: highlights)
+            } catch { call.warning = "Could not export the ZIP. \(error.localizedDescription)" }
+        }
+    }
+
+    private func revealFeed() {
+        if let id = filterSession ?? call.sessionID ?? sessions.first?.id,
+           let url = call.feedOutput(for: id), FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else if let folder = call.campaignDirectory, FileManager.default.fileExists(atPath: folder.path) {
+            NSWorkspace.shared.open(folder)
         } else {
-            call.warning = "The JSONL folder is created when a transcript session starts."
+            call.warning = "Select a campaign to find its transcript files."
         }
     }
 
     private func actorMenu(for line: TranscriptLine) -> some View {
         Menu {
             Button {
-                _ = call.correctLine(line.id, with: .actor(nil))
+                call.correctActorInTurn(line.id, actor: nil)
             } label: {
                 if line.actor == nil { Label("No actor", systemImage: "checkmark") }
                 else { Text("No actor") }
             }
             ForEach(call.actors, id: \.self) { actor in
                 Button {
-                    _ = call.correctLine(line.id, with: .actor(actor))
+                    call.correctActorInTurn(line.id, actor: actor)
                 } label: {
                     if line.actor == actor { Label(actor, systemImage: "checkmark") }
                     else { Text(actor) }
@@ -471,9 +545,23 @@ struct WorkspaceView: View {
     private func panelRow(_ row: TranscriptPanelRow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if row.startsPanel {
-                Text(row.line.speaker)
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.top, 11)
+                Menu {
+                    ForEach(call.speakerChoices, id: \.self) { name in
+                        Button(name) { call.correctSpeakerInTurn(row.line.id, speaker: name) }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(row.line.speaker).font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Speaker: \(row.line.speaker)")
+                .help("Change speaker for this group")
+                .padding(.top, 11)
             }
             lineRow(row.line).padding(.vertical, 9)
             if !row.endsPanel { Divider() }
@@ -522,7 +610,7 @@ struct WorkspaceView: View {
             }
             let ranges = call.highlights[line.session, default: []]
                 .filter { $0.lineID == line.id }.compactMap { $0.range(in: line) }
-            SelectablePassage(text: line.text, ranges: ranges) { range in
+            SelectablePassage(text: line.text, ranges: ranges, edit: { editingLine = line }) { range in
                 call.highlightSelection(in: line, range: range)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

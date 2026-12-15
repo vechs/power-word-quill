@@ -42,16 +42,25 @@ struct ActorsPanel: View {
     }
 }
 
+enum TranscriptSubmitKey: String, CaseIterable, Identifiable {
+    case enter = "Enter"
+    case shiftEnter = "Shift+Enter"
+
+    var id: Self { self }
+}
+
 struct TranscriptEditSheet: View {
     let line: TranscriptLine
+    let submitKey: TranscriptSubmitKey
     let save: (String) -> Bool
     @ViewState private var draft: String
     @ViewState private var failed = false
     @FocusState private var editing: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(line: TranscriptLine, save: @escaping (String) -> Bool) {
+    init(line: TranscriptLine, submitKey: TranscriptSubmitKey = .enter, save: @escaping (String) -> Bool) {
         self.line = line
+        self.submitKey = submitKey
         self.save = save
         _draft = ViewState(wrappedValue: line.text)
     }
@@ -74,13 +83,12 @@ struct TranscriptEditSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done", action: commit)
-                .keyboardShortcut(.defaultAction)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(20)
         .frame(width: 510)
-        .background(TranscriptEditShortcut(submit: commit))
+        .background(TranscriptEditShortcut(submitKey: submitKey, submit: commit))
         .onAppear { editing = true }
     }
 
@@ -92,12 +100,14 @@ struct TranscriptEditSheet: View {
 }
 
 private struct TranscriptEditShortcut: NSViewRepresentable {
+    let submitKey: TranscriptSubmitKey
     let submit: () -> Void
 
     func makeNSView(context: Context) -> ShortcutView { ShortcutView() }
 
     func updateNSView(_ view: ShortcutView, context: Context) {
         view.submit = submit
+        view.submitKey = submitKey
     }
 
     static func dismantleNSView(_ view: ShortcutView, coordinator: ()) {
@@ -106,6 +116,7 @@ private struct TranscriptEditShortcut: NSViewRepresentable {
 
     final class ShortcutView: NSView {
         var submit: (() -> Void)?
+        var submitKey: TranscriptSubmitKey = .enter
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -114,10 +125,18 @@ private struct TranscriptEditShortcut: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window, event.window === window,
-                      event.modifierFlags.intersection([.shift, .command, .option, .control]) == .shift,
                       event.keyCode == 36 || event.keyCode == 76 else { return event }
-                if (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return event }
-                if !event.isARepeat { submit?() }
+                let modifiers = event.modifierFlags.intersection([.shift, .command, .option, .control])
+                guard modifiers.isEmpty || modifiers == .shift else { return event }
+                let editor = window.firstResponder as? NSTextView
+                if editor?.hasMarkedText() == true { return event }
+                let submits = (modifiers == .shift) == (submitKey == .shiftEnter)
+                if submits {
+                    if !event.isARepeat { submit?() }
+                    return nil
+                }
+                guard let editor, editor.isEditable else { return event }
+                editor.insertNewline(nil)
                 return nil
             }
         }
