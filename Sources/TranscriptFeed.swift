@@ -4,6 +4,7 @@ enum TranscriptCorrection {
     case actor(String?)
     case text(String)
     case speaker(String)
+    case entry(speaker: String?, actor: String??, text: String?)
 }
 
 struct TranscriptFeedRecord: Codable {
@@ -15,9 +16,16 @@ struct TranscriptFeedRecord: Codable {
     let end_ms: Int?
     let speaker: String?
     let speaker_durations_ms: [String: Int]?
+    let recording_offset_ms: Int?
+    let audio_session_id: UUID?
     let actor: String?
     let text: String?
     let ref: Int?
+    private let includesActor: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case seq, type, start_ms, end_ms, speaker, speaker_durations_ms, recording_offset_ms, audio_session_id, actor, text, ref
+    }
 
     init(seq: Int, line: TranscriptLine) {
         self.seq = seq
@@ -28,9 +36,12 @@ struct TranscriptFeedRecord: Codable {
         end_ms = max(start, Int((offset + Double(line.durationMs ?? 0)).rounded()))
         speaker = line.speaker
         speaker_durations_ms = line.speakerDurationsMs.flatMap { $0.count > 1 ? $0 : nil }
+        recording_offset_ms = line.recordingOffset.map { Int(($0 * 1000).rounded()) }
+        audio_session_id = line.audioSessionID
         actor = line.actor
         text = line.text
         ref = nil
+        includesActor = true
     }
 
     init(seq: Int, ref: Int, correction: TranscriptCorrection) {
@@ -40,20 +51,46 @@ struct TranscriptFeedRecord: Codable {
         start_ms = nil
         end_ms = nil
         speaker_durations_ms = nil
+        recording_offset_ms = nil
+        audio_session_id = nil
         switch correction {
         case .actor(let value):
+            includesActor = true
             actor = value
             text = nil
             speaker = nil
         case .text(let value):
+            includesActor = false
             actor = nil
             text = value
             speaker = nil
         case .speaker(let value):
+            includesActor = false
             actor = nil
             text = nil
             speaker = value
+        case .entry(let speaker, let actor, let text):
+            self.speaker = speaker
+            self.actor = actor ?? nil
+            self.text = text
+            includesActor = actor != nil
         }
+    }
+
+    init(from decoder: Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        seq = try data.decode(Int.self, forKey: .seq)
+        type = try data.decode(Kind.self, forKey: .type)
+        start_ms = try data.decodeIfPresent(Int.self, forKey: .start_ms)
+        end_ms = try data.decodeIfPresent(Int.self, forKey: .end_ms)
+        speaker = try data.decodeIfPresent(String.self, forKey: .speaker)
+        speaker_durations_ms = try data.decodeIfPresent([String: Int].self, forKey: .speaker_durations_ms)
+        recording_offset_ms = try data.decodeIfPresent(Int.self, forKey: .recording_offset_ms)
+        audio_session_id = try data.decodeIfPresent(UUID.self, forKey: .audio_session_id)
+        actor = try data.decodeIfPresent(String.self, forKey: .actor)
+        text = try data.decodeIfPresent(String.self, forKey: .text)
+        ref = try data.decodeIfPresent(Int.self, forKey: .ref)
+        includesActor = data.contains(.actor)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -65,15 +102,15 @@ struct TranscriptFeedRecord: Codable {
         try data.encodeIfPresent(speaker, forKey: .speaker)
         try data.encodeIfPresent(speaker_durations_ms, forKey: .speaker_durations_ms)
         try data.encodeIfPresent(ref, forKey: .ref)
+        try data.encodeIfPresent(recording_offset_ms, forKey: .recording_offset_ms)
+        try data.encodeIfPresent(audio_session_id, forKey: .audio_session_id)
         try data.encodeIfPresent(text, forKey: .text)
-        if type == .speech || (speaker == nil && text == nil) { try data.encode(actor, forKey: .actor) }
+        if includesActor { try data.encode(actor, forKey: .actor) }
     }
 
     var correction: TranscriptCorrection? {
         guard type == .correction else { return nil }
-        if let text { return .text(text) }
-        if let speaker { return .speaker(speaker) }
-        return .actor(actor)
+        return .entry(speaker: speaker, actor: includesActor ? .some(actor) : nil, text: text)
     }
 }
 

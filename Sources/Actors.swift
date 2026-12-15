@@ -52,23 +52,45 @@ enum TranscriptSubmitKey: String, CaseIterable, Identifiable {
 struct TranscriptEditSheet: View {
     let line: TranscriptLine
     let submitKey: TranscriptSubmitKey
-    let save: (String) -> Bool
+    let speakers: [String]
+    let actors: [String]
+    let save: (String, String?, String) -> Bool
+    @ViewState private var speaker: String
+    @ViewState private var actor: String?
     @ViewState private var draft: String
     @ViewState private var failed = false
     @FocusState private var editing: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(line: TranscriptLine, submitKey: TranscriptSubmitKey = .enter, save: @escaping (String) -> Bool) {
+    init(line: TranscriptLine, submitKey: TranscriptSubmitKey = .enter, speakers: [String], actors: [String],
+         save: @escaping (String, String?, String) -> Bool) {
         self.line = line
         self.submitKey = submitKey
         self.save = save
+        self.speakers = speakers
+        self.actors = actors
+        _speaker = ViewState(wrappedValue: line.speaker)
+        _actor = ViewState(wrappedValue: line.actor)
         _draft = ViewState(wrappedValue: line.text)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Edit transcription").font(.system(size: 25, design: .serif))
-            Text(line.speaker).font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Picker("Speaker", selection: $speaker) {
+                    if !speakers.contains(line.speaker) { Text(line.speaker).tag(line.speaker).disabled(true) }
+                    ForEach(speakers, id: \.self) { Text($0).tag($0) }
+                }
+                .disabled(speakers.isEmpty)
+                Picker("Actor", selection: $actor) {
+                    Text("No actor").tag(String?.none)
+                    if let original = line.actor, !actors.contains(original) {
+                        Text(original).tag(Optional(original)).disabled(true)
+                    }
+                    ForEach(actors, id: \.self) { Text($0).tag(Optional($0)) }
+                }
+            }
             TextEditor(text: $draft)
                 .font(.body)
                 .accessibilityLabel("Transcript text")
@@ -94,7 +116,7 @@ struct TranscriptEditSheet: View {
 
     private func commit() {
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if save(draft) { dismiss() }
+        if save(speaker, actor, draft) { dismiss() }
         else { failed = true }
     }
 }

@@ -49,14 +49,28 @@ enum DiscordCampaignMatch {
 struct NewCampaignSheet: View {
     @ObservedObject var call: CallSession
     @Environment(\.dismiss) private var dismiss
-    @ViewState private var name = ""
-    @ViewState private var serverName = ""
+    let campaign: Campaign?
+    @ViewState private var name: String
+    @ViewState private var serverName: String
+    @ViewState private var members: [Member]
+    private struct Member: Identifiable {
+        let id = UUID()
+        var name: String
+    }
+
+    init(call: CallSession, campaign: Campaign? = nil) {
+        self.call = call
+        self.campaign = campaign
+        _name = ViewState(wrappedValue: campaign?.name ?? "")
+        _serverName = ViewState(wrappedValue: campaign?.serverName ?? "")
+        _members = ViewState(wrappedValue: (campaign?.channelMembers ?? []).map { Member(name: $0) })
+    }
     @ViewState private var failure: String?
     @FocusState private var editingName: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("New Campaign").font(.system(size: 25, design: .serif))
+            Text(campaign == nil ? "New Campaign" : "Campaign Settings").font(.system(size: 25, design: .serif))
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 11) {
                 GridRow {
                     Text("Campaign Name")
@@ -71,13 +85,38 @@ struct NewCampaignSheet: View {
                         .accessibilityLabel("Discord Server Name")
                 }
             }
+            if campaign != nil {
+                HStack {
+                    Text("Channel Members").font(.headline)
+                    Spacer()
+                    Button("Add member", systemImage: "plus") { members.append(Member(name: "")) }
+                        .labelStyle(.iconOnly)
+                }
+                if members.isEmpty {
+                    Text("Add members using their Discord display names.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach($members) { $member in
+                                HStack {
+                                    TextField("Discord display name", text: $member.name).textFieldStyle(.roundedBorder)
+                                    Button("Remove member", systemImage: "minus") {
+                                        members.removeAll { $0.id == member.id }
+                                    }.labelStyle(.iconOnly)
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: min(CGFloat(members.count) * 34, 225))
+                }
+            }
             if let failure {
                 Label(failure, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create Campaign", action: create)
+                Button(campaign == nil ? "Create Campaign" : "Save Changes", action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                               serverName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -88,9 +127,13 @@ struct NewCampaignSheet: View {
         .onAppear { editingName = true }
     }
 
-    private func create() {
+    private func save() {
         do {
-            try call.createCampaign(name: name, serverName: serverName)
+            if let campaign {
+                try call.updateCampaign(campaign, name: name, serverName: serverName, members: members.map(\.name))
+            } else {
+                try call.createCampaign(name: name, serverName: serverName)
+            }
             dismiss()
         } catch {
             failure = error.localizedDescription

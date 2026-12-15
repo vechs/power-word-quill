@@ -27,7 +27,7 @@ struct TranscriptBinView: View {
     @ViewState private var restoreError: String?
 
     private var sessions: [TranscriptSession] {
-        TranscriptSession.list(lines: call.binnedLines, recordings: call.binnedRecordings)
+        TranscriptSession.list(lines: call.binnedLines, recordings: call.binnedRecordings, merged: call.binnedMergedSessions)
     }
 
     var body: some View {
@@ -49,7 +49,7 @@ struct TranscriptBinView: View {
                         Section("Sessions") {
                             ForEach(sessions) { session in
                                 HStack {
-                                    Text(session.start.formatted(date: .abbreviated, time: .standard))
+                                    Text(session.displayName)
                                     Spacer()
                                     Button("Restore") {
                                         restore(session.id, succeeded: call.restoreFromBin(session.id))

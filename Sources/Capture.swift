@@ -67,6 +67,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     private var discord = SpeechGate()
     private var accepting = true
     private var ignoredSpeakers = IgnoredSpeakers()
+    private var roster = DiscordMemberRoster(members: [])
     private let speech: @Sendable (Speech) -> Void
     private let preview: @Sendable (CGImage) -> Void
     private let status: @Sendable (Set<String>, Int, Float, Float, MicrophoneStatus, String?) -> Void
@@ -190,6 +191,14 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         }
     }
 
+    func setCampaignMembers(_ members: [String]) {
+        queue.async { self.roster = DiscordMemberRoster(members: members) }
+    }
+
+    private func resolveNames(_ names: Set<String>) -> Set<String> {
+        Set(names.compactMap { roster.resolve($0, ignored: ignoredSpeakers.names) })
+    }
+
     func setIgnoredSpeakers(_ ignored: IgnoredSpeakers) {
         queue.async { self.ignoredSpeakers = ignored }
     }
@@ -275,7 +284,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         for packet in pendingDiscordAudio {
             guard packet.receivedAt <= cutoff else { break }
             consumed += 1
-            let visible = speakerTimeline.names(forAudioAt: packet.hostTime, using: labels)
+            let visible = resolveNames(speakerTimeline.names(forAudioAt: packet.hostTime, using: labels))
             let included = ignoredSpeakers.includedNames(from: visible)
             if !visible.isEmpty && included.isEmpty {
                 if !skippingIgnoredDiscord {
@@ -389,7 +398,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     private func updateActiveSpeakers() {
-        active = manualNames.union(indicators.compactMap { $0.matchingLabel(in: labels)?.name })
+        active = resolveNames(manualNames.union(indicators.compactMap { $0.matchingLabel(in: labels)?.name }))
     }
 
     private func publishPreview(_ buffer: CVPixelBuffer) {

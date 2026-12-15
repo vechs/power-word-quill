@@ -1,6 +1,6 @@
-use crate::{archive, exists, invalid, StorageResult};
+use crate::{StorageResult, archive, exists, invalid};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,6 +19,8 @@ pub struct Campaign {
     pub id: Uuid,
     pub name: String,
     pub server_name: String,
+    #[serde(default)]
+    pub channel_members: Vec<String>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -127,12 +129,85 @@ pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<C
         id: Uuid::new_v4(),
         name,
         server_name,
+        channel_members: Vec::new(),
     };
     catalog.campaigns.push(campaign.clone());
     // The archive initializes the folder before use. Writing the registry first
     // avoids an unregistered campaign if the app closes between operations.
     catalog.write(root)?;
     Ok(campaign)
+}
+
+pub fn update(
+    root: &Path,
+    id: Uuid,
+    name: String,
+    server_name: String,
+    members: Vec<String>,
+) -> StorageResult<Campaign> {
+    let name = name.trim().to_owned();
+    let server_name = server_name.trim().to_owned();
+    validate_name(&name)?;
+    if server_name.is_empty() {
+        return Err(invalid("Enter the Discord server name."));
+    }
+    let mut catalog = Catalog::read(root)?;
+    let index = catalog
+        .campaigns
+        .iter()
+        .position(|campaign| campaign.id == id)
+        .ok_or_else(|| invalid("This campaign could not be found."))?;
+    if catalog
+        .campaigns
+        .iter()
+        .any(|campaign| campaign.id != id && folded(&campaign.name) == folded(&name))
+    {
+        return Err(invalid("A campaign with that name already exists."));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let channel_members = members
+        .into_iter()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty() && seen.insert(folded(name)))
+        .collect();
+    let original = root.join(&catalog.campaigns[index].name);
+    let destination = root.join(&name);
+    if original != destination
+        && exists(&destination)?
+        && (!exists(&original)? || fs::canonicalize(&original)? != fs::canonicalize(&destination)?)
+    {
+        return Err(invalid("A folder with that campaign name already exists."));
+    }
+    let renamed = original != destination && exists(&original)?;
+    if renamed {
+        rename_campaign_directory(root, &original, &destination)?;
+    }
+    let campaign = Campaign {
+        id,
+        name,
+        server_name,
+        channel_members,
+    };
+    catalog.campaigns[index] = campaign.clone();
+    if let Err(error) = catalog.write(root) {
+        if renamed {
+            if let Err(rollback) = rename_campaign_directory(root, &destination, &original) {
+                return Err(io::Error::other(format!("Could not save the campaign: {error}. Could not restore the folder name: {rollback}")).into());
+            }
+        }
+        return Err(error);
+    }
+    Ok(campaign)
+}
+
+fn rename_campaign_directory(root: &Path, source: &Path, destination: &Path) -> StorageResult<()> {
+    let staging = root.join(format!(".renaming-{}", Uuid::new_v4()));
+    fs::rename(source, &staging)?;
+    if let Err(error) = fs::rename(&staging, destination) {
+        fs::rename(&staging, source)?;
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 fn entries(path: &Path) -> StorageResult<Vec<PathBuf>> {
@@ -250,13 +325,14 @@ pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> Stor
             Some(_) => {
                 return Err(invalid(
                     "An existing campaign named Imported sessions uses a different Discord server.",
-                ))
+                ));
             }
             None => {
                 let campaign = Campaign {
                     id: Uuid::new_v4(),
                     name: LEGACY_NAME.into(),
                     server_name: LEGACY_SERVER.into(),
+                    channel_members: Vec::new(),
                 };
                 catalog.campaigns.push(campaign.clone());
                 campaign
@@ -315,7 +391,7 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
     let mut ids = std::collections::HashMap::new();
     let mut contents = Vec::new();
     for line in lines {
-        let mut record: Value = serde_json::from_str(&line)?;
+        let record: Value = serde_json::from_str(&line)?;
         if record["type"] == "speech" {
             let sequence = record["seq"]
                 .as_u64()
@@ -332,7 +408,9 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
                 "id": line_id, "session": id, "sessionStart": start,
                 "time": start + offset as f64 / 1000.0, "speaker": record["speaker"],
                 "source": if record["speaker"] == "You" { "Microphone" } else { "Discord" },
-                "text": record["text"], "durationMs": duration, "actor": record["actor"]
+                "text": record["text"], "durationMs": duration, "actor": record["actor"],
+                "audioSessionID": record["audio_session_id"],
+                "recordingOffset": record["recording_offset_ms"].as_f64().map(|ms| ms / 1000.0)
             });
             serde_json::to_writer(
                 &mut contents,
@@ -345,12 +423,6 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
             let id = ids
                 .get(&reference)
                 .ok_or_else(|| invalid("Legacy correction has no original speech record."))?;
-            if !record["text"].is_null() || !record["speaker"].is_null() {
-                // The newest clients omit the unused actor field on these corrections.
-                if let Some(fields) = record.as_object_mut() {
-                    fields.remove("actor");
-                }
-            }
             serde_json::to_writer(
                 &mut contents,
                 &json!({ "lineID": id, "record": record, "publishAt": start }),
@@ -428,6 +500,37 @@ mod tests {
     }
 
     #[test]
+    fn campaign_edit_keeps_assets_and_stores_the_roster() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let campaign = create(root, "Table One".into(), "Server".into())?;
+        let old_folder = root.join(&campaign.name);
+        archive::directory(&old_folder)?;
+        fs::write(old_folder.join("session.jsonl"), b"original transcript")?;
+        let renamed = update(
+            root,
+            campaign.id,
+            "Table ONE".into(),
+            "New Server".into(),
+            vec![
+                " Taylor ".into(),
+                "taylor".into(),
+                "".into(),
+                "Cameron".into(),
+            ],
+        )?;
+        assert_eq!(renamed.id, campaign.id);
+        assert_eq!(renamed.channel_members, ["Taylor", "Cameron"]);
+        assert_eq!(renamed.server_name, "New Server");
+        assert_eq!(load(root)?, [renamed.clone()]);
+        assert_eq!(
+            fs::read(root.join(&renamed.name).join("session.jsonl"))?,
+            b"original transcript"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn feed_only_sessions_keep_public_records_and_restore_corrections() -> StorageResult<()> {
         let directory = tempfile::tempdir()?;
         let root = directory.path().join("Transcripts");
@@ -439,15 +542,14 @@ mod tests {
             "{\"seq\":1,\"type\":\"speech\",\"start_ms\":5,\"end_ms\":88,\"speaker\":\"Unknown\",",
             "\"actor\":\"A\",\"text\":\"old\"}\n",
             "{\"seq\":2,\"type\":\"correction\",\"ref\":1,\"speaker\":\"Name\"}\n",
-            "{\"seq\":3,\"type\":\"correction\",\"ref\":1,\"actor\":null}\n",
-            "{\"seq\":4,\"type\":\"correction\",\"ref\":1,\"text\":\"new\"}\n"
+            "{\"seq\":3,\"type\":\"correction\",\"ref\":1,\"actor\":null,\"speaker\":\"Edited\",\"text\":\"new\"}\n"
         );
         fs::write(&feed, records)?;
         migrate_legacy(&root, &directory.path().join("missing archive"), &feeds)?;
         let destination = root.join(LEGACY_NAME);
         let lines = archive::load(&destination.join(ARCHIVE))?;
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0]["speaker"], "Name");
+        assert_eq!(lines[0]["speaker"], "Edited");
         assert_eq!(lines[0]["actor"], Value::Null);
         assert_eq!(lines[0]["originalText"], "old");
         assert_eq!(lines[0]["text"], "new");

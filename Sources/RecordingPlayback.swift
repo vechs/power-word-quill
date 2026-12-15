@@ -6,28 +6,61 @@ final class RecordingPlayback: ObservableObject {
     @Published private(set) var player: AVAudioPlayer?
     @Published private(set) var error: String?
 
+    @Published private(set) var loading = false
+    private var source: URL?
+    private var generation = UUID()
+    private var temporary: URL?
+    private var requestedPlay: TimeInterval?
+
     func load(_ recording: TranscriptRecording?) {
-        guard let recording else {
-            player?.stop()
-            player = nil
-            error = nil
+        guard source != recording?.url else { return }
+        source = recording?.url
+        let generation = UUID()
+        self.generation = generation
+        player?.stop()
+        player = nil
+        error = nil
+        loading = false
+        requestedPlay = nil
+        if let temporary { try? FileManager.default.removeItem(at: temporary) }
+        temporary = nil
+        guard let recording else { return }
+        if let playable = try? AVAudioPlayer(contentsOf: recording.url) {
+            player = playable
             return
         }
-        guard player?.url != recording.url else { return }
-        player?.stop()
-        do {
-            player = try AVAudioPlayer(contentsOf: recording.url)
-            error = nil
-        } catch {
-            player = nil
-            self.error = "Could not play this recording. \(error.localizedDescription)"
+        loading = true
+        let converted = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CallNotes-" + UUID().uuidString + ".wav")
+        Task {
+            do {
+                try await Task.detached(priority: .utility) {
+                    try RecordingConversion.transcode(recording.url, to: converted, codec: .wav)
+                }.value
+                guard self.generation == generation else {
+                    try? FileManager.default.removeItem(at: converted)
+                    return
+                }
+                temporary = converted
+                player = try AVAudioPlayer(contentsOf: converted)
+                if let requestedPlay { play(from: requestedPlay) }
+            } catch {
+                try? FileManager.default.removeItem(at: converted)
+                guard self.generation == generation else { return }
+                self.error = "Could not play this recording. \(error.localizedDescription)"
+            }
+            loading = false
         }
     }
 
     func play(from seconds: TimeInterval? = nil) {
-        guard let player else { return }
+        guard let player else {
+            if loading { requestedPlay = seconds ?? 0 }
+            return
+        }
+        requestedPlay = nil
         if let seconds { seek(to: seconds) }
-        if abs(player.currentTime - player.duration) < 0.05 { player.currentTime = 0 }
+        else if abs(player.currentTime - player.duration) < 0.05 { player.currentTime = 0 }
         if !player.play() { error = "Could not start audio playback." }
         objectWillChange.send()
     }
@@ -48,7 +81,9 @@ struct RecordingControls: View {
     @ObservedObject var playback: RecordingPlayback
 
     var body: some View {
-        if let error = playback.error {
+        if playback.loading {
+            ProgressView("Preparing recording…").controlSize(.small)
+        } else if let error = playback.error {
             Label(error, systemImage: "exclamationmark.circle").font(.caption)
         } else if let player = playback.player, player.duration > 0 {
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in

@@ -4,6 +4,7 @@ struct Campaign: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let name: String
     let serverName: String
+    var channelMembers: [String]? = nil
 }
 
 struct CampaignStorage: Sendable {
@@ -29,6 +30,13 @@ struct CampaignStorage: Sendable {
 
     func createCampaign(name: String, serverName: String) throws -> Campaign {
         try RustTranscriptStorage.value("campaign_create", ["root": root.path, "name": name, "server_name": serverName])
+    }
+
+    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String]) throws -> Campaign {
+        try RustTranscriptStorage.value("campaign_update", [
+            "root": root.path, "id": campaign.id.uuidString, "name": name,
+            "server_name": serverName, "channel_members": members,
+        ])
     }
 
     func migrateLegacy(archive: URL, feeds: URL) throws {

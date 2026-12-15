@@ -28,7 +28,7 @@ final class CallNotesDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) { call.recoverFeeds() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if call.state == .idle && !call.hasPendingFeedWrites { return .terminateNow }
+        if call.state == .idle && !call.hasPendingFeedWrites && !call.mergingSessions { return .terminateNow }
         guard !quitting else { return .terminateLater }
         quitting = true
         Task {
@@ -79,17 +79,26 @@ struct WorkspaceView: View {
     @ViewState private var export: ObsidianExport?
     @ViewState private var showingBin = false
     @ViewState private var showingNewCampaign = false
+    @ViewState private var showingMerge = false
+    @ViewState private var playbackReference: PlaybackReference?
+    private struct PlaybackReference {
+        let owner: UUID
+        let recording: TranscriptRecording
+    }
+
+    @ViewState private var editingCampaign: Campaign?
     @ViewState private var editingLine: TranscriptLine?
     @ViewState private var addActorForLine: UUID?
     @ViewState private var enlargingPreview = false
     @FocusState private var searching: Bool
 
     private var sessions: [TranscriptSession] {
-        TranscriptSession.list(lines: call.lines, recordings: call.recordings)
+        TranscriptSession.list(lines: call.lines, recordings: call.recordings, merged: call.mergedSessions)
     }
 
     private var selectedRecording: TranscriptRecording? {
         guard call.state == .idle, let filterSession else { return nil }
+        if playbackReference?.owner == filterSession { return playbackReference?.recording }
         return call.recordings[filterSession]
     }
 
@@ -159,6 +168,7 @@ struct WorkspaceView: View {
             passageToShow = nil
             editingLine = nil
             addActorForLine = nil
+            playbackReference = nil
         }
         .onChange(of: selectedRecording, initial: true) { _, recording in playback.load(recording) }
         .onChange(of: call.lastRecordedSession) { _, id in
@@ -169,11 +179,19 @@ struct WorkspaceView: View {
             if side != .actors { addActorForLine = nil }
         }
         .sheet(item: $editingLine) { line in
-            TranscriptEditSheet(line: line, submitKey: call.transcriptSubmitKey) { draft in
-                call.correctLine(line.id, with: .text(draft))
+            TranscriptEditSheet(line: line, submitKey: call.transcriptSubmitKey,
+                                speakers: call.speakerChoices, actors: call.actors) { speaker, actor, text in
+                call.correctEntry(line.id, speaker: speaker, actor: actor, text: text)
+            }
+        }
+        .sheet(isPresented: $showingMerge) {
+            SessionMergeSheet(call: call, sessions: sessions) { id in
+                filterSession = id
+                query = ""
             }
         }
         .sheet(isPresented: $showingNewCampaign) { NewCampaignSheet(call: call) }
+        .sheet(item: $editingCampaign) { NewCampaignSheet(call: call, campaign: $0) }
         .sheet(isPresented: $enlargingPreview) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -240,6 +258,12 @@ struct WorkspaceView: View {
                 .disabled(call.state != .idle || call.movingTranscriptRoot)
             }
             campaignMenu
+            if let campaign = call.selectedCampaign {
+                Button("Edit active campaign", systemImage: "square.and.pencil") { editingCampaign = campaign }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                    .help("Edit \(campaign.name)")
+                    .disabled(!call.canEditCampaign)
+            }
             if call.state == .idle {
                 Menu {
                     Button("Find Discord windows", systemImage: "arrow.clockwise") { Task { await call.findWindows() } }
@@ -390,9 +414,13 @@ struct WorkspaceView: View {
                     Picker("Session", selection: $filterSession) {
                         Text("All sessions").tag(UUID?.none)
                         ForEach(sessions) { session in
-                            Text(session.start.formatted(date: .abbreviated, time: .standard)).tag(Optional(session.id))
+                            Text(session.displayName).tag(Optional(session.id))
                         }
                     }.labelsHidden().fixedSize()
+                    Button("Merge sessions", systemImage: "arrow.triangle.merge") { showingMerge = true }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Merge sessions")
+                        .disabled(!call.canEditCampaign || sessions.count < 2)
                 }
             }
             .padding(.horizontal, 26).padding(.vertical, 18)
@@ -455,7 +483,7 @@ struct WorkspaceView: View {
     }
 
     private var hasZIPContent: Bool {
-        guard call.state == .idle, !call.hasPendingFeedWrites, !call.movingTranscriptRoot, !call.exportingZIP else {
+        guard call.state == .idle, !call.hasPendingFeedWrites, !call.movingTranscriptRoot, !call.exportingZIP, !call.mergingSessions else {
             return false
         }
         return call.visibleLines.contains { filterSession == nil || $0.session == filterSession } ||
@@ -479,7 +507,7 @@ struct WorkspaceView: View {
             guard let destination = await TranscriptZIP.chooseDestination(defaultFilename: filename) else { return }
             do {
                 try await TranscriptZIP.export(to: destination, lines: lines, recordings: recordings,
-                                               feeds: feeds, codex: codex, highlights: highlights)
+                                               feeds: feeds, codex: codex, highlights: highlights, sourceRecordings: call.allRecordings)
             } catch { call.warning = "Could not export the ZIP. \(error.localizedDescription)" }
         }
     }
@@ -536,10 +564,11 @@ struct WorkspaceView: View {
         navigationRequest = UUID()
     }
 
-    private func playFromLine(_ line: TranscriptLine, recording: TranscriptRecording) {
+    private func playFromLine(_ line: TranscriptLine, recording: TranscriptRecording, time: TimeInterval) {
         showPassage(line)
+        playbackReference = PlaybackReference(owner: line.session, recording: recording)
         playback.load(recording)
-        playback.play(from: line.time.timeIntervalSince(recording.start))
+        playback.play(from: time)
     }
 
     private func panelRow(_ row: TranscriptPanelRow) -> some View {
@@ -561,6 +590,7 @@ struct WorkspaceView: View {
                 .fixedSize()
                 .accessibilityLabel("Speaker: \(row.line.speaker)")
                 .help("Change speaker for this group")
+                .disabled(call.speakerChoices.isEmpty)
                 .padding(.top, 11)
             }
             lineRow(row.line).padding(.vertical, 9)
@@ -583,8 +613,10 @@ struct WorkspaceView: View {
                 Image(systemName: line.source == .microphone ? "mic" : "headphones")
                     .font(.caption).foregroundStyle(.secondary).help(line.source.rawValue)
                 let time = line.time.formatted(date: .omitted, time: .standard)
-                if let recording = call.recordings[line.session], call.state == .idle {
-                    Button(time, systemImage: "play.circle") { playFromLine(line, recording: recording) }
+                if let audio = call.audio(for: line), call.state == .idle {
+                    Button(time, systemImage: "play.circle") {
+                        playFromLine(line, recording: audio.recording, time: audio.time)
+                    }
                         .buttonStyle(.borderless)
                         .font(.system(.caption, design: .monospaced))
                         .help("Play recording from \(time)")
