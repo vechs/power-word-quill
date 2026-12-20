@@ -1,3 +1,4 @@
+mod devices;
 use crate::{
     media::{self, Activity, Recording},
     merge, reference_files,
@@ -63,6 +64,8 @@ enum Menu {
     Sessions,
     Sources,
     Export,
+    InputDevice,
+    OutputDevice,
     Speaker(Uuid),
     Actor(Uuid),
     EditSpeaker,
@@ -186,6 +189,10 @@ pub struct Desktop {
     vision_configuration: Arc<Mutex<visual::Configuration>>,
     active_names: Vec<String>,
     mic_voice: Option<bool>,
+    devices: Option<media::Devices>,
+    device_error: Option<String>,
+    mic_error: Option<String>,
+    _device_monitor: Task<()>,
     live: Option<ActiveRecording>,
     writer: store::LiveWriter,
     feeds: BTreeMap<Uuid, Library>,
@@ -348,6 +355,10 @@ impl Desktop {
             vision_configuration: Arc::new(Mutex::new(visual::Configuration::default())),
             active_names: Vec::new(),
             mic_voice: None,
+            devices: None,
+            mic_error: None,
+            device_error: None,
+            _device_monitor: Self::monitor_devices(cx),
             live: None,
             writer: Default::default(),
             feeds: BTreeMap::new(),
@@ -682,6 +693,10 @@ impl Desktop {
             media::Event::Status(status) if !live.stopping => self.status = status,
             media::Event::Status(_) => {}
             media::Event::SpeakerActivity(names) => self.active_names = names,
+            media::Event::MicrophoneError(error) => {
+                self.mic_error = error;
+                self.mic_voice = None;
+            }
             media::Event::Microphone(voice) => self.mic_voice = Some(voice),
             media::Event::Text(mut line, dominant) => {
                 let library = live.library.clone();
@@ -721,6 +736,7 @@ impl Desktop {
             media::Event::Finished(error) => {
                 self.live = None;
                 self.writer = Default::default();
+                self.mic_error = None;
                 self.mic_voice = None;
                 self.active_names.clear();
                 self.error = error;
@@ -963,7 +979,23 @@ impl Desktop {
             Ok(settings)
         })();
         if let Some(settings) = self.result(result, cx) {
+            let resume =
+                self.player.is_some() && self.settings.output_device != settings.output_device;
+            if resume {
+                self.pause_playback();
+            }
+            if self.settings.input_device != settings.input_device {
+                if let Some(live) = &self.live {
+                    live.control.microphone(settings.input_device.clone());
+                    self.mic_error = None;
+                    self.mic_voice = None;
+                }
+            }
             self.settings = settings;
+            if resume {
+                self.toggle_playback(cx);
+            }
+            self.menu = None;
             self.dialog = None;
             self.error = None;
             self.load_campaigns(cx);
@@ -1339,7 +1371,22 @@ impl Desktop {
             if playback.position + 0.05 >= playback.duration {
                 playback.position = 0.;
             }
-            let result = media::play(&playback.path, playback.position);
+            if self.devices.as_ref().is_some_and(|d| {
+                self.settings
+                    .output_device
+                    .as_ref()
+                    .is_some_and(|target| !d.outputs.contains_key(target))
+            }) {
+                self.error =
+                    Some("Selected output unavailable. Choose another output in Settings.".into());
+                cx.notify();
+                return;
+            }
+            let result = media::play(
+                &playback.path,
+                playback.position,
+                self.settings.output_device.as_deref(),
+            );
             self.player = self.result(result, cx);
             if self.player.is_some() {
                 if let Some(playback) = &mut self.playback {
@@ -2303,6 +2350,7 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .flex_wrap()
                     .gap_3()
                     .child(
                         div()
@@ -2366,7 +2414,28 @@ impl Desktop {
                                 )
                             })
                             .when_some(self.live.as_ref(), |row, live| {
-                                row.child(
+                                row.when(!live.stopping, |row| {
+                                    row.child(
+                                        button(
+                                            "pause-capture",
+                                            if live.control.paused {
+                                                "Resume"
+                                            } else {
+                                                "Pause"
+                                            },
+                                        )
+                                        .on_click(
+                                            cx.listener(|view, _, _, cx| {
+                                                if let Some(live) = &mut view.live {
+                                                    live.control.toggle_pause();
+                                                    view.mic_voice = None;
+                                                    cx.notify();
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                })
+                                .child(
                                     button(
                                         "stop",
                                         if live.stopping {
@@ -3468,6 +3537,9 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .gap_3()
+                    .child(self.device_picker(true, draft, cx))
+                    .child(self.device_picker(false, draft, cx))
+                    .when_some(self.device_error.clone(), |form,error| form.child(label(error).text_color(rgb(DANGER))))
                     .child(label("Transcripts folder"))
                     .child(input("transcript-path", root, "Transcripts folder"))
                     .child(label("Whisper model file"))
@@ -3839,6 +3911,26 @@ impl Render for Desktop {
                     .flex_1()
                     .min_w_0()
                     .child(self.toolbar(cx))
+                    .when_some(self.device_prompt(), |view, warning| {
+                        view.child(
+                            div()
+                                .px_6()
+                                .py_2()
+                                .flex()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    label(warning)
+                                        .whitespace_normal()
+                                        .flex_1()
+                                        .text_color(rgb(DANGER)),
+                                )
+                                .child(
+                                    button("change-device", "Change audio device")
+                                        .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
+                                ),
+                        )
+                    })
                     .children(
                         (self.page == Page::Transcript && self.review_queue.is_none())
                             .then(|| self.recording_controls(cx))
@@ -3891,7 +3983,18 @@ impl Render for Desktop {
                             .py_3()
                             .border_t_1()
                             .border_color(rgb(BORDER))
-                            .child(label(format!("{sharing} · {}", self.status)))
+                            .child(label(format!(
+                                "{sharing} · {}",
+                                if self
+                                    .live
+                                    .as_ref()
+                                    .is_some_and(|live| live.control.paused && !live.stopping)
+                                {
+                                    "Paused"
+                                } else {
+                                    &self.status
+                                }
+                            )))
                             .when(self.live.is_some(), |status| {
                                 status.child(label(match self.mic_voice {
                                     None => "Microphone · Waiting",

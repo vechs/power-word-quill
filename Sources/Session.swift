@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import ScreenCaptureKit
 import SwiftUI
 
@@ -63,6 +64,24 @@ enum SpeakerNameReader {
         var seen = Set<String>()
         return options.sorted { $0.1 < $1.1 }.map(\.0).filter { seen.insert($0).inserted }
     }
+}
+
+// Meter and preview ticks should redraw their own views rather than rebuilding
+// the full transcript, search results and side panel on each capture callback.
+@MainActor
+final class AudioLevels: ObservableObject {
+    @Published var microphone: Float = 0
+    @Published var discord: Float = 0
+
+    func update(microphone: Float, discord: Float) {
+        if self.microphone != microphone { self.microphone = microphone }
+        if self.discord != discord { self.discord = discord }
+    }
+}
+
+@MainActor
+final class DiscordPreview: ObservableObject {
+    @Published var image: CGImage?
 }
 
 @MainActor
@@ -158,13 +177,13 @@ final class CallSession: ObservableObject {
         didSet { cachedPanels = nil }
     }
     @Published private(set) var regions: [SpeakerRegion] = []
-    @Published private(set) var preview: CGImage?
+    let preview = DiscordPreview()
+    let levels = AudioLevels()
     @Published private(set) var active: Set<String> = []
     @Published private(set) var detectedSpeakingIndicators = 0
-    @Published private(set) var discordLevel: Float = 0
-    @Published private(set) var micLevel: Float = 0
     @Published private(set) var micStatus: MicrophoneStatus = .waiting
     @Published private(set) var micError: String?
+    @Published private(set) var capturePaused = false
     @Published private(set) var microphoneOnly = false
     @Published var warning: String?
     @Published var useGPU = true
@@ -173,6 +192,8 @@ final class CallSession: ObservableObject {
     private let transcriber = TranscriptionQueue()
     private let sourcePicker = DiscordSourcePicker()
     private var capture: CallAudioCapture?
+    private var microphoneRoute: AnyCancellable?
+    private var microphoneRetryAfter = -Double.infinity
     private var archive: TranscriptArchive?
     private var campaignStorage: CampaignStorage?
     private var routingTask: Task<Void, Never>?
@@ -443,7 +464,7 @@ final class CallSession: ObservableObject {
             guard let selection = try await sourcePicker.choose() else { return }
             pickedSource = try await DiscordCaptureSource.resolve(selection)
             routeDiscordWindow()
-        } catch { warning = "Could not select Discord capture. (error.localizedDescription)" }
+        } catch { warning = "Could not select Discord capture. \(error.localizedDescription)" }
     }
 
     func findWindows() async {
@@ -497,6 +518,12 @@ final class CallSession: ObservableObject {
             state = .idle
             return
         }
+        AudioDevices.shared.refresh()
+        guard let input = AudioDevices.shared.currentInput else {
+            warning = "Reconnect your microphone or choose an available input in Settings → Audio."
+            state = .idle
+            return
+        }
         do { try await transcriber.prepare(useGPU: useGPU) }
         catch {
             warning = error.localizedDescription
@@ -527,16 +554,20 @@ final class CallSession: ObservableObject {
                 DispatchQueue.main.async { self?.reportBacklog(for: id) }
             }
         } preview: { [weak self] frame in
-            DispatchQueue.main.async { if self?.sessionID == id { self?.preview = frame } }
+            DispatchQueue.main.async {
+                guard let self, self.sessionID == id, !self.capturePaused else { return }
+                self.preview.image = frame
+            }
         } status: { [weak self] names, indicators, discord, mic, micStatus, micError in
             DispatchQueue.main.async {
-                guard let self, self.sessionID == id else { return }
-                self.active = self.ignoredSpeakers.includedNames(from: names)
+                guard let self, self.sessionID == id, !self.capturePaused else { return }
+                let active = self.ignoredSpeakers.includedNames(from: names)
+                if self.active != active { self.active = active }
                 if self.detectedSpeakingIndicators != indicators { self.detectedSpeakingIndicators = indicators }
-                self.discordLevel = discord
-                self.micLevel = mic
-                self.micStatus = micStatus
-                self.micError = micError
+                self.levels.update(microphone: mic, discord: discord)
+                if self.micStatus != micStatus { self.micStatus = micStatus }
+                if self.micError != micError { self.micError = micError }
+                if micStatus == .noBuffers || micStatus == .unreadable { self.retryStalledMicrophone() }
             }
         } recordingFailed: { [weak self] error in
             DispatchQueue.main.async {
@@ -557,8 +588,12 @@ final class CallSession: ObservableObject {
         capture.setIgnoredSpeakers(ignoredSpeakers)
         capture.setPreview(showPreview)
         do {
-            try await capture.start(filter: filter, recordingURL: recordingURL)
+            try await capture.start(filter: filter, recordingURL: recordingURL, microphoneUID: input)
             state = .live
+            microphoneRetryAfter = ProcessInfo.processInfo.systemUptime + 3
+            microphoneRoute = AudioDevices.shared.$currentInput
+                .prepend(input).removeDuplicates().dropFirst()
+                .sink { [weak self] uid in self?.replaceMicrophone(uid: uid) }
             if captureFailedWhileStarting || finishingForQuit != nil { await stop() }
         } catch {
             warning = "Could not start capture. \(error.localizedDescription)"
@@ -566,9 +601,55 @@ final class CallSession: ObservableObject {
         }
     }
 
+    // A Bluetooth stack can reconnect with the same UID but leave AVCaptureSession
+    // running without buffers. Retry only stalled or failed input, never quiet speech.
+    private func retryStalledMicrophone() {
+        guard state == .live, let uid = AudioDevices.shared.currentInput,
+              ProcessInfo.processInfo.systemUptime >= microphoneRetryAfter else { return }
+        AudioDevices.shared.refresh()
+        guard uid == AudioDevices.shared.currentInput else { return }
+        replaceMicrophone(uid: uid)
+    }
+
+    func retryMicrophone() {
+        replaceMicrophone(uid: AudioDevices.shared.currentInput)
+    }
+
+    private func replaceMicrophone(uid: String?) {
+        guard state == .live, let capture else { return }
+        microphoneRetryAfter = ProcessInfo.processInfo.systemUptime + 5
+        if uid != nil && AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            Task {
+                _ = await AVCaptureDevice.requestAccess(for: .audio)
+                guard self.capture === capture, state == .live, AudioDevices.shared.currentInput == uid else { return }
+                capture.replaceMicrophone(uid: uid)
+            }
+        } else {
+            capture.replaceMicrophone(uid: uid)
+        }
+    }
+
+    func toggleCapturePause() {
+        guard state == .live, let capture else { return }
+        capturePaused.toggle()
+        capture.setPaused(capturePaused)
+        clearCaptureDisplay()
+    }
+
+    private func clearCaptureDisplay() {
+        preview.image = nil
+        active = []
+        detectedSpeakingIndicators = 0
+        levels.update(microphone: 0, discord: 0)
+        micStatus = .waiting
+        micError = nil
+    }
+
     func stop() async {
         guard state == .live || state == .starting else { return }
         state = .stopping
+        microphoneRoute = nil
+        capturePaused = false
         let savedRecording = await capture?.stop() ?? false
         capture = nil
         recordingAudio = false
@@ -597,14 +678,8 @@ final class CallSession: ObservableObject {
         let finishedSession = sessionID
         sessionID = nil
         if let finishedSession { publishFeed(finishedSession) }
-        preview = nil
-        active = []
-        detectedSpeakingIndicators = 0
-        micLevel = 0
-        micStatus = .waiting
-        micError = nil
+        clearCaptureDisplay()
         microphoneOnly = false
-        discordLevel = 0
         state = .idle
     }
 
@@ -1144,7 +1219,8 @@ final class CallSession: ObservableObject {
             var line = TranscriptLine(id: UUID(), session: session, sessionStart: start,
                                       time: speech.time, speaker: speech.speaker, source: speech.source, text: text,
                                       durationMs: milliseconds(speech.samples.count), actor: actor,
-                                      speakerDurationsMs: speech.speakerCounts.isEmpty ? nil : speech.speakerCounts.mapValues(milliseconds))
+                                      speakerDurationsMs: speech.speakerCounts.isEmpty ? nil : speech.speakerCounts.mapValues(milliseconds),
+                                      recordingOffset: speech.recordingOffset)
             do {
                 let writer = try feed(for: session)
                 let now = Date()

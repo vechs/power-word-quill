@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 @MainActor
@@ -12,8 +13,18 @@ final class RecordingPlayback: ObservableObject {
     private var temporary: URL?
     private var requestedPlay: TimeInterval?
     private var requestedSeek: TimeInterval?
+    private var outputRoute: AnyCancellable?
     var position: TimeInterval? { player?.currentTime ?? requestedSeek ?? requestedPlay }
     var isPlaying: Bool { player?.isPlaying == true || requestedPlay != nil }
+
+    init() {
+        outputRoute = AudioDevices.shared.$currentOutput.removeDuplicates().sink { [weak self] uid in
+            guard let self, let player else { return }
+            guard let uid else { pause(); return }
+            player.currentDevice = uid
+            error = nil
+        }
+    }
 
     func load(_ recording: TranscriptRecording?) {
         guard source != recording?.url else { return }
@@ -66,6 +77,12 @@ final class RecordingPlayback: ObservableObject {
         requestedPlay = nil
         if let seconds { seek(to: seconds) }
         else if abs(player.currentTime - player.duration) < 0.05 { player.currentTime = 0 }
+        guard let uid = AudioDevices.shared.currentOutput else {
+            error = "Reconnect the playback device or choose another output in Settings."
+            return
+        }
+        if player.currentDevice != uid { player.currentDevice = uid }
+        error = nil
         if !player.play() { error = "Could not start audio playback." }
         objectWillChange.send()
     }

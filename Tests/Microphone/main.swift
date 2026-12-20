@@ -45,6 +45,26 @@ func sampleBuffer(format: AVAudioFormat, frames: Int, signal: (Int) -> Float) ->
 }
 
 let hardware = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 44_100, channels: 2, interleaved: true)!
+var timeline = CaptureTimeline()
+check(timeline.recordingTime(for: 45) == 45 && timeline.waypoint(for: 5) == nil, "Ordinary time before pausing")
+timeline.setPaused(true, at: 50)
+timeline.setPaused(true, at: 60)
+check(timeline.recordingTime(for: 65) == nil, "Suppress paused packets")
+timeline.setPaused(false, at: 100)
+check(timeline.recordingTime(for: 99.9) == nil, "Reject paused audio arriving after resume")
+check(timeline.recordingTime(for: 101) == 51 && timeline.waypoint(for: 61) == 11,
+      "Playback waypoint and recorder skip the same break")
+timeline.setPaused(true, at: 120)
+timeline.setPaused(false, at: 160)
+check(timeline.recordingTime(for: 161) == 71 && timeline.waypoint(for: 121) == 31,
+      "Repeated pauses preserve elapsed transcript timestamps")
+let overlap = Speech(source: .discord, samples: [], time: Date(), speaker: "A / B / Bot",
+                     speakerNames: ["A", "B", "Bot"], speakerCounts: ["A": 20, "B": 20, "Bot": 120],
+                     recordingOffset: 31)
+let filtered = IgnoredSpeakers(["Bot"]).filtered(overlap)
+check(filtered?.recordingOffset == 31 && filtered?.dominantSpeaker == "A",
+      "Overlap filtering preserves waypoints and deterministic tie-breaking")
+print("PASS: pause timing, delayed buffers and speaker filtering preserve playback waypoints")
 let playback = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false)!
 var converter = AudioNormalizer()
 

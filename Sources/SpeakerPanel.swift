@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SpeakerPanel: View {
     @ObservedObject var call: CallSession
+    @ObservedObject var preview: DiscordPreview
     var previewWidth: CGFloat = 360
     var onEnlarge: (() -> Void)?
     @ViewState private var draft: CGRect?
@@ -15,7 +16,7 @@ struct SpeakerPanel: View {
             HStack {
                 Text("Discord speakers").font(.system(size: 25, design: .serif))
                 Spacer()
-                if let onEnlarge, call.preview != nil {
+                if let onEnlarge, preview.image != nil {
                     Button("Enlarge preview", systemImage: "arrow.up.left.and.arrow.down.right", action: onEnlarge)
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                 }
@@ -23,7 +24,9 @@ struct SpeakerPanel: View {
             if call.state != .live {
                 Text("Speaker detection starts with your transcript.")
                     .font(.callout).foregroundStyle(.secondary)
-            } else if let image = call.preview {
+            } else if call.capturePaused {
+                Text("Speaker detection is paused.").font(.callout).foregroundStyle(.secondary)
+            } else if let image = preview.image {
                 Text("Keep Discord’s voice roster or call tiles visible. Call Notes reads names beside active speaking rings automatically.")
                     .font(.callout).foregroundStyle(.secondary)
                 Text(detectionStatus).font(.caption).foregroundStyle(.secondary)
