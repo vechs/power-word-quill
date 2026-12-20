@@ -153,7 +153,8 @@ final class CallSession: ObservableObject {
         didSet { UserDefaults.standard.set(playbackBackward, forKey: "playbackBackward") }
     }
 
-    @Published private(set) var actors: [String] = []
+    @Published private(set) var roster = ActorRoster()
+    var actors: [String] { roster.actors }
     @Published private(set) var ignoredSpeakers = IgnoredSpeakers(
         UserDefaults.standard.stringArray(forKey: "ignoredDiscordSpeakers") ?? [],
         skipUnidentifiedWhenFiltering: UserDefaults.standard.object(forKey: "skipUnidentifiedDiscordWhenFiltering") as? Bool ?? true
@@ -329,8 +330,7 @@ final class CallSession: ObservableObject {
             mergedSessions = try selectedArchive.loadMergedSessions()
             binnedMergedSessions = try selectedArchive.loadMergedSessions(inBin: true)
         } catch { warning = "Could not read session names. \(error.localizedDescription)" }
-        do { actors = try selectedArchive.loadActors() }
-        catch { warning = "Could not read the actors roster. \(error.localizedDescription)" }
+        updateActors(.load, session: latestOriginalSession)
         for id in Set(lines.map(\.session)) {
             readHighlights(for: id)
             readBinnedEntries(for: id)
@@ -348,7 +348,7 @@ final class CallSession: ObservableObject {
         binnedRecordings = [:]
         highlights = [:]
         binnedEntriesBySession = [:]
-        actors = []
+        roster = ActorRoster()
         mergedSessions = [:]
         binnedMergedSessions = [:]
         lastRecordedSession = nil
@@ -541,6 +541,7 @@ final class CallSession: ObservableObject {
         catch { warning = "Could not prepare audio recording. \(error.localizedDescription)" }
         recordingAudio = recordingURL != nil
         captureFailedWhileStarting = false
+        updateActors(.load, session: id, inherit: latestOriginalSession)
         sessionID = id
         do { try feed(for: id).openOutput() }
         catch { reportFeedError(error) }
@@ -854,16 +855,24 @@ final class CallSession: ObservableObject {
 
     @discardableResult
     func setEntryBinned(_ line: TranscriptLine, _ isBinned: Bool) -> Bool {
-        guard let archive, !movingTranscriptRoot, lines.contains(where: { $0.id == line.id }) else {
+        setEntriesBinned([line.id], isBinned)
+    }
+
+    @discardableResult
+    func setEntriesBinned(_ ids: Set<UUID>, _ isBinned: Bool) -> Bool {
+        let entries = lines.filter { ids.contains($0.id) }
+        guard let archive, !movingTranscriptRoot, !mergingSessions, !ids.isEmpty, entries.count == ids.count else {
             warning = "This transcript entry could not be found in the archive."
             return false
         }
-        var ids = binnedEntriesBySession[line.session] ?? []
-        if isBinned { ids.insert(line.id) }
-        else { ids.remove(line.id) }
         do {
-            try archive.writeBinnedEntries(ids, for: line.session)
-            binnedEntriesBySession[line.session] = ids
+            for (session, items) in Dictionary(grouping: entries, by: \.session) {
+                var binned = binnedEntriesBySession[session] ?? []
+                if isBinned { binned.formUnion(items.map(\.id)) }
+                else { binned.subtract(items.map(\.id)) }
+                try archive.writeBinnedEntries(binned, for: session)
+                binnedEntriesBySession[session] = binned
+            }
             return true
         } catch {
             warning = "Could not update the entry in the Bin. \(error.localizedDescription)"
@@ -919,18 +928,20 @@ final class CallSession: ObservableObject {
         } catch { warning = "Could not read the saved audio recording. \(error.localizedDescription)" }
     }
 
+    private var latestOriginalSession: UUID? {
+        transcriptSessions.first { $0.name == nil }?.id
+    }
+
     @discardableResult
-    func addActor(_ input: String) -> Bool {
-        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !movingTranscriptRoot, let archive else { return false }
-        if actors.contains(where: { $0.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return true }
-        let updated = (actors + [name]).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    func updateActors(_ action: ActorRoster.Action, session: UUID?, inherit: UUID? = nil, name: String = "", group: String = "") -> Bool {
+        guard !movingTranscriptRoot || action == .load, let archive else { return false }
         do {
-            try archive.writeActors(updated)
-            actors = updated
+            roster = try ActorRoster.update(folder: archive.folder, session: session, inherit: inherit,
+                                            action: action, name: name, group: group)
             return true
         } catch {
-            warning = "Could not save the actor. \(error.localizedDescription)"
+            if action == .load { roster = ActorRoster() }
+            warning = "Could not update actors. \(error.localizedDescription)"
             return false
         }
     }
@@ -939,7 +950,8 @@ final class CallSession: ObservableObject {
 
     var actorChoices: [String] {
         let defaults = selectedCampaign?.defaultActors.map { Array($0.values) } ?? []
-        return Set(actors + defaults).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let remaining = Set(actors + defaults).subtracting(roster.current)
+        return roster.current + remaining.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func correctEntry(_ id: UUID, speaker: String, actor: String?, text: String) -> Bool {
@@ -1071,11 +1083,20 @@ final class CallSession: ObservableObject {
     }
 
     @discardableResult
+    func correctSelection(_ ids: Set<UUID>, with correction: TranscriptCorrection) -> Bool {
+        switch correction {
+        case .actor: break
+        case .speaker(let name) where speakerChoices.contains(name): break
+        default: return false
+        }
+        return correctLines(Array(ids), with: correction)
+    }
+
+    @discardableResult
     private func correctLines(_ ids: [UUID], with correction: TranscriptCorrection) -> Bool {
         let requested = Set(ids)
-        let indices = lines.indices.filter { requested.contains(lines[$0].id) }
-        guard let first = indices.first else { return false }
-        let session = lines[first].session
+        let indices = lines.indices.filter { requested.contains(lines[$0].id) && !isEntryBinned(lines[$0]) }
+        guard !movingTranscriptRoot, !mergingSessions, !indices.isEmpty, indices.count == requested.count else { return false }
         let edit: TranscriptCorrection
         switch correction {
         case .actor, .entry:
@@ -1090,21 +1111,30 @@ final class CallSession: ObservableObject {
             edit = .speaker(name)
         }
         do {
-            let writer = try feed(for: session)
             let now = Date()
-            defer { publishFeed(session) }
+            var writers: [UUID: TranscriptFeed] = [:]
+            var revised = lines
+            defer {
+                // Publish the batch once, including any successfully journalled
+                // rows before a write error. Each feed retains its own sequence.
+                if !writers.isEmpty { lines = revised }
+                for id in writers.keys { publishFeed(id) }
+            }
             for index in indices {
                 let line = lines[index]
                 var updated = line
                 updated.apply(edit)
                 guard updated.actor != line.actor || updated.text != line.text || updated.speaker != line.speaker else { continue }
+                let session = line.session
+                let writer = try writers[session] ?? feed(for: session)
+                writers[session] = writer
                 if !writer.contains(line.id) {
                     for original in lines where original.session == session {
                         try writer.addSpeech(original, publishAt: now)
                     }
                 }
                 try writer.correct(line, with: edit, now: now)
-                lines[index] = updated
+                revised[index] = updated
             }
             return true
         } catch {
@@ -1204,6 +1234,12 @@ final class CallSession: ObservableObject {
             throw AppError.message("Choose an available campaign before renaming references.")
         }
         references = try ReferenceLibrary.renaming(id, to: title, in: archive.folder)
+    }
+
+    func toggleReference(_ id: UUID) {
+        guard !movingTranscriptRoot, let archive else { return }
+        do { references = try ReferenceLibrary.toggling(id, in: archive.folder) }
+        catch { warning = "Could not update reference suggestions. \(error.localizedDescription)" }
     }
 
     private func receive(_ result: Result<String, Error>, speech: Speech, session: UUID, start: Date) {

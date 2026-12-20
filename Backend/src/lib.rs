@@ -1,3 +1,4 @@
+pub mod actors;
 pub mod archive;
 pub mod campaigns;
 mod ffi;

@@ -69,6 +69,7 @@ struct WorkspaceView: View {
     @StateObject private var playback = RecordingPlayback()
     @ViewState private var passageToShow: UUID?
     @ViewState private var navigationRequest = UUID()
+    @ViewState private var selection = TranscriptSelection()
     @ViewState private var query = ""
     @ViewState private var filterSession: UUID?
     @ViewState private var side: SidePanel = .reference
@@ -95,8 +96,18 @@ struct WorkspaceView: View {
     @ViewState private var enlargingPreview = false
     @FocusState private var searching: Bool
 
-    private var sessions: [TranscriptSession] {
-        call.transcriptSessions
+    private var sessions: [TranscriptSession] { call.transcriptSessions }
+
+    private var actorSession: UUID? {
+        if let addActorForLine, let item = call.lines.first(where: { $0.id == addActorForLine }) {
+            return item.session
+        }
+        return filterSession ?? call.sessionID ?? sessions.first { $0.name == nil }?.id
+    }
+
+    private var actorSessionName: String? {
+        guard let id = actorSession else { return nil }
+        return id == call.sessionID ? "Live session" : sessions.first { $0.id == id }?.displayName
     }
 
     private var selectedRecording: TranscriptRecording? {
@@ -135,13 +146,13 @@ struct WorkspaceView: View {
                         switch side {
                         case .reference:
                             ReferencePanel(library: call.references, selection: $reference,
-                                           importFiles: { importing = true }, rename: call.renameReference)
+                                           importFiles: { importing = true }, rename: call.renameReference, toggleActive: call.toggleReference)
                         case .speakers:
                             SpeakerPanel(call: call, preview: call.preview, onEnlarge: { enlargingPreview = true })
                         case .highlights:
                             HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
                         case .actors:
-                            ActorsPanel(call: call) { name in
+                            ActorsPanel(call: call, session: actorSession, sessionName: actorSessionName) { name in
                                 if let id = addActorForLine {
                                     call.correctActorInTurn(id, actor: name, session: filterSession)
                                     addActorForLine = nil
@@ -160,8 +171,19 @@ struct WorkspaceView: View {
         .background(paper)
         .tint(accent)
         .background(PlaybackShortcuts(playback: playback, forward: call.playbackForward,
-                                      backward: call.playbackBackward, adjacent: adjacentRecordingEntry))
+                                      backward: call.playbackBackward, adjacent: stepEntry,
+                                      allowNavigationWithoutAudio: selection.active))
+        .onChange(of: filterSession) { _, _ in
+            selection = TranscriptSelection()
+            addActorForLine = nil
+            if playbackReference?.owner != filterSession { playbackReference = nil }
+        }
+        .onChange(of: query) { _, _ in selection = TranscriptSelection() }
+        .onChange(of: actorSession) { _, session in
+            call.updateActors(.load, session: session)
+        }
         .onChange(of: call.selectedCampaignID) { _, _ in
+            selection = TranscriptSelection()
             reference = nil
             filterSession = nil
             query = ""
@@ -173,7 +195,8 @@ struct WorkspaceView: View {
         }
         .onChange(of: selectedRecording, initial: true) { _, recording in playback.load(recording) }
         .onChange(of: call.lastRecordedSession) { _, id in
-            if filterSession == nil && query.isEmpty { filterSession = id }
+            if filterSession == nil && query.isEmpty && !showingReviewQueue && !selection.active &&
+                playbackReference == nil && follow { filterSession = id }
         }
         .onChange(of: side, initial: true) { _, side in
             call.setPreview(side == .speakers)
@@ -407,6 +430,7 @@ struct WorkspaceView: View {
                     Text("Transcript").font(.system(size: 30, weight: .regular, design: .serif))
                     Spacer()
                     Button("Review Queue", systemImage: "checklist") {
+                        selection = TranscriptSelection()
                         playback.pause()
                         reviewScope = filterSession
                         showingReviewQueue = true
@@ -415,6 +439,9 @@ struct WorkspaceView: View {
                     .disabled(results.isEmpty && call.lines.isEmpty)
                     Toggle("Follow live", isOn: $follow).toggleStyle(.switch).controlSize(.small)
                     Menu {
+                        Button("Multi-Select", systemImage: "checklist") {
+                            if let first = results.first { startSelection(first.id) }
+                        }.disabled(results.isEmpty || selection.active)
                         Button("Export to Obsidian…", systemImage: "square.and.arrow.up") { exportToObsidian() }
                             .disabled(!call.visibleLines.contains { filterSession == nil || $0.session == filterSession })
                         Button("Export to ZIP…", systemImage: "archivebox") { exportToZIP() }
@@ -430,7 +457,11 @@ struct WorkspaceView: View {
                     }
                     .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .help("Export or move a transcript to the Bin")
-                    Button("Open transcript Bin", systemImage: "trash") { showingBin = true }
+                    Button("Open transcript Bin", systemImage: "trash") {
+                        playback.pause()
+                        selection = TranscriptSelection()
+                        showingBin = true
+                    }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                         .help("Open transcript Bin")
                 }
@@ -462,6 +493,9 @@ struct WorkspaceView: View {
                 RecordingControls(playback: playback, jump: jumpToPlayback)
                     .padding(.horizontal, 26).padding(.bottom, 12)
             }
+            if selection.active {
+                selectionBar(results)
+            }
             Divider().padding(.horizontal, 26)
             if results.isEmpty {
                 ContentUnavailableView(
@@ -489,7 +523,7 @@ struct WorkspaceView: View {
                                 }
                                 panelRow(row).id(row.id)
                                     .overlay(alignment: .bottom) {
-                                        if row.id != results.last?.id {
+                                        if !selection.active && row.id != results.last?.id {
                                             ManualEntryBoundary {
                                                 if let line = call.addManualEntry(after: row.id) {
                                                     jumpToEntry(line.id)
@@ -505,7 +539,7 @@ struct WorkspaceView: View {
                         if let passageToShow { proxy.scrollTo(passageToShow, anchor: .center) }
                     }
                     .onChange(of: call.lines.count) { _, _ in
-                        if follow && filterSession == nil && query.isEmpty { proxy.scrollTo("latest", anchor: .bottom) }
+                        if follow && !selection.active && filterSession == nil && query.isEmpty { proxy.scrollTo("latest", anchor: .bottom) }
                     }
                     .onChange(of: follow) { _, value in
                         if value && query.isEmpty { proxy.scrollTo("latest", anchor: .bottom) }
@@ -645,6 +679,42 @@ struct WorkspaceView: View {
         playback.play(from: time)
     }
 
+    private func startSelection(_ id: UUID) {
+        guard !selection.active else { return }
+        searching = false
+        follow = false
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        selection.select(id)
+    }
+
+    private func selectEntry(_ id: UUID, modifiers: NSEvent.ModifierFlags) {
+        let extending = modifiers.contains(.shift)
+        selection.select(id, extending: extending,
+                         toggling: !modifiers.isDisjoint(with: [.control, .command]),
+                         in: extending ? filtered.map(\.id) : [])
+    }
+
+    private func selectionBar(_ rows: [TranscriptPanelRow]) -> some View {
+        let ids = selection.ids.intersection(rows.lazy.map(\.id))
+        return TranscriptSelectionBar(
+            count: ids.count, speakers: call.speakerChoices, actors: call.actorChoices,
+            correct: { call.correctSelection(ids, with: $0) },
+            bin: {
+                if call.setEntriesBinned(ids, true) { selection = TranscriptSelection() }
+            },
+            done: { selection = TranscriptSelection() }
+        )
+    }
+
+    private func stepEntry(_ direction: Int) {
+        guard selection.active else { adjacentRecordingEntry(direction); return }
+        let order = filtered.map(\.id)
+        if let id = selection.step(direction, in: order) {
+            passageToShow = id
+            navigationRequest = UUID()
+        }
+    }
+
     private func adjacentRecordingEntry(_ direction: Int) {
         guard let recording = selectedRecording, let position = playback.position else { return }
         let entries = call.transcriptRows(session: filterSession).filter { !call.isEntryBinned($0) }
@@ -697,6 +767,24 @@ struct WorkspaceView: View {
             bottomTrailingRadius: row.endsPanel ? 9 : 0,
             topTrailingRadius: row.startsPanel ? 9 : 0
         ))
+        .contentShape(Rectangle())
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 5)
+            .onEnded { _ in startSelection(row.id) })
+        .allowsHitTesting(!selection.active)
+        .overlay {
+            if selection.active {
+                let selected = selection.ids.contains(row.id)
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(accent.opacity(selected ? 0.14 : 0))
+                    .strokeBorder(accent, lineWidth: selected ? 2 : 0)
+                    .overlay {
+                        TranscriptSelectionTarget { selectEntry(row.id, modifiers: $0) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .accessibilityLabel("Select transcript entry")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
         .padding(.top, row.startsPanel ? 10 : 0)
     }
 
@@ -748,7 +836,8 @@ struct WorkspaceView: View {
             }
             let ranges = call.highlights[line.session, default: []]
                 .filter { $0.lineID == line.id }.compactMap { $0.range(in: line) }
-            SelectablePassage(text: line.text, ranges: ranges, edit: { editingLine = line }) { range in
+            SelectablePassage(text: line.text, ranges: ranges, edit: { editingLine = line },
+                              selectEntry: { startSelection(line.id) }) { range in
                 call.highlightSelection(in: line, range: range)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -850,6 +939,7 @@ private struct ReferencePanel: View {
     @Binding var selection: ReferenceCitation?
     let importFiles: () -> Void
     let rename: (UUID, String) throws -> Void
+    let toggleActive: (UUID) -> Void
     @ViewState private var query = ""
     @ViewState private var expanded: Set<UUID> = []
     @ViewState private var renaming: ReferenceDocument?
@@ -864,6 +954,15 @@ private struct ReferencePanel: View {
 
     private func toggle(_ id: UUID) {
         if expanded.remove(id) == nil { expanded.insert(id) }
+    }
+
+    private func activityButton(_ document: ReferenceDocument) -> some View {
+        Button(document.active ? "ACTIVE" : "DISACTIVE") { toggleActive(document.id) }
+            .font(.caption2.weight(.semibold))
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .tint(document.active ? accent : Color.secondary)
+            .help(document.active ? "Hide transcript suggestions from this document" : "Show transcript suggestions from this document")
     }
 
     var body: some View {
@@ -882,7 +981,11 @@ private struct ReferencePanel: View {
                let document = library.documents.first(where: { $0.id == selection.document }) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 13) {
-                        Text(document.title).font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Text(document.title).font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            activityButton(document)
+                        }
                         Text(section.heading).font(.system(size: 24, design: .serif))
                         if !section.body.isEmpty {
                             Text(section.body).font(.callout).lineSpacing(3).textSelection(.enabled)
@@ -925,6 +1028,7 @@ private struct ReferencePanel: View {
                                             .contextMenu {
                                                 Button("Rename Document…") { beginRename(document) }
                                             }
+                                        activityButton(document)
                                     }
                                     if expanded.contains(document.id) {
                                         VStack(alignment: .leading, spacing: 0) {
