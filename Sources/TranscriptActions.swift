@@ -21,6 +21,7 @@ struct MarkdownDocument: FileDocument {
 }
 
 struct TranscriptBinView: View {
+    @EnvironmentObject private var assistant: Assistant
     @ObservedObject var call: CallSession
     let restored: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -38,8 +39,8 @@ struct TranscriptBinView: View {
                 Spacer()
                 if call.emptyingBin { ProgressView().controlSize(.small) }
                 Button("Empty", role: .destructive) { confirmingCampaign = call.selectedCampaign }
-                    .disabled(!call.canEditCampaign || (sessions.isEmpty && call.binnedEntries.isEmpty))
-                    .help(call.canEditCampaign ? "Permanently delete all binned items in this campaign" :
+                    .disabled(assistant.busy || !call.canEditCampaign || (sessions.isEmpty && call.binnedEntries.isEmpty))
+                    .help(call.canEditCampaign && !assistant.busy ? "Permanently delete all binned items in this campaign" :
                             "Finish recording and pending transcript operations first")
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }

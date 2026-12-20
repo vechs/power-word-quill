@@ -1,0 +1,338 @@
+import AppKit
+import Security
+import SwiftUI
+
+private enum Provider: String, CaseIterable, Identifiable {
+    case openai, gemini, claude
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .openai: "OpenAI / ChatGPT"
+        case .gemini: "Google Gemini"
+        case .claude: "Anthropic Claude"
+        }
+    }
+    private static let presets: [String: [String]] =
+        (try? RustTranscriptStorage.value("assistant", ["input": ["action": "models"]])) ?? [:]
+    var models: [String] { Self.presets[rawValue] ?? [] }
+    var defaultModel: String { models.first ?? "" }
+
+    // One generic password per provider. Never persist a key in defaults,
+    // campaign files, model history or process arguments.
+    private var item: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "Call Notes AI",
+         kSecAttrAccount as String: rawValue,
+         kSecAttrSynchronizable as String: false]
+    }
+    private func check(_ status: OSStatus) throws {
+        guard status == errSecSuccess else {
+            let message = SecCopyErrorMessageString(status, nil) as String? ?? "Keychain access failed."
+            throw AppError.message(message)
+        }
+    }
+    func store(_ key: String?) throws {
+        guard let key else {
+            let status = SecItemDelete(item as CFDictionary)
+            if status != errSecItemNotFound { try check(status) }
+            return
+        }
+        let data = [kSecValueData as String: Data(key.utf8)]
+        let status = SecItemUpdate(item as CFDictionary, data as CFDictionary)
+        if status == errSecItemNotFound {
+            var new = item
+            new[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            try check(SecItemAdd(new.merging(data) { _, value in value } as CFDictionary, nil))
+        } else { try check(status) }
+    }
+    func read() throws -> String {
+        var query = item
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        try check(SecItemCopyMatching(query as CFDictionary, &result))
+        guard let data = result as? Data, let key = String(data: data, encoding: .utf8) else {
+            throw AppError.message("Save a provider key in Settings first.")
+        }
+        return key
+    }
+}
+
+private struct Proposal: Decodable, Identifiable, Equatable {
+    let id: UUID
+    let line: UUID
+    let before: String
+    let after: String
+    let reason: String
+}
+
+private struct ReviewProgress: Decodable {
+    let completed: Int
+    let total: Int
+    let stopped: Bool
+}
+
+private struct Endpoint: Decodable {
+    let url: String
+    let token: String
+}
+
+@MainActor
+final class Assistant: ObservableObject {
+    @Published fileprivate var provider: Provider {
+        didSet {
+            UserDefaults.standard.set(provider.rawValue, forKey: "aiProvider")
+            model = UserDefaults.standard.string(forKey: "model-" + provider.rawValue) ?? provider.defaultModel
+        }
+    }
+    @Published var model: String {
+        didSet { UserDefaults.standard.set(model, forKey: "model-" + provider.rawValue) }
+    }
+    @Published var history = UserDefaults.standard.bool(forKey: "aiHistory") {
+        didSet { UserDefaults.standard.set(history, forKey: "aiHistory") }
+    }
+    @Published var references = UserDefaults.standard.bool(forKey: "aiReferences") {
+        didSet { UserDefaults.standard.set(references, forKey: "aiReferences") }
+    }
+    @Published var port = UserDefaults.standard.integer(forKey: "mcpPort")
+    @Published fileprivate var endpoint: Endpoint?
+    @Published var listenerStatus = ""
+    @Published var busy = false
+    @Published fileprivate var progress: ReviewProgress?
+    @Published var answer = ""
+    @Published fileprivate var proposals: [Proposal] = []
+    private var folder = ""
+    private var generation = UUID()
+
+    init() {
+        let choice = Provider(rawValue: UserDefaults.standard.string(forKey: "aiProvider") ?? "") ?? .openai
+        provider = choice
+        model = UserDefaults.standard.string(forKey: "model-" + choice.rawValue) ?? choice.defaultModel
+    }
+
+    func changeCampaign(_ directory: URL?) {
+        if busy { stopReview() }
+        progress = nil
+        folder = directory?.appendingPathComponent(".callnotes").path ?? ""
+        generation = UUID()
+        answer = ""
+        busy = false
+        proposals = []
+        listen(folder.isEmpty ? 0 : port, persist: false)
+    }
+
+    func listen(_ newPort: Int, persist: Bool = true) {
+        do {
+            endpoint = try RustTranscriptStorage.optionalValue("assistant", ["input": [
+                "action": "listen", "folder": folder, "port": newPort
+            ] as [String: Any]])
+            if persist {
+                port = newPort
+                UserDefaults.standard.set(newPort, forKey: "mcpPort")
+            }
+            listenerStatus = ""
+        } catch {
+            endpoint = nil
+            listenerStatus = error.localizedDescription
+        }
+    }
+
+    func stopReview() {
+        do {
+            try RustTranscriptStorage.execute("assistant", ["input": ["action": "stop", "folder": folder]])
+        } catch { answer = error.localizedDescription }
+    }
+
+    func refresh() {
+        guard !folder.isEmpty else { return }
+        do {
+            if busy {
+                progress = try RustTranscriptStorage.optionalValue("assistant", ["input": [
+                    "action": "progress", "folder": folder
+                ]])
+            }
+            let list: [Proposal] = try RustTranscriptStorage.value("assistant", ["input": [
+                "action": "suggestions", "folder": folder
+            ]])
+            if list != proposals { proposals = list }
+        } catch { answer = error.localizedDescription }
+    }
+
+    fileprivate func resolve(_ item: Proposal, accept: Bool, call: CallSession) {
+        guard folder == call.campaignDirectory?.appendingPathComponent(".callnotes").path else { return }
+        if accept {
+            guard let row = call.lines.first(where: { $0.id == item.line }), !call.isEntryBinned(row),
+                  row.text == item.before else {
+                answer = "This entry has changed. Discard this suggestion and review it again."
+                return
+            }
+            guard call.correctLine(row.id, with: .text(item.after)) else { return }
+        }
+        do {
+            try RustTranscriptStorage.execute("assistant", ["input": [
+                "action": "resolve", "folder": folder, "id": item.id.uuidString
+            ]])
+            refresh()
+        } catch { answer = error.localizedDescription }
+    }
+
+    func send(_ prompt: String, review: Bool, session: UUID?) {
+        guard !folder.isEmpty, !busy else { return }
+        busy = true
+        answer = ""
+        let ticket = generation
+        let provider = provider, model = model, history = history, references = references, folder = folder
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> String in
+                struct Reply: Decodable { let answer: String }
+                do {
+                    var fields: [String: Any] = [
+                        "action": "ask", "folder": folder, "prompt": prompt, "provider": provider.rawValue,
+                        "key": try provider.read(), "model": model, "history": history,
+                        "references": references, "review": review
+                    ]
+                    if let session { fields["session"] = session.uuidString }
+                    let reply: Reply = try RustTranscriptStorage.value("assistant", ["input": fields])
+                    return reply.answer
+                } catch { return error.localizedDescription }
+            }.value
+            guard ticket == generation else { return }
+            busy = false
+            progress = nil
+            answer = result
+            refresh()
+        }
+    }
+}
+
+struct AssistantSettings: View {
+    @EnvironmentObject private var ai: Assistant
+    @ViewState private var key = ""
+    @ViewState private var keyStatus = ""
+    @ViewState private var port = "8765"
+
+    var body: some View {
+        Section("AI assistant") {
+            Picker("Provider", selection: $ai.provider) {
+                ForEach(Provider.allCases) { Text($0.title).tag($0) }
+            }.onChange(of: ai.provider) { key = ""; keyStatus = "" }
+            HStack {
+                TextField("Model ID", text: $ai.model)
+                Menu("Models") {
+                    ForEach(ai.provider.models, id: \.self) { name in Button(name) { ai.model = name } }
+                }.fixedSize()
+            }
+            SecureField("API key", text: $key)
+            HStack {
+                Button("Save to Keychain") { updateKey(key.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                    .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Forget key") { updateKey(nil) }
+            }
+            if !keyStatus.isEmpty { Text(keyStatus).font(.caption) }
+            Toggle("Include excerpts from other sessions in this campaign", isOn: $ai.history)
+            Toggle("Include active reference excerpts", isOn: $ai.references)
+        }
+        Section("Local MCP server") {
+            Text("A client with the bearer token can read this campaign’s sessions, roster and active references and suggest edits. Keep the token private.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                TextField("Loopback port", text: $port).disabled(ai.endpoint != nil)
+                if let endpoint = ai.endpoint {
+                    Button("Stop") { ai.listen(0) }
+                    Button("Copy bearer token") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(endpoint.token, forType: .string)
+                    }
+                } else {
+                    Button("Enable") { if let number = UInt16(port) { ai.listen(Int(number)) } }
+                        .disabled((UInt16(port) ?? 0) == 0)
+                }
+            }
+            if let endpoint = ai.endpoint { Text(endpoint.url).textSelection(.enabled) }
+            if !ai.listenerStatus.isEmpty { Text(ai.listenerStatus).foregroundStyle(.red) }
+        }.onAppear { if ai.port > 0 { port = String(ai.port) } }
+    }
+
+    private func updateKey(_ value: String?) {
+        let provider = ai.provider
+        key = ""
+        Task {
+            let status = await Task.detached {
+                do {
+                    try provider.store(value)
+                    return value == nil ? "Key removed." : "Saved in Keychain."
+                } catch { return error.localizedDescription }
+            }.value
+            if provider == ai.provider { keyStatus = status }
+        }
+    }
+}
+
+struct AssistantPanel: View {
+    @EnvironmentObject private var ai: Assistant
+    @ObservedObject var call: CallSession
+    let session: UUID?
+    let showLine: (TranscriptLine) -> Void
+    @ViewState private var prompt = ""
+    @ViewState private var confirm = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Assistant").font(.system(size: 25, design: .serif))
+                Spacer()
+                SettingsLink { Image(systemName: "gearshape") }.help("Configure AI and MCP")
+            }
+            Text("\(ai.provider.title) · \(ai.model)").font(.caption).foregroundStyle(.secondary)
+            TextField("Ask about this campaign…", text: $prompt, axis: .vertical)
+                .lineLimit(2...6).textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Ask") { ai.send(prompt, review: false, session: session) }
+                    .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(session == nil ? "Review all sessions" : "Review session") { confirm = true }
+            }.disabled(ai.busy || call.selectedCampaign == nil || call.emptyingBin)
+            Text("Ask sends the roster and excerpts from \(session == nil ? "all sessions" : "the selected session")\(ai.history && session != nil ? " and other sessions" : "")\(ai.references ? " and active references" : "") to \(ai.provider.title). API charges may apply.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let progress = ai.progress {
+                ProgressView("Reviewed \(progress.completed) of \(progress.total)", value: Double(progress.completed), total: Double(progress.total))
+                Button(progress.stopped ? "Stopping after this batch…" : "Stop after this batch") { ai.stopReview() }
+                    .disabled(progress.stopped)
+            } else if ai.busy { ProgressView("Waiting for \(ai.provider.title)…").controlSize(.small) }
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if !ai.answer.isEmpty { Text(ai.answer).textSelection(.enabled) }
+                    if !ai.proposals.isEmpty { Text("Suggested edits · \(ai.proposals.count)").font(.headline) }
+                    ForEach(ai.proposals) { item in proposal(item) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(18).frame(width: 330)
+        .confirmationDialog("Send every entry in \(session == nil ? "all sessions" : "this session") to \(ai.provider.title) for review?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Send for review") { ai.send(prompt, review: true, session: session) }
+        } message: { Text("The review can use multiple paid requests. You decide which suggestions to apply.") }
+        .task {
+            repeat {
+                ai.refresh()
+                try? await Task.sleep(for: .seconds(2))
+            } while !Task.isCancelled
+        }
+    }
+
+    private func proposal(_ item: Proposal) -> some View {
+        let row = call.lines.first { $0.id == item.line && !call.isEntryBinned($0) }
+        return VStack(alignment: .leading, spacing: 6) {
+            if let row {
+                Button("\(row.speaker) · \(row.time.formatted())") { showLine(row) }.buttonStyle(.link)
+            }
+            Text(item.before).foregroundStyle(.secondary).strikethrough()
+            Text(item.after).fontWeight(.medium)
+            Text(item.reason).font(.caption)
+            HStack {
+                Button("✅ Accept") { ai.resolve(item, accept: true, call: call) }
+                    .disabled(row?.text != item.before || call.emptyingBin)
+                Button("❌ Reject") { ai.resolve(item, accept: false, call: call) }
+            }
+            Divider()
+        }
+    }
+}

@@ -10,12 +10,13 @@ struct CallNotesApp: App {
     var body: some Scene {
         Window("Call Notes", id: "transcript") {
             WorkspaceView(call: delegate.call)
+                .environmentObject(delegate.assistant)
                 .frame(minWidth: 940, minHeight: 580)
         }
         .defaultSize(width: 1200, height: 760)
         .windowResizability(.contentMinSize)
         Settings {
-            SpeakerPreferences(call: delegate.call)
+            SpeakerPreferences(call: delegate.call).environmentObject(delegate.assistant)
         }
     }
 }
@@ -23,6 +24,7 @@ struct CallNotesApp: App {
 @MainActor
 final class CallNotesDelegate: NSObject, NSApplicationDelegate {
     let call = CallSession()
+    let assistant = Assistant()
     private var quitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) { call.recoverFeeds() }
@@ -65,6 +67,8 @@ private enum SidePanel: String, CaseIterable {
 }
 
 struct WorkspaceView: View {
+    @EnvironmentObject private var assistant: Assistant
+    @ViewState private var showAssistant = false
     @ObservedObject var call: CallSession
     @StateObject private var playback = RecordingPlayback()
     @ViewState private var passageToShow: UUID?
@@ -138,37 +142,48 @@ struct WorkspaceView: View {
             }
             Divider()
             HStack(spacing: 0) {
+                if showAssistant {
+                    AssistantPanel(call: call, session: filterSession, showLine: showPassage)
+                        .id(call.selectedCampaignID).background(panel)
+                    Divider()
+                }
                 transcript
-                Divider()
-                VStack(alignment: .leading, spacing: 16) {
-                    Picker("Inspector", selection: $side) {
-                        ForEach(SidePanel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden()
+                if !showAssistant {
+                    Divider()
                     VStack(alignment: .leading, spacing: 16) {
-                        switch side {
-                        case .reference:
-                            ReferencePanel(library: call.references, selection: $reference,
-                                           importFiles: { importing = true }, rename: call.renameReference, toggleActive: call.toggleReference)
-                        case .speakers:
-                            SpeakerPanel(call: call, preview: call.preview, onEnlarge: { enlargingPreview = true })
-                        case .highlights:
-                            HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
-                        case .actors:
-                            ActorsPanel(call: call, session: actorSession, sessionName: actorSessionName) { name in
-                                if let id = addActorForLine {
-                                    call.correctActorInTurn(id, actor: name, session: filterSession)
-                                    addActorForLine = nil
-                                }
+                        Picker("Inspector", selection: $side) {
+                            ForEach(SidePanel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented).labelsHidden()
+                        VStack(alignment: .leading, spacing: 16) {
+                            switch side {
+                            case .reference:
+                                ReferencePanel(library: call.references, selection: $reference,
+                                               importFiles: { importing = true }, rename: call.renameReference,
+                                               toggleActive: call.toggleReference)
+                            case .speakers:
+                                SpeakerPanel(call: call, preview: call.preview, onEnlarge: { enlargingPreview = true })
+                            case .highlights:
+                                HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
+                            case .actors:
+                                ActorsPanel(call: call, session: actorSession, sessionName: actorSessionName) { name in
+                                    if let id = addActorForLine {
+                                        call.correctActorInTurn(id, actor: name, session: filterSession)
+                                        addActorForLine = nil
+                                    }
+                                }.id(call.selectedCampaignID)
                             }
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(20)
+                    .frame(width: 400)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(panel)
                 }
-                .padding(20)
-                .frame(width: 400)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .background(panel)
             }
+        }
+        .onChange(of: call.campaignDirectory, initial: true) { _, directory in
+            assistant.changeCampaign(directory)
         }
         .background(paper)
         .tint(accent)
@@ -208,8 +223,10 @@ struct WorkspaceView: View {
             if filterSession == nil && query.isEmpty && !showingReviewQueue && !selection.active &&
                 playbackReference == nil && follow { filterSession = id }
         }
-        .onChange(of: side, initial: true) { _, side in
-            call.setPreview(side == .speakers)
+        .onChange(of: side == .speakers && !showAssistant, initial: true) { _, visible in
+            call.setPreview(visible)
+        }
+        .onChange(of: side) { _, side in
             if side != .actors { addActorForLine = nil }
         }
         .sheet(item: $editingLine) { line in
@@ -284,6 +301,8 @@ struct WorkspaceView: View {
 
     private var header: some View {
         HStack(spacing: 16) {
+            Button("AI assistant", systemImage: "sidebar.left") { showAssistant.toggle() }
+                .labelStyle(.iconOnly).help("Toggle AI assistant")
             Image(systemName: "waveform")
                 .font(.system(size: 22, weight: .semibold)).foregroundStyle(accent)
                 .frame(width: 46, height: 46)
@@ -646,6 +665,7 @@ struct WorkspaceView: View {
             }
             Divider()
             Button("Add actor…", systemImage: "plus") {
+                showAssistant = false
                 addActorForLine = line.id
                 side = .actors
             }
@@ -861,6 +881,7 @@ struct WorkspaceView: View {
                         ForEach(citations, id: \.self) { citation in
                             if let section = call.references.section(for: citation) {
                                 Button {
+                                    showAssistant = false
                                     reference = citation
                                     side = .reference
                                 } label: {

@@ -51,6 +51,9 @@ enum Request {
     EmptyBin {
         folder: PathBuf,
     },
+    Assistant {
+        input: Value,
+    },
     ReferenceLoad {
         folder: PathBuf,
     },
@@ -167,6 +170,7 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             archive::empty_bin(&folder)?;
             json!(true)
         }
+        Request::Assistant { input } => crate::assistant::request(input)?,
         Request::ReferenceLoad { folder } => json!(references::Library::load(&folder)?.documents),
         Request::ReferenceImport { folder, files } => {
             let documents = files
