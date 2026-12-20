@@ -219,7 +219,9 @@ final class TranscriptFeed {
         guard lines.count <= entries.count else { throw AppError.message("The JSONL feed has unexpected entries.") }
         for (index, line) in lines.enumerated() {
             let expected = try Self.encode(entries[index].record)
-            guard line.elementsEqual(expected.dropLast()) else {
+            // Rust and Foundation can encode UUID case, escaping and key order differently.
+            if line.elementsEqual(expected.dropLast()) { continue }
+            guard try Self.matches(Data(line), expected: expected) else {
                 throw AppError.message("The JSONL feed differs from Call Notes history.")
             }
         }
@@ -261,6 +263,17 @@ final class TranscriptFeed {
         let bytes = try Self.encode(entry)
         try RustTranscriptStorage.append(bytes, to: journal, journal: true)
         entries.append(entry)
+    }
+
+    private static func matches(_ bytes: Data, expected: Data) throws -> Bool {
+        // Compare all fields, including explicit nulls and unknown keys. The feed
+        // itself stays byte-for-byte intact for readers holding an open cursor.
+        guard var actual = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              let fields = try JSONSerialization.jsonObject(with: expected) as? NSDictionary else { return false }
+        if let source = actual["audio_session_id"] as? String {
+            actual["audio_session_id"] = source.uppercased()
+        }
+        return fields.isEqual(to: actual)
     }
 
     private static func append(_ bytes: Data, to url: URL) throws {

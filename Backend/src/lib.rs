@@ -10,6 +10,7 @@ pub mod rewhisper;
 pub mod speech;
 #[cfg(feature = "whisper")]
 pub mod whisper;
+pub mod transfer;
 pub mod zip_export;
 
 use std::io;

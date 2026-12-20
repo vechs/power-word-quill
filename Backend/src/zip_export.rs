@@ -1,51 +1,20 @@
-use serde::Deserialize;
 use std::error::Error;
 use std::ffi::{c_char, CStr, CString};
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-#[derive(Deserialize)]
 pub struct Manifest {
     pub destination: PathBuf,
     pub entries: Vec<Entry>,
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Entry {
-    Text {
-        name: String,
-        text: String,
-    },
-    File {
-        name: String,
-        path: PathBuf,
-    },
-    Feed {
-        name: String,
-        path: Option<PathBuf>,
-        fallback: String,
-    },
-}
-
-fn complete_feed_length(file: &mut File) -> io::Result<u64> {
-    let mut end = file.metadata()?.len();
-    let mut buffer = [0; 8192];
-    while end > 0 {
-        let start = end.saturating_sub(buffer.len() as u64);
-        let chunk = &mut buffer[..(end - start) as usize];
-        file.seek(SeekFrom::Start(start))?;
-        file.read_exact(chunk)?;
-        if let Some(last_newline) = chunk.iter().rposition(|&byte| byte == b'\n') {
-            return Ok(start + last_newline as u64 + 1);
-        }
-        end = start;
-    }
-    Ok(0)
+    Text { name: String, text: String },
+    File { name: String, path: PathBuf },
 }
 
 pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
@@ -65,9 +34,7 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
         let recording_options = options.large_file(true);
         for entry in manifest.entries {
             let name = match &entry {
-                Entry::Text { name, .. } | Entry::File { name, .. } | Entry::Feed { name, .. } => {
-                    name
-                }
+                Entry::Text { name, .. } | Entry::File { name, .. } => name,
             };
             if name.contains(['\\', ':'])
                 || name.split('/').any(|part| matches!(part, "" | "." | ".."))
@@ -83,30 +50,6 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
                     let mut file = File::open(path)?;
                     archive.start_file(name, recording_options)?;
                     io::copy(&mut file, &mut archive)?;
-                }
-                Entry::Feed {
-                    name,
-                    path,
-                    fallback,
-                } => {
-                    archive.start_file(name, options)?;
-                    let file = match path {
-                        Some(path) => match File::open(path) {
-                            Ok(file) => Some(file),
-                            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                            Err(error) => return Err(error.into()),
-                        },
-                        None => None,
-                    };
-                    if let Some(mut file) = file {
-                        let length = complete_feed_length(&mut file)?;
-                        if length > 0 {
-                            file.rewind()?;
-                            io::copy(&mut file.take(length), &mut archive)?;
-                            continue;
-                        }
-                    }
-                    archive.write_all(fallback.as_bytes())?;
                 }
             }
         }
@@ -129,7 +72,7 @@ pub unsafe extern "C" fn cn_zip_export(manifest: *const c_char) -> *mut c_char {
             return Err("The ZIP manifest is missing.".into());
         }
         let contents = unsafe { CStr::from_ptr(manifest) }.to_str()?;
-        write_archive(serde_json::from_str(contents)?)
+        crate::transfer::export(serde_json::from_str(contents)?)
     })();
     match result {
         Ok(()) => std::ptr::null_mut(),
@@ -143,16 +86,12 @@ pub unsafe extern "C" fn cn_zip_export(manifest: *const c_char) -> *mut c_char {
 mod tests {
     use super::*;
     use std::fs;
+    use std::io::Read;
     use zip::ZipArchive;
 
     #[test]
-    fn completes_feed_records_and_falls_back_for_legacy_sessions() {
+    fn streams_audio_and_markdown_without_changing_bytes() {
         let root = tempfile::tempdir().unwrap();
-        let source = root.path().join("session.jsonl");
-        let published = b"{\"seq\":1}\n{\"seq\":2}\n";
-        let mut live_contents = published.to_vec();
-        live_contents.extend_from_slice(&vec![b'{'; 10_000]);
-        fs::write(&source, live_contents).unwrap();
         let wave = root.path().join("recording.wav");
         fs::write(&wave, b"audio bytes").unwrap();
         let destination = root.path().join("transcripts.zip");
@@ -163,19 +102,9 @@ mod tests {
                     name: "current/transcript.md".into(),
                     text: "Avery: Hello".into(),
                 },
-                Entry::Feed {
-                    name: "current/session.jsonl".into(),
-                    path: Some(source),
-                    fallback: "skip".into(),
-                },
                 Entry::File {
                     name: "current/recording.wav".into(),
                     path: wave,
-                },
-                Entry::Feed {
-                    name: "legacy/session.jsonl".into(),
-                    path: None,
-                    fallback: "{\"seq\":1}\n".into(),
                 },
             ],
         })
@@ -183,9 +112,7 @@ mod tests {
         let mut archive = ZipArchive::new(File::open(destination).unwrap()).unwrap();
         for (name, expected) in [
             ("current/transcript.md", b"Avery: Hello".as_slice()),
-            ("current/session.jsonl", published.as_slice()),
             ("current/recording.wav", b"audio bytes".as_slice()),
-            ("legacy/session.jsonl", b"{\"seq\":1}\n".as_slice()),
         ] {
             let mut content = Vec::new();
             archive

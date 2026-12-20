@@ -1,6 +1,6 @@
 use call_notes_backend::{
     StorageResult, archive, campaigns,
-    zip_export::{Entry, Manifest, write_archive},
+    transfer::{self, Export, Note},
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -544,59 +544,30 @@ impl Library {
         destination: PathBuf,
         transcript: &Transcript,
         selected: Option<Uuid>,
-        title: &str,
+        campaign: campaigns::Campaign,
         references: &call_notes_backend::references::Library,
     ) -> StorageResult<()> {
-        let mut entries = Vec::new();
-        let mut audio = BTreeSet::new();
+        let mut notes = Vec::new();
         for session in transcript
             .sessions
             .iter()
             .filter(|s| selected.is_none_or(|id| id == s.id))
         {
-            let folder = session.id.to_string();
             let lines: Vec<_> = transcript
                 .lines
                 .iter()
                 .filter(|line| line.session == session.id && !transcript.binned.contains(&line.id))
                 .collect();
-            entries.push(Entry::Text {
-                name: format!("{folder}/Transcript.md"),
-                text: markdown(title, &lines, &transcript.highlights, references),
+            notes.push(Note {
+                id: session.id,
+                markdown: markdown(&campaign.name, &lines, &transcript.highlights, references),
             });
-            let fallback = lines
-                .iter()
-                .enumerate()
-                .map(|(i, line)| speech_record(i + 1, line).to_string() + "\n")
-                .collect();
-            let path = self.feed_path(session.id);
-            let legacy = dirs::home_dir().map(|home| {
-                home.join("Transcript")
-                    .join(format!("{}.jsonl", session.id.to_string().to_uppercase()))
-            });
-            entries.push(Entry::Feed {
-                name: format!("{folder}/Transcript.jsonl"),
-                path: if path.is_file() { Some(path) } else { legacy },
-                fallback,
-            });
-            audio.insert(session.id);
-            audio.extend(lines.iter().filter_map(|line| line.audio_session_id));
         }
-        for session in audio {
-            if let Some((path, _)) = self
-                .recording(session, false)?
-                .or(self.recording(session, true)?)
-            {
-                let ext = path.extension().unwrap_or_default().to_string_lossy();
-                entries.push(Entry::File {
-                    name: format!("{session}/Recording.{ext}"),
-                    path,
-                });
-            }
-        }
-        write_archive(Manifest {
+        transfer::export(Export {
             destination,
-            entries,
+            folder: self.folder.clone(),
+            campaign,
+            notes,
         })
     }
 }
@@ -962,6 +933,123 @@ mod tests {
             recording_offset: None,
             origin_line_id: None,
         }
+    }
+
+    #[test]
+    fn zip_round_trip_preserves_identity_and_continues_the_original_feed() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let campaign = campaigns::create(root, "Adventure".into(), "The Table".into())?;
+        let source = Library {
+            folder: root.join(&campaign.name).join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let mut first = line(id);
+        first.recording_offset = Some(1.125);
+        let mut child = line(id);
+        child.time += 1.;
+        let mut nested = line(id);
+        nested.time += 1.;
+        let mut hidden = line(id);
+        hidden.time += 5.;
+        let mut feed = Feed::open(&source, id)?;
+        feed.speech(&first, now())?;
+        feed.speech(&hidden, now())?;
+        feed.insert(&child, first.id, now())?;
+        feed.insert(&nested, child.id, now())?;
+        feed.correct(
+            first.id,
+            json!({"text":"Edited","speaker":"A","actor":"Mira"}),
+        )?;
+        feed.publish_due(now())?;
+        source.set_line_bin(&hidden, true)?;
+        source.add_highlight(&first, 0..7)?;
+        archive::rename_session(&source.folder, id, "Opening night")?;
+        let package = source.package(id)?;
+        write(&package.join("recording-start.json"), &first.session_start)?;
+        fs::write(package.join("recording.wav"), b"audio")?;
+        let actors = call_notes_backend::actors::state;
+        actors(&source.folder, None, None, "group", "", "Party")?;
+        actors(&source.folder, Some(id), None, "add", "Mira", "Party")?;
+        let document = root.join("rules.md");
+        fs::write(&document, "# The gate\nOpen only on a full moon.")?;
+        let references = call_notes_backend::references::Library::default().append(
+            &source.folder,
+            vec![call_notes_backend::references::Document::import(
+                &document, None,
+            )?],
+        )?;
+        let path = root.join("test.zip");
+        let other = line(Uuid::new_v4());
+        archive::append_line(
+            &source.folder,
+            other.session,
+            &serde_json::to_value(&other)?,
+        )?;
+        let transcript = source.load(false)?;
+        assert_eq!(transcript.sessions[0].label(), "Opening night");
+        assert!(transcript.sessions[0].merged_name.is_none());
+        source.export_zip(
+            path.clone(),
+            &transcript,
+            Some(id),
+            campaign.clone(),
+            &references,
+        )?;
+        let dest = root.join("fresh");
+        let result = transfer::import(&dest, &path)?;
+        let imported = Library {
+            folder: dest.join(result.campaign.name).join(".callnotes"),
+        };
+        let data = imported.load(false)?;
+        assert_eq!(data.sessions.len(), 1);
+        assert_eq!(data.sessions[0].label(), "Opening night");
+        assert_eq!(
+            data.lines.iter().map(|line| line.id).collect::<Vec<_>>(),
+            [first.id, child.id, nested.id, hidden.id]
+        );
+        assert_eq!(data.lines[0].original_text.as_ref(), Some(&first.text));
+        assert_eq!(data.lines[0].text, "Edited");
+        assert!(data.binned.contains(&hidden.id));
+        assert_eq!(data.highlights[0].1.line, first.id);
+        assert_eq!(
+            imported.audio_location(&data.lines[0], false)?.unwrap().1,
+            1.125
+        );
+        assert_eq!(
+            actors(&imported.folder, Some(id), None, "", "", "")?.current,
+            ["Mira"]
+        );
+        assert_eq!(
+            call_notes_backend::references::Library::load(&imported.folder)?.documents[0].id,
+            references.documents[0].id
+        );
+        let original = fs::read(source.feed_path(id))?;
+        assert_eq!(fs::read(imported.feed_path(id))?, original);
+        imported.correct(&nested, json!({"text":"new"}))?;
+        let continued = fs::read(imported.feed_path(id))?;
+        assert!(continued.starts_with(&original));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&continued[original.len()..])?,
+            json!({"type":"correction","seq":6,"ref":4,"text":"new"})
+        );
+        archive::move_session(&imported.folder, id, true)?;
+        assert_eq!(imported.load(true)?.sessions[0].label(), "Opening night");
+        archive::move_session(&imported.folder, id, false)?;
+        archive::rename_session(&imported.folder, id, "")?;
+        assert!(imported.load(false)?.sessions[0].custom_name.is_none());
+        source.export_zip(path.clone(), &transcript, None, campaign, &references)?;
+        let all = transfer::import(&dest, &path)?;
+        let all = Library {
+            folder: dest.join(all.campaign.name).join(".callnotes"),
+        };
+        assert_eq!(all.load(false)?.sessions.len(), 2);
+        all.correct(&other, json!({"actor":"Mira"}))?;
+        assert_eq!(
+            archive::read_complete_lines(&all.feed_path(other.session))?.len(),
+            2
+        );
+        Ok(())
     }
 
     #[test]

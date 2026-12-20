@@ -5,9 +5,9 @@ use std::{collections::BTreeMap, path::Path};
 use uuid::Uuid;
 
 #[derive(Default, Serialize, Deserialize)]
-struct Cast {
+pub(crate) struct Cast {
     groups: BTreeMap<String, Vec<String>>,
-    stages: BTreeMap<Uuid, Vec<String>>,
+    pub(crate) stages: BTreeMap<Uuid, Vec<String>>,
 }
 
 #[derive(Serialize)]
