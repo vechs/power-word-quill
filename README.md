@@ -106,14 +106,57 @@ The microphone meter reports **Voice detected**, **Input is quiet**, or **No inp
 
 ## Build from source
 
-Use an Apple Silicon Mac with macOS 15 or newer, Apple's Command Line Tools or Xcode with Swift 6, CMake 3.20 or newer, Python 3 for license packaging, and a stable Rust toolchain. Run the build from this folder. Import documents from **Reference** after opening the app.
+### Choose an app architecture
+
+Run these commands from the repository root in a native arm64 shell on an Apple Silicon Mac. Both releases build on the Mac, including the x86-64 Linux package. You can start with a fresh clone and empty `.build/` and `dist/` directories.
+
+| Command | Release in `dist/` | Whisper acceleration |
+| --- | --- | --- |
+| `./scripts/build.sh macos-arm64` | `Call Notes.app` for macOS 15 or newer | Metal, CPU |
+| `./scripts/build.sh linux-amd64` | `call-notes-linux-amd64.tar.gz` and its `.sha256` file for x86-64 Wayland desktops with glibc 2.28 or newer | Vulkan, CPU |
+| `./scripts/build.sh all` | Both releases, macOS first | Same as the individual builds |
+
+Running `./scripts/build.sh` without an argument still builds the Mac app. Use `./scripts/build.sh --help` for the target list.
+
+### Prepare the Mac
+
+Use a checkout path without whitespace because FFmpeg splits the compiler flags it receives. Install Apple's Command Line Tools or Xcode with Swift 6, Python 3, and Rust with Cargo. Rust 1.95.0 is the tested toolchain for both releases. Linux builds require Rust 1.95 or newer.
+
+| Target | Additional host tools |
+| --- | --- |
+| macOS | CMake 3.20 or newer and `pkg-config` |
+| Linux or both | CMake 3.22.1 or newer, `pkg-config`, Meson, Ninja, GNU Bison 3 or newer and `glslc` from Shaderc |
+
+On a Mac with Nix and flakes enabled, the script asks Nix for missing tools in the table using binary packages. This leaves the system profile unchanged. With Homebrew you can install them ahead of time.
 
 ```sh
-./scripts/build.sh
-open "dist/Call Notes.app"
+brew install cmake pkg-config
+# Also needed for linux-amd64 and all
+brew install meson ninja bison shaderc
 ```
 
-The script downloads and verifies the pinned whisper.cpp source, the English small quantized model and the source for the bundled FFmpeg audio helper on the first build. The model is about 190 MB. Building the helper requires `pkg-config`. Its source archives, build script and licenses are in `Call Notes.app/Contents/Resources/FFmpeg`. Set `CMAKE` to the executable path if CMake is installed outside your shell's PATH. The build is ad hoc signed for local use.
+For Linux, the script uses the installed `x86_64-unknown-linux-gnu` standard library when available. With Rust 1.95.0 it can also download a verified copy into the project. On other supported Rust versions, install the target for your active toolchain first.
+
+```sh
+rustup target add x86_64-unknown-linux-gnu
+```
+
+The first build needs network access. Cargo uses the committed lockfiles. The scripts verify the source archives and models against SHA-256 digests, including whisper.cpp, the English model (about 190 MB) and FFmpeg. The Linux build also prepares Zig, target libraries and headers, the PipeWire frame reader, Wayland and graphics libraries, and Tesseract with English OCR data. No Linux VM or prebuilt Call Notes package is required. Subsequent builds reuse downloads and compiled dependencies in `.build/`. Set `BUILD_JOBS=4` to reduce compiler parallelism or set `CMAKE` and `CARGO` to custom executable paths.
+
+### Check and run a release
+
+After building both releases, `bash Tests/Build/check.sh` verifies the Mac signature, binary architectures, Linux archive checksum, bundled tools and shared model. You can also check either release separately.
+
+```sh
+# The Mac build signs and verifies the app locally.
+codesign --verify --deep --strict "dist/Call Notes.app"
+open "dist/Call Notes.app"
+
+# Check the Linux download before extracting it.
+(cd dist && shasum -a 256 -c call-notes-linux-amd64.tar.gz.sha256)
+```
+
+The Mac signature is ad hoc. The FFmpeg sources, scripts and notices are in `Call Notes.app/Contents/Resources/FFmpeg`. For Linux, transfer the archive and checksum together. On the destination machine run `sha256sum -c call-notes-linux-amd64.tar.gz.sha256`, then `tar -xzf call-notes-linux-amd64.tar.gz` and `cd call-notes-linux-amd64`. See [Linux Wayland desktop](#linux-wayland-desktop) for launch instructions and runtime requirements.
 
 - [Apple ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos)
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
@@ -147,7 +190,7 @@ Unpack the amd64 archive and run `./call-notes-desktop` from a Wayland session o
 
 The amd64 distribution includes the English Whisper model, CPU and Vulkan inference, FFmpeg, and local speaker-name OCR. In **Settings**, use **Auto** to select acceleration or **CPU** to bypass GPU inference. CUDA and ROCm require a Whisper adapter built with the corresponding toolkit. Importing a text-based PDF uses `pdftotext` from Poppler.
 
-The desktop source manifest is `Linux/Desktop/Cargo.toml`. Set `CALL_NOTES_WHISPER_LIB_DIR` to the directory containing the Linux `libCallWhisper.so` built from `Native/CMakeLists.txt`. Then run `bash Linux/Desktop/build-portable-amd64.sh /path/to/static-libraries` with the amd64 archives for xkbcommon, Fontconfig, FreeType, Expat, libpng, bzip2, Brotli and zlib. The script accepts the Cargo target linker and sysroot configuration of an existing cross-toolchain. Build the Rust frame reader with `bash Linux/Desktop/build-frames.sh /path/to/package/tools`. This uses pkg-config and libpipewire-0.3 development headers for the C shim. For cross-compilation, set `CC`, `RUST_TARGET`, `RUST_SYSROOT`, `PIPEWIRE_CFLAGS` and `PIPEWIRE_LIBS`. The development fallback uses GStreamer PipeWire. Refresh crate notices when packaging the desktop.
+For a complete release from Apple Silicon, use [the architecture build commands](#choose-an-app-architecture). The following lower-level commands are for development with a separately configured Linux toolchain. Set `CALL_NOTES_WHISPER_LIB_DIR` to the directory containing the Linux `libCallWhisper.so` built from `Native/CMakeLists.txt`. Then run `bash Linux/Desktop/build-portable-amd64.sh /path/to/static-libraries` with the amd64 archives for xkbcommon, Fontconfig, FreeType, Expat, libpng, bzip2, Brotli and zlib. Build the Rust frame reader with `bash Linux/Desktop/build-frames.sh /path/to/package/tools`. This uses pkg-config and libpipewire-0.3 development headers for the C shim. For cross-compilation, set `CC`, `RUST_TARGET`, `RUST_SYSROOT`, `PIPEWIRE_CFLAGS` and `PIPEWIRE_LIBS`. The development fallback uses GStreamer PipeWire. Refresh crate notices when packaging manually.
 
 ```sh
 cargo metadata --locked --manifest-path Linux/Desktop/Cargo.toml --features live-whisper \

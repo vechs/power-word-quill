@@ -8,8 +8,8 @@ archives="$PWD/.build/ffmpeg-sources"
 prefix="$build/dependencies"
 jobs=${BUILD_JOBS:-8}
 cmake=${CMAKE:-cmake}
-ffmpeg=ffmpeg-8.1.4
-lame=lame-3.100
+ffmpeg="ffmpeg-8.1.4"
+lame="lame-3.100"
 ogg=libogg-1.3.6
 vorbis=libvorbis-1.3.7
 ffmpeg_archive="$ffmpeg.tar.xz"
@@ -18,17 +18,8 @@ ogg_archive="$ogg.tar.gz"
 vorbis_archive="$vorbis.tar.xz"
 mkdir -p "$build" "$archives"
 
-fetch() {
-    local filename=$1 url=$2 sha256=$3
-    local file="$archives/$filename"
-    if [[ ! -f "$file" ]]; then
-        curl -fL --retry 2 -o "$file.partial" "$url"
-        printf '%s  %s\n' "$sha256" "$file.partial" | shasum -a 256 -c -
-        mv "$file.partial" "$file"
-    else
-        printf '%s  %s\n' "$sha256" "$file" | shasum -a 256 -c -
-    fi
-}
+DOWNLOADS=$archives
+source scripts/downloads.sh
 
 fetch "$ffmpeg_archive" "https://ffmpeg.org/releases/$ffmpeg_archive" \
     8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
@@ -38,6 +29,8 @@ fetch "$ogg_archive" "https://downloads.xiph.org/releases/ogg/$ogg_archive" \
     83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
 fetch "$vorbis_archive" "https://downloads.xiph.org/releases/vorbis/$vorbis_archive" \
     b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b
+
+if [[ "$app" == --sources-only ]]; then exit 0; fi
 
 config_hash=$(shasum -a 256 scripts/build-ffmpeg.sh | awk '{print $1}')
 if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
@@ -87,7 +80,7 @@ mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$build/$ffmpeg/ffmpeg" "$app/Contents/MacOS/ffmpeg"
 codesign --force --sign - "$app/Contents/MacOS/ffmpeg"
 cp "$archives/"{"$ffmpeg_archive","$lame_archive","$ogg_archive","$vorbis_archive"} "$resources/"
-cp scripts/build-ffmpeg.sh "$resources/"
+cp scripts/build-ffmpeg.sh scripts/downloads.sh "$resources/"
 cp "$build/$ffmpeg/COPYING.LGPLv2.1" "$resources/FFmpeg-LGPL-2.1.txt"
 cp "$build/$lame/COPYING" "$resources/LAME-COPYING.txt"
 cp "$build/$lame/LICENSE" "$resources/LAME-LICENSE.txt"
