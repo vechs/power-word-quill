@@ -87,7 +87,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     @MainActor
-    func start(window: SCWindow?, recordingURL: URL?) async throws {
+    func start(filter: SCContentFilter?, recordingURL: URL?) async throws {
         if let recordingURL {
             await withCheckedContinuation { continuation in
                 queue.async {
@@ -97,7 +97,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
                 }
             }
         }
-        if let window { try await startDiscord(window) }
+        if let filter { try await startDiscord(filter) }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             micControl.async {
                 do {
@@ -115,11 +115,17 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     @MainActor
-    private func startDiscord(_ window: SCWindow) async throws {
+    private func startDiscord(_ filter: SCContentFilter) async throws {
         let config = SCStreamConfiguration()
-        let scale = min(1.5, 1600 / max(window.frame.width, 1))
-        config.width = max(2, Int(window.frame.width * scale) / 2 * 2)
-        config.height = max(2, Int(window.frame.height * scale) / 2 * 2)
+        let size = filter.contentRect.size
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+            throw AppError.message("The Discord capture source is no longer available. Restore the call window and choose it again.")
+        }
+        let scale = filter.style == .window
+            ? min(1.5, 1600 / size.width)
+            : min(1.5, 2560 / max(size.width, size.height))
+        config.width = max(2, Int(size.width * scale) / 2 * 2)
+        config.height = max(2, Int(size.height * scale) / 2 * 2)
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.minimumFrameInterval = CMTime(value: 1, timescale: 12)
         config.queueDepth = 3
@@ -130,7 +136,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         config.sampleRate = 48_000
         config.channelCount = 1
 
-        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: window), configuration: config, delegate: self)
+        let stream = SCStream(filter: filter, configuration: config, delegate: self)
         for type: SCStreamOutputType in [.screen, .audio] {
             try stream.addStreamOutput(self, type: type, sampleHandlerQueue: queue)
         }

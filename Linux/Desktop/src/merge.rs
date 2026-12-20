@@ -126,6 +126,7 @@ pub fn sessions(
             line.audio_session_id = Some(original_recording);
         }
         let previous = line.id;
+        line.origin_line_id = Some(line.origin_line_id.unwrap_or(previous));
         line.session = id;
         line.id = Uuid::new_v4();
         line.session_start = start;

@@ -770,7 +770,6 @@ dependencies = [
  "gpui_ce_linux",
  "gpui_ce_platform",
  "libc",
- "regex",
  "serde",
  "serde_json",
  "tempfile",
@@ -793,6 +792,8 @@ name = "call_notes_backend"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "regex",
+ "roxmltree",
  "serde",
  "serde_json",
  "tempfile",

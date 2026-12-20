@@ -1,10 +1,16 @@
-use crate::{StorageResult, archive, campaigns, invalid};
+use crate::{archive, campaigns, invalid, references, StorageResult};
 use serde::Deserialize;
-use serde_json::{Value, json};
-use std::ffi::{CStr, CString, c_char};
+use serde_json::{json, Value};
+use std::ffi::{c_char, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::slice;
 use uuid::Uuid;
+
+#[derive(Deserialize)]
+struct ReferenceImport {
+    path: PathBuf,
+    pdf_pages: Option<Vec<String>>,
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -24,6 +30,39 @@ enum Request {
         name: String,
         server_name: String,
         channel_members: Vec<String>,
+        #[serde(default)]
+        default_actors: Option<std::collections::BTreeMap<String, String>>,
+    },
+    ReferenceLoad {
+        folder: PathBuf,
+    },
+    ReferenceImport {
+        folder: PathBuf,
+        files: Vec<ReferenceImport>,
+    },
+    ReferenceRename {
+        folder: PathBuf,
+        id: Uuid,
+        title: String,
+    },
+    ReviewScan {
+        folder: PathBuf,
+        entries: Vec<crate::review::Entry>,
+        speakers: Vec<String>,
+        actors: Vec<String>,
+    },
+    ReviewMark {
+        folder: PathBuf,
+        entry: crate::review::Entry,
+    },
+    #[cfg(feature = "whisper")]
+    Rewhisper {
+        ffmpeg: PathBuf,
+        model: PathBuf,
+        use_gpu: bool,
+        clip: crate::rewhisper::Clip,
+        #[serde(default)]
+        review_gap: bool,
     },
     MigrateLegacy {
         root: PathBuf,
@@ -84,13 +123,45 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             name,
             server_name,
             channel_members,
-        } => json!(campaigns::update(
+            default_actors,
+        } => json!(campaigns::update_roster(
             &root,
             id,
             name,
             server_name,
-            channel_members
+            channel_members,
+            default_actors
         )?),
+        Request::ReferenceLoad { folder } => json!(references::Library::load(&folder)?.documents),
+        Request::ReferenceImport { folder, files } => {
+            let documents = files
+                .into_iter()
+                .map(|file| references::Document::import(&file.path, file.pdf_pages))
+                .collect::<StorageResult<Vec<_>>>()?;
+            json!(
+                references::Library::load(&folder)?
+                    .append(&folder, documents)?
+                    .documents
+            )
+        }
+        Request::ReferenceRename { folder, id, title } => {
+            json!(references::Library::rename(&folder, id, &title)?.documents)
+        }
+        Request::ReviewScan { folder, entries, speakers, actors } => {
+            let library = references::Library::load(&folder)?;
+            json!(crate::review::scan(&folder, &entries, &speakers, &actors, &library)?)
+        }
+        Request::ReviewMark { folder, entry } => {
+            crate::review::mark(&folder, &entry)?;
+            json!(true)
+        }
+        #[cfg(feature = "whisper")]
+        Request::Rewhisper { ffmpeg, model, use_gpu, clip, review_gap } => {
+            use crate::whisper::Acceleration;
+            let acceleration = if use_gpu { Acceleration::Auto } else { Acceleration::Cpu };
+            let result = crate::rewhisper::review(|| std::process::Command::new(&ffmpeg), &model, acceleration, clip, review_gap)?;
+            if review_gap { json!(result) } else { json!(result.text) }
+        }
         Request::MigrateLegacy {
             root,
             archive,
@@ -197,5 +268,45 @@ pub unsafe extern "C" fn call_notes_storage_append(
 pub unsafe extern "C" fn call_notes_storage_free(value: *mut c_char) {
     if !value.is_null() {
         drop(unsafe { CString::from_raw(value) });
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn call_notes_reference_index(
+    data: *const u8,
+    length: usize,
+) -> *mut references::Library {
+    if data.is_null() || length > isize::MAX as usize {
+        return std::ptr::null_mut();
+    }
+    let input = unsafe { slice::from_raw_parts(data, length) };
+    std::panic::catch_unwind(|| {
+        serde_json::from_slice(input)
+            .map(|documents| Box::into_raw(Box::new(references::Library::new(documents))))
+            .unwrap_or(std::ptr::null_mut())
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn call_notes_reference_matches(
+    index: *const references::Library,
+    text: *const c_char,
+) -> *mut c_char {
+    if index.is_null() || text.is_null() {
+        return std::ptr::null_mut();
+    }
+    std::panic::catch_unwind(|| {
+        let index = unsafe { &*index };
+        let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+        c_string(serde_json::to_string(&index.matches(&text)).unwrap_or_else(|_| "[]".into()))
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn call_notes_reference_index_free(index: *mut references::Library) {
+    if !index.is_null() {
+        drop(unsafe { Box::from_raw(index) });
     }
 }

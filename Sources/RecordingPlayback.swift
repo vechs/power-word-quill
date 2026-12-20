@@ -11,6 +11,9 @@ final class RecordingPlayback: ObservableObject {
     private var generation = UUID()
     private var temporary: URL?
     private var requestedPlay: TimeInterval?
+    private var requestedSeek: TimeInterval?
+    var position: TimeInterval? { player?.currentTime ?? requestedSeek ?? requestedPlay }
+    var isPlaying: Bool { player?.isPlaying == true || requestedPlay != nil }
 
     func load(_ recording: TranscriptRecording?) {
         guard source != recording?.url else { return }
@@ -22,6 +25,7 @@ final class RecordingPlayback: ObservableObject {
         error = nil
         loading = false
         requestedPlay = nil
+        requestedSeek = nil
         if let temporary { try? FileManager.default.removeItem(at: temporary) }
         temporary = nil
         guard let recording else { return }
@@ -43,6 +47,7 @@ final class RecordingPlayback: ObservableObject {
                 }
                 temporary = converted
                 player = try AVAudioPlayer(contentsOf: converted)
+                if let requestedSeek { seek(to: requestedSeek) }
                 if let requestedPlay { play(from: requestedPlay) }
             } catch {
                 try? FileManager.default.removeItem(at: converted)
@@ -55,7 +60,7 @@ final class RecordingPlayback: ObservableObject {
 
     func play(from seconds: TimeInterval? = nil) {
         guard let player else {
-            if loading { requestedPlay = seconds ?? 0 }
+            if loading { requestedPlay = seconds ?? requestedSeek ?? 0 }
             return
         }
         requestedPlay = nil
@@ -66,19 +71,88 @@ final class RecordingPlayback: ObservableObject {
     }
 
     func pause() {
+        requestedPlay = nil
         player?.pause()
         objectWillChange.send()
     }
 
     func seek(to seconds: TimeInterval) {
-        guard let player else { return }
+        guard let player else {
+            if loading {
+                requestedSeek = seconds
+                if requestedPlay != nil { requestedPlay = seconds }
+            }
+            return
+        }
         player.currentTime = min(max(seconds, 0), player.duration)
+        requestedSeek = nil
         objectWillChange.send()
+    }
+
+    func toggle() {
+        if isPlaying { pause() } else { play() }
+    }
+
+    func skip(_ seconds: TimeInterval) {
+        if let position { seek(to: position + seconds) }
+    }
+}
+
+struct PlaybackShortcuts: NSViewRepresentable {
+    let playback: RecordingPlayback
+    let forward: Int
+    let backward: Int
+    let adjacent: (Int) -> Void
+    var allowNavigationWithoutAudio = false
+
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+
+    func updateNSView(_ view: MonitorView, context: Context) {
+        view.handle = { event in
+            let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
+            guard playback.player != nil || playback.loading ||
+                    (allowNavigationWithoutAudio && modifiers == .shift) else { return false }
+            switch (event.keyCode, modifiers) {
+            case (49, []) where !event.isARepeat: playback.toggle()
+            case (49, []): break
+            case (123, []): playback.skip(-Double(backward))
+            case (124, []): playback.skip(Double(forward))
+            case (123, .shift), (126, .shift): adjacent(-1)
+            case (124, .shift), (125, .shift): adjacent(1)
+            default: return false
+            }
+            return true
+        }
+    }
+
+    static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.removeMonitor() }
+
+    final class MonitorView: NSView {
+        var handle: ((NSEvent) -> Bool)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            removeMonitor()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let window, event.window === window, window.attachedSheet == nil,
+                      !(window.firstResponder is NSTextField),
+                      (window.firstResponder as? NSTextView)?.isEditable != true else { return event }
+                return handle?(event) == true ? nil : event
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
     }
 }
 
 struct RecordingControls: View {
     @ObservedObject var playback: RecordingPlayback
+    let jump: (TimeInterval) -> Void
 
     var body: some View {
         if playback.loading {
@@ -100,6 +174,11 @@ struct RecordingControls: View {
                            in: 0...player.duration)
                     .accessibilityLabel("Recording position")
                     Text(clock(player.duration)).font(.system(.caption, design: .monospaced))
+                    Button("Jump to playback position", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                        jump(player.currentTime)
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                    .help("Go to the transcript at the current recording position")
                 }
             }
         }

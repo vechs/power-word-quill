@@ -38,6 +38,16 @@ struct SpeakerPreferences: View {
                 Text("New recordings use this format. Existing recordings keep their format.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Playback") {
+                TextField("Skip forward (seconds)", value: Binding(
+                    get: { call.playbackForward }, set: { call.playbackForward = max(1, $0) }
+                ), format: .number)
+                TextField("Skip backward (seconds)", value: Binding(
+                    get: { call.playbackBackward }, set: { call.playbackBackward = max(1, $0) }
+                ), format: .number)
+                Text("Space plays or pauses. Use the arrow keys to seek and Shift–arrow to change entries.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Editing") {
                 Picker("Submit transcript edits with", selection: $call.transcriptSubmitKey) {
                     ForEach(TranscriptSubmitKey.allCases) { Text($0.rawValue).tag($0) }

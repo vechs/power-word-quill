@@ -41,16 +41,20 @@ enum RecordingConversion {
         try run(["-i", input.path, "-map", "0:a:0", "-vn", "-ar", "16000", "-ac", "1", "-f", "s16le", output.path])
     }
 
-    private static func run(_ arguments: [String]) throws {
+    static func executable() throws -> URL {
         let bundled = Bundle.main.url(forAuxiliaryExecutable: "ffmpeg")
         let testHelper = Bundle.main.bundleURL.pathExtension == "app" ? nil
             : ProcessInfo.processInfo.environment["FFMPEG_PATH"].map { URL(fileURLWithPath: $0) }
         guard let binary = bundled ?? testHelper, FileManager.default.isExecutableFile(atPath: binary.path) else {
             throw AppError.message("The FFmpeg helper is missing from the app bundle.")
         }
+        return binary
+    }
+
+    private static func run(_ arguments: [String]) throws {
         let process = Process()
         let errors = Pipe()
-        process.executableURL = binary
+        process.executableURL = try executable()
         process.arguments = ["-nostdin", "-hide_banner", "-loglevel", "error", "-n"] + arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = errors
@@ -61,5 +65,34 @@ enum RecordingConversion {
         guard process.terminationStatus == 0 else {
             throw AppError.message(detail.isEmpty ? "FFmpeg could not process the recording." : detail)
         }
+    }
+}
+
+struct RewhisperClip: Encodable, Sendable {
+    struct Neighbor: Encodable, Sendable {
+        let relative_seconds: TimeInterval
+        let text: String
+    }
+
+    let recording: String
+    let offset: TimeInterval
+    let duration_ms: Int?
+    let seconds_to_next: TimeInterval?
+    let context: [Neighbor]
+
+    struct Review: Decodable, Sendable {
+        struct Gap: Decodable, Sendable {
+            let text: String
+            let offset_after_entry: TimeInterval
+        }
+        let text: String?
+        let gap: Gap?
+    }
+
+    func transcribe(model: URL, useGPU: Bool) throws -> Review {
+        try RustTranscriptStorage.value("rewhisper", [
+            "ffmpeg": RecordingConversion.executable().path, "model": model.path,
+            "use_gpu": useGPU, "clip": RustTranscriptStorage.encoded(self), "review_gap": true
+        ])
     }
 }

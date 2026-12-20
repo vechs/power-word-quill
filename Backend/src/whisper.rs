@@ -20,10 +20,17 @@ unsafe extern "C" {
         count: i32,
         prompt: *const c_char,
     ) -> *mut c_char;
+    fn call_whisper_rewhisper_pass(
+        context: *mut c_void,
+        audio: *const f32,
+        count: i32,
+        before: *const c_char,
+        after: *const c_char,
+        beam_size: i32,
+        confidence: *mut f32,
+    ) -> *mut c_char;
     fn call_whisper_free_text(text: *mut c_char);
 }
-const PROMPT: &CStr =
-    c"Raduemia. The Raduemian Codex. Article, subsection, Warden, Magistrate, the Sundering.";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Acceleration {
@@ -154,7 +161,7 @@ impl Whisper {
                 self.context.as_ptr(),
                 audio.as_ptr(),
                 count,
-                PROMPT.as_ptr(),
+                std::ptr::null(),
             )
         };
         if text.is_null() {
@@ -163,6 +170,20 @@ impl Whisper {
         let result = CString::new(unsafe { CStr::from_ptr(text) }.to_string_lossy().trim()).ok();
         unsafe { call_whisper_free_text(text) };
         result
+    }
+
+    pub(crate) fn rewhisper_pass(&mut self, audio: &[f32], before: &CStr, after: &CStr, width: i32)
+        -> Option<crate::rewhisper::Pass>
+    {
+        let count = i32::try_from(audio.len()).ok()?;
+        let mut confidence = f32::NEG_INFINITY;
+        let text = NonNull::new(unsafe {
+            call_whisper_rewhisper_pass(self.context.as_ptr(), audio.as_ptr(), count,
+                before.as_ptr(), after.as_ptr(), width, &mut confidence)
+        })?;
+        let result = unsafe { CStr::from_ptr(text.as_ptr()) }.to_string_lossy().trim().to_owned();
+        unsafe { call_whisper_free_text(text.as_ptr()) };
+        Some(crate::rewhisper::Pass { text: result, confidence })
     }
 }
 

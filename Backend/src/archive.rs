@@ -1,6 +1,6 @@
 use crate::{StorageResult, exists, invalid};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -129,13 +129,47 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
             }
         }
     }
+    let mut merged = HashSet::new();
+    let mut insertions = HashMap::<String, Vec<String>>::new();
     for item in list_packages(folder)? {
+        if exists(&item.join("merged-session.json"))? {
+            if let Some(session) = item
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .and_then(|name| Uuid::parse_str(name).ok())
+            {
+                merged.insert(session);
+            }
+        }
+        let mut sequences = HashMap::new();
+        let mut manual_ids = HashMap::new();
         for bytes in read_complete_lines(&item.join("feed-journal.jsonl"))? {
             let entry: Value = serde_json::from_str(&bytes)?;
             let Some(id) = id_string(&entry, "lineID") else {
                 continue;
             };
             if let Some(original) = entry.get("line").filter(|line| !line.is_null()) {
+                let record = &entry["record"];
+                if let Some(manual) = record["manual"].as_u64() {
+                    let anchors = if record["after_type"] == "manual" {
+                        &manual_ids
+                    } else {
+                        &sequences
+                    };
+                    if let Some(anchor) = record["after"]
+                        .as_u64()
+                        .and_then(|after| anchors.get(&after))
+                    {
+                        insertions
+                            .entry(String::clone(anchor))
+                            .or_default()
+                            .push(id.clone());
+                    }
+                    manual_ids.insert(manual, id.clone());
+                }
+                if let Some(seq) = record["seq"].as_u64() {
+                    sequences.insert(seq, id.clone());
+                }
                 lines.insert(id, original.clone());
             } else if entry["record"]["type"] == "correction" {
                 let Some(line) = lines.get_mut(&id) else {
@@ -158,6 +192,9 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
         }
     }
     let mut ordered: Vec<Value> = lines.into_values().collect();
+    if !merged.is_empty() {
+        identify_legacy_copies(&mut ordered, &merged);
+    }
     ordered.sort_by(|first, second| {
         first["time"]
             .as_f64()
@@ -165,7 +202,87 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
             .total_cmp(&second["time"].as_f64().unwrap_or_default())
             .then_with(|| first["id"].as_str().cmp(&second["id"].as_str()))
     });
-    Ok(ordered)
+    if insertions.is_empty() {
+        return Ok(ordered);
+    }
+    let inserted: HashSet<_> = insertions.values().flatten().cloned().collect();
+    let mut by_id: HashMap<_, _> = ordered
+        .iter()
+        .filter_map(|line| {
+            id_string(line, "id")
+                .filter(|id| inserted.contains(id))
+                .map(|id| (id, line.clone()))
+        })
+        .collect();
+    let mut positioned = Vec::with_capacity(ordered.len());
+    for line in ordered {
+        let id = id_string(&line, "id").unwrap_or_default();
+        if inserted.contains(&id) {
+            continue;
+        }
+        positioned.push(line);
+        let mut pending = insertions.remove(&id).unwrap_or_default();
+        while let Some(id) = pending.pop() {
+            if let Some(line) = by_id.remove(&id) {
+                positioned.push(line);
+                pending.extend(insertions.remove(&id).unwrap_or_default());
+            }
+        }
+    }
+    Ok(positioned)
+}
+
+fn identify_legacy_copies(lines: &mut [Value], merged: &HashSet<Uuid>) {
+    fn session(line: &Value) -> Option<Uuid> {
+        Uuid::parse_str(line["session"].as_str()?).ok()
+    }
+    fn timing(line: &Value) -> Option<(u64, Option<u64>, &str)> {
+        Some((
+            line["time"].as_f64()?.to_bits(),
+            line["durationMs"].as_u64(),
+            line["source"].as_str()?,
+        ))
+    }
+    fn texts(line: &Value) -> impl Iterator<Item = &str> {
+        [line["text"].as_str(), line["originalText"].as_str()]
+            .into_iter()
+            .flatten()
+    }
+
+    // Old session merges copied each entry to a new UUID. Use the retained timing
+    // and source to link a copy only when there is one matching original.
+    let mut originals = HashMap::<_, Vec<&Value>>::new();
+    for line in lines.iter() {
+        if session(line).is_some_and(|id| !merged.contains(&id)) {
+            if let Some(key) = timing(line) {
+                originals.entry(key).or_default().push(line);
+            }
+        }
+    }
+    let inferred: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            if !line["originLineID"].is_null() || !merged.contains(&session(line)?) {
+                return None;
+            }
+            let recording = line["audioSessionID"]
+                .as_str()
+                .and_then(|id| Uuid::parse_str(id).ok());
+            let mut matches = originals.get(&timing(line)?)?.iter().filter(|original| {
+                recording.is_some_and(|id| session(original) == Some(id))
+                    || texts(line).any(|text| texts(original).any(|other| text == other))
+            });
+            let original = matches.next()?;
+            if matches.next().is_some() {
+                return None;
+            }
+            Some((index, original["id"].clone()))
+        })
+        .collect();
+    for (index, origin) in inferred {
+        lines[index]["originLineID"] = origin;
+    }
 }
 
 pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult<()> {
@@ -230,4 +347,53 @@ pub fn append(path: &Path, bytes: &[u8], journal: bool) -> StorageResult<()> {
     }
     file.write_all(bytes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_merge_links_to_corrected_original_without_rewriting_history() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let original = Uuid::new_v4();
+        let merged = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let copy = Uuid::new_v4();
+        let repeat = Uuid::new_v4();
+        let speech = |id, session, time| {
+            json!({
+                "id": id, "session": session, "time": time, "source": "Discord",
+                "text": "Yes.", "durationMs": 700
+            })
+        };
+        let original_package = prepare_package(root.path(), original)?;
+        append_line(root.path(), original, &speech(id, original, 101.25))?;
+        append_line(root.path(), original, &speech(repeat, original, 105.25))?;
+        let edit =
+            json!({"lineID": id, "record": {"type": "correction", "text": "That's correct."}});
+        append(
+            &original_package.join("feed-journal.jsonl"),
+            format!("{edit}\n").as_bytes(),
+            true,
+        )?;
+        let merged_package = prepare_package(root.path(), merged)?;
+        write_json(
+            &merged_package.join("merged-session.json"),
+            &json!({"name": "Combined"}),
+        )?;
+        append_line(root.path(), merged, &speech(copy, merged, 101.25))?;
+        let merge_transcript = merged_package.join("transcript.jsonl");
+        let before = fs::read(&merge_transcript)?;
+
+        let rows = load(root.path())?;
+        assert_eq!(rows.len(), 3);
+        let row = |id: Uuid| rows.iter().find(|line| line["id"] == json!(id)).unwrap();
+        assert_eq!(row(copy)["originLineID"], json!(id));
+        assert_eq!(row(id)["text"], "That's correct.");
+        assert!(row(repeat)["originLineID"].is_null());
+        assert_eq!(fs::read(merge_transcript)?, before);
+        Ok(())
+    }
 }

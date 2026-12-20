@@ -52,7 +52,8 @@ struct SessionMerge: Sendable {
             var copy = TranscriptLine(id: UUID(), session: id, sessionStart: start, time: line.time,
                                       speaker: line.speaker, source: line.source, text: line.text,
                                       durationMs: line.durationMs, actor: line.actor, originalText: line.originalText,
-                                      speakerDurationsMs: line.speakerDurationsMs)
+                                      speakerDurationsMs: line.speakerDurationsMs,
+                                      originLineID: line.originLineID ?? line.id)
             if let (source, position) = audioLocations[line.id] {
                 if mergeAudio, let offset = audioBases[source] {
                     copy.recordingOffset = offset + position

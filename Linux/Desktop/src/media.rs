@@ -2,6 +2,7 @@ use crate::store::{self, Library, Line, Settings};
 use call_notes_backend::{
     StorageResult,
     recording::Recorder,
+    rewhisper::{Clip, Review},
     speech::{SpeechGate, SpeechPacket},
 };
 use serde_json::Value;
@@ -105,6 +106,34 @@ pub fn run_ffmpeg(
     Ok(())
 }
 
+#[cfg(feature = "live-whisper")]
+fn whisper_acceleration(settings: &Settings) -> call_notes_backend::whisper::Acceleration {
+    use call_notes_backend::whisper::Acceleration;
+    match settings.acceleration.as_str() {
+        "CPU" => Acceleration::Cpu,
+        "Vulkan" => Acceleration::Vulkan,
+        "CUDA" => Acceleration::Cuda,
+        "ROCm" => Acceleration::Rocm,
+        _ => Acceleration::Auto,
+    }
+}
+
+#[cfg(feature = "live-whisper")]
+pub fn rewhisper(clip: Clip, settings: Settings) -> StorageResult<Review> {
+    call_notes_backend::rewhisper::review(
+        || command("ffmpeg"),
+        &settings.model,
+        whisper_acceleration(&settings),
+        clip,
+        true,
+    )
+}
+
+#[cfg(not(feature = "live-whisper"))]
+pub fn rewhisper(_: Clip, _: Settings) -> StorageResult<Review> {
+    Err(io::Error::other("This build does not include the Whisper decoder.").into())
+}
+
 pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageResult<()> {
     let encoder = match codec {
         "mp3" => "libmp3lame",
@@ -159,6 +188,27 @@ pub fn play(file: &Path, offset: f64) -> StorageResult<Child> {
         let _ = decode.wait();
     });
     Ok(player?)
+}
+
+pub fn recording_duration(file: &Path) -> StorageResult<f64> {
+    let probe = command("ffmpeg")
+        .args(["-nostdin", "-hide_banner", "-i"])
+        .arg(file)
+        .output()?;
+    let details = String::from_utf8_lossy(&probe.stderr);
+    let duration = details
+        .lines()
+        .find_map(|line| {
+            let clock = line
+                .trim_start()
+                .strip_prefix("Duration: ")?
+                .split(',')
+                .next()?;
+            let mut fields = clock.split(':').map(str::parse::<f64>);
+            Some(fields.next()?.ok()? * 3600. + fields.next()?.ok()? * 60. + fields.next()?.ok()?)
+        })
+        .filter(|time| time.is_finite() && *time > 0.);
+    duration.ok_or_else(|| io::Error::other("Could not read the recording duration.").into())
 }
 
 pub struct Recording {
@@ -344,15 +394,9 @@ fn decoder(
     mpsc::SyncSender<(Source, SpeechPacket, f64)>,
     JoinHandle<()>,
 )> {
-    use call_notes_backend::whisper::{Acceleration, Whisper};
+    use call_notes_backend::whisper::Whisper;
     let model = std::ffi::CString::new(plan.settings.model.as_os_str().as_encoded_bytes())?;
-    let selection = match plan.settings.acceleration.as_str() {
-        "CPU" => Acceleration::Cpu,
-        "Vulkan" => Acceleration::Vulkan,
-        "CUDA" => Acceleration::Cuda,
-        "ROCm" => Acceleration::Rocm,
-        _ => Acceleration::Auto,
-    };
+    let selection = whisper_acceleration(&plan.settings);
     let (tx, rx) = mpsc::sync_channel::<(Source, SpeechPacket, f64)>(16);
     let (ready_tx, ready_rx) = mpsc::sync_channel(0);
     let events = events.clone();
@@ -404,6 +448,7 @@ fn decoder(
                 actor: None,
                 audio_session_id: None,
                 recording_offset: None,
+                origin_line_id: None,
             };
             let _ = events.send(Event::Text(line, winner));
         }

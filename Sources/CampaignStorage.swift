@@ -5,6 +5,12 @@ struct Campaign: Codable, Equatable, Identifiable, Sendable {
     let name: String
     let serverName: String
     var channelMembers: [String]? = nil
+    var defaultActors: [String: String]? = nil
+
+    func defaultActor(for speaker: String) -> String? {
+        let name = speaker.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return defaultActors?.first { $0.key.lowercased() == name }?.value
+    }
 }
 
 struct CampaignStorage: Sendable {
@@ -32,10 +38,10 @@ struct CampaignStorage: Sendable {
         try RustTranscriptStorage.value("campaign_create", ["root": root.path, "name": name, "server_name": serverName])
     }
 
-    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String]) throws -> Campaign {
+    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String]) throws -> Campaign {
         try RustTranscriptStorage.value("campaign_update", [
             "root": root.path, "id": campaign.id.uuidString, "name": name,
-            "server_name": serverName, "channel_members": members,
+            "server_name": serverName, "channel_members": members, "default_actors": defaultActors,
         ])
     }
 

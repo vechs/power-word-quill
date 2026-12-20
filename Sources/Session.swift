@@ -79,6 +79,7 @@ final class CallSession: ObservableObject {
         }
     }
     @Published var windows: [SCWindow] = []
+    @Published private(set) var pickedSource: DiscordCaptureSource?
     @Published var windowID: CGWindowID? {
         didSet {
             if windowID != oldValue { routeDiscordWindow() }
@@ -91,6 +92,16 @@ final class CallSession: ObservableObject {
     @Published var exportingZIP = false
     @Published private(set) var mergingSessions = false
     private var mergeTask: Task<Void, Error>?
+    @Published private(set) var rewhispering: UUID?
+    @Published private(set) var rewhisperStatus: String?
+    @Published var recoveredSpeech: RecoveredSpeech?
+    private var rewhisperTask: Task<Void, Never>?
+    struct RecoveredSpeech: Identifiable {
+        let id = UUID()
+        let anchor: UUID
+        let preview: TranscriptLine
+        let offset: TimeInterval
+    }
     @Published private(set) var mergedSessions: [UUID: MergedSessionMetadata] = [:]
     @Published private(set) var binnedMergedSessions: [UUID: MergedSessionMetadata] = [:]
     @Published private(set) var identifyingDiscordServer = false
@@ -107,6 +118,12 @@ final class CallSession: ObservableObject {
         rawValue: UserDefaults.standard.string(forKey: "transcriptSubmitKey") ?? ""
     ) ?? .enter {
         didSet { UserDefaults.standard.set(transcriptSubmitKey.rawValue, forKey: "transcriptSubmitKey") }
+    }
+    @Published var playbackForward = max(1, UserDefaults.standard.object(forKey: "playbackForward") as? Int ?? 30) {
+        didSet { UserDefaults.standard.set(playbackForward, forKey: "playbackForward") }
+    }
+    @Published var playbackBackward = max(1, UserDefaults.standard.object(forKey: "playbackBackward") as? Int ?? 10) {
+        didSet { UserDefaults.standard.set(playbackBackward, forKey: "playbackBackward") }
     }
 
     @Published private(set) var actors: [String] = []
@@ -125,7 +142,7 @@ final class CallSession: ObservableObject {
     @Published private(set) var binnedRecordings: [UUID: TranscriptRecording] = [:]
     @Published private(set) var recordingAudio = false
     @Published private(set) var lastRecordedSession: UUID?
-    @Published private(set) var codex = Codex()
+    @Published private(set) var references = ReferenceLibrary()
     @Published private(set) var regions: [SpeakerRegion] = []
     @Published private(set) var preview: CGImage?
     @Published private(set) var active: Set<String> = []
@@ -140,6 +157,7 @@ final class CallSession: ObservableObject {
     @Published private(set) var refreshing = false
 
     private let transcriber = TranscriptionQueue()
+    private let sourcePicker = DiscordSourcePicker()
     private var capture: CallAudioCapture?
     private var archive: TranscriptArchive?
     private var campaignStorage: CampaignStorage?
@@ -148,7 +166,7 @@ final class CallSession: ObservableObject {
     private var automaticWindowID: CGWindowID?
     private let legacyArchive = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Call Notes", isDirectory: true)
-    private var importedPDF: URL { legacyArchive.appendingPathComponent("Codex.pdf") }
+    private var legacyReference: URL { legacyArchive.appendingPathComponent("Codex.pdf") }
     private(set) var sessionID: UUID?
     private var sessionCodec: RecordingCodec = .wav
     private var feeds: [UUID: TranscriptFeed] = [:]
@@ -177,10 +195,6 @@ final class CallSession: ObservableObject {
         } catch {
             warning = "Could not open campaign storage. \(error.localizedDescription)"
         }
-        if let url = importedPDF.existingFile ?? Bundle.main.url(forResource: "Codex", withExtension: "pdf") {
-            do { codex = try Codex(pdf: url) }
-            catch { warning = error.localizedDescription }
-        }
     }
 
     func selectCampaign(_ campaign: Campaign) {
@@ -203,15 +217,15 @@ final class CallSession: ObservableObject {
     }
 
     var canEditCampaign: Bool {
-        state == .idle && !movingTranscriptRoot && !hasPendingFeedWrites && !exportingZIP && !mergingSessions
+        state == .idle && !movingTranscriptRoot && !hasPendingFeedWrites && !exportingZIP && !mergingSessions && rewhispering == nil
     }
 
-    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String]) throws {
+    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String]) throws {
         guard canEditCampaign, let campaignStorage else {
             throw AppError.message("Finish recording or exporting before editing campaign settings.")
         }
         cancelRouting()
-        let updated = try campaignStorage.updateCampaign(campaign, name: name, serverName: serverName, members: members)
+        let updated = try campaignStorage.updateCampaign(campaign, name: name, serverName: serverName, members: members, defaultActors: defaultActors)
         campaigns = try campaignStorage.loadCampaigns()
         if selectedCampaignID == updated.id {
             selectedCampaignID = nil
@@ -222,8 +236,8 @@ final class CallSession: ObservableObject {
     }
 
     func changeTranscriptRoot(to root: URL) async throws {
-        guard state == .idle, !movingTranscriptRoot, !hasPendingFeedWrites, !exportingZIP, !mergingSessions else {
-            throw AppError.message("Finish the current recording or export before moving transcripts.")
+        guard state == .idle, !movingTranscriptRoot, !hasPendingFeedWrites, !exportingZIP, !mergingSessions, rewhispering == nil else {
+            throw AppError.message("Finish the current recording or transcript operation before moving transcripts.")
         }
         guard root.standardizedFileURL != transcriptRoot.standardizedFileURL else { return }
         movingTranscriptRoot = true
@@ -256,6 +270,18 @@ final class CallSession: ObservableObject {
         archive = selectedArchive
         selectedCampaignID = campaign.id
         UserDefaults.standard.set(campaign.id.uuidString, forKey: "selectedCampaignID")
+        do {
+            references = try ReferenceLibrary.load(from: selectedArchive.folder)
+            if references.documents.isEmpty {
+                if let previous = selectedArchive.importedPDF.existingFile {
+                    references = try ReferenceLibrary.importing([previous], into: selectedArchive.folder)
+                } else if !UserDefaults.standard.bool(forKey: "migratedLegacyReference"),
+                          let previous = legacyReference.existingFile {
+                    references = try ReferenceLibrary.importing([previous], into: selectedArchive.folder)
+                    UserDefaults.standard.set(true, forKey: "migratedLegacyReference")
+                }
+            }
+        } catch { warning = "Could not load references. \(error.localizedDescription)" }
         do { lines = try selectedArchive.load() }
         catch { warning = "Could not read transcript history. \(error.localizedDescription)" }
         do { binnedLines = try selectedArchive.load(inBin: true) }
@@ -277,6 +303,9 @@ final class CallSession: ObservableObject {
     }
 
     private func clearCampaign() {
+        rewhisperStatus = nil
+        recoveredSpeech = nil
+        references = ReferenceLibrary()
         archive = nil
         lines = []
         binnedLines = []
@@ -320,12 +349,14 @@ final class CallSession: ObservableObject {
 
     func routeDiscordWindow(preferVisibleServer: Bool = false) {
         cancelRouting()
-        guard state == .idle, !movingTranscriptRoot, !mergingSessions, !campaigns.isEmpty, let window = selectedWindow else { return }
-        if let former = automaticWindowID, former != window.windowID {
+        guard state == .idle, !movingTranscriptRoot, !mergingSessions, !campaigns.isEmpty else { return }
+        let window = routingWindow
+        if let former = automaticWindowID, former != window?.windowID {
             automaticWindowID = nil
             selectedCampaignID = nil
             clearCampaign()
         }
+        guard let window else { return }
         let titleMatch = DiscordCampaignMatch.fromTitle(window.title, campaigns: campaigns)
         if !preferVisibleServer, let titleMatch {
             applyDetectedCampaign(titleMatch, windowID: window.windowID)
@@ -334,10 +365,11 @@ final class CallSession: ObservableObject {
         identifyingDiscordServer = true
         let generation = routingGeneration
         let available = campaigns
+        let source = pickedSource
         routingTask = Task { [weak self] in
             let inspectedWindow: SCWindow
             let currentTitleMatch: Campaign?
-            if preferVisibleServer {
+            if preferVisibleServer, source == nil {
                 let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
                 let fresh = content?.windows.first { $0.windowID == window.windowID }
                 inspectedWindow = fresh ?? window
@@ -346,7 +378,12 @@ final class CallSession: ObservableObject {
                 inspectedWindow = window
                 currentTitleMatch = titleMatch
             }
-            let match = await DiscordCampaignMatch.fromWindow(inspectedWindow, campaigns: available)
+            let grantedFilter = source?.filter.style == .window ? source?.filter : nil
+            let match = if source == nil || grantedFilter != nil || CGPreflightScreenCaptureAccess() {
+                await DiscordCampaignMatch.fromWindow(inspectedWindow, using: grantedFilter, campaigns: available)
+            } else {
+                nil as Campaign?
+            }
             guard let self, !Task.isCancelled, self.routingGeneration == generation else { return }
             self.identifyingDiscordServer = false
             self.routingTask = nil
@@ -361,7 +398,7 @@ final class CallSession: ObservableObject {
     }
 
     private func applyDetectedCampaign(_ campaign: Campaign, windowID: CGWindowID) {
-        guard state == .idle, selectedWindow?.windowID == windowID else { return }
+        guard state == .idle, routingWindow?.windowID == windowID else { return }
         do {
             try openCampaign(campaign)
             automaticWindowID = windowID
@@ -369,6 +406,31 @@ final class CallSession: ObservableObject {
     }
 
     var selectedWindow: SCWindow? { windows.first { $0.windowID == windowID } }
+    private var routingWindow: SCWindow? {
+        if let pickedSource { return pickedSource.routingWindow }
+        return selectedWindow
+    }
+    var hasDiscordSource: Bool { pickedSource != nil || selectedWindow != nil }
+    var canUseSystemCapturePicker: Bool {
+        if #available(macOS 15.2, *) { return true }
+        return false
+    }
+
+    func chooseDiscordSource() async {
+        guard #available(macOS 15.2, *) else {
+            await findWindows()
+            return
+        }
+        guard !refreshing, state == .idle, !movingTranscriptRoot, !mergingSessions else { return }
+        warning = nil
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            guard let selection = try await sourcePicker.choose() else { return }
+            pickedSource = try await DiscordCaptureSource.resolve(selection)
+            routeDiscordWindow()
+        } catch { warning = "Could not select Discord capture. (error.localizedDescription)" }
+    }
 
     func findWindows() async {
         guard !refreshing, state == .idle else { return }
@@ -382,17 +444,20 @@ final class CallSession: ObservableObject {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             let mainDisplay = CGDisplayBounds(CGMainDisplayID())
-            windows = content.windows.filter {
-                ($0.owningApplication?.bundleIdentifier.lowercased().hasPrefix("com.hnc.discord") ?? false)
-                    && $0.windowLayer == 0 && $0.frame.width >= 200 && $0.frame.height >= 120
-            }.sorted {
+            let found = content.windows.filter(DiscordCaptureSource.isCallWindow).sorted {
                 let firstOnMain = mainDisplay.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
                 let secondOnMain = mainDisplay.contains(CGPoint(x: $1.frame.midX, y: $1.frame.midY))
                 if firstOnMain != secondOnMain { return firstOnMain }
                 return $0.frame.width * $0.frame.height > $1.frame.width * $1.frame.height
             }
+            guard !found.isEmpty else {
+                warning = "Open the Discord desktop app and restore its call window, then find Discord again."
+                return
+            }
+            pickedSource = nil
+            windows = found
             if selectedWindow == nil { windowID = windows.first?.windowID }
-            if windows.isEmpty { warning = "Open the Discord desktop app and restore its call window, then find Discord again." }
+            else { routeDiscordWindow() }
         } catch { warning = "Could not list Discord windows. \(error.localizedDescription)" }
     }
 
@@ -401,8 +466,11 @@ final class CallSession: ObservableObject {
             routeDiscordWindow(preferVisibleServer: true)
             await routingTask?.value
         }
-        let window = microphoneOnly ? nil : selectedWindow
-        guard state == .idle, !movingTranscriptRoot, !mergingSessions, microphoneOnly || window != nil else { return }
+        let filter = microphoneOnly ? nil : (pickedSource?.filter ?? selectedWindow.map {
+            SCContentFilter(desktopIndependentWindow: $0)
+        })
+        guard state == .idle, !refreshing, !movingTranscriptRoot, !mergingSessions,
+              rewhispering == nil, microphoneOnly || filter != nil else { return }
         guard archive != nil, selectedCampaign != nil else {
             warning = "Select or create a campaign before starting a transcript."
             return
@@ -475,7 +543,7 @@ final class CallSession: ObservableObject {
         capture.setIgnoredSpeakers(ignoredSpeakers)
         capture.setPreview(showPreview)
         do {
-            try await capture.start(window: window, recordingURL: recordingURL)
+            try await capture.start(filter: filter, recordingURL: recordingURL)
             state = .live
             if captureFailedWhileStarting || finishingForQuit != nil { await stop() }
         } catch {
@@ -528,6 +596,7 @@ final class CallSession: ObservableObject {
 
     func finishForQuit() async {
         _ = try? await mergeTask?.value
+        await rewhisperTask?.value
         switch state {
         case .idle: break
         case .live: await stop()
@@ -550,6 +619,69 @@ final class CallSession: ObservableObject {
                                                              merged: mergedSessions),
               let recording = recordings[id] else { return nil }
         return (recording, position)
+    }
+
+    func rewhisper(_ id: UUID) {
+        guard state == .idle, rewhispering == nil, !movingTranscriptRoot, !mergingSessions,
+              let line = lines.first(where: { $0.id == id }), !isEntryBinned(line),
+              let audio = audio(for: line), let folder = archive?.folder else { return }
+        guard let model = WhisperEngine.bundledModel else {
+            warning = "Whisper could not find the bundled model."
+            return
+        }
+        let context = lines.compactMap { other -> RewhisperClip.Neighbor? in
+            let delta = other.time.timeIntervalSince(line.time)
+            guard other.session == line.session, other.id != id, abs(delta) <= 60, !isEntryBinned(other) else { return nil }
+            return .init(relative_seconds: delta, text: other.text)
+        }
+        let next = lines.first { $0.session == line.session && $0.time > line.time }
+        let nextOffset = next.flatMap { self.audio(for: $0) }
+            .flatMap { $0.recording.url == audio.recording.url ? $0.time - audio.time : nil }
+        let wallGap = next?.time.timeIntervalSince(line.time)
+        let gap = nextOffset.flatMap { offset in
+            wallGap.flatMap { abs(offset - $0) < 0.25 ? offset : nil }
+        }
+        let clip = RewhisperClip(recording: audio.recording.url.path, offset: audio.time,
+                                 duration_ms: line.durationMs.map { max(0, $0) },
+                                 seconds_to_next: (line.durationMs ?? 0) > 0 ? gap : wallGap,
+                                 context: context)
+        let gpu = useGPU
+        rewhispering = id
+        rewhisperStatus = "Rewhispering…"
+        rewhisperTask = Task { [weak self] in
+            defer {
+                self?.rewhispering = nil
+                self?.rewhisperTask = nil
+            }
+            do {
+                let result = try await Task.detached(priority: .userInitiated) {
+                    try clip.transcribe(model: model, useGPU: gpu)
+                }.value
+                guard let self, self.archive?.folder == folder else { return }
+                guard let current = self.lines.first(where: { $0.id == id }), !self.isEntryBinned(current),
+                      current.text == line.text else {
+                    self.rewhisperStatus = "Entry changed while Rewhisper was running."
+                    return
+                }
+                if let draft = result.gap {
+                    let preview = TranscriptLine(id: UUID(), session: current.session, sessionStart: current.sessionStart,
+                                                 time: current.time.addingTimeInterval(draft.offset_after_entry),
+                                                 speaker: "Discord speaker", source: .discord, text: draft.text)
+                    self.recoveredSpeech = RecoveredSpeech(anchor: current.id, preview: preview, offset: draft.offset_after_entry)
+                }
+                if let text = result.text, text != current.text {
+                    self.rewhisperStatus = self.correctLine(id, with: .text(text)) ? "Transcription updated." : nil
+                } else if result.text != nil {
+                    self.rewhisperStatus = "Rewhisper matched this entry."
+                } else {
+                    self.rewhisperStatus = nil
+                }
+            } catch {
+                guard let self, self.archive?.folder == folder else { return }
+                self.rewhisperStatus = nil
+                self.warning = "Rewhisper failed. \(error.localizedDescription)"
+            }
+        }
     }
 
     func mergeSessions(_ ids: Set<UUID>, name: String, mergeAudio: Bool) async throws -> UUID {
@@ -615,8 +747,7 @@ final class CallSession: ObservableObject {
         do {
             try archive.move(session, toBin: false)
             mergedSessions[session] = binnedMergedSessions.removeValue(forKey: session)
-            lines.append(contentsOf: binnedLines.filter { $0.session == session })
-            lines.sort { $0.time < $1.time }
+            lines = try archive.load()
             binnedLines.removeAll { $0.session == session }
             binnedRecordings[session] = nil
             readRecording(for: session, inBin: false)
@@ -718,6 +849,11 @@ final class CallSession: ObservableObject {
 
     var speakerChoices: [String] { selectedCampaign?.channelMembers ?? [] }
 
+    var actorChoices: [String] {
+        let defaults = selectedCampaign?.defaultActors.map { Array($0.values) } ?? []
+        return Set(actors + defaults).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     func correctEntry(_ id: UUID, speaker: String, actor: String?, text: String) -> Bool {
         guard let original = lines.first(where: { $0.id == id }) else { return false }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -727,19 +863,84 @@ final class CallSession: ObservableObject {
                                             text: content == original.text ? nil : content))
     }
 
-    func correctActorInTurn(_ id: UUID, actor: String?) {
-        correctLines(turn(containing: id, subsequentOnly: true), with: .actor(actor))
+    func transcriptRows(session: UUID?) -> [TranscriptLine] {
+        if let session { return lines.filter { $0.session == session } }
+        return TranscriptLine.hidingMergedCopies(lines, isBinned: isEntryBinned)
     }
 
-    func correctSpeakerInTurn(_ id: UUID, speaker: String) {
-        correctLines(turn(containing: id, subsequentOnly: false), with: .speaker(speaker))
+    func reviewQueue(session: UUID?) async throws -> [ReviewFinding] {
+        guard let folder = archive?.folder else { return [] }
+        let entries = transcriptRows(session: session).filter { !isEntryBinned($0) }
+        let speakers = speakerChoices
+        let actors = actorChoices
+        return try await Task.detached(priority: .userInitiated) {
+            try RustTranscriptStorage.value("review_scan", [
+                "folder": folder.path, "entries": RustTranscriptStorage.encoded(entries),
+                "speakers": speakers, "actors": actors
+            ])
+        }.value
     }
 
-    private func turn(containing id: UUID, subsequentOnly: Bool) -> [UUID] {
+    func markReviewed(_ id: UUID) -> Bool {
+        guard let folder = archive?.folder, let line = lines.first(where: { $0.id == id }) else { return false }
+        do {
+            try RustTranscriptStorage.execute("review_mark", [
+                "folder": folder.path, "entry": RustTranscriptStorage.encoded(line)
+            ])
+            return true
+        } catch {
+            warning = "Could not save review progress. \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func addManualEntry(after id: UUID, speaker: String = "Discord speaker", actor: String? = nil,
+                        text: String = "", offset: TimeInterval? = nil) -> TranscriptLine? {
+        guard !movingTranscriptRoot, !mergingSessions,
+              let index = lines.firstIndex(where: { $0.id == id }), !isEntryBinned(lines[index]) else { return nil }
+        let anchor = lines[index]
+        let after = offset ?? Double(anchor.durationMs ?? 0) / 1000
+        let next = lines.dropFirst(index + 1).first { $0.session == anchor.session }
+        let gap = next.map { max(0, $0.time.timeIntervalSince(anchor.time)) } ?? after
+        let shift = min(after, gap)
+        let line = TranscriptLine(id: UUID(), session: anchor.session, sessionStart: anchor.sessionStart,
+                                  time: anchor.time.addingTimeInterval(shift),
+                                  speaker: speaker, source: .discord, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  audioSessionID: anchor.audioSessionID,
+                                  recordingOffset: anchor.recordingOffset.map { $0 + shift })
+        do {
+            let writer = try feed(for: anchor.session)
+            let now = Date()
+            if !writer.contains(id) {
+                for original in lines where original.session == anchor.session {
+                    try writer.addSpeech(original, publishAt: now)
+                }
+            }
+            try writer.insert(line, after: id, now: now)
+            lines.insert(line, at: index + 1)
+            publishFeed(anchor.session)
+            return line
+        } catch {
+            reportFeedError(error)
+            return nil
+        }
+    }
+
+    func correctActorInTurn(_ id: UUID, actor: String?, session: UUID?) {
+        correctLines(turn(containing: id, subsequentOnly: true, session: session), with: .actor(actor))
+    }
+
+    func correctSpeakerInTurn(_ id: UUID, speaker: String, session: UUID?) {
+        correctLines(turn(containing: id, subsequentOnly: false, session: session), with: .speaker(speaker))
+    }
+
+    private func turn(containing id: UUID, subsequentOnly: Bool, session: UUID?) -> [UUID] {
+        let lines = transcriptRows(session: session)
         guard let index = lines.firstIndex(where: { $0.id == id }) else { return [] }
         let line = lines[index]
         func sameTurn(_ candidate: TranscriptLine) -> Bool {
-            candidate.session == line.session && candidate.speaker == line.speaker
+            candidate.sharesPanel(with: line) &&
+                (session != nil || Calendar.current.isDate(candidate.time, inSameDayAs: line.time))
         }
         var lower = index
         var upper = index + 1
@@ -874,15 +1075,21 @@ final class CallSession: ObservableObject {
         capture?.setRegions(regions)
     }
 
-    func importPDF(_ url: URL) {
-        do {
-            _ = try Codex(pdf: url)
-            if url.standardizedFileURL != importedPDF.standardizedFileURL {
-                try FileManager.default.createDirectory(at: legacyArchive, withIntermediateDirectories: true)
-                try Data(contentsOf: url).write(to: importedPDF, options: .atomic)
-            }
-            codex = try Codex(pdf: importedPDF)
-        } catch { warning = error.localizedDescription }
+    func importReferences(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        guard !movingTranscriptRoot, let archive else {
+            warning = "Choose a campaign before importing references."
+            return
+        }
+        do { references = try ReferenceLibrary.importing(urls, into: archive.folder) }
+        catch { warning = error.localizedDescription }
+    }
+
+    func renameReference(_ id: UUID, to title: String) throws {
+        guard !movingTranscriptRoot, let archive else {
+            throw AppError.message("Choose an available campaign before renaming references.")
+        }
+        references = try ReferenceLibrary.renaming(id, to: title, in: archive.folder)
     }
 
     private func receive(_ result: Result<String, Error>, speech: Speech, session: UUID, start: Date) {
@@ -893,8 +1100,7 @@ final class CallSession: ObservableObject {
                   text.range(of: #"^(?:\[[^\]]+\]|\([^()]+\))[.!]?$"#, options: .regularExpression) == nil else { return }
             let index = (lines.lastIndex { $0.time <= speech.time }).map { $0 + 1 } ?? 0
             let speaker = speech.dominantSpeaker ?? speech.speaker
-            let previous = index > 0 ? lines[index - 1] : nil
-            let actor = previous?.session == session && previous?.speaker == speaker ? previous?.actor : nil
+            let actor = speech.source == .discord ? selectedCampaign?.defaultActor(for: speaker) : nil
             let milliseconds: (Int) -> Int = { Int((Double($0) * 1_000 / Double(SpeechGate.rate)).rounded()) }
             var line = TranscriptLine(id: UUID(), session: session, sessionStart: start,
                                       time: speech.time, speaker: speech.speaker, source: speech.source, text: text,

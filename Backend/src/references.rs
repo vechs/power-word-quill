@@ -1,0 +1,774 @@
+use crate::{archive, invalid, StorageResult};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::Read,
+    path::Path,
+    sync::LazyLock,
+};
+use uuid::Uuid;
+
+static LABELED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+    r"(?i)^(article|section|subsection|chapter|part|clause|appendix|rule|policy|schedule|item)\s+(\d+(?:\.\d+)*|[ivxlcdm]+|[a-z])(?:\s+\[[a-z]+\])?([\s]*[:–—.()-][\s]*|[ \t]+|$)(.*)$"
+).unwrap()
+});
+static KEYWORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+    r"(?i)\b(articles?|sections?|subsections?|chapters?|parts?|clauses?|appendix|appendices|rules?|polic(?:y|ies)|schedules?|items?)\b"
+).unwrap()
+});
+static CLAUSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+(?:\.\d+)+)\s+").unwrap());
+static NUMBERED_HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(\d+(?:\.\d+)*)(?:[.)]|:| –| —)\s+(.+)$").unwrap());
+static MARKDOWN_HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(#{1,6})[ \t]+(.+?)\s*#*\s*$").unwrap());
+static JOINER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*(?:,\s*(?:and\s+|or\s+)?|(?:and|or|through|to)\s+)").unwrap()
+});
+static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    let single = UNITS[..10].join("|");
+    let tens = format!("(?:{})(?:[-– ](?:{single}))?", TENS.join("|"));
+    let small = format!("(?:{tens}|{})", UNITS.join("|"));
+    let phrase = format!(r"(?:\d+|(?:{single})\s+hundred(?:\s+(?:and\s+)?{small})?|{small})\b");
+    Regex::new(&format!(
+        r"(?i)^\s*({phrase})(?:(?:\.|\s+(?:point|dot|subsection|section)\s+)({phrase}))?"
+    ))
+    .unwrap()
+});
+const UNITS: [&str; 20] = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+];
+const TENS: [&str; 8] = [
+    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+
+fn number(value: &str) -> Option<u32> {
+    if let Ok(number) = value.parse() {
+        return Some(number);
+    }
+    let mut sum = 0;
+    for word in value
+        .to_lowercase()
+        .split([' ', '-', '–'])
+        .filter(|word| !word.is_empty())
+    {
+        match word {
+            "and" => {}
+            "hundred" => sum *= 100,
+            _ => {
+                sum += UNITS
+                    .iter()
+                    .position(|n| *n == word)
+                    .map(|n| n as u32)
+                    .or_else(|| {
+                        TENS.iter()
+                            .position(|n| *n == word)
+                            .map(|n| (n as u32 + 2) * 10)
+                    })?;
+            }
+        }
+    }
+    Some(sum)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Document {
+    pub id: Uuid,
+    pub title: String,
+    pub sections: Vec<Section>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Section {
+    pub heading: String,
+    pub body: String,
+    pub page: Option<usize>,
+    pub depth: usize,
+    citation: Option<String>,
+    title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Citation {
+    pub document: Uuid,
+    pub section: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Library {
+    pub documents: Vec<Document>,
+    titles: BTreeMap<String, Vec<Citation>>,
+    numbers: BTreeMap<String, Vec<Citation>>,
+    title_lengths: BTreeSet<usize>,
+}
+
+impl Library {
+    pub fn new(documents: Vec<Document>) -> Self {
+        let mut library = Self {
+            documents,
+            ..Self::default()
+        };
+        for document in &library.documents {
+            for (index, section) in document.sections.iter().enumerate() {
+                let citation = Citation {
+                    document: document.id,
+                    section: index,
+                };
+                if let Some(key) = &section.citation {
+                    library
+                        .numbers
+                        .entry(key.clone())
+                        .or_default()
+                        .push(citation.clone());
+                }
+                let title = words(&section.title).join(" ");
+                if title.chars().count() >= 4
+                    && !matches!(
+                        title.as_str(),
+                        "overview" | "introduction" | "contents" | "summary" | "conclusion"
+                    )
+                {
+                    library
+                        .title_lengths
+                        .insert(title.split_whitespace().count());
+                    library
+                        .titles
+                        .entry(title)
+                        .or_default()
+                        .push(citation.clone());
+                }
+                // Index short definitions as phrases so quoting the text can also
+                // find its subsection without matching isolated common words.
+                let definition = section.body.lines().find_map(|line| {
+                    let content = CLAUSE
+                        .find(line)
+                        .map_or(line, |marker| &line[marker.end()..]);
+                    content.split(['.', '!', '?']).find_map(|sentence| {
+                        let tokens = words(sentence);
+                        (6..=22).contains(&tokens.len()).then_some(tokens)
+                    })
+                });
+                if let Some(definition) = definition {
+                    library.title_lengths.insert(definition.len());
+                    library
+                        .titles
+                        .entry(definition.join(" "))
+                        .or_default()
+                        .push(citation);
+                }
+            }
+        }
+        library
+    }
+
+    pub fn load(folder: &Path) -> StorageResult<Self> {
+        let value = archive::read_json(&folder.join("References.json"))?;
+        if !value.is_null() {
+            return Ok(Self::new(serde_json::from_value(value)?));
+        }
+        // Older Linux versions saved an index only when the user imported a PDF.
+        let legacy = archive::read_json(&folder.join("Codex.json"))?;
+        if legacy.is_null() {
+            return Ok(Self::default());
+        }
+        #[derive(Deserialize)]
+        struct LegacySection {
+            title: String,
+            body: String,
+            page: usize,
+        }
+        let sections: BTreeMap<u32, LegacySection> =
+            serde_json::from_value(legacy["articles"].clone())?;
+        let mut document = Document {
+            id: Uuid::new_v4(),
+            title: "Imported PDF".into(),
+            sections: Vec::new(),
+        };
+        for (number, old) in sections {
+            let key = format!("article {number}");
+            let section = Section {
+                heading: format!("Article {number}: {}", old.title),
+                body: old.body,
+                page: Some(old.page),
+                depth: 0,
+                citation: Some(key),
+                title: old.title,
+            };
+            document.sections.push(section);
+        }
+        document.sections = with_clauses(document.sections);
+        // Persist the generated document ID so citation links stay stable across reloads.
+        Self::save(folder, &[document.clone()])?;
+        Ok(Self::new(vec![document]))
+    }
+
+    pub fn save(folder: &Path, documents: &[Document]) -> StorageResult<()> {
+        archive::write_json(
+            &folder.join("References.json"),
+            &serde_json::to_value(documents)?,
+        )
+    }
+
+    pub fn append(&self, folder: &Path, documents: Vec<Document>) -> StorageResult<Self> {
+        let mut all = self.documents.clone();
+        for mut document in documents {
+            let original = document.title.clone();
+            let mut copy = 2;
+            while all.iter().any(|other| other.title == document.title) {
+                document.title = format!("{original} ({copy})");
+                copy += 1;
+            }
+            all.push(document);
+        }
+        Self::save(folder, &all)?;
+        Ok(Self::new(all))
+    }
+
+    pub fn rename(folder: &Path, id: Uuid, title: &str) -> StorageResult<Self> {
+        let title = title.trim();
+        if title.is_empty() || title.contains(['\n', '\r']) {
+            return Err(invalid("Enter a reference name on one line."));
+        }
+        let mut documents = Self::load(folder)?.documents;
+        if documents.iter().any(|doc| doc.id != id && doc.title == title) {
+            return Err(invalid("A reference with that name already exists."));
+        }
+        let document = documents
+            .iter_mut()
+            .find(|doc| doc.id == id)
+            .ok_or_else(|| invalid("The reference document could not be found."))?;
+        if document.title != title {
+            document.title = title.into();
+            Self::save(folder, &documents)?;
+        }
+        Ok(Self::new(documents))
+    }
+
+    pub fn get(&self, citation: &Citation) -> Option<(&Document, &Section)> {
+        let document = self
+            .documents
+            .iter()
+            .find(|doc| doc.id == citation.document)?;
+        Some((document, document.sections.get(citation.section)?))
+    }
+
+    pub fn matches(&self, text: &str) -> Vec<Citation> {
+        let mut found = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut add = |citations: &[Citation]| {
+            found.extend(
+                citations
+                    .iter()
+                    .filter(|item| seen.insert((*item).clone()))
+                    .cloned(),
+            );
+        };
+        for keyword in KEYWORD.find_iter(text) {
+            let kind = canonical_kind(keyword.as_str());
+            let mut remaining = &text[keyword.end()..];
+            if NUMBER.captures(remaining).is_none() {
+                if let Some(identifier) = remaining
+                    .trim_start()
+                    .split(|chr: char| !chr.is_ascii_alphanumeric())
+                    .next()
+                {
+                    if let Some(items) = self
+                        .numbers
+                        .get(&format!("{kind} {}", identifier.to_ascii_lowercase()))
+                    {
+                        add(items);
+                    }
+                }
+                continue;
+            }
+            while let Some(captures) = NUMBER.captures(remaining) {
+                let Some(main) = number(&captures[1]) else {
+                    break;
+                };
+                let key = format!("{kind} {main}");
+                let mut specific = key.clone();
+                if let Some(second) = captures.get(2).and_then(|value| number(value.as_str())) {
+                    specific.push_str(&format!(".{second}"));
+                }
+                remaining = &remaining[captures.get(0).unwrap().end()..];
+                while let Some((suffix, rest)) = decimal_suffix(remaining) {
+                    specific.push_str(suffix);
+                    remaining = rest;
+                }
+                if let Some(items) = self
+                    .numbers
+                    .get(&specific)
+                    .or_else(|| self.numbers.get(&key))
+                {
+                    add(items);
+                }
+                let Some(separator) = JOINER.find(remaining) else {
+                    break;
+                };
+                remaining = &remaining[separator.end()..];
+            }
+        }
+        let tokens = words(text);
+        for length in self
+            .title_lengths
+            .iter()
+            .copied()
+            .filter(|length| *length <= tokens.len())
+        {
+            for window in tokens.windows(length) {
+                if let Some(items) = self.titles.get(&window.join(" ")) {
+                    add(items);
+                }
+            }
+        }
+        let specific: BTreeSet<_> = found
+            .iter()
+            .filter_map(|citation| {
+                let (_, section) = self.get(citation)?;
+                let (parent, _) = section.citation.as_deref()?.rsplit_once('.')?;
+                Some((citation.document, parent.to_owned()))
+            })
+            .collect();
+        found.retain(|citation| {
+            self.get(citation).is_none_or(|(_, section)| {
+                section
+                    .citation
+                    .as_ref()
+                    .is_none_or(|key| !specific.contains(&(citation.document, key.clone())))
+            })
+        });
+        found
+    }
+}
+
+impl Section {
+    pub fn label(&self) -> &str {
+        self.heading
+            .split_once(": ")
+            .filter(|_| self.citation.is_some())
+            .map_or(&self.heading, |(label, _)| label)
+    }
+
+    pub fn preview(&self) -> String {
+        let summary = self.body.split_whitespace().collect::<Vec<_>>().join(" ");
+        if summary.chars().count() <= 215 {
+            return summary;
+        }
+        let prefix: String = summary.chars().take(215).collect();
+        format!(
+            "{}…",
+            prefix
+                .rsplit_once(' ')
+                .map_or(prefix.as_str(), |(head, _)| head)
+        )
+    }
+}
+
+fn decimal_suffix(text: &str) -> Option<(&str, &str)> {
+    let digits = text
+        .strip_prefix('.')?
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    (digits > 0).then(|| text.split_at(digits + 1))
+}
+
+fn canonical_kind(kind: &str) -> String {
+    match kind.to_lowercase().as_str() {
+        "appendices" => "appendix".into(),
+        "policies" => "policy".into(),
+        kind => kind.trim_end_matches('s').to_owned(),
+    }
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+struct Block {
+    text: String,
+    page: Option<usize>,
+    heading: Option<usize>,
+}
+
+impl Document {
+    pub fn import(path: &Path, pdf_pages: Option<Vec<String>>) -> StorageResult<Self> {
+        let title = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Reference")
+            .to_owned();
+        let ext = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let blocks = match ext.as_str() {
+            "pdf" => pdf_pages
+                .ok_or_else(|| invalid("This PDF has no extracted text."))?
+                .iter()
+                .enumerate()
+                .flat_map(|(page, text)| {
+                    text.lines().map(move |line| Block {
+                        text: line.trim().to_owned(),
+                        page: Some(page + 1),
+                        heading: None,
+                    })
+                })
+                .collect(),
+            "md" | "markdown" => markdown_blocks(&std::fs::read_to_string(path)?),
+            "docx" => docx_blocks(path)?,
+            _ => return Err(invalid("Choose a PDF, DOCX or Markdown file.")),
+        };
+        let sections = parse_blocks(blocks);
+        if sections.is_empty() {
+            return Err(invalid("The document contains no readable text."));
+        }
+        Ok(Self {
+            id: Uuid::new_v4(),
+            title,
+            sections,
+        })
+    }
+}
+
+fn markdown_blocks(text: &str) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut fence = None;
+    for text in text.lines().map(str::trim) {
+        if let Some(marker) = ["```", "~~~"]
+            .into_iter()
+            .find(|marker| text.starts_with(marker))
+        {
+            if fence == Some(marker) {
+                fence = None;
+            } else if fence.is_none() {
+                fence = Some(marker);
+            }
+            blocks.push(Block {
+                text: text.to_owned(),
+                page: None,
+                heading: None,
+            });
+            continue;
+        }
+        if fence.is_none()
+            && text.len() >= 2
+            && (text.bytes().all(|byte| byte == b'=') || text.bytes().all(|byte| byte == b'-'))
+        {
+            if let Some(previous) = blocks
+                .last_mut()
+                .filter(|block| !block.text.is_empty() && block.heading.is_none())
+            {
+                previous.heading = Some(usize::from(text.starts_with('-')));
+                continue;
+            }
+        }
+        let heading = fence
+            .is_none()
+            .then(|| MARKDOWN_HEADING.captures(text))
+            .flatten();
+        let (value, depth) = heading.as_ref().map_or((text, None), |fields| {
+            (fields.get(2).unwrap().as_str(), Some(fields[1].len() - 1))
+        });
+        blocks.push(Block {
+            text: value.into(),
+            page: None,
+            heading: depth,
+        });
+    }
+    blocks
+}
+
+fn docx_blocks(path: &Path) -> StorageResult<Vec<Block>> {
+    const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const STRICT_WORD: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+    let mut archive = zip::ZipArchive::new(File::open(path)?)?;
+    let mut xml = String::new();
+    let mut document = archive.by_name("word/document.xml")?;
+    if document.size() > 32 * 1024 * 1024 {
+        return Err(invalid("The DOCX document text is too large."));
+    }
+    document.read_to_string(&mut xml)?;
+    let document = roxmltree::Document::parse(&xml)?;
+    let is = |node: roxmltree::Node<'_, '_>, tag: &str| {
+        node.has_tag_name((WORD, tag)) || node.has_tag_name((STRICT_WORD, tag))
+    };
+    let mut blocks = Vec::new();
+    for paragraph in document.descendants().filter(|node| is(*node, "p")) {
+        let value = |tag, node: roxmltree::Node<'_, '_>| {
+            node.descendants()
+                .find(|child| is(*child, tag))
+                .and_then(|child| {
+                    child
+                        .attribute((WORD, "val"))
+                        .or_else(|| child.attribute((STRICT_WORD, "val")))
+                })
+                .map(str::to_owned)
+        };
+        let depth = value("outlineLvl", paragraph)
+            .and_then(|level| level.parse().ok())
+            .filter(|level: &usize| *level < 9)
+            .or_else(|| {
+                let style = value("pStyle", paragraph)?.to_ascii_lowercase();
+                let level = style
+                    .strip_prefix("heading")?
+                    .trim()
+                    .parse::<usize>()
+                    .ok()?;
+                level.checked_sub(1)
+            });
+        let text: String = paragraph
+            .descendants()
+            .filter_map(|node| {
+                if is(node, "t") {
+                    node.text()
+                } else if is(node, "tab") {
+                    Some("\t")
+                } else if is(node, "br") {
+                    Some("\n")
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if !text.trim().is_empty() {
+            blocks.push(Block {
+                text,
+                page: None,
+                heading: depth,
+            });
+        }
+    }
+    Ok(blocks)
+}
+
+fn parse_blocks(blocks: Vec<Block>) -> Vec<Section> {
+    let mut sections: Vec<Section> = Vec::new();
+    let mut previous_blank = true;
+    for block in blocks {
+        let text = block.text.trim();
+        let labeled = LABELED.captures(text).filter(|fields| {
+            block.heading.is_some()
+                || (block.page.is_some()
+                    && (!fields[3].trim().is_empty()
+                        || (previous_blank
+                            && fields[4].chars().next().is_some_and(char::is_uppercase)
+                            && fields[4].split_whitespace().count() <= 10
+                            && !fields[4].ends_with('.'))))
+        });
+        let heading = if let Some(fields) = labeled {
+            let title = fields[4].trim().to_owned();
+            let kind = canonical_kind(&fields[1]);
+            let number = &fields[2];
+            let label = format!("{}{} {number}", kind[..1].to_uppercase(), &kind[1..]);
+            let heading = if title.is_empty() {
+                label
+            } else {
+                format!("{label}: {title}")
+            };
+            Some((
+                heading,
+                title,
+                Some(format!("{kind} {}", number.to_lowercase())),
+                block.heading.unwrap_or(0),
+            ))
+        } else if let Some(depth) = block.heading {
+            Some((text.to_owned(), text.to_owned(), None, depth))
+        } else if previous_blank
+            && block.page.is_some()
+            && sections.last().is_none_or(|item| item.citation.is_none())
+        {
+            NUMBERED_HEADING
+                .captures(text)
+                .map(|fields| {
+                    (
+                        text.to_owned(),
+                        fields[2].to_owned(),
+                        Some(format!("section {}", &fields[1])),
+                        0,
+                    )
+                })
+                .or_else(|| {
+                    let word_count = text.split_whitespace().count();
+                    ((2..=10).contains(&word_count)
+                        && text
+                            .chars()
+                            .all(|chr| !chr.is_alphabetic() || chr.is_uppercase()))
+                    .then(|| (text.to_owned(), text.to_owned(), None, 0))
+                })
+        } else {
+            None
+        };
+        previous_blank = text.is_empty();
+        if let Some((heading, title, citation, depth)) = heading {
+            sections.push(Section {
+                heading,
+                title,
+                citation,
+                depth,
+                page: block.page,
+                body: String::new(),
+            });
+        } else if !text.is_empty() || !sections.is_empty() {
+            if sections.is_empty() {
+                sections.push(Section {
+                    heading: "Overview".into(),
+                    title: String::new(),
+                    citation: None,
+                    depth: 0,
+                    page: block.page,
+                    body: String::new(),
+                });
+            }
+            let section = sections.last_mut().unwrap();
+            section.body.push_str(text);
+            section.body.push('\n');
+        }
+    }
+    with_clauses(sections)
+}
+
+fn with_clauses(sections: Vec<Section>) -> Vec<Section> {
+    let mut result = Vec::new();
+    for mut section in sections {
+        section.body = section.body.trim().to_owned();
+        let mut children = Vec::<Section>::new();
+        if let Some(parent) = section
+            .citation
+            .as_deref()
+            .and_then(|key| key.split_once(' '))
+        {
+            let prefix = format!("{}.", parent.1);
+            for line in section.body.lines() {
+                if let Some(fields) = CLAUSE
+                    .captures(line)
+                    .filter(|fields| fields[1].starts_with(&prefix))
+                {
+                    let key = format!("{} {}", parent.0, &fields[1]);
+                    let label = format!(
+                        "{}{} {}",
+                        parent.0[..1].to_uppercase(),
+                        &parent.0[1..],
+                        &fields[1]
+                    );
+                    let content = line[fields.get(0).unwrap().end()..].trim_start();
+                    let title = [('“', '”'), ('"', '"')]
+                        .into_iter()
+                        .find_map(|(open, close)| {
+                            content
+                                .strip_prefix(open)?
+                                .split_once(close)
+                                .map(|(term, _)| term.to_owned())
+                        })
+                        .unwrap_or_default();
+                    children.push(Section {
+                        heading: label,
+                        title,
+                        citation: Some(key),
+                        depth: section.depth + 1,
+                        page: None,
+                        body: line.to_owned(),
+                    });
+                } else if let Some(child) = children.last_mut() {
+                    child.body.push('\n');
+                    child.body.push_str(line);
+                }
+            }
+        }
+        result.push(section);
+        result.extend(children);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn imported_documents_keep_separate_sections_and_citations() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let markdown = root.path().join("Adventure.md");
+        std::fs::write(&markdown, "# Prologue\n\n## Trade Routes\nEvery merchant needs a written permit before crossing.\n\n### Night Protocol\nWait for the bell.\n")?;
+        let docx = root.path().join("House Rules.docx");
+        let mut zip = zip::ZipWriter::new(File::create(&docx)?);
+        zip.start_file(
+            "word/document.xml",
+            zip::write::SimpleFileOptions::default(),
+        )?;
+        zip.write_all(br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Trade Routes</w:t></w:r></w:p>
+          <w:p><w:r><w:t>This rule applies to the capital.</w:t></w:r></w:p>
+          <w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:r><w:t>After Hours</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Report to the guard.</w:t></w:r></w:p>
+        </w:body></w:document>"#)?;
+        zip.finish()?;
+        let pdf = root.path().join("Handbook.pdf");
+        let documents = vec![
+            Document::import(&markdown, None)?,
+            Document::import(&docx, None)?,
+            Document::import(&pdf, Some(vec![
+                "Article 23: Concealment\n23.1 Give written notice.\n23.5 Anyone hiding a taxable item incurs a penalty.\nArticle 64: Other Matters\nMake a report.".into()
+            ]))?,
+        ];
+        let folders = root.path().join(".callnotes");
+        Library::default().append(&folders, documents)?;
+        let library = Library::load(&folders)?;
+        assert_eq!(library.documents.len(), 3);
+        assert_eq!(library.documents[0].sections[2].depth, 2);
+        assert_eq!(library.documents[1].sections[1].heading, "After Hours");
+        assert_eq!(
+            library.matches("We should check the trade routes.").len(),
+            2
+        );
+        let citations = library.matches("Articles twenty-three point five and sixty-four.");
+        let first = library.get(&citations[0]).unwrap().1;
+        assert_eq!(first.label(), "Article 23.5");
+        assert!(first.body.contains("taxable item"));
+        assert_eq!(library.get(&citations[1]).unwrap().1.label(), "Article 64");
+        assert_eq!(
+            library
+                .matches("Every merchant needs a written permit before crossing.")
+                .len(),
+            1
+        );
+        let renamed = Library::rename(&folders, citations[0].document, "  Campaign Handbook  ")?;
+        let loaded = Library::load(&folders)?;
+        assert_eq!(renamed.get(&citations[0]).unwrap().0.title, "Campaign Handbook");
+        assert_eq!(loaded.get(&citations[0]).unwrap().0.title, "Campaign Handbook");
+        assert_eq!(loaded.matches("Articles twenty-three point five and sixty-four."), citations);
+        assert!(Library::rename(&folders, citations[0].document, "Adventure").is_err());
+        assert!(Library::rename(&folders, citations[0].document, " ").is_err());
+        Ok(())
+    }
+}
