@@ -48,6 +48,9 @@ enum Request {
         folder: PathBuf,
         id: Uuid,
     },
+    EmptyBin {
+        folder: PathBuf,
+    },
     ReferenceLoad {
         folder: PathBuf,
     },
@@ -159,6 +162,10 @@ fn dispatch(request: Request) -> StorageResult<Value> {
         )?),
         Request::ReferenceToggle { folder, id } => {
             json!(references::Library::toggle(&folder, id)?.documents)
+        }
+        Request::EmptyBin { folder } => {
+            archive::empty_bin(&folder)?;
+            json!(true)
         }
         Request::ReferenceLoad { folder } => json!(references::Library::load(&folder)?.documents),
         Request::ReferenceImport { folder, files } => {

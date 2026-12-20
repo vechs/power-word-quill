@@ -108,6 +108,9 @@ final class CallSession: ObservableObject {
     @Published private(set) var selectedCampaignID: UUID?
     @Published private(set) var transcriptRoot = CampaignStorage.defaultRoot
     @Published private(set) var movingTranscriptRoot = false
+    @Published private(set) var emptyingBin = false
+    private var emptyBinTask: Task<Void, Error>?
+    private var archiveBusy: Bool { movingTranscriptRoot || emptyingBin }
     @Published var exportingZIP = false
     @Published private(set) var mergingSessions = false
     private var mergeTask: Task<Void, Error>?
@@ -172,6 +175,7 @@ final class CallSession: ObservableObject {
         didSet { cachedSessions = nil }
     }
     @Published private(set) var binnedRecordings: [UUID: TranscriptRecording] = [:]
+    private var sharedRecordings: [UUID: TranscriptRecording] = [:]
     @Published private(set) var recordingAudio = false
     @Published private(set) var lastRecordedSession: UUID?
     @Published private(set) var references = ReferenceLibrary() {
@@ -234,7 +238,7 @@ final class CallSession: ObservableObject {
     }
 
     func selectCampaign(_ campaign: Campaign) {
-        guard state == .idle, !movingTranscriptRoot, !mergingSessions else { return }
+        guard state == .idle, !archiveBusy, !mergingSessions else { return }
         cancelRouting()
         automaticWindowID = nil
         do { try openCampaign(campaign) }
@@ -242,7 +246,7 @@ final class CallSession: ObservableObject {
     }
 
     func createCampaign(name: String, serverName: String) throws {
-        guard state == .idle, !movingTranscriptRoot, !mergingSessions, let campaignStorage else {
+        guard state == .idle, !archiveBusy, !mergingSessions, let campaignStorage else {
             throw AppError.message("Campaign storage is unavailable while recording or moving transcripts.")
         }
         let campaign = try campaignStorage.createCampaign(name: name, serverName: serverName)
@@ -253,7 +257,7 @@ final class CallSession: ObservableObject {
     }
 
     var canEditCampaign: Bool {
-        state == .idle && !movingTranscriptRoot && !hasPendingFeedWrites && !exportingZIP && !mergingSessions && rewhispering == nil
+        state == .idle && !archiveBusy && !hasPendingFeedWrites && !exportingZIP && !mergingSessions && rewhispering == nil
     }
 
     func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String]) throws {
@@ -272,7 +276,7 @@ final class CallSession: ObservableObject {
     }
 
     func changeTranscriptRoot(to root: URL) async throws {
-        guard state == .idle, !movingTranscriptRoot, !hasPendingFeedWrites, !exportingZIP, !mergingSessions, rewhispering == nil else {
+        guard state == .idle, !archiveBusy, !hasPendingFeedWrites, !exportingZIP, !mergingSessions, rewhispering == nil else {
             throw AppError.message("Finish the current recording or transcript operation before moving transcripts.")
         }
         guard root.standardizedFileURL != transcriptRoot.standardizedFileURL else { return }
@@ -326,6 +330,8 @@ final class CallSession: ObservableObject {
         catch { warning = "Could not read saved recordings. \(error.localizedDescription)" }
         do { binnedRecordings = try selectedArchive.loadRecordings(inBin: true) }
         catch { warning = "Could not read binned recordings. \(error.localizedDescription)" }
+        do { sharedRecordings = try selectedArchive.loadSharedRecordings() }
+        catch { warning = "Could not read shared recordings. \(error.localizedDescription)" }
         do {
             mergedSessions = try selectedArchive.loadMergedSessions()
             binnedMergedSessions = try selectedArchive.loadMergedSessions(inBin: true)
@@ -348,6 +354,7 @@ final class CallSession: ObservableObject {
         binnedRecordings = [:]
         highlights = [:]
         binnedEntriesBySession = [:]
+        sharedRecordings = [:]
         roster = ActorRoster()
         mergedSessions = [:]
         binnedMergedSessions = [:]
@@ -384,7 +391,7 @@ final class CallSession: ObservableObject {
 
     func routeDiscordWindow(preferVisibleServer: Bool = false) {
         cancelRouting()
-        guard state == .idle, !movingTranscriptRoot, !mergingSessions, !campaigns.isEmpty else { return }
+        guard state == .idle, !archiveBusy, !mergingSessions, !campaigns.isEmpty else { return }
         let window = routingWindow
         if let former = automaticWindowID, former != window?.windowID {
             automaticWindowID = nil
@@ -456,7 +463,7 @@ final class CallSession: ObservableObject {
             await findWindows()
             return
         }
-        guard !refreshing, state == .idle, !movingTranscriptRoot, !mergingSessions else { return }
+        guard !refreshing, state == .idle, !archiveBusy, !mergingSessions else { return }
         warning = nil
         refreshing = true
         defer { refreshing = false }
@@ -504,7 +511,7 @@ final class CallSession: ObservableObject {
         let filter = microphoneOnly ? nil : (pickedSource?.filter ?? selectedWindow.map {
             SCContentFilter(desktopIndependentWindow: $0)
         })
-        guard state == .idle, !refreshing, !movingTranscriptRoot, !mergingSessions,
+        guard state == .idle, !refreshing, !archiveBusy, !mergingSessions,
               rewhispering == nil, microphoneOnly || filter != nil else { return }
         guard archive != nil, selectedCampaign != nil else {
             warning = "Select or create a campaign before starting a transcript."
@@ -686,6 +693,7 @@ final class CallSession: ObservableObject {
 
     func finishForQuit() async {
         _ = try? await mergeTask?.value
+        _ = try? await emptyBinTask?.value
         await rewhisperTask?.value
         switch state {
         case .idle: break
@@ -701,18 +709,23 @@ final class CallSession: ObservableObject {
 
     var allRecordings: [UUID: TranscriptRecording] {
         recordings.merging(binnedRecordings) { active, _ in active }
+            .merging(sharedRecordings) { active, _ in active }
     }
 
     func audio(for line: TranscriptLine) -> (recording: TranscriptRecording, time: TimeInterval)? {
-        let recordings = allRecordings
-        guard let (id, position) = SessionMerge.audioLocation(for: line, recordings: recordings,
+        // Resolving a waypoint is a hot path for scrolling and review. Avoid
+        // merging every session's recording dictionary for each visible line.
+        let source = line.audioSessionID ?? line.session
+        let sources = recordings[source] != nil ? recordings :
+            (binnedRecordings[source] != nil ? binnedRecordings : sharedRecordings)
+        guard let (id, position) = SessionMerge.audioLocation(for: line, recordings: sources,
                                                              merged: mergedSessions),
-              let recording = recordings[id] else { return nil }
+              let recording = sources[id] else { return nil }
         return (recording, position)
     }
 
     func rewhisper(_ id: UUID) {
-        guard state == .idle, rewhispering == nil, !movingTranscriptRoot, !mergingSessions,
+        guard state == .idle, rewhispering == nil, !archiveBusy, !mergingSessions,
               let line = lines.first(where: { $0.id == id }), !isEntryBinned(line),
               let audio = audio(for: line), let folder = archive?.folder else { return }
         guard let model = WhisperEngine.bundledModel else {
@@ -805,9 +818,33 @@ final class CallSession: ObservableObject {
     }
 
     func canBin(_ session: UUID?) -> Bool {
-        guard let session, archive != nil, !movingTranscriptRoot, !exportingZIP, !mergingSessions else { return false }
+        guard let session, archive != nil, !archiveBusy, !exportingZIP, !mergingSessions else { return false }
         return session != sessionID && !pendingFeeds.contains(session) &&
             (recordings[session] != nil || mergedSessions[session] != nil || lines.contains { $0.session == session })
+    }
+
+    func emptyBin(campaignID: UUID) async throws {
+        guard canEditCampaign, let archive, let campaign = selectedCampaign,
+              campaign.id == campaignID else {
+            throw AppError.message("Finish recording and pending transcript operations before emptying this campaign’s Bin.")
+        }
+        cancelRouting()
+        emptyingBin = true
+        defer {
+            emptyBinTask = nil
+            emptyingBin = false
+        }
+        let task = Task.detached(priority: .userInitiated) {
+            try RustTranscriptStorage.execute("empty_bin", ["folder": archive.folder.path])
+        }
+        emptyBinTask = task
+        let result = await task.result
+        // Reload even on a partial filesystem failure so the Bin shows only
+        // entries that can still be restored. No pending writers are allowed.
+        feeds.removeAll()
+        selectedCampaignID = nil
+        try openCampaign(campaign)
+        try result.get()
     }
 
     @discardableResult
@@ -832,7 +869,7 @@ final class CallSession: ObservableObject {
 
     @discardableResult
     func restoreFromBin(_ session: UUID) -> Bool {
-        guard let archive, !movingTranscriptRoot else { return false }
+        guard let archive, !archiveBusy else { return false }
         do {
             try archive.move(session, toBin: false)
             mergedSessions[session] = binnedMergedSessions.removeValue(forKey: session)
@@ -861,7 +898,7 @@ final class CallSession: ObservableObject {
     @discardableResult
     func setEntriesBinned(_ ids: Set<UUID>, _ isBinned: Bool) -> Bool {
         let entries = lines.filter { ids.contains($0.id) }
-        guard let archive, !movingTranscriptRoot, !mergingSessions, !ids.isEmpty, entries.count == ids.count else {
+        guard let archive, !archiveBusy, !mergingSessions, !ids.isEmpty, entries.count == ids.count else {
             warning = "This transcript entry could not be found in the archive."
             return false
         }
@@ -905,7 +942,7 @@ final class CallSession: ObservableObject {
     }
 
     private func saveHighlights(_ saved: [TranscriptHighlight], for session: UUID) {
-        guard let archive, !movingTranscriptRoot else { return }
+        guard let archive, !archiveBusy else { return }
         do {
             try archive.writeHighlights(saved, for: session)
             highlights[session] = saved
@@ -934,7 +971,7 @@ final class CallSession: ObservableObject {
 
     @discardableResult
     func updateActors(_ action: ActorRoster.Action, session: UUID?, inherit: UUID? = nil, name: String = "", group: String = "") -> Bool {
-        guard !movingTranscriptRoot || action == .load, let archive else { return false }
+        guard !archiveBusy || action == .load, let archive else { return false }
         do {
             roster = try ActorRoster.update(folder: archive.folder, session: session, inherit: inherit,
                                             action: action, name: name, group: group)
@@ -1022,7 +1059,7 @@ final class CallSession: ObservableObject {
 
     func addManualEntry(after id: UUID, speaker: String = "Discord speaker", actor: String? = nil,
                         text: String = "", offset: TimeInterval? = nil) -> TranscriptLine? {
-        guard !movingTranscriptRoot, !mergingSessions,
+        guard !archiveBusy, !mergingSessions,
               let index = lines.firstIndex(where: { $0.id == id }), !isEntryBinned(lines[index]) else { return nil }
         let anchor = lines[index]
         let after = offset ?? Double(anchor.durationMs ?? 0) / 1000
@@ -1096,7 +1133,7 @@ final class CallSession: ObservableObject {
     private func correctLines(_ ids: [UUID], with correction: TranscriptCorrection) -> Bool {
         let requested = Set(ids)
         let indices = lines.indices.filter { requested.contains(lines[$0].id) && !isEntryBinned(lines[$0]) }
-        guard !movingTranscriptRoot, !mergingSessions, !indices.isEmpty, indices.count == requested.count else { return false }
+        guard !archiveBusy, !mergingSessions, !indices.isEmpty, indices.count == requested.count else { return false }
         let edit: TranscriptCorrection
         switch correction {
         case .actor, .entry:
@@ -1145,7 +1182,7 @@ final class CallSession: ObservableObject {
 
     private func feed(for session: UUID) throws -> TranscriptFeed {
         if let feed = feeds[session] { return feed }
-        guard !movingTranscriptRoot, let archive, let output = feedOutput(for: session) else {
+        guard !archiveBusy, let archive, let output = feedOutput(for: session) else {
             throw AppError.message("Campaign storage is unavailable.")
         }
         let feed = try TranscriptFeed(journal: archive.journal(for: session), output: output)
@@ -1221,7 +1258,7 @@ final class CallSession: ObservableObject {
 
     func importReferences(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        guard !movingTranscriptRoot, let archive else {
+        guard !archiveBusy, let archive else {
             warning = "Choose a campaign before importing references."
             return
         }
@@ -1230,14 +1267,14 @@ final class CallSession: ObservableObject {
     }
 
     func renameReference(_ id: UUID, to title: String) throws {
-        guard !movingTranscriptRoot, let archive else {
+        guard !archiveBusy, let archive else {
             throw AppError.message("Choose an available campaign before renaming references.")
         }
         references = try ReferenceLibrary.renaming(id, to: title, in: archive.folder)
     }
 
     func toggleReference(_ id: UUID) {
-        guard !movingTranscriptRoot, let archive else { return }
+        guard !archiveBusy, let archive else { return }
         do { references = try ReferenceLibrary.toggling(id, in: archive.folder) }
         catch { warning = "Could not update reference suggestions. \(error.localizedDescription)" }
     }

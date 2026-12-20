@@ -28,6 +28,20 @@ fn add(list: &mut Vec<String>, name: &str) {
     }
 }
 
+pub(crate) fn forget(
+    folder: &Path,
+    sessions: &std::collections::HashSet<Uuid>,
+) -> StorageResult<()> {
+    let path = folder.join("Cast.json");
+    let mut cast: Cast = read(&path)?;
+    let before = cast.stages.len();
+    cast.stages.retain(|id, _| !sessions.contains(id));
+    if before != cast.stages.len() {
+        archive::write_json(&path, &serde_json::to_value(cast)?)?;
+    }
+    Ok(())
+}
+
 pub fn state(
     folder: &Path,
     session: Option<Uuid>,

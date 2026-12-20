@@ -237,6 +237,12 @@ struct TranscriptArchive: Sendable {
         return recordings
     }
 
+    func loadSharedRecordings() throws -> [UUID: TranscriptRecording] {
+        let shared = folder.appendingPathComponent("SharedAudio", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: shared.path) else { return [:] }
+        return try TranscriptArchive(folder: shared).loadRecordings()
+    }
+
     func prepareRecording(for session: UUID, start: Date, codec: RecordingCodec = .wav) throws -> URL {
         let package = try preparePackage(for: session)
         try write(start, to: package.appendingPathComponent("recording-start.json"))

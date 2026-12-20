@@ -121,13 +121,14 @@ struct PlaybackShortcuts: NSViewRepresentable {
     let backward: Int
     let adjacent: (Int) -> Void
     var allowNavigationWithoutAudio = false
+    var audioAvailable = true
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
     func updateNSView(_ view: MonitorView, context: Context) {
         view.handle = { event in
             let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
-            guard playback.player != nil || playback.loading ||
+            guard (audioAvailable && (playback.player != nil || playback.loading)) ||
                     (allowNavigationWithoutAudio && modifiers == .shift) else { return false }
             switch (event.keyCode, modifiers) {
             case (49, []) where !event.isARepeat: playback.toggle()
