@@ -110,6 +110,7 @@ struct WorkspaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            AudioDevicePrompt(call: call)
             if let warning = call.warning {
                 HStack(spacing: 9) {
                     Image(systemName: "exclamationmark.circle")
@@ -136,7 +137,7 @@ struct WorkspaceView: View {
                             ReferencePanel(library: call.references, selection: $reference,
                                            importFiles: { importing = true }, rename: call.renameReference)
                         case .speakers:
-                            SpeakerPanel(call: call, onEnlarge: { enlargingPreview = true })
+                            SpeakerPanel(call: call, preview: call.preview, onEnlarge: { enlargingPreview = true })
                         case .highlights:
                             HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
                         case .actors:
@@ -211,7 +212,7 @@ struct WorkspaceView: View {
                     Spacer()
                     Button("Done") { enlargingPreview = false }.keyboardShortcut(.cancelAction)
                 }
-                SpeakerPanel(call: call, previewWidth: 900)
+                SpeakerPanel(call: call, preview: call.preview, previewWidth: 900)
             }
             .padding(20).frame(width: 940).background(panel)
         }
@@ -257,10 +258,9 @@ struct WorkspaceView: View {
                 Text(stateLabel).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 16)
-            if call.state == .live {
-                if !call.microphoneOnly { LevelMeter(label: "Discord", value: call.discordLevel) }
-                LevelMeter(label: "Microphone", value: call.micLevel, status: call.micStatus.rawValue)
-                    .help(microphoneHelp)
+            if call.state == .live && !call.capturePaused {
+                CaptureMeters(levels: call.levels, microphoneOnly: call.microphoneOnly,
+                              status: call.micStatus.rawValue, microphoneHelp: microphoneHelp)
             }
             if call.pickedSource == nil && !call.windows.isEmpty {
                 Picker("Discord channel", selection: $call.windowID) {
@@ -278,6 +278,13 @@ struct WorkspaceView: View {
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
                     .help("Edit \(campaign.name)")
                     .disabled(!call.canEditCampaign)
+            }
+            if call.state == .live {
+                Button(call.capturePaused ? "Resume" : "Pause",
+                       systemImage: call.capturePaused ? "play.fill" : "pause.fill",
+                       action: call.toggleCapturePause)
+                    .controlSize(.large)
+                    .help("Pause or resume transcription and recording in this session")
             }
             HStack(spacing: 2) {
                 Button(actionTitle, systemImage: call.state == .live ? "stop.fill" : "record.circle") {
@@ -365,6 +372,7 @@ struct WorkspaceView: View {
         case .idle: return call.refreshing ? "Choosing Discord source…" : "Local Discord transcription"
         case .starting: return "Starting capture and loading Whisper…"
         case .live:
+            if call.capturePaused { return "Transcription and recording paused" }
             let activity = call.microphoneOnly ? "Microphone test" : "Transcribing on \(call.useGPU ? "Metal" : "CPU")"
             return activity + (call.recordingAudio ? " · Recording audio" : "")
         case .stopping: return "Saving the last segment…"
@@ -374,7 +382,7 @@ struct WorkspaceView: View {
     private var microphoneHelp: String {
         if let error = call.micError { return error }
         switch call.micStatus {
-        case .noBuffers: return "Check the selected device in System Settings → Sound → Input. Restart the transcript after changing devices."
+        case .noBuffers: return "Retrying your microphone. You can change the input in Call Notes → Settings → Audio."
         case .voice: return "Speech is reaching Call Notes. Pause for Whisper to finish the phrase."
         case .quiet: return "Call Notes is receiving audio. Speak normally and check the input level in System Settings → Sound → Input."
         default: return call.micStatus.rawValue
@@ -805,6 +813,18 @@ private struct ManualEntryButton: View {
         .onHover { hovered = $0 }
         .accessibilityLabel("Add Manual Entry")
         .help("Add Manual Entry")
+    }
+}
+
+private struct CaptureMeters: View {
+    @ObservedObject var levels: AudioLevels
+    let microphoneOnly: Bool
+    let status: String
+    let microphoneHelp: String
+
+    var body: some View {
+        if !microphoneOnly { LevelMeter(label: "Discord", value: levels.discord) }
+        LevelMeter(label: "Microphone", value: levels.microphone, status: status).help(microphoneHelp)
     }
 }
 

@@ -13,11 +13,12 @@ struct Speech {
     let speaker: String
     let speakerNames: Set<String>
     var speakerCounts: [String: Int] = [:]
+    var recordingOffset: TimeInterval?
 
     var dominantSpeaker: String? {
-        speakerCounts.sorted { lhs, rhs in
-            lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
-        }.first?.key
+        speakerCounts.max { lhs, rhs in
+            lhs.value == rhs.value ? lhs.key > rhs.key : lhs.value < rhs.value
+        }?.key
     }
 }
 
@@ -53,7 +54,37 @@ struct IgnoredSpeakers: Equatable, Sendable {
         guard included != item.speakerNames else { return item }
         return Speech(source: item.source, samples: item.samples, time: item.time,
                       speaker: included.sorted().joined(separator: " / "), speakerNames: included,
-                      speakerCounts: item.speakerCounts.filter { included.contains($0.key) })
+                      speakerCounts: item.speakerCounts.filter { included.contains($0.key) },
+                      recordingOffset: item.recordingOffset)
+    }
+}
+
+// Keep transcript timestamps on the original clock while compressing breaks
+// out of the saved audio. Never accept a delayed packet from the paused interval.
+struct CaptureTimeline {
+    private var pauseStart: TimeInterval?
+    private var resumedAt = -Double.infinity
+    private(set) var excluded: TimeInterval = 0
+
+    var paused: Bool { pauseStart != nil }
+    mutating func setPaused(_ value: Bool, at hostTime: TimeInterval) {
+        guard paused != value else { return }
+        if let pauseStart {
+            excluded += max(0, hostTime - pauseStart)
+            resumedAt = hostTime
+            self.pauseStart = nil
+        } else {
+            pauseStart = hostTime
+        }
+    }
+
+    func recordingTime(for hostTime: TimeInterval) -> TimeInterval? {
+        guard !paused, hostTime >= resumedAt else { return nil }
+        return hostTime - excluded
+    }
+
+    func waypoint(for elapsed: TimeInterval) -> TimeInterval? {
+        excluded > 0 ? max(0, elapsed - excluded) : nil
     }
 }
 
@@ -61,6 +92,7 @@ enum MicrophoneStatus: String {
     case waiting = "Waiting for input"
     case noBuffers = "No input received"
     case quiet = "Input is quiet"
+    case silent = "Check mute"
     case voice = "Voice detected"
     case unreadable = "Microphone error"
 }

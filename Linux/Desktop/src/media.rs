@@ -7,7 +7,7 @@ use call_notes_backend::{
 };
 use serde_json::Value;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::{self, Read},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -55,6 +55,7 @@ pub enum Event {
     Status(String),
     SpeakerActivity(Vec<String>),
     Microphone(bool),
+    MicrophoneError(Option<String>),
     #[cfg_attr(not(feature = "live-whisper"), allow(dead_code))]
     Text(Line, Option<String>),
     Finished(Option<String>),
@@ -161,7 +162,7 @@ pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageRes
     Ok(())
 }
 
-pub fn play(file: &Path, offset: f64) -> StorageResult<Child> {
+pub fn play(file: &Path, offset: f64, target: Option<&str>) -> StorageResult<Child> {
     // Seek in the source format before decoding, then replay the PCM through PipeWire.
     let mut decode = command("ffmpeg")
         .args([
@@ -177,7 +178,16 @@ pub fn play(file: &Path, offset: f64) -> StorageResult<Child> {
         .stdout(Stdio::piped())
         .spawn()?;
     let pcm = decode.stdout.take().expect("FFmpeg stdout was piped");
-    let player = Command::new(tool("pw-play"))
+    let mut player = Command::new(tool("pw-play"));
+    if let Some(target) = target {
+        player.args([
+            "--target",
+            target,
+            "--properties",
+            r#"{"node.dont-reconnect":true}"#,
+        ]);
+    }
+    let player = player
         .args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"])
         .stdin(Stdio::from(pcm))
         .spawn();
@@ -211,7 +221,14 @@ pub fn recording_duration(file: &Path) -> StorageResult<f64> {
     duration.ok_or_else(|| io::Error::other("Could not read the recording duration.").into())
 }
 
+enum Control {
+    Pause(bool),
+    Microphone(Option<String>),
+}
+
 pub struct Recording {
+    control: mpsc::Sender<Control>,
+    pub paused: bool,
     stopping: Arc<AtomicBool>,
 }
 
@@ -219,15 +236,29 @@ impl Recording {
     pub fn start(plan: Plan, events: UnboundedSender<Event>) -> io::Result<Self> {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
+        let (control, commands) = mpsc::channel();
         thread::Builder::new()
             .name("call-notes-audio".into())
             .spawn(move || {
-                let error = record(plan, &events, &stop)
+                let error = record(plan, &events, &stop, commands)
                     .err()
                     .map(|error| error.to_string());
                 let _ = events.send(Event::Finished(error));
             })?;
-        Ok(Self { stopping })
+        Ok(Self {
+            stopping,
+            control,
+            paused: false,
+        })
+    }
+
+    pub fn toggle_pause(&mut self) {
+        self.paused = !self.paused;
+        let _ = self.control.send(Control::Pause(self.paused));
+    }
+
+    pub fn microphone(&self, target: Option<String>) {
+        let _ = self.control.send(Control::Microphone(target));
     }
 
     pub fn stop(&self) {
@@ -344,12 +375,51 @@ impl Drop for AudioInput {
     }
 }
 
-fn discord_node() -> StorageResult<Option<String>> {
+#[derive(Default, Debug, PartialEq)]
+pub struct Devices {
+    pub inputs: BTreeMap<String, String>,
+    pub outputs: BTreeMap<String, String>,
+}
+
+impl Devices {
+    fn from_nodes(nodes: &[Value]) -> Self {
+        let mut devices = Self::default();
+        for node in nodes {
+            let props = &node["info"]["props"];
+            let Some(name) = props["node.name"].as_str() else {
+                continue;
+            };
+            let list = match props["media.class"].as_str() {
+                Some("Audio/Source" | "Audio/Source/Virtual") => &mut devices.inputs,
+                Some("Audio/Sink" | "Audio/Sink/Virtual") => &mut devices.outputs,
+                _ => continue,
+            };
+            let description = props["node.description"]
+                .as_str()
+                .or_else(|| props["node.nick"].as_str())
+                .unwrap_or(name);
+            list.insert(name.into(), description.into());
+        }
+        devices
+    }
+
+    pub fn scan() -> Result<Self, String> {
+        pipewire_nodes()
+            .map(|nodes| Self::from_nodes(&nodes))
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn pipewire_nodes() -> StorageResult<Vec<Value>> {
     let output = Command::new(tool("pw-dump")).output()?;
     if !output.status.success() {
         return Err(io::Error::other("PipeWire could not list audio streams").into());
     }
-    let nodes: Vec<Value> = serde_json::from_slice(&output.stdout)?;
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn discord_node() -> StorageResult<Option<String>> {
+    let nodes = pipewire_nodes()?;
     Ok(nodes
         .iter()
         .filter_map(|node| {
@@ -365,7 +435,10 @@ fn discord_node() -> StorageResult<Option<String>> {
             ]
             .iter()
             .filter_map(|name| props[*name].as_str())
-            .any(|value| value.to_ascii_lowercase().contains("discord"));
+            .any(|value| {
+                let app = value.to_ascii_lowercase();
+                app.contains("discord") || app.contains("vesktop")
+            });
             if !discord {
                 return None;
             }
@@ -386,18 +459,15 @@ fn discord_node() -> StorageResult<Option<String>> {
         .map(|(_, serial)| serial))
 }
 
+type DecodeJob = (Source, SpeechPacket, f64, f64);
+type Decoder = (mpsc::SyncSender<DecodeJob>, JoinHandle<()>);
+
 #[cfg(feature = "live-whisper")]
-fn decoder(
-    plan: &Plan,
-    events: &UnboundedSender<Event>,
-) -> StorageResult<(
-    mpsc::SyncSender<(Source, SpeechPacket, f64)>,
-    JoinHandle<()>,
-)> {
+fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decoder> {
     use call_notes_backend::whisper::Whisper;
     let model = std::ffi::CString::new(plan.settings.model.as_os_str().as_encoded_bytes())?;
     let selection = whisper_acceleration(&plan.settings);
-    let (tx, rx) = mpsc::sync_channel::<(Source, SpeechPacket, f64)>(16);
+    let (tx, rx) = mpsc::sync_channel::<DecodeJob>(16);
     let (ready_tx, ready_rx) = mpsc::sync_channel(0);
     let events = events.clone();
     let session = plan.id;
@@ -414,7 +484,7 @@ fn decoder(
             whisper.acceleration().label()
         )));
         let _ = ready_tx.send(true);
-        while let Ok((source, packet, started)) = rx.recv() {
+        while let Ok((source, packet, started, paused)) = rx.recv() {
             let Some(text) = whisper.decode(&packet.samples) else {
                 let _ = events.send(Event::Status("Whisper could not decode a segment".into()));
                 continue;
@@ -447,7 +517,7 @@ fn decoder(
                 original_text: None,
                 actor: None,
                 audio_session_id: None,
-                recording_offset: None,
+                recording_offset: recording_offset(packet.metadata.time, paused),
                 origin_line_id: None,
             };
             let _ = events.send(Event::Text(line, winner));
@@ -461,17 +531,20 @@ fn decoder(
 }
 
 #[cfg(not(feature = "live-whisper"))]
-fn decoder(
-    _: &Plan,
-    _: &UnboundedSender<Event>,
-) -> StorageResult<(
-    mpsc::SyncSender<(Source, SpeechPacket, f64)>,
-    JoinHandle<()>,
-)> {
+fn decoder(_: &Plan, _: &UnboundedSender<Event>) -> StorageResult<Decoder> {
     Err(io::Error::other("Build the desktop with the live-whisper feature to transcribe.").into())
 }
 
-fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) -> StorageResult<()> {
+fn recording_offset(time: f64, paused: f64) -> Option<f64> {
+    (paused > 0.).then_some((time - paused).max(0.))
+}
+
+fn record(
+    plan: Plan,
+    events: &UnboundedSender<Event>,
+    stopping: &AtomicBool,
+    commands: mpsc::Receiver<Control>,
+) -> StorageResult<()> {
     if !plan.settings.model.is_file() {
         return Err(io::Error::other("Choose a Whisper model in Settings.").into());
     }
@@ -489,7 +562,12 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
     let base_codec = if codec == "aiff" { "aiff" } else { "wav" };
     let audio = package.join(format!("recording.{base_codec}"));
     let (pcm, blocks) = mpsc::channel();
-    let mut mic = AudioInput::open(Source::Microphone, None, pcm.clone())?;
+    let mut mic = None::<AudioInput>;
+    let mut mic_target = plan.settings.input_device.clone();
+    let mut mic_seen = Instant::now();
+    let mut mic_error = false;
+    let mut pause_start = None;
+    let mut paused = 0.;
     store::write(&package.join("recording-start.json"), &captured_at)?;
     store::write(&package.join("recording-format.json"), &base_codec)?;
     let mut recorder = Recorder::new(audio.clone(), 0.)?;
@@ -504,11 +582,14 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
     let no_remote_names = BTreeSet::new();
     let mut last_mic_voice = None;
     let mut mic_voice_until = Instant::now();
-    let send = |source, packet, blocking| {
+    let send = |source, packet, blocking, paused| {
         if let Some(packet) = packet {
             if blocking {
-                let _ = speech.send((source, packet, captured_at));
-            } else if speech.try_send((source, packet, captured_at)).is_err() {
+                let _ = speech.send((source, packet, captured_at, paused));
+            } else if speech
+                .try_send((source, packet, captured_at, paused))
+                .is_err()
+            {
                 let _ = events.send(Event::Status(
                     "Whisper is behind live audio. The recording is still being saved.".into(),
                 ));
@@ -516,14 +597,78 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
         }
     };
     while !stopping.load(Ordering::Acquire) {
+        // Releasing the readers on pause prevents audio from the break entering
+        // either gate. Preserve wall time while compacting recording positions.
+        for command in commands.try_iter() {
+            match command {
+                Control::Pause(true) if pause_start.is_none() => {
+                    pause_start = Some(Instant::now());
+                    mic = None;
+                    discord = None;
+                    while blocks.try_recv().is_ok() {}
+                    for (gate, source) in
+                        gates.iter_mut().zip([Source::Microphone, Source::Discord])
+                    {
+                        send(source, gate.finish(source.mic()), false, paused);
+                        *gate = SpeechGate::default();
+                    }
+                    next_frame = [None; 2];
+                    last_presence.clear();
+                    let _ = events.send(Event::SpeakerActivity(Vec::new()));
+                    last_mic_voice = None;
+                }
+                Control::Pause(false) => {
+                    if let Some(start) = pause_start.take() {
+                        paused += start.elapsed().as_secs_f64();
+                        next_scan = Instant::now();
+                    }
+                }
+                Control::Microphone(target) => {
+                    mic_target = target;
+                    mic = None;
+                    send(Source::Microphone, gates[0].finish(true), false, paused);
+                    gates[0] = SpeechGate::default();
+                    next_frame[0] = None;
+                    next_scan = Instant::now();
+                }
+                _ => {}
+            }
+        }
+        if pause_start.is_some() {
+            thread::sleep(Duration::from_millis(50));
+            continue;
+        }
         if Instant::now() >= next_scan {
             next_scan = Instant::now() + Duration::from_secs(2);
-            if mic.ended() {
-                fatal = Some(io::Error::other("The PipeWire microphone stream ended."));
-                break;
+            if mic
+                .as_mut()
+                .is_some_and(|input| input.ended() || mic_seen.elapsed() >= Duration::from_secs(4))
+            {
+                mic = None;
+                send(Source::Microphone, gates[0].finish(true), false, paused);
+                gates[0] = SpeechGate::default();
+                next_frame[0] = None;
+                let _ = events.send(Event::MicrophoneError(Some(
+                    "No microphone samples. Retrying…".into(),
+                )));
+                mic_error = true;
+            }
+            if mic.is_none() {
+                mic_seen = Instant::now();
+                last_mic_voice = None;
+                match AudioInput::open(Source::Microphone, mic_target.as_deref(), pcm.clone()) {
+                    Ok(input) => mic = Some(input),
+                    Err(error) => {
+                        let _ =
+                            events.send(Event::MicrophoneError(Some(format!("{error} Retrying…"))));
+                        mic_error = true;
+                    }
+                }
             }
             if discord.as_mut().is_some_and(AudioInput::ended) {
                 discord = None;
+                send(Source::Discord, gates[1].finish(false), false, paused);
+                gates[1] = SpeechGate::default();
                 next_frame[1] = None;
             }
             if discord.is_none() && !plan.microphone_only {
@@ -547,7 +692,7 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
                     remote_error = Some(status);
                 }
             }
-            if let Err(error) = recorder.flush(anchor.elapsed().as_secs_f64()) {
+            if let Err(error) = recorder.flush(anchor.elapsed().as_secs_f64() - paused) {
                 fatal = Some(error);
                 break;
             }
@@ -581,7 +726,7 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
             .filter(|next| (*next - expected).abs() < 0.5)
             .unwrap_or(expected);
         next_frame[index] = Some(position + CHUNK as f64 / RATE);
-        recorder.ingest(&block.samples, source.mic(), position);
+        recorder.ingest(&block.samples, source.mic(), (position - paused).max(0.));
         let mut rms = (block
             .samples
             .iter()
@@ -590,6 +735,11 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
             / CHUNK as f32)
             .sqrt();
         if source.mic() {
+            mic_seen = block.instant;
+            if mic_error {
+                let _ = events.send(Event::MicrophoneError(None));
+                mic_error = false;
+            }
             if rms >= call_notes_backend::speech::call_notes_speech_threshold(true) {
                 mic_voice_until = Instant::now() + Duration::from_millis(310);
             }
@@ -618,12 +768,12 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
             rms,
             !activity.names.is_empty(),
         );
-        send(source, packet, false);
+        send(source, packet, false, paused);
     }
     drop(mic);
     drop(discord);
     for (gate, source) in gates.iter_mut().zip([Source::Microphone, Source::Discord]) {
-        send(source, gate.finish(source.mic()), true);
+        send(source, gate.finish(source.mic()), true, paused);
     }
     drop(speech);
     let audio_saved = recorder.finish();
@@ -642,4 +792,30 @@ fn record(plan: Plan, events: &UnboundedSender<Event>, stopping: &AtomicBool) ->
         return Err(error.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn device_names_survive_reconnection_and_exclude_app_streams() {
+        let dump = |serial: usize| {
+            vec![
+                json!({"info":{"props":{"media.class":"Audio/Source","object.serial":serial,"node.name":"bluez_input.A","node.description":"Headset"}}}),
+                json!({"info":{"props":{"media.class":"Audio/Sink","node.name":"speakers"}}}),
+                json!({"info":{"props":{"media.class":"Stream/Output/Audio","node.name":"discord"}}}),
+            ]
+        };
+        let first = Devices::from_nodes(&dump(123));
+        assert_eq!(first.inputs["bluez_input.A"], "Headset");
+        assert_eq!(first.outputs.len(), 1);
+        assert_eq!(first, Devices::from_nodes(&dump(456)));
+    }
+    #[test]
+    fn paused_recordings_use_compacted_offsets() {
+        assert_eq!(recording_offset(12., 0.), None);
+        assert_eq!(recording_offset(42., 30.), Some(12.));
+        assert_eq!(recording_offset(68., 50.), Some(18.));
+    }
 }
