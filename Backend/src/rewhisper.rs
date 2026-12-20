@@ -3,8 +3,9 @@ use std::path::PathBuf;
 
 #[cfg(feature = "whisper")]
 use crate::{
-    StorageResult, invalid,
+    invalid,
     whisper::{Acceleration, Whisper},
+    StorageResult,
 };
 #[cfg(feature = "whisper")]
 use std::{ffi::CString, path::Path, process::Command};
@@ -246,6 +247,47 @@ pub fn review(
     Ok(Review { text, gap })
 }
 
+#[cfg(any(feature = "whisper", test))]
+fn token_limits(samples: usize) -> (usize, i32) {
+    // Short clips are particularly vulnerable to long context overwhelming
+    // actual speech. Constrain both the prefix and the generated response.
+    let seconds = samples as f32 / 16_000.;
+    (
+        (seconds * 24.).ceil() as usize,
+        (seconds * 12.).ceil() as i32 + 5,
+    )
+}
+
+#[cfg(any(feature = "whisper", test))]
+fn build_prompt(
+    max_prefix: usize,
+    text_context: usize,
+    before: &[i32],
+    after: &[i32],
+    earlier_label: &[i32],
+    later_label: &[i32],
+) -> Vec<i32> {
+    let available = (text_context / 2).saturating_sub(1 + earlier_label.len() + later_label.len());
+    let budget = max_prefix.min(available);
+    let previous = before.len().min(budget - after.len().min(budget / 2));
+    let following = after.len().min(budget - previous);
+    let mut tokens =
+        Vec::with_capacity(previous + following + earlier_label.len() + later_label.len());
+    // Use the nearest tokens on either side. The preceding dialogue should be
+    // closest to the decoder when it predicts the first word of this clip.
+    if following > 0 {
+        tokens.extend_from_slice(later_label);
+        tokens.extend_from_slice(&after[..following]);
+    }
+    if previous > 0 {
+        if following > 0 {
+            tokens.extend_from_slice(earlier_label);
+        }
+        tokens.extend_from_slice(&before[before.len() - previous..]);
+    }
+    tokens
+}
+
 #[cfg(feature = "whisper")]
 fn transcribe(
     whisper: &mut Whisper,
@@ -258,23 +300,48 @@ fn transcribe(
     let (before, after) = surrounding_text(context);
     let before = CString::new(before.replace('\0', " "))?;
     let after = CString::new(after.replace('\0', " "))?;
-    // An independent audio-only pass can recover a short utterance when the
-    // surrounding text dominates the two prompted searches.
-    let empty = c"";
-    let passes: Vec<_> = [
-        (1, empty, empty),
-        (3, before.as_c_str(), after.as_c_str()),
-        (5, before.as_c_str(), after.as_c_str()),
-    ]
-    .into_iter()
-    .filter_map(|(width, before, after)| whisper.rewhisper_pass(samples, before, after, width))
-    .collect();
+    let (max_prefix, limit) = token_limits(samples.len());
+    // Tokenize once for both beam searches. The first pass and all gap passes
+    // are independent of the surrounding text.
+    let prompt = if before.is_empty() && after.is_empty() {
+        Vec::new()
+    } else {
+        build_prompt(
+            max_prefix,
+            whisper.text_context(),
+            &whisper.tokenize(&before),
+            &whisper.tokenize(&after),
+            &whisper.tokenize(c"\nEarlier dialogue: "),
+            &whisper.tokenize(c"Later dialogue: "),
+        )
+    };
+    let passes: Vec<_> = [(1, &[][..]), (3, &prompt[..]), (5, &prompt[..])]
+        .into_iter()
+        .filter_map(|(width, prefix)| whisper.rewhisper_pass(samples, prefix, width, limit))
+        .collect();
     Ok(choose_pass(&passes, samples.len() as f64 / 16_000.).map(str::to_owned))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_fits_clip_and_model_and_keeps_nearest_words() {
+        assert_eq!(token_limits(9_760), (15, 13)); // 610 ms
+        assert_eq!(token_limits(16_000), (24, 17));
+        let prompt = |budget, context| {
+            build_prompt(budget, context, &[1, 2, 3, 4], &[5, 6, 7, 8], &[99], &[98])
+        };
+        assert_eq!(prompt(5, 448), [98, 5, 6, 99, 2, 3, 4]);
+        assert_eq!(prompt(99, 14), [98, 5, 6, 99, 3, 4]);
+        assert!(prompt(24, 4).is_empty());
+        assert_eq!(build_prompt(2, 448, &[1, 2, 3], &[], &[99], &[98]), [2, 3]);
+        assert_eq!(
+            build_prompt(2, 448, &[], &[5, 6, 7], &[99], &[98]),
+            [98, 5, 6]
+        );
+    }
 
     #[test]
     fn two_agreeing_passes_beat_a_more_confident_dissent() {

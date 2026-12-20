@@ -1,34 +1,30 @@
 // Reads the portal-authorized node passed by the desktop. Frames are written
 // as packed RGB at 1440×900 and kept in memory by the caller.
-#include <errno.h>
+#include <stdbool.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+
 
 #include <pipewire/pipewire.h>
 #include <spa/param/buffers.h>
 #include <spa/param/video/format-utils.h>
 #include <spa/pod/builder.h>
 
-enum { WIDTH = 1440, HEIGHT = 900 };
+// Keep the variadic SPA macros and native event structs on the C side.
+extern bool deliver_frame(void *state, const uint8_t *data, uint32_t size,
+                          uint32_t width, uint32_t height, uint32_t bytes,
+                          int32_t stride, bool bgr);
 
 struct capture {
     struct pw_main_loop *loop;
     struct pw_stream *stream;
     struct spa_video_info_raw format;
-    uint8_t *pixels;
-    uint64_t last_frame_ms;
+    void *state;
     int failed;
 };
-
-static uint64_t monotonic_ms(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
-}
 
 static void state_changed(void *data, enum pw_stream_state old,
                           enum pw_stream_state state, const char *error) {
@@ -76,40 +72,20 @@ static void process_frame(void *data) {
     struct capture *capture = data;
     struct pw_buffer *buffer = pw_stream_dequeue_buffer(capture->stream);
     if (buffer == NULL) return;
-    uint64_t now = monotonic_ms();
     const struct spa_buffer *source = buffer->buffer;
     unsigned w = capture->format.size.width, h = capture->format.size.height;
-    if (now - capture->last_frame_ms < 170 || source->n_datas == 0 || w == 0 || h == 0) goto done;
+    if (source->n_datas == 0 || w == 0 || h == 0) goto done;
     const struct spa_data *plane = &source->datas[0];
     if (plane->data == NULL || plane->chunk == NULL || plane->chunk->size == 0) goto done;
     int format = capture->format.format;
     int bgr = format == SPA_VIDEO_FORMAT_BGR || format == SPA_VIDEO_FORMAT_BGRx || format == SPA_VIDEO_FORMAT_BGRA;
     unsigned bytes = format == SPA_VIDEO_FORMAT_RGB || format == SPA_VIDEO_FORMAT_BGR ? 3 : 4;
-    int32_t stride = plane->chunk->stride;
-    if (stride == 0) stride = (int32_t)(w * bytes);
-    if (stride < 0 || (unsigned)stride < w * bytes || plane->maxsize == 0) goto done;
-    unsigned offset = plane->chunk->offset % plane->maxsize;
-    uint64_t needed = (uint64_t)(h - 1) * (unsigned)stride + (uint64_t)w * bytes;
-    if (needed > plane->maxsize - offset || needed > plane->chunk->size) goto done;
-    const uint8_t *input = (const uint8_t *)plane->data + offset;
-    unsigned out_w = WIDTH, out_h = HEIGHT;
-    if ((uint64_t)w * HEIGHT > (uint64_t)h * WIDTH) out_h = WIDTH * h / w;
-    else out_w = HEIGHT * w / h;
-    if (out_w == 0 || out_h == 0) goto done;
-    unsigned left = (WIDTH - out_w) / 2, top = (HEIGHT - out_h) / 2;
-    if (out_w != WIDTH || out_h != HEIGHT) memset(capture->pixels, 0, WIDTH * HEIGHT * 3);
-    for (unsigned y = 0; y < out_h; ++y) {
-        const uint8_t *row = input + (uint64_t)(y * h / out_h) * (unsigned)stride;
-        uint8_t *out = capture->pixels + ((size_t)(y + top) * WIDTH + left) * 3;
-        for (unsigned x = 0; x < out_w; ++x) {
-            const uint8_t *pixel = row + (x * w / out_w) * bytes;
-            *out++ = pixel[bgr ? 2 : 0];
-            *out++ = pixel[1];
-            *out++ = pixel[bgr ? 0 : 2];
-        }
-    }
-    capture->last_frame_ms = now;
-    if (fwrite(capture->pixels, WIDTH * 3, HEIGHT, stdout) != HEIGHT || fflush(stdout) != 0) {
+    if (!plane->maxsize) goto done;
+    uint32_t offset = plane->chunk->offset % plane->maxsize;
+    uint32_t available = plane->maxsize - offset;
+    if (available > plane->chunk->size) available = plane->chunk->size;
+    if (!deliver_frame(capture->state, (const uint8_t *)plane->data + offset, available,
+                       w, h, bytes, plane->chunk->stride, bgr)) {
         pw_main_loop_quit(capture->loop);
     }
 done:
@@ -123,20 +99,11 @@ static const struct pw_stream_events events = {
     .process = process_frame,
 };
 
-int main(int argc, char **argv) {
-    if (argc != 2) {
-        fputs("Expected the portal's PipeWire node ID and its connection on descriptor 3\n", stderr);
-        return 2;
-    }
-    char *end = NULL;
-    errno = 0;
-    unsigned long node = strtoul(argv[1], &end, 10);
-    if (errno || end == argv[1] || *end || node >= UINT32_MAX) return 2;
+int capture_node(uint32_t node, void *state) {
     pw_init(NULL, NULL);
-    struct capture capture = {0};
-    capture.pixels = malloc(WIDTH * HEIGHT * 3);
+    struct capture capture = { .state = state };
     capture.loop = pw_main_loop_new(NULL);
-    if (!capture.loop || !capture.pixels) return 1;
+    if (!capture.loop) return 1;
     struct pw_context *context = pw_context_new(pw_main_loop_get_loop(capture.loop), NULL, 0);
     if (!context) return 1;
     struct pw_core *core = pw_context_connect_fd(context, 3, NULL, 0);
@@ -174,7 +141,6 @@ int main(int argc, char **argv) {
     pw_core_disconnect(core);
     pw_context_destroy(context);
     pw_main_loop_destroy(capture.loop);
-    free(capture.pixels);
     pw_deinit();
     return capture.failed;
 }
