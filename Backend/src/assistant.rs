@@ -2,6 +2,10 @@
 //! path into the journal. Only the desktop's normal correction UI has one.
 mod mcp;
 mod provider;
+mod tools;
+
+pub const DEFAULT_TOOL_LIMIT: usize = 8;
+pub const MAX_TOOL_LIMIT: usize = 32;
 use crate::{actors, archive, bin_cleanup, campaigns, invalid, references, StorageResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -147,29 +151,46 @@ struct Progress {
     completed: usize,
     total: usize,
     stopped: bool,
+    #[serde(rename = "toolLimit")]
+    tool_limit: Option<usize>,
+    tools: Vec<String>,
 }
-static REVIEWS: LazyLock<Mutex<HashMap<PathBuf, Progress>>> = LazyLock::new(Default::default);
+static JOBS: LazyLock<Mutex<HashMap<PathBuf, Progress>>> = LazyLock::new(Default::default);
 
-struct ReviewJob<'a>(&'a Path);
+struct Job<'a>(&'a Path);
 
-impl<'a> ReviewJob<'a> {
-    fn start(folder: &'a Path, total: usize) -> StorageResult<Self> {
-        let mut reviews = REVIEWS.lock().unwrap_or_else(|e| e.into_inner());
+impl<'a> Job<'a> {
+    fn start(folder: &'a Path, total: usize, tool_limit: Option<usize>) -> StorageResult<Self> {
+        let mut reviews = JOBS.lock().unwrap_or_else(|e| e.into_inner());
         if reviews.contains_key(folder) {
-            return Err(invalid("A review is already running."));
+            return Err(invalid("An assistant request is already running."));
         }
         reviews.insert(
             folder.into(),
             Progress {
                 total,
+                tool_limit,
                 ..Default::default()
             },
         );
         Ok(Self(folder))
     }
 
+    fn check(&self, tool: Option<&str>) -> StorageResult<()> {
+        let mut jobs = JOBS.lock().unwrap_or_else(|e| e.into_inner());
+        let job = jobs
+            .get_mut(self.0)
+            .filter(|j| !j.stopped)
+            .ok_or_else(|| invalid("Assistant stopped."))?;
+        if let Some(name) = tool {
+            job.tools.push(name.to_owned());
+            job.completed = job.tools.len();
+        }
+        Ok(())
+    }
+
     fn proceed(&self, completed: usize) -> bool {
-        let mut reviews = REVIEWS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut reviews = JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let Some(progress) = reviews.get_mut(self.0) else {
             return false;
         };
@@ -178,10 +199,9 @@ impl<'a> ReviewJob<'a> {
     }
 }
 
-impl Drop for ReviewJob<'_> {
+impl Drop for Job<'_> {
     fn drop(&mut self) {
-        REVIEWS
-            .lock()
+        JOBS.lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(self.0);
     }
@@ -271,7 +291,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
     }
     match action {
         "progress" | "stop" => {
-            let mut reviews = REVIEWS.lock().unwrap_or_else(|e| e.into_inner());
+            let mut reviews = JOBS.lock().unwrap_or_else(|e| e.into_inner());
             let job = reviews.get_mut(folder);
             if action == "stop" {
                 if let Some(progress) = job {
@@ -283,7 +303,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         }
         "ask" => {
             let client = provider::Client::new(&input)?;
-            ask(folder, &input, |system, body| client.complete(system, body))
+            client.run(folder, &input, |payload| client.send(payload))
         }
         "suggestions" | "resolve" => {
             let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
@@ -350,7 +370,7 @@ fn ask(
                 .filter_map(|(i, r)| keep.contains(&i).then_some(r))
                 .collect();
         }
-        let body = json!({"question":prompt,"campaign":campaign,"selectedExcerpts":selected,
+        let body = json!({"question":prompt,"campaign":campaign,"selectedSession":session,"selectedExcerpts":selected,
             "otherSessionExcerpts":related,"references":excerpts(&references,prompt)});
         let answer=complete(&format!("{GUIDE} Answer the user's question. Cite sessions, speakers and reference headings where useful. Acknowledge missing evidence."),body)?;
         return Ok(json!({"answer":answer}));
@@ -361,7 +381,7 @@ fn ask(
     let system=format!("{GUIDE} Find likely transcription mistakes. Preserve wording and meaning. Propose changes only to text in 'entries', never to surrounding context. Return only a JSON object with a 'suggestions' array of {{\"line\":\"exact entry UUID\",\"after\":\"complete replacement text\",\"reason\":\"brief evidence\"}}. Return an empty array when uncertain.");
     let mut count = 0;
     let mut reviewed: usize = 0;
-    let job = ReviewJob::start(folder, selected.len())?;
+    let job = Job::start(folder, selected.len(), None)?;
     for chunk in selected.chunks(80) {
         if !job.proceed(reviewed) {
             return Ok(
