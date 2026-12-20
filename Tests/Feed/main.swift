@@ -247,3 +247,18 @@ check(enabled.references(in: "Trade routes") == citation, "Reactivation immediat
 check(try ReferenceLibrary.load(from: scratch.folder).references(in: "Trade routes") == citation,
       "Reactivated references still offer suggestions after reopening")
 print("PASS: session casts, actor groups, imports and persistent reference activation")
+
+let audio = try scratch.prepareRecording(for: session, start: start)
+try Data("recording".utf8).write(to: audio)
+try scratch.append(first)
+let retained = TranscriptLine(id: UUID(), session: mergedID, sessionStart: start, time: start,
+                              speaker: "Taylor", source: .discord, text: "Retained", audioSessionID: session, recordingOffset: 1.5)
+try scratch.append(retained)
+try scratch.append(combinedCopy)
+try scratch.writeBinnedEntries([combinedCopy.id], for: mergedID)
+try scratch.move(session, toBin: true)
+try RustTranscriptStorage.execute("empty_bin", ["folder": scratch.folder.path])
+check(try scratch.load(inBin: true).isEmpty, "Binned sessions cannot be restored after confirmation")
+check(try scratch.load().map(\.id) == [retained.id], "Only binned entries are removed from retained sessions")
+check(try scratch.loadSharedRecordings()[session]?.start == start, "Merged audio remains available after emptying the Bin")
+print("PASS: permanent removal retains shared recordings and unrelated entries")

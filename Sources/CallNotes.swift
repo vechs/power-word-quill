@@ -28,7 +28,7 @@ final class CallNotesDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) { call.recoverFeeds() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if call.state == .idle && !call.hasPendingFeedWrites && !call.mergingSessions { return .terminateNow }
+        if call.state == .idle && !call.hasPendingFeedWrites && !call.mergingSessions && !call.emptyingBin { return .terminateNow }
         guard !quitting else { return .terminateLater }
         quitting = true
         Task {
@@ -85,7 +85,7 @@ struct WorkspaceView: View {
     @ViewState private var reviewScope: UUID?
     @ViewState private var playbackReference: PlaybackReference?
     private struct PlaybackReference {
-        let owner: UUID
+        let owner: UUID?
         let recording: TranscriptRecording
     }
 
@@ -111,8 +111,10 @@ struct WorkspaceView: View {
     }
 
     private var selectedRecording: TranscriptRecording? {
+        if let reference = playbackReference, reference.owner == filterSession {
+            return reference.recording
+        }
         guard let filterSession, filterSession != call.sessionID else { return nil }
-        if playbackReference?.owner == filterSession { return playbackReference?.recording }
         return call.recordings[filterSession]
     }
 
@@ -179,6 +181,14 @@ struct WorkspaceView: View {
             if playbackReference?.owner != filterSession { playbackReference = nil }
         }
         .onChange(of: query) { _, _ in selection = TranscriptSelection() }
+        .onChange(of: call.emptyingBin) { _, emptying in
+            guard !emptying else { return }
+            playbackReference = nil
+            if let filterSession, !sessions.contains(where: { $0.id == filterSession }) {
+                self.filterSession = nil
+            }
+            call.updateActors(.load, session: actorSession)
+        }
         .onChange(of: actorSession) { _, session in
             call.updateActors(.load, session: session)
         }
@@ -209,7 +219,10 @@ struct WorkspaceView: View {
             }
         }
         .sheet(isPresented: $showingReviewQueue) {
-            ReviewQueueSheet(call: call, session: reviewScope)
+            ReviewQueueSheet(call: call, session: reviewScope, playback: playback, focus: { id, recording in
+                if let recording { playbackReference = PlaybackReference(owner: reviewScope, recording: recording) }
+                jumpToEntry(id)
+            }, jump: jumpToPlayback)
         }
         .sheet(item: $reviewingSpeech) { draft in
             TranscriptEditSheet(line: draft.preview, submitKey: call.transcriptSubmitKey,

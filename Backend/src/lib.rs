@@ -1,5 +1,6 @@
 pub mod actors;
 pub mod archive;
+mod bin_cleanup;
 pub mod campaigns;
 mod ffi;
 pub mod references;
