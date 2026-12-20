@@ -262,3 +262,9 @@ check(try scratch.load(inBin: true).isEmpty, "Binned sessions cannot be restored
 check(try scratch.load().map(\.id) == [retained.id], "Only binned entries are removed from retained sessions")
 check(try scratch.loadSharedRecordings()[session]?.start == start, "Merged audio remains available after emptying the Bin")
 print("PASS: permanent removal retains shared recordings and unrelated entries")
+
+let presets: [String: [String]] = try RustTranscriptStorage.value("assistant", ["input": ["action": "models"]])
+for key in ["openai", "gemini", "claude"] {
+    check(presets[key]?.first?.isEmpty == false, "Each provider has a default model from the shared backend")
+}
+print("PASS: provider menus use the shared Rust model presets")

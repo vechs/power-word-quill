@@ -50,6 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_assets(icons())
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |app: &mut App| {
+            app.set_keyring_label("Call Notes AI");
             app.bind_keys(default_bindings().as_keybindings(Some(DEFAULT_INPUT_CONTEXT)));
             app.bind_keys(default_bindings().as_keybindings(Some("TranscriptEdit")));
             app.bind_keys([

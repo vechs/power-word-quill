@@ -1,4 +1,5 @@
 mod actors;
+mod assistant;
 mod devices;
 mod selection;
 use crate::{
@@ -66,6 +67,8 @@ enum Menu {
     Sessions,
     Sources,
     Export,
+    Provider,
+    AssistantModel,
     BatchSpeaker,
     BatchActor,
     InputDevice,
@@ -98,6 +101,8 @@ enum Dialog {
         model: Field,
         ignored: Field,
         forward: Field,
+        assistant_model: Field,
+        mcp_port: Field,
         backward: Field,
         draft: Settings,
     },
@@ -167,6 +172,7 @@ pub struct Desktop {
     runtime: Handle,
     focus: FocusHandle,
     settings: Settings,
+    assistant: assistant::Panel,
     campaigns: Vec<Campaign>,
     active: Option<Uuid>,
     session: Option<Uuid>,
@@ -340,6 +346,7 @@ impl Desktop {
             runtime,
             focus: cx.focus_handle(),
             settings,
+            assistant: assistant::Panel::new(cx),
             campaigns: Vec::new(),
             active: None,
             session: None,
@@ -397,6 +404,7 @@ impl Desktop {
                         .update(cx, |view, cx| {
                             view.publish_feeds(cx);
                             view.update_playback(cx);
+                            view.poll_suggestions(cx);
                         })
                         .is_err()
                     {
@@ -499,6 +507,7 @@ impl Desktop {
                 .filter(|id| self.campaigns.iter().any(|campaign| campaign.id == *id))
                 .or_else(|| self.campaigns.first().map(|campaign| campaign.id));
             self.update_vision_configuration();
+            self.sync_assistant(cx);
             self.load_references(cx);
             self.reload(cx);
             if let Some(library) = self.library() {
@@ -549,7 +558,7 @@ impl Desktop {
         self.settings.last_campaign = self.active;
         self.update_vision_configuration();
         self.result(self.settings.save(), cx);
-        self.passages.clear();
+        self.sync_assistant(cx);
         self.load_references(cx);
         self.reload(cx);
     }
@@ -817,7 +826,7 @@ impl Desktop {
     }
 
     fn campaign_dialog(&mut self, id: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live.is_some() || self.merging || self.importing_references {
+        if self.live.is_some() || self.merging || self.importing_references || self.assistant.busy {
             return;
         }
         let existing = self
@@ -933,6 +942,8 @@ impl Desktop {
             root: field(self.settings.root.to_string_lossy(), cx),
             model: field(self.settings.model.to_string_lossy(), cx),
             ignored: field("", cx),
+            assistant_model: field(self.settings.assistant_model.clone(), cx),
+            mcp_port: field(self.settings.mcp_port.to_string(), cx),
             forward: field(self.settings.playback_forward.to_string(), cx),
             backward: field(self.settings.playback_backward.to_string(), cx),
             draft: self.settings.clone(),
@@ -946,6 +957,8 @@ impl Desktop {
             model,
             ignored,
             forward,
+            assistant_model,
+            mcp_port,
             backward,
             draft,
         }) = &self.dialog
@@ -977,6 +990,10 @@ impl Desktop {
                         io::Error::other("Playback skip must be a positive number of seconds.")
                     })
             };
+            settings.assistant_model = assistant_model.read(cx).as_str().trim().to_owned();
+            settings.mcp_port = mcp_port.read(cx).as_str().trim().parse().map_err(|_| {
+                io::Error::other("Use an MCP port between 1 and 65535, or 0 to disable.")
+            })?;
             settings.playback_forward = parse_seconds(forward)?;
             settings.playback_backward = parse_seconds(backward)?;
             if !root.is_absolute() {
@@ -988,6 +1005,12 @@ impl Desktop {
                 );
             }
             if root != self.settings.root {
+                if self.assistant.busy {
+                    return Err(io::Error::other(
+                        "Wait for the assistant to finish before moving the transcript folder.",
+                    )
+                    .into());
+                }
                 if self.live.is_some()
                     || !self.feeds.is_empty()
                     || self.merging
@@ -1197,6 +1220,7 @@ impl Desktop {
             || !self.feeds.is_empty()
             || self.merging
             || self.rewhispering.is_some()
+            || self.assistant.busy
         {
             self.error = Some("Wait for recording and pending changes to finish first.".into());
             cx.notify();
@@ -1219,6 +1243,8 @@ impl Desktop {
         {
             self.dialog = None;
             self.passages.clear();
+            self.assistant.refresh();
+            self.poll_suggestions(cx);
         }
         self.reload(cx);
         self.select_recording(cx);
@@ -2754,6 +2780,14 @@ impl Desktop {
                     }))
             }))
             .child(div().flex_1())
+            .child(
+                button("show-assistant", "Assistant").on_click(cx.listener(|v, _, _, cx| {
+                    v.assistant.open = true;
+                    v.assistant.refresh();
+                    v.poll_suggestions(cx);
+                    cx.notify();
+                })),
+            )
     }
 
     fn visible_groups(&self, cx: &Context<Self>) -> Vec<Vec<Line>> {
@@ -3633,6 +3667,8 @@ impl Desktop {
                 model,
                 ignored,
                 forward,
+                assistant_model,
+                mcp_port,
                 backward,
                 draft,
             } => {
@@ -3766,6 +3802,7 @@ impl Desktop {
                             cx.notify();
                         })),
                     )
+                    .child(self.assistant_settings(draft,assistant_model,mcp_port,cx))
                     .child(label("Campaign settings"))
                     .children(self.campaigns.iter().map(|campaign| {
                         let id = campaign.id;
@@ -3996,6 +4033,12 @@ impl Render for Desktop {
                         .read(cx)
                         .focus_handle(cx)
                         .is_focused(window)
+                    || view
+                        .assistant
+                        .prompt
+                        .read(cx)
+                        .focus_handle(cx)
+                        .is_focused(window)
                 {
                     return;
                 }
@@ -4036,7 +4079,11 @@ impl Render for Desktop {
             .flex()
             .bg(rgb(BACKGROUND))
             .text_color(rgb(TEXT))
-            .child(self.sidebar(cx))
+            .child(if self.assistant.open {
+                self.assistant_panel(cx)
+            } else {
+                self.sidebar(cx)
+            })
             .child(
                 div()
                     .flex()
