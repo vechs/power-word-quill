@@ -96,7 +96,7 @@ struct WorkspaceView: View {
     @FocusState private var searching: Bool
 
     private var sessions: [TranscriptSession] {
-        TranscriptSession.list(lines: call.lines, recordings: call.recordings, merged: call.mergedSessions)
+        call.transcriptSessions
     }
 
     private var selectedRecording: TranscriptRecording? {
@@ -105,17 +105,7 @@ struct WorkspaceView: View {
         return call.recordings[filterSession]
     }
 
-    private var filtered: [TranscriptPanelRow] {
-        let words = query.split(whereSeparator: \.isWhitespace)
-        return TranscriptPanelRow.layout(call.transcriptRows(session: filterSession), separateDays: filterSession == nil) { line in
-            guard !call.isEntryBinned(line) else { return false }
-            if words.isEmpty { return true }
-            let referenceText = call.references.references(in: line.text)
-                .compactMap(call.references.exportHeading).joined(separator: " ")
-            let searchable = "\(line.speaker) \(line.actor ?? "") \(line.source.rawValue) \(line.text) \(referenceText)"
-            return words.allSatisfy { searchable.localizedStandardContains(String($0)) }
-        }
-    }
+    private var filtered: [TranscriptPanelRow] { call.transcriptPanels(session: filterSession, query: query) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -480,9 +470,8 @@ struct WorkspaceView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(results.enumerated()), id: \.element.id) { index, row in
-                                if filterSession == nil && (index == 0 ||
-                                    !Calendar.current.isDate(results[index - 1].line.time, inSameDayAs: row.line.time)) {
+                            ForEach(results) { row in
+                                if row.startsDay {
                                     HStack {
                                         Text(row.line.time.formatted(.dateTime.weekday(.wide).day().month(.wide).year()))
                                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)

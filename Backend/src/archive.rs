@@ -55,10 +55,8 @@ pub fn read_complete_lines(path: &Path) -> StorageResult<Vec<String>> {
         .collect()
 }
 
-fn id_string(record: &Value, key: &str) -> Option<String> {
-    Uuid::parse_str(record.get(key)?.as_str()?)
-        .ok()
-        .map(|id| id.to_string())
+pub(crate) fn line_id(record: &Value, key: &str) -> Option<Uuid> {
+    record.get(key)?.as_str()?.parse().ok()
 }
 
 fn legacy_path(folder: &Path, session: Uuid) -> PathBuf {
@@ -108,11 +106,31 @@ pub fn list_packages(folder: &Path) -> StorageResult<Vec<PathBuf>> {
 }
 
 pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
-    let mut lines = HashMap::<String, Value>::new();
-    for item in children(folder)? {
-        let transcript = match extension(&item) {
-            "jsonl" if item.is_file() => item,
-            "session" if item.is_dir() => item.join("transcript.jsonl"),
+    load_scope(folder, None)
+}
+
+/// Assistant session queries should not decode every other session in the campaign.
+/// Replay private journals after legacy records so corrections always win.
+pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Value>> {
+    let mut lines = HashMap::<Uuid, Value>::new();
+    let items = children(folder)?;
+    let mut packages = Vec::new();
+    for item in &items {
+        if let Some(id) = session {
+            if item
+                .file_stem()
+                .and_then(|s| s.to_str()?.parse::<Uuid>().ok())
+                != Some(id)
+            {
+                continue;
+            }
+        }
+        let transcript = match extension(item) {
+            "jsonl" if item.is_file() => item.clone(),
+            "session" if item.is_dir() => {
+                packages.push(item);
+                item.join("transcript.jsonl")
+            }
             _ => continue,
         };
         let file = match fs::read(&transcript) {
@@ -124,14 +142,14 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
             let Ok(line) = serde_json::from_slice::<Value>(bytes) else {
                 continue;
             };
-            if let Some(id) = id_string(&line, "id") {
+            if let Some(id) = line_id(&line, "id") {
                 lines.entry(id).or_insert(line);
             }
         }
     }
     let mut merged = HashSet::new();
-    let mut insertions = HashMap::<String, Vec<String>>::new();
-    for item in list_packages(folder)? {
+    let mut insertions = HashMap::<Uuid, Vec<Uuid>>::new();
+    for item in packages {
         if exists(&item.join("merged-session.json"))? {
             if let Some(session) = item
                 .file_stem()
@@ -143,12 +161,22 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
         }
         let mut sequences = HashMap::new();
         let mut manual_ids = HashMap::new();
-        for bytes in read_complete_lines(&item.join("feed-journal.jsonl"))? {
-            let entry: Value = serde_json::from_str(&bytes)?;
-            let Some(id) = id_string(&entry, "lineID") else {
+        let bytes = match fs::read(item.join("feed-journal.jsonl")) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        // Ignore a writer's incomplete tail. Parse complete lines directly from
+        // the file buffer, without a second String and Value copy per row.
+        for bytes in bytes
+            .split_inclusive(|b| *b == b'\n')
+            .filter(|line| line.len() > 1 && line.ends_with(b"\n"))
+        {
+            let mut entry: Value = serde_json::from_slice(bytes)?;
+            let Some(id) = line_id(&entry, "lineID") else {
                 continue;
             };
-            if let Some(original) = entry.get("line").filter(|line| !line.is_null()) {
+            if !entry["line"].is_null() {
                 let record = &entry["record"];
                 if let Some(manual) = record["manual"].as_u64() {
                     let anchors = if record["after_type"] == "manual" {
@@ -160,17 +188,14 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
                         .as_u64()
                         .and_then(|after| anchors.get(&after))
                     {
-                        insertions
-                            .entry(String::clone(anchor))
-                            .or_default()
-                            .push(id.clone());
+                        insertions.entry(*anchor).or_default().push(id);
                     }
-                    manual_ids.insert(manual, id.clone());
+                    manual_ids.insert(manual, id);
                 }
                 if let Some(seq) = record["seq"].as_u64() {
-                    sequences.insert(seq, id.clone());
+                    sequences.insert(seq, id);
                 }
-                lines.insert(id, original.clone());
+                lines.insert(id, entry["line"].take());
             } else if entry["record"]["type"] == "correction" {
                 let Some(line) = lines.get_mut(&id) else {
                     continue;
@@ -192,7 +217,7 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
         }
     }
     let mut ordered: Vec<Value> = lines.into_values().collect();
-    if !merged.is_empty() {
+    if session.is_none() && !merged.is_empty() {
         identify_legacy_copies(&mut ordered, &merged);
     }
     ordered.sort_by(|first, second| {
@@ -206,20 +231,17 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
         return Ok(ordered);
     }
     let inserted: HashSet<_> = insertions.values().flatten().cloned().collect();
-    let mut by_id: HashMap<_, _> = ordered
-        .iter()
-        .filter_map(|line| {
-            id_string(line, "id")
-                .filter(|id| inserted.contains(id))
-                .map(|id| (id, line.clone()))
-        })
-        .collect();
+    let mut by_id = HashMap::with_capacity(inserted.len());
     let mut positioned = Vec::with_capacity(ordered.len());
-    for line in ordered {
-        let id = id_string(&line, "id").unwrap_or_default();
-        if inserted.contains(&id) {
-            continue;
+    ordered.retain_mut(|line| {
+        if let Some(id) = line_id(line, "id").filter(|id| inserted.contains(id)) {
+            by_id.insert(id, line.take());
+            return false;
         }
+        true
+    });
+    for line in ordered {
+        let id = line_id(&line, "id").unwrap_or_default();
         positioned.push(line);
         let mut pending = insertions.remove(&id).unwrap_or_default();
         while let Some(id) = pending.pop() {

@@ -1,13 +1,13 @@
 pub mod archive;
 pub mod campaigns;
+mod ffi;
 pub mod references;
 pub mod review;
 pub mod rewhisper;
-mod ffi;
-pub mod zip_export;
 pub mod speech;
 #[cfg(feature = "whisper")]
 pub mod whisper;
+pub mod zip_export;
 
 use std::io;
 

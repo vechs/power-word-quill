@@ -443,8 +443,15 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
             let line_id = Uuid::new_v4();
             ids.insert(sequence, line_id);
             let offset = if let Some(manual) = manual {
-                let targets = if record["after_type"] == "manual" { &manual_times } else { &end_times };
-                let time = record["after"].as_u64().and_then(|after| targets.get(&after)).copied()
+                let targets = if record["after_type"] == "manual" {
+                    &manual_times
+                } else {
+                    &end_times
+                };
+                let time = record["after"]
+                    .as_u64()
+                    .and_then(|after| targets.get(&after))
+                    .copied()
                     .ok_or_else(|| invalid("Manual transcript entry has no preceding record."))?;
                 manual_times.insert(manual, time);
                 time
@@ -582,7 +589,7 @@ mod tests {
         assert_eq!(renamed.default_actor("Grimnar"), None);
         assert_eq!(renamed.default_actors.len(), 1);
         assert_eq!(renamed.server_name, "New Server");
-        assert_eq!(load(root)?, [renamed.clone()]);
+        assert_eq!(load(root)?, std::slice::from_ref(&renamed));
         assert_eq!(
             fs::read(root.join(&renamed.name).join("session.jsonl"))?,
             b"original transcript"

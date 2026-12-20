@@ -14,6 +14,7 @@ func decode(_ bytes: Data) throws -> [[String: Any]] {
 }
 
 let root = FileManager.default.temporaryDirectory.appendingPathComponent("CallNotesFeed-" + UUID().uuidString)
+defer { try? FileManager.default.removeItem(at: root) }
 let archive = try TranscriptArchive(folder: root.appendingPathComponent("archive"))
 let session = UUID()
 let location = TranscriptFeed.output(for: session, folder: root.appendingPathComponent("Transcript"))
@@ -177,6 +178,9 @@ let dayRows = [dayOne, dayTwo].map { time in
 }
 let separated = TranscriptPanelRow.layout(dayRows, separateDays: true) { _ in true }
 check(separated[0].endsPanel && separated[1].startsPanel, "All Sessions starts a new speaker panel at a date boundary")
+check(separated.allSatisfy(\.startsDay), "Each day's first entry carries its date separator")
+let filteredDay = TranscriptPanelRow.layout(dayRows, separateDays: true) { $0.time == dayTwo }
+check(filteredDay.first?.startsDay == true, "Filtering to a later day still shows the date")
 let withinSession = TranscriptPanelRow.layout(dayRows) { _ in true }
 check(!withinSession[0].endsPanel && !withinSession[1].startsPanel, "A selected session keeps contiguous dialogue grouped across midnight")
 let reviewEntries = [

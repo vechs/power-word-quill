@@ -202,6 +202,15 @@ pub struct Session {
 }
 
 impl Session {
+    fn sort_key(&self) -> std::cmp::Reverse<(chrono::NaiveDate, bool, i64, Uuid)> {
+        std::cmp::Reverse((
+            day(self.latest),
+            self.merged_name.is_some(),
+            (self.latest * 1000.) as i64,
+            self.id,
+        ))
+    }
+
     pub fn label(&self) -> String {
         self.merged_name
             .clone()
@@ -232,6 +241,27 @@ impl Transcript {
             ),
             None => Box::new(self.all_session_rows()),
         }
+    }
+
+    // A live packet normally extends the current timeline. If microphone and
+    // Discord inference finish out of order, let the archive redo anchor order.
+    pub fn append_live(&mut self, line: Line) -> bool {
+        if self.lines.last().is_some_and(|last| last.time >= line.time) {
+            return false;
+        }
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == line.session) {
+            session.latest = session.latest.max(line.time);
+        } else {
+            self.sessions.push(Session {
+                id: line.session,
+                start: line.session_start,
+                latest: line.time,
+                merged_name: None,
+            });
+        }
+        self.sessions.sort_by_key(Session::sort_key);
+        self.lines.push(line);
+        true
     }
 
     pub fn all_session_rows(&self) -> impl Iterator<Item = &Line> {
@@ -308,14 +338,7 @@ impl Library {
             session.latest = session.latest.max(line.time);
         }
         let mut sessions: Vec<_> = sessions.into_values().collect();
-        sessions.sort_by_key(|session| {
-            std::cmp::Reverse((
-                local(session.latest).date_naive(),
-                session.merged_name.is_some(),
-                (session.latest * 1000.) as i64,
-                session.id,
-            ))
-        });
+        sessions.sort_by_key(Session::sort_key);
         let actors = read(&self.folder.join("actors.json"))?.unwrap_or_default();
         Ok(Transcript {
             lines,
@@ -431,11 +454,26 @@ impl Library {
         if changes.as_object().is_none_or(|fields| fields.is_empty()) {
             return Ok(());
         }
-        let mut feed = Feed::open(self, line.session)?;
-        if !feed.references.contains_key(&line.id) {
-            feed.speech(line, now())?;
+        self.correct_many(line.session, &[line], changes)
+    }
+
+    // One journal read and publication per session, even for hundreds of edits.
+    pub fn correct_many(
+        &self,
+        session: Uuid,
+        lines: &[&Line],
+        changes: Value,
+    ) -> StorageResult<()> {
+        if lines.is_empty() {
+            return Ok(());
         }
-        feed.correct(line.id, changes)?;
+        let mut feed = Feed::open(self, session)?;
+        for line in lines {
+            if !feed.contains(line.id) {
+                feed.speech(line, now())?;
+            }
+            feed.correct(line.id, changes.clone())?;
+        }
         feed.publish_due(now())
     }
 
@@ -621,6 +659,36 @@ struct JournalEntry {
     publish_at: f64,
 }
 
+type FeedStamp = [(u64, SystemTime); 2];
+
+/// One active writer. Keep the cursor between speech packets and publication
+/// ticks, but reopen if an edit, insert, or recovery touched either file.
+#[derive(Default)]
+pub struct LiveWriter(Option<(Feed, FeedStamp)>);
+
+impl LiveWriter {
+    pub fn update<T>(
+        &mut self,
+        library: &Library,
+        session: Uuid,
+        action: impl FnOnce(&mut Feed) -> StorageResult<T>,
+    ) -> StorageResult<T> {
+        let mut feed = match self.0.take() {
+            Some((feed, stamp))
+                if feed.output == library.feed_path(session) && feed.stamp() == Some(stamp) =>
+            {
+                feed
+            }
+            _ => Feed::open(library, session)?,
+        };
+        let result = action(&mut feed)?;
+        if let Some(stamp) = feed.stamp() {
+            self.0 = Some((feed, stamp));
+        }
+        Ok(result)
+    }
+}
+
 pub struct Feed {
     journal: PathBuf,
     output: PathBuf,
@@ -658,6 +726,14 @@ fn encoded(record: &impl Serialize) -> StorageResult<Vec<u8>> {
 }
 
 impl Feed {
+    fn stamp(&self) -> Option<FeedStamp> {
+        let metadata = |path: &Path| {
+            let meta = fs::metadata(path).ok()?;
+            Some((meta.len(), meta.modified().ok()?))
+        };
+        Some([metadata(&self.journal)?, metadata(&self.output)?])
+    }
+
     pub fn contains(&self, id: Uuid) -> bool {
         self.references.contains_key(&id)
     }
@@ -952,6 +1028,57 @@ mod tests {
         let visible = library.load(false).unwrap();
         assert_eq!(visible.lines[0].original_text, Some(line.text));
         assert_eq!(visible.lines[0].actor.as_deref(), Some("Kelemvor"));
+    }
+
+    #[test]
+    fn live_cache_refreshes_after_edits_and_preserves_pause_offsets() -> StorageResult<()> {
+        let data = tempfile::tempdir()?;
+        let library = Library {
+            folder: data.path().join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let mut writer = LiveWriter::default();
+        let mut transcript = library.load(false)?;
+        let first = line(id);
+        let mut second = line(id);
+        second.time += 60.;
+        second.recording_offset = Some(4.25);
+        let at = now();
+        archive::append(&library.feed_path(id), b"", false)?;
+        writer.update(&library, id, |feed| feed.speech(&first, at + 3.))?;
+        assert!(transcript.append_live(first.clone()));
+        assert!(transcript.append_live(second.clone()));
+        assert!(!transcript.append_live(first.clone()));
+        assert_eq!(transcript.sessions.len(), 1);
+        assert_eq!(transcript.sessions[0].latest, second.time);
+        library.correct(&first, json!({"text":"First"}))?;
+        writer.update(&library, id, |feed| feed.speech(&second, at + 6.))?;
+        writer.update(&library, id, |feed| feed.publish_due(at + 4.))?;
+        assert_eq!(
+            archive::read_complete_lines(&library.feed_path(id))?.len(),
+            2
+        );
+        library.correct_many(id, &[&first, &second], json!({"actor":"Mira"}))?;
+        writer.update(&library, id, |feed| feed.publish_due(at + 9.))?;
+        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(id))?
+            .into_iter()
+            .map(|s| serde_json::from_str(&s))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(records.len(), 5);
+        assert_eq!(records[2]["start_ms"], 63250);
+        assert_eq!(records[2]["recording_offset_ms"], 4250);
+        assert_eq!(
+            records[3],
+            json!({"seq":4,"type":"correction","ref":1,"actor":"Mira"})
+        );
+        assert_eq!(
+            records[4],
+            json!({"seq":5,"type":"correction","ref":3,"actor":"Mira"})
+        );
+        let replayed = library.load(false)?;
+        assert_eq!(replayed.lines[0].text, "First");
+        assert_eq!(replayed.lines[1].actor.as_deref(), Some("Mira"));
+        Ok(())
     }
 
     #[test]
