@@ -1,4 +1,4 @@
-use crate::{StorageResult, archive, references::Library};
+use crate::{archive, references::Library, StorageResult};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -106,7 +106,7 @@ pub fn scan(
     // evidence that a citation or term is relevant to this part of the conversation.
     let mut reference_words = BTreeSet::new();
     let mut reference_names = HashSet::new();
-    for document in &references.documents {
+    for document in references.documents.iter().filter(|doc| doc.active) {
         for heading in std::iter::once(&document.title)
             .chain(document.sections.iter().map(|section| &section.heading))
         {
@@ -271,8 +271,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn review_is_chronological_contextual_and_persists_only_the_reviewed_version()
-    -> StorageResult<()> {
+    fn review_is_chronological_contextual_and_persists_only_the_reviewed_version(
+    ) -> StorageResult<()> {
         let temp = tempfile::tempdir()?;
         let session = Uuid::new_v4();
         let mut older = Entry {
@@ -303,24 +303,18 @@ mod tests {
             findings.iter().map(|item| item.id).collect::<Vec<_>>(),
             [older.id, later.id]
         );
-        assert!(
-            findings[0]
-                .reasons
-                .iter()
-                .any(|reason| reason.contains("cameron"))
-        );
-        assert!(
-            findings[0]
-                .reasons
-                .iter()
-                .any(|reason| reason.contains("Cited number"))
-        );
-        assert!(
-            findings[1]
-                .reasons
-                .iter()
-                .any(|reason| reason.contains("Unidentified"))
-        );
+        assert!(findings[0]
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("cameron")));
+        assert!(findings[0]
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("Cited number")));
+        assert!(findings[1]
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("Unidentified")));
         mark(temp.path(), &older)?;
         assert_eq!(
             scan(temp.path(), &entries, &roster, &[], &references)?.len(),

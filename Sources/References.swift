@@ -5,6 +5,17 @@ struct ReferenceDocument: Codable, Identifiable, Sendable {
     let id: UUID
     let title: String
     let sections: [ReferenceSection]
+    let active: Bool
+
+    private enum CodingKeys: String, CodingKey { case id, title, sections, active }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(UUID.self, forKey: .id)
+        title = try fields.decode(String.self, forKey: .title)
+        sections = try fields.decode([ReferenceSection].self, forKey: .sections)
+        active = try fields.decodeIfPresent(Bool.self, forKey: .active) ?? true
+    }
 }
 
 struct ReferenceSection: Codable, Sendable {
@@ -56,6 +67,12 @@ final class ReferenceLibrary: @unchecked Sendable {
     static func renaming(_ id: UUID, to title: String, in folder: URL) throws -> ReferenceLibrary {
         ReferenceLibrary(try RustTranscriptStorage.value("reference_rename", [
             "folder": folder.path, "id": id.uuidString, "title": title
+        ]))
+    }
+
+    static func toggling(_ id: UUID, in folder: URL) throws -> ReferenceLibrary {
+        ReferenceLibrary(try RustTranscriptStorage.value("reference_toggle", [
+            "folder": folder.path, "id": id.uuidString
         ]))
     }
 

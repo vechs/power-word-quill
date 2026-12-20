@@ -230,7 +230,6 @@ pub struct Library {
 pub struct Transcript {
     pub lines: Vec<Line>,
     pub sessions: Vec<Session>,
-    pub actors: Vec<String>,
     pub binned: BTreeSet<Uuid>,
     pub highlights: Vec<(Uuid, Highlight)>,
 }
@@ -343,11 +342,9 @@ impl Library {
         }
         let mut sessions: Vec<_> = sessions.into_values().collect();
         sessions.sort_by_key(Session::sort_key);
-        let actors = read(&self.folder.join("actors.json"))?.unwrap_or_default();
         Ok(Transcript {
             lines,
             sessions,
-            actors,
             binned,
             highlights,
         })
@@ -416,12 +413,23 @@ impl Library {
     }
 
     pub fn set_line_bin(&self, line: &Line, binned: bool) -> StorageResult<()> {
-        let file = self.package(line.session)?.join("binned-entries.json");
+        self.set_bin(line.session, [line.id], binned)
+    }
+
+    pub fn set_bin(
+        &self,
+        session: Uuid,
+        entries: impl IntoIterator<Item = Uuid>,
+        binned: bool,
+    ) -> StorageResult<()> {
+        let file = self.package(session)?.join("binned-entries.json");
         let mut ids: BTreeSet<Uuid> = read(&file)?.unwrap_or_default();
-        if binned {
-            ids.insert(line.id);
-        } else {
-            ids.remove(&line.id);
+        for id in entries {
+            if binned {
+                ids.insert(id);
+            } else {
+                ids.remove(&id);
+            }
         }
         write(&file, &ids)
     }

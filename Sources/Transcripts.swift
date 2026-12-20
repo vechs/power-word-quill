@@ -82,6 +82,41 @@ struct TranscriptPanelRow: Identifiable {
     }
 }
 
+/// Selection follows the displayed order, including manual inserts and search
+/// filtering. Anchor and cursor remain distinct when a range changes direction.
+struct TranscriptSelection {
+    private(set) var ids = Set<UUID>()
+    private(set) var cursor: UUID?
+    private var anchor: UUID?
+    private var retained = Set<UUID>()
+    var active: Bool { cursor != nil }
+
+    mutating func select(_ id: UUID, extending: Bool = false, toggling: Bool = false,
+                         in order: [UUID] = []) {
+        cursor = id
+        if extending, let anchor, let start = order.firstIndex(of: anchor),
+           let end = order.firstIndex(of: id) {
+            ids = retained.union(order[min(start, end)...max(start, end)])
+        } else {
+            if toggling {
+                if !ids.insert(id).inserted { ids.remove(id) }
+            } else {
+                ids = [id]
+            }
+            anchor = id
+            retained = ids.subtracting([id])
+        }
+    }
+
+    mutating func step(_ direction: Int, in order: [UUID]) -> UUID? {
+        guard let cursor, let index = order.firstIndex(of: cursor),
+              order.indices.contains(index + direction) else { return nil }
+        let id = order[index + direction]
+        select(id, extending: true, in: order)
+        return id
+    }
+}
+
 struct MergedSessionMetadata: Codable, Sendable {
     let name: String
     let start: Date
@@ -170,7 +205,6 @@ struct TranscriptRecording: Equatable, Sendable {
 struct TranscriptArchive: Sendable {
     let folder: URL
     private var bin: URL { folder.appendingPathComponent("Bin", isDirectory: true) }
-    private var actorsFile: URL { folder.appendingPathComponent("actors.json") }
     var importedPDF: URL { folder.appendingPathComponent("Codex.pdf") }
 
     init(folder: URL) throws {
@@ -191,14 +225,6 @@ struct TranscriptArchive: Sendable {
 
     func journal(for session: UUID) throws -> URL {
         try preparePackage(for: session).appendingPathComponent("feed-journal.jsonl")
-    }
-
-    func loadActors() throws -> [String] {
-        try RustTranscriptStorage.optionalValue("read_json", ["path": actorsFile.path]) ?? []
-    }
-
-    func writeActors(_ actors: [String]) throws {
-        try write(actors, to: actorsFile)
     }
 
     func loadRecordings(inBin: Bool = false) throws -> [UUID: TranscriptRecording] {

@@ -96,6 +96,8 @@ fn number(value: &str) -> Option<u32> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {
+    #[serde(default = "enabled")]
+    pub active: bool,
     pub id: Uuid,
     pub title: String,
     pub sections: Vec<Section>,
@@ -127,13 +129,17 @@ pub struct Library {
     title_lengths: BTreeSet<usize>,
 }
 
+fn enabled() -> bool {
+    true
+}
+
 impl Library {
     pub fn new(documents: Vec<Document>) -> Self {
         let mut library = Self {
             documents,
             ..Self::default()
         };
-        for document in &library.documents {
+        for document in library.documents.iter().filter(|doc| doc.active) {
             for (index, section) in document.sections.iter().enumerate() {
                 let citation = Citation {
                     document: document.id,
@@ -205,6 +211,7 @@ impl Library {
         let sections: BTreeMap<u32, LegacySection> =
             serde_json::from_value(legacy["articles"].clone())?;
         let mut document = Document {
+            active: true,
             id: Uuid::new_v4(),
             title: "Imported PDF".into(),
             sections: Vec::new(),
@@ -249,13 +256,27 @@ impl Library {
         Ok(Self::new(all))
     }
 
+    pub fn toggle(folder: &Path, id: Uuid) -> StorageResult<Self> {
+        let mut documents = Self::load(folder)?.documents;
+        let doc = documents
+            .iter_mut()
+            .find(|doc| doc.id == id)
+            .ok_or_else(|| invalid("The reference document could not be found."))?;
+        doc.active = !doc.active;
+        Self::save(folder, &documents)?;
+        Ok(Self::new(documents))
+    }
+
     pub fn rename(folder: &Path, id: Uuid, title: &str) -> StorageResult<Self> {
         let title = title.trim();
         if title.is_empty() || title.contains(['\n', '\r']) {
             return Err(invalid("Enter a reference name on one line."));
         }
         let mut documents = Self::load(folder)?.documents;
-        if documents.iter().any(|doc| doc.id != id && doc.title == title) {
+        if documents
+            .iter()
+            .any(|doc| doc.id != id && doc.title == title)
+        {
             return Err(invalid("A reference with that name already exists."));
         }
         let document = documents
@@ -453,6 +474,7 @@ impl Document {
             return Err(invalid("The document contains no readable text."));
         }
         Ok(Self {
+            active: true,
             id: Uuid::new_v4(),
             title,
             sections,
@@ -762,11 +784,24 @@ mod tests {
                 .len(),
             1
         );
+        let inactive = Library::toggle(&folders, citations[0].document)?;
+        assert!(inactive.matches("Article 64").is_empty());
+        assert!(Library::load(&folders)?.get(&citations[0]).is_some());
+        Library::toggle(&folders, citations[0].document)?;
         let renamed = Library::rename(&folders, citations[0].document, "  Campaign Handbook  ")?;
         let loaded = Library::load(&folders)?;
-        assert_eq!(renamed.get(&citations[0]).unwrap().0.title, "Campaign Handbook");
-        assert_eq!(loaded.get(&citations[0]).unwrap().0.title, "Campaign Handbook");
-        assert_eq!(loaded.matches("Articles twenty-three point five and sixty-four."), citations);
+        assert_eq!(
+            renamed.get(&citations[0]).unwrap().0.title,
+            "Campaign Handbook"
+        );
+        assert_eq!(
+            loaded.get(&citations[0]).unwrap().0.title,
+            "Campaign Handbook"
+        );
+        assert_eq!(
+            loaded.matches("Articles twenty-three point five and sixty-four."),
+            citations
+        );
         assert!(Library::rename(&folders, citations[0].document, "Adventure").is_err());
         assert!(Library::rename(&folders, citations[0].document, " ").is_err());
         Ok(())

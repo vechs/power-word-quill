@@ -4,6 +4,7 @@ struct SelectablePassage: NSViewRepresentable {
     let text: String
     let ranges: [NSRange]
     var edit: (() -> Void)? = nil
+    var selectEntry: (() -> Void)? = nil
     let highlight: (NSRange) -> Void
 
     func makeNSView(context: Context) -> PassageTextView {
@@ -24,6 +25,7 @@ struct SelectablePassage: NSViewRepresentable {
     func updateNSView(_ view: PassageTextView, context: Context) {
         view.highlight = highlight
         view.edit = edit
+        view.selectEntry = selectEntry
         guard view.string != text || view.highlightRanges != ranges else { return }
         let selection = view.selectedRange()
         let sameText = view.string == text
@@ -54,10 +56,25 @@ struct SelectablePassage: NSViewRepresentable {
 final class PassageTextView: NSTextView {
     var highlight: ((NSRange) -> Void)?
     var edit: (() -> Void)?
+    var selectEntry: (() -> Void)?
+    private var pressOrigin = NSPoint.zero
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2, let edit { edit() }
-        else { super.mouseDown(with: event) }
+        if event.clickCount == 2, let edit { edit(); return }
+        // NSTextView enters its own event tracking loop while selecting text,
+        // so a SwiftUI gesture alone can miss a stationary press on the words.
+        pressOrigin = event.locationInWindow
+        let press = Timer(timeInterval: 0.5, target: self, selector: #selector(beginSelection), userInfo: nil, repeats: false)
+        RunLoop.main.add(press, forMode: .common)
+        defer { press.invalidate() }
+        super.mouseDown(with: event)
+    }
+
+    @objc private func beginSelection() {
+        guard let window, NSEvent.pressedMouseButtons & 1 == 1 else { return }
+        let position = window.mouseLocationOutsideOfEventStream
+        guard hypot(position.x - pressOrigin.x, position.y - pressOrigin.y) < 5 else { return }
+        selectEntry?()
     }
     var highlightRanges: [NSRange] = []
 

@@ -1,4 +1,6 @@
+mod actors;
 mod devices;
+mod selection;
 use crate::{
     media::{self, Activity, Recording},
     merge, reference_files,
@@ -64,10 +66,13 @@ enum Menu {
     Sessions,
     Sources,
     Export,
+    BatchSpeaker,
+    BatchActor,
     InputDevice,
     OutputDevice,
     Speaker(Uuid),
     Actor(Uuid),
+    ActorGroup(usize),
     EditSpeaker,
     EditActor,
 }
@@ -174,9 +179,13 @@ pub struct Desktop {
     transcript_scroll: ScrollHandle,
     jump_target: Option<Uuid>,
     follow_live: bool,
+    selection: selection::Selection,
+    hold: Option<(gpui::Point<gpui::Pixels>, Task<()>)>,
     review_queue: Option<ReviewQueue>,
     review_scroll: ScrollHandle,
     actor: Field,
+    actor_group: Field,
+    cast: Option<call_notes_backend::actors::State>,
     passages: BTreeMap<Uuid, (Field, Vec<Citation>)>,
     highlight_menu: Option<(Uuid, std::ops::Range<usize>)>,
     menu: Option<Menu>,
@@ -322,7 +331,10 @@ impl Desktop {
         };
         let search = field("", cx);
         let actor = field("", cx);
-        let search_subscription = cx.subscribe(&search, |_, _, _: &TextChanged, cx| cx.notify());
+        let search_subscription = cx.subscribe(&search, |view, _, _: &TextChanged, cx| {
+            view.selection = Default::default();
+            cx.notify()
+        });
         let mut this = Self {
             runtime,
             focus: cx.focus_handle(),
@@ -340,9 +352,13 @@ impl Desktop {
             transcript_scroll: ScrollHandle::new(),
             jump_target: None,
             follow_live: true,
+            selection: Default::default(),
+            hold: None,
             review_queue: None,
             review_scroll: ScrollHandle::new(),
             actor,
+            actor_group: field("", cx),
+            cast: None,
             passages: BTreeMap::new(),
             highlight_menu: None,
             menu: None,
@@ -507,9 +523,11 @@ impl Desktop {
     fn reload(&mut self, cx: &mut Context<Self>) {
         if let Some(library) = self.library() {
             self.transcript = self.result(library.load(false), cx);
+            self.load_cast(None, cx);
             self.bin = self.result(library.load(true), cx);
         } else {
             self.transcript = None;
+            self.cast = None;
             self.bin = None;
         }
         cx.notify();
@@ -523,6 +541,7 @@ impl Desktop {
         self.playback = None;
         self.recovered_speech = None;
         self.review_queue = None;
+        self.selection = Default::default();
         self.active = Some(campaign);
         self.session = None;
         self.menu = None;
@@ -657,6 +676,7 @@ impl Desktop {
         let Some(control) = self.result(result, cx) else {
             return;
         };
+        self.selection = Default::default();
         self.live = Some(ActiveRecording {
             id,
             library,
@@ -665,6 +685,14 @@ impl Desktop {
         });
         self.page = Page::Transcript;
         self.session = Some(id);
+        let previous = self
+            .transcript
+            .iter()
+            .flat_map(|data| data.sessions.iter())
+            .filter(|s| s.merged_name.is_none() && s.id != id)
+            .max_by(|a, b| a.latest.total_cmp(&b.latest))
+            .map(|s| s.id);
+        self.load_cast(previous, cx);
         self.follow_live = true;
         self.error = None;
         self.status = "Loading Whisper…".into();
@@ -1003,48 +1031,23 @@ impl Desktop {
     }
 
     fn actor_choices(&self) -> Vec<String> {
-        let listed = self
-            .transcript
-            .iter()
-            .flat_map(|transcript| &transcript.actors);
+        let listed = self.cast.iter().flat_map(|cast| &cast.actors);
         let defaults = self
             .current_campaign()
             .into_iter()
             .flat_map(|campaign| campaign.default_actors.values());
         let mut choices: Vec<_> = listed.chain(defaults).cloned().collect();
-        choices.sort_by_key(|actor| actor.to_lowercase());
+        choices.sort_by_key(|actor| {
+            (
+                !self
+                    .cast
+                    .as_ref()
+                    .is_some_and(|cast| cast.current.contains(actor)),
+                actor.to_lowercase(),
+            )
+        });
         choices.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
         choices
-    }
-
-    fn add_actor(&mut self, cx: &mut Context<Self>) {
-        let Some(library) = self.library() else {
-            return;
-        };
-        let name = self.actor.read(cx).as_str().trim().to_owned();
-        if name.is_empty() {
-            return;
-        }
-        let mut actors = self
-            .transcript
-            .as_ref()
-            .map(|t| t.actors.clone())
-            .unwrap_or_default();
-        if actors.iter().any(|actor| actor.eq_ignore_ascii_case(&name)) {
-            return;
-        }
-        actors.push(name);
-        actors.sort_by_key(|name| name.to_lowercase());
-        if self
-            .result(
-                store::write(&library.folder.join("actors.json"), &actors),
-                cx,
-            )
-            .is_some()
-        {
-            self.actor.update(cx, |field, cx| field.emplace("", cx));
-            self.reload(cx);
-        }
     }
 
     fn line(&self, id: Uuid) -> Option<&Line> {
@@ -1262,6 +1265,8 @@ impl Desktop {
     }
 
     fn select_recording(&mut self, cx: &mut Context<Self>) {
+        self.load_cast(None, cx);
+        self.selection = Default::default();
         self.pause_playback();
         self.playback = None;
         let (Some(session), Some(library)) = (self.session, self.library()) else {
@@ -1361,6 +1366,7 @@ impl Desktop {
             self.toggle_playback(cx);
         }
         self.session = Some(line.session);
+        self.load_cast(None, cx);
         self.jump_to_entry(line.id, cx);
     }
 
@@ -1551,7 +1557,7 @@ impl Desktop {
         let references = self.references.clone();
         let request = Uuid::new_v4();
         self.pause_playback();
-        self.playback = None;
+        self.selection = Default::default();
         self.review_queue = Some(ReviewQueue {
             id: request,
             session: scope,
@@ -2172,6 +2178,34 @@ impl Desktop {
                                     )),
                                 )
                                 .child(
+                                    button(
+                                        SharedString::from(format!("active-{id}")),
+                                        if document.active {
+                                            "ACTIVE"
+                                        } else {
+                                            "DISACTIVE"
+                                        },
+                                    )
+                                    .text_color(rgb(if document.active { GREEN } else { MUTED }))
+                                    .on_click(cx.listener(
+                                        move |v, _, _, cx| {
+                                            if v.importing_references {
+                                                return;
+                                            }
+                                            let Some(library) = v.library() else {
+                                                return;
+                                            };
+                                            if let Some(references) = v.result(
+                                                ReferenceLibrary::toggle(&library.folder, id),
+                                                cx,
+                                            ) {
+                                                v.passages.clear();
+                                                v.references = references;
+                                            }
+                                        },
+                                    )),
+                                )
+                                .child(
                                     menu_item(SharedString::from(id.to_string()), title.clone())
                                         .flex_1()
                                         .aria_label(format!("Rename {title}"))
@@ -2669,6 +2703,7 @@ impl Desktop {
                         row.bg(rgb(PANEL)).text_color(rgb(GREEN))
                     })
                     .on_click(cx.listener(move |view, _, _, cx| {
+                        view.selection = Default::default();
                         view.page = page;
                         view.menu = None;
                         view.highlight_menu = None;
@@ -3062,16 +3097,41 @@ impl Desktop {
                 }
                 let first = index == 0;
                 let last = index + 1 == count;
-                let body = self.transcript_row(line, cx);
+                let id = line.id;
+                let multi = self.selection.active();
+                let body = if multi {
+                    div()
+                        .p_3()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(label(format!(
+                            "{}  ·  {}  ·  {}",
+                            store::clock(line.time),
+                            line.speaker,
+                            line.actor.as_deref().unwrap_or("No actor")
+                        )))
+                        .child(div().whitespace_normal().child(line.text.clone()))
+                } else {
+                    self.transcript_row(line, cx)
+                };
                 rows.push(
                     div()
+                        .capture_any_mouse_down(cx.listener(
+                            move |view, event: &MouseDownEvent, window, cx| {
+                                view.row_press(id, event, window, cx)
+                            },
+                        ))
                         .flex_none()
                         .bg(rgb(PANEL))
                         .border_x_1()
                         .border_t_1()
                         .border_color(rgb(BORDER))
+                        .when(self.selection.contains(id), |row| {
+                            row.bg(rgb(0x254737)).border_2().border_color(rgb(GREEN))
+                        })
                         .when(first && !rows.is_empty(), |row| row.mt_4())
-                        .when(first, |row| {
+                        .when(first && !multi, |row| {
                             row.rounded_t_lg()
                                 .child(self.speaker_header(line, &members, cx))
                         })
@@ -3079,7 +3139,7 @@ impl Desktop {
                         .child(body),
                 );
                 displayed += 1;
-                if displayed < total {
+                if !multi && displayed < total {
                     rows.push(
                         div()
                             .flex_none()
@@ -3234,27 +3294,7 @@ impl Desktop {
                 }
                 panel
             }
-            Page::Actors => div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(div().text_xl().child("Actors"))
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(input("actor-name", &self.actor, "Actor name"))
-                        .child(
-                            button("add-actor", "Add actor")
-                                .on_click(cx.listener(|view, _, _, cx| view.add_actor(cx))),
-                        ),
-                )
-                .children(
-                    self.transcript
-                        .iter()
-                        .flat_map(|data| &data.actors)
-                        .map(|actor| card().p_3().child(actor.clone())),
-                ),
+            Page::Actors => self.actors_page(cx),
             Page::Bin => {
                 let session_rows = self
                     .bin
@@ -3846,6 +3886,20 @@ impl Render for Desktop {
         };
         div()
             .id("app")
+            .capture_any_mouse_up(cx.listener(|v, event: &gpui::MouseUpEvent, _, _| {
+                if event.button == MouseButton::Left {
+                    v.hold = None;
+                }
+            }))
+            .on_mouse_move(cx.listener(|v, event: &gpui::MouseMoveEvent, _, _| {
+                if let Some((origin, _)) = &v.hold {
+                    if (event.position.x - origin.x).abs() > px(5.)
+                        || (event.position.y - origin.y).abs() > px(5.)
+                    {
+                        v.hold = None;
+                    }
+                }
+            }))
             .track_focus(&self.focus)
             .key_context("CallNotes")
             .on_action(cx.listener(|view, _: &super::OpenSettings, _, cx| view.open_settings(cx)))
@@ -3858,6 +3912,9 @@ impl Render for Desktop {
                         cx.stop_propagation();
                         return;
                     }
+                    if view.dialog.is_none() && view.menu.is_none() {
+                        view.selection = Default::default();
+                    }
                     view.menu = None;
                     view.dialog = None;
                     view.highlight_menu = None;
@@ -3866,9 +3923,16 @@ impl Render for Desktop {
                 }
                 if view.dialog.is_some()
                     || view.menu.is_some()
-                    || (view.playback.is_none() && view.review_queue.is_none())
+                    || (view.playback.is_none()
+                        && view.review_queue.is_none()
+                        && !view.selection.active())
                     || view.search.read(cx).focus_handle(cx).is_focused(window)
                     || view.actor.read(cx).focus_handle(cx).is_focused(window)
+                    || view
+                        .actor_group
+                        .read(cx)
+                        .focus_handle(cx)
+                        .is_focused(window)
                 {
                     return;
                 }
@@ -3891,6 +3955,12 @@ impl Render for Desktop {
                             };
                             view.seek_playback_at(audio.waypoint() + delta, cx);
                         }
+                    }
+                    ("left" | "up", true) if view.selection.active() => {
+                        view.extend_selection(-1, cx)
+                    }
+                    ("right" | "down", true) if view.selection.active() => {
+                        view.extend_selection(1, cx)
                     }
                     ("left" | "up", true) => view.step_playback(-1, cx),
                     ("right" | "down", true) => view.step_playback(1, cx),
@@ -3935,6 +4005,10 @@ impl Render for Desktop {
                         (self.page == Page::Transcript && self.review_queue.is_none())
                             .then(|| self.recording_controls(cx))
                             .flatten(),
+                    )
+                    .when(
+                        self.selection.active() && self.page == Page::Transcript,
+                        |view| view.child(self.selection_toolbar(cx)),
                     )
                     .when(
                         self.recovered_speech.is_some() && self.page == Page::Transcript,
