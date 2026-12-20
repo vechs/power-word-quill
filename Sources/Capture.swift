@@ -474,7 +474,8 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
             self.queue.async {
                 self.readingLabels = false
                 guard self.accepting, self.frameGeneration == generation else { return }
-                if !found.isEmpty { self.labels = found }
+                // A fresh empty read must retire text from a previous layout.
+                self.labels = found
                 self.updateActiveSpeakers()
             }
         }

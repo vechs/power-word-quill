@@ -90,7 +90,15 @@ check(listed[0].name != nil && listed[1].name != nil && listed[2].id == second,
 check(sourceRecordings.values.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) }, "The merge preserves source audio")
 
 let roster = DiscordMemberRoster(members: ["Grimnar Silverward", "Father Archie Yorke"])
-check(roster.resolve("Other Member", ignored: []) == "Other Member", "The roster preserves unlisted display names")
+for noise in ["EATE", "SEATE", "9A5 S", "Other Member", "   "] {
+    check(roster.resolve(noise, ignored: []) == nil, "Unmatched screen text cannot become a campaign speaker")
+}
+check(DiscordMemberRoster(members: []).resolve("Guest", ignored: []) == "Guest", "Unconfigured rosters still support OCR")
+check(DiscordMemberRoster(members: ["Moon"]).resolve("Moon", ignored: []) == "Moon", "Short exact names still work")
+check(roster.resolve("Father Archie ... • LIV", ignored: []) == "Father Archie Yorke", "Recognize a unique clipped display name")
+check(roster.resolve("Father Archie…", ignored: ["Father Archie Smith"]) == nil, "Reject ambiguous clipped names")
+check(roster.resolve("Red’s Music Pl", ignored: ["Red's Music Player"]) == "Red's Music Player",
+      "A cropped ignored label remains excluded")
 check(roster.resolve("Grimnar Silverwar", ignored: []) == "Grimnar Silverward", "The roster resolves a one-character OCR omission")
 check(roster.resolve("Red’s Music Player", ignored: ["Red's Music Player"]) == "Red's Music Player",
       "Ignored names are recognized despite OCR punctuation")
