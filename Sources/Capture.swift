@@ -34,7 +34,10 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     private var recorder: SessionAudioRecorder?
     private var micSession: AVCaptureSession?
     private var micRuntimeError: (any NSObjectProtocol)?
-    private var micStartedAt: TimeInterval?
+    private var currentMicOutput: ObjectIdentifier?
+    private var timeline = CaptureTimeline()
+    private var micLastBufferOrStart: TimeInterval?
+    private var micZeroSince: TimeInterval?
     private var micLastVoice = -Double.infinity
     private var micError: String?
     @MainActor private var stream: SCStream?
@@ -87,7 +90,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     @MainActor
-    func start(filter: SCContentFilter?, recordingURL: URL?) async throws {
+    func start(filter: SCContentFilter?, recordingURL: URL?, microphoneUID: String) async throws {
         if let recordingURL {
             await withCheckedContinuation { continuation in
                 queue.async {
@@ -101,9 +104,9 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             micControl.async {
                 do {
-                    try self.startMicrophone()
+                    try self.startMicrophone(uid: microphoneUID)
                     self.queue.async {
-                        self.micStartedAt = ProcessInfo.processInfo.systemUptime
+                        self.micLastBufferOrStart = ProcessInfo.processInfo.systemUptime
                         self.startIdleTimer()
                         continuation.resume()
                     }
@@ -144,9 +147,12 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         try await stream.startCapture()
     }
 
-    private func startMicrophone() throws {
-        guard let device = AVCaptureDevice.default(for: .audio) else {
-            throw AppError.message("No microphone was found. Check System Settings → Sound → Input.")
+    private func startMicrophone(uid: String) throws {
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            throw AppError.message("Allow Call Notes in Privacy & Security → Microphone.")
+        }
+        guard let device = AVCaptureDevice(uniqueID: uid), device.isConnected, device.hasMediaType(.audio) else {
+            throw AppError.message("Reconnect the microphone or choose another input in Settings.")
         }
         let session = AVCaptureSession()
         let input = try AVCaptureDeviceInput(device: device)
@@ -155,6 +161,8 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         session.addInput(input)
         guard session.canAddOutput(output) else { throw AppError.message("Could not open the microphone audio output.") }
         session.addOutput(output)
+        let outputID = ObjectIdentifier(output)
+        queue.async { self.currentMicOutput = outputID }
         output.setSampleBufferDelegate(self, queue: queue)
         session.startRunning()
         guard session.isRunning else { throw AppError.message("Could not start \(device.localizedName).") }
@@ -164,9 +172,73 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
             let reason = (notification.userInfo?[AVCaptureSessionErrorKey] as? Error)?.localizedDescription
                 ?? "Check System Settings → Sound → Input."
             self?.queue.async { [weak self] in
-                guard let self, self.accepting else { return }
+                guard let self, self.accepting, self.currentMicOutput == outputID else { return }
                 self.micError = reason
             }
+        }
+    }
+
+    private func stopMicrophone() {
+        if let observer = micRuntimeError { NotificationCenter.default.removeObserver(observer) }
+        micRuntimeError = nil
+        micSession?.stopRunning()
+        micSession = nil
+    }
+
+    // Replace only the mic pipeline. ScreenCaptureKit, Whisper and the mixed
+    // recorder must continue uninterrupted even if the device is still missing.
+    @MainActor
+    func replaceMicrophone(uid: String?) {
+        micControl.async {
+            self.stopMicrophone()
+            self.queue.async {
+                self.currentMicOutput = nil
+                self.emit(self.mic.finish(.microphone))
+                self.mic = SpeechGate()
+                self.normalizers[.microphone] = nil
+                self.level[.microphone] = nil
+                self.lastAudio[.microphone] = nil
+                self.micLastVoice = -.infinity
+                self.micError = nil
+                self.micLastBufferOrStart = nil
+                self.micZeroSince = nil
+            }
+            guard let uid else { return }
+            do {
+                try self.startMicrophone(uid: uid)
+                self.queue.async { self.micLastBufferOrStart = ProcessInfo.processInfo.systemUptime }
+            } catch {
+                self.queue.async { self.micError = error.localizedDescription }
+            }
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        queue.async {
+            guard self.accepting, self.timeline.paused != paused else { return }
+            if paused {
+                self.emit(self.mic.finish(.microphone))
+                self.processDiscordAudio(now: .infinity)
+                self.emit(self.discord.finish(.discord))
+                self.mic = SpeechGate()
+                self.discord = SpeechGate()
+                self.normalizers = [:]
+                self.level = [:]
+                self.lastAudio = [:]
+                self.lastDiscordVoice = -.infinity
+                self.micLastVoice = -.infinity
+                self.micZeroSince = nil
+                self.skippingIgnoredDiscord = false
+                self.speakerTimeline = DiscordSpeakerTimeline()
+                self.resetAutomaticAttribution()
+                self.active = []
+                self.lastFrame = 0
+                self.lastImageBuffer = nil
+            } else {
+                self.micLastBufferOrStart = ProcessInfo.processInfo.systemUptime
+            }
+            self.timeline.setPaused(paused, at: now)
         }
     }
 
@@ -176,10 +248,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         stream = nil
         return await withCheckedContinuation { continuation in
             micControl.async {
-                if let observer = self.micRuntimeError { NotificationCenter.default.removeObserver(observer) }
-                self.micRuntimeError = nil
-                self.micSession?.stopRunning()
-                self.micSession = nil
+                self.stopMicrophone()
                 self.queue.async {
                     self.accepting = false
                     self.idleTimer?.cancel()
@@ -210,7 +279,8 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     private func emit(_ item: Speech?) {
-        guard let item, let included = ignoredSpeakers.filtered(item) else { return }
+        guard let item, var included = ignoredSpeakers.filtered(item) else { return }
+        included.recordingOffset = timeline.waypoint(for: item.time.timeIntervalSince(sessionStart))
         speech(included)
     }
 
@@ -237,7 +307,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard accepting, sample.isValid else { return }
+        guard accepting, !timeline.paused, sample.isValid else { return }
         if type == .screen {
             handleFrame(sample)
         } else if type == .audio {
@@ -246,11 +316,17 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard accepting, sample.isValid else { return }
+        guard accepting, !timeline.paused, currentMicOutput == ObjectIdentifier(output), sample.isValid else { return }
         handleAudio(sample, source: .microphone)
     }
 
     private func handleAudio(_ sample: CMSampleBuffer, source: AudioSource) {
+        let hostTime = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let stamp = sample.presentationTimeStamp.seconds
+        let age = hostTime - stamp
+        // Some devices restart their local sample clock when reconnected.
+        let hostStamped = age.isFinite && age >= -0.1 && age < SessionAudioRecorder.maximumSourceAge
+        if hostStamped && timeline.recordingTime(for: stamp) == nil { return }
         let samples: [Float]
         do {
             samples = try normalizers[source, default: AudioNormalizer()].samples(from: sample)
@@ -259,14 +335,13 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
             return
         }
         guard !samples.isEmpty else { return }
+        let duration = Double(samples.count) / Double(SpeechGate.rate)
+        let audioTime = hostStamped ? stamp : hostTime - duration
+        guard let recordingTime = timeline.recordingTime(for: audioTime) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         lastAudio[source] = now
-        let duration = Double(samples.count) / Double(SpeechGate.rate)
-        let hostTime = CMClockGetTime(CMClockGetHostTimeClock()).seconds
-        let age = hostTime - sample.presentationTimeStamp.seconds
-        let audioTime = age.isFinite && age >= -0.1 && age < SessionAudioRecorder.maximumSourceAge ? sample.presentationTimeStamp.seconds : hostTime - duration
         let time = sessionStart.addingTimeInterval(audioTime - hostStart)
-        recorder?.ingest(samples, source: source, hostTime: audioTime)
+        recorder?.ingest(samples, source: source, hostTime: recordingTime)
         let amplitude = vDSP.rootMeanSquare(samples)
         if source == .discord {
             if amplitude >= SpeechGate.threshold(for: .discord) { lastDiscordVoice = now }
@@ -275,6 +350,8 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
             processDiscordAudio(now: now)
         } else {
             micError = nil
+            micLastBufferOrStart = now
+            micZeroSince = amplitude == 0 ? (micZeroSince ?? now) : nil
             if amplitude >= SpeechGate.threshold(for: .microphone) { micLastVoice = now }
             emit(mic.ingest(samples, time: time, source: source, remote: [], rms: amplitude,
                             remoteSpeechPresent: now - lastDiscordVoice < 0.25))
@@ -422,9 +499,10 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     private func flushInactiveSources() {
+        guard let recordingTime = timeline.recordingTime(for: CMClockGetTime(CMClockGetHostTimeClock()).seconds) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         processDiscordAudio(now: now)
-        do { try recorder?.flush(hostTime: CMClockGetTime(CMClockGetHostTimeClock()).seconds) }
+        do { try recorder?.flush(hostTime: recordingTime) }
         catch { reportRecordingError(error) }
         if pendingDiscordAudio.isEmpty && now - (lastAudio[.discord] ?? now) > 0.65 {
             emit(discord.finish(.discord))
@@ -452,7 +530,11 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         if micError != nil {
             micStatus = .unreadable
         } else if lastAudio[.microphone] == nil {
-            micStatus = now - (micStartedAt ?? now) > 2 ? .noBuffers : .waiting
+            micStatus = now - (micLastBufferOrStart ?? now) > 2 ? .noBuffers : .waiting
+        } else if let micZeroSince, now - micZeroSince > 5 {
+            // A muted device can send valid all-zero PCM. Let the user retry
+            // explicitly instead of repeatedly tearing down a healthy stream.
+            micStatus = .silent
         } else {
             micStatus = now - micLastVoice < 0.6 ? .voice : .quiet
         }

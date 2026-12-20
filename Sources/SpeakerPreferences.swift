@@ -32,6 +32,7 @@ struct SpeakerPreferences: View {
                 .disabled(call.campaigns.isEmpty || !call.canEditCampaign)
             }
             Section("Audio") {
+                AudioDevicePickers()
                 Picker("Recording format", selection: $call.recordingCodec) {
                     ForEach(RecordingCodec.allCases) { Text($0.label).tag($0) }
                 }
