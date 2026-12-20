@@ -30,7 +30,7 @@ final class CallNotesDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) { call.recoverFeeds() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if call.state == .idle && !call.hasPendingFeedWrites && !call.mergingSessions && !call.emptyingBin { return .terminateNow }
+        if call.state == .idle && !call.hasPendingFeedWrites && !call.mergingSessions && !call.emptyingBin && !call.importingZIP { return .terminateNow }
         guard !quitting else { return .terminateLater }
         quitting = true
         Task {
@@ -475,6 +475,9 @@ struct WorkspaceView: View {
                 HStack {
                     Text("Transcript").font(.system(size: 30, weight: .regular, design: .serif))
                     Spacer()
+                    if call.importingZIP || call.exportingZIP {
+                        ProgressView(call.importingZIP ? "Importing…" : "Exporting…").controlSize(.small)
+                    }
                     Button("Review Queue", systemImage: "checklist") {
                         selection = TranscriptSelection()
                         playback.pause()
@@ -492,6 +495,14 @@ struct WorkspaceView: View {
                             .disabled(!call.visibleLines.contains { filterSession == nil || $0.session == filterSession })
                         Button("Export to ZIP…", systemImage: "archivebox") { exportToZIP() }
                             .disabled(!hasZIPContent)
+                        Button("Import from ZIP…", systemImage: "square.and.arrow.down") {
+                            Task {
+                                if let url = await TranscriptZIP.chooseArchive() {
+                                    playback.pause()
+                                    await call.importZIP(url)
+                                }
+                            }
+                        }.disabled(!call.canEditCampaign)
                         Button("Show JSONL in Finder", systemImage: "folder") { revealFeed() }
                         SettingsLink { Label("Preferences…", systemImage: "gear") }
                         Button("Move selected session to Bin", systemImage: "trash", role: .destructive) {
@@ -502,7 +513,7 @@ struct WorkspaceView: View {
                         Label("Transcript actions", systemImage: "ellipsis.circle")
                     }
                     .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("Export or move a transcript to the Bin")
+                    .help("Import, export or move a transcript to the Bin")
                     Button("Open transcript Bin", systemImage: "trash") {
                         playback.pause()
                         selection = TranscriptSelection()
@@ -629,7 +640,7 @@ struct WorkspaceView: View {
     }
 
     private var hasZIPContent: Bool {
-        guard call.state == .idle, !call.hasPendingFeedWrites, !call.movingTranscriptRoot, !call.exportingZIP, !call.mergingSessions else {
+        guard call.canEditCampaign else {
             return false
         }
         return call.visibleLines.contains { filterSession == nil || $0.session == filterSession } ||
@@ -637,23 +648,20 @@ struct WorkspaceView: View {
     }
 
     private func exportToZIP() {
-        guard hasZIPContent else { return }
+        guard hasZIPContent, let campaign = call.selectedCampaign, let directory = call.campaignDirectory else { return }
         call.exportingZIP = true
         let lines = call.visibleLines.filter { filterSession == nil || $0.session == filterSession }
         let recordings = call.recordings.filter { filterSession == nil || $0.key == filterSession }
-        let sessionIDs = Set(lines.map(\.session)).union(recordings.keys)
-        let feeds = Dictionary(uniqueKeysWithValues: sessionIDs.compactMap { id in
-            call.feedOutput(for: id).map { (id, $0) }
-        })
         let references = call.references
         let highlights = call.highlights
-        let filename = call.selectedCampaign?.name ?? "Call Notes"
         Task {
             defer { call.exportingZIP = false }
-            guard let destination = await TranscriptZIP.chooseDestination(defaultFilename: filename) else { return }
+            guard let destination = await TranscriptZIP.chooseDestination(defaultFilename: campaign.name) else { return }
             do {
-                try await TranscriptZIP.export(to: destination, lines: lines, recordings: recordings,
-                                               feeds: feeds, references: references, highlights: highlights, sourceRecordings: call.allRecordings)
+                try await TranscriptZIP.export(to: destination, campaign: campaign,
+                                               folder: directory.appendingPathComponent(".callnotes"),
+                                               lines: lines, recordings: recordings,
+                                               references: references, highlights: highlights)
             } catch { call.warning = "Could not export the ZIP. \(error.localizedDescription)" }
         }
     }
@@ -1013,7 +1021,7 @@ private struct ReferencePanel: View {
     }
 
     private func activityButton(_ document: ReferenceDocument) -> some View {
-        Button(document.active ? "ACTIVE" : "DISACTIVE") { toggleActive(document.id) }
+        Button(document.active ? "ACTIVE" : "INACTIVE") { toggleActive(document.id) }
             .font(.caption2.weight(.semibold))
             .controlSize(.small)
             .buttonStyle(.bordered)

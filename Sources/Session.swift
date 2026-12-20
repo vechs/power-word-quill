@@ -110,7 +110,9 @@ final class CallSession: ObservableObject {
     @Published private(set) var movingTranscriptRoot = false
     @Published private(set) var emptyingBin = false
     private var emptyBinTask: Task<Void, Error>?
-    private var archiveBusy: Bool { movingTranscriptRoot || emptyingBin }
+    private var archiveBusy: Bool { movingTranscriptRoot || emptyingBin || importingZIP || exportingZIP }
+    @Published private(set) var importingZIP = false
+    private var importTask: Task<TranscriptZIP.Imported, Error>?
     @Published var exportingZIP = false
     @Published private(set) var mergingSessions = false
     private var mergeTask: Task<Void, Error>?
@@ -248,6 +250,34 @@ final class CallSession: ObservableObject {
         catch { warning = "Could not open the campaign. \(error.localizedDescription)" }
     }
 
+    func importZIP(_ url: URL) async {
+        guard canEditCampaign, let campaignStorage else {
+            warning = "Finish recording and saving before importing a ZIP."
+            return
+        }
+        cancelRouting()
+        importingZIP = true
+        let task = Task.detached(priority: .userInitiated) {
+            try TranscriptZIP.restore(url, root: campaignStorage.root)
+        }
+        importTask = task
+        defer {
+            importingZIP = false
+            importTask = nil
+        }
+        do {
+            let result = try await task.value
+            campaigns = try campaignStorage.loadCampaigns()
+            automaticWindowID = nil
+            try openCampaign(result.campaign)
+            if result.legacy {
+                warning = "Older ZIP restored from JSONL. Dates use the ZIP modification time. Highlights, hidden-entry status and campaign settings were unavailable."
+            }
+        } catch {
+            warning = "Could not import the ZIP. \(error.localizedDescription)"
+        }
+    }
+
     func createCampaign(name: String, serverName: String) throws {
         guard state == .idle, !archiveBusy, !mergingSessions, let campaignStorage else {
             throw AppError.message("Campaign storage is unavailable while recording or moving transcripts.")
@@ -260,7 +290,7 @@ final class CallSession: ObservableObject {
     }
 
     var canEditCampaign: Bool {
-        state == .idle && !archiveBusy && !hasPendingFeedWrites && !exportingZIP && !mergingSessions && rewhispering == nil
+        state == .idle && !archiveBusy && !hasPendingFeedWrites && !mergingSessions && rewhispering == nil
     }
 
     func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String]) throws {
@@ -279,7 +309,7 @@ final class CallSession: ObservableObject {
     }
 
     func changeTranscriptRoot(to root: URL) async throws {
-        guard state == .idle, !archiveBusy, !hasPendingFeedWrites, !exportingZIP, !mergingSessions, rewhispering == nil else {
+        guard state == .idle, !archiveBusy, !hasPendingFeedWrites, !mergingSessions, rewhispering == nil else {
             throw AppError.message("Finish the current recording or transcript operation before moving transcripts.")
         }
         guard root.standardizedFileURL != transcriptRoot.standardizedFileURL else { return }
@@ -315,7 +345,7 @@ final class CallSession: ObservableObject {
         UserDefaults.standard.set(campaign.id.uuidString, forKey: "selectedCampaignID")
         do {
             references = try ReferenceLibrary.load(from: selectedArchive.folder)
-            if references.documents.isEmpty {
+            if references.documents.isEmpty && !FileManager.default.fileExists(atPath: selectedArchive.folder.appendingPathComponent("References.json").path) {
                 if let previous = selectedArchive.importedPDF.existingFile {
                     references = try ReferenceLibrary.importing([previous], into: selectedArchive.folder)
                 } else if !UserDefaults.standard.bool(forKey: "migratedLegacyReference"),
@@ -697,6 +727,7 @@ final class CallSession: ObservableObject {
     }
 
     func finishForQuit() async {
+        _ = try? await importTask?.value
         _ = try? await mergeTask?.value
         _ = try? await emptyBinTask?.value
         await rewhisperTask?.value
@@ -832,7 +863,7 @@ final class CallSession: ObservableObject {
     }
 
     func canBin(_ session: UUID?) -> Bool {
-        guard let session, archive != nil, !archiveBusy, !exportingZIP, !mergingSessions else { return false }
+        guard let session, archive != nil, !archiveBusy, !mergingSessions else { return false }
         return session != sessionID && !pendingFeeds.contains(session) &&
             (recordings[session] != nil || mergedSessions[session] != nil || lines.contains { $0.session == session })
     }

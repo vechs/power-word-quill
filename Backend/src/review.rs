@@ -19,7 +19,7 @@ pub struct Entry {
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
-struct Reviewed {
+pub(crate) struct Reviewed {
     speaker: String,
     actor: Option<String>,
     text: String,
@@ -41,7 +41,7 @@ pub struct Finding {
     pub reasons: Vec<String>,
 }
 
-fn reviewed(folder: &Path) -> StorageResult<BTreeMap<Uuid, Reviewed>> {
+pub(crate) fn reviewed(folder: &Path) -> StorageResult<BTreeMap<Uuid, Reviewed>> {
     let value = archive::read_json(&folder.join("ReviewedEntries.json"))?;
     if value.is_null() {
         Ok(BTreeMap::new())

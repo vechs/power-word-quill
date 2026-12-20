@@ -21,6 +21,10 @@ enum Request {
         session: Uuid,
         name: String,
     },
+    ZipImport {
+        root: PathBuf,
+        path: PathBuf,
+    },
     CampaignList {
         root: PathBuf,
     },
@@ -141,6 +145,7 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             session,
             name,
         } => json!(archive::rename_session(&folder, session, &name)?),
+        Request::ZipImport { root, path } => json!(crate::transfer::import(&root, &path)?),
         Request::DefaultRoot => json!(campaigns::default_root()?),
         Request::CampaignList { root } => json!(campaigns::load(&root)?),
         Request::CampaignCreate {

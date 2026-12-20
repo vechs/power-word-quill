@@ -185,6 +185,7 @@ pub struct Desktop {
     references: ReferenceLibrary,
     expanded_references: BTreeSet<Uuid>,
     importing_references: bool,
+    importing_zip: bool,
     page: Page,
     search: Field,
     transcript_scroll: ScrollHandle,
@@ -360,6 +361,7 @@ impl Desktop {
             references: ReferenceLibrary::default(),
             expanded_references: BTreeSet::new(),
             importing_references: false,
+            importing_zip: false,
             page: Page::Transcript,
             search,
             transcript_scroll: ScrollHandle::new(),
@@ -428,6 +430,7 @@ impl Desktop {
         if self.live.is_none()
             && self.feeds.is_empty()
             && !self.merging
+            && !self.importing_zip
             && self.rewhispering.is_none()
         {
             return true;
@@ -447,6 +450,7 @@ impl Desktop {
                         view.live.is_none()
                             && view.feeds.is_empty()
                             && !view.merging
+                            && !view.importing_zip
                             && view.rewhispering.is_none()
                     })
                     .unwrap_or(true)
@@ -681,6 +685,7 @@ impl Desktop {
             return;
         };
         if self.live.is_some()
+            || self.importing_zip
             || self.rewhispering.is_some()
             || (!microphone_only && !matches!(self.capture, CaptureState::Sharing(_)))
         {
@@ -839,7 +844,12 @@ impl Desktop {
     }
 
     fn campaign_dialog(&mut self, id: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live.is_some() || self.merging || self.importing_references || self.assistant.busy {
+        if self.live.is_some()
+            || self.merging
+            || self.importing_zip
+            || self.importing_references
+            || self.assistant.busy
+        {
             return;
         }
         let existing = self
@@ -1027,6 +1037,7 @@ impl Desktop {
                 if self.live.is_some()
                     || !self.feeds.is_empty()
                     || self.merging
+                    || self.importing_zip
                     || self.importing_references
                     || self.rewhispering.is_some()
                 {
@@ -2059,10 +2070,91 @@ impl Desktop {
         .detach();
     }
 
+    fn import_zip(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
+        if self.importing_zip
+            || self.live.is_some()
+            || !self.feeds.is_empty()
+            || self.merging
+            || self.rewhispering.is_some()
+            || self.importing_references
+            || self.assistant.busy
+        {
+            self.error = Some("Finish recording and pending tasks before importing a ZIP.".into());
+            cx.notify();
+            return;
+        }
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import ZIP as a new campaign".into()),
+        });
+        let root = self.settings.root.clone();
+        let runtime = self.runtime.clone();
+        self.importing_zip = true;
+        self.error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let selected = prompt.await.map_err(|error| error.to_string())
+                .and_then(|paths| paths.map_err(|error| error.to_string()));
+            let result = match selected {
+                Ok(Some(mut paths)) if !paths.is_empty() => {
+                    let path = paths.remove(0);
+                    let _ = this.update(cx, |view, cx| {
+                        view.status = "Importing ZIP…".into();
+                        cx.notify();
+                    });
+                    runtime.spawn_blocking(move || {
+                        call_notes_backend::transfer::import(&root, &path)
+                            .map(Some).map_err(|error| error.to_string())
+                    }).await.map_err(|error| error.to_string()).and_then(|r| r)
+                }
+                Ok(_) => Ok(None),
+                Err(error) => Err(error),
+            };
+            let _ = this.update(cx, |view, cx| {
+                view.importing_zip = false;
+                match result {
+                    Ok(Some(imported)) => {
+                        let id = imported.campaign.id;
+                        view.campaigns.push(imported.campaign);
+                        view.campaigns.sort_by_cached_key(|c| c.name.to_lowercase());
+                        view.search.update(cx, |text, cx| text.emplace("", cx));
+                        view.page = Page::Transcript;
+                        view.select_campaign(id, cx);
+                        view.status = if imported.legacy {
+                            "Older ZIP restored. Dates use the ZIP modification time. Highlights and hidden-entry status were unavailable.".into()
+                        } else if imported.sessions == 1 {
+                            "Imported one session into a new campaign.".into()
+                        } else {
+                            format!("Imported {} sessions into a new campaign.", imported.sessions)
+                        };
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        view.error = Some(format!("Could not import the ZIP. {error}"));
+                        view.status = "Import failed".into();
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn export(&mut self, zip: bool, cx: &mut Context<Self>) {
+        if zip
+            && (self.live.is_some() || !self.feeds.is_empty() || self.merging || self.importing_zip)
+        {
+            self.error = Some("Finish recording and saving before exporting a ZIP.".into());
+            self.menu = None;
+            cx.notify();
+            return;
+        }
         let (Some(library), Some(campaign)) = (self.library(), self.current_campaign()) else {
             return;
         };
+        let campaign = campaign.clone();
         let title = campaign.name.clone();
         let references = self.references.clone();
         let visible = self.session;
@@ -2090,7 +2182,7 @@ impl Desktop {
                             destination,
                             &data,
                             visible,
-                            &title,
+                            campaign,
                             &references,
                         );
                     }
@@ -2265,7 +2357,7 @@ impl Desktop {
                                         if document.active {
                                             "ACTIVE"
                                         } else {
-                                            "DISACTIVE"
+                                            "INACTIVE"
                                         },
                                     )
                                     .text_color(rgb(if document.active { GREEN } else { MUTED }))
@@ -2371,6 +2463,7 @@ impl Desktop {
             .transcript
             .as_ref()
             .is_none_or(|t| t.sessions.len() < 2)
+            || self.importing_zip
             || self.live.is_some()
             || self.merging
             || self.rewhispering.is_some()
@@ -2598,7 +2691,7 @@ impl Desktop {
                                 button("rename-session", "Rename")
                                     .aria_label("Rename session")
                                     .on_click(cx.listener(move |view, _, window, cx| {
-                                        if view.merging {
+                                        if view.importing_zip || view.merging {
                                             return;
                                         }
                                         let Some(session) = view
@@ -2629,7 +2722,7 @@ impl Desktop {
                                 .on_click(cx.listener(|v, _, _, cx| v.merge_dialog(cx))),
                         )
                         .child(
-                            button("export", "Export  ⌄").on_click(
+                            button("export", "Import / Export  ⌄").on_click(
                                 cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Export, cx)),
                             ),
                         ),
@@ -2794,6 +2887,8 @@ impl Desktop {
                         menu_item("zip", "Export to ZIP")
                             .on_click(cx.listener(|view, _, _, cx| view.export(true, cx))),
                     )
+                    .child(label("Includes members, actors, full references, audio and JSONL history, including hidden entries.").px_3().pb_2().max_w(px(330.)).whitespace_normal())
+                    .child(menu_item("import-zip", "Import from ZIP…").on_click(cx.listener(|view, _, _, cx| view.import_zip(cx))))
             }
             _ => return None,
         })

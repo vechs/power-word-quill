@@ -1,0 +1,709 @@
+//! Portable session archives. JSONL remains the event stream. The index supplies
+//! private event identities, exact times and the other data absent from that stream.
+use crate::{
+    actors::Cast,
+    archive,
+    campaigns::{self, Campaign},
+    invalid, references, review,
+    zip_export::{self, Entry, Manifest},
+    StorageResult,
+};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+use zip::ZipArchive;
+
+const INDEX: &str = "call-notes.json";
+const VERSION: u32 = 1;
+const MAX_FILES: usize = 32768;
+const MAX_TEXT: u64 = 128 << 20;
+const MAX_TOTAL: u64 = 128 << 30;
+const CODECS: [&str; 7] = ["wav", "aiff", "mp3", "m4a", "aac", "ogg", "flac"];
+
+#[derive(Deserialize)]
+pub struct Export {
+    pub destination: PathBuf,
+    pub folder: PathBuf,
+    pub campaign: Campaign,
+    pub notes: Vec<Note>,
+}
+
+#[derive(Deserialize)]
+pub struct Note {
+    pub id: Uuid,
+    pub markdown: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Index {
+    version: u32,
+    campaign: Campaign,
+    actors: Vec<String>,
+    cast: Cast,
+    references: Vec<references::Document>,
+    reviewed: BTreeMap<Uuid, review::Reviewed>,
+    sessions: BTreeMap<Uuid, Session>,
+    recordings: BTreeMap<Uuid, Recording>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Session {
+    feed: String,
+    events: Vec<Event>,
+    highlights: Vec<Highlight>,
+    binned: BTreeSet<Uuid>,
+    removed: BTreeSet<Uuid>,
+    name: Option<String>,
+    merged: Option<Merge>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Event {
+    #[serde(rename = "lineID")]
+    line_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<Value>,
+    publish_at: f64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Highlight {
+    id: Uuid,
+    #[serde(rename = "lineID")]
+    line: Uuid,
+    location: u32,
+    length: u32,
+    quote: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Merge {
+    name: String,
+    start: f64,
+    last_transcribed: f64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Recording {
+    name: String,
+    start: f64,
+}
+
+#[derive(Serialize)]
+pub struct Imported {
+    pub campaign: Campaign,
+    pub legacy: bool,
+    pub sessions: usize,
+}
+
+fn read<T: DeserializeOwned + Default>(path: &Path) -> StorageResult<T> {
+    Ok(serde_json::from_value::<Option<T>>(archive::read_json(path)?)?.unwrap_or_default())
+}
+
+fn speech(seq: usize, line: &Value) -> Value {
+    let start = ((line["time"].as_f64().unwrap_or_default()
+        - line["sessionStart"].as_f64().unwrap_or_default())
+        * 1000.)
+        .round() as u64;
+    let mut record = json!({"type":"speech","seq":seq,"start_ms":start,
+        "end_ms":start.saturating_add(line["durationMs"].as_u64().unwrap_or_default()),
+        "speaker":line["speaker"],"actor":line["actor"],"text":line["text"]});
+    if let Some(offset) = line["recordingOffset"].as_f64() {
+        record["recording_offset_ms"] = json!((offset * 1000.).round() as u64);
+    }
+    if !line["audioSessionID"].is_null() {
+        record["audio_session_id"] = line["audioSessionID"].clone();
+    }
+    if line["speakerDurationsMs"]
+        .as_object()
+        .is_some_and(|m| m.len() > 1)
+    {
+        record["speaker_durations_ms"] = line["speakerDurationsMs"].clone();
+    }
+    record
+}
+
+fn snapshot(
+    folder: &Path,
+    id: Uuid,
+    feed: String,
+    entries: &mut Vec<Entry>,
+    audio: &mut BTreeSet<Uuid>,
+) -> StorageResult<Session> {
+    let package = archive::package(folder, id);
+    let mut session = Session {
+        feed,
+        events: vec![],
+        highlights: read(&package.join("highlights.json"))?,
+        binned: read(&package.join("binned-entries.json"))?,
+        removed: read(&package.join("removed-entries.json"))?,
+        name: read(&package.join("session-name.json"))?,
+        merged: read(&package.join("merged-session.json"))?,
+    };
+    let output = folder
+        .parent()
+        .ok_or_else(|| invalid("Missing campaign directory."))?
+        .join(format!("{}.jsonl", id.to_string().to_uppercase()));
+    let mut records = archive::read_complete_lines(&output)?;
+    let mut known = BTreeSet::new();
+    for raw in archive::read_complete_lines(&package.join("feed-journal.jsonl"))? {
+        let mut entry: Value = serde_json::from_str(&raw)?;
+        let record = entry
+            .get_mut("record")
+            .ok_or_else(|| invalid("Missing journal record."))?
+            .take();
+        let event: Event = serde_json::from_value(entry)?;
+        if let Some(published) = records.get(session.events.len()) {
+            if serde_json::from_str::<Value>(published)? != record {
+                return Err(invalid("The JSONL feed differs from the session journal."));
+            }
+        } else {
+            records.push(record.to_string());
+        }
+        known.insert(event.line_id);
+        session.events.push(event);
+    }
+    if records.len() != session.events.len() {
+        return Err(invalid(
+            "The session has published records without a matching journal.",
+        ));
+    }
+    audio.insert(id);
+    for line in archive::load_scope(folder, Some(id))? {
+        let line_id = archive::line_id(&line, "id").ok_or_else(|| invalid("Missing line ID."))?;
+        if session.binned.contains(&line_id) {
+            continue;
+        }
+        if let Some(source) = archive::line_id(&line, "audioSessionID") {
+            audio.insert(source);
+        }
+        // Pre-feed rows have no sequence yet. Add them only to the portable copy.
+        if known.insert(line_id) {
+            records.push(speech(records.len() + 1, &line).to_string());
+            session.events.push(Event {
+                line_id,
+                publish_at: line["time"].as_f64().unwrap_or_default(),
+                line: Some(line),
+            });
+        }
+    }
+    let mut text = records.join("\n");
+    if !records.is_empty() {
+        text.push('\n');
+    }
+    entries.push(Entry::Text {
+        name: session.feed.clone(),
+        text,
+    });
+    Ok(session)
+}
+
+pub fn export(request: Export) -> StorageResult<()> {
+    let Export {
+        destination,
+        folder,
+        campaign,
+        notes,
+    } = request;
+    if notes.is_empty() {
+        return Err(invalid("Choose a session with a transcript or recording."));
+    }
+    let mut entries = Vec::new();
+    let mut audio = BTreeSet::new();
+    let mut index = Index {
+        version: VERSION,
+        campaign,
+        actors: read(&folder.join("actors.json"))?,
+        cast: read(&folder.join("Cast.json"))?,
+        references: references::Library::load(&folder)?.documents,
+        reviewed: review::reviewed(&folder)?,
+        sessions: BTreeMap::new(),
+        recordings: BTreeMap::new(),
+    };
+    let mut lines = BTreeSet::new();
+    for Note { id, markdown } in notes {
+        let prefix = id.to_string().to_uppercase();
+        entries.push(Entry::Text {
+            name: format!("{prefix}/transcript.md"),
+            text: markdown,
+        });
+        let session = snapshot(
+            &folder,
+            id,
+            format!("{prefix}/{prefix}.jsonl"),
+            &mut entries,
+            &mut audio,
+        )?;
+        lines.extend(session.events.iter().map(|event| event.line_id));
+        index.sessions.insert(id, session);
+    }
+    index
+        .cast
+        .stages
+        .retain(|id, _| index.sessions.contains_key(id));
+    index.reviewed.retain(|id, _| lines.contains(id));
+    for id in audio {
+        for base in [
+            folder.clone(),
+            folder.join("SharedAudio"),
+            folder.join("Bin"),
+        ] {
+            let package = archive::package(&base, id);
+            let Some(start) = read::<Option<f64>>(&package.join("recording-start.json"))? else {
+                continue;
+            };
+            let mut codec = read::<Option<String>>(&package.join("recording-format.json"))?
+                .unwrap_or_else(|| "wav".into());
+            if !CODECS.contains(&codec.as_str()) {
+                return Err(invalid("Unknown recording format."));
+            }
+            if !package.join(format!("recording.{codec}")).is_file() {
+                codec = "wav".into();
+            }
+            let path = package.join(format!("recording.{codec}"));
+            if !path.is_file() {
+                continue;
+            }
+            let name = format!("{}/recording.{codec}", id.to_string().to_uppercase());
+            entries.push(Entry::File {
+                name: name.clone(),
+                path,
+            });
+            index.recordings.insert(id, Recording { name, start });
+            break;
+        }
+    }
+    // Keep export and import limits symmetric so we never produce an unreadable bundle.
+    let text = serde_json::to_string(&index)?;
+    let mut total = text.len() as u64;
+    let mut feeds = 0u64;
+    for entry in &entries {
+        total = total.saturating_add(match entry {
+            Entry::File { path, .. } => path.metadata()?.len(),
+            Entry::Text { name, text } => {
+                if name.ends_with(".jsonl") {
+                    feeds = feeds.saturating_add(text.len() as u64);
+                }
+                text.len() as u64
+            }
+        });
+    }
+    if entries.len() >= MAX_FILES
+        || total > MAX_TOTAL
+        || feeds > MAX_TEXT
+        || text.len() as u64 > MAX_TEXT
+    {
+        return Err(invalid(
+            "This campaign is too large for one ZIP. Export sessions separately.",
+        ));
+    }
+    entries.push(Entry::Text {
+        name: INDEX.into(),
+        text,
+    });
+    zip_export::write_archive(Manifest {
+        destination,
+        entries,
+    })
+}
+
+fn inspect(zip: &mut ZipArchive<File>) -> StorageResult<Vec<String>> {
+    let mut seen = BTreeSet::new();
+    let mut names = vec![];
+    let mut remaining = MAX_TOTAL;
+    let mut metadata = MAX_TEXT * 2;
+    if zip.len() > MAX_FILES {
+        return Err(invalid("Too many files in this ZIP."));
+    }
+    for i in 0..zip.len() {
+        let file = zip.by_index_raw(i)?;
+        let name = file.name();
+        if file.enclosed_name().is_none()
+            || name.contains(['\\', ':', '\0'])
+            || file.is_symlink()
+            || name
+                .trim_end_matches('/')
+                .split('/')
+                .any(|s| matches!(s, "" | "." | ".."))
+            || !seen.insert(name.to_lowercase())
+        {
+            return Err(invalid("Unsafe or duplicate ZIP entry."));
+        }
+        if file.is_dir() {
+            continue;
+        }
+        remaining = remaining
+            .checked_sub(file.size())
+            .ok_or_else(|| invalid("The ZIP exceeds 128 GiB."))?;
+        if name == INDEX || name.ends_with(".jsonl") {
+            metadata = metadata
+                .checked_sub(file.size())
+                .ok_or_else(|| invalid("Too much transcript data in this ZIP."))?;
+        }
+        names.push(name.to_owned());
+    }
+    Ok(names)
+}
+
+// Never extract to an archive-supplied path. Limit the actual decompressed
+// bytes too, and read to EOF so that the ZIP reader verifies the CRC.
+fn copy(
+    zip: &mut ZipArchive<File>,
+    name: &str,
+    max: u64,
+    mut out: impl Write,
+) -> StorageResult<()> {
+    let file = zip.by_name(name)?;
+    let size = file.size();
+    if size > max || io::copy(&mut file.take(size + 1), &mut out)? != size {
+        return Err(invalid("Invalid or oversized file in ZIP."));
+    }
+    Ok(())
+}
+
+fn text(zip: &mut ZipArchive<File>, name: &str) -> StorageResult<String> {
+    let mut bytes = vec![];
+    copy(zip, name, MAX_TEXT, &mut bytes)?;
+    Ok(String::from_utf8(bytes)?)
+}
+
+fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
+    let mut sessions = BTreeMap::new();
+    let mut recordings = BTreeMap::new();
+    for name in names {
+        let Some((folder, file)) = name.split_once('/') else {
+            continue;
+        };
+        let Ok(id) = folder.parse::<Uuid>() else {
+            continue;
+        };
+        let Some((stem, ext)) = file.rsplit_once('.') else {
+            continue;
+        };
+        let own = stem.parse::<Uuid>().ok() == Some(id);
+        if ext == "jsonl" && (own || stem.eq_ignore_ascii_case("transcript")) {
+            if sessions
+                .insert(
+                    id,
+                    Session {
+                        feed: name.clone(),
+                        ..Default::default()
+                    },
+                )
+                .is_some()
+            {
+                return Err(invalid("The ZIP has conflicting session feeds."));
+            }
+        } else if CODECS.contains(&ext) {
+            let source = if stem.eq_ignore_ascii_case("recording") {
+                id
+            } else if let Ok(source) = stem.parse() {
+                source
+            } else {
+                continue;
+            };
+            recordings.insert(
+                source,
+                Recording {
+                    name: name.clone(),
+                    start,
+                },
+            );
+        }
+    }
+    Ok(Index {
+        version: 0,
+        campaign: Campaign {
+            id: Uuid::new_v4(),
+            name: "Imported transcripts".into(),
+            server_name: "Imported".into(),
+            channel_members: vec![],
+            default_actors: BTreeMap::new(),
+        },
+        actors: vec![],
+        cast: Cast::default(),
+        references: vec![],
+        reviewed: BTreeMap::new(),
+        sessions,
+        recordings,
+    })
+}
+
+fn valid_time(time: f64) -> bool {
+    time.abs() < 250_000_000_000.
+}
+
+fn valid_line(line: &Value, id: Uuid, session: Uuid) -> bool {
+    archive::line_id(line, "id") == Some(id)
+        && archive::line_id(line, "session") == Some(session)
+        && line["sessionStart"].as_f64().is_some_and(valid_time)
+        && line["time"].as_f64().is_some_and(valid_time)
+        && matches!(line["source"].as_str(), Some("Microphone" | "Discord"))
+        && line["speaker"].is_string()
+        && line["text"].is_string()
+        && ["actor", "originalText"]
+            .iter()
+            .all(|k| line[k].is_null() || line[k].is_string())
+        && ["audioSessionID", "originLineID"]
+            .iter()
+            .all(|k| line[k].is_null() || archive::line_id(line, k).is_some())
+        && (line["recordingOffset"].is_null()
+            || line["recordingOffset"].as_f64().is_some_and(valid_time))
+        && (line["durationMs"].is_null()
+            || line["durationMs"]
+                .as_u64()
+                .is_some_and(|n| n < i64::MAX as u64))
+        && durations(&line["speakerDurationsMs"])
+}
+
+fn durations(value: &Value) -> bool {
+    value.is_null()
+        || value.as_object().is_some_and(|map| {
+            map.values()
+                .all(|v| v.as_u64().is_some_and(|n| n < i64::MAX as u64))
+        })
+}
+
+fn journal(
+    id: Uuid,
+    events: &[Event],
+    records: &[String],
+    seen: &mut BTreeSet<Uuid>,
+) -> StorageResult<Vec<u8>> {
+    if events.len() != records.len() {
+        return Err(invalid("The ZIP is missing transcript events."));
+    }
+    let mut targets = BTreeMap::new();
+    let mut manuals = BTreeSet::new();
+    let mut bytes = vec![];
+    for (index, (event, raw)) in events.iter().zip(records).enumerate() {
+        let record: Value = serde_json::from_str(raw)?;
+        let seq = index as u64 + 1;
+        let valid = record["seq"].as_u64() == Some(seq)
+            && valid_time(event.publish_at)
+            && ["speaker", "text", "actor", "after_type"]
+                .iter()
+                .all(|k| record[k].is_null() || record[k].is_string())
+            && [
+                "ref",
+                "after",
+                "manual",
+                "start_ms",
+                "end_ms",
+                "recording_offset_ms",
+            ]
+            .iter()
+            .all(|k| {
+                record[k].is_null() || record[k].as_u64().is_some_and(|v| v < i64::MAX as u64 - 1)
+            })
+            && (record["audio_session_id"].is_null()
+                || archive::line_id(&record, "audio_session_id").is_some())
+            && durations(&record["speaker_durations_ms"]);
+        let link = match (
+            record["type"].as_str(),
+            record["manual"].as_u64(),
+            &event.line,
+        ) {
+            (Some("speech"), None, Some(_)) => record["start_ms"]
+                .as_u64()
+                .zip(record["end_ms"].as_u64())
+                .is_some_and(|(a, b)| a <= b),
+            (Some("correction"), Some(manual), Some(_)) => {
+                let after = record["after"].as_u64().unwrap_or_default();
+                let anchor = match record["after_type"].as_str() {
+                    Some("seq") => targets.contains_key(&after),
+                    Some("manual") => manuals.contains(&after),
+                    _ => false,
+                };
+                anchor && manual > 0 && manuals.insert(manual)
+            }
+            (Some("correction"), None, None) => {
+                record["ref"].as_u64().and_then(|r| targets.get(&r)) == Some(&event.line_id)
+            }
+            _ => false,
+        };
+        if !valid || !link {
+            return Err(invalid(format!(
+                "Invalid transcript event {seq} in the ZIP."
+            )));
+        }
+        if let Some(line) = &event.line {
+            if !seen.insert(event.line_id)
+                || !valid_line(line, event.line_id, id)
+                || ["speaker", "text", "actor"]
+                    .iter()
+                    .any(|key| record[key] != line[key])
+            {
+                return Err(invalid(format!(
+                    "Invalid transcript row at sequence {seq}."
+                )));
+            }
+            targets.insert(seq, event.line_id);
+        }
+        let mut entry = serde_json::to_value(event)?;
+        entry["record"] = record;
+        serde_json::to_writer(&mut bytes, &entry)?;
+        bytes.push(b'\n');
+    }
+    Ok(bytes)
+}
+
+fn store(package: &Path, name: &str, value: &impl Serialize) -> StorageResult<()> {
+    archive::write_json(&package.join(name), &serde_json::to_value(value)?)
+}
+
+pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
+    let file = File::open(path)?;
+    let fallback_start = file
+        .metadata()?
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        - 978307200.;
+    let mut zip = ZipArchive::new(file)?;
+    let names = inspect(&mut zip)?;
+    let legacy = !names.iter().any(|name| name == INDEX);
+    let mut index = if legacy {
+        legacy_index(&names, fallback_start)?
+    } else {
+        let index: Index = serde_json::from_str(&text(&mut zip, INDEX)?)?;
+        if index.version != VERSION {
+            return Err(invalid(
+                "Unsupported Call Notes ZIP version. Update Call Notes and try again.",
+            ));
+        }
+        index
+    };
+    if index.sessions.is_empty() {
+        return Err(invalid("No Call Notes sessions found in this ZIP."));
+    }
+    archive::directory(root)?;
+    let stage = tempfile::tempdir_in(root)?;
+    let folder = stage.path().join(".callnotes");
+    let mut seen = BTreeSet::new();
+    let mut sources = BTreeSet::new();
+    let mut used = BTreeSet::new();
+    for (&id, session) in &mut index.sessions {
+        if !session.feed.ends_with(".jsonl") || !used.insert(session.feed.clone()) {
+            return Err(invalid("Invalid session feed in ZIP."));
+        }
+        let feed = text(&mut zip, &session.feed)?;
+        if !feed.is_empty() && !feed.ends_with('\n') {
+            return Err(invalid("The ZIP contains an incomplete transcript."));
+        }
+        let records: Vec<String> = feed.lines().map(str::to_owned).collect();
+        if legacy {
+            let raw = campaigns::recover_records(id, fallback_start, records.clone())?;
+            session.events = serde_json::Deserializer::from_slice(&raw)
+                .into_iter::<Event>()
+                .collect::<Result<_, _>>()?;
+        }
+        if legacy && records.is_empty() && !index.recordings.contains_key(&id) {
+            return Err(invalid(
+                "This ZIP contains an empty session without a recording.",
+            ));
+        }
+        let bytes = journal(id, &session.events, &records, &mut seen)?;
+        let ids: BTreeSet<_> = session.events.iter().map(|event| event.line_id).collect();
+        session.binned.retain(|line| ids.contains(line));
+        session.removed.retain(|line| ids.contains(line));
+        session
+            .highlights
+            .retain(|h| ids.contains(&h.line) && !session.removed.contains(&h.line));
+        sources.insert(id);
+        sources.extend(
+            session
+                .events
+                .iter()
+                .filter_map(|e| archive::line_id(e.line.as_ref()?, "audioSessionID")),
+        );
+        let package = archive::prepare_package(&folder, id)?;
+        fs::write(package.join("feed-journal.jsonl"), bytes)?;
+        fs::write(
+            stage
+                .path()
+                .join(format!("{}.jsonl", id.to_string().to_uppercase())),
+            feed,
+        )?;
+        store(&package, "highlights.json", &session.highlights)?;
+        store(&package, "binned-entries.json", &session.binned)?;
+        store(&package, "removed-entries.json", &session.removed)?;
+        if let Some(name) = &session.name {
+            archive::rename_session(&folder, id, name)?;
+        }
+        if let Some(merged) = &session.merged {
+            if !valid_time(merged.start) || !valid_time(merged.last_transcribed) {
+                return Err(invalid("Invalid merged session time."));
+            }
+            store(&package, "merged-session.json", merged)?;
+        }
+    }
+    for (id, recording) in index.recordings {
+        if !sources.contains(&id)
+            || !used.insert(recording.name.clone())
+            || !valid_time(recording.start)
+        {
+            return Err(invalid("Unexpected recording in ZIP."));
+        }
+        let codec = recording
+            .name
+            .rsplit_once('.')
+            .map(|(_, ext)| ext)
+            .filter(|ext| CODECS.contains(ext))
+            .ok_or_else(|| invalid("Unsupported recording format in ZIP."))?;
+        let base = if index.sessions.contains_key(&id) {
+            folder.clone()
+        } else {
+            folder.join("SharedAudio")
+        };
+        let package = archive::prepare_package(&base, id)?;
+        let output = File::create_new(package.join(format!("recording.{codec}")))?;
+        copy(&mut zip, &recording.name, MAX_TOTAL, output)?;
+        store(&package, "recording-start.json", &recording.start)?;
+        store(&package, "recording-format.json", &codec)?;
+    }
+    if legacy {
+        let lines = archive::load(&folder)?;
+        index.campaign.channel_members = lines
+            .iter()
+            .filter_map(|line| line["speaker"].as_str())
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        index.actors = lines
+            .iter()
+            .filter_map(|line| line["actor"].as_str())
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+    }
+    index
+        .cast
+        .stages
+        .retain(|id, _| index.sessions.contains_key(id));
+    index.reviewed.retain(|id, _| seen.contains(id));
+    store(&folder, "actors.json", &index.actors)?;
+    store(&folder, "Cast.json", &index.cast)?;
+    store(&folder, "ReviewedEntries.json", &index.reviewed)?;
+    references::Library::save(&folder, &index.references)?;
+    let campaign = campaigns::install_import(root, stage.path(), index.campaign)?;
+    Ok(Imported {
+        campaign,
+        legacy,
+        sessions: index.sessions.len(),
+    })
+}
+
+#[cfg(test)]
+mod tests;
