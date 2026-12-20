@@ -147,20 +147,47 @@ fn dispatch(request: Request) -> StorageResult<Value> {
         Request::ReferenceRename { folder, id, title } => {
             json!(references::Library::rename(&folder, id, &title)?.documents)
         }
-        Request::ReviewScan { folder, entries, speakers, actors } => {
+        Request::ReviewScan {
+            folder,
+            entries,
+            speakers,
+            actors,
+        } => {
             let library = references::Library::load(&folder)?;
-            json!(crate::review::scan(&folder, &entries, &speakers, &actors, &library)?)
+            json!(crate::review::scan(
+                &folder, &entries, &speakers, &actors, &library
+            )?)
         }
         Request::ReviewMark { folder, entry } => {
             crate::review::mark(&folder, &entry)?;
             json!(true)
         }
         #[cfg(feature = "whisper")]
-        Request::Rewhisper { ffmpeg, model, use_gpu, clip, review_gap } => {
+        Request::Rewhisper {
+            ffmpeg,
+            model,
+            use_gpu,
+            clip,
+            review_gap,
+        } => {
             use crate::whisper::Acceleration;
-            let acceleration = if use_gpu { Acceleration::Auto } else { Acceleration::Cpu };
-            let result = crate::rewhisper::review(|| std::process::Command::new(&ffmpeg), &model, acceleration, clip, review_gap)?;
-            if review_gap { json!(result) } else { json!(result.text) }
+            let acceleration = if use_gpu {
+                Acceleration::Auto
+            } else {
+                Acceleration::Cpu
+            };
+            let result = crate::rewhisper::review(
+                || std::process::Command::new(&ffmpeg),
+                &model,
+                acceleration,
+                clip,
+                review_gap,
+            )?;
+            if review_gap {
+                json!(result)
+            } else {
+                json!(result.text)
+            }
         }
         Request::MigrateLegacy {
             root,

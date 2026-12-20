@@ -48,6 +48,7 @@ struct TranscriptPanelRow: Identifiable {
     let line: TranscriptLine
     let startsPanel: Bool
     let endsPanel: Bool
+    let startsDay: Bool
 
     var id: UUID { line.id }
 
@@ -58,17 +59,21 @@ struct TranscriptPanelRow: Identifiable {
         var rows: [Self] = []
         var visible: [TranscriptLine] = []
         var last: TranscriptLine?
+        let calendar = Calendar.current
 
         func finishPanel() {
             for (index, line) in visible.enumerated() {
-                rows.append(Self(line: line, startsPanel: index == 0, endsPanel: index == visible.count - 1))
+                let startsDay = separateDays && index == 0 &&
+                    (rows.last.map { !calendar.isDate($0.line.time, inSameDayAs: line.time) } ?? true)
+                rows.append(Self(line: line, startsPanel: index == 0, endsPanel: index == visible.count - 1,
+                                 startsDay: startsDay))
             }
             visible.removeAll(keepingCapacity: true)
         }
 
         for line in lines {
             if let last, !last.sharesPanel(with: line) ||
-                (separateDays && !Calendar.current.isDate(last.time, inSameDayAs: line.time)) { finishPanel() }
+                (separateDays && !calendar.isDate(last.time, inSameDayAs: line.time)) { finishPanel() }
             if including(line) { visible.append(line) }
             last = line
         }

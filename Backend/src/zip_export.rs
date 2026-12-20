@@ -117,7 +117,10 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Writes the manifest's ZIP. The input must be a nul-terminated UTF-8 string.
+/// Writes the manifest's ZIP.
+///
+/// # Safety
+/// The input must be a valid NUL-terminated string for the duration of this call.
 /// Returns null on success or a string released with `call_notes_storage_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cn_zip_export(manifest: *const c_char) -> *mut c_char {

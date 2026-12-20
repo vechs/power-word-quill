@@ -102,12 +102,20 @@ final class CallSession: ObservableObject {
         let preview: TranscriptLine
         let offset: TimeInterval
     }
-    @Published private(set) var mergedSessions: [UUID: MergedSessionMetadata] = [:]
+    @Published private(set) var mergedSessions: [UUID: MergedSessionMetadata] = [:] {
+        didSet { cachedSessions = nil }
+    }
     @Published private(set) var binnedMergedSessions: [UUID: MergedSessionMetadata] = [:]
     @Published private(set) var identifyingDiscordServer = false
     var selectedCampaign: Campaign? { campaigns.first { $0.id == selectedCampaignID } }
     var campaignDirectory: URL? { selectedCampaign.map { transcriptRoot.appendingPathComponent($0.name, isDirectory: true) } }
-    @Published private(set) var lines: [TranscriptLine] = []
+    @Published private(set) var lines: [TranscriptLine] = [] {
+        didSet { cachedPanels = nil; cachedSessions = nil }
+    }
+    // Live audio meters and previews publish much more frequently than text.
+    // Keep only the active search and session list, never a history of queries.
+    private var cachedPanels: (session: UUID?, query: String, calendar: Calendar, rows: [TranscriptPanelRow])?
+    private var cachedSessions: (calendar: Calendar, list: [TranscriptSession])?
     @Published var recordingCodec = RecordingCodec(
         rawValue: UserDefaults.standard.string(forKey: "recordingCodec") ?? ""
     ) ?? RecordingCodec.platformDefault {
@@ -133,16 +141,22 @@ final class CallSession: ObservableObject {
     )
     @Published private var pendingFeeds: Set<UUID> = []
     @Published private(set) var binnedLines: [TranscriptLine] = []
-    @Published private var binnedEntriesBySession: [UUID: Set<UUID>] = [:]
+    @Published private var binnedEntriesBySession: [UUID: Set<UUID>] = [:] {
+        didSet { cachedPanels = nil }
+    }
 
     var visibleLines: [TranscriptLine] { lines.filter { !isEntryBinned($0) } }
     var binnedEntries: [TranscriptLine] { lines.reversed().filter(isEntryBinned) }
     @Published private(set) var highlights: [UUID: [TranscriptHighlight]] = [:]
-    @Published private(set) var recordings: [UUID: TranscriptRecording] = [:]
+    @Published private(set) var recordings: [UUID: TranscriptRecording] = [:] {
+        didSet { cachedSessions = nil }
+    }
     @Published private(set) var binnedRecordings: [UUID: TranscriptRecording] = [:]
     @Published private(set) var recordingAudio = false
     @Published private(set) var lastRecordedSession: UUID?
-    @Published private(set) var references = ReferenceLibrary()
+    @Published private(set) var references = ReferenceLibrary() {
+        didSet { cachedPanels = nil }
+    }
     @Published private(set) var regions: [SpeakerRegion] = []
     @Published private(set) var preview: CGImage?
     @Published private(set) var active: Set<String> = []
@@ -690,8 +704,7 @@ final class CallSession: ObservableObject {
         }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw AppError.message("Enter a name for the merged session.") }
-        let sessions = TranscriptSession.list(lines: lines, recordings: recordings, merged: mergedSessions)
-            .filter { ids.contains($0.id) }
+        let sessions = transcriptSessions.filter { ids.contains($0.id) }
         guard sessions.count >= 2 else { throw AppError.message("Choose at least two sessions to merge.") }
         let id = UUID()
         guard let output = feedOutput(for: id) else { throw AppError.message("Campaign storage is unavailable.") }
@@ -866,6 +879,32 @@ final class CallSession: ObservableObject {
     func transcriptRows(session: UUID?) -> [TranscriptLine] {
         if let session { return lines.filter { $0.session == session } }
         return TranscriptLine.hidingMergedCopies(lines, isBinned: isEntryBinned)
+    }
+
+    var transcriptSessions: [TranscriptSession] {
+        let calendar = Calendar.current
+        if let cachedSessions, cachedSessions.calendar == calendar { return cachedSessions.list }
+        let list = TranscriptSession.list(lines: lines, recordings: recordings, merged: mergedSessions)
+        cachedSessions = (calendar, list)
+        return list
+    }
+
+    func transcriptPanels(session: UUID?, query: String) -> [TranscriptPanelRow] {
+        let calendar = Calendar.current
+        if let cachedPanels, cachedPanels.session == session, cachedPanels.query == query,
+           cachedPanels.calendar == calendar { return cachedPanels.rows }
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let rows = TranscriptPanelRow.layout(transcriptRows(session: session), separateDays: session == nil) { line in
+            guard !isEntryBinned(line) else { return false }
+            if words.isEmpty { return true }
+            let dialogue = "\(line.speaker) \(line.actor ?? "") \(line.source.rawValue) \(line.text)"
+            let remaining = words.filter { !dialogue.localizedStandardContains($0) }
+            if remaining.isEmpty { return true }
+            let headings = references.references(in: line.text).compactMap(references.exportHeading).joined(separator: " ")
+            return remaining.allSatisfy { headings.localizedStandardContains($0) }
+        }
+        cachedPanels = (session, query, calendar, rows)
+        return rows
     }
 
     func reviewQueue(session: UUID?) async throws -> [ReviewFinding] {

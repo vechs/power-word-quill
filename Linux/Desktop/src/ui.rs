@@ -174,7 +174,7 @@ pub struct Desktop {
     review_queue: Option<ReviewQueue>,
     review_scroll: ScrollHandle,
     actor: Field,
-    passages: BTreeMap<Uuid, Field>,
+    passages: BTreeMap<Uuid, (Field, Vec<Citation>)>,
     highlight_menu: Option<(Uuid, std::ops::Range<usize>)>,
     menu: Option<Menu>,
     dialog: Option<Dialog>,
@@ -187,6 +187,7 @@ pub struct Desktop {
     active_names: Vec<String>,
     mic_voice: Option<bool>,
     live: Option<ActiveRecording>,
+    writer: store::LiveWriter,
     feeds: BTreeMap<Uuid, Library>,
     player: Option<Child>,
     playback: Option<Playback>,
@@ -348,6 +349,7 @@ impl Desktop {
             active_names: Vec::new(),
             mic_voice: None,
             live: None,
+            writer: Default::default(),
             feeds: BTreeMap::new(),
             player: None,
             playback: None,
@@ -484,6 +486,7 @@ impl Desktop {
 
     fn load_references(&mut self, cx: &mut Context<Self>) {
         self.expanded_references.clear();
+        self.passages.clear();
         self.references = self
             .library()
             .and_then(|library| self.result(ReferenceLibrary::load(&library.folder), cx))
@@ -689,17 +692,23 @@ impl Desktop {
                         .and_then(|campaign| campaign.default_actor(speaker))
                         .map(str::to_owned);
                 }
-                let result = (|| {
-                    let mut feed = Feed::open(&library, id)?;
+                let result = self.writer.update(&library, id, |feed| {
                     feed.speech(&line, store::now() + 3.)?;
                     if let Some(speaker) = dominant {
                         feed.correct(line.id, json!({"speaker":speaker}))?;
+                        line.speaker = speaker;
                     }
                     Ok(())
-                })();
+                });
                 if self.result(result, cx).is_some() {
                     self.feeds.insert(id, library);
-                    self.reload(cx);
+                    if !self
+                        .transcript
+                        .as_mut()
+                        .is_some_and(|data| data.append_live(line))
+                    {
+                        self.reload(cx);
+                    }
                     if self.follow_live
                         && self.page == Page::Transcript
                         && self.search.read(cx).as_str().trim().is_empty()
@@ -711,6 +720,7 @@ impl Desktop {
             }
             media::Event::Finished(error) => {
                 self.live = None;
+                self.writer = Default::default();
                 self.mic_voice = None;
                 self.active_names.clear();
                 self.error = error;
@@ -739,10 +749,16 @@ impl Desktop {
     fn publish_feeds(&mut self, cx: &mut Context<Self>) {
         let feeds = std::mem::take(&mut self.feeds);
         for (session, library) in feeds {
-            match Feed::open(&library, session).and_then(|mut feed| {
+            let publish = |feed: &mut Feed| {
                 feed.publish_due(store::now())?;
                 Ok(feed.pending())
-            }) {
+            };
+            let result = if self.live.as_ref().is_some_and(|live| live.id == session) {
+                self.writer.update(&library, session, publish)
+            } else {
+                Feed::open(&library, session).and_then(|mut feed| publish(&mut feed))
+            };
+            match result {
                 Ok(true) => {
                     self.feeds.insert(session, library);
                 }
@@ -1116,21 +1132,25 @@ impl Desktop {
                 .rposition(|line| !same(line))
                 .map_or(0, |pos| pos + 1)
         };
-        let result = (|| {
-            for item in lines[start..]
-                .iter()
-                .take_while(|other| same(other))
-                .filter(|item| !transcript.binned.contains(&item.id))
-            {
-                if actor && item.actor != value {
-                    library.correct(item, json!({"actor": value}))?;
+        let affected: Vec<_> = lines[start..]
+            .iter()
+            .copied()
+            .take_while(|other| same(other))
+            .filter(|item| !transcript.binned.contains(&item.id))
+            .filter(|item| {
+                if actor {
+                    item.actor != value
+                } else {
+                    value.as_ref().is_some_and(|name| *name != item.speaker)
                 }
-                if !actor && value.as_ref().is_some_and(|name| *name != item.speaker) {
-                    library.correct(item, json!({"speaker":value}))?;
-                }
-            }
-            Ok(())
-        })();
+            })
+            .collect();
+        let patch = if actor {
+            json!({"actor":value})
+        } else {
+            json!({"speaker":value})
+        };
+        let result = library.correct_many(line.session, &affected, patch);
         self.result(result, cx);
         self.menu = None;
         self.reload(cx);
@@ -2008,6 +2028,7 @@ impl Desktop {
                 view.importing_references = false;
                 match result {
                     Ok(Some(references)) if view.active == campaign => {
+                        view.passages.clear();
                         view.references = references;
                         view.page = Page::Reference;
                         view.error = None;
@@ -2161,6 +2182,7 @@ impl Desktop {
         };
         let result = ReferenceLibrary::rename(&library.folder, *document, title.read(cx).as_str());
         if let Some(references) = self.result(result, cx) {
+            self.passages.clear();
             self.references = references;
             self.dialog = None;
             self.error = None;
@@ -2728,16 +2750,20 @@ impl Desktop {
 
     fn transcript_row(&mut self, line: &Line, cx: &mut Context<Self>) -> Div {
         let id = line.id;
-        let text = self
-            .passages
-            .entry(id)
-            .or_insert_with(|| field(line.text.clone(), cx))
-            .clone();
+        // Matching a document library per rendered row on every meter tick
+        // scales poorly during capture. Invalidate when the text or library changes.
+        let (text, links) = self.passages.entry(id).or_insert_with(|| {
+            (
+                field(line.text.clone(), cx),
+                self.references.matches(&line.text),
+            )
+        });
         if text.read(cx).as_str() != line.text {
             text.update(cx, |text, cx| text.emplace(&line.text, cx));
+            *links = self.references.matches(&line.text);
         }
+        let reference_links = links.clone();
         let selected_text = text.clone();
-        let playable = line.clone();
         let rewhisper_enabled = self.live.is_none() && !self.merging && self.rewhispering.is_none();
         let rewhisper_label = if self.rewhispering == Some(id) {
             "Rewhispering…"
@@ -2745,7 +2771,6 @@ impl Desktop {
             "Rewhisper this entry from its recording"
         };
         let actor_label = line.actor.clone().unwrap_or_else(|| "Actor".into());
-        let reference_links = self.references.matches(&line.text);
         div()
             .flex()
             .flex_col()
@@ -2768,7 +2793,9 @@ impl Desktop {
                                 button(SharedString::from(format!("play-{id}")), "▶")
                                     .aria_label("Play audio at this time")
                                     .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.play_line(playable.clone(), false, cx)
+                                        if let Some(playable) = view.line(id).cloned() {
+                                            view.play_line(playable, false, cx)
+                                        }
                                     })),
                             ),
                     )
