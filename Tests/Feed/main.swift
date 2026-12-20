@@ -291,3 +291,27 @@ for key in ["openai", "gemini", "claude"] {
     check(presets[key]?.first?.isEmpty == false, "Each provider has a default model from the shared backend")
 }
 print("PASS: provider menus use the shared Rust model presets")
+
+// Linux emits lower-case UUIDs, unescaped slashes and a different key order.
+let portableID = UUID()
+let portableJournal = try archive.journal(for: portableID)
+let portableFeed = root.appendingPathComponent("foreign.jsonl")
+let portableWriter = try TranscriptFeed(journal: portableJournal, output: portableFeed)
+let portableLine = TranscriptLine(id: UUID(), session: portableID, sessionStart: start, time: start,
+                                  speaker: "A", source: .discord, text: "One/two", audioSessionID: session)
+try portableWriter.addSpeech(portableLine, publishAt: start)
+let foreign = Data(#"{"type":"speech","seq":1,"audio_session_id":"\#(session.uuidString.lowercased())","speaker":"A","text":"One/two","actor":null,"start_ms":0,"end_ms":0}"#.utf8) + Data([0x0a])
+try foreign.write(to: portableFeed)
+try portableWriter.correct(portableLine, with: .speaker("B"), now: start)
+_ = try portableWriter.publishDue(now: start)
+let continued = try Data(contentsOf: portableFeed)
+check(try continued.starts(with: foreign) && decode(continued).count == 2, "A Linux JSONL prefix survives an edit on macOS")
+let altered = Data(String(decoding: foreign, as: UTF8.self).replacingOccurrences(of: "One/two", with: "Different").utf8)
+try altered.write(to: portableFeed)
+do {
+    try TranscriptFeed(journal: portableJournal, output: portableFeed).openOutput()
+    check(false, "A conflicting published feed must be rejected")
+} catch {
+    check(try Data(contentsOf: portableFeed) == altered, "A conflict leaves published bytes alone")
+}
+print("PASS: cross-platform feed continuation and conflict detection")

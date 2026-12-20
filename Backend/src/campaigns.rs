@@ -429,6 +429,15 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
         .unwrap_or_default()
         .as_secs_f64()
         - 978_307_200.0;
+    let contents = recover_records(id, start, lines)?;
+    let package = archive::prepare_package(archive_folder, id)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(&package)?;
+    temporary.write_all(&contents)?;
+    temporary.persist_noclobber(package.join("feed-journal.jsonl"))?;
+    Ok(())
+}
+
+pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> StorageResult<Vec<u8>> {
     let mut ids = std::collections::HashMap::new();
     let mut end_times = std::collections::HashMap::new();
     let mut manual_times = std::collections::HashMap::new();
@@ -469,6 +478,7 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
                 "time": start + offset as f64 / 1000.0, "speaker": record["speaker"],
                 "source": if record["speaker"] == "Nettle" { "Microphone" } else { "Discord" },
                 "text": record["text"], "durationMs": duration, "actor": record["actor"],
+                "speakerDurationsMs": record["speaker_durations_ms"],
                 "audioSessionID": record["audio_session_id"],
                 "recordingOffset": record["recording_offset_ms"].as_f64().map(|ms| ms / 1000.0)
             });
@@ -492,11 +502,48 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
         }
         contents.push(b'\n');
     }
-    let package = archive::prepare_package(archive_folder, id)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(&package)?;
-    temporary.write_all(&contents)?;
-    temporary.persist_noclobber(package.join("feed-journal.jsonl"))?;
-    Ok(())
+    Ok(contents)
+}
+
+/// Publish a fully staged import without modifying an existing campaign.
+pub(crate) fn install_import(
+    root: &Path,
+    staged: &Path,
+    mut campaign: Campaign,
+) -> StorageResult<Campaign> {
+    validate_name(&campaign.name)?;
+    if campaign.server_name.trim().is_empty() {
+        return Err(invalid("The imported campaign has no Discord server name."));
+    }
+    let mut catalog = Catalog::read(root)?;
+    campaign.id = Uuid::new_v4();
+    let base = campaign.name.clone();
+    let mut number = 1;
+    loop {
+        let destination = root.join(&campaign.name);
+        if !catalog
+            .campaigns
+            .iter()
+            .any(|c| folded(&c.name) == folded(&campaign.name))
+            && !destination.is_symlink()
+            && !exists(&destination)?
+        {
+            fs::rename(staged, &destination)?;
+            catalog.campaigns.push(campaign.clone());
+            if let Err(error) = catalog.write(root) {
+                fs::rename(&destination, staged)?;
+                return Err(error);
+            }
+            return Ok(campaign);
+        }
+        number += 1;
+        let suffix = format!(" ({number})");
+        let mut name = base.clone();
+        while name.encode_utf16().count() + suffix.len() > 160 || name.len() + suffix.len() > 255 {
+            name.pop();
+        }
+        campaign.name = name + &suffix;
+    }
 }
 
 pub fn relocate(source: &Path, destination: &Path) -> StorageResult<()> {

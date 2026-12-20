@@ -16,7 +16,7 @@ If a selected device disappears, follow the device prompt to choose another one 
 
 If you add a manual speaker box, redraw it when the Discord layout changes. Discord playback can contain multiple people speaking at once. Call Notes measures how long each recognized speaker was active in a phrase and assigns it to the speaker with the longest duration. It uses **Discord speaker** when there is no matching ring. It labels significant microphone speech **Nettle** when Discord is quiet. During overlapping speech, the audio inputs are still transcribed separately. Headphones help keep call playback out of the microphone.
 
-In **Reference**, import a text-based PDF, DOCX or Markdown document into the active campaign. Expand each document to browse its headings and subsections. The transcript links to matching headings, numbered citations, and quoted definitions. Double-click the document name to rename it. Click **ACTIVE** to switch it to **DISACTIVE** and exclude it from matching, review and assistant retrieval. Click again to restore it. You can still read the document while it is off.
+In **Reference**, import a text-based PDF, DOCX or Markdown document into the active campaign. Expand each document to browse its headings and subsections. The transcript links to matching headings, numbered citations, and quoted definitions. Double-click the document name to rename it. Click **ACTIVE** to switch it to **INACTIVE** and exclude it from matching, review and assistant retrieval. Click again to restore it. You can still read the document while it is off.
 
 ## Campaigns and storage
 
@@ -93,7 +93,7 @@ Editing an older session creates its feed on demand. For entries captured before
 
 Manual entries append a `correction` with a new `seq`, a per-session `manual` number, and an `after` reference. Use `after_type: "seq"` for an original speech sequence and `after_type: "manual"` for an earlier manual entry. Render the new row directly after its target. A later edit to that row uses `ref` pointing to the manual insertion's `seq`. Existing speech sequence numbers and recording offsets keep their original values.
 
-## Manage and export transcripts
+## Manage, export and import transcripts
 
 Consecutive sequences from the same speaker and actor share a panel. Speaker corrections can join adjacent matching panels. Each sequence keeps its timestamp, actor, edit button and Bin button. Use the Bin button at the far right to hide just that entry from Call Notes and Obsidian exports. Restore it from **Transcript Bin → Transcript entries**.
 
@@ -102,7 +102,20 @@ Consecutive sequences from the same speaker and actor share a panel. Speaker cor
 - **Empty the Bin.** Confirming **Empty** permanently removes all binned entries and sessions in this campaign from Call Notes. For individual entries, published JSONL and the underlying recording remain intact. Their words can still appear in the complete JSONL included in ZIP exports. For whole sessions the feed and session files are deleted. Audio still used by a surviving text-only merge is kept. This action cannot be undone.
 - **Merge sessions.** Choose **Merge** beside **Sessions**, name the new session and select at least two source sessions. Select **Merge audio** to join their recordings in capture order, with gaps between sessions removed. The new session keeps original entry timestamps and uses the latest original transcription date for sorting. It appears above regular sessions from that date. The originals stay in the campaign. A text-only merge can still play entries from their source recordings.
 - **Export to Obsidian.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited reference excerpts in the same note. The search field filters the view.
-- **Export to ZIP.** Package a selected session or all sessions in the current campaign. Each session folder in the ZIP contains its Markdown, JSONL and associated recordings in their stored formats.
+
+### Transfer sessions between computers
+
+1. Finish recording and let pending JSONL writes complete. Choose one session or **All sessions** in the campaign.
+2. Open **Transcript actions** (the ellipsis by the Transcript heading) on macOS or **Import / Export** on Linux. Choose **Export to ZIP**.
+3. Send the intact ZIP to the other computer. In the same menu on that computer, choose **Import from ZIP** and select the file. No existing campaign is required.
+
+Call Notes opens a new campaign under the configured transcript folder. If the name is taken, the new copy gets a suffix such as ` (2)`. Importing again keeps both copies, including edits made on the destination computer.
+
+New ZIPs include per-session Markdown and JSONL, original recordings and a versioned `call-notes.json` index. The index preserves session names, dates, speakers, actors, highlights, review status, manual insertions, corrections and playback positions. Text-only merges carry their source recordings without adding the source sessions to the picker. The receiving computer displays timestamps in its local time zone.
+
+**Before sharing**, remember that even a single-session ZIP includes the campaign roster, actor groups, full extracted reference text (including inactive documents), recordings and published JSONL history. Hidden or permanently removed entries can still appear in that history or audio. API keys, assistant conversations, device preferences and unrelated sessions are excluded.
+
+Older Call Notes ZIPs can restore speech, edits and available audio from their JSONL and recording files. They lack the index. Call Notes uses the ZIP modification time as the session start and infers speakers and actors from the feed. Original dates, hidden-entry status, highlights, campaign settings and some merged playback mappings cannot be recovered reliably. Re-export from the original computer for a complete transfer.
 
 ## Test the microphone by yourself
 
@@ -192,7 +205,7 @@ Unpack the amd64 archive and run `./call-notes-desktop` from a Wayland session o
 1. Create or choose a campaign and enter the Discord server name and exact display names of the channel members.
 2. Select **Capture** and choose the Discord window or the display that shows the voice roster. Keep the speaker rings and names visible. App capture can find Discord and Vesktop audio streams through PipeWire.
 3. Choose **Start transcript**. For a solo check, choose **Transcribe microphone only** from the arrow beside **Capture**, speak, and pause. With Discord quiet, the transcript uses **Nettle**.
-4. Open a saved session to search, double-click and edit sequences, highlight selected passages, or play recordings at the transcript timestamps. Use **Export** for Obsidian Markdown, ZIP, or the selected session's JSONL path.
+4. Open a saved session to search, double-click and edit sequences, highlight selected passages, or play recordings at the transcript timestamps. Use **Import / Export** for Obsidian Markdown, ZIP transfers, or the selected session's JSONL path.
 
 The amd64 distribution includes the English Whisper model, CPU and Vulkan inference, FFmpeg, and local speaker-name OCR. In **Settings**, use **Auto** to select acceleration or **CPU** to bypass GPU inference. CUDA and ROCm require a Whisper adapter built with the corresponding toolkit. Importing a text-based PDF uses `pdftotext` from Poppler.
 

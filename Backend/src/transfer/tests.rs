@@ -1,0 +1,130 @@
+use super::*;
+use zip::{write::SimpleFileOptions, ZipWriter};
+
+fn fixture(path: &Path, files: &[(&str, &str)]) -> StorageResult<()> {
+    let mut zip = ZipWriter::new(File::create(path)?);
+    for &(name, body) in files {
+        zip.start_file(name, SimpleFileOptions::default())?;
+        zip.write_all(body.as_bytes())?;
+    }
+    zip.finish()?;
+    Ok(())
+}
+
+#[test]
+fn both_legacy_layouts_recover_nested_corrections_and_recordings() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("old.zip");
+    let mac = Uuid::new_v4().to_string().to_uppercase();
+    let linux = Uuid::new_v4();
+    let source = Uuid::new_v4();
+    let records=format!(concat!(
+        "{{\"type\":\"speech\",\"seq\":1,\"start_ms\":100,\"end_ms\":600,\"text\":\"First\",\"speaker\":\"Nettle\",\"audio_session_id\":\"{}\",\"recording_offset_ms\":150}}\n",
+        "{{\"type\":\"correction\",\"seq\":2,\"manual\":1,\"after_type\":\"seq\",\"after\":1,\"speaker\":\"A\",\"text\":\"Second\"}}\n",
+        "{{\"type\":\"correction\",\"seq\":3,\"manual\":2,\"after_type\":\"manual\",\"after\":1,\"speaker\":\"B\",\"text\":\"\"}}\n",
+        "{{\"type\":\"correction\",\"seq\":4,\"ref\":3,\"text\":\"Third\",\"actor\":\"Mira\"}}\n"
+    ),source);
+    fixture(&path,&[
+        (&format!("{mac}/{mac}.jsonl"),&records),
+        (&format!("{mac}/{source}.aiff"),"shared"),
+        (&format!("{linux}/Transcript.jsonl"),"{\"type\":\"speech\",\"seq\":1,\"start_ms\":1000,\"end_ms\":1500,\"text\":\"Hello\",\"speaker\":\"Player\"}\n"),
+        (&format!("{linux}/Recording.mp3"),"audio"),
+    ])?;
+    let result = import(dir.path(), &path)?;
+    assert!(result.legacy);
+    assert_eq!(result.sessions, 2);
+    let root = dir.path().join(result.campaign.name);
+    let folder = root.join(".callnotes");
+    assert_eq!(
+        fs::read_to_string(root.join(format!("{mac}.jsonl")))?,
+        records
+    );
+    let lines = archive::load(&folder)?;
+    assert_eq!(
+        lines
+            .iter()
+            .map(|l| l["text"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["First", "Second", "Third", "Hello"]
+    );
+    assert_eq!(lines[0]["source"], "Microphone");
+    assert_eq!(lines[0]["recordingOffset"], 0.15);
+    assert_eq!(lines[2]["actor"], "Mira");
+    assert_eq!(
+        fs::read(archive::package(&folder.join("SharedAudio"), source).join("recording.aiff"))?,
+        b"shared"
+    );
+    assert_eq!(
+        fs::read(archive::package(&folder, linux).join("recording.mp3"))?,
+        b"audio"
+    );
+    Ok(())
+}
+
+#[test]
+fn bad_archives_leave_no_campaign_or_partial_files() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("bad.zip");
+    let root = dir.path().join("target");
+    let original = campaigns::create(&root, "Local".into(), "Server".into())?;
+    let a = format!("{}/Transcript.jsonl", Uuid::from_u128(1));
+    let b = format!("{}/Transcript.jsonl", Uuid::from_u128(2));
+    let valid="{\"type\":\"speech\",\"seq\":1,\"start_ms\":0,\"end_ms\":10,\"speaker\":\"A\",\"text\":\"Hi\"}\n";
+    for (name, body) in [
+        ("../outside", "unexpected"),
+        (INDEX, "{}"),
+        (&b, "{\"seq\":2,\"type\":\"correction\",\"ref\":1}\n"),
+        (&b, "unfinished"),
+        (&a.to_lowercase(), valid),
+    ] {
+        fixture(&path, &[(&a, valid), (name, body)])?;
+        assert!(import(&root, &path).is_err());
+        assert_eq!(campaigns::load(&root)?, [original.clone()]);
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        assert!(!dir.path().join("outside").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let campaign = campaigns::create(dir.path(), "Table".into(), "Table".into())?;
+    let folder = dir.path().join("Table/.callnotes");
+    let id = Uuid::new_v4();
+    let package = archive::prepare_package(&folder, id)?;
+    let feed="{\"seq\":1,\"type\":\"speech\",\"start_ms\":0,\"end_ms\":200,\"speaker\":\"A\",\"text\":\"One\"}\n";
+    let records = campaigns::recover_records(id, 50., vec![feed.into()])?;
+    let event: Event = serde_json::from_slice(&records)?;
+    fs::write(package.join("feed-journal.jsonl"), records)?;
+    store(&package, "removed-entries.json", &vec![event.line_id])?;
+    let filename = format!("{}.jsonl", id.to_string().to_uppercase());
+    fs::write(
+        folder.parent().unwrap().join(&filename),
+        format!("{feed}{{"),
+    )?;
+    let line = json!({"session":id,"id":Uuid::new_v4(),"speaker":"B","text":"Legacy","time":51.5,"sessionStart":50.,"source":"Discord"});
+    archive::append_line(&folder, id, &line)?;
+    let path = dir.path().join("test.zip");
+    export(Export {
+        destination: path.clone(),
+        campaign,
+        folder,
+        notes: vec![Note {
+            id,
+            markdown: "Legacy".into(),
+        }],
+    })?;
+    let result = import(dir.path(), &path)?;
+    let target = dir.path().join(result.campaign.name);
+    let imported = archive::load(&target.join(".callnotes"))?;
+    assert_eq!(imported, [line]);
+    let records = fs::read_to_string(target.join(filename))?;
+    assert!(records.starts_with(feed));
+    assert_eq!(records.lines().count(), 2);
+    assert_eq!(
+        serde_json::from_str::<Value>(records.lines().last().unwrap())?["seq"],
+        2
+    );
+    Ok(())
+}

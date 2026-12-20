@@ -103,3 +103,44 @@ check(roster.resolve("Grimnar Silverwar", ignored: []) == "Grimnar Silverward", 
 check(roster.resolve("Red’s Music Player", ignored: ["Red's Music Player"]) == "Red's Music Player",
       "Ignored names are recognized despite OCR punctuation")
 print("PASS: roster matching, all codecs, mixed-format merge, timestamps, playback, highlights, and sorting")
+
+// Transfer both kinds of merge, without accidentally copying the source sessions.
+let label: String = try RustTranscriptStorage.value("rename_session", [
+    "folder": archive.folder.path, "session": textID.uuidString, "name": "  The return  ",
+])
+let portable = root.appendingPathComponent("transfer.zip")
+let campaign = Campaign(id: UUID(), name: "Adventure", serverName: "The Table",
+                        channelMembers: ["Archie", "Grimnar"], defaultActors: ["Archie": "Mira"])
+try await TranscriptZIP.export(to: portable, campaign: campaign, folder: archive.folder,
+                               lines: copied + textCopies, recordings: [mergedID: combined],
+                               references: ReferenceLibrary(), highlights: [:])
+let target = try CampaignStorage(root: root.appendingPathComponent("another computer"))
+let restored = try TranscriptZIP.restore(portable, root: target.root)
+let transferred = try target.archive(for: restored.campaign)
+check(restored.sessions == 2 && !restored.legacy && restored.campaign.defaultActor(for: "Archie") == "Mira",
+      "The import creates a campaign with the original roster")
+check(try transferred.loadSessionNames()[textID] == label && label == "The return", "The custom session name transfers")
+check(try transferred.loadMergedSessions()[textID]?.name == "Text merge", "Renaming preserves the original merge")
+let importedLines = try transferred.load()
+check(importedLines.count == 4 && Set(importedLines.map(\.id)) == Set((copied + textCopies).map(\.id)),
+      "The imported archive contains exactly the selected sessions")
+let shared = try transferred.loadSharedRecordings()
+check(shared.count == 2 && shared[first]?.codec == .aiff && shared[second]?.codec == .flac,
+      "Text-only merge sources are shared recordings")
+check(try Data(contentsOf: shared[first]!.url) == Data(contentsOf: nativeAIFF), "Source audio bytes are preserved")
+let importedAudio = try transferred.recording(for: mergedID)!
+check(try Data(contentsOf: importedAudio.url) == Data(contentsOf: combined.url), "Combined audio bytes are preserved")
+check(try transferred.loadHighlights(for: mergedID).first?.lineID == copied[0].id, "Highlight anchors are preserved")
+let importedFeed = target.output(for: textID, campaign: restored.campaign)
+check(try Data(contentsOf: importedFeed) == Data(contentsOf: textFeed), "The published prefix is byte identical")
+let editor = try TranscriptFeed(journal: transferred.journal(for: textID), output: importedFeed)
+try editor.correct(textCopies[0], with: .text("Edited after import"), now: late)
+_ = try editor.publishDue(now: late)
+check(try transferred.load().first(where: { $0.id == textCopies[0].id })?.text == "Edited after import",
+      "Restored sequences remain editable")
+let another = try TranscriptZIP.restore(portable, root: target.root)
+check(another.campaign.name == "Adventure (2)" && another.campaign.id != restored.campaign.id,
+      "Reimport keeps existing work")
+check(try transferred.load().first(where: { $0.id == textCopies[0].id })?.text == "Edited after import",
+      "Reimport never overwrites changes")
+print("PASS: Swift ZIP round trip, scoped sessions, names, highlights, both merge types, edits and conflicts")
