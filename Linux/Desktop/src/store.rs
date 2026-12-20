@@ -215,6 +215,7 @@ pub struct Session {
     pub start: f64,
     pub latest: f64,
     pub merged_name: Option<String>,
+    pub custom_name: Option<String>,
 }
 
 impl Session {
@@ -228,8 +229,9 @@ impl Session {
     }
 
     pub fn label(&self) -> String {
-        self.merged_name
+        self.custom_name
             .clone()
+            .or_else(|| self.merged_name.clone())
             .unwrap_or_else(|| local(self.start).format("%e %b %Y · %H:%M:%S").to_string())
     }
 }
@@ -271,6 +273,7 @@ impl Transcript {
                 id: line.session,
                 start: line.session_start,
                 latest: line.time,
+                custom_name: None,
                 merged_name: None,
             });
         }
@@ -303,6 +306,7 @@ impl Library {
         let mut sessions = BTreeMap::<Uuid, Session>::new();
         let mut binned = BTreeSet::new();
         let mut highlights = Vec::new();
+        let mut names = BTreeMap::new();
         for package in archive::list_packages(&folder)? {
             let Some(id) = package
                 .file_stem()
@@ -311,6 +315,9 @@ impl Library {
             else {
                 continue;
             };
+            if let Some(name) = read::<String>(&package.join("session-name.json"))? {
+                names.insert(id, name);
+            }
             if let Some(merged) = read::<MergeMetadata>(&package.join("merged-session.json"))? {
                 sessions.insert(
                     id,
@@ -318,6 +325,7 @@ impl Library {
                         id,
                         start: merged.start,
                         latest: merged.last_transcribed,
+                        custom_name: None,
                         merged_name: Some(merged.name),
                     },
                 );
@@ -328,6 +336,7 @@ impl Library {
                         id,
                         start,
                         latest: start,
+                        custom_name: None,
                         merged_name: None,
                     },
                 );
@@ -348,9 +357,15 @@ impl Library {
                 id: line.session,
                 start: line.session_start,
                 latest: line.time,
+                custom_name: None,
                 merged_name: None,
             });
             session.latest = session.latest.max(line.time);
+        }
+        for (id, name) in names {
+            if let Some(session) = sessions.get_mut(&id) {
+                session.custom_name = Some(name);
+            }
         }
         let mut sessions: Vec<_> = sessions.into_values().collect();
         sessions.sort_by_key(Session::sort_key);

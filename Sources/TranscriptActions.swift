@@ -29,7 +29,7 @@ struct TranscriptBinView: View {
     @ViewState private var confirmingCampaign: Campaign?
 
     private var sessions: [TranscriptSession] {
-        TranscriptSession.list(lines: call.binnedLines, recordings: call.binnedRecordings, merged: call.binnedMergedSessions)
+        TranscriptSession.list(lines: call.binnedLines, recordings: call.binnedRecordings, merged: call.binnedMergedSessions, names: call.sessionNames)
     }
 
     var body: some View {

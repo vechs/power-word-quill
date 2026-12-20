@@ -124,6 +124,9 @@ final class CallSession: ObservableObject {
         let preview: TranscriptLine
         let offset: TimeInterval
     }
+    @Published private(set) var sessionNames: [UUID: String] = [:] {
+        didSet { cachedSessions = nil }
+    }
     @Published private(set) var mergedSessions: [UUID: MergedSessionMetadata] = [:] {
         didSet { cachedSessions = nil }
     }
@@ -333,6 +336,7 @@ final class CallSession: ObservableObject {
         do { sharedRecordings = try selectedArchive.loadSharedRecordings() }
         catch { warning = "Could not read shared recordings. \(error.localizedDescription)" }
         do {
+            sessionNames = try selectedArchive.loadSessionNames()
             mergedSessions = try selectedArchive.loadMergedSessions()
             binnedMergedSessions = try selectedArchive.loadMergedSessions(inBin: true)
         } catch { warning = "Could not read session names. \(error.localizedDescription)" }
@@ -356,6 +360,7 @@ final class CallSession: ObservableObject {
         binnedEntriesBySession = [:]
         sharedRecordings = [:]
         roster = ActorRoster()
+        sessionNames = [:]
         mergedSessions = [:]
         binnedMergedSessions = [:]
         lastRecordedSession = nil
@@ -787,6 +792,15 @@ final class CallSession: ObservableObject {
         }
     }
 
+    func renameSession(_ id: UUID, to name: String) {
+        guard let archive, canEditCampaign, transcriptSessions.contains(where: { $0.id == id }) else { return }
+        do {
+            sessionNames[id] = try RustTranscriptStorage.optionalValue("rename_session", [
+                "folder": archive.folder.path, "session": id.uuidString, "name": name,
+            ])
+        } catch { warning = "Could not rename this session. \(error.localizedDescription)" }
+    }
+
     func mergeSessions(_ ids: Set<UUID>, name: String, mergeAudio: Bool) async throws -> UUID {
         guard canEditCampaign, let archive, let campaign = selectedCampaign else {
             throw AppError.message("Finish capture or file operations before merging sessions.")
@@ -966,7 +980,7 @@ final class CallSession: ObservableObject {
     }
 
     private var latestOriginalSession: UUID? {
-        transcriptSessions.first { $0.name == nil }?.id
+        transcriptSessions.first { !$0.isMerged }?.id
     }
 
     @discardableResult
@@ -1008,7 +1022,7 @@ final class CallSession: ObservableObject {
     var transcriptSessions: [TranscriptSession] {
         let calendar = Calendar.current
         if let cachedSessions, cachedSessions.calendar == calendar { return cachedSessions.list }
-        let list = TranscriptSession.list(lines: lines, recordings: recordings, merged: mergedSessions)
+        let list = TranscriptSession.list(lines: lines, recordings: recordings, merged: mergedSessions, names: sessionNames)
         cachedSessions = (calendar, list)
         return list
     }

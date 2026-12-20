@@ -123,6 +123,7 @@ The main view and Review Queue share a single player, recording identity and pos
 - **Merge** beside Sessions creates a named session from at least two finished sessions. Audio is optional. Preserve originals, highlights, original timestamps and origin IDs. Text-only merges point to source audio. For audio merges, decode mixed formats, concatenate in capture order without inter-session gaps and recompute per-entry recording offsets.
 - Sort the picker by latest original transcription date, merged first within that date, then newest transcription time. All Sessions prefers the available original for each `originLineID`, otherwise one visible copy. A selected merge shows its own rows. Repeated dialogue alone is never proof of duplication.
 - Export the selected session or campaign-wide All Sessions. Search filters the view. Obsidian Markdown includes timestamps, speakers, highlights and linked reference excerpts. Exclude binned entries from the note. ZIP includes per-session Markdown, complete JSONL records with a legacy fallback, and associated recordings in their stored formats. The public feed retains history even when entries are hidden.
+- Session labels live in `session-name.json` in the package. Use `archive::rename_session` for normal and merged sessions. Empty input restores the date or original merge name. Never infer merge status, cast inheritance or priority from the presence of a display label.
 
 ## Building and checking changes
 
