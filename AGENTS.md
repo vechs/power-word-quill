@@ -126,6 +126,8 @@ The main view and Review Queue share a single player, recording identity and pos
 
 Run from the repository root. Keep generated files in `.build/` and `dist/`. Preserve dependency locks, download checksums and bundled licenses. Run checks relevant to the change and report what was actually exercised.
 
+On Apple Silicon, use `./scripts/build.sh macos-arm64`, `./scripts/build.sh linux-amd64` or `./scripts/build.sh all`. No argument defaults to macOS. The README lists host tools and the Rust target setup. Keep the build reproducible from tracked files with an empty `.build/`. Never depend on a previous release or a local tool path in that directory. When changing the build, exercise a clean checkout and a repeat build. Run `bash Tests/Build/check.sh` after building both releases to verify the packaged binaries and resources. Keep project download hashes in the scripts and verify cached files too.
+
 ```sh
 cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
 cargo test --locked --manifest-path Linux/Desktop/Cargo.toml --target-dir .build/gpui-desktop
@@ -134,7 +136,7 @@ rustc --edition 2024 --test Linux/Desktop/pipewire-frames.rs -o .build/test-fram
 cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
 ```
 
-**macOS** uses an arm64 shell, Swift 6, stable Rust, Python 3 for packaging crate notices, CMake and pkg-config. Run `./scripts/build.sh` and `codesign --verify --deep "dist/Call Notes.app"`. The build is ad hoc signed. After building, use the README microphone fixture with CPU or `--metal`. For the Swift integration checks, set `suite` to `Feed`, `Merge` or `Speakers`. The temporary workspace copy gives the test its own entry point.
+**macOS** uses an arm64 shell, Swift 6, stable Rust, Python 3 for packaging crate notices, CMake and pkg-config. The script ad hoc signs and verifies `dist/Call Notes.app`. Keep the macOS 15 target explicit for the app and native libraries and let Rust use its host defaults for compiler plugins. After building, use the README microphone fixture with CPU or `--metal`. For the Swift integration checks, set `suite` to `Feed`, `Merge` or `Speakers`. The temporary workspace copy gives the test its own entry point.
 
 ```sh
 (
@@ -152,6 +154,6 @@ FFMPEG_PATH="$PWD/dist/Call Notes.app/Contents/MacOS/ffmpeg" "$check/test"
 )
 ```
 
-**Linux** desktop tests alone do not exercise live inference. Build the native adapter, set `CALL_NOTES_WHISPER_LIB_DIR` to the directory containing `libCallWhisper.so` and use `bash Linux/Desktop/build-portable-amd64.sh /path/to/static-libraries` for a release with `live-whisper`. Build the frame reader with `bash Linux/Desktop/build-frames.sh /path/to/package/tools`. See the README for the cross-toolchain, FFmpeg, OCR, model, crate notices and probe requirements. Keep the packaged library layout and `run-nixos.sh` launcher. Host Wayland, glibc, GPU drivers, portals and PipeWire services/utilities still matter.
+**Linux** desktop tests alone do not exercise live inference. `scripts/build-linux.sh` and `scripts/linux/` prepare the Zig cross-toolchain, static archives, graphics libraries, CPU/Vulkan Whisper, PipeWire reader, OCR and FFmpeg. The desktop release must enable `live-whisper`. Keep macOS host tools separate from target compilers. Stage each package in a fresh directory, preserving the bundled models, library layout, source notices and `run-nixos.sh` launcher. Verify with `(cd dist && shasum -a 256 -c call-notes-linux-amd64.tar.gz.sha256)`. Host Wayland, glibc, GPU drivers, portals and PipeWire services/utilities still matter.
 
 For capture or UI changes, distinguish automated checks from testing on a real desktop. Exercise consent and source selection, solo microphone, two speakers with an ignored bot, and older playback during capture as relevant. Linux targets include NixOS GNOME and tiling Wayland sessions on NVIDIA, AMD and Intel hardware. For persistence changes, test restart, simultaneous readers, legacy data, nested manual edits, date boundaries and mixed-codec merge waypoints. Never claim GUI, OCR or GPU coverage from a successful compile alone.

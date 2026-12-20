@@ -56,11 +56,12 @@ done
     # A glibc sysctl symbol can exist even when the cross SDK omits its header.
     # Probe both before enabling FFmpeg's sysctl-specific CPU code.
     sed 's/^check_func  sysctl$/check_func_headers sys\/sysctl.h sysctl/' configure > configure.portable
+    # Strip with the target linker. The macOS strip tool cannot process ELF.
     bash configure.portable --enable-cross-compile --target-os=linux --arch=x86_64 --cc="$cc" --ar="$ar" --ranlib="$ranlib" \
         --disable-autodetect --disable-everything --disable-x86asm --disable-asm \
-        --disable-network --disable-doc --disable-debug --disable-shared --enable-static \
+        --disable-network --disable-doc --disable-debug --disable-shared --enable-static --disable-stripping \
         --disable-ffprobe --disable-ffplay --disable-avdevice --disable-swscale \
-        --pkg-config-flags=--static --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" \
+        --pkg-config-flags=--static --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib -Wl,-s" \
         --enable-libmp3lame --enable-libvorbis --enable-protocol=file,pipe \
         --enable-demuxer=aac,aiff,flac,mov,mp3,ogg,pcm_s16le,wav \
         --enable-muxer=adts,aiff,flac,ipod,mp3,ogg,pcm_s16le,wav \
