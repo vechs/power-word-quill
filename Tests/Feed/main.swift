@@ -248,6 +248,29 @@ check(try ReferenceLibrary.load(from: scratch.folder).references(in: "Trade rout
       "Reactivated references still offer suggestions after reopening")
 print("PASS: session casts, actor groups, imports and persistent reference activation")
 
+// Every actor appears twice when the whole catalogue is on stage. SwiftUI
+// must keep all of their session and catalogue controls independently addressable.
+let names = (1...120).map { "Actor \($0)" }
+let fullCast = ActorRoster(actors: names, groups: ["Guild": Array(names.prefix(40))], current: names)
+func actorRows(collapsing sections: Set<ActorSection>) -> [ActorSection.Member] {
+    ActorSection.current.rows(fullCast.current, collapsed: sections)
+    + ActorSection.group("Guild").rows(fullCast.groups["Guild"]!, collapsed: sections)
+    + ActorSection.ungrouped.rows(fullCast.ungrouped, collapsed: sections)
+}
+check(Set(actorRows(collapsing: [])).count == 240, "Cast and catalogue rows have independent identities")
+check(actorRows(collapsing: [.current]).map(\.name) == names, "Collapsing Current Actors leaves the full catalogue")
+check(actorRows(collapsing: [.group("Guild")]).count == 200, "Named groups collapse independently")
+check(actorRows(collapsing: [.current, .ungrouped]).map(\.name) == Array(names.prefix(40)), "Ungrouped collapses independently")
+check(ActorSection.group("Ungrouped") != .ungrouped, "Group names cannot shadow built-in sections")
+var moved = fullCast
+moved.groups["Guild"]!.append(names[41])
+moved.current.remove(at: 1)
+let afterMove = ActorSection.ungrouped.rows(moved.ungrouped, collapsed: [])
+check(afterMove[1].name == names[42] && afterMove.count == 79, "Moving a middle row closes its Ungrouped slot")
+check(ActorSection.current.rows(moved.current, collapsed: [])[1].name == names[2], "The cast closes a dismissed row")
+check(moved.actors == names, "Changing the cast or group does not delete catalogue entries")
+print("PASS: independent actor sections and unique identities across a large overlapping cast")
+
 let audio = try scratch.prepareRecording(for: session, start: start)
 try Data("recording".utf8).write(to: audio)
 try scratch.append(first)

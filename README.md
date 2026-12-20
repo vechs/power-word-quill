@@ -49,6 +49,8 @@ Set the format for new recordings in Settings. The default is AIFF on macOS and 
 
 **Actors** has two lists. **Current Actors** is the cast of a single session. A new session inherits the previous session’s cast. Remove an actor here to take them out of the scene. In **All Actors**, create named groups, assign actors to them and use **Import** to bring someone back into the selected session. Removing a mistaken actor from All Actors removes them from session casts while preserving past dialogue and configured member defaults.
 
+Click **Current Actors**, any group name, or **Ungrouped** to collapse or expand just that list. Counts stay visible when collapsed. Import keeps the actor in the catalogue. Moving an actor between groups or removing them from the cast closes the gap immediately.
+
 Changing the actor from the main view applies it to the remaining entries in that speaker’s turn. The chevron beside a speaker name lets you reassign the whole turn. Double-click transcript text or use its pencil to edit the speaker, actor and text for that one entry. By default **Enter** saves and **Shift+Enter** inserts a newline. Swap these in Settings. The speaker name identifies the person whose voice was captured. The actor identifies the character they are playing.
 
 Press and hold a row for half a second to enter **Multi-Select**. Click to set a new anchor, Control-click to toggle individual rows, Shift-click to select a range, or use Shift and the arrow keys to extend the selection. The highlighted rows are the ones affected. The toolbar below playback lets you assign a speaker or actor, or move the selection to the Bin. Each changed entry gets its own correction. Leave Multi-Select to restore the usual playback shortcuts.
