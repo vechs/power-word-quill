@@ -1,6 +1,29 @@
 import AppKit
 import SwiftUI
 
+enum ActorSection: Hashable {
+    case current, group(String), ungrouped
+
+    var title: String {
+        switch self {
+        case .current: "Current Actors"
+        case .group(let name): name
+        case .ungrouped: "Ungrouped"
+        }
+    }
+
+    // A cast member also appears in the catalogue. Both rows share a lazy
+    // stack, but have different controls and must never share a view identity.
+    struct Member: Hashable {
+        let section: ActorSection
+        let name: String
+    }
+
+    func rows(_ names: [String], collapsed: Set<ActorSection>) -> [Member] {
+        collapsed.contains(self) ? [] : names.map { Member(section: self, name: $0) }
+    }
+}
+
 struct ActorRoster: Decodable {
     var actors: [String] = []
     var groups: [String: [String]] = [:]
@@ -25,6 +48,7 @@ struct ActorRoster: Decodable {
 
 struct ActorsPanel: View {
     @ObservedObject var call: CallSession
+    @Binding var collapsed: Set<ActorSection>
     let session: UUID?
     let sessionName: String?
     let added: (String) -> Void
@@ -39,15 +63,17 @@ struct ActorsPanel: View {
     }
 
     var body: some View {
+        let groups = groupNames
+        let current = Set(call.roster.current)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 TextField("Actor name", text: $name)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(add)
-                if !groupNames.isEmpty {
+                if !groups.isEmpty {
                     Picker("Group", selection: $addingTo) {
                         Text("Ungrouped").tag("")
-                        ForEach(groupNames, id: \.self) { Text($0).tag($0) }
+                        ForEach(groups, id: \.self) { Text($0).tag($0) }
                     }.labelsHidden().frame(maxWidth: 114)
                 }
                 Button("Add", action: add)
@@ -55,20 +81,22 @@ struct ActorsPanel: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    Text("Current Actors").font(.system(size: 23, design: .serif))
-                    if let sessionName {
-                        Text(sessionName).font(.caption).foregroundStyle(.secondary)
+                    sectionHeader(.current, count: call.roster.current.count)
+                    if !collapsed.contains(.current) {
+                        if let sessionName {
+                            Text(sessionName).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if call.roster.current.isEmpty {
+                            Text(session == nil ? "Start a session to import actors." : "Add an actor or import one from All Actors.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
                     }
-                    if call.roster.current.isEmpty {
-                        Text(session == nil ? "Start a session to import actors." : "Add an actor or import one from All Actors.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    ForEach(call.roster.current, id: \.self) { actor in
+                    ForEach(ActorSection.current.rows(call.roster.current, collapsed: collapsed), id: \.self) { member in
                         HStack {
-                            Text(actor)
+                            Text(member.name).fixedSize(horizontal: false, vertical: true)
                             Spacer()
                             Button("Remove from current session", systemImage: "minus.circle") {
-                                call.updateActors(.dismiss, session: session, name: actor)
+                                call.updateActors(.dismiss, session: session, name: member.name)
                             }
                             .buttonStyle(.borderless).labelStyle(.iconOnly)
                             .help("Remove from this session and keep in All Actors")
@@ -89,20 +117,21 @@ struct ActorsPanel: View {
                             Button("Cancel") { creatingGroup = false; newGroup = "" }
                         }
                     }
-                    ForEach(groupNames, id: \.self) { group in
-                        Text(group).font(.headline).padding(.top, 4)
-                        if let names = call.roster.groups[group], !names.isEmpty {
-                            ForEach(names, id: \.self) { actorRow($0, group: group) }
-                        } else {
-                            Text("Choose this group when adding or moving an actor.")
-                                .font(.caption).foregroundStyle(.secondary)
+                    ForEach(groups.map(ActorSection.group) + [.ungrouped], id: \.self) { section in
+                        let group = section == .ungrouped ? "" : section.title
+                        let names = group.isEmpty ? call.roster.ungrouped : call.roster.groups[group] ?? []
+                        Section {
+                            if names.isEmpty && !collapsed.contains(section) {
+                                Text(group.isEmpty ? "No ungrouped actors." : "Choose this group when adding or moving an actor.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            ForEach(section.rows(names, collapsed: collapsed), id: \.self) { member in
+                                actorRow(member.name, group: group, groups: groups, onStage: current.contains(member.name))
+                            }
+                        } header: {
+                            sectionHeader(section, count: names.count).padding(.top, 4)
                         }
                     }
-                    let ungrouped = call.roster.ungrouped
-                    if !ungrouped.isEmpty && !groupNames.isEmpty {
-                        Text("Ungrouped").font(.headline).padding(.top, 4)
-                    }
-                    ForEach(ungrouped, id: \.self) { actorRow($0, group: "") }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -119,18 +148,36 @@ struct ActorsPanel: View {
         }
     }
 
-    private func actorRow(_ actor: String, group: String) -> some View {
-        let onStage = call.roster.current.contains(actor)
-        return HStack {
-            Text(actor)
+    private func sectionHeader(_ section: ActorSection, count: Int) -> some View {
+        let closed = collapsed.contains(section)
+        return Button {
+            if closed { collapsed.remove(section) } else { collapsed.insert(section) }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: closed ? "chevron.right" : "chevron.down")
+                    .font(.caption.bold()).foregroundStyle(Color.accentColor).frame(width: 12)
+                Text(section.title)
+                    .font(section == .current ? .system(size: 23, design: .serif) : .headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(closed ? "Collapsed" : "Expanded")
+    }
+
+    private func actorRow(_ actor: String, group: String, groups: [String], onStage: Bool) -> some View {
+        HStack {
+            Text(actor).fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button(onStage ? "Imported" : "Import") {
                 call.updateActors(.import, session: session, name: actor)
             }.disabled(onStage || session == nil).controlSize(.small)
             Menu {
-                if !groupNames.isEmpty {
+                if !groups.isEmpty {
                     Menu("Move to group") {
-                        ForEach(([""] + groupNames).filter { $0 != group }, id: \.self) { target in
+                        ForEach(([""] + groups).filter { $0 != group }, id: \.self) { target in
                             Button(target.isEmpty ? "Ungrouped" : target) {
                                 call.updateActors(.assign, session: session, name: actor, group: target)
                             }

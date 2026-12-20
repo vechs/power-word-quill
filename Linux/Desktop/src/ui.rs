@@ -193,6 +193,7 @@ pub struct Desktop {
     actor: Field,
     actor_group: Field,
     cast: Option<call_notes_backend::actors::State>,
+    collapsed_actor_sections: BTreeSet<actors::ActorSection>,
     passages: BTreeMap<Uuid, (Field, Vec<Citation>)>,
     highlight_menu: Option<(Uuid, std::ops::Range<usize>)>,
     menu: Option<Menu>,
@@ -367,6 +368,7 @@ impl Desktop {
             actor,
             actor_group: field("", cx),
             cast: None,
+            collapsed_actor_sections: BTreeSet::new(),
             passages: BTreeMap::new(),
             highlight_menu: None,
             menu: None,
@@ -501,11 +503,15 @@ impl Desktop {
         })();
         if let Some(campaigns) = self.result(result, cx) {
             self.campaigns = campaigns;
-            self.active = self
+            let active = self
                 .active
                 .or(self.settings.last_campaign)
                 .filter(|id| self.campaigns.iter().any(|campaign| campaign.id == *id))
                 .or_else(|| self.campaigns.first().map(|campaign| campaign.id));
+            if self.active != active {
+                self.collapsed_actor_sections.clear();
+                self.active = active;
+            }
             self.update_vision_configuration();
             self.sync_assistant(cx);
             self.load_references(cx);
@@ -552,7 +558,10 @@ impl Desktop {
         self.recovered_speech = None;
         self.review_queue = None;
         self.selection = Default::default();
-        self.active = Some(campaign);
+        if self.active != Some(campaign) {
+            self.collapsed_actor_sections.clear();
+            self.active = Some(campaign);
+        }
         self.session = None;
         self.menu = None;
         self.settings.last_campaign = self.active;
@@ -3308,7 +3317,11 @@ impl Desktop {
 
     fn content(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let scroll = div()
-            .id("transcript-scroll")
+            .id(if self.page == Page::Actors {
+                "actors-scroll"
+            } else {
+                "transcript-scroll"
+            })
             .flex_1()
             .overflow_y_scroll()
             .px_6()

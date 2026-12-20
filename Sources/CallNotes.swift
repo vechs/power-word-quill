@@ -97,6 +97,7 @@ struct WorkspaceView: View {
     @ViewState private var editingLine: TranscriptLine?
     @ViewState private var reviewingSpeech: CallSession.RecoveredSpeech?
     @ViewState private var addActorForLine: UUID?
+    @ViewState private var collapsedActorSections: Set<ActorSection> = []
     @ViewState private var enlargingPreview = false
     @FocusState private var searching: Bool
 
@@ -165,7 +166,8 @@ struct WorkspaceView: View {
                             case .highlights:
                                 HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
                             case .actors:
-                                ActorsPanel(call: call, session: actorSession, sessionName: actorSessionName) { name in
+                                ActorsPanel(call: call, collapsed: $collapsedActorSections,
+                                            session: actorSession, sessionName: actorSessionName) { name in
                                     if let id = addActorForLine {
                                         call.correctActorInTurn(id, actor: name, session: filterSession)
                                         addActorForLine = nil
@@ -208,6 +210,7 @@ struct WorkspaceView: View {
             call.updateActors(.load, session: session)
         }
         .onChange(of: call.selectedCampaignID) { _, _ in
+            collapsedActorSections.removeAll()
             selection = TranscriptSelection()
             reference = nil
             filterSession = nil
