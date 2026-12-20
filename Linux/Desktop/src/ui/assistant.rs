@@ -1,6 +1,7 @@
 use super::*;
-use call_notes_backend::assistant::{PROVIDERS, request};
+use call_notes_backend::assistant::{MAX_TOOL_LIMIT, PROVIDERS, request};
 use serde::Deserialize;
+use serde_json::Value;
 
 #[derive(Deserialize, PartialEq, Clone)]
 struct Suggestion {
@@ -17,10 +18,20 @@ struct Listener {
     token: String,
 }
 
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    completed: usize,
+    total: usize,
+    stopped: bool,
+    tool_limit: Option<usize>,
+    tools: Vec<String>,
+}
+
 pub(super) struct Panel {
     pub open: bool,
     pub busy: bool,
-    progress: Option<String>,
+    progress: Option<Progress>,
     pub prompt: Field,
     folder: Option<PathBuf>,
     result: Option<String>,
@@ -104,17 +115,14 @@ impl Desktop {
         let Some(folder) = &panel.folder else {
             return;
         };
-        panel.next_poll = Instant::now() + Duration::from_secs(3);
+        panel.next_poll =
+            Instant::now() + Duration::from_millis(if panel.busy { 400 } else { 3000 });
         if panel.busy {
-            if let Ok(progress) = request(json!({"action":"progress","folder":folder})) {
-                let text = progress.is_object().then(|| {
-                    format!(
-                        "Reviewed {} of {}",
-                        progress["completed"], progress["total"]
-                    )
-                });
-                if panel.progress != text {
-                    panel.progress = text;
+            if let Ok(progress) = request(json!({"action":"progress","folder":folder}))
+                .and_then(|data| Ok(serde_json::from_value::<Option<Progress>>(data)?))
+            {
+                if panel.progress != progress {
+                    panel.progress = progress;
                     cx.notify();
                 }
             }
@@ -195,9 +203,11 @@ impl Desktop {
             return;
         }
         let mut input = json!({"action":"ask","folder":folder,"session":self.session,
+             "toolLimit":self.settings.assistant_tool_limit,
              "provider":self.settings.assistant_provider,"model":self.settings.assistant_model,
              "review":review,"prompt":prompt,"references":self.settings.assistant_references,"history":self.settings.assistant_history});
         self.assistant.busy = true;
+        self.assistant.refresh();
         self.assistant.result = None;
         cx.notify();
         let runtime = self.runtime.clone();
@@ -223,7 +233,23 @@ impl Desktop {
                 view.assistant.progress = None;
                 if view.assistant.folder.as_ref() == Some(&folder) {
                     view.assistant.result = Some(match result {
-                        Ok(value) => value["answer"].as_str().unwrap_or("No response.").into(),
+                        Ok(value) => {
+                            let mut answer = value["answer"]
+                                .as_str()
+                                .unwrap_or("No response.")
+                                .to_owned();
+                            if let Some(calls) = value["tools"].as_array().filter(|v| !v.is_empty())
+                            {
+                                let names =
+                                    calls.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+                                answer.push_str(&format!(
+                                    "\n\nTool calls · {}\n{}",
+                                    names.len(),
+                                    names.join(" → ")
+                                ));
+                            }
+                            answer
+                        }
                         Err(error) => error,
                     });
                     view.assistant.refresh();
@@ -293,7 +319,7 @@ impl Desktop {
             .unwrap_or(&PROVIDERS[0]);
         let key_help = "API keys are saved immediately to your desktop keyring.";
         let mcp_help = concat!(
-            "Local MCP port (0 disables). Authenticated clients can read ",
+            "Local MCP port for external clients (0 disables). The built-in Assistant works without it. Authenticated clients can read ",
             "the active campaign and propose edits."
         );
         let provider = div()
@@ -406,6 +432,17 @@ impl Desktop {
             .gap_2()
             .child(provider)
             .child(credentials)
+            .child(div().flex().items_center().gap_2()
+                .child(label(format!("Tool calls per question · {}", draft.assistant_tool_limit)))
+                .children([("ai-limit-down","−",-1),("ai-limit-up","+",1)].into_iter().map(|(id,title,delta)| {
+                    button(id,title).on_click(cx.listener(move |v,_,_,cx| {
+                        if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                            draft.assistant_tool_limit = draft.assistant_tool_limit.saturating_add_signed(delta).min(MAX_TOOL_LIMIT);
+                        }
+                        cx.notify();
+                    }))
+                })))
+            .child(label("Ask can retrieve more text and queue suggested edits. Each follow-up can cost extra. Set 0 for a single request.").whitespace_normal())
             .child(label(mcp_help).whitespace_normal())
             .child(input("mcp-port", port, "0"))
             .when_some(self.assistant.listener.as_ref(), |form, listener| {
@@ -442,7 +479,7 @@ impl Desktop {
             "all sessions"
         };
         let history = if self.settings.assistant_history && self.session.is_some() {
-            ", other session excerpts"
+            ", other sessions"
         } else {
             ""
         };
@@ -463,8 +500,9 @@ impl Desktop {
             .map(|line| (line.id, line))
             .collect();
         let disclosure = format!(
-            "Ask sends campaign context and excerpts from {scope}{history}{references}. \
-                Review sends all selected entries in batches. API charges may apply."
+            "Ask shares campaign context and text from {scope}{history}{references}. \
+                Up to {} tool calls per question. Review sends all selected entries in batches. API charges may apply.",
+            self.settings.assistant_tool_limit
         );
         let header = div()
             .flex()
@@ -544,17 +582,35 @@ impl Desktop {
                     .when(panel.busy && panel.progress.is_none(), |view| {
                         view.child(label("Working…"))
                     })
-                    .when_some(panel.progress.clone(), |view, progress| {
-                        view.child(label(progress)).child(
-                            button("stop-review", "Stop after this batch").on_click(cx.listener(
-                                |v, _, _, cx| {
-                                    let _ = request(
-                                        json!({"action":"stop","folder":v.assistant.folder}),
-                                    );
-                                    v.assistant.refresh();
-                                    cx.notify();
+                    .when_some(panel.progress.as_ref(), |view, progress| {
+                        let (status, stop) = match progress.tool_limit {
+                            Some(limit) => (
+                                progress.tools.last().map_or_else(
+                                    || "Waiting for provider…".into(),
+                                    |name| format!("Tool {}/{limit} · {name}", progress.completed),
+                                ),
+                                "Stop after this request",
+                            ),
+                            None => (
+                                format!("Reviewed {} of {}", progress.completed, progress.total),
+                                "Stop after this batch",
+                            ),
+                        };
+                        view.child(label(status).whitespace_normal()).child(
+                            button(
+                                "stop-review",
+                                if progress.stopped {
+                                    "Stopping…"
+                                } else {
+                                    stop
                                 },
-                            )),
+                            )
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                let _ =
+                                    request(json!({"action":"stop","folder":v.assistant.folder}));
+                                v.assistant.refresh();
+                                cx.notify();
+                            })),
                         )
                     })
                     .when_some(panel.result.clone(), |view, answer| {

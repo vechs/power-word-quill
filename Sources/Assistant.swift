@@ -65,10 +65,12 @@ private struct Proposal: Decodable, Identifiable, Equatable {
     let reason: String
 }
 
-private struct ReviewProgress: Decodable {
+private struct AssistantProgress: Decodable {
     let completed: Int
     let total: Int
     let stopped: Bool
+    let toolLimit: Int?
+    let tools: [String]
 }
 
 private struct Endpoint: Decodable {
@@ -93,11 +95,15 @@ final class Assistant: ObservableObject {
     @Published var references = UserDefaults.standard.bool(forKey: "aiReferences") {
         didSet { UserDefaults.standard.set(references, forKey: "aiReferences") }
     }
+    @Published var toolLimit = UserDefaults.standard.object(forKey: "aiToolLimit") as? Int ?? 8 {
+        didSet { UserDefaults.standard.set(toolLimit, forKey: "aiToolLimit") }
+    }
     @Published var port = UserDefaults.standard.integer(forKey: "mcpPort")
     @Published fileprivate var endpoint: Endpoint?
     @Published var listenerStatus = ""
     @Published var busy = false
-    @Published fileprivate var progress: ReviewProgress?
+    @Published fileprivate var progress: AssistantProgress?
+    @Published fileprivate var toolsUsed: [String] = []
     @Published var answer = ""
     @Published fileprivate var proposals: [Proposal] = []
     private var folder = ""
@@ -112,6 +118,7 @@ final class Assistant: ObservableObject {
     func changeCampaign(_ directory: URL?) {
         if busy { stopReview() }
         progress = nil
+        toolsUsed = []
         folder = directory?.appendingPathComponent(".callnotes").path ?? ""
         generation = UUID()
         answer = ""
@@ -179,26 +186,31 @@ final class Assistant: ObservableObject {
         guard !folder.isEmpty, !busy else { return }
         busy = true
         answer = ""
+        toolsUsed = []
         let ticket = generation
+        let toolLimit = toolLimit
         let provider = provider, model = model, history = history, references = references, folder = folder
         Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> String in
-                struct Reply: Decodable { let answer: String }
+            let result = await Task.detached(priority: .userInitiated) { () -> (String, [String]) in
+                struct Reply: Decodable {
+                    let answer: String
+                    let tools: [String]?
+                }
                 do {
                     var fields: [String: Any] = [
                         "action": "ask", "folder": folder, "prompt": prompt, "provider": provider.rawValue,
                         "key": try provider.read(), "model": model, "history": history,
-                        "references": references, "review": review
+                        "references": references, "review": review, "toolLimit": toolLimit
                     ]
                     if let session { fields["session"] = session.uuidString }
                     let reply: Reply = try RustTranscriptStorage.value("assistant", ["input": fields])
-                    return reply.answer
-                } catch { return error.localizedDescription }
+                    return (reply.answer, reply.tools ?? [])
+                } catch { return (error.localizedDescription, []) }
             }.value
             guard ticket == generation else { return }
             busy = false
             progress = nil
-            answer = result
+            (answer, toolsUsed) = result
             refresh()
         }
     }
@@ -228,11 +240,14 @@ struct AssistantSettings: View {
                 Button("Forget key") { updateKey(nil) }
             }
             if !keyStatus.isEmpty { Text(keyStatus).font(.caption) }
-            Toggle("Include excerpts from other sessions in this campaign", isOn: $ai.history)
-            Toggle("Include active reference excerpts", isOn: $ai.references)
+            Toggle("Include other sessions in this campaign", isOn: $ai.history)
+            Toggle("Include active references", isOn: $ai.references)
+            Stepper("Tool calls per question · \(ai.toolLimit)", value: $ai.toolLimit, in: 0...32)
+            Text("Ask can retrieve more text and queue suggested edits. Each follow-up can cost extra. Set the limit to 0 for a single request.")
+                .font(.caption).foregroundStyle(.secondary)
         }
         Section("Local MCP server") {
-            Text("A client with the bearer token can read this campaign’s sessions, roster and active references and suggest edits. Keep the token private.")
+            Text("For external clients only. The built-in Assistant works with this server off. A client with the bearer token can read this campaign’s sessions, roster and active references and suggest edits. Keep the token private.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 TextField("Loopback port", text: $port).disabled(ai.endpoint != nil)
@@ -290,17 +305,29 @@ struct AssistantPanel: View {
                     .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button(session == nil ? "Review all sessions" : "Review session") { confirm = true }
             }.disabled(ai.busy || call.selectedCampaign == nil || call.emptyingBin)
-            Text("Ask sends the roster and excerpts from \(session == nil ? "all sessions" : "the selected session")\(ai.history && session != nil ? " and other sessions" : "")\(ai.references ? " and active references" : "") to \(ai.provider.title). API charges may apply.")
+            Text("Ask shares the roster and text from \(session == nil ? "all sessions" : "the selected session")\(ai.history && session != nil ? " and other sessions" : "")\(ai.references ? " and active references" : "") with \(ai.provider.title). Up to \(ai.toolLimit) tool calls per question. API charges may apply.")
                 .font(.caption).foregroundStyle(.secondary)
             if let progress = ai.progress {
-                ProgressView("Reviewed \(progress.completed) of \(progress.total)", value: Double(progress.completed), total: Double(progress.total))
-                Button(progress.stopped ? "Stopping after this batch…" : "Stop after this batch") { ai.stopReview() }
-                    .disabled(progress.stopped)
+                if let limit = progress.toolLimit {
+                    ProgressView(progress.tools.last.map { "Tool \(progress.completed)/\(limit) · \($0)" }
+                        ?? "Waiting for \(ai.provider.title)…").controlSize(.small)
+                    Button(progress.stopped ? "Stopping…" : "Stop after this request") { ai.stopReview() }
+                        .disabled(progress.stopped)
+                } else {
+                    ProgressView("Reviewed \(progress.completed) of \(progress.total)", value: Double(progress.completed), total: Double(progress.total))
+                    Button(progress.stopped ? "Stopping after this batch…" : "Stop after this batch") { ai.stopReview() }
+                        .disabled(progress.stopped)
+                }
             } else if ai.busy { ProgressView("Waiting for \(ai.provider.title)…").controlSize(.small) }
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if !ai.answer.isEmpty { Text(ai.answer).textSelection(.enabled) }
+                    if !ai.toolsUsed.isEmpty {
+                        DisclosureGroup("Tool calls · \(ai.toolsUsed.count)") {
+                            Text(ai.toolsUsed.joined(separator: "\n")).font(.caption)
+                        }
+                    }
                     if !ai.proposals.isEmpty { Text("Suggested edits · \(ai.proposals.count)").font(.headline) }
                     ForEach(ai.proposals) { item in proposal(item) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -313,7 +340,7 @@ struct AssistantPanel: View {
         .task {
             repeat {
                 ai.refresh()
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .milliseconds(ai.busy ? 400 : 2000))
             } while !Task.isCancelled
         }
     }
