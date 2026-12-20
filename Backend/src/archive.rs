@@ -1,4 +1,5 @@
-use crate::{StorageResult, exists, invalid};
+pub use crate::bin_cleanup::empty_bin;
+use crate::{exists, invalid, StorageResult};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -147,9 +148,11 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
             }
         }
     }
+    let mut removed = HashSet::new();
     let mut merged = HashSet::new();
     let mut insertions = HashMap::<Uuid, Vec<Uuid>>::new();
     for item in packages {
+        removed.extend(crate::bin_cleanup::ids(&item.join("removed-entries.json"))?);
         if exists(&item.join("merged-session.json"))? {
             if let Some(session) = item
                 .file_stem()
@@ -227,7 +230,11 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
             .total_cmp(&second["time"].as_f64().unwrap_or_default())
             .then_with(|| first["id"].as_str().cmp(&second["id"].as_str()))
     });
+    let visible = |line: &Value| {
+        removed.is_empty() || line_id(line, "id").is_none_or(|id| !removed.contains(&id))
+    };
     if insertions.is_empty() {
+        ordered.retain(visible);
         return Ok(ordered);
     }
     let inserted: HashSet<_> = insertions.values().flatten().cloned().collect();
@@ -251,6 +258,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
             }
         }
     }
+    positioned.retain(visible);
     Ok(positioned)
 }
 

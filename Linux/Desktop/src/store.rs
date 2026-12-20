@@ -367,7 +367,10 @@ impl Library {
         } else {
             self.folder.clone()
         };
-        let package = archive::package(&folder, id);
+        let mut package = archive::package(&folder, id);
+        if in_bin && !package.try_exists()? {
+            package = archive::package(&self.folder.join("SharedAudio"), id);
+        }
         let Some(start) = read(&package.join("recording-start.json"))? else {
             return Ok(None);
         };
@@ -1090,6 +1093,43 @@ mod tests {
         let replayed = library.load(false)?;
         assert_eq!(replayed.lines[0].text, "First");
         assert_eq!(replayed.lines[1].actor.as_deref(), Some("Mira"));
+        Ok(())
+    }
+
+    #[test]
+    fn empty_bin_keeps_source_audio_for_remaining_text_merges() -> StorageResult<()> {
+        let data = tempfile::tempdir()?;
+        let library = Library {
+            folder: data.path().join(".callnotes"),
+        };
+        let first = line(Uuid::new_v4());
+        let mut second = line(Uuid::new_v4());
+        second.time += 60.;
+        for line in [&first, &second] {
+            let mut feed = Feed::open(&library, line.session)?;
+            feed.speech(line, now())?;
+            feed.publish_due(now())?;
+        }
+        let package = library.package(first.session)?;
+        write(&package.join("recording-start.json"), &first.session_start)?;
+        fs::write(package.join("recording.wav"), b"sample")?;
+        let merged = crate::merge::sessions(
+            library.clone(),
+            "Merged".to_owned(),
+            BTreeSet::from([first.session, second.session]),
+            false,
+            "mp3".into(),
+        )?;
+        archive::move_session(&library.folder, first.session, true)?;
+        archive::empty_bin(&library.folder)?;
+        let transcript = library.load(false)?;
+        let copy = transcript.display_rows(Some(merged)).next().unwrap();
+        let (path, position) = library.audio_location(copy, false)?.unwrap();
+        assert!(path.starts_with(library.folder.join("SharedAudio")));
+        assert_eq!(position, 3.25);
+        assert_eq!(fs::read(path)?, b"sample");
+        assert!(!library.feed_path(first.session).exists());
+        assert!(library.load(true)?.sessions.is_empty());
         Ok(())
     }
 

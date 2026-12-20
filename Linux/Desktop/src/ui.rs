@@ -78,6 +78,7 @@ enum Menu {
 }
 
 enum Dialog {
+    EmptyBin,
     Campaign {
         existing: Option<Uuid>,
         name: Field,
@@ -1191,6 +1192,38 @@ impl Desktop {
         self.reload(cx);
     }
 
+    fn empty_bin(&mut self, confirmed: bool, cx: &mut Context<Self>) {
+        if self.live.is_some()
+            || !self.feeds.is_empty()
+            || self.merging
+            || self.rewhispering.is_some()
+        {
+            self.error = Some("Wait for recording and pending changes to finish first.".into());
+            cx.notify();
+            return;
+        }
+        let Some(library) = self.library() else {
+            return;
+        };
+        self.error = None;
+        if !confirmed {
+            self.dialog = Some(Dialog::EmptyBin);
+            cx.notify();
+            return;
+        }
+        self.pause_playback();
+        self.playback = None;
+        if self
+            .result(archive::empty_bin(&library.folder), cx)
+            .is_some()
+        {
+            self.dialog = None;
+            self.passages.clear();
+        }
+        self.reload(cx);
+        self.select_recording(cx);
+    }
+
     fn bin_entry(&mut self, id: Uuid, binned: bool, cx: &mut Context<Self>) {
         if let (Some(line), Some(library)) = (self.line(id).cloned(), self.library()) {
             self.result(library.set_line_bin(&line, binned), cx);
@@ -1432,10 +1465,13 @@ impl Desktop {
             if let Some((id, _)) = target {
                 if let Some(queue) = &mut self.review_queue {
                     queue.selected = Some(id);
+                    if let Some(index) = queue.findings.iter().position(|finding| finding.id == id)
+                    {
+                        self.review_scroll.scroll_to_item(index);
+                    }
                 }
                 cx.notify();
             }
-            return;
         }
         let mut prior: Option<(Uuid, f64)> = None;
         let mut upcoming: Option<(Uuid, f64)> = None;
@@ -1455,7 +1491,10 @@ impl Desktop {
             }
         }
         if let Some((id, _)) = prior.or(upcoming) {
-            self.session = Some(audio.session);
+            if self.review_queue.is_none() {
+                self.session = Some(audio.session);
+                self.load_cast(None, cx);
+            }
             self.page = Page::Transcript;
             self.jump_to_entry(id, cx);
         }
@@ -1609,6 +1648,8 @@ impl Desktop {
             }
         }
         self.pause_playback();
+        self.page = Page::Transcript;
+        self.jump_to_entry(id, cx);
         if let (Some(line), Some(library)) = (self.line(id).cloned(), self.library()) {
             if !self
                 .live
@@ -1651,7 +1692,9 @@ impl Desktop {
 
     fn close_review(&mut self, cx: &mut Context<Self>) {
         self.review_queue = None;
-        self.select_recording(cx);
+        if self.playback.is_none() {
+            self.select_recording(cx);
+        }
         self.error = None;
         cx.notify();
     }
@@ -3343,7 +3386,18 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(div().text_xl().child("Bin"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(div().text_xl().child("Bin"))
+                            .child(
+                                button("empty-bin", "Empty")
+                                    .text_color(rgb(DANGER))
+                                    .on_click(cx.listener(|v, _, _, cx| v.empty_bin(false, cx))),
+                            ),
+                    )
                     .children(session_rows)
                     .children(entries)
             }
@@ -3354,6 +3408,15 @@ impl Desktop {
     fn render_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let dialog = self.dialog.as_ref()?;
         let (heading, form, action) = match dialog {
+            Dialog::EmptyBin => (
+                "Empty this campaign’s bin?".into(),
+                div().whitespace_normal().child(concat!(
+                    "This permanently deletes binned sessions, their JSONL files and unshared recordings, ",
+                    "and removes deleted entries from retained transcripts. Published lines and shared ",
+                    "recordings for retained sessions remain. This cannot be undone."
+                )),
+                Some(button("confirm-empty","Permanently empty bin").on_click(cx.listener(|v,_,_,cx|v.empty_bin(true,cx))))
+            ),
             Dialog::Campaign {
                 existing,
                 name,
@@ -4002,7 +4065,7 @@ impl Render for Desktop {
                         )
                     })
                     .children(
-                        (self.page == Page::Transcript && self.review_queue.is_none())
+                        (self.page == Page::Transcript)
                             .then(|| self.recording_controls(cx))
                             .flatten(),
                     )

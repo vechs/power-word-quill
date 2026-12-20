@@ -25,6 +25,7 @@ struct TranscriptBinView: View {
     let restored: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
     @ViewState private var restoreError: String?
+    @ViewState private var confirmingCampaign: Campaign?
 
     private var sessions: [TranscriptSession] {
         TranscriptSession.list(lines: call.binnedLines, recordings: call.binnedRecordings, merged: call.binnedMergedSessions)
@@ -35,6 +36,11 @@ struct TranscriptBinView: View {
             HStack {
                 Text("Transcript Bin").font(.system(size: 26, design: .serif))
                 Spacer()
+                if call.emptyingBin { ProgressView().controlSize(.small) }
+                Button("Empty", role: .destructive) { confirmingCampaign = call.selectedCampaign }
+                    .disabled(!call.canEditCampaign || (sessions.isEmpty && call.binnedEntries.isEmpty))
+                    .help(call.canEditCampaign ? "Permanently delete all binned items in this campaign" :
+                            "Finish recording and pending transcript operations first")
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if let restoreError {
@@ -81,6 +87,22 @@ struct TranscriptBinView: View {
         }
         .padding(20)
         .frame(width: 510, height: 330)
+        .disabled(call.emptyingBin)
+        .interactiveDismissDisabled(call.emptyingBin)
+        .alert("Permanently empty the Bin?", isPresented: Binding(
+            get: { confirmingCampaign != nil }, set: { if !$0 { confirmingCampaign = nil } }
+        ), presenting: confirmingCampaign) { campaign in
+            Button("Cancel", role: .cancel) {}
+            Button("Empty Bin", role: .destructive) {
+                restoreError = nil
+                Task {
+                    do { try await call.emptyBin(campaignID: campaign.id) }
+                    catch { restoreError = error.localizedDescription }
+                }
+            }
+        } message: { campaign in
+            Text("All binned entries and sessions in \(campaign.name) will be permanently removed. This is irreversible. Binned sessions’ JSONL files and unneeded recordings will be deleted. Retained sessions keep their JSONL history and audio, including audio needed by merges.")
+        }
     }
 
     private func restore(_ session: UUID, succeeded: Bool) {

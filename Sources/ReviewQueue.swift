@@ -8,22 +8,23 @@ struct ReviewFinding: Codable, Identifiable, Sendable {
 struct ReviewQueueSheet: View {
     @ObservedObject var call: CallSession
     let session: UUID?
-    @StateObject private var playback = RecordingPlayback()
+    @ObservedObject var playback: RecordingPlayback
+    let focus: (UUID, TranscriptRecording?) -> Void
+    let jump: (TimeInterval) -> Void
     @ViewState private var findings: [ReviewFinding] = []
     @ViewState private var selected: UUID?
+    @ViewState private var scrollRequest = UUID()
     @ViewState private var editing: TranscriptLine?
     @ViewState private var loading = false
     @ViewState private var error: String?
     @Environment(\.dismiss) private var dismiss
 
-    private var items: [ReviewFinding] {
-        let available = Set(call.lines.filter { !call.isEntryBinned($0) }.map(\.id))
-        return findings.filter { available.contains($0.id) }
-    }
-
     private func line(_ id: UUID) -> TranscriptLine? { call.lines.first { $0.id == id } }
 
     var body: some View {
+        let entries = Dictionary(uniqueKeysWithValues: call.lines.lazy.filter { !call.isEntryBinned($0) }.map { ($0.id, $0) })
+        let items = findings.filter { entries[$0.id] != nil }
+        let recording = selected.flatMap { entries[$0] }.flatMap(call.audio)?.recording
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Review Queue").font(.title2)
@@ -35,14 +36,19 @@ struct ReviewQueueSheet: View {
             }
             Text("\(items.count) flagged \(items.count == 1 ? "entry" : "entries")")
                 .font(.caption).foregroundStyle(.secondary)
-            RecordingControls(playback: playback) { position in
-                guard let selected, let focused = line(selected).flatMap(call.audio) else { return }
-                let matching = items.compactMap { item -> (UUID, TimeInterval)? in
-                    guard let audio = line(item.id).flatMap(call.audio), audio.recording.url == focused.recording.url else { return nil }
-                    return (item.id, audio.time)
-                }
-                if let target = matching.filter({ $0.1 <= position }).max(by: { $0.1 < $1.1 }) {
-                    self.selected = target.0
+            if let recording {
+                RecordingControls(playback: playback) { position in
+                    jump(position)
+                    let matching = items.compactMap { item -> (UUID, TimeInterval)? in
+                        guard let audio = entries[item.id].flatMap(call.audio), audio.recording.url == recording.url else { return nil }
+                        return (item.id, audio.time)
+                    }
+                    let target = matching.filter { $0.1 <= position }.max { $0.1 < $1.1 }
+                        ?? matching.min { $0.1 < $1.1 }
+                    if let target {
+                        selected = target.0
+                        scrollRequest = UUID()
+                    }
                 }
             }
             if selected != nil {
@@ -50,10 +56,10 @@ struct ReviewQueueSheet: View {
                     Button("Previous entry", systemImage: "backward.end") { adjacent(-1) }
                     Button("−\(call.playbackBackward)s", systemImage: "gobackward") {
                         playback.skip(-Double(call.playbackBackward))
-                    }.disabled(playback.player == nil)
+                    }.disabled(recording == nil || playback.player == nil)
                     Button("+\(call.playbackForward)s", systemImage: "goforward") {
                         playback.skip(Double(call.playbackForward))
-                    }.disabled(playback.player == nil)
+                    }.disabled(recording == nil || playback.player == nil)
                     Button("Next entry", systemImage: "forward.end") { adjacent(1) }
                 }
                 .buttonStyle(.borderless)
@@ -67,14 +73,14 @@ struct ReviewQueueSheet: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8) {
                             ForEach(items) { finding in
-                                if let entry = line(finding.id) {
+                                if let entry = entries[finding.id] {
                                     row(entry, finding: finding).id(entry.id)
                                 }
                             }
                         }
                     }
-                    .onChange(of: selected, initial: true) { _, id in
-                        if let id { proxy.scrollTo(id, anchor: .center) }
+                    .onChange(of: scrollRequest, initial: true) { _, _ in
+                        if let selected { proxy.scrollTo(selected, anchor: .center) }
                     }
                 }
             }
@@ -82,9 +88,10 @@ struct ReviewQueueSheet: View {
         .padding(20)
         .frame(minWidth: 650, minHeight: 480)
         .background(PlaybackShortcuts(playback: playback, forward: call.playbackForward,
-                                      backward: call.playbackBackward, adjacent: adjacent, allowNavigationWithoutAudio: true))
+                                      backward: call.playbackBackward, adjacent: adjacent,
+                                      allowNavigationWithoutAudio: true, audioAvailable: recording != nil))
         .task { await refresh() }
-        .onDisappear { playback.load(nil) }
+        .onDisappear { playback.pause() }
         .sheet(item: $editing) { entry in
             TranscriptEditSheet(line: entry, submitKey: call.transcriptSubmitKey,
                                 speakers: call.speakerChoices, actors: call.actorChoices) { speaker, actor, text in
@@ -94,8 +101,8 @@ struct ReviewQueueSheet: View {
                 let wasSelected = selected == entry.id
                 findings.removeAll { $0.id == entry.id }
                 if wasTop || wasSelected {
-                    if let next = items.first { select(next.id, autoplay: true) }
-                    else { selected = nil; playback.load(nil) }
+                    if let next = items.first(where: { $0.id != entry.id }) { select(next.id, autoplay: true) }
+                    else { selected = nil; playback.pause() }
                 }
                 return true
             }
@@ -113,7 +120,7 @@ struct ReviewQueueSheet: View {
                 Spacer()
                 Text(entry.time.formatted(date: .abbreviated, time: .standard))
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Edit", systemImage: "square.and.pencil") { editing = entry }
+                Button("Edit", systemImage: "square.and.pencil") { edit(entry) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
             }
             Text(entry.text).frame(maxWidth: .infinity, alignment: .leading)
@@ -124,8 +131,13 @@ struct ReviewQueueSheet: View {
         .background(entry.id == selected ? Color.accentColor.opacity(0.14) : .primary.opacity(0.05),
                     in: RoundedRectangle(cornerRadius: 9))
         .contentShape(Rectangle())
-        .gesture(TapGesture(count: 2).onEnded { editing = entry }
+        .gesture(TapGesture(count: 2).onEnded { edit(entry) }
             .exclusively(before: TapGesture().onEnded { select(entry.id, autoplay: false) }))
+    }
+
+    private func edit(_ entry: TranscriptLine) {
+        if selected != entry.id { select(entry.id, autoplay: false) }
+        editing = entry
     }
 
     private func refresh() async {
@@ -135,27 +147,28 @@ struct ReviewQueueSheet: View {
         do {
             findings = try await call.reviewQueue(session: session)
             error = nil
-            if !items.contains(where: { $0.id == selected }) {
-                if let first = items.first { select(first.id, autoplay: false) }
-                else { selected = nil; playback.load(nil) }
+            if !findings.contains(where: { $0.id == selected }) {
+                if let first = findings.first { select(first.id, autoplay: false) }
+                else { selected = nil; playback.pause() }
             }
         } catch { self.error = error.localizedDescription }
     }
 
     private func select(_ id: UUID, autoplay: Bool) {
+        guard let entry = line(id), !call.isEntryBinned(entry) else { return }
         selected = id
-        guard let entry = line(id), let audio = call.audio(for: entry) else {
-            playback.load(nil)
-            return
-        }
+        scrollRequest = UUID()
+        let location = call.audio(for: entry)
+        focus(id, location?.recording)
+        guard let audio = location else { playback.pause(); return }
         playback.load(audio.recording)
         if autoplay { playback.play(from: audio.time) }
         else { playback.pause(); playback.seek(to: audio.time) }
     }
 
     private func adjacent(_ direction: Int) {
-        guard let selected, let index = items.firstIndex(where: { $0.id == selected }),
-              items.indices.contains(index + direction) else { return }
-        select(items[index + direction].id, autoplay: playback.isPlaying)
+        guard let selected, let index = findings.firstIndex(where: { $0.id == selected }),
+              findings.indices.contains(index + direction) else { return }
+        select(findings[index + direction].id, autoplay: playback.isPlaying)
     }
 }
