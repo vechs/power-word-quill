@@ -1,6 +1,6 @@
-use crate::{StorageResult, archive, exists, invalid};
+use crate::{archive, exists, invalid, StorageResult};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,6 +21,18 @@ pub struct Campaign {
     pub server_name: String,
     #[serde(default)]
     pub channel_members: Vec<String>,
+    #[serde(default)]
+    pub default_actors: std::collections::BTreeMap<String, String>,
+}
+
+impl Campaign {
+    pub fn default_actor(&self, speaker: &str) -> Option<&str> {
+        let name = folded(speaker);
+        self.default_actors
+            .iter()
+            .find(|(speaker, _)| folded(speaker) == name)
+            .map(|(_, actor)| actor.as_str())
+    }
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -130,6 +142,7 @@ pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<C
         name,
         server_name,
         channel_members: Vec::new(),
+        default_actors: Default::default(),
     };
     catalog.campaigns.push(campaign.clone());
     // The archive initializes the folder before use. Writing the registry first
@@ -144,6 +157,17 @@ pub fn update(
     name: String,
     server_name: String,
     members: Vec<String>,
+) -> StorageResult<Campaign> {
+    update_roster(root, id, name, server_name, members, None)
+}
+
+pub fn update_roster(
+    root: &Path,
+    id: Uuid,
+    name: String,
+    server_name: String,
+    members: Vec<String>,
+    default_actors: Option<std::collections::BTreeMap<String, String>>,
 ) -> StorageResult<Campaign> {
     let name = name.trim().to_owned();
     let server_name = server_name.trim().to_owned();
@@ -165,10 +189,25 @@ pub fn update(
         return Err(invalid("A campaign with that name already exists."));
     }
     let mut seen = std::collections::HashSet::new();
-    let channel_members = members
+    let channel_members: Vec<_> = members
         .into_iter()
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty() && seen.insert(folded(name)))
+        .collect();
+    let requested = default_actors
+        .as_ref()
+        .unwrap_or(&catalog.campaigns[index].default_actors);
+    let default_actors = channel_members
+        .iter()
+        .filter_map(|member| {
+            let name = folded(member);
+            let actor = requested
+                .iter()
+                .find(|(speaker, _)| folded(speaker) == name)?
+                .1
+                .trim();
+            (!actor.is_empty()).then(|| (member.clone(), actor.to_owned()))
+        })
         .collect();
     let original = root.join(&catalog.campaigns[index].name);
     let destination = root.join(&name);
@@ -187,6 +226,7 @@ pub fn update(
         name,
         server_name,
         channel_members,
+        default_actors,
     };
     catalog.campaigns[index] = campaign.clone();
     if let Err(error) = catalog.write(root) {
@@ -333,6 +373,7 @@ pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> Stor
                     name: LEGACY_NAME.into(),
                     server_name: LEGACY_SERVER.into(),
                     channel_members: Vec::new(),
+                    default_actors: Default::default(),
                 };
                 catalog.campaigns.push(campaign.clone());
                 campaign
@@ -389,21 +430,33 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
         .as_secs_f64()
         - 978_307_200.0;
     let mut ids = std::collections::HashMap::new();
+    let mut end_times = std::collections::HashMap::new();
+    let mut manual_times = std::collections::HashMap::new();
     let mut contents = Vec::new();
     for line in lines {
         let record: Value = serde_json::from_str(&line)?;
-        if record["type"] == "speech" {
+        let manual = record["manual"].as_u64();
+        if record["type"] == "speech" || (record["type"] == "correction" && manual.is_some()) {
             let sequence = record["seq"]
                 .as_u64()
                 .ok_or_else(|| invalid("Legacy transcript sequence is missing."))?;
             let line_id = Uuid::new_v4();
             ids.insert(sequence, line_id);
-            let offset = record["start_ms"].as_i64().unwrap_or(0);
+            let offset = if let Some(manual) = manual {
+                let targets = if record["after_type"] == "manual" { &manual_times } else { &end_times };
+                let time = record["after"].as_u64().and_then(|after| targets.get(&after)).copied()
+                    .ok_or_else(|| invalid("Manual transcript entry has no preceding record."))?;
+                manual_times.insert(manual, time);
+                time
+            } else {
+                record["start_ms"].as_i64().unwrap_or(0)
+            };
             let duration = record["end_ms"]
                 .as_i64()
                 .unwrap_or(offset)
                 .saturating_sub(offset)
                 .max(0);
+            end_times.insert(sequence, offset.saturating_add(duration));
             let line = json!({
                 "id": line_id, "session": id, "sessionStart": start,
                 "time": start + offset as f64 / 1000.0, "speaker": record["speaker"],
@@ -507,7 +560,7 @@ mod tests {
         let old_folder = root.join(&campaign.name);
         archive::directory(&old_folder)?;
         fs::write(old_folder.join("session.jsonl"), b"original transcript")?;
-        let renamed = update(
+        let renamed = update_roster(
             root,
             campaign.id,
             "Table ONE".into(),
@@ -518,9 +571,16 @@ mod tests {
                 "".into(),
                 "Cameron".into(),
             ],
+            Some(std::collections::BTreeMap::from([
+                (" taylor ".into(), " Marigold ".into()),
+                ("Missing member".into(), "Ignored actor".into()),
+            ])),
         )?;
         assert_eq!(renamed.id, campaign.id);
         assert_eq!(renamed.channel_members, ["Taylor", "Cameron"]);
+        assert_eq!(renamed.default_actor(" TAYLOR "), Some("Marigold"));
+        assert_eq!(renamed.default_actor("Cameron"), None);
+        assert_eq!(renamed.default_actors.len(), 1);
         assert_eq!(renamed.server_name, "New Server");
         assert_eq!(load(root)?, [renamed.clone()]);
         assert_eq!(

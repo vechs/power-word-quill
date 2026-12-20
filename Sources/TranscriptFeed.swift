@@ -21,19 +21,23 @@ struct TranscriptFeedRecord: Codable {
     let actor: String?
     let text: String?
     let ref: Int?
+    let after: Int?
+    let after_type: String?
+    let manual: Int?
     private let includesActor: Bool
 
     private enum CodingKeys: String, CodingKey {
         case seq, type, start_ms, end_ms, speaker, speaker_durations_ms, recording_offset_ms, audio_session_id, actor, text, ref
+        case after, after_type, manual
     }
 
-    init(seq: Int, line: TranscriptLine) {
+    init(seq: Int, line: TranscriptLine, insertion: (after: Int, type: String, manual: Int)? = nil) {
         self.seq = seq
-        type = .speech
+        type = insertion == nil ? .speech : .correction
         let offset = line.time.timeIntervalSince(line.sessionStart) * 1_000
         let start = max(0, Int(offset.rounded()))
-        start_ms = start
-        end_ms = max(start, Int((offset + Double(line.durationMs ?? 0)).rounded()))
+        start_ms = insertion == nil ? start : nil
+        end_ms = insertion == nil ? max(start, Int((offset + Double(line.durationMs ?? 0)).rounded())) : nil
         speaker = line.speaker
         speaker_durations_ms = line.speakerDurationsMs.flatMap { $0.count > 1 ? $0 : nil }
         recording_offset_ms = line.recordingOffset.map { Int(($0 * 1000).rounded()) }
@@ -41,6 +45,9 @@ struct TranscriptFeedRecord: Codable {
         actor = line.actor
         text = line.text
         ref = nil
+        after = insertion?.after
+        after_type = insertion?.type
+        manual = insertion?.manual
         includesActor = true
     }
 
@@ -48,6 +55,9 @@ struct TranscriptFeedRecord: Codable {
         self.seq = seq
         self.ref = ref
         type = .correction
+        after = nil
+        after_type = nil
+        manual = nil
         start_ms = nil
         end_ms = nil
         speaker_durations_ms = nil
@@ -90,6 +100,9 @@ struct TranscriptFeedRecord: Codable {
         actor = try data.decodeIfPresent(String.self, forKey: .actor)
         text = try data.decodeIfPresent(String.self, forKey: .text)
         ref = try data.decodeIfPresent(Int.self, forKey: .ref)
+        after = try data.decodeIfPresent(Int.self, forKey: .after)
+        after_type = try data.decodeIfPresent(String.self, forKey: .after_type)
+        manual = try data.decodeIfPresent(Int.self, forKey: .manual)
         includesActor = data.contains(.actor)
     }
 
@@ -102,6 +115,9 @@ struct TranscriptFeedRecord: Codable {
         try data.encodeIfPresent(speaker, forKey: .speaker)
         try data.encodeIfPresent(speaker_durations_ms, forKey: .speaker_durations_ms)
         try data.encodeIfPresent(ref, forKey: .ref)
+        try data.encodeIfPresent(after, forKey: .after)
+        try data.encodeIfPresent(after_type, forKey: .after_type)
+        try data.encodeIfPresent(manual, forKey: .manual)
         try data.encodeIfPresent(recording_offset_ms, forKey: .recording_offset_ms)
         try data.encodeIfPresent(audio_session_id, forKey: .audio_session_id)
         try data.encodeIfPresent(text, forKey: .text)
@@ -109,7 +125,7 @@ struct TranscriptFeedRecord: Codable {
     }
 
     var correction: TranscriptCorrection? {
-        guard type == .correction else { return nil }
+        guard type == .correction, manual == nil else { return nil }
         return .entry(speaker: speaker, actor: includesActor ? .some(actor) : nil, text: text)
     }
 }
@@ -129,6 +145,8 @@ final class TranscriptFeed {
     let output: URL
     private var entries: [TranscriptFeedEntry]
     private var sequences: [UUID: Int] = [:]
+    private var manualIDs: [UUID: Int] = [:]
+    private var nextManual = 1
     private var published: Int?
     private var partial = Data()
 
@@ -136,9 +154,28 @@ final class TranscriptFeed {
         self.journal = journal
         self.output = output
         entries = try Self.read(journal)
-        for entry in entries where entry.record.type == .speech {
-            sequences[entry.lineID] = entry.record.seq
+        for entry in entries {
+            if entry.record.type == .speech || entry.record.manual != nil {
+                sequences[entry.lineID] = entry.record.seq
+            }
+            if let manual = entry.record.manual {
+                manualIDs[entry.lineID] = manual
+                nextManual = max(nextManual, manual + 1)
+            }
         }
+    }
+
+    func insert(_ line: TranscriptLine, after anchor: UUID, now: Date) throws {
+        guard let anchorSeq = sequences[anchor] else { throw AppError.message("The preceding entry is missing from the feed.") }
+        let seq = entries.count + 1
+        let manual = manualIDs[anchor]
+        let record = TranscriptFeedRecord(seq: seq, line: line, insertion: (manual ?? anchorSeq,
+                                                                           manual == nil ? "seq" : "manual",
+                                                                           nextManual))
+        try add(TranscriptFeedEntry(lineID: line.id, line: line, record: record, publishAt: now))
+        sequences[line.id] = seq
+        manualIDs[line.id] = nextManual
+        nextManual += 1
     }
 
     static func output(for session: UUID, folder: URL = folder) -> URL {

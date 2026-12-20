@@ -1,10 +1,12 @@
 use crate::{
-    codex::Codex,
     media::{self, Activity, Recording},
-    merge,
+    merge, reference_files,
     store::{self, Feed, Library, Line, Settings, Transcript},
     visual,
 };
+use call_notes_backend::references::{Citation, Library as ReferenceLibrary};
+use call_notes_backend::review::{self, Finding};
+use call_notes_backend::rewhisper::{CONTEXT_SECONDS, Clip, ContextLine, GapDraft};
 use call_notes_backend::{
     StorageResult, archive,
     campaigns::{self, Campaign},
@@ -12,20 +14,22 @@ use call_notes_backend::{
 use call_notes_wayland::{Capture, CaptureSource};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Entity, EntityInputHandler, FocusHandle, Focusable,
-    KeyDownEvent, MouseButton, MouseDownEvent, PathPromptOptions, Render, Role, SharedString,
-    Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
+    KeyDownEvent, MouseButton, MouseDownEvent, PathPromptOptions, Render, Role, ScrollHandle,
+    SharedString, Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
 };
 use gpui_ce_elements::editable_text::{
     EditableTextState, StringStorage, TextChanged, text_area, text_input,
 };
 use serde_json::json;
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     io,
     path::PathBuf,
     process::Child,
+    rc::Rc,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     runtime::Handle,
@@ -48,6 +52,7 @@ type Field = Entity<EditableTextState>;
 enum Page {
     Transcript,
     Highlights,
+    Reference,
     Actors,
     Bin,
 }
@@ -70,18 +75,21 @@ enum Dialog {
         name: Field,
         server: Field,
         member: Field,
-        members: Vec<String>,
+        members: Vec<(String, Field)>,
     },
     Edit {
         id: Uuid,
         text: Field,
         speaker: String,
         actor: Option<String>,
+        recovered_offset: Option<f64>,
     },
     Settings {
         root: Field,
         model: Field,
         ignored: Field,
+        forward: Field,
+        backward: Field,
         draft: Settings,
     },
     Merge {
@@ -89,9 +97,13 @@ enum Dialog {
         ids: BTreeSet<Uuid>,
         audio: bool,
     },
-    Article {
+    Reference {
         title: String,
         body: String,
+    },
+    RenameReference {
+        document: Uuid,
+        title: Field,
     },
 }
 
@@ -100,6 +112,39 @@ struct ActiveRecording {
     id: Uuid,
     library: Library,
     stopping: bool,
+}
+
+struct Playback {
+    session: Uuid,
+    path: PathBuf,
+    duration: f64,
+    position: f64,
+    started: Option<Instant>,
+}
+
+struct ReviewQueue {
+    id: Uuid,
+    session: Option<Uuid>,
+    findings: Vec<Finding>,
+    selected: Option<Uuid>,
+    loading: bool,
+}
+
+struct ManualContent {
+    offset: f64,
+    speaker: String,
+    actor: Option<String>,
+    text: String,
+}
+
+impl Playback {
+    fn waypoint(&self) -> f64 {
+        (self.position
+            + self
+                .started
+                .map_or(0., |started| started.elapsed().as_secs_f64()))
+        .min(self.duration)
+    }
 }
 
 enum CaptureState {
@@ -118,9 +163,16 @@ pub struct Desktop {
     session: Option<Uuid>,
     transcript: Option<Transcript>,
     bin: Option<Transcript>,
-    codex: Codex,
+    references: ReferenceLibrary,
+    expanded_references: BTreeSet<Uuid>,
+    importing_references: bool,
     page: Page,
     search: Field,
+    transcript_scroll: ScrollHandle,
+    jump_target: Option<Uuid>,
+    follow_live: bool,
+    review_queue: Option<ReviewQueue>,
+    review_scroll: ScrollHandle,
     actor: Field,
     passages: BTreeMap<Uuid, Field>,
     highlight_menu: Option<(Uuid, std::ops::Range<usize>)>,
@@ -137,10 +189,13 @@ pub struct Desktop {
     live: Option<ActiveRecording>,
     feeds: BTreeMap<Uuid, Library>,
     player: Option<Child>,
+    playback: Option<Playback>,
     status: String,
     error: Option<String>,
     closing: bool,
     merging: bool,
+    rewhispering: Option<Uuid>,
+    recovered_speech: Option<(Uuid, GapDraft)>,
     _search: Subscription,
     _clock: Task<()>,
 }
@@ -217,7 +272,7 @@ fn card() -> Div {
 }
 
 fn input(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     state: &Field,
     hint: &'static str,
 ) -> gpui_ce_elements::editable_text::EditableTextElement {
@@ -239,8 +294,8 @@ fn input(
         .whitespace_nowrap()
 }
 
-struct ArticleTooltip(String);
-impl Render for ArticleTooltip {
+struct ReferenceTooltip(String);
+impl Render for ReferenceTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         card()
             .max_w(px(320.))
@@ -269,9 +324,16 @@ impl Desktop {
             session: None,
             transcript: None,
             bin: None,
-            codex: Codex::default(),
+            references: ReferenceLibrary::default(),
+            expanded_references: BTreeSet::new(),
+            importing_references: false,
             page: Page::Transcript,
             search,
+            transcript_scroll: ScrollHandle::new(),
+            jump_target: None,
+            follow_live: true,
+            review_queue: None,
+            review_scroll: ScrollHandle::new(),
             actor,
             passages: BTreeMap::new(),
             highlight_menu: None,
@@ -288,17 +350,26 @@ impl Desktop {
             live: None,
             feeds: BTreeMap::new(),
             player: None,
+            playback: None,
             status: "Ready".into(),
             error,
             closing: false,
             merging: false,
+            rewhispering: None,
+            recovered_speech: None,
             _search: search_subscription,
             _clock: cx.spawn(async |this, cx| {
                 loop {
                     cx.background_executor()
                         .timer(Duration::from_millis(700))
                         .await;
-                    if this.update(cx, |view, cx| view.publish_feeds(cx)).is_err() {
+                    if this
+                        .update(cx, |view, cx| {
+                            view.publish_feeds(cx);
+                            view.update_playback(cx);
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -310,7 +381,11 @@ impl Desktop {
     }
 
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.live.is_none() && self.feeds.is_empty() && !self.merging {
+        if self.live.is_none()
+            && self.feeds.is_empty()
+            && !self.merging
+            && self.rewhispering.is_none()
+        {
             return true;
         }
         if self.closing {
@@ -325,7 +400,10 @@ impl Desktop {
                     .await;
                 if this
                     .read_with(cx, |view, _| {
-                        view.live.is_none() && view.feeds.is_empty() && !view.merging
+                        view.live.is_none()
+                            && view.feeds.is_empty()
+                            && !view.merging
+                            && view.rewhispering.is_none()
                     })
                     .unwrap_or(true)
                 {
@@ -391,6 +469,7 @@ impl Desktop {
                 .filter(|id| self.campaigns.iter().any(|campaign| campaign.id == *id))
                 .or_else(|| self.campaigns.first().map(|campaign| campaign.id));
             self.update_vision_configuration();
+            self.load_references(cx);
             self.reload(cx);
             if let Some(library) = self.library() {
                 match library.recover_feeds() {
@@ -403,17 +482,21 @@ impl Desktop {
         }
     }
 
+    fn load_references(&mut self, cx: &mut Context<Self>) {
+        self.expanded_references.clear();
+        self.references = self
+            .library()
+            .and_then(|library| self.result(ReferenceLibrary::load(&library.folder), cx))
+            .unwrap_or_default();
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
         if let Some(library) = self.library() {
             self.transcript = self.result(library.load(false), cx);
             self.bin = self.result(library.load(true), cx);
-            if let Some(codex) = self.result(Codex::load(&library), cx) {
-                self.codex = codex;
-            }
         } else {
             self.transcript = None;
             self.bin = None;
-            self.codex = Codex::default();
         }
         cx.notify();
     }
@@ -422,6 +505,10 @@ impl Desktop {
         if self.live.is_some() {
             return;
         }
+        self.pause_playback();
+        self.playback = None;
+        self.recovered_speech = None;
+        self.review_queue = None;
         self.active = Some(campaign);
         self.session = None;
         self.menu = None;
@@ -429,6 +516,7 @@ impl Desktop {
         self.update_vision_configuration();
         self.result(self.settings.save(), cx);
         self.passages.clear();
+        self.load_references(cx);
         self.reload(cx);
     }
 
@@ -537,6 +625,7 @@ impl Desktop {
             return;
         };
         if self.live.is_some()
+            || self.rewhispering.is_some()
             || (!microphone_only && !matches!(self.capture, CaptureState::Sharing(_)))
         {
             return;
@@ -562,6 +651,7 @@ impl Desktop {
         });
         self.page = Page::Transcript;
         self.session = Some(id);
+        self.follow_live = true;
         self.error = None;
         self.status = "Loading Whisper…".into();
         cx.spawn(async move |this, cx| {
@@ -590,8 +680,15 @@ impl Desktop {
             media::Event::Status(_) => {}
             media::Event::SpeakerActivity(names) => self.active_names = names,
             media::Event::Microphone(voice) => self.mic_voice = Some(voice),
-            media::Event::Text(line, dominant) => {
+            media::Event::Text(mut line, dominant) => {
                 let library = live.library.clone();
+                if line.source == "Discord" {
+                    let speaker = dominant.as_deref().unwrap_or(&line.speaker);
+                    line.actor = self
+                        .current_campaign()
+                        .and_then(|campaign| campaign.default_actor(speaker))
+                        .map(str::to_owned);
+                }
                 let result = (|| {
                     let mut feed = Feed::open(&library, id)?;
                     feed.speech(&line, store::now() + 3.)?;
@@ -603,6 +700,13 @@ impl Desktop {
                 if self.result(result, cx).is_some() {
                     self.feeds.insert(id, library);
                     self.reload(cx);
+                    if self.follow_live
+                        && self.page == Page::Transcript
+                        && self.search.read(cx).as_str().trim().is_empty()
+                        && self.session.is_none_or(|session| session == id)
+                    {
+                        self.transcript_scroll.scroll_to_bottom();
+                    }
                 }
             }
             media::Event::Finished(error) => {
@@ -623,6 +727,9 @@ impl Desktop {
                         .is_some_and(|t| t.sessions.iter().any(|s| s.id == id))
                 {
                     self.session = None;
+                }
+                if self.session == Some(id) {
+                    self.select_recording(cx);
                 }
             }
         }
@@ -649,7 +756,7 @@ impl Desktop {
     }
 
     fn campaign_dialog(&mut self, id: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live.is_some() || self.merging {
+        if self.live.is_some() || self.merging || self.importing_references {
             return;
         }
         let existing = self
@@ -670,7 +777,16 @@ impl Desktop {
         );
         let member = field("", cx);
         let members = existing
-            .map(|campaign| campaign.channel_members.clone())
+            .map(|campaign| {
+                campaign
+                    .channel_members
+                    .iter()
+                    .map(|speaker| {
+                        let actor = field(campaign.default_actor(speaker).unwrap_or_default(), cx);
+                        (speaker.clone(), actor)
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         window.focus(&name.read(cx).focus_handle(cx), cx);
         self.menu = None;
@@ -685,6 +801,12 @@ impl Desktop {
     }
 
     fn save_campaign(&mut self, cx: &mut Context<Self>) {
+        if self.rewhispering.is_some() {
+            self.error =
+                Some("Wait for Rewhisper to finish before saving campaign settings.".into());
+            cx.notify();
+            return;
+        }
         let Some(Dialog::Campaign {
             existing,
             name,
@@ -697,20 +819,38 @@ impl Desktop {
         };
         let name = name.read(cx).as_str().trim().to_owned();
         let server = server.read(cx).as_str().trim().to_owned();
-        let mut members = members.clone();
-        let remaining = member.read(cx).as_str().trim().to_owned();
-        if !remaining.is_empty() {
-            members.push(remaining);
+        let mut names: Vec<_> = members.iter().map(|(name, _)| name.clone()).collect();
+        let default_actors: BTreeMap<_, _> = members
+            .iter()
+            .map(|(name, actor)| (name.clone(), actor.read(cx).as_str().trim().to_owned()))
+            .collect();
+        let remaining = member.read(cx).as_str().trim();
+        if !remaining.is_empty()
+            && names
+                .iter()
+                .all(|name| !name.eq_ignore_ascii_case(remaining))
+        {
+            names.push(remaining.to_owned());
         }
+        let update = |id| {
+            campaigns::update_roster(
+                &self.settings.root,
+                id,
+                name.clone(),
+                server.clone(),
+                names.clone(),
+                Some(default_actors.clone()),
+            )
+        };
         let result = if let Some(id) = existing {
-            campaigns::update(&self.settings.root, *id, name, server, members)
+            update(*id)
         } else {
             campaigns::create(&self.settings.root, name.clone(), server.clone()).and_then(
                 |created| {
-                    if members.is_empty() {
+                    if names.is_empty() {
                         Ok(created)
                     } else {
-                        campaigns::update(&self.settings.root, created.id, name, server, members)
+                        update(created.id)
                     }
                 },
             )
@@ -732,6 +872,8 @@ impl Desktop {
             root: field(self.settings.root.to_string_lossy(), cx),
             model: field(self.settings.model.to_string_lossy(), cx),
             ignored: field("", cx),
+            forward: field(self.settings.playback_forward.to_string(), cx),
+            backward: field(self.settings.playback_backward.to_string(), cx),
             draft: self.settings.clone(),
         });
         cx.notify();
@@ -742,6 +884,8 @@ impl Desktop {
             root,
             model,
             ignored,
+            forward,
+            backward,
             draft,
         }) = &self.dialog
         else {
@@ -760,6 +904,20 @@ impl Desktop {
             settings.ignored.push(ignored.into());
         }
         let result = (|| {
+            let parse_seconds = |field: &Field| {
+                field
+                    .read(cx)
+                    .as_str()
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|value| *value > 0)
+                    .ok_or_else(|| {
+                        io::Error::other("Playback skip must be a positive number of seconds.")
+                    })
+            };
+            settings.playback_forward = parse_seconds(forward)?;
+            settings.playback_backward = parse_seconds(backward)?;
             if !root.is_absolute() {
                 return Err(io::Error::other("Use an absolute transcripts path.").into());
             }
@@ -769,7 +927,12 @@ impl Desktop {
                 );
             }
             if root != self.settings.root {
-                if self.live.is_some() || !self.feeds.is_empty() || self.merging {
+                if self.live.is_some()
+                    || !self.feeds.is_empty()
+                    || self.merging
+                    || self.importing_references
+                    || self.rewhispering.is_some()
+                {
                     return Err(io::Error::other("Wait for recording and JSONL publishing to finish before moving the transcript folder.").into());
                 }
                 if self.settings.root.exists() {
@@ -789,6 +952,21 @@ impl Desktop {
             self.error = None;
             self.load_campaigns(cx);
         }
+    }
+
+    fn actor_choices(&self) -> Vec<String> {
+        let listed = self
+            .transcript
+            .iter()
+            .flat_map(|transcript| &transcript.actors);
+        let defaults = self
+            .current_campaign()
+            .into_iter()
+            .flat_map(|campaign| campaign.default_actors.values());
+        let mut choices: Vec<_> = listed.chain(defaults).cloned().collect();
+        choices.sort_by_key(|actor| actor.to_lowercase());
+        choices.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+        choices
     }
 
     fn add_actor(&mut self, cx: &mut Context<Self>) {
@@ -842,6 +1020,7 @@ impl Desktop {
             text,
             speaker: line.speaker,
             actor: line.actor,
+            recovered_offset: None,
         });
         cx.notify();
     }
@@ -852,6 +1031,7 @@ impl Desktop {
             text,
             speaker,
             actor,
+            recovered_offset,
         }) = &self.dialog
         else {
             return;
@@ -863,6 +1043,20 @@ impl Desktop {
         if content.is_empty() {
             self.error = Some("Enter the revised transcription.".into());
             cx.notify();
+            return;
+        }
+        if let Some(offset) = recovered_offset {
+            let draft = ManualContent {
+                offset: *offset,
+                speaker: speaker.clone(),
+                actor: actor.clone(),
+                text: content.into(),
+            };
+            if self.add_manual_entry(line.id, Some(draft), cx) {
+                self.dialog = None;
+                self.menu = None;
+                self.recovered_speech = None;
+            }
             return;
         }
         let mut patch = json!({});
@@ -880,6 +1074,18 @@ impl Desktop {
             self.menu = None;
             self.error = None;
             self.reload(cx);
+            if self
+                .review_queue
+                .as_ref()
+                .is_some_and(|queue| queue.findings.iter().any(|item| item.id == line.id))
+            {
+                if let Some(updated) = self.line(line.id) {
+                    let result = review::mark(&library.folder, &updated.review_entry());
+                    if self.result(result, cx).is_some() {
+                        self.finish_review(line.id, cx);
+                    }
+                }
+            }
         }
     }
 
@@ -893,23 +1099,28 @@ impl Desktop {
         let (Some(transcript), Some(library)) = (&self.transcript, self.library()) else {
             return;
         };
-        let Some(index) = transcript.lines.iter().position(|line| line.id == id) else {
+        let lines: Vec<_> = transcript.display_rows(self.session).collect();
+        let Some(index) = lines.iter().position(|line| line.id == id) else {
             return;
         };
-        let line = &transcript.lines[index];
-        let same = |other: &Line| other.speaker == line.speaker && other.session == line.session;
+        let line = lines[index];
+        let same = |other: &Line| {
+            other.shares_panel(line)
+                && (self.session.is_some() || store::day(other.time) == store::day(line.time))
+        };
         let start = if actor {
             index
         } else {
-            transcript.lines[..index]
+            lines[..index]
                 .iter()
                 .rposition(|line| !same(line))
                 .map_or(0, |pos| pos + 1)
         };
         let result = (|| {
-            for item in transcript.lines[start..]
+            for item in lines[start..]
                 .iter()
                 .take_while(|other| same(other))
+                .filter(|item| !transcript.binned.contains(&item.id))
             {
                 if actor && item.actor != value {
                     library.correct(item, json!({"actor": value}))?;
@@ -945,35 +1156,752 @@ impl Desktop {
                 .is_some()
             {
                 self.session = None;
+                self.select_recording(cx);
                 self.reload(cx);
             }
         }
     }
 
     fn play_line(&mut self, line: Line, in_bin: bool, cx: &mut Context<Self>) {
-        if let Some(mut player) = self.player.take() {
-            let _ = player.kill();
-            let _ = player.wait();
+        if self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.id == line.session)
+        {
+            self.error = Some("This recording is still being saved.".into());
+            cx.notify();
+            return;
         }
         let Some(library) = self.library() else {
             return;
         };
-        let id = line.audio_session_id.unwrap_or(line.session);
         let result = (|| {
-            let Some((path, start)) = library
-                .recording(id, in_bin)?
-                .or(library.recording(id, !in_bin)?)
-            else {
+            let Some((path, offset)) = library.audio_location(&line, in_bin)? else {
                 return Err(
                     io::Error::other("No audio recording is available for this entry.").into(),
                 );
             };
-            media::play(
-                &path,
-                line.recording_offset.unwrap_or((line.time - start).max(0.)),
-            )
+            Ok((path, offset))
         })();
-        self.player = self.result(result, cx);
+        if let Some((path, offset)) = self.result(result, cx) {
+            self.pause_playback();
+            self.set_recording(line.session, path);
+            self.seek_recording(offset);
+            self.toggle_playback(cx);
+        }
+    }
+
+    fn set_recording(&mut self, session: Uuid, path: PathBuf) {
+        if self
+            .playback
+            .as_ref()
+            .is_some_and(|audio| audio.path == path && audio.session == session)
+        {
+            return;
+        }
+        let duration = media::recording_duration(&path).unwrap_or(f64::INFINITY);
+        self.playback = Some(Playback {
+            session,
+            path,
+            duration,
+            position: 0.,
+            started: None,
+        });
+    }
+
+    fn select_recording(&mut self, cx: &mut Context<Self>) {
+        self.pause_playback();
+        self.playback = None;
+        let (Some(session), Some(library)) = (self.session, self.library()) else {
+            return;
+        };
+        if self.live.as_ref().is_some_and(|live| live.id == session) {
+            return;
+        }
+        if let Some(Some((path, _))) = self.result(library.recording(session, false), cx) {
+            self.set_recording(session, path);
+        }
+    }
+
+    fn pause_playback(&mut self) {
+        if let Some(playback) = &mut self.playback {
+            playback.position = playback.waypoint();
+            playback.started = None;
+        }
+        if let Some(mut player) = self.player.take() {
+            let _ = player.kill();
+            let _ = player.wait();
+        }
+    }
+
+    fn seek_recording(&mut self, at: f64) {
+        if let Some(playback) = &mut self.playback {
+            playback.position = at.clamp(0., playback.duration);
+        }
+    }
+
+    fn seek_playback_at(&mut self, position: f64, cx: &mut Context<Self>) {
+        let playing = self.player.is_some();
+        self.pause_playback();
+        self.seek_recording(position);
+        if playing {
+            self.toggle_playback(cx);
+        }
+        cx.notify();
+    }
+
+    fn step_playback(&mut self, direction: i32, cx: &mut Context<Self>) {
+        if let Some(queue) = &self.review_queue {
+            let Some(selected) = queue.selected else {
+                return;
+            };
+            let Some(index) = queue.findings.iter().position(|item| item.id == selected) else {
+                return;
+            };
+            let target = index as i32 + direction;
+            if target >= 0 {
+                if let Some(item) = queue.findings.get(target as usize) {
+                    self.select_review(item.id, self.player.is_some(), cx);
+                }
+            }
+            return;
+        }
+        let (Some(playback), Some(data), Some(library)) =
+            (&self.playback, &self.transcript, self.library())
+        else {
+            return;
+        };
+        let position = playback.waypoint();
+        let entries: Vec<_> = data
+            .display_rows(Some(playback.session))
+            .filter(|line| !data.binned.contains(&line.id))
+            .filter_map(|line| {
+                library
+                    .audio_location(line, false)
+                    .ok()
+                    .flatten()
+                    .map(|(path, offset)| (line, path, offset))
+            })
+            .collect();
+        let current = entries
+            .iter()
+            .rposition(|(_, path, offset)| *path == playback.path && *offset <= position + 0.01)
+            .map(|i| i as i32)
+            .or_else(|| {
+                entries
+                    .iter()
+                    .position(|(_, path, _)| *path == playback.path)
+                    .map(|i| i as i32 - 1)
+            });
+        let Some(target) = current
+            .map(|index| index + direction)
+            .filter(|&index| index >= 0)
+            .and_then(|index| entries.get(index as usize))
+        else {
+            return;
+        };
+        let (line, path, offset) = (target.0.clone(), target.1.clone(), target.2);
+        let playing = self.player.is_some();
+        self.pause_playback();
+        self.set_recording(line.session, path);
+        self.seek_recording(offset);
+        if playing {
+            self.toggle_playback(cx);
+        }
+        self.session = Some(line.session);
+        self.jump_to_entry(line.id, cx);
+    }
+
+    fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+        if self.player.is_some() {
+            self.pause_playback();
+        } else if let Some(playback) = &mut self.playback {
+            if playback.position + 0.05 >= playback.duration {
+                playback.position = 0.;
+            }
+            let result = media::play(&playback.path, playback.position);
+            self.player = self.result(result, cx);
+            if self.player.is_some() {
+                if let Some(playback) = &mut self.playback {
+                    playback.started = Some(Instant::now());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn update_playback(&mut self, cx: &mut Context<Self>) {
+        if let Some(player) = &mut self.player {
+            if player.try_wait().is_ok_and(|status| status.is_some()) {
+                self.pause_playback();
+            }
+            cx.notify();
+        }
+    }
+
+    fn jump_to_playback(&mut self, cx: &mut Context<Self>) {
+        let (Some(audio), Some(data), Some(library)) =
+            (&self.playback, &self.transcript, self.library())
+        else {
+            return;
+        };
+        let position = audio.waypoint();
+        if let Some(queue) = &self.review_queue {
+            let target = queue
+                .findings
+                .iter()
+                .filter_map(|item| {
+                    let line = self.line(item.id)?;
+                    let (path, offset) = library.audio_location(line, false).ok().flatten()?;
+                    (path == audio.path && offset <= position).then_some((item.id, offset))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((id, _)) = target {
+                if let Some(queue) = &mut self.review_queue {
+                    queue.selected = Some(id);
+                }
+                cx.notify();
+            }
+            return;
+        }
+        let mut prior: Option<(Uuid, f64)> = None;
+        let mut upcoming: Option<(Uuid, f64)> = None;
+        for line in data
+            .display_rows(Some(audio.session))
+            .filter(|line| !data.binned.contains(&line.id))
+        {
+            if let Ok(Some((path, offset))) = library.audio_location(line, false) {
+                if path != audio.path {
+                    continue;
+                }
+                if offset <= position && prior.is_none_or(|(_, best)| offset > best) {
+                    prior = Some((line.id, offset));
+                } else if offset > position && upcoming.is_none_or(|(_, best)| offset < best) {
+                    upcoming = Some((line.id, offset));
+                }
+            }
+        }
+        if let Some((id, _)) = prior.or(upcoming) {
+            self.session = Some(audio.session);
+            self.page = Page::Transcript;
+            self.jump_to_entry(id, cx);
+        }
+    }
+
+    fn recording_controls(&self, cx: &Context<Self>) -> Option<Div> {
+        let playback = self.playback.as_ref()?;
+        let position = playback.waypoint();
+        let bounds = Rc::new(Cell::new(gpui::Bounds::<gpui::Pixels>::default()));
+        let measured = bounds.clone();
+        let clock = |seconds: f64| format!("{:02}:{:02}", seconds as u64 / 60, seconds as u64 % 60);
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_6()
+                .py_2()
+                .child(
+                    button(
+                        "recording-play",
+                        if self.player.is_some() {
+                            "Pause recording"
+                        } else {
+                            "Play recording"
+                        },
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| view.toggle_playback(cx))),
+                )
+                .child(label(clock(position)))
+                .when(playback.duration.is_finite(), |bar| {
+                    bar.child(
+                        div()
+                            .id("recording-position")
+                            .flex_1()
+                            .relative()
+                            .h(px(10.))
+                            .rounded_full()
+                            .bg(rgb(BORDER))
+                            .aria_label("Recording position")
+                            .cursor_pointer()
+                            .child(
+                                gpui::canvas(
+                                    move |bounds, _, _| measured.set(bounds),
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
+                            )
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(rgb(GREEN))
+                                    .w(gpui::relative((position / playback.duration) as f32)),
+                            )
+                            .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+                                let bounds = bounds.get();
+                                if bounds.size.width <= px(0.) {
+                                    return;
+                                }
+                                let fraction =
+                                    (event.position().x - bounds.left()) / bounds.size.width;
+                                if let Some(playback) = &view.playback {
+                                    view.seek_playback_at(
+                                        playback.duration * f64::from(fraction),
+                                        cx,
+                                    );
+                                }
+                            })),
+                    )
+                    .child(label(clock(playback.duration)))
+                })
+                .child(
+                    icon_button("jump-playback", "jump.svg", "Jump to playback position")
+                        .on_click(cx.listener(|view, _, _, cx| view.jump_to_playback(cx))),
+                ),
+        )
+    }
+
+    fn open_review_queue(&mut self, cx: &mut Context<Self>) {
+        let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
+            return;
+        };
+        let scope = self
+            .review_queue
+            .as_ref()
+            .map_or(self.session, |queue| queue.session);
+        let entries: Vec<_> = data
+            .display_rows(scope)
+            .filter(|line| !data.binned.contains(&line.id))
+            .map(Line::review_entry)
+            .collect();
+        let speakers = self
+            .current_campaign()
+            .map(|campaign| campaign.channel_members.clone())
+            .unwrap_or_default();
+        let actors = self.actor_choices();
+        let references = self.references.clone();
+        let request = Uuid::new_v4();
+        self.pause_playback();
+        self.playback = None;
+        self.review_queue = Some(ReviewQueue {
+            id: request,
+            session: scope,
+            findings: Vec::new(),
+            selected: None,
+            loading: true,
+        });
+        self.error = None;
+        self.menu = None;
+        cx.notify();
+        let worker = self.runtime.spawn_blocking(move || {
+            review::scan(&library.folder, &entries, &speakers, &actors, &references)
+                .map_err(|error| error.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = worker
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|result| result);
+            let _ = this.update(cx, |view, cx| {
+                let Some(queue) = view
+                    .review_queue
+                    .as_mut()
+                    .filter(|queue| queue.id == request)
+                else {
+                    return;
+                };
+                queue.loading = false;
+                match result {
+                    Ok(findings) => {
+                        queue.findings = findings;
+                        if let Some(first) = queue.findings.first().map(|item| item.id) {
+                            view.select_review(first, false, cx);
+                        }
+                    }
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn select_review(&mut self, id: Uuid, autoplay: bool, cx: &mut Context<Self>) {
+        if let Some(queue) = &mut self.review_queue {
+            queue.selected = Some(id);
+            if let Some(index) = queue.findings.iter().position(|item| item.id == id) {
+                self.review_scroll.scroll_to_item(index);
+            }
+        }
+        self.pause_playback();
+        if let (Some(line), Some(library)) = (self.line(id).cloned(), self.library()) {
+            if !self
+                .live
+                .as_ref()
+                .is_some_and(|live| live.id == line.session)
+            {
+                if let Ok(Some((path, offset))) = library.audio_location(&line, false) {
+                    self.set_recording(line.session, path);
+                    self.seek_recording(offset);
+                    if autoplay {
+                        self.toggle_playback(cx);
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        self.playback = None;
+        cx.notify();
+    }
+
+    fn finish_review(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        let Some(queue) = &mut self.review_queue else {
+            return;
+        };
+        let advance =
+            queue.findings.first().is_some_and(|item| item.id == id) || queue.selected == Some(id);
+        queue.findings.retain(|item| item.id != id);
+        if advance {
+            if let Some(next) = queue.findings.first().map(|item| item.id) {
+                self.select_review(next, true, cx);
+            } else {
+                queue.selected = None;
+                self.pause_playback();
+                self.playback = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn close_review(&mut self, cx: &mut Context<Self>) {
+        self.review_queue = None;
+        self.select_recording(cx);
+        self.error = None;
+        cx.notify();
+    }
+
+    fn render_review(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let queue = self.review_queue.as_ref()?;
+        let lines: BTreeMap<_, _> = self
+            .transcript
+            .iter()
+            .flat_map(|data| data.lines.iter())
+            .map(|line| (line.id, line))
+            .collect();
+        Some(
+            div()
+                .id("review-backdrop")
+                .absolute()
+                .inset_0()
+                .bg(gpui::rgba(0x000000aa))
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_5()
+                .occlude()
+                .child(
+                    card()
+                        .w(px(900.))
+                        .h(px(620.))
+                        .max_w_full()
+                        .max_h_full()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .p_4()
+                        .shadow_lg()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(div().flex_1().text_xl().child("Review Queue"))
+                                .child(label(format!("{} flagged entries", queue.findings.len())))
+                                .child(button("refresh-review", "Refresh").on_click(
+                                    cx.listener(|view, _, _, cx| view.open_review_queue(cx)),
+                                ))
+                                .child(
+                                    button("close-review", "Close").on_click(
+                                        cx.listener(|view, _, _, cx| view.close_review(cx)),
+                                    ),
+                                ),
+                        )
+                        .children(self.recording_controls(cx))
+                        .when(queue.selected.is_some(), |panel| {
+                            panel.child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(button("review-previous", "← Entry").on_click(
+                                        cx.listener(|view, _, _, cx| view.step_playback(-1, cx)),
+                                    ))
+                                    .child(
+                                        button(
+                                            "review-backward",
+                                            format!("−{}s", self.settings.playback_backward),
+                                        )
+                                        .on_click(
+                                            cx.listener(|view, _, _, cx| {
+                                                if let Some(audio) = &view.playback {
+                                                    view.seek_playback_at(
+                                                        audio.waypoint()
+                                                            - view.settings.playback_backward
+                                                                as f64,
+                                                        cx,
+                                                    );
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        button(
+                                            "review-forward",
+                                            format!("+{}s", self.settings.playback_forward),
+                                        )
+                                        .on_click(
+                                            cx.listener(|view, _, _, cx| {
+                                                if let Some(audio) = &view.playback {
+                                                    view.seek_playback_at(
+                                                        audio.waypoint()
+                                                            + view.settings.playback_forward as f64,
+                                                        cx,
+                                                    );
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                    .child(button("review-next", "Entry →").on_click(
+                                        cx.listener(|view, _, _, cx| view.step_playback(1, cx)),
+                                    )),
+                            )
+                        })
+                        .when_some(self.error.clone(), |panel, error| {
+                            panel.child(label(error).text_color(rgb(DANGER)))
+                        })
+                        .child(
+                            div()
+                                .id("review-items")
+                                .flex_1()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.review_scroll)
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .when(queue.loading, |list| {
+                                    list.child(label("Checking transcript context…"))
+                                })
+                                .when(!queue.loading && queue.findings.is_empty(), |list| {
+                                    list.child(label("No entries flagged for review."))
+                                })
+                                .children(queue.findings.iter().filter_map(|finding| {
+                                    let line = *lines.get(&finding.id)?;
+                                    let id = line.id;
+                                    Some(
+                                        card()
+                                            .id(SharedString::from(format!("review-{id}")))
+                                            .flex_none()
+                                            .p_3()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_2()
+                                            .cursor_pointer()
+                                            .when(queue.selected == Some(id), |row| {
+                                                row.border_color(rgb(GREEN))
+                                            })
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(
+                                                        button(
+                                                            SharedString::from(format!(
+                                                                "review-play-{id}"
+                                                            )),
+                                                            "▶",
+                                                        )
+                                                        .aria_label("Play entry")
+                                                        .on_click(cx.listener(
+                                                            move |view, _, _, cx| {
+                                                                cx.stop_propagation();
+                                                                view.select_review(id, true, cx)
+                                                            },
+                                                        )),
+                                                    )
+                                                    .child(div().flex_1().child(format!(
+                                                        "{}{}",
+                                                        line.speaker,
+                                                        line.actor.as_ref().map_or(
+                                                            String::new(),
+                                                            |actor| format!(" · {actor}")
+                                                        )
+                                                    )))
+                                                    .child(label(format!(
+                                                        "{} · {}",
+                                                        store::day_label(line.time),
+                                                        store::clock(line.time)
+                                                    )))
+                                                    .child(
+                                                        icon_button(
+                                                            SharedString::from(format!(
+                                                                "review-edit-{id}"
+                                                            )),
+                                                            "edit.svg",
+                                                            "Edit entry",
+                                                        )
+                                                        .on_click(cx.listener(
+                                                            move |view, _, window, cx| {
+                                                                cx.stop_propagation();
+                                                                view.open_edit(id, window, cx)
+                                                            },
+                                                        )),
+                                                    ),
+                                            )
+                                            .child(
+                                                div().whitespace_normal().child(line.text.clone()),
+                                            )
+                                            .child(
+                                                label(finding.reasons.join(" · "))
+                                                    .whitespace_normal(),
+                                            )
+                                            .on_click(cx.listener(
+                                                move |view, event: &ClickEvent, window, cx| {
+                                                    if event.click_count() == 2 {
+                                                        view.open_edit(id, window, cx);
+                                                    } else if event.click_count() == 1 {
+                                                        view.select_review(id, false, cx);
+                                                    }
+                                                },
+                                            )),
+                                    )
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn rewhisper(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        if self.live.is_some() || self.merging || self.rewhispering.is_some() {
+            return;
+        }
+        let (Some(line), Some(library), Some(transcript)) =
+            (self.line(id).cloned(), self.library(), &self.transcript)
+        else {
+            return;
+        };
+        if transcript.binned.contains(&id) {
+            return;
+        }
+        let context: Vec<_> = transcript
+            .lines
+            .iter()
+            .filter_map(|other| {
+                let delta = other.time - line.time;
+                (other.session == line.session
+                    && other.id != id
+                    && delta.abs() <= CONTEXT_SECONDS
+                    && !transcript.binned.contains(&other.id))
+                .then(|| ContextLine {
+                    relative_seconds: delta,
+                    text: other.text.clone(),
+                })
+            })
+            .collect();
+        let next = transcript
+            .lines
+            .iter()
+            .find(|other| other.session == line.session && other.time > line.time)
+            .cloned();
+        let audio = library.audio_location(&line, false).and_then(|audio| {
+            audio.ok_or_else(|| {
+                io::Error::other("No audio recording is available for this entry.").into()
+            })
+        });
+        let Some((recording, offset)) = self.result(audio, cx) else {
+            return;
+        };
+        let seconds_to_next = next.and_then(|other| {
+            let wall = other.time - line.time;
+            if line.duration_ms.unwrap_or(0) == 0 {
+                return Some(wall);
+            }
+            let (next_path, next_offset) = library.audio_location(&other, false).ok().flatten()?;
+            let delta = next_offset - offset;
+            (next_path == recording && (delta - wall).abs() < 0.25).then_some(delta)
+        });
+        let clip = Clip {
+            recording,
+            offset,
+            duration_ms: line.duration_ms,
+            seconds_to_next,
+            context,
+        };
+        let runtime = self.runtime.clone();
+        let settings = self.settings.clone();
+        self.rewhispering = Some(id);
+        self.status = "Rewhispering…".into();
+        self.error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = runtime
+                .spawn_blocking(move || {
+                    media::rewhisper(clip, settings).map_err(|error| error.to_string())
+                })
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|result| result);
+            let _ = this.update(cx, |view, cx| {
+                view.rewhispering = None;
+                view.status = "Ready".into();
+                cx.notify();
+                if view
+                    .library()
+                    .is_none_or(|current| current.folder != library.folder)
+                {
+                    return;
+                }
+                let Some(current) = view
+                    .line(id)
+                    .filter(|current| current.text == line.text)
+                    .filter(|_| {
+                        view.transcript
+                            .as_ref()
+                            .is_some_and(|data| !data.binned.contains(&id))
+                    })
+                else {
+                    view.status = "Entry changed while Rewhisper was running.".into();
+                    return;
+                };
+                match result {
+                    Ok(result) => {
+                        let current_text = current.text.clone();
+                        let saved = result
+                            .text
+                            .as_deref()
+                            .filter(|text| *text != current_text)
+                            .map(|text| library.correct(current, json!({"text": text})));
+                        if let Some(draft) = result.gap {
+                            view.recovered_speech = Some((id, draft));
+                        }
+                        if let Some(saved) = saved {
+                            if view.result(saved, cx).is_some() {
+                                view.status = "Transcription updated.".into();
+                                view.reload(cx);
+                            }
+                        } else if result.text.is_some() {
+                            view.status = "Rewhisper matched this entry.".into();
+                        }
+                    }
+                    Err(error) => view.error = Some(format!("Rewhisper failed. {error}")),
+                }
+            });
+        })
+        .detach();
     }
 
     fn export(&mut self, zip: bool, cx: &mut Context<Self>) {
@@ -981,7 +1909,7 @@ impl Desktop {
             return;
         };
         let title = campaign.name.clone();
-        let codex = self.codex.clone();
+        let references = self.references.clone();
         let visible = self.session;
         self.menu = None;
         let home = self.settings.root.clone();
@@ -1003,7 +1931,13 @@ impl Desktop {
                 (|| -> StorageResult<()> {
                     let data = library.load(false)?;
                     if zip {
-                        return library.export_zip(destination, &data, visible, &title, &codex);
+                        return library.export_zip(
+                            destination,
+                            &data,
+                            visible,
+                            &title,
+                            &references,
+                        );
                     }
                     let lines: Vec<_> = data
                         .lines
@@ -1015,7 +1949,7 @@ impl Desktop {
                         .collect();
                     std::fs::write(
                         destination,
-                        store::markdown(&title, &lines, &data.highlights, &codex),
+                        store::markdown(&title, &lines, &data.highlights, &references),
                     )?;
                     Ok(())
                 })()
@@ -1034,44 +1968,204 @@ impl Desktop {
         .detach();
     }
 
-    fn import_codex(&mut self, cx: &mut Context<Self>) {
+    fn import_references(&mut self, cx: &mut Context<Self>) {
+        if self.importing_references {
+            return;
+        }
         let Some(library) = self.library() else {
+            self.error = Some("Choose a campaign before importing references.".into());
+            cx.notify();
             return;
         };
+        self.importing_references = true;
+        let campaign = self.active;
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
-            prompt: Some("Import Codex PDF".into()),
+            multiple: true,
+            prompt: Some("Import PDF, DOCX or Markdown".into()),
         });
-        let job = self.runtime.clone();
+        let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {
-                return;
-            };
-            let Some(pdf) = paths.into_iter().next() else {
-                return;
-            };
-            let task = job.spawn_blocking(move || {
-                Codex::import(&pdf, &library).map_err(|error| error.to_string())
-            });
-            let result = task
+            let selected = prompt
                 .await
                 .map_err(|error| error.to_string())
-                .and_then(|result| result);
-            let _ = this.update(cx, |view, cx| match result {
-                Ok(codex) => {
-                    view.codex = codex;
-                    view.status = "Codex imported".into();
-                    cx.notify();
+                .and_then(|result| result.map_err(|error| error.to_string()));
+            let result = match selected {
+                Ok(Some(paths)) if !paths.is_empty() => runtime
+                    .spawn_blocking(move || {
+                        reference_files::import(&library.folder, paths)
+                            .map_err(|error| error.to_string())
+                    })
+                    .await
+                    .map_err(|error| error.to_string())
+                    .and_then(|result| result)
+                    .map(Some),
+                Ok(_) => Ok(None),
+                Err(error) => Err(error),
+            };
+            let _ = this.update(cx, |view, cx| {
+                view.importing_references = false;
+                match result {
+                    Ok(Some(references)) if view.active == campaign => {
+                        view.references = references;
+                        view.page = Page::Reference;
+                        view.error = None;
+                    }
+                    Err(error) => view.error = Some(error),
+                    _ => {}
                 }
-                Err(error) => {
-                    view.error = Some(error);
-                    cx.notify();
-                }
+                cx.notify();
             });
         })
         .detach();
+    }
+
+    fn open_reference(&mut self, citation: &Citation, cx: &mut Context<Self>) {
+        let Some((document, section)) = self.references.get(citation) else {
+            return;
+        };
+        self.expanded_references.insert(document.id);
+        self.page = Page::Reference;
+        let source = section.page.map_or_else(
+            || document.title.clone(),
+            |page| format!("{} · PDF page {page}", document.title),
+        );
+        self.dialog = Some(Dialog::Reference {
+            title: section.heading.clone(),
+            body: format!("{source}\n\n{}", section.body),
+        });
+        cx.notify();
+    }
+
+    fn reference_page(&self, cx: &Context<Self>) -> Div {
+        let query = self.search.read(cx).as_str().trim().to_lowercase();
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(div().text_xl().child("Reference"))
+                    .child(
+                        button("import-reference", "Import documents")
+                            .on_click(cx.listener(|view, _, _, cx| view.import_references(cx))),
+                    ),
+            )
+            .when(self.references.documents.is_empty(), |panel| {
+                panel.child(label("Import a PDF, DOCX or Markdown document."))
+            })
+            .children(self.references.documents.iter().filter_map(|document| {
+                let id = document.id;
+                let sections: Vec<_> = document
+                    .sections
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, section)| {
+                        query.is_empty()
+                            || document.title.to_lowercase().contains(&query)
+                            || section.heading.to_lowercase().contains(&query)
+                            || section.body.to_lowercase().contains(&query)
+                    })
+                    .collect();
+                if sections.is_empty() {
+                    return None;
+                }
+                let expanded = self.expanded_references.contains(&id);
+                let title = document.title.clone();
+                Some(
+                    card()
+                        .p_3()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    button(
+                                        SharedString::from(format!("reference-expand-{id}")),
+                                        if expanded { "⌄" } else { "›" },
+                                    )
+                                    .aria_label(if expanded {
+                                        "Collapse document"
+                                    } else {
+                                        "Expand document"
+                                    })
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            if !view.expanded_references.remove(&id) {
+                                                view.expanded_references.insert(id);
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    menu_item(SharedString::from(id.to_string()), title.clone())
+                                        .flex_1()
+                                        .aria_label(format!("Rename {title}"))
+                                        .on_click(cx.listener(
+                                            move |view, event: &ClickEvent, window, cx| {
+                                                if event.click_count() == 2 || event.is_keyboard() {
+                                                    if view.importing_references {
+                                                        return;
+                                                    }
+                                                    let title = field(title.clone(), cx);
+                                                    window.focus(
+                                                        &title.read(cx).focus_handle(cx),
+                                                        cx,
+                                                    );
+                                                    view.error = None;
+                                                    view.dialog = Some(Dialog::RenameReference {
+                                                        document: id,
+                                                        title,
+                                                    });
+                                                    cx.notify();
+                                                }
+                                            },
+                                        )),
+                                ),
+                        )
+                        .when(expanded, |panel| {
+                            panel.children(sections.into_iter().map(|(index, section)| {
+                                let citation = Citation {
+                                    document: id,
+                                    section: index,
+                                };
+                                let preview = section.preview();
+                                menu_item(
+                                    SharedString::from(format!("{id}-{index}")),
+                                    section.heading.clone(),
+                                )
+                                .ml(px((section.depth.min(4) * 10) as f32))
+                                .tooltip(move |_, cx| {
+                                    cx.new(|_| ReferenceTooltip(preview.clone())).into()
+                                })
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| view.open_reference(&citation, cx),
+                                ))
+                            }))
+                        }),
+                )
+            }))
+    }
+
+    fn rename_reference(&mut self, cx: &mut Context<Self>) {
+        let (Some(Dialog::RenameReference { document, title }), Some(library)) =
+            (&self.dialog, self.library())
+        else {
+            return;
+        };
+        let result = ReferenceLibrary::rename(&library.folder, *document, title.read(cx).as_str());
+        if let Some(references) = self.result(result, cx) {
+            self.references = references;
+            self.dialog = None;
+            self.error = None;
+            cx.notify();
+        }
     }
 
     fn merge_dialog(&mut self, cx: &mut Context<Self>) {
@@ -1081,6 +2175,7 @@ impl Desktop {
             .is_none_or(|t| t.sessions.len() < 2)
             || self.live.is_some()
             || self.merging
+            || self.rewhispering.is_some()
         {
             return;
         }
@@ -1127,6 +2222,7 @@ impl Desktop {
                         view.status = "Merge finished".into();
                         if view.active == campaign {
                             view.session = Some(id);
+                            view.select_recording(cx);
                             view.page = Page::Transcript;
                             view.reload(cx);
                         }
@@ -1172,12 +2268,6 @@ impl Desktop {
                     "All sessions".into()
                 }
             });
-        let source = match self.capture {
-            CaptureState::Ready => "Discord source",
-            CaptureState::Choosing => "Choosing source…",
-            CaptureState::Sharing(source) => source.label(),
-            CaptureState::Stopping => "Ending share…",
-        };
         div()
             .flex()
             .flex_col()
@@ -1197,9 +2287,6 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(button("discord-source", format!("{source}  ⌄")).on_click(
-                                cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Sources, cx)),
-                            ))
                             .child(button("campaign", format!("{campaign}  ⌄")).on_click(
                                 cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Campaigns, cx)),
                             ))
@@ -1223,19 +2310,36 @@ impl Desktop {
                             )
                             .when(self.live.is_none(), |row| {
                                 row.child(
-                                    button("start", "Start transcription")
-                                        .bg(rgb(GREEN))
-                                        .text_color(rgb(BACKGROUND))
-                                        .hover(|style| style.bg(rgb(0xc6ead6)))
-                                        .on_click(cx.listener(|v, _, _, cx| {
+                                    button(
+                                        "start",
+                                        if matches!(self.capture, CaptureState::Sharing(_)) {
+                                            "Start transcript"
+                                        } else {
+                                            "Capture"
+                                        },
+                                    )
+                                    .bg(rgb(GREEN))
+                                    .text_color(rgb(BACKGROUND))
+                                    .hover(|style| style.bg(rgb(0xc6ead6)))
+                                    .on_click(cx.listener(
+                                        |v, _, _, cx| {
                                             if matches!(v.capture, CaptureState::Ready) {
-                                                v.toggle_menu(Menu::Sources, cx);
-                                                v.status =
-                                                    "Choose the Discord window or display to begin"
-                                                        .into();
+                                                if let Some(source) = v.sources.first().copied() {
+                                                    v.share(source, cx);
+                                                } else {
+                                                    v.toggle_menu(Menu::Sources, cx);
+                                                }
                                             } else {
                                                 v.start_recording(false, cx);
                                             }
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    button("capture-options", "⌄")
+                                        .aria_label("Capture options")
+                                        .on_click(cx.listener(|v, _, _, cx| {
+                                            v.toggle_menu(Menu::Sources, cx)
                                         })),
                                 )
                             })
@@ -1256,33 +2360,61 @@ impl Desktop {
                     ),
             )
             .child(
+                div().flex().items_center().justify_between().gap_3().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            button("sessions", format!("{session}  ⌄")).on_click(
+                                cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Sessions, cx)),
+                            ),
+                        )
+                        .child(
+                            button("merge", "Merge")
+                                .aria_label("Merge sessions")
+                                .on_click(cx.listener(|v, _, _, cx| v.merge_dialog(cx))),
+                        )
+                        .child(
+                            button("export", "Export  ⌄").on_click(
+                                cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Export, cx)),
+                            ),
+                        ),
+                ),
+            )
+            .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(button("sessions", format!("{session}  ⌄")).on_click(
-                                cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Sessions, cx)),
-                            ))
-                            .child(
-                                button("merge", "Merge")
-                                    .aria_label("Merge sessions")
-                                    .on_click(cx.listener(|v, _, _, cx| v.merge_dialog(cx))),
-                            )
-                            .child(button("export", "Export  ⌄").on_click(
-                                cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Export, cx)),
-                            )),
-                    )
-                    .child(div().w(px(264.)).child(input(
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(input(
                         "search",
                         &self.search,
                         "Search transcripts",
-                    ))),
+                    )))
+                    .child(button("review-queue", "Review Queue").on_click(cx.listener(
+                        |view, _, window, cx| {
+                            window.focus(&view.focus, cx);
+                            view.open_review_queue(cx);
+                        },
+                    )))
+                    .child(
+                        button(
+                            "follow-live",
+                            if self.follow_live {
+                                "✓ Follow live"
+                            } else {
+                                "Follow live"
+                            },
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.follow_live = !view.follow_live;
+                            if view.follow_live {
+                                view.transcript_scroll.scroll_to_bottom();
+                            }
+                            cx.notify();
+                        })),
+                    ),
             )
             .when_some(self.toolbar_menu(cx), |toolbar, menu| toolbar.child(menu))
     }
@@ -1309,6 +2441,7 @@ impl Desktop {
                         menu_item("all-sessions", "All sessions").on_click(cx.listener(
                             |view, _, _, cx| {
                                 view.session = None;
+                                view.select_recording(cx);
                                 view.page = Page::Transcript;
                                 view.menu = None;
                                 cx.notify();
@@ -1326,6 +2459,7 @@ impl Desktop {
                                     menu_item(SharedString::from(id.to_string()), session.label())
                                         .on_click(cx.listener(move |view, _, _, cx| {
                                             view.session = Some(id);
+                                            view.select_recording(cx);
                                             view.page = Page::Transcript;
                                             view.menu = None;
                                             cx.notify();
@@ -1416,6 +2550,7 @@ impl Desktop {
         let rows = [
             (Page::Transcript, "Transcripts"),
             (Page::Highlights, "Highlights"),
+            (Page::Reference, "Reference"),
             (Page::Actors, "Actors"),
             (Page::Bin, "Bin"),
         ];
@@ -1450,15 +2585,6 @@ impl Desktop {
                     }))
             }))
             .child(div().flex_1())
-            .child(label(if self.codex.len() == 0 {
-                "No Codex imported".into()
-            } else {
-                format!("{} Codex articles", self.codex.len())
-            }))
-            .child(
-                button("import-codex", "Import Codex PDF")
-                    .on_click(cx.listener(|v, _, _, cx| v.import_codex(cx))),
-            )
     }
 
     fn visible_groups(&self, cx: &Context<Self>) -> Vec<Vec<Line>> {
@@ -1467,15 +2593,16 @@ impl Desktop {
         };
         let query = self.search.read(cx).as_str().trim().to_lowercase();
         let mut groups = Vec::<Vec<Line>>::new();
-        let mut last: Option<(Uuid, &str)> = None;
-        for line in &t.lines {
-            let key = (line.session, line.speaker.as_str());
-            if last != Some(key) {
+        let mut last: Option<&Line> = None;
+        for line in t.display_rows(self.session) {
+            if last.is_none_or(|last| {
+                !last.shares_panel(line)
+                    || (self.session.is_none() && store::day(last.time) != store::day(line.time))
+            }) {
                 groups.push(Vec::new());
             }
-            last = Some(key);
-            if self.session.is_none_or(|session| session == line.session)
-                && !t.binned.contains(&line.id)
+            last = Some(line);
+            if !t.binned.contains(&line.id)
                 && (query.is_empty()
                     || line.text.to_lowercase().contains(&query)
                     || line.speaker.to_lowercase().contains(&query)
@@ -1484,16 +2611,105 @@ impl Desktop {
                         .as_ref()
                         .is_some_and(|name| name.to_lowercase().contains(&query))
                     || self
-                        .codex
-                        .references(&line.text)
+                        .references
+                        .matches(&line.text)
                         .iter()
-                        .any(|reference| reference.label.to_lowercase().contains(&query)))
+                        .filter_map(|citation| self.references.get(citation))
+                        .any(|(document, section)| {
+                            section.heading.to_lowercase().contains(&query)
+                                || document.title.to_lowercase().contains(&query)
+                        }))
             {
                 groups.last_mut().expect("turn recorded").push(line.clone());
             }
         }
         groups.retain(|group| !group.is_empty());
         groups
+    }
+
+    fn jump_to_entry(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        self.search.update(cx, |text, cx| text.emplace("", cx));
+        self.follow_live = false;
+        self.jump_target = Some(id);
+        cx.notify();
+    }
+
+    fn add_manual_entry(
+        &mut self,
+        id: Uuid,
+        content: Option<ManualContent>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
+            return false;
+        };
+        let Some(index) = data.lines.iter().position(|line| line.id == id) else {
+            return false;
+        };
+        if data.binned.contains(&id) || self.merging {
+            return false;
+        }
+        let anchor = &data.lines[index];
+        let length = content
+            .as_ref()
+            .map_or(anchor.duration_ms.unwrap_or(0) as f64 / 1000., |draft| {
+                draft.offset
+            });
+        let shift = data.lines[index + 1..]
+            .iter()
+            .find(|line| line.session == anchor.session)
+            .map_or(length, |next| length.min((next.time - anchor.time).max(0.)));
+        let content = content.unwrap_or_else(|| ManualContent {
+            offset: shift,
+            speaker: "Discord speaker".into(),
+            actor: None,
+            text: String::new(),
+        });
+        let line = Line {
+            id: Uuid::new_v4(),
+            session: anchor.session,
+            session_start: anchor.session_start,
+            time: anchor.time + shift,
+            speaker: content.speaker,
+            source: "Discord".into(),
+            text: content.text,
+            duration_ms: None,
+            actor: content.actor,
+            original_text: None,
+            speaker_durations_ms: None,
+            audio_session_id: anchor.audio_session_id,
+            recording_offset: anchor.recording_offset.map(|offset| offset + shift),
+            origin_line_id: None,
+        };
+        let result = (|| {
+            let at = store::now();
+            let mut feed = Feed::open(&library, anchor.session)?;
+            if !feed.contains(id) {
+                for original in data
+                    .lines
+                    .iter()
+                    .filter(|entry| entry.session == anchor.session)
+                {
+                    feed.speech(original, at)?;
+                }
+            }
+            feed.insert(&line, id, at)?;
+            feed.publish_due(at)?;
+            Ok(feed.pending())
+        })();
+        if let Some(pending) = self.result(result, cx) {
+            if pending {
+                self.feeds.insert(line.session, library);
+            }
+            self.reload(cx);
+            if self.session.is_some_and(|session| session != line.session) {
+                self.session = Some(line.session);
+                self.select_recording(cx);
+            }
+            self.jump_to_entry(line.id, cx);
+            return true;
+        }
+        false
     }
 
     fn show_passage_menu(
@@ -1522,8 +2738,14 @@ impl Desktop {
         }
         let selected_text = text.clone();
         let playable = line.clone();
+        let rewhisper_enabled = self.live.is_none() && !self.merging && self.rewhispering.is_none();
+        let rewhisper_label = if self.rewhispering == Some(id) {
+            "Rewhispering…"
+        } else {
+            "Rewhisper this entry from its recording"
+        };
         let actor_label = line.actor.clone().unwrap_or_else(|| "Actor".into());
-        let article_links = self.codex.references(&line.text);
+        let reference_links = self.references.matches(&line.text);
         div()
             .flex()
             .flex_col()
@@ -1574,6 +2796,31 @@ impl Desktop {
                                 .on_click(cx.listener(
                                     move |view, _, window, cx| view.open_edit(id, window, cx),
                                 )),
+                            )
+                            .child(
+                                icon_button(
+                                    SharedString::from(format!("rewhisper-{id}")),
+                                    "ear.svg",
+                                    rewhisper_label,
+                                )
+                                .aria_disabled(!rewhisper_enabled)
+                                .tab_stop(rewhisper_enabled)
+                                .when(!rewhisper_enabled, |button| {
+                                    button.opacity(0.5).cursor_default()
+                                })
+                                .tooltip(move |_, cx| {
+                                    cx.new(|_| ReferenceTooltip(rewhisper_label.into())).into()
+                                })
+                                .when(
+                                    rewhisper_enabled,
+                                    |button| {
+                                        button.on_click(
+                                            cx.listener(move |view, _, _, cx| {
+                                                view.rewhisper(id, cx)
+                                            }),
+                                        )
+                                    },
+                                ),
                             )
                             .child(
                                 icon_button(
@@ -1628,11 +2875,7 @@ impl Desktop {
                 },
             )
             .when(self.menu == Some(Menu::Actor(id)), |row| {
-                let actors = self
-                    .transcript
-                    .as_ref()
-                    .map(|t| t.actors.as_slice())
-                    .unwrap_or_default();
+                let actors = self.actor_choices();
                 row.child(
                     card()
                         .p_1()
@@ -1648,118 +2891,203 @@ impl Desktop {
                         })),
                 )
             })
-            .when(!article_links.is_empty(), |row| {
-                row.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .children(article_links.into_iter().map(|reference| {
-                            let title = reference.label;
-                            let preview = reference.preview;
-                            let body = reference.body;
-                            button(SharedString::from(title.clone()), title.clone())
+            .when(!reference_links.is_empty(), |row| {
+                row.child(div().flex().flex_wrap().gap_2().children(
+                    reference_links.into_iter().filter_map(|citation| {
+                        let (document, section) = self.references.get(&citation)?;
+                        let id = SharedString::from(format!(
+                            "reference-{}-{}",
+                            citation.document, citation.section
+                        ));
+                        let preview = format!(
+                            "{} · {}\n{}",
+                            document.title,
+                            section.heading,
+                            section.preview()
+                        );
+                        Some(
+                            button(id, section.label().to_owned())
                                 .text_color(rgb(GREEN))
                                 .tooltip(move |_, cx| {
-                                    cx.new(|_| ArticleTooltip(preview.clone())).into()
+                                    cx.new(|_| ReferenceTooltip(preview.clone())).into()
                                 })
-                                .on_click(cx.listener(move |v, _, _, cx| {
-                                    v.dialog = Some(Dialog::Article {
-                                        title: title.clone(),
-                                        body: body.clone(),
-                                    });
-                                    cx.notify();
-                                }))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.open_reference(&citation, cx)
+                                })),
+                        )
+                    }),
+                ))
+            })
+    }
+
+    fn transcript_rows(&mut self, cx: &mut Context<Self>) -> Vec<Div> {
+        let groups = self.visible_groups(cx);
+        if groups.is_empty() {
+            self.jump_target = None;
+            return vec![div().p_8().child(label(if self.active.is_none() {
+                "Create a campaign to start a transcript."
+            } else if self.live.is_some() {
+                "Listening for speech…"
+            } else if !self.search.read(cx).as_str().trim().is_empty() {
+                "No matching transcript entries."
+            } else {
+                "No transcript entries in this session."
+            }))];
+        }
+
+        let members = self
+            .current_campaign()
+            .map(|campaign| campaign.channel_members.clone())
+            .unwrap_or_default();
+        let target = self.jump_target.take();
+        let mut rows = Vec::new();
+        let total = groups.iter().map(Vec::len).sum::<usize>();
+        let mut displayed = 0;
+        let mut day = None;
+        for group in groups {
+            let count = group.len();
+            for (index, line) in group.iter().enumerate() {
+                let date = store::day(line.time);
+                if self.session.is_none() && day != Some(date) {
+                    rows.push(
+                        div()
+                            .flex_none()
+                            .mt_4()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(label(store::day_label(line.time)))
+                            .child(div().flex_1().h(px(1.)).bg(rgb(BORDER))),
+                    );
+                }
+                day = Some(date);
+                if target == Some(line.id) {
+                    self.transcript_scroll.scroll_to_top_of_item(rows.len());
+                }
+                let first = index == 0;
+                let last = index + 1 == count;
+                let body = self.transcript_row(line, cx);
+                rows.push(
+                    div()
+                        .flex_none()
+                        .bg(rgb(PANEL))
+                        .border_x_1()
+                        .border_t_1()
+                        .border_color(rgb(BORDER))
+                        .when(first && !rows.is_empty(), |row| row.mt_4())
+                        .when(first, |row| {
+                            row.rounded_t_lg()
+                                .child(self.speaker_header(line, &members, cx))
+                        })
+                        .when(last, |row| row.rounded_b_lg().border_b_1())
+                        .child(body),
+                );
+                displayed += 1;
+                if displayed < total {
+                    rows.push(
+                        div()
+                            .flex_none()
+                            .h(px(10.))
+                            .relative()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .right_0()
+                                    .top(px(4.))
+                                    .h(px(1.))
+                                    .bg(rgb(BORDER)),
+                            )
+                            .children(["left", "right"].into_iter().map(|side| {
+                                div()
+                                    .id(SharedString::from(format!("manual-{side}-{}", line.id)))
+                                    .role(Role::Button)
+                                    .aria_label("Add Manual Entry")
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .cursor_pointer()
+                                    .w(px(24.))
+                                    .h(px(10.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(gpui::rgba(0xffffff00))
+                                    .hover(|style| {
+                                        style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
+                                    })
+                                    .focus_visible(|style| {
+                                        style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
+                                    })
+                                    .child("+")
+                                    .on_click(cx.listener({
+                                        let id = line.id;
+                                        move |view, _, _, cx| {
+                                            view.add_manual_entry(id, None, cx);
+                                        }
+                                    }))
+                            })),
+                    );
+                }
+            }
+        }
+        rows
+    }
+
+    fn speaker_header(&self, line: &Line, members: &[String], cx: &Context<Self>) -> Div {
+        let id = line.id;
+        div()
+            .px_4()
+            .pt_3()
+            .child(
+                button(
+                    SharedString::from(format!("speaker-{id}")),
+                    format!("{}  ⌄", line.speaker),
+                )
+                .text_color(rgb(GREEN))
+                .on_click(
+                    cx.listener(move |view, _, _, cx| view.toggle_menu(Menu::Speaker(id), cx)),
+                ),
+            )
+            .when(self.menu == Some(Menu::Speaker(id)), |panel| {
+                panel.child(
+                    div()
+                        .mt_2()
+                        .bg(rgb(BACKGROUND))
+                        .rounded_md()
+                        .p_1()
+                        .when(members.is_empty(), |menu| {
+                            menu.child(label("Add channel members in Campaign Settings."))
+                        })
+                        .children(members.iter().cloned().map(|member| {
+                            menu_item(SharedString::from(member.clone()), member.clone()).on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.change_turn(id, false, Some(member.clone()), cx)
+                                }),
+                            )
                         })),
                 )
             })
     }
 
-    fn content(&mut self, cx: &mut Context<Self>) -> Div {
-        match self.page {
+    fn content(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let scroll = div()
+            .id("transcript-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .px_6()
+            .py_5();
+        let panel = match self.page {
+            Page::Reference => self.reference_page(cx),
             Page::Transcript => {
-                let groups = self.visible_groups(cx);
-                if groups.is_empty() {
-                    return div().p_8().child(label(if self.active.is_none() {
-                        "Create a campaign to start a transcript."
-                    } else if self.live.is_some() {
-                        "Listening for speech…"
-                    } else if !self.search.read(cx).as_str().trim().is_empty() {
-                        "No matching transcript entries."
-                    } else {
-                        "No transcript entries in this session."
-                    }));
-                }
-                let members = self
-                    .current_campaign()
-                    .map(|campaign| campaign.channel_members.clone())
-                    .unwrap_or_default();
-                div()
+                return scroll
+                    .track_scroll(&self.transcript_scroll)
                     .flex()
                     .flex_col()
-                    .gap_4()
-                    .children(groups.into_iter().map(|group| {
-                        let line = &group[0];
-                        let id = line.id;
-                        let speaker = line.speaker.clone();
-                        card()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .px_4()
-                                    .pt_3()
-                                    .child(
-                                        button(
-                                            SharedString::from(format!("speaker-{id}")),
-                                            format!("{speaker}  ⌄"),
-                                        )
-                                        .text_color(rgb(GREEN))
-                                        .on_click(
-                                            cx.listener(move |v, _, _, cx| {
-                                                v.toggle_menu(Menu::Speaker(id), cx)
-                                            }),
-                                        ),
-                                    ),
-                            )
-                            .when(self.menu == Some(Menu::Speaker(id)), |panel| {
-                                panel.child(
-                                    div()
-                                        .mx_4()
-                                        .mt_2()
-                                        .bg(rgb(BACKGROUND))
-                                        .rounded_md()
-                                        .p_1()
-                                        .when(members.is_empty(), |menu| {
-                                            menu.child(label(
-                                                "Add channel members in Campaign Settings.",
-                                            ))
-                                        })
-                                        .children(members.iter().cloned().map(|member| {
-                                            menu_item(
-                                                SharedString::from(member.clone()),
-                                                member.clone(),
-                                            )
-                                            .on_click(
-                                                cx.listener(move |v, _, _, cx| {
-                                                    v.change_turn(
-                                                        id,
-                                                        false,
-                                                        Some(member.clone()),
-                                                        cx,
-                                                    )
-                                                }),
-                                            )
-                                        })),
-                                )
-                            })
-                            .children(group.iter().enumerate().map(|(index, line)| {
-                                self.transcript_row(line, cx).when(index > 0, |row| {
-                                    row.border_t_1().border_color(rgb(BORDER))
-                                })
-                            }))
-                    }))
+                    .children(self.transcript_rows(cx));
             }
             Page::Highlights => {
                 let mut panel = div()
@@ -1883,7 +3211,8 @@ impl Desktop {
                     .children(session_rows)
                     .children(entries)
             }
-        }
+        };
+        scroll.child(panel)
     }
 
     fn render_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
@@ -1905,12 +3234,21 @@ impl Desktop {
                     .child(label("Discord server name"))
                     .child(input("server-name", server, "Discord server name"))
                     .child(label("Channel members"))
-                    .children(members.iter().enumerate().map(|(index, member)| {
+                    .children(members.iter().enumerate().map(|(index, (member, actor))| {
                         div()
                             .flex()
                             .justify_between()
                             .items_center()
-                            .child(member.clone())
+                            .gap_2()
+                            .child(div().w(px(160.)).flex_none().child(member.clone()))
+                            .child(
+                                input(
+                                    SharedString::from(format!("default-actor-{index}")),
+                                    actor,
+                                    "Default Actor",
+                                )
+                                .aria_label("Default Actor"),
+                            )
                             .child(
                                 button(SharedString::from(format!("remove-member-{index}")), "−")
                                     .aria_label("Remove channel member")
@@ -1939,11 +3277,11 @@ impl Desktop {
                                         {
                                             let name = member.read(cx).as_str().trim().to_owned();
                                             if !name.is_empty()
-                                                && members.iter().all(|member| {
+                                                && members.iter().all(|(member, _)| {
                                                     !member.eq_ignore_ascii_case(&name)
                                                 })
                                             {
-                                                members.push(name);
+                                                members.push((name, field("", cx)));
                                                 member
                                                     .update(cx, |field, cx| field.emplace("", cx));
                                             }
@@ -1969,17 +3307,14 @@ impl Desktop {
                 text,
                 speaker,
                 actor,
+                recovered_offset,
                 ..
             } => {
                 let speakers = self
                     .current_campaign()
                     .map(|c| c.channel_members.as_slice())
                     .unwrap_or_default();
-                let actors = self
-                    .transcript
-                    .as_ref()
-                    .map(|t| t.actors.as_slice())
-                    .unwrap_or_default();
+                let actors = self.actor_choices();
                 let form = div()
                     .flex()
                     .flex_col()
@@ -2074,11 +3409,23 @@ impl Desktop {
                         v.editor_key(true, window, cx)
                     }));
                 (
-                    "Edit transcript entry".into(),
+                    if recovered_offset.is_some() {
+                        "Review recovered speech"
+                    } else {
+                        "Edit transcript entry"
+                    }
+                    .into(),
                     form,
                     Some(
-                        button("submit-edit", "Done")
-                            .on_click(cx.listener(|v, _, _, cx| v.submit_edit(cx))),
+                        button(
+                            "submit-edit",
+                            if recovered_offset.is_some() {
+                                "Add Entry"
+                            } else {
+                                "Done"
+                            },
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| v.submit_edit(cx))),
                     ),
                 )
             }
@@ -2086,6 +3433,8 @@ impl Desktop {
                 root,
                 model,
                 ignored,
+                forward,
+                backward,
                 draft,
             } => {
                 let form = div()
@@ -2126,6 +3475,17 @@ impl Desktop {
                                 }))
                         }),
                     ))
+                    .child(label("Playback skip seconds"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(label("Forward"))
+                            .child(input("playback-forward", forward, "30"))
+                            .child(label("Back"))
+                            .child(input("playback-backward", backward, "10")),
+                    )
                     .child(
                         button(
                             "submit-key",
@@ -2276,10 +3636,18 @@ impl Desktop {
                     ),
                 )
             }
-            Dialog::Article { title, body } => (
+            Dialog::Reference { title, body } => (
                 title.clone(),
                 div().whitespace_normal().child(body.clone()),
                 None,
+            ),
+            Dialog::RenameReference { title, .. } => (
+                "Rename reference".into(),
+                div().child(input("reference-title", title, "Document name")),
+                Some(
+                    button("save-reference-name", "Save")
+                        .on_click(cx.listener(|view, _, _, cx| view.rename_reference(cx))),
+                ),
             ),
         };
         Some(
@@ -2384,13 +3752,52 @@ impl Render for Desktop {
             .on_action(cx.listener(|view, _: &super::OpenSettings, _, cx| view.open_settings(cx)))
             .on_action(|_: &super::NextControl, window, cx| window.focus_next(cx))
             .on_action(|_: &super::PreviousControl, window, cx| window.focus_prev(cx))
-            .capture_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+            .capture_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
+                    if view.dialog.is_none() && view.review_queue.is_some() {
+                        view.close_review(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     view.menu = None;
                     view.dialog = None;
                     view.highlight_menu = None;
                     cx.notify();
+                    return;
                 }
+                if view.dialog.is_some()
+                    || view.menu.is_some()
+                    || (view.playback.is_none() && view.review_queue.is_none())
+                    || view.search.read(cx).focus_handle(cx).is_focused(window)
+                    || view.actor.read(cx).focus_handle(cx).is_focused(window)
+                {
+                    return;
+                }
+                let modifiers = event.keystroke.modifiers;
+                if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
+                    return;
+                }
+                match (event.keystroke.key.as_str(), modifiers.shift) {
+                    ("space", false) => {
+                        if !event.is_held && view.playback.is_some() {
+                            view.toggle_playback(cx);
+                        }
+                    }
+                    ("left", false) | ("right", false) => {
+                        if let Some(audio) = &view.playback {
+                            let delta = if event.keystroke.key == "left" {
+                                -(view.settings.playback_backward as f64)
+                            } else {
+                                view.settings.playback_forward as f64
+                            };
+                            view.seek_playback_at(audio.waypoint() + delta, cx);
+                        }
+                    }
+                    ("left" | "up", true) => view.step_playback(-1, cx),
+                    ("right" | "down", true) => view.step_playback(1, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
             }))
             .relative()
             .size_full()
@@ -2405,6 +3812,37 @@ impl Render for Desktop {
                     .flex_1()
                     .min_w_0()
                     .child(self.toolbar(cx))
+                    .children(
+                        (self.page == Page::Transcript && self.review_queue.is_none())
+                            .then(|| self.recording_controls(cx))
+                            .flatten(),
+                    )
+                    .when(
+                        self.recovered_speech.is_some() && self.page == Page::Transcript,
+                        |view| {
+                            view.child(
+                                div().px_6().py_2().child(
+                                    button("review-recovered-speech", "Review recovered speech")
+                                        .on_click(cx.listener(|view, _, window, cx| {
+                                            let Some((id, draft)) = &view.recovered_speech else {
+                                                return;
+                                            };
+                                            let text = field(draft.text.clone(), cx);
+                                            window.focus(&text.read(cx).focus_handle(cx), cx);
+                                            view.dialog = Some(Dialog::Edit {
+                                                id: *id,
+                                                text,
+                                                speaker: "Discord speaker".into(),
+                                                actor: None,
+                                                recovered_offset: Some(draft.offset_after_entry),
+                                            });
+                                            view.menu = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                            )
+                        },
+                    )
                     .when_some(self.error.as_ref(), |view, error| {
                         view.child(
                             div()
@@ -2415,15 +3853,7 @@ impl Render for Desktop {
                                 .child(error.clone()),
                         )
                     })
-                    .child(
-                        div()
-                            .id("transcript-scroll")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .px_6()
-                            .py_5()
-                            .child(content),
-                    )
+                    .child(content)
                     .child(
                         div()
                             .flex()
@@ -2449,6 +3879,7 @@ impl Render for Desktop {
                             })),
                     ),
             )
+            .when_some(self.render_review(cx), |window, modal| window.child(modal))
             .when_some(self.render_dialog(cx), |window, modal| window.child(modal))
     }
 }

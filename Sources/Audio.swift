@@ -174,7 +174,9 @@ final class SpeechGate {
 final class WhisperEngine {
     private let context: OpaquePointer
 
-    init(useGPU: Bool = true, model: URL? = Bundle.main.url(forResource: "ggml-small.en-q5_1", withExtension: "bin")) throws {
+    static var bundledModel: URL? { Bundle.main.url(forResource: "ggml-small.en-q5_1", withExtension: "bin") }
+
+    init(useGPU: Bool = true, model: URL? = WhisperEngine.bundledModel) throws {
         guard let model,
               let context = call_notes_whisper_open(model.path, useGPU) else {
             throw AppError.message("Whisper could not load the bundled model. Rebuild Call Notes and try again.")

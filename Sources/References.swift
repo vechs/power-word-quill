@@ -1,0 +1,94 @@
+import Foundation
+import PDFKit
+
+struct ReferenceDocument: Codable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let sections: [ReferenceSection]
+}
+
+struct ReferenceSection: Codable, Sendable {
+    let heading: String
+    let body: String
+    let page: Int?
+    let depth: Int
+    let citation: String?
+    let title: String
+
+    var label: String {
+        guard citation != nil, let separator = heading.range(of: ": ") else { return heading }
+        return String(heading[..<separator.lowerBound])
+    }
+
+    var preview: String {
+        let text = body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard text.count > 215 else { return text }
+        let prefix = text.prefix(215)
+        return (prefix.lastIndex(of: " ").map { String(prefix[..<$0]) } ?? String(prefix)) + "…"
+    }
+}
+
+struct ReferenceCitation: Codable, Hashable, Sendable {
+    let document: UUID
+    let section: Int
+}
+
+final class ReferenceLibrary: @unchecked Sendable {
+    let documents: [ReferenceDocument]
+    // Rust owns the index. The pointer is read-only after initialization and the
+    // Swift owner retains it for each query, including background exports.
+    private let index: UnsafeMutableRawPointer?
+
+    init(_ documents: [ReferenceDocument] = []) {
+        self.documents = documents
+        let encoded = try? JSONEncoder().encode(documents)
+        index = encoded?.withUnsafeBytes {
+            call_notes_reference_index($0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+        }
+    }
+
+    deinit { call_notes_reference_index_free(index) }
+
+    static func load(from folder: URL) throws -> ReferenceLibrary {
+        ReferenceLibrary(try RustTranscriptStorage.value("reference_load", ["folder": folder.path]))
+    }
+
+    static func renaming(_ id: UUID, to title: String, in folder: URL) throws -> ReferenceLibrary {
+        ReferenceLibrary(try RustTranscriptStorage.value("reference_rename", [
+            "folder": folder.path, "id": id.uuidString, "title": title
+        ]))
+    }
+
+    static func importing(_ urls: [URL], into folder: URL) throws -> ReferenceLibrary {
+        let files: [[String: Any]] = try urls.map { url in
+            var fields: [String: Any] = ["path": url.path]
+            if url.pathExtension.lowercased() == "pdf" {
+                guard let pdf = PDFDocument(url: url), !pdf.isLocked else {
+                    throw AppError.message("Could not read \(url.lastPathComponent).")
+                }
+                fields["pdf_pages"] = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+            }
+            return fields
+        }
+        return ReferenceLibrary(try RustTranscriptStorage.value("reference_import", ["folder": folder.path, "files": files]))
+    }
+
+    func references(in text: String) -> [ReferenceCitation] {
+        guard let index, !documents.isEmpty,
+              let result = text.withCString({ call_notes_reference_matches(index, $0) }) else { return [] }
+        defer { call_notes_storage_free(result) }
+        return (try? JSONDecoder().decode([ReferenceCitation].self, from: Data(String(cString: result).utf8))) ?? []
+    }
+
+    func section(for citation: ReferenceCitation) -> ReferenceSection? {
+        guard let document = documents.first(where: { $0.id == citation.document }),
+              document.sections.indices.contains(citation.section) else { return nil }
+        return document.sections[citation.section]
+    }
+
+    func exportHeading(for citation: ReferenceCitation) -> String? {
+        guard let document = documents.first(where: { $0.id == citation.document }),
+              let section = section(for: citation) else { return nil }
+        return "\(document.title) · \(section.heading)"
+    }
+}

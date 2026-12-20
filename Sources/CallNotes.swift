@@ -58,7 +58,7 @@ private extension Color {
 }
 
 private enum SidePanel: String, CaseIterable {
-    case articles = "Articles"
+    case reference = "Reference"
     case speakers = "Speakers"
     case highlights = "Highlights"
     case actors = "Actors"
@@ -71,8 +71,8 @@ struct WorkspaceView: View {
     @ViewState private var navigationRequest = UUID()
     @ViewState private var query = ""
     @ViewState private var filterSession: UUID?
-    @ViewState private var side: SidePanel = .articles
-    @ViewState private var reference: ArticleReference?
+    @ViewState private var side: SidePanel = .reference
+    @ViewState private var reference: ReferenceCitation?
     @ViewState private var follow = true
     @ViewState private var importing = false
     @ViewState private var exporting = false
@@ -80,6 +80,8 @@ struct WorkspaceView: View {
     @ViewState private var showingBin = false
     @ViewState private var showingNewCampaign = false
     @ViewState private var showingMerge = false
+    @ViewState private var showingReviewQueue = false
+    @ViewState private var reviewScope: UUID?
     @ViewState private var playbackReference: PlaybackReference?
     private struct PlaybackReference {
         let owner: UUID
@@ -88,6 +90,7 @@ struct WorkspaceView: View {
 
     @ViewState private var editingCampaign: Campaign?
     @ViewState private var editingLine: TranscriptLine?
+    @ViewState private var reviewingSpeech: CallSession.RecoveredSpeech?
     @ViewState private var addActorForLine: UUID?
     @ViewState private var enlargingPreview = false
     @FocusState private var searching: Bool
@@ -97,20 +100,19 @@ struct WorkspaceView: View {
     }
 
     private var selectedRecording: TranscriptRecording? {
-        guard call.state == .idle, let filterSession else { return nil }
+        guard let filterSession, filterSession != call.sessionID else { return nil }
         if playbackReference?.owner == filterSession { return playbackReference?.recording }
         return call.recordings[filterSession]
     }
 
     private var filtered: [TranscriptPanelRow] {
         let words = query.split(whereSeparator: \.isWhitespace)
-        return TranscriptPanelRow.layout(call.lines) { line in
-            guard (filterSession == nil || filterSession == line.session), !call.isEntryBinned(line) else { return false }
+        return TranscriptPanelRow.layout(call.transcriptRows(session: filterSession), separateDays: filterSession == nil) { line in
+            guard !call.isEntryBinned(line) else { return false }
             if words.isEmpty { return true }
-            let articleText = call.codex.references(in: line.text).map {
-                $0.label + " " + (call.codex.articles[$0.number]?.title ?? "")
-            }.joined(separator: " ")
-            let searchable = "\(line.speaker) \(line.actor ?? "") \(line.source.rawValue) \(line.text) \(articleText)"
+            let referenceText = call.references.references(in: line.text)
+                .compactMap(call.references.exportHeading).joined(separator: " ")
+            let searchable = "\(line.speaker) \(line.actor ?? "") \(line.source.rawValue) \(line.text) \(referenceText)"
             return words.allSatisfy { searchable.localizedStandardContains(String($0)) }
         }
     }
@@ -138,21 +140,25 @@ struct WorkspaceView: View {
                     Picker("Inspector", selection: $side) {
                         ForEach(SidePanel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden()
-                    switch side {
-                    case .articles:
-                        ArticlePanel(codex: call.codex, selection: $reference) { importing = true }
-                    case .speakers:
-                        SpeakerPanel(call: call, onEnlarge: { enlargingPreview = true })
-                    case .highlights:
-                        HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
-                    case .actors:
-                        ActorsPanel(call: call) { name in
-                            if let id = addActorForLine {
-                                call.correctActorInTurn(id, actor: name)
-                                addActorForLine = nil
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch side {
+                        case .reference:
+                            ReferencePanel(library: call.references, selection: $reference,
+                                           importFiles: { importing = true }, rename: call.renameReference)
+                        case .speakers:
+                            SpeakerPanel(call: call, onEnlarge: { enlargingPreview = true })
+                        case .highlights:
+                            HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
+                        case .actors:
+                            ActorsPanel(call: call) { name in
+                                if let id = addActorForLine {
+                                    call.correctActorInTurn(id, actor: name, session: filterSession)
+                                    addActorForLine = nil
+                                }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
                 .padding(20)
                 .frame(width: 400)
@@ -162,11 +168,15 @@ struct WorkspaceView: View {
         }
         .background(paper)
         .tint(accent)
+        .background(PlaybackShortcuts(playback: playback, forward: call.playbackForward,
+                                      backward: call.playbackBackward, adjacent: adjacentRecordingEntry))
         .onChange(of: call.selectedCampaignID) { _, _ in
+            reference = nil
             filterSession = nil
             query = ""
             passageToShow = nil
             editingLine = nil
+            reviewingSpeech = nil
             addActorForLine = nil
             playbackReference = nil
         }
@@ -180,8 +190,21 @@ struct WorkspaceView: View {
         }
         .sheet(item: $editingLine) { line in
             TranscriptEditSheet(line: line, submitKey: call.transcriptSubmitKey,
-                                speakers: call.speakerChoices, actors: call.actors) { speaker, actor, text in
+                                speakers: call.speakerChoices, actors: call.actorChoices) { speaker, actor, text in
                 call.correctEntry(line.id, speaker: speaker, actor: actor, text: text)
+            }
+        }
+        .sheet(isPresented: $showingReviewQueue) {
+            ReviewQueueSheet(call: call, session: reviewScope)
+        }
+        .sheet(item: $reviewingSpeech) { draft in
+            TranscriptEditSheet(line: draft.preview, submitKey: call.transcriptSubmitKey,
+                                speakers: call.speakerChoices, actors: call.actorChoices, reviewing: true) { speaker, actor, text in
+                guard let added = call.addManualEntry(after: draft.anchor, speaker: speaker, actor: actor,
+                                                      text: text, offset: draft.offset) else { return false }
+                call.recoveredSpeech = nil
+                showPassage(added)
+                return true
             }
         }
         .sheet(isPresented: $showingMerge) {
@@ -217,12 +240,14 @@ struct WorkspaceView: View {
             }
             export = nil
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $importing,
+                      allowedContentTypes: [.pdf] + ["docx", "md", "markdown"].compactMap { UTType(filenameExtension: $0) },
+                      allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let url):
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                call.importPDF(url)
+            case .success(let urls):
+                let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
+                defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
+                call.importReferences(urls)
                 reference = nil
             case .failure(let error):
                 call.warning = error.localizedDescription
@@ -247,7 +272,7 @@ struct WorkspaceView: View {
                 LevelMeter(label: "Microphone", value: call.micLevel, status: call.micStatus.rawValue)
                     .help(microphoneHelp)
             }
-            if !call.windows.isEmpty {
+            if call.pickedSource == nil && !call.windows.isEmpty {
                 Picker("Discord channel", selection: $call.windowID) {
                     ForEach(call.windows, id: \.windowID) { window in
                         Text(window.title?.isEmpty == false ? window.title! : "Discord").tag(Optional(window.windowID))
@@ -264,39 +289,13 @@ struct WorkspaceView: View {
                     .help("Edit \(campaign.name)")
                     .disabled(!call.canEditCampaign)
             }
-            if call.state == .idle {
-                Menu {
-                    Button("Find Discord windows", systemImage: "arrow.clockwise") { Task { await call.findWindows() } }
-                    Button("Test microphone", systemImage: "mic") {
-                        if call.campaigns.isEmpty {
-                            showingNewCampaign = true
-                            return
-                        }
-                        side = .articles
-                        filterSession = nil
-                        query = ""
-                        follow = true
-                        Task { await call.start(microphoneOnly: true) }
-                    }
-                    Toggle("Use Metal GPU", isOn: $call.useGPU)
-                    Button("Privacy & Security settings", systemImage: "lock.shield") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                } label: {
-                    Label("Capture options", systemImage: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            }
-            Button(actionTitle, systemImage: call.state == .live ? "stop.fill" : "record.circle") {
-                Task {
-                    if call.state == .live { await call.stop() }
-                    else if call.selectedWindow == nil { await call.findWindows() }
-                    else if call.campaigns.isEmpty { showingNewCampaign = true }
-                    else {
+            HStack(spacing: 2) {
+                Button(actionTitle, systemImage: call.state == .live ? "stop.fill" : "record.circle") {
+                    Task {
+                        if call.state == .live { await call.stop(); return }
+                        if !call.hasDiscordSource { await call.chooseDiscordSource() }
+                        guard call.hasDiscordSource else { return }
+                        if call.campaigns.isEmpty { showingNewCampaign = true; return }
                         side = .speakers
                         filterSession = nil
                         query = ""
@@ -304,11 +303,43 @@ struct WorkspaceView: View {
                         await call.start()
                     }
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .help(call.pickedSource?.label ?? "Capture Discord")
+                .disabled(call.refreshing || call.identifyingDiscordServer || call.movingTranscriptRoot ||
+                          call.state == .starting || call.state == .stopping || call.rewhispering != nil)
+                Menu {
+                    if call.canUseSystemCapturePicker {
+                        Button("Choose Discord Source…", systemImage: "macwindow") { Task { await call.chooseDiscordSource() } }
+                    }
+                    Button("Find Discord windows", systemImage: "arrow.clockwise") { Task { await call.findWindows() } }
+                    Button("Test microphone", systemImage: "mic") {
+                        if call.campaigns.isEmpty {
+                            showingNewCampaign = true
+                            return
+                        }
+                        side = .reference
+                        filterSession = nil
+                        query = ""
+                        follow = true
+                        Task { await call.start(microphoneOnly: true) }
+                    }
+                    .disabled(call.rewhispering != nil)
+                    Toggle("Use Metal GPU", isOn: $call.useGPU)
+                    Button("Privacy & Security settings", systemImage: "lock.shield") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Capture options")
+                .disabled(call.state != .idle || call.refreshing)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(call.refreshing || call.identifyingDiscordServer || call.movingTranscriptRoot ||
-                      call.state == .starting || call.state == .stopping)
         }
         .padding(.horizontal, 24).padding(.vertical, 18)
     }
@@ -341,7 +372,7 @@ struct WorkspaceView: View {
         if call.identifyingDiscordServer { return "Checking the Discord server…" }
         if call.refreshing { return "Finding Discord windows…" }
         switch call.state {
-        case .idle: return "Local Discord transcription"
+        case .idle: return call.refreshing ? "Choosing Discord source…" : "Local Discord transcription"
         case .starting: return "Starting capture and loading Whisper…"
         case .live:
             let activity = call.microphoneOnly ? "Microphone test" : "Transcribing on \(call.useGPU ? "Metal" : "CPU")"
@@ -363,9 +394,7 @@ struct WorkspaceView: View {
     private var actionTitle: String {
         switch call.state {
         case .idle:
-            if call.selectedWindow == nil { "Find Discord" }
-            else if call.campaigns.isEmpty { "New Campaign" }
-            else { "Start transcript" }
+            "Capture"
         case .starting: "Starting…"
         case .live: "Stop"
         case .stopping: "Finishing…"
@@ -379,6 +408,13 @@ struct WorkspaceView: View {
                 HStack {
                     Text("Transcript").font(.system(size: 30, weight: .regular, design: .serif))
                     Spacer()
+                    Button("Review Queue", systemImage: "checklist") {
+                        playback.pause()
+                        reviewScope = filterSession
+                        showingReviewQueue = true
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(results.isEmpty && call.lines.isEmpty)
                     Toggle("Follow live", isOn: $follow).toggleStyle(.switch).controlSize(.small)
                     Menu {
                         Button("Export to Obsidian…", systemImage: "square.and.arrow.up") { exportToObsidian() }
@@ -403,7 +439,7 @@ struct WorkspaceView: View {
                 HStack(spacing: 12) {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("Search dialogue, speakers or articles", text: $query)
+                        TextField("Search dialogue, speakers or references", text: $query)
                             .textFieldStyle(.plain).focused($searching)
                         if !query.isEmpty {
                             Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
@@ -425,7 +461,7 @@ struct WorkspaceView: View {
             }
             .padding(.horizontal, 26).padding(.vertical, 18)
             if selectedRecording != nil {
-                RecordingControls(playback: playback)
+                RecordingControls(playback: playback, jump: jumpToPlayback)
                     .padding(.horizontal, 26).padding(.bottom, 12)
             }
             Divider().padding(.horizontal, 26)
@@ -444,7 +480,27 @@ struct WorkspaceView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(results) { row in panelRow(row) }
+                            ForEach(Array(results.enumerated()), id: \.element.id) { index, row in
+                                if filterSession == nil && (index == 0 ||
+                                    !Calendar.current.isDate(results[index - 1].line.time, inSameDayAs: row.line.time)) {
+                                    HStack {
+                                        Text(row.line.time.formatted(.dateTime.weekday(.wide).day().month(.wide).year()))
+                                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                        Rectangle().fill(.secondary.opacity(0.2)).frame(height: 1)
+                                    }
+                                    .padding(.top, 18).padding(.bottom, 4)
+                                }
+                                panelRow(row).id(row.id)
+                                    .overlay(alignment: .bottom) {
+                                        if row.id != results.last?.id {
+                                            ManualEntryBoundary {
+                                                if let line = call.addManualEntry(after: row.id) {
+                                                    jumpToEntry(line.id)
+                                                }
+                                            }
+                                        }
+                                    }
+                            }
                             Color.clear.frame(height: 1).id("latest")
                         }.padding(.horizontal, 26).padding(.vertical, 6)
                     }
@@ -462,6 +518,11 @@ struct WorkspaceView: View {
             HStack {
                 Text("\(results.count) \(results.count == 1 ? "entry" : "entries")")
                 Spacer()
+                if let status = call.rewhisperStatus { Text(status) }
+                if let draft = call.recoveredSpeech {
+                    Button("Review recovered speech") { reviewingSpeech = draft }
+                        .buttonStyle(.borderless)
+                }
                 if call.state == .live && !call.active.isEmpty {
                     Label(call.active.sorted().joined(separator: ", "), systemImage: "waveform")
                         .foregroundStyle(accent)
@@ -476,7 +537,7 @@ struct WorkspaceView: View {
 
     private func exportToObsidian() {
         let included = call.visibleLines.filter { filterSession == nil || $0.session == filterSession }
-        if let note = ObsidianExport(lines: included, codex: call.codex, highlights: call.highlights) {
+        if let note = ObsidianExport(lines: included, references: call.references, highlights: call.highlights) {
             export = note
             exporting = true
         }
@@ -499,7 +560,7 @@ struct WorkspaceView: View {
         let feeds = Dictionary(uniqueKeysWithValues: sessionIDs.compactMap { id in
             call.feedOutput(for: id).map { (id, $0) }
         })
-        let codex = call.codex
+        let references = call.references
         let highlights = call.highlights
         let filename = call.selectedCampaign?.name ?? "Call Notes"
         Task {
@@ -507,7 +568,7 @@ struct WorkspaceView: View {
             guard let destination = await TranscriptZIP.chooseDestination(defaultFilename: filename) else { return }
             do {
                 try await TranscriptZIP.export(to: destination, lines: lines, recordings: recordings,
-                                               feeds: feeds, codex: codex, highlights: highlights, sourceRecordings: call.allRecordings)
+                                               feeds: feeds, references: references, highlights: highlights, sourceRecordings: call.allRecordings)
             } catch { call.warning = "Could not export the ZIP. \(error.localizedDescription)" }
         }
     }
@@ -526,14 +587,14 @@ struct WorkspaceView: View {
     private func actorMenu(for line: TranscriptLine) -> some View {
         Menu {
             Button {
-                call.correctActorInTurn(line.id, actor: nil)
+                call.correctActorInTurn(line.id, actor: nil, session: filterSession)
             } label: {
                 if line.actor == nil { Label("No actor", systemImage: "checkmark") }
                 else { Text("No actor") }
             }
-            ForEach(call.actors, id: \.self) { actor in
+            ForEach(call.actorChoices, id: \.self) { actor in
                 Button {
-                    call.correctActorInTurn(line.id, actor: actor)
+                    call.correctActorInTurn(line.id, actor: actor, session: filterSession)
                 } label: {
                     if line.actor == actor { Label(actor, systemImage: "checkmark") }
                     else { Text(actor) }
@@ -557,11 +618,27 @@ struct WorkspaceView: View {
     }
 
     private func showPassage(_ line: TranscriptLine) {
-        query = ""
         filterSession = line.session
+        jumpToEntry(line.id)
+    }
+
+    private func jumpToEntry(_ id: UUID) {
+        query = ""
         follow = false
-        passageToShow = line.id
+        passageToShow = id
         navigationRequest = UUID()
+    }
+
+    private func jumpToPlayback(_ position: TimeInterval) {
+        guard let recording = selectedRecording else { return }
+        let positions = call.transcriptRows(session: filterSession).compactMap { line -> (UUID, TimeInterval)? in
+            guard !call.isEntryBinned(line), let audio = call.audio(for: line),
+                  audio.recording.url == recording.url else { return nil }
+            return (line.id, audio.time)
+        }
+        let target = positions.filter { $0.1 <= position }.max(by: { $0.1 < $1.1 })
+            ?? positions.min(by: { $0.1 < $1.1 })
+        if let target { jumpToEntry(target.0) }
     }
 
     private func playFromLine(_ line: TranscriptLine, recording: TranscriptRecording, time: TimeInterval) {
@@ -571,12 +648,32 @@ struct WorkspaceView: View {
         playback.play(from: time)
     }
 
+    private func adjacentRecordingEntry(_ direction: Int) {
+        guard let recording = selectedRecording, let position = playback.position else { return }
+        let entries = call.transcriptRows(session: filterSession).filter { !call.isEntryBinned($0) }
+            .compactMap { line -> (TranscriptLine, TranscriptRecording, TimeInterval)? in
+                call.audio(for: line).map { (line, $0.recording, $0.time) }
+            }
+        let before = entries.indices.filter { entries[$0].1.url == recording.url && entries[$0].2 <= position + 0.01 }
+        let matching = entries.indices.filter { entries[$0].1.url == recording.url }
+        let current = before.last ?? (matching.first.map { $0 - 1 } ?? -1)
+        let target = current + direction
+        guard entries.indices.contains(target) else { return }
+        let (line, source, offset) = entries[target]
+        let playing = playback.isPlaying
+        showPassage(line)
+        playbackReference = PlaybackReference(owner: line.session, recording: source)
+        playback.load(source)
+        if playing { playback.play(from: offset) }
+        else { playback.pause(); playback.seek(to: offset) }
+    }
+
     private func panelRow(_ row: TranscriptPanelRow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if row.startsPanel {
                 Menu {
                     ForEach(call.speakerChoices, id: \.self) { name in
-                        Button(name) { call.correctSpeakerInTurn(row.line.id, speaker: name) }
+                        Button(name) { call.correctSpeakerInTurn(row.line.id, speaker: name, session: filterSession) }
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -594,7 +691,6 @@ struct WorkspaceView: View {
                 .padding(.top, 11)
             }
             lineRow(row.line).padding(.vertical, 9)
-            if !row.endsPanel { Divider() }
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -613,7 +709,8 @@ struct WorkspaceView: View {
                 Image(systemName: line.source == .microphone ? "mic" : "headphones")
                     .font(.caption).foregroundStyle(.secondary).help(line.source.rawValue)
                 let time = line.time.formatted(date: .omitted, time: .standard)
-                if let audio = call.audio(for: line), call.state == .idle {
+                let audio = call.audio(for: line)
+                if let audio, line.session != call.sessionID {
                     Button(time, systemImage: "play.circle") {
                         playFromLine(line, recording: audio.recording, time: audio.time)
                     }
@@ -632,6 +729,18 @@ struct WorkspaceView: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Edit transcription")
+                if call.rewhispering == line.id {
+                    ProgressView().controlSize(.mini).accessibilityLabel("Rewhispering")
+                } else {
+                    Button("Rewhisper", systemImage: "ear") {
+                        call.rewhisper(line.id)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .disabled(audio == nil || call.state != .idle || call.rewhispering != nil ||
+                              call.movingTranscriptRoot || call.mergingSessions)
+                    .help(audio == nil ? "No recording for this entry" : "Rewhisper this entry from its recording")
+                }
                 Button("Move entry to Bin", systemImage: "trash") {
                     call.setEntryBinned(line, true)
                 }
@@ -646,29 +755,67 @@ struct WorkspaceView: View {
                 call.highlightSelection(in: line, range: range)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            let articles = call.codex.references(in: line.text)
-            if !articles.isEmpty {
+            let citations = call.references.references(in: line.text)
+            if !citations.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
-                        ForEach(articles, id: \.self) { citation in
-                            if let article = call.codex.articles[citation.number] {
+                        ForEach(citations, id: \.self) { citation in
+                            if let section = call.references.section(for: citation) {
                                 Button {
                                     reference = citation
-                                    side = .articles
+                                    side = .reference
                                 } label: {
-                                    Label(citation.label, systemImage: "book")
+                                    Label(section.label, systemImage: "book")
                                         .font(.caption.weight(.semibold)).foregroundStyle(accent)
                                         .padding(.horizontal, 8).padding(.vertical, 5)
                                         .background(accent.opacity(0.12), in: Capsule())
                                 }
                                 .buttonStyle(.plain)
-                                .help("\(article.title)\n\(article.preview(citation.subsection))")
+                                .help("\(call.references.exportHeading(for: citation) ?? section.heading)\n\(section.preview)")
                             }
                         }
                     }
                 }.scrollIndicators(.hidden)
             }
         }
+    }
+}
+
+private struct ManualEntryBoundary: View {
+    let add: () -> Void
+
+    var body: some View {
+        Divider().overlay {
+            HStack {
+                ManualEntryButton(add: add)
+                Spacer()
+                ManualEntryButton(add: add)
+            }
+        }
+    }
+}
+
+private struct ManualEntryButton: View {
+    let add: () -> Void
+    @ViewState private var hovered = false
+
+    var body: some View {
+        Button(action: add) {
+            Image(systemName: "plus")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 21, height: 17)
+                .background(.ultraThinMaterial, in: Capsule())
+                .background(Color.green.opacity(0.65), in: Capsule())
+                .overlay { Capsule().strokeBorder(.white.opacity(0.35)) }
+                .opacity(hovered ? 1 : 0)
+                .frame(width: 26, height: 10)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityLabel("Add Manual Entry")
+        .help("Add Manual Entry")
     }
 }
 
@@ -689,79 +836,137 @@ private struct LevelMeter: View {
     }
 }
 
-private struct ArticlePanel: View {
-    let codex: Codex
-    @Binding var selection: ArticleReference?
-    let importPDF: () -> Void
+private struct ReferencePanel: View {
+    let library: ReferenceLibrary
+    @Binding var selection: ReferenceCitation?
+    let importFiles: () -> Void
+    let rename: (UUID, String) throws -> Void
     @ViewState private var query = ""
+    @ViewState private var expanded: Set<UUID> = []
+    @ViewState private var renaming: ReferenceDocument?
+    @ViewState private var draftTitle = ""
+    @ViewState private var renameError: String?
 
-    private var results: [Article] {
-        let words = query.split(whereSeparator: \.isWhitespace)
-        return codex.articles.values.filter { article in
-            let haystack = "Article \(article.id) \(article.title) \(article.body)"
-            return words.allSatisfy { haystack.localizedStandardContains(String($0)) }
-        }.sorted { $0.id < $1.id }
+    private func beginRename(_ document: ReferenceDocument) {
+        draftTitle = document.title
+        renameError = nil
+        renaming = document
+    }
+
+    private func toggle(_ id: UUID) {
+        if expanded.remove(id) == nil { expanded.insert(id) }
     }
 
     var body: some View {
-        HStack {
-            Text(selection == nil ? "Article library" : "Article detail")
-                .font(.system(size: 25, design: .serif))
-            Spacer()
-            if selection != nil {
-                Button("Back to library", systemImage: "arrow.left") { selection = nil }
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Reference").font(.system(size: 25, design: .serif))
+                Spacer()
+                if selection != nil {
+                    Button("Back to references", systemImage: "arrow.left") { selection = nil }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+                Button("Import documents", systemImage: "square.and.arrow.down", action: importFiles)
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
             }
-            Button("Import PDF", systemImage: "square.and.arrow.down", action: importPDF)
-                .labelStyle(.iconOnly).buttonStyle(.borderless)
-        }
-        Text(codex.sourceName).font(.subheadline).foregroundStyle(.secondary)
-        if let reference = selection, let article = codex.articles[reference.number] {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 13) {
-                    Text(reference.label).font(.system(.caption, design: .monospaced)).foregroundStyle(accent)
-                    Text(article.title).font(.system(size: 27, design: .serif))
-                    if let subsection = reference.subsection.flatMap(article.subsection) {
-                        Text(subsection).font(.callout).textSelection(.enabled)
-                            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                        Text("Full article").font(.headline)
-                    }
-                    Text(article.body).font(.callout).lineSpacing(3).textSelection(.enabled)
-                    HStack {
-                        Text("PDF page \(article.page)").foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Open source PDF", systemImage: "arrow.up.right.square") {
-                            NSWorkspace.shared.open(article.source)
-                        }.buttonStyle(.link)
-                    }.font(.caption)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            }.background(paper, in: RoundedRectangle(cornerRadius: 12))
-        } else if codex.articles.isEmpty {
-            Text("Import a text-based PDF with numbered article headings.")
-                .font(.callout).foregroundStyle(.secondary)
-            Button("Import PDF", action: importPDF)
-        } else {
-            TextField("Find an article", text: $query).textFieldStyle(.roundedBorder)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if results.isEmpty { Text("No matching articles").foregroundStyle(.secondary).padding() }
-                    ForEach(results) { article in
-                        Button {
-                            selection = ArticleReference(number: article.id)
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(String(article.id)).font(.system(.caption, design: .monospaced))
-                                    .foregroundStyle(accent).frame(width: 27, alignment: .leading)
-                                Text(article.title).font(.callout)
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                            }.padding(10).contentShape(Rectangle())
-                        }.buttonStyle(.plain).help(article.preview(nil))
-                        Divider().padding(.horizontal, 10)
+            if let selection, let section = library.section(for: selection),
+               let document = library.documents.first(where: { $0.id == selection.document }) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text(document.title).font(.caption).foregroundStyle(.secondary)
+                        Text(section.heading).font(.system(size: 24, design: .serif))
+                        if !section.body.isEmpty {
+                            Text(section.body).font(.callout).lineSpacing(3).textSelection(.enabled)
+                        }
+                        if let page = section.page {
+                            Text("PDF page \(page)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                }.background(paper, in: RoundedRectangle(cornerRadius: 12))
+            } else if library.documents.isEmpty {
+                Text("Import a PDF, DOCX or Markdown document.").font(.callout).foregroundStyle(.secondary)
+                Button("Import documents", action: importFiles)
+            } else {
+                TextField("Find a reference", text: $query).textFieldStyle(.roundedBorder)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 9) {
+                        ForEach(library.documents) { document in
+                            let entries = document.sections.indices.filter { index in
+                                let section = document.sections[index]
+                                return query.isEmpty || document.title.localizedStandardContains(query)
+                                    || section.heading.localizedStandardContains(query)
+                                    || section.body.localizedStandardContains(query)
+                            }
+                            if !entries.isEmpty {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    HStack(spacing: 8) {
+                                        Button(expanded.contains(document.id) ? "Collapse" : "Expand",
+                                               systemImage: expanded.contains(document.id) ? "chevron.down" : "chevron.right") {
+                                            toggle(document.id)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .labelStyle(.iconOnly)
+                                        Text(document.title).font(.headline)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                            .gesture(
+                                                TapGesture(count: 2).onEnded { beginRename(document) }
+                                                    .exclusively(before: TapGesture().onEnded { toggle(document.id) })
+                                            )
+                                            .contextMenu {
+                                                Button("Rename Document…") { beginRename(document) }
+                                            }
+                                    }
+                                    if expanded.contains(document.id) {
+                                        VStack(alignment: .leading, spacing: 0) {
+                                            ForEach(entries, id: \.self) { index in
+                                                let section = document.sections[index]
+                                                Button {
+                                                    expanded.insert(document.id)
+                                                    selection = ReferenceCitation(document: document.id, section: index)
+                                                } label: {
+                                                    Text(section.heading).font(.callout)
+                                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                                        .padding(.vertical, 8)
+                                                        .padding(.leading, CGFloat(min(section.depth, 4)) * 10)
+                                                        .contentShape(Rectangle())
+                                                }.buttonStyle(.plain).help(section.preview)
+                                                Divider()
+                                            }
+                                        }.padding(.top, 5)
+                                    }
+                                }
+                                .padding(10)
+                                .background(paper, in: RoundedRectangle(cornerRadius: 9))
+                            }
+                        }
                     }
                 }
-            }.background(paper, in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .sheet(item: $renaming) { document in
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Rename reference").font(.headline)
+                TextField("Document name", text: $draftTitle)
+                    .textFieldStyle(.roundedBorder)
+                if let renameError {
+                    Text(renameError).font(.caption).foregroundStyle(.red)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { renaming = nil }.keyboardShortcut(.cancelAction)
+                    Button("Save") {
+                        do {
+                            try rename(document.id, draftTitle)
+                            renaming = nil
+                        } catch { renameError = error.localizedDescription }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 380)
         }
     }
 }

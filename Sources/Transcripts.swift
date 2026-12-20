@@ -14,6 +14,20 @@ struct TranscriptLine: Codable, Identifiable, Sendable {
     var speakerDurationsMs: [String: Int]? = nil
     var audioSessionID: UUID? = nil
     var recordingOffset: TimeInterval? = nil
+    var originLineID: UUID? = nil
+
+    func sharesPanel(with other: Self) -> Bool {
+        session == other.session && speaker == other.speaker && actor == other.actor
+    }
+
+    static func hidingMergedCopies(_ lines: [Self], isBinned: (Self) -> Bool) -> [Self] {
+        var shown = Set(lines.filter { $0.originLineID == nil && !isBinned($0) }.map(\.id))
+        // An available original wins. If it is in the Bin, retain one visible copy.
+        return lines.filter { line in
+            guard let origin = line.originLineID else { return true }
+            return !isBinned(line) && shown.insert(origin).inserted
+        }
+    }
 
     mutating func apply(_ correction: TranscriptCorrection) {
         switch correction {
@@ -39,7 +53,8 @@ struct TranscriptPanelRow: Identifiable {
 
     // Filter each original turn separately so hidden entries from another speaker
     // do not join two panels that were distinct in the conversation.
-    static func layout(_ lines: [TranscriptLine], including: (TranscriptLine) -> Bool) -> [Self] {
+    static func layout(_ lines: [TranscriptLine], separateDays: Bool = false,
+                       including: (TranscriptLine) -> Bool) -> [Self] {
         var rows: [Self] = []
         var visible: [TranscriptLine] = []
         var last: TranscriptLine?
@@ -52,7 +67,8 @@ struct TranscriptPanelRow: Identifiable {
         }
 
         for line in lines {
-            if let last, last.session != line.session || last.speaker != line.speaker { finishPanel() }
+            if let last, !last.sharesPanel(with: line) ||
+                (separateDays && !Calendar.current.isDate(last.time, inSameDayAs: line.time)) { finishPanel() }
             if including(line) { visible.append(line) }
             last = line
         }

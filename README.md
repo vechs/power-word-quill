@@ -5,20 +5,20 @@ Call Notes provides live, searchable Discord transcripts on macOS and Linux. The
 ## Use the app
 
 1. Open **Call Notes.app** in `dist`. Join your call in the Discord desktop app and leave the participant list or call tiles visible.
-2. Choose **Find Discord**. In **System Settings → Privacy & Security → Screen & System Audio Recording**, allow Call Notes to record both the screen and system audio. Quit and reopen Call Notes if macOS asks you to. This permission lets the app read the Discord window and capture its playback.
-3. Choose the Discord window. Select or create a campaign from **Campaigns**, then select **Start transcript**. Allow **Microphone** when prompted. The microphone track uses the Mac's default input device, which you can select under **System Settings → Sound → Input**. Tell the other participants before transcribing and recording.
-4. Keep Discord's voice roster or call tiles visible. Call Notes watches the selected Discord window and matches speaking indicators to visible display names automatically. The **Speakers** tab shows a preview. If automatic detection misses someone, drag a tight box around their avatar and ring while they are quiet, then verify the name and choose **Add**.
-5. Search by words, speaker name, or article number. Hover over an article chip for an excerpt from the source. Click it to read the full article and, if cited, the specific subsection. Use the session picker to review older calls.
+2. Select or create a campaign from **Campaigns** and click **Capture**. On macOS 15.2 or later, pick the Discord call window, the Discord app, or the display that contains it if prompted. The arrow beside Capture opens additional source and capture options. Window capture lets other apps cover Discord while Call Notes continues to see the voice roster. Leave the Discord call window restored because macOS pauses its video frames when it is minimized. Display mode filters the selected display to Discord and uses **Screen & System Audio Recording** permission. On macOS 15.0 and 15.1, use **Find Discord** in the capture menu and grant that permission in **System Settings → Privacy & Security**. Quit and reopen Call Notes if macOS asks you to.
+3. Allow **Microphone** when prompted. On Linux, select **Start transcript** after your source is shared. The microphone track uses the default input device, which you can select under **System Settings → Sound → Input** on macOS. Tell the other participants before transcribing and recording.
+4. Keep the voice roster or call tiles open in Discord. Call Notes matches speaking indicators to the display names in the captured frames. The **Speakers** tab shows a preview. If automatic detection misses someone, drag a tight box around their avatar and ring while they are quiet, then verify the name and choose **Add**.
+5. Search by words, speaker name, or reference. Hover over a reference chip for an excerpt. Click it to read the section. Use the session picker to review older calls.
 
 If you add a manual speaker box, redraw it when the Discord layout changes. Discord playback can contain multiple people speaking at once. Call Notes measures how long each recognized speaker was active in a phrase and assigns it to the speaker with the longest duration. It uses **Discord speaker** when there is no matching ring. It labels significant microphone speech **You** when Discord is quiet. During overlapping speech, the audio inputs are still transcribed separately. Headphones help keep call playback out of the microphone.
 
-You can supply your own text-based reference PDF when building the app. Call Notes matches citations such as “Article 23.5,” “article sixty-four,” and distinctive article titles. It shows the entry's heading and an excerpt from the text. Importing a different text-based PDF replaces the active lookup library. Use headings such as `Article 23: Travel and Equipment Rules` in an imported PDF.
+In **Reference**, import a text-based PDF, DOCX or Markdown document into the active campaign. Expand each document to browse its headings and subsections. The transcript links to matching headings, numbered citations, and quoted definitions.
 
 ## Campaigns and storage
 
 Use **Campaigns → New Campaign** to enter the campaign name and Discord server name. When a selected Discord window exposes a recognized server name, Call Notes selects its matching campaign. Pick the campaign manually when the server name is hidden or ambiguous. The selected campaign scopes the session picker, transcripts, actors and highlights.
 
-Use the pencil beside the campaign or **Settings → Campaigns → Edit Campaign** to update a campaign. Add and remove **Channel Members** using their Discord display names. Call Notes uses the list to match live speaking indicators and populate the speaker picker.
+Use the pencil beside the campaign or **Settings → Campaigns → Edit Campaign** to update a campaign. Add and remove **Channel Members** using their Discord display names. Call Notes uses the list to match live speaking indicators and populate the speaker picker. Set a member’s **Default Actor** to fill in the actor when their Discord speech is transcribed.
 
 **Settings → Transcripts** controls the root folder. The default on macOS is `~/Documents/Transcripts`, using the platform's Documents directory in the Rust backend. The app stores each campaign under its own folder. Public JSONL files are directly inside the campaign folder. Recordings and private archive data are in its `.callnotes` subfolder.
 
@@ -36,6 +36,8 @@ Keep the person’s Discord display name and speaking indicator visible. Phrases
 
 - **Highlight a passage.** Drag to select text within a transcript entry, right-click and choose **Highlight Selection**. Open the **Highlights** tab to revisit the entry or remove the highlight. Saved highlights appear in the Obsidian export.
 - **Play a recording.** Choose a finished session in the session picker and use **Play recording**. Click a timestamp with a play icon to start at that transcript entry. Sessions recorded before this feature was added have transcript text available for reference.
+  Space toggles playback, Left and Right skip backward and forward (10 and 30 seconds by default, configurable in Settings), and Shift–Left or Shift–Right jumps between entries. All Sessions shows local date separators. Saved recordings remain playable during a new call.
+- **Review Queue.** Open the queue for the current session or All Sessions. Local language analysis flags likely transcription and attribution issues using the campaign roster, actor names, references and nearby dialogue. Review the reasons and double-click an entry to edit. Saved reviews leave the queue and advance playback when the top entry is resolved. Refresh to include new live entries.
 
 Set the format for new recordings in Settings. The default is AIFF on macOS and MP3 on Linux. Each session retains its own recording format. Call Notes ships an FFmpeg helper for encoding, merging, and playing recordings. If a new recording cannot be converted, Call Notes keeps its WAV.
 
@@ -57,13 +59,15 @@ Call Notes creates `<Transcript_Path>/<Campaign_Name>/<session-UUID>.jsonl` when
 
 Editing an older session creates its feed on demand. For entries captured before durations were stored, the end and start timestamps are the same. The JSONL feed is a separate output file from the transcript archive managed by the Bin.
 
+Manual entries append a `correction` with a new `seq`, a per-session `manual` number, and an `after` reference. Use `after_type: "seq"` for an original speech sequence and `after_type: "manual"` for an earlier manual entry. Render the new row directly after its target. A later edit to that row uses `ref` pointing to the manual insertion's `seq`. Existing speech sequence numbers and recording offsets keep their original values.
+
 ## Manage and export transcripts
 
-Consecutive sequences from the same speaker share a panel. Each sequence keeps its timestamp, actor, edit button and Bin button. Use the Bin button at the far right to hide just that entry from Call Notes and Obsidian exports. Restore it from **Transcript Bin → Transcript entries**.
+Consecutive sequences from the same speaker and actor share a panel. Speaker corrections can join adjacent matching panels. Each sequence keeps its timestamp, actor, edit button and Bin button. Use the Bin button at the far right to hide just that entry from Call Notes and Obsidian exports. Restore it from **Transcript Bin → Transcript entries**.
 
 - **Move a session to the Bin.** Choose a finished session in the transcript picker, then select **Transcript actions → Move selected session to Bin**. Open the Bin using the trash icon by the Transcript heading and choose **Restore** to put a session back in the history. Binned sessions remain on disk in the archive’s `Bin` folder with their highlights and recording.
 - **Merge sessions.** Choose **Merge** beside **Sessions**, name the new session and select at least two source sessions. Select **Merge audio** to join their recordings in capture order, with gaps between sessions removed. The new session keeps original entry timestamps and uses the latest original transcription date for sorting. It appears above regular sessions from that date. The originals stay in the campaign. A text-only merge can still play entries from their source recordings.
-- **Export to Obsidian.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited article excerpts in the same note. The search field filters the view.
+- **Export to Obsidian.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited reference excerpts in the same note. The search field filters the view.
 - **Export to ZIP.** Package a selected session or all sessions in the current campaign. Each session folder in the ZIP contains its Markdown, JSONL and associated recordings in their stored formats.
 
 ## Test the microphone by yourself
@@ -74,10 +78,10 @@ The microphone meter reports **Voice detected**, **Input is quiet**, or **No inp
 
 ## Build from source
 
-Use an Apple Silicon Mac with macOS 15 or newer, Apple's Command Line Tools or Xcode with Swift 6, CMake 3.20 or newer, and a stable Rust toolchain. From this folder, run the following command. Omit the PDF argument to build without supplying a library, then use **Import PDF** from the Articles panel.
+Use an Apple Silicon Mac with macOS 15 or newer, Apple's Command Line Tools or Xcode with Swift 6, CMake 3.20 or newer, and a stable Rust toolchain. Run the build from this folder. Import documents from **Reference** after opening the app.
 
 ```sh
-./scripts/build.sh "$HOME/Downloads/Example Handbook.pdf"
+./scripts/build.sh
 open "dist/Call Notes.app"
 ```
 
@@ -113,7 +117,7 @@ Unpack the amd64 archive and run `./call-notes-desktop` from a Wayland session o
 3. Choose **Start transcription**. For a solo check, choose **Transcribe microphone only** in **Discord source**, speak, and pause. With Discord quiet, the transcript uses **You**.
 4. Open a saved session to search, double-click and edit sequences, highlight selected passages, or play recordings at the transcript timestamps. Use **Export** for Obsidian Markdown, ZIP, or the selected session's JSONL path.
 
-The amd64 distribution includes the English Whisper model, CPU and Vulkan inference, FFmpeg, local speaker-name OCR, and any reference PDF supplied at build time. In **Settings**, use **Auto** to select acceleration or **CPU** to bypass GPU inference. CUDA and ROCm require a Whisper adapter built with the corresponding toolkit. Importing another text-based Codex PDF uses `pdftotext` from Poppler.
+The amd64 distribution includes the English Whisper model, CPU and Vulkan inference, FFmpeg, and local speaker-name OCR. In **Settings**, use **Auto** to select acceleration or **CPU** to bypass GPU inference. CUDA and ROCm require a Whisper adapter built with the corresponding toolkit. Importing a text-based PDF uses `pdftotext` from Poppler.
 
 The desktop source manifest is `Linux/Desktop/Cargo.toml`. Set `CALL_NOTES_WHISPER_LIB_DIR` to the directory containing the Linux `libCallWhisper.so` built from `Native/CMakeLists.txt`. Then run `bash Linux/Desktop/build-portable-amd64.sh /path/to/static-libraries` with the amd64 archives for xkbcommon, Fontconfig, FreeType, Expat, libpng, bzip2, Brotli and zlib. The script accepts the Cargo target linker and sysroot configuration of an existing cross-toolchain. Build the optional development screen-reader fallback with GStreamer PipeWire support or compile `Linux/Desktop/pipewire-frames.c` against `libpipewire-0.3` and place it beside the desktop binary as `call-notes-pipewire-frames`. The release includes the native reader.
 
