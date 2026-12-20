@@ -13,23 +13,32 @@ struct NativeGpu {
 unsafe extern "C" {
     fn call_whisper_gpu_info(index: i32, gpu: *mut NativeGpu) -> bool;
     fn call_whisper_open(path: *const c_char, gpu_index: i32) -> *mut c_void;
-    fn call_whisper_close(context: *mut c_void);
-    fn call_whisper_decode(
+    fn call_whisper_run(
         context: *mut c_void,
         audio: *const f32,
         count: i32,
-        prompt: *const c_char,
-    ) -> *mut c_char;
-    fn call_whisper_rewhisper_pass(
-        context: *mut c_void,
-        audio: *const f32,
-        count: i32,
-        before: *const c_char,
-        after: *const c_char,
+        prompt: *const i32,
+        prompt_count: i32,
         beam_size: i32,
-        confidence: *mut f32,
-    ) -> *mut c_char;
-    fn call_whisper_free_text(text: *mut c_char);
+        max_tokens: i32,
+    ) -> bool;
+    fn call_whisper_token_logp(context: *mut c_void, segment: i32, index: i32, id: *mut i32)
+        -> f32;
+
+    // Stable C functions exported with the bundled whisper.cpp library. The
+    // adapter above handles parameters and return types involving native structs.
+    fn whisper_free(context: *mut c_void);
+    fn whisper_n_text_ctx(context: *mut c_void) -> i32;
+    fn whisper_token_eot(context: *mut c_void) -> i32;
+    fn whisper_tokenize(
+        context: *mut c_void,
+        text: *const c_char,
+        tokens: *mut i32,
+        capacity: i32,
+    ) -> i32;
+    fn whisper_full_n_segments(context: *mut c_void) -> i32;
+    fn whisper_full_get_segment_text(context: *mut c_void, segment: i32) -> *const c_char;
+    fn whisper_full_n_tokens(context: *mut c_void, segment: i32) -> i32;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -152,44 +161,102 @@ impl Whisper {
 
     /// Transcribe mono 16 kHz PCM. A single caller owns the model at a time.
     pub fn decode(&mut self, audio: &[f32]) -> Option<CString> {
-        let count = i32::try_from(audio.len()).ok()?;
-        if count == 0 {
-            return None;
-        }
-        let text = unsafe {
-            call_whisper_decode(
-                self.context.as_ptr(),
-                audio.as_ptr(),
-                count,
-                std::ptr::null(),
-            )
-        };
-        if text.is_null() {
-            return None;
-        }
-        let result = CString::new(unsafe { CStr::from_ptr(text) }.to_string_lossy().trim()).ok();
-        unsafe { call_whisper_free_text(text) };
-        result
+        let bytes = self.run(audio, &[], 0, 0)?;
+        CString::new(String::from_utf8_lossy(&bytes).trim()).ok()
     }
 
-    pub(crate) fn rewhisper_pass(&mut self, audio: &[f32], before: &CStr, after: &CStr, width: i32)
-        -> Option<crate::rewhisper::Pass>
-    {
+    fn run(&mut self, audio: &[f32], prompt: &[i32], width: i32, limit: i32) -> Option<Vec<u8>> {
+        let context = self.context.as_ptr();
         let count = i32::try_from(audio.len()).ok()?;
-        let mut confidence = f32::NEG_INFINITY;
-        let text = NonNull::new(unsafe {
-            call_whisper_rewhisper_pass(self.context.as_ptr(), audio.as_ptr(), count,
-                before.as_ptr(), after.as_ptr(), width, &mut confidence)
-        })?;
-        let result = unsafe { CStr::from_ptr(text.as_ptr()) }.to_string_lossy().trim().to_owned();
-        unsafe { call_whisper_free_text(text.as_ptr()) };
-        Some(crate::rewhisper::Pass { text: result, confidence })
+        let prompt_count = i32::try_from(prompt.len()).ok()?;
+        // Both buffers remain borrowed during whisper_full. Copy the segment
+        // bytes before the next pass invalidates the native context's results.
+        if count == 0
+            || !unsafe {
+                call_whisper_run(
+                    context,
+                    audio.as_ptr(),
+                    count,
+                    prompt.as_ptr(),
+                    prompt_count,
+                    width,
+                    limit,
+                )
+            }
+        {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        for segment in 0..unsafe { whisper_full_n_segments(context) } {
+            let text = unsafe { whisper_full_get_segment_text(context, segment) };
+            if text.is_null() {
+                return None;
+            }
+            bytes.extend_from_slice(unsafe { CStr::from_ptr(text) }.to_bytes());
+        }
+        Some(bytes)
+    }
+
+    pub(crate) fn text_context(&self) -> usize {
+        unsafe { whisper_n_text_ctx(self.context.as_ptr()) }.max(0) as usize
+    }
+
+    pub(crate) fn tokenize(&mut self, text: &CStr) -> Vec<i32> {
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let Ok(capacity) = i32::try_from(text.to_bytes_with_nul().len()) else {
+            return Vec::new();
+        };
+        let context = self.context.as_ptr();
+        let mut tokens = vec![0; capacity as usize];
+        let count =
+            unsafe { whisper_tokenize(context, text.as_ptr(), tokens.as_mut_ptr(), capacity) };
+        tokens.truncate(count.max(0) as usize);
+        let end = unsafe { whisper_token_eot(context) };
+        tokens.retain(|token| *token < end);
+        tokens
+    }
+
+    pub(crate) fn rewhisper_pass(
+        &mut self,
+        audio: &[f32],
+        prompt: &[i32],
+        width: i32,
+        limit: i32,
+    ) -> Option<crate::rewhisper::Pass> {
+        let bytes = self.run(audio, prompt, width, limit)?;
+        let context = self.context.as_ptr();
+        let end = unsafe { whisper_token_eot(context) };
+        let mut total = 0.0;
+        let mut tokens = 0;
+        for segment in 0..unsafe { whisper_full_n_segments(context) } {
+            for index in 0..unsafe { whisper_full_n_tokens(context, segment) } {
+                let mut id = 0;
+                let logp = unsafe { call_whisper_token_logp(context, segment, index, &mut id) };
+                if id < end && logp.is_finite() {
+                    total += f64::from(logp);
+                    tokens += 1;
+                }
+            }
+        }
+        if tokens >= limit {
+            return None; // likely cut off mid-sentence
+        }
+        Some(crate::rewhisper::Pass {
+            text: String::from_utf8_lossy(&bytes).trim().to_owned(),
+            confidence: if tokens == 0 {
+                f32::NEG_INFINITY
+            } else {
+                (total / f64::from(tokens)) as f32
+            },
+        })
     }
 }
 
 impl Drop for Whisper {
     fn drop(&mut self) {
-        unsafe { call_whisper_close(self.context.as_ptr()) };
+        unsafe { whisper_free(self.context.as_ptr()) };
     }
 }
 
