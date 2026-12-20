@@ -128,9 +128,10 @@ struct TranscriptSession: Identifiable, Sendable {
     let start: Date
     let lastTranscribed: Date
     let name: String?
+    let isMerged: Bool
 
     static func list(lines: [TranscriptLine], recordings: [UUID: TranscriptRecording],
-                     merged: [UUID: MergedSessionMetadata] = [:]) -> [Self] {
+                     merged: [UUID: MergedSessionMetadata] = [:], names: [UUID: String] = [:]) -> [Self] {
         var starts = recordings.mapValues(\.start)
         var latest = starts
         for line in lines {
@@ -143,12 +144,12 @@ struct TranscriptSession: Identifiable, Sendable {
         }
         let calendar = Calendar.current
         return starts.map { id, start in
-            Self(id: id, start: start, lastTranscribed: latest[id] ?? start, name: merged[id]?.name)
+            Self(id: id, start: start, lastTranscribed: latest[id] ?? start, name: names[id] ?? merged[id]?.name, isMerged: merged[id] != nil)
         }.sorted {
             let firstDay = calendar.startOfDay(for: $0.lastTranscribed)
             let secondDay = calendar.startOfDay(for: $1.lastTranscribed)
             if firstDay != secondDay { return firstDay > secondDay }
-            if ($0.name != nil) != ($1.name != nil) { return $0.name != nil }
+            if $0.isMerged != $1.isMerged { return $0.isMerged }
             return ($0.lastTranscribed, $0.id.uuidString) > ($1.lastTranscribed, $1.id.uuidString)
         }
     }
@@ -270,6 +271,17 @@ struct TranscriptArchive: Sendable {
             "path": package.appendingPathComponent("recording-start.json").path,
         ])
         return TranscriptRecording(start: start, url: url, codec: codec)
+    }
+
+    func loadSessionNames() throws -> [UUID: String] {
+        var names: [UUID: String] = [:]
+        for item in try packages(inBin: false) + packages(inBin: true) {
+            guard let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent) else { continue }
+            names[id] = try RustTranscriptStorage.optionalValue("read_json", [
+                "path": item.appendingPathComponent("session-name.json").path,
+            ])
+        }
+        return names
     }
 
     func loadMergedSessions(inBin: Bool = false) throws -> [UUID: MergedSessionMetadata] {
