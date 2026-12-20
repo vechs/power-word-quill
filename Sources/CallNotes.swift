@@ -85,6 +85,8 @@ struct WorkspaceView: View {
     @ViewState private var showingBin = false
     @ViewState private var showingNewCampaign = false
     @ViewState private var showingMerge = false
+    @ViewState private var renamingSession = false
+    @ViewState private var sessionName = ""
     @ViewState private var showingReviewQueue = false
     @ViewState private var reviewScope: UUID?
     @ViewState private var playbackReference: PlaybackReference?
@@ -107,7 +109,7 @@ struct WorkspaceView: View {
         if let addActorForLine, let item = call.lines.first(where: { $0.id == addActorForLine }) {
             return item.session
         }
-        return filterSession ?? call.sessionID ?? sessions.first { $0.name == nil }?.id
+        return filterSession ?? call.sessionID ?? sessions.first { !$0.isMerged }?.id
     }
 
     private var actorSessionName: String? {
@@ -253,6 +255,15 @@ struct WorkspaceView: View {
                 showPassage(added)
                 return true
             }
+        }
+        .alert("Rename session", isPresented: $renamingSession) {
+            TextField("Session name", text: $sessionName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                if let filterSession { call.renameSession(filterSession, to: sessionName) }
+            }
+        } message: {
+            Text("Leave the name empty to restore the original label.")
         }
         .sheet(isPresented: $showingMerge) {
             SessionMergeSheet(call: call, sessions: sessions) { id in
@@ -516,7 +527,15 @@ struct WorkspaceView: View {
                         ForEach(sessions) { session in
                             Text(session.displayName).tag(Optional(session.id))
                         }
-                    }.labelsHidden().fixedSize()
+                    }.labelsHidden().frame(maxWidth: 235)
+                    if let selected = sessions.first(where: { $0.id == filterSession }) {
+                        Button("Rename session", systemImage: "pencil") {
+                            sessionName = selected.name ?? ""
+                            renamingSession = true
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Rename session").disabled(!call.canEditCampaign)
+                    }
                     Button("Merge sessions", systemImage: "arrow.triangle.merge") { showingMerge = true }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                         .help("Merge sessions")

@@ -16,6 +16,11 @@ struct ReferenceImport {
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
     DefaultRoot,
+    RenameSession {
+        folder: PathBuf,
+        session: Uuid,
+        name: String,
+    },
     CampaignList {
         root: PathBuf,
     },
@@ -131,6 +136,11 @@ enum Request {
 
 fn dispatch(request: Request) -> StorageResult<Value> {
     let value = match request {
+        Request::RenameSession {
+            folder,
+            session,
+            name,
+        } => json!(archive::rename_session(&folder, session, &name)?),
         Request::DefaultRoot => json!(campaigns::default_root()?),
         Request::CampaignList { root } => json!(campaigns::load(&root)?),
         Request::CampaignCreate {

@@ -115,6 +115,10 @@ enum Dialog {
         title: String,
         body: String,
     },
+    RenameSession {
+        id: Uuid,
+        name: Field,
+    },
     RenameReference {
         document: Uuid,
         title: Field,
@@ -2333,6 +2337,19 @@ impl Desktop {
             }))
     }
 
+    fn rename_session(&mut self, cx: &mut Context<Self>) {
+        let (Some(Dialog::RenameSession { id, name }), Some(library)) =
+            (&self.dialog, self.library())
+        else {
+            return;
+        };
+        let result = archive::rename_session(&library.folder, *id, name.read(cx).as_str());
+        if self.result(result, cx).is_some() {
+            self.dialog = None;
+            self.reload(cx);
+        }
+    }
+
     fn rename_reference(&mut self, cx: &mut Context<Self>) {
         let (Some(Dialog::RenameReference { document, title }), Some(library)) =
             (&self.dialog, self.library())
@@ -2569,10 +2586,43 @@ impl Desktop {
                         .items_center()
                         .gap_2()
                         .child(
-                            button("sessions", format!("{session}  ⌄")).on_click(
-                                cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Sessions, cx)),
-                            ),
+                            button("sessions", format!("{session}  ⌄"))
+                                .max_w(px(300.))
+                                .truncate()
+                                .on_click(
+                                    cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Sessions, cx)),
+                                ),
                         )
+                        .when_some(self.session, |bar, id| {
+                            bar.child(
+                                button("rename-session", "Rename")
+                                    .aria_label("Rename session")
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        if view.merging {
+                                            return;
+                                        }
+                                        let Some(session) = view
+                                            .transcript
+                                            .as_ref()
+                                            .and_then(|t| t.sessions.iter().find(|s| s.id == id))
+                                        else {
+                                            return;
+                                        };
+                                        let name = field(
+                                            session
+                                                .custom_name
+                                                .clone()
+                                                .or_else(|| session.merged_name.clone())
+                                                .unwrap_or_default(),
+                                            cx,
+                                        );
+                                        window.focus(&name.read(cx).focus_handle(cx), cx);
+                                        view.menu = None;
+                                        view.dialog = Some(Dialog::RenameSession { id, name });
+                                        cx.notify();
+                                    })),
+                            )
+                        })
                         .child(
                             button("merge", "Merge")
                                 .aria_label("Merge sessions")
@@ -3892,6 +3942,16 @@ impl Desktop {
                 title.clone(),
                 div().whitespace_normal().child(body.clone()),
                 None,
+            ),
+            Dialog::RenameSession { name, .. } => (
+                "Rename session".into(),
+                div()
+                    .child(input("session-title", name, "Session name"))
+                    .child(label("Leave empty to restore the original label.")),
+                Some(
+                    button("save-session-name", "Save")
+                        .on_click(cx.listener(|view, _, _, cx| view.rename_session(cx))),
+                ),
             ),
             Dialog::RenameReference { title, .. } => (
                 "Rename reference".into(),

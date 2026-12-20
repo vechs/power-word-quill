@@ -68,6 +68,22 @@ pub fn package(folder: &Path, session: Uuid) -> PathBuf {
     folder.join(format!("{}.session", session.to_string().to_uppercase()))
 }
 
+/// A display label never changes a session UUID, merge priority or media paths.
+/// Clearing it restores the date (or the name supplied when merging).
+pub fn rename_session(folder: &Path, session: Uuid, name: &str) -> StorageResult<Option<String>> {
+    let name = name.trim();
+    if name.chars().any(char::is_control) || name.chars().count() > 160 {
+        return Err(invalid("Use a session name of up to 160 characters on one line."));
+    }
+    if !package(folder, session).is_dir() && !legacy_path(folder, session).is_file() {
+        return Err(invalid("This session is no longer available."));
+    }
+    let label = (!name.is_empty()).then(|| name.to_owned());
+    let path = prepare_package(folder, session)?.join("session-name.json");
+    write_json(&path, &serde_json::to_value(&label)?)?;
+    Ok(label)
+}
+
 pub fn prepare_package(folder: &Path, session: Uuid) -> StorageResult<PathBuf> {
     let destination = package(folder, session);
     directory(&destination)?;
