@@ -90,6 +90,7 @@ pub fn empty_bin(folder: &Path) -> StorageResult<()> {
         .iter()
         .filter_map(|line| line_id(line, "audioSessionID"))
         .collect();
+    crate::assistant::discard(folder, &deleted);
     actors::forget(folder, &sessions)?;
     for (id, path) in targets {
         if needed.contains(&id) && path.is_dir() {

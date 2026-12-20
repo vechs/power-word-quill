@@ -49,6 +49,7 @@ struct SpeakerPreferences: View {
                 Text("Space plays or pauses. Use the arrow keys to seek and Shift–arrow to change entries.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            AssistantSettings()
             Section("Editing") {
                 Picker("Submit transcript edits with", selection: $call.transcriptSubmitKey) {
                     ForEach(TranscriptSubmitKey.allCases) { Text($0.rawValue).tag($0) }

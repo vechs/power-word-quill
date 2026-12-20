@@ -19,6 +19,7 @@ if ! command -v "$cargo" >/dev/null; then
 fi
 export PATH="$(dirname "$(command -v "$cargo")"):$PATH"
 
+export MACOSX_DEPLOYMENT_TARGET=15.0
 build="$PWD/.build"
 version=1.9.6
 archive="$build/whisper-$version.tar.gz"
@@ -56,6 +57,9 @@ bash scripts/build-ffmpeg.sh "$app"
 cp Native/Info.plist "$app/Contents/"
 cp "$build/native/libCallWhisper.dylib" "$app/Contents/Frameworks/"
 cp "$upstream/LICENSE" "$app/Contents/Resources/Whisper-LICENSE.txt"
+"$cargo" metadata --locked --manifest-path Backend/Cargo.toml --features whisper \
+    --filter-platform aarch64-apple-darwin --format-version 1 |
+    python3 scripts/package-rust-licenses.py "$app/Contents/Resources/Licenses"
 if [[ ! -f "$app/Contents/Resources/ggml-small.en-q5_1.bin" ]] ||
     ! cmp -s "$model" "$app/Contents/Resources/ggml-small.en-q5_1.bin"; then
     cp "$model" "$app/Contents/Resources/"
