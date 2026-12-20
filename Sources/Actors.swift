@@ -1,41 +1,160 @@
 import AppKit
 import SwiftUI
 
+struct ActorRoster: Decodable {
+    var actors: [String] = []
+    var groups: [String: [String]] = [:]
+    var current: [String] = []
+
+    var ungrouped: [String] {
+        let grouped = Set(groups.values.joined())
+        return actors.filter { !grouped.contains($0) }
+    }
+
+    enum Action: String {
+        case load = "", add, remove, group, assign, `import`, dismiss
+    }
+
+    static func update(folder: URL, session: UUID?, inherit: UUID?, action: Action, name: String, group: String) throws -> Self {
+        var request: [String: Any] = ["folder": folder.path, "action": action.rawValue, "name": name, "group": group]
+        request["session"] = session?.uuidString
+        request["inherit"] = inherit?.uuidString
+        return try RustTranscriptStorage.value("actor_state", request)
+    }
+}
+
 struct ActorsPanel: View {
     @ObservedObject var call: CallSession
+    let session: UUID?
+    let sessionName: String?
     let added: (String) -> Void
     @ViewState private var name = ""
+    @ViewState private var newGroup = ""
+    @ViewState private var creatingGroup = false
+    @ViewState private var addingTo = ""
+    @ViewState private var removing: String?
+
+    private var groupNames: [String] {
+        call.roster.groups.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Actors").font(.system(size: 25, design: .serif))
             HStack {
                 TextField("Actor name", text: $name)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(add)
+                if !groupNames.isEmpty {
+                    Picker("Group", selection: $addingTo) {
+                        Text("Ungrouped").tag("")
+                        ForEach(groupNames, id: \.self) { Text($0).tag($0) }
+                    }.labelsHidden().frame(maxWidth: 114)
+                }
                 Button("Add", action: add)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            if call.actors.isEmpty {
-                Text("Add a character, then use the actor menu on a transcript entry to assign their dialogue.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(call.actors, id: \.self) { actor in
-                            Text(actor).font(.callout).padding(.vertical, 9)
-                            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    Text("Current Actors").font(.system(size: 23, design: .serif))
+                    if let sessionName {
+                        Text(sessionName).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if call.roster.current.isEmpty {
+                        Text(session == nil ? "Start a session to import actors." : "Add an actor or import one from All Actors.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    ForEach(call.roster.current, id: \.self) { actor in
+                        HStack {
+                            Text(actor)
+                            Spacer()
+                            Button("Remove from current session", systemImage: "minus.circle") {
+                                call.updateActors(.dismiss, session: session, name: actor)
+                            }
+                            .buttonStyle(.borderless).labelStyle(.iconOnly)
+                            .help("Remove from this session and keep in All Actors")
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Divider().padding(.vertical, 4)
+                    HStack {
+                        Text("All Actors").font(.system(size: 23, design: .serif))
+                        Spacer()
+                        Button("New Group", systemImage: "folder.badge.plus") { creatingGroup = true }
+                            .controlSize(.small)
+                    }
+                    if creatingGroup {
+                        HStack {
+                            TextField("Group name", text: $newGroup).onSubmit(createGroup)
+                            Button("Create", action: createGroup)
+                                .disabled(newGroup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            Button("Cancel") { creatingGroup = false; newGroup = "" }
+                        }
+                    }
+                    ForEach(groupNames, id: \.self) { group in
+                        Text(group).font(.headline).padding(.top, 4)
+                        if let names = call.roster.groups[group], !names.isEmpty {
+                            ForEach(names, id: \.self) { actorRow($0, group: group) }
+                        } else {
+                            Text("Choose this group when adding or moving an actor.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    let ungrouped = call.roster.ungrouped
+                    if !ungrouped.isEmpty && !groupNames.isEmpty {
+                        Text("Ungrouped").font(.headline).padding(.top, 4)
+                    }
+                    ForEach(ungrouped, id: \.self) { actorRow($0, group: "") }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .disabled(call.selectedCampaign == nil || call.movingTranscriptRoot)
+        .alert("Remove actor?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { actor in
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) {
+                call.updateActors(.remove, session: session, name: actor)
+            }
+        } message: { actor in
+            Text("Remove \(actor) from this campaign’s actor list and every session’s Current Actors? Existing transcript entries and speaker defaults will be kept.")
+        }
+    }
+
+    private func actorRow(_ actor: String, group: String) -> some View {
+        let onStage = call.roster.current.contains(actor)
+        return HStack {
+            Text(actor)
+            Spacer()
+            Button(onStage ? "Imported" : "Import") {
+                call.updateActors(.import, session: session, name: actor)
+            }.disabled(onStage || session == nil).controlSize(.small)
+            Menu {
+                if !groupNames.isEmpty {
+                    Menu("Move to group") {
+                        ForEach(([""] + groupNames).filter { $0 != group }, id: \.self) { target in
+                            Button(target.isEmpty ? "Ungrouped" : target) {
+                                call.updateActors(.assign, session: session, name: actor, group: target)
+                            }
+                        }
+                    }
+                }
+                Button("Remove actor…", role: .destructive) { removing = actor }
+            } label: {
+                Label("Manage \(actor)", systemImage: "ellipsis.circle")
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.iconOnly).fixedSize()
+        }
+    }
+
+    private func createGroup() {
+        let title = newGroup.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, call.updateActors(.group, session: session, group: title) else { return }
+        addingTo = title
+        newGroup = ""
+        creatingGroup = false
     }
 
     private func add() {
         let entered = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard call.addActor(entered),
+        guard !entered.isEmpty, call.updateActors(.add, session: session, name: entered, group: addingTo),
               let actor = call.actors.first(where: { $0.localizedCaseInsensitiveCompare(entered) == .orderedSame }) else { return }
         name = ""
         added(actor)

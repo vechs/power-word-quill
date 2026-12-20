@@ -199,3 +199,51 @@ try RustTranscriptStorage.execute("review_mark", ["folder": archive.folder.path,
 let remaining: [ReviewFinding] = try RustTranscriptStorage.value("review_scan", reviewArgs)
 check(remaining.map(\.id) == [reviewEntries[0].id], "Saving a review removes that entry from subsequent scans")
 print("PASS: date boundaries and persistent review ordering")
+
+var selection = TranscriptSelection()
+let order = withManualRows.map(\.id)
+selection.select(manual.id)
+selection.select(overlap.id, extending: true, in: order)
+check(selection.ids == [manual.id, nested.id, overlap.id], "A range uses displayed order, including nested inserts")
+check(selection.step(-1, in: order) == nested.id && selection.ids == [manual.id, nested.id], "Reversing the range shrinks it")
+selection.select(second.id, toggling: true)
+check(selection.step(-1, in: order) == overlap.id && selection.ids == [manual.id, nested.id, overlap.id, second.id],
+      "Extending a Control-click keeps earlier picks")
+selection.select(nested.id, toggling: true)
+check(!selection.ids.contains(nested.id), "A second Control-click removes a pick")
+selection.select(first.id)
+selection.select(second.id, extending: true, in: [first.id, second.id])
+check(selection.ids == [first.id, second.id], "Search-hidden entries are not selected by a range")
+print("PASS: multi-selection, manual entry ordering and filtered ranges")
+
+let scratch = try TranscriptArchive(folder: root.appendingPathComponent(".callnotes"))
+let nextSession = UUID()
+func roster(_ action: ActorRoster.Action, _ id: UUID, name: String = "", group: String = "",
+            inherit: UUID? = nil) throws -> ActorRoster {
+    try ActorRoster.update(folder: scratch.folder, session: id, inherit: inherit, action: action, name: name, group: group)
+}
+_ = try roster(.group, session, group: "Guild")
+let stage = try roster(.add, session, name: "Former Herald", group: "Guild")
+check(stage.current == ["Former Herald"] && stage.groups["Guild"] == stage.current, "Adding an actor to a group stages it")
+let inherited = try roster(.load, nextSession, inherit: session)
+check(inherited.current == stage.current, "A new session inherits the previous cast")
+let dismissed = try roster(.dismiss, nextSession, name: "Former Herald")
+check(dismissed.current.isEmpty && dismissed.actors == stage.current, "Dismissing preserves the campaign actor")
+check(try roster(.load, session).current == stage.current, "An older session keeps its original cast")
+check(try roster(.import, nextSession, name: "Former Herald").current == stage.current, "Import restores a cast member")
+check(try roster(.remove, nextSession, name: "Former Herald").actors.isEmpty, "Roster removal persists")
+
+let referenceURL = root.appendingPathComponent("Example.md")
+try "# Trade Routes\nEvery merchant needs a permit.".write(to: referenceURL, atomically: true, encoding: .utf8)
+let referenceLibrary = try ReferenceLibrary.importing([referenceURL], into: scratch.folder)
+let citation = referenceLibrary.references(in: "Trade routes")
+check(citation.count == 1 && referenceLibrary.documents[0].active, "New documents offer suggestions")
+let disabled = try ReferenceLibrary.toggling(citation[0].document, in: scratch.folder)
+check(disabled.references(in: "Trade routes").isEmpty && disabled.section(for: citation[0]) != nil,
+      "A disabled reference remains readable")
+check(try ReferenceLibrary.load(from: scratch.folder).documents[0].active == false, "Reference status survives reopening")
+let enabled = try ReferenceLibrary.toggling(citation[0].document, in: scratch.folder)
+check(enabled.references(in: "Trade routes") == citation, "Reactivation immediately restores citations with stable identifiers")
+check(try ReferenceLibrary.load(from: scratch.folder).references(in: "Trade routes") == citation,
+      "Reactivated references still offer suggestions after reopening")
+print("PASS: session casts, actor groups, imports and persistent reference activation")

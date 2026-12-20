@@ -33,6 +33,21 @@ enum Request {
         #[serde(default)]
         default_actors: Option<std::collections::BTreeMap<String, String>>,
     },
+    ActorState {
+        folder: PathBuf,
+        session: Option<Uuid>,
+        inherit: Option<Uuid>,
+        #[serde(default)]
+        action: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        group: String,
+    },
+    ReferenceToggle {
+        folder: PathBuf,
+        id: Uuid,
+    },
     ReferenceLoad {
         folder: PathBuf,
     },
@@ -132,6 +147,19 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             channel_members,
             default_actors
         )?),
+        Request::ActorState {
+            folder,
+            session,
+            inherit,
+            action,
+            name,
+            group,
+        } => json!(crate::actors::state(
+            &folder, session, inherit, &action, &name, &group
+        )?),
+        Request::ReferenceToggle { folder, id } => {
+            json!(references::Library::toggle(&folder, id)?.documents)
+        }
         Request::ReferenceLoad { folder } => json!(references::Library::load(&folder)?.documents),
         Request::ReferenceImport { folder, files } => {
             let documents = files
