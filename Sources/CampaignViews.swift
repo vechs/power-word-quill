@@ -13,8 +13,9 @@ enum DiscordCampaignMatch {
     }
 
     @MainActor
-    static func fromWindow(_ window: SCWindow, campaigns: [Campaign]) async -> Campaign? {
-        let filter = SCContentFilter(desktopIndependentWindow: window)
+    static func fromWindow(_ window: SCWindow, using grantedFilter: SCContentFilter? = nil,
+                           campaigns: [Campaign]) async -> Campaign? {
+        let filter = grantedFilter ?? SCContentFilter(desktopIndependentWindow: window)
         let configuration = SCStreamConfiguration()
         let scale = min(1.5, 1400 / max(window.frame.width, 1))
         configuration.width = max(2, Int(window.frame.width * scale) / 2 * 2)
@@ -56,6 +57,7 @@ struct NewCampaignSheet: View {
     private struct Member: Identifiable {
         let id = UUID()
         var name: String
+        var defaultActor = ""
     }
 
     init(call: CallSession, campaign: Campaign? = nil) {
@@ -63,7 +65,7 @@ struct NewCampaignSheet: View {
         self.campaign = campaign
         _name = ViewState(wrappedValue: campaign?.name ?? "")
         _serverName = ViewState(wrappedValue: campaign?.serverName ?? "")
-        _members = ViewState(wrappedValue: (campaign?.channelMembers ?? []).map { Member(name: $0) })
+        _members = ViewState(wrappedValue: (campaign?.channelMembers ?? []).map { Member(name: $0, defaultActor: campaign?.defaultActor(for: $0) ?? "") })
     }
     @ViewState private var failure: String?
     @FocusState private var editingName: Bool
@@ -100,6 +102,7 @@ struct NewCampaignSheet: View {
                             ForEach($members) { $member in
                                 HStack {
                                     TextField("Discord display name", text: $member.name).textFieldStyle(.roundedBorder)
+                                    TextField("Default Actor", text: $member.defaultActor).textFieldStyle(.roundedBorder)
                                     Button("Remove member", systemImage: "minus") {
                                         members.removeAll { $0.id == member.id }
                                     }.labelStyle(.iconOnly)
@@ -130,7 +133,11 @@ struct NewCampaignSheet: View {
     private func save() {
         do {
             if let campaign {
-                try call.updateCampaign(campaign, name: name, serverName: serverName, members: members.map(\.name))
+                let actors = members.reduce(into: [String: String]()) { actors, member in
+                    if actors[member.name] == nil { actors[member.name] = member.defaultActor }
+                }
+                try call.updateCampaign(campaign, name: name, serverName: serverName,
+                                        members: members.map(\.name), defaultActors: actors)
             } else {
                 try call.createCampaign(name: name, serverName: serverName)
             }

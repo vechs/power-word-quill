@@ -4,7 +4,7 @@ struct ObsidianExport {
     let filename: String
     let markdown: String
 
-    init?(lines: [TranscriptLine], codex: Codex, highlights: [UUID: [TranscriptHighlight]] = [:]) {
+    init?(lines: [TranscriptLine], references: ReferenceLibrary, highlights: [UUID: [TranscriptHighlight]] = [:]) {
         let sessions = Dictionary(grouping: lines, by: \.session).values.sorted {
             ($0.first?.sessionStart ?? .distantPast) < ($1.first?.sessionStart ?? .distantPast)
         }
@@ -23,7 +23,7 @@ struct ObsidianExport {
             : "Call Notes - \(filenameDate.string(from: first.sessionStart))"
 
         var parts = [multipleSessions ? "# Call Notes transcript history\n" : "# Call Notes transcript\n"]
-        var headings: [Int: Set<Int>] = [:]
+        var citations: [String: ReferenceSection] = [:]
         for session in sessions {
             guard let firstLine = session.first else { continue }
             let start = localDate.string(from: firstLine.sessionStart)
@@ -32,18 +32,15 @@ struct ObsidianExport {
                 let speaker = Self.text(line.speaker) + (line.actor.map { " as " + Self.text($0) } ?? "")
                 let time = Calendar.current.isDate(line.time, inSameDayAs: firstLine.sessionStart)
                     ? localTime.string(from: line.time) : localDate.string(from: line.time)
-                let references = codex.references(in: line.text).compactMap { reference -> String? in
-                    guard let article = codex.articles[reference.number] else { return nil }
-                    if let section = reference.subsection, article.subsection(section) != nil {
-                        headings[article.id, default: []].insert(section)
-                        return "[[#\(reference.label)]]"
-                    }
-                    let articleHeading = ArticleReference(number: article.id).label
-                    if headings[article.id] == nil { headings[article.id] = [] }
-                    return reference.subsection == nil ? "[[#\(articleHeading)]]" : "[[#\(articleHeading)|\(reference.label)]]"
+                let links = references.references(in: line.text).compactMap { citation -> String? in
+                    guard let section = references.section(for: citation),
+                          let heading = references.exportHeading(for: citation) else { return nil }
+                    let label = Self.text(heading)
+                    citations[label] = section
+                    return "[[#\(label)|\(Self.text(section.label))]]"
                 }
-                let citations = references.isEmpty ? "" : " · " + references.joined(separator: " · ")
-                parts.append("- **\(time) · \(speaker)** (\(line.source.rawValue)) — \(Self.text(line.text))\(citations)")
+                let referencesText = links.isEmpty ? "" : " · " + links.joined(separator: " · ")
+                parts.append("- **\(time) · \(speaker)** (\(line.source.rawValue)) — \(Self.text(line.text))\(referencesText)")
             }
             parts.append("")
         }
@@ -60,19 +57,13 @@ struct ObsidianExport {
             parts.append(contentsOf: highlighted)
             parts.append("")
         }
-        if !headings.isEmpty {
-            parts.append("## Cited articles\n")
-            parts.append(Self.text(codex.sourceName) + "\n")
-            for number in headings.keys.sorted() {
-                guard let article = codex.articles[number] else { continue }
-                parts.append("### Article \(number)\n")
-                parts.append("**\(Self.text(article.title))** · PDF page \(article.page)\n")
-                parts.append("> \(Self.text(article.preview(nil)))\n")
-                for section in headings[number, default: []].sorted() {
-                    guard let text = article.subsection(section) else { continue }
-                    parts.append("#### Article \(number).\(section)\n")
-                    parts.append("> \(Self.text(text))\n")
-                }
+        if !citations.isEmpty {
+            parts.append("## References\n")
+            for heading in citations.keys.sorted() {
+                guard let section = citations[heading] else { continue }
+                parts.append("### \(heading)\n")
+                if let page = section.page { parts.append("PDF page \(page)\n") }
+                parts.append("> \(Self.text(section.preview))\n")
             }
         }
         markdown = parts.joined(separator: "\n")

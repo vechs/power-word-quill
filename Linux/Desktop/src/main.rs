@@ -1,6 +1,6 @@
-mod codex;
 mod media;
 mod merge;
+mod reference_files;
 mod store;
 mod ui;
 mod visual;
@@ -96,6 +96,14 @@ fn icons() -> gpui::AssetRegistry {
         (
             "bin.svg",
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"/></svg>"#,
+        ),
+        (
+            "ear.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 10V8a6 6 0 0 1 12 0c0 4-2.5 4.7-4 6.5C13 16.3 14 21 10 21c-1.5 0-2.5-1-2.5-2.5m2-8V8a3 3 0 0 1 6 0c0 1.8-1.3 2.7-2.5 3.5"/></svg>"#,
+        ),
+        (
+            "jump.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v5a4 4 0 0 0 4 4h5m-3-3 3 3-3 3"/></svg>"#,
         ),
     ] {
         let _ = registry.extend([(

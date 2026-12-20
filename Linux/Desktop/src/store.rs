@@ -33,6 +33,14 @@ pub fn clock(time: f64) -> String {
     local(time).format("%H:%M:%S").to_string()
 }
 
+pub fn day(time: f64) -> chrono::NaiveDate {
+    local(time).date_naive()
+}
+
+pub fn day_label(time: f64) -> String {
+    local(time).format("%A, %e %B %Y").to_string()
+}
+
 pub fn read<T: DeserializeOwned>(path: &Path) -> StorageResult<Option<T>> {
     let data = archive::read_json(path)?;
     if data.is_null() {
@@ -57,6 +65,8 @@ pub struct Settings {
     pub ignored: Vec<String>,
     pub last_campaign: Option<Uuid>,
     pub skip_unidentified: bool,
+    pub playback_forward: u64,
+    pub playback_backward: u64,
 }
 
 impl Default for Settings {
@@ -70,6 +80,8 @@ impl Default for Settings {
             ignored: Vec::new(),
             last_campaign: None,
             skip_unidentified: true,
+            playback_forward: 30,
+            playback_backward: 10,
         }
     }
 }
@@ -77,6 +89,8 @@ impl Default for Settings {
 impl Settings {
     pub fn load() -> StorageResult<Self> {
         let mut settings: Self = read(&Self::path()?)?.unwrap_or_default();
+        settings.playback_forward = settings.playback_forward.max(1);
+        settings.playback_backward = settings.playback_backward.max(1);
         if settings.model.as_os_str().is_empty() {
             let guessed = std::env::args_os()
                 .next()
@@ -122,6 +136,26 @@ pub struct Line {
     #[serde(rename = "audioSessionID")]
     pub audio_session_id: Option<Uuid>,
     pub recording_offset: Option<f64>,
+    #[serde(rename = "originLineID", skip_serializing_if = "Option::is_none")]
+    pub origin_line_id: Option<Uuid>,
+}
+
+impl Line {
+    pub fn review_entry(&self) -> call_notes_backend::review::Entry {
+        call_notes_backend::review::Entry {
+            id: self.id,
+            session: self.session,
+            time: self.time,
+            speaker: self.speaker.clone(),
+            actor: self.actor.clone(),
+            text: self.text.clone(),
+            duration_ms: self.duration_ms,
+        }
+    }
+
+    pub fn shares_panel(&self, other: &Self) -> bool {
+        self.session == other.session && self.speaker == other.speaker && self.actor == other.actor
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -186,6 +220,32 @@ pub struct Transcript {
     pub actors: Vec<String>,
     pub binned: BTreeSet<Uuid>,
     pub highlights: Vec<(Uuid, Highlight)>,
+}
+
+impl Transcript {
+    pub fn display_rows(&self, session: Option<Uuid>) -> Box<dyn Iterator<Item = &Line> + '_> {
+        match session {
+            Some(session) => Box::new(
+                self.lines
+                    .iter()
+                    .filter(move |line| line.session == session),
+            ),
+            None => Box::new(self.all_session_rows()),
+        }
+    }
+
+    pub fn all_session_rows(&self) -> impl Iterator<Item = &Line> {
+        let mut shown: BTreeSet<_> = self
+            .lines
+            .iter()
+            .filter(|line| line.origin_line_id.is_none() && !self.binned.contains(&line.id))
+            .map(|line| line.id)
+            .collect();
+        self.lines.iter().filter(move |line| {
+            line.origin_line_id
+                .is_none_or(|origin| !self.binned.contains(&line.id) && shown.insert(origin))
+        })
+    }
 }
 
 impl Library {
@@ -297,6 +357,37 @@ impl Library {
         Ok(wav.is_file().then_some((wav, start)))
     }
 
+    pub fn audio_location(
+        &self,
+        line: &Line,
+        in_bin: bool,
+    ) -> StorageResult<Option<(PathBuf, f64)>> {
+        let id = line.audio_session_id.unwrap_or(line.session);
+        if line.recording_offset.is_none() && id == line.session {
+            let folder = if in_bin {
+                self.folder.join("Bin")
+            } else {
+                self.folder.clone()
+            };
+            if archive::package(&folder, id)
+                .join("merged-session.json")
+                .try_exists()?
+            {
+                return Ok(None);
+            }
+        }
+        let recording = match self.recording(id, in_bin)? {
+            Some(recording) => Some(recording),
+            None => self.recording(id, !in_bin)?,
+        };
+        Ok(recording.map(|(path, start)| {
+            (
+                path,
+                line.recording_offset.unwrap_or((line.time - start).max(0.)),
+            )
+        }))
+    }
+
     pub fn set_line_bin(&self, line: &Line, binned: bool) -> StorageResult<()> {
         let file = self.package(line.session)?.join("binned-entries.json");
         let mut ids: BTreeSet<Uuid> = read(&file)?.unwrap_or_default();
@@ -374,7 +465,7 @@ impl Library {
         transcript: &Transcript,
         selected: Option<Uuid>,
         title: &str,
-        codex: &crate::codex::Codex,
+        references: &call_notes_backend::references::Library,
     ) -> StorageResult<()> {
         let mut entries = Vec::new();
         let mut audio = BTreeSet::new();
@@ -391,7 +482,7 @@ impl Library {
                 .collect();
             entries.push(Entry::Text {
                 name: format!("{folder}/Transcript.md"),
-                text: markdown(title, &lines, &transcript.highlights, codex),
+                text: markdown(title, &lines, &transcript.highlights, references),
             });
             let fallback = lines
                 .iter()
@@ -434,7 +525,7 @@ pub fn markdown(
     title: &str,
     lines: &[&Line],
     highlights: &[(Uuid, Highlight)],
-    codex: &crate::codex::Codex,
+    references: &call_notes_backend::references::Library,
 ) -> String {
     let mut result = format!("# {}\n\n", markdown_text(title));
     let known: BTreeMap<_, _> = lines.iter().map(|line| (line.id, *line)).collect();
@@ -465,13 +556,15 @@ pub fn markdown(
             || line.speaker.clone(),
             |actor| format!("{} as {actor}", line.speaker),
         );
-        let links = codex
-            .references(&line.text)
+        let links = references
+            .matches(&line.text)
             .into_iter()
-            .map(|reference| {
-                let link = format!("[[#{}]]", reference.label);
-                cited.insert(reference.label, reference.preview);
-                link
+            .filter_map(|citation| {
+                let (document, section) = references.get(&citation)?;
+                let heading = markdown_text(&format!("{} · {}", document.title, section.heading));
+                let link = format!("[[#{heading}|{}]]", markdown_text(section.label()));
+                cited.insert(heading, section.preview());
+                Some(link)
             })
             .collect::<Vec<_>>();
         result.push_str(&format!(
@@ -488,11 +581,11 @@ pub fn markdown(
         ));
     }
     if !cited.is_empty() {
-        result.push_str("## Cited articles\n\n");
+        result.push_str("## References\n\n");
     }
-    for (article, excerpt) in cited {
+    for (heading, excerpt) in cited {
         result.push_str(&format!(
-            "### {article}\n\n> {}\n\n",
+            "### {heading}\n\n> {}\n\n",
             markdown_text(&excerpt)
         ));
     }
@@ -533,6 +626,8 @@ pub struct Feed {
     output: PathBuf,
     entries: Vec<JournalEntry>,
     references: BTreeMap<Uuid, usize>,
+    manual_ids: BTreeMap<Uuid, u64>,
+    next_manual: u64,
     cursor: Option<(usize, usize)>,
 }
 
@@ -563,6 +658,10 @@ fn encoded(record: &impl Serialize) -> StorageResult<Vec<u8>> {
 }
 
 impl Feed {
+    pub fn contains(&self, id: Uuid) -> bool {
+        self.references.contains_key(&id)
+    }
+
     pub fn open(library: &Library, id: Uuid) -> StorageResult<Self> {
         let journal = library.package(id)?.join("feed-journal.jsonl");
         let output = library.feed_path(id);
@@ -571,11 +670,17 @@ impl Feed {
             .map(|entry| serde_json::from_str(entry))
             .collect::<Result<_, _>>()?;
         let mut references = BTreeMap::new();
+        let mut manual_ids = BTreeMap::new();
         for (index, entry) in entries.iter().enumerate() {
-            if entry.record["type"] == "speech" {
+            let manual = entry.record["manual"].as_u64();
+            if entry.record["type"] == "speech" || manual.is_some() {
                 references.insert(entry.line_id, index + 1);
             }
+            if let Some(manual) = manual {
+                manual_ids.insert(entry.line_id, manual);
+            }
         }
+        let next_manual = manual_ids.values().copied().max().unwrap_or(0) + 1;
         // Carry over any earlier journal-backed records when present. A missing
         // public feed is recreated from the journal without touching other copies.
         Ok(Self {
@@ -583,8 +688,41 @@ impl Feed {
             output,
             entries,
             references,
+            manual_ids,
+            next_manual,
             cursor: None,
         })
+    }
+
+    pub fn insert(&mut self, line: &Line, anchor: Uuid, publish_at: f64) -> StorageResult<()> {
+        let anchor_seq = self
+            .references
+            .get(&anchor)
+            .ok_or_else(|| io::Error::other("The preceding entry is missing from the feed"))?;
+        let (after, after_type) = self
+            .manual_ids
+            .get(&anchor)
+            .map_or((*anchor_seq as u64, "seq"), |&manual| (manual, "manual"));
+        let seq = self.entries.len() + 1;
+        let manual = self.next_manual;
+        let mut record = json!({"seq":seq,"type":"correction","after":after,"after_type":after_type,
+            "manual":manual,"speaker":line.speaker,"actor":line.actor,"text":line.text});
+        if let Some(id) = line.audio_session_id {
+            record["audio_session_id"] = json!(id);
+        }
+        if let Some(offset) = line.recording_offset {
+            record["recording_offset_ms"] = json!((offset * 1000.).round() as u64);
+        }
+        self.add(JournalEntry {
+            line_id: line.id,
+            line: Some(line.clone()),
+            record,
+            publish_at,
+        })?;
+        self.references.insert(line.id, seq);
+        self.manual_ids.insert(line.id, manual);
+        self.next_manual += 1;
+        Ok(())
     }
 
     pub fn speech(&mut self, line: &Line, publish_at: f64) -> StorageResult<()> {
@@ -704,7 +842,68 @@ mod tests {
             ])),
             audio_session_id: None,
             recording_offset: None,
+            origin_line_id: None,
         }
+    }
+
+    #[test]
+    fn manual_entries_keep_original_sequences_and_recording_waypoints() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library {
+            folder: directory.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let mut first = line(session);
+        first.recording_offset = Some(12.4);
+        let mut second = line(session);
+        second.time += 10.;
+        second.recording_offset = Some(22.4);
+        let mut manual = line(session);
+        manual.time = first.time + 1.;
+        manual.recording_offset = Some(13.4);
+        manual.text.clear();
+        let mut nested = line(session);
+        nested.time = manual.time;
+        let mut feed = Feed::open(&library, session).unwrap();
+        let at = now();
+        feed.speech(&first, at).unwrap();
+        feed.speech(&second, at).unwrap();
+        feed.publish_due(at).unwrap();
+        let prefix = fs::read(library.feed_path(session)).unwrap();
+        feed.insert(&manual, first.id, at).unwrap();
+        drop(feed);
+        let mut feed = Feed::open(&library, session).unwrap();
+        feed.insert(&nested, manual.id, at).unwrap();
+        feed.correct(manual.id, json!({"text":"Recovered speech"}))
+            .unwrap();
+        feed.publish_due(now()).unwrap();
+        assert!(
+            fs::read(library.feed_path(session))
+                .unwrap()
+                .starts_with(&prefix)
+        );
+        let applied = library.load(false).unwrap();
+        assert_eq!(
+            applied.lines.iter().map(|line| line.id).collect::<Vec<_>>(),
+            [first.id, manual.id, nested.id, second.id]
+        );
+        assert_eq!(applied.lines[1].text, "Recovered speech");
+        assert_eq!(applied.lines[0].recording_offset, Some(12.4));
+        assert_eq!(applied.lines[3].recording_offset, Some(22.4));
+        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(session))
+            .unwrap()
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(
+            records[2],
+            json!({"seq":3,"type":"correction","after":1,"after_type":"seq",
+            "manual":1,"speaker":manual.speaker,"actor":null,"text":"","recording_offset_ms":13400})
+        );
+        assert_eq!(records[3]["after"], 1);
+        assert_eq!(records[3]["after_type"], "manual");
+        assert_eq!(records[3]["manual"], 2);
+        assert_eq!(records[4]["ref"], 3);
     }
 
     #[test]
@@ -788,6 +987,15 @@ mod tests {
             .filter(|line| line.session == id)
             .collect();
         assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].origin_line_id, Some(first.id));
+        assert_eq!(merged[1].origin_line_id, Some(second.id));
+        assert_eq!(
+            transcript
+                .all_session_rows()
+                .map(|line| line.id)
+                .collect::<Vec<_>>(),
+            vec![first.id, second.id]
+        );
         assert_eq!(merged[0].audio_session_id, Some(first.session));
         assert_eq!(merged[1].time, 220.);
         assert_eq!(merged[1].audio_session_id, Some(second.session));

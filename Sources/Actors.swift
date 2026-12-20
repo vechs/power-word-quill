@@ -55,6 +55,7 @@ struct TranscriptEditSheet: View {
     let speakers: [String]
     let actors: [String]
     let save: (String, String?, String) -> Bool
+    let reviewing: Bool
     @ViewState private var speaker: String
     @ViewState private var actor: String?
     @ViewState private var draft: String
@@ -63,10 +64,12 @@ struct TranscriptEditSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(line: TranscriptLine, submitKey: TranscriptSubmitKey = .enter, speakers: [String], actors: [String],
+         reviewing: Bool = false,
          save: @escaping (String, String?, String) -> Bool) {
         self.line = line
         self.submitKey = submitKey
         self.save = save
+        self.reviewing = reviewing
         self.speakers = speakers
         self.actors = actors
         _speaker = ViewState(wrappedValue: line.speaker)
@@ -76,7 +79,7 @@ struct TranscriptEditSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Edit transcription").font(.system(size: 25, design: .serif))
+            Text(reviewing ? "Review recovered speech" : "Edit transcription").font(.system(size: 25, design: .serif))
             HStack {
                 Picker("Speaker", selection: $speaker) {
                     if !speakers.contains(line.speaker) { Text(line.speaker).tag(line.speaker).disabled(true) }
@@ -104,7 +107,7 @@ struct TranscriptEditSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Done", action: commit)
+                Button(reviewing ? "Add Entry" : "Done", action: commit)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }

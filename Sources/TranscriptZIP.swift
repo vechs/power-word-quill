@@ -24,7 +24,7 @@ enum TranscriptZIP {
 
     @MainActor
     static func export(to destination: URL, lines: [TranscriptLine], recordings: [UUID: TranscriptRecording],
-                       feeds: [UUID: URL], codex: Codex, highlights: [UUID: [TranscriptHighlight]],
+                       feeds: [UUID: URL], references: ReferenceLibrary, highlights: [UUID: [TranscriptHighlight]],
                        sourceRecordings: [UUID: TranscriptRecording] = [:]) async throws {
         let sessions = TranscriptSession.list(lines: lines, recordings: recordings)
         let grouped = Dictionary(grouping: lines, by: \.session)
@@ -35,7 +35,7 @@ enum TranscriptZIP {
         for session in sessions {
             let prefix = session.id.uuidString
             let speech = (grouped[session.id] ?? []).sorted { ($0.time, $0.id) < ($1.time, $1.id) }
-            let note = ObsidianExport(lines: speech, codex: codex, highlights: highlights)
+            let note = ObsidianExport(lines: speech, references: references, highlights: highlights)
             let date = session.start.formatted(date: .abbreviated, time: .standard)
             let markdown = note?.markdown ?? "# Call Notes transcript\n\n**Session started** \(date)\n"
             entries.append(Entry(kind: .text, name: "\(prefix)/transcript.md", text: markdown))

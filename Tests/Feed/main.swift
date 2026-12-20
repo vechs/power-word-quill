@@ -118,3 +118,80 @@ check(edited.first { $0.id == overlap.id }?.speaker == "Taylor" && edited.first 
       "The entry edit leaves its neighbours unchanged")
 _ = try TranscriptFeed(journal: archive.journal(for: session), output: location).publishDue(now: start)
 print("PASS: single-entry multi-field correction and feed restart")
+
+var editedSpeaker = second
+editedSpeaker.speaker = "Cameron"
+var rows = TranscriptPanelRow.layout([first, editedSpeaker]) { _ in true }
+check(rows.count == 2 && rows[1].startsPanel, "Different speakers occupy separate panels")
+editedSpeaker.apply(.speaker(first.speaker))
+rows = TranscriptPanelRow.layout([first, editedSpeaker]) { _ in true }
+check(rows.count == 2 && !rows[0].endsPanel && !rows[1].startsPanel, "A speaker correction joins adjacent entries with the same actor")
+editedSpeaker.apply(.actor("Marigold"))
+rows = TranscriptPanelRow.layout([first, editedSpeaker]) { _ in true }
+check(rows.count == 2 && rows[0].endsPanel && rows[1].startsPanel, "Different actors stay in separate panels after a speaker correction")
+print("PASS: speaker corrections regroup entries only when actors match")
+
+let mergedID = UUID()
+let combinedCopy = TranscriptLine(id: UUID(), session: mergedID, sessionStart: start, time: first.time,
+                                  speaker: first.speaker, source: first.source, text: first.text,
+                                  originLineID: first.id)
+let history = [combinedCopy, first, second]
+check(TranscriptLine.hidingMergedCopies(history) { _ in false }.map(\.id) == [first.id, second.id],
+      "All sessions shows the originals even when the merged copy sorts first")
+check(TranscriptLine.hidingMergedCopies(history) { $0.id == first.id }.first?.id == combinedCopy.id,
+      "A saved merged copy is visible when its original entry is in the Bin")
+check(history.filter { $0.session == mergedID }.map(\.id) == [combinedCopy.id],
+      "Selecting a merged session still shows its own entry")
+print("PASS: merged copies are shown once in All Sessions")
+
+let beforeInsert = try Data(contentsOf: location)
+let manual = TranscriptLine(id: UUID(), session: session, sessionStart: start, time: start,
+                            speaker: "Discord speaker", source: .discord, text: "", recordingOffset: 1.25)
+let nested = TranscriptLine(id: UUID(), session: session, sessionStart: start, time: start,
+                            speaker: "Discord speaker", source: .discord, text: "")
+try resumed.insert(manual, after: first.id, now: start)
+let reopened = try TranscriptFeed(journal: archive.journal(for: session), output: location)
+try reopened.insert(nested, after: manual.id, now: start)
+try reopened.correct(manual, with: .text("Recovered speech"), now: start)
+_ = try reopened.publishDue(now: start.addingTimeInterval(7))
+let withInserts = try Data(contentsOf: location)
+check(withInserts.starts(with: beforeInsert), "Manual inserts preserve all existing JSONL bytes")
+let inserts = Array(try decode(withInserts).suffix(3))
+check(inserts[0]["manual"] as? Int == 1 && inserts[0]["after"] as? Int == 1 && inserts[0]["after_type"] as? String == "seq",
+      "The first insertion points at the speech sequence")
+check(inserts[1]["manual"] as? Int == 2 && inserts[1]["after"] as? Int == 1 && inserts[1]["after_type"] as? String == "manual",
+      "The second insertion points at the manual entry and keeps counting after reopening")
+check(inserts[2]["ref"] as? Int == inserts[0]["seq"] as? Int, "Edits refer to the insertion’s append sequence")
+let withManualRows = try archive.load()
+check(withManualRows.map(\.id) == [first.id, manual.id, nested.id, overlap.id, second.id],
+      "Manual entries occupy their insertion position even at an identical timestamp")
+check(withManualRows[1].recordingOffset == 1.25 && withManualRows[1].text == "Recovered speech",
+      "A manual entry retains its waypoint and later edits")
+print("PASS: durable manual ordering, unchanged JSONL prefix, and seek metadata")
+
+let dayOne = Calendar.current.startOfDay(for: start).addingTimeInterval(18 * 3600)
+let dayTwo = Calendar.current.date(byAdding: .day, value: 7, to: dayOne)!
+let dayRows = [dayOne, dayTwo].map { time in
+    TranscriptLine(id: UUID(), session: session, sessionStart: dayOne, time: time,
+                   speaker: "Taylor", source: .discord, text: "Flagged dialogue", durationMs: 500)
+}
+let separated = TranscriptPanelRow.layout(dayRows, separateDays: true) { _ in true }
+check(separated[0].endsPanel && separated[1].startsPanel, "All Sessions starts a new speaker panel at a date boundary")
+let withinSession = TranscriptPanelRow.layout(dayRows) { _ in true }
+check(!withinSession[0].endsPanel && !withinSession[1].startsPanel, "A selected session keeps contiguous dialogue grouped across midnight")
+let reviewEntries = [
+    TranscriptLine(id: UUID(), session: session, sessionStart: dayOne, time: dayTwo,
+                   speaker: "Discord speaker", source: .discord, text: "Unknown"),
+    TranscriptLine(id: UUID(), session: session, sessionStart: dayOne, time: dayOne,
+                   speaker: "Discord speaker", source: .discord, text: "Unknown")
+]
+let reviewArgs: [String: Any] = ["folder": archive.folder.path,
+                                "entries": try RustTranscriptStorage.encoded(reviewEntries),
+                                "speakers": ["Taylor"], "actors": []]
+let queued: [ReviewFinding] = try RustTranscriptStorage.value("review_scan", reviewArgs)
+check(queued.map(\.id) == [reviewEntries[1].id, reviewEntries[0].id], "The shared review queue is chronological across dates")
+try RustTranscriptStorage.execute("review_mark", ["folder": archive.folder.path,
+                                                 "entry": try RustTranscriptStorage.encoded(reviewEntries[1])])
+let remaining: [ReviewFinding] = try RustTranscriptStorage.value("review_scan", reviewArgs)
+check(remaining.map(\.id) == [reviewEntries[0].id], "Saving a review removes that entry from subsequent scans")
+print("PASS: date boundaries and persistent review ordering")

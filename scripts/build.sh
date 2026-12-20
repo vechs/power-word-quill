@@ -60,9 +60,7 @@ if [[ ! -f "$app/Contents/Resources/ggml-small.en-q5_1.bin" ]] ||
     ! cmp -s "$model" "$app/Contents/Resources/ggml-small.en-q5_1.bin"; then
     cp "$model" "$app/Contents/Resources/"
 fi
-if [[ $# -gt 0 ]]; then
-    cp "$1" "$app/Contents/Resources/Codex.pdf"
-fi
+rm -f -- "$app/Contents/Resources/Codex.pdf"
 
 swiftc -O -module-cache-path "$build/swift" -swift-version 6 -target arm64-apple-macosx15.0 \
     -import-objc-header Native/CallNotesBridge.h -L "$build/rust/release" -lcall_notes_backend \

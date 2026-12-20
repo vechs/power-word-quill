@@ -1,5 +1,8 @@
 pub mod archive;
 pub mod campaigns;
+pub mod references;
+pub mod review;
+pub mod rewhisper;
 mod ffi;
 pub mod zip_export;
 pub mod speech;
