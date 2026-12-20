@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{c_char, CStr, CString};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::slice;
