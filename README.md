@@ -40,18 +40,27 @@ Existing Call Notes transcripts, recordings, binned entries, highlights and acto
 
 ## Foundry VTT 14
 
-Foundry is optional and independent of Discord capture. The companion project lives in its own Git repository at `FoundryVTT/`, alongside this app’s sources. A checkout of Call Notes alone does not include it. See the companion [installation and relay configuration guide](FoundryVTT/README.md) if you have both repositories.
+Foundry is optional. You can record Discord without it. The [Call Notes Connector](https://github.com/vechs/call-notes-connector#readme) is a separate project with a Foundry module and a relay. The GM connects the roster, each player shares eligible events from their own browser, and the Call Notes user decides when to record those events.
 
-For an existing Caddy installation, the [Compose setup](FoundryVTT/README.md#run-with-compose-and-existing-caddy) builds only the relay, mounts its configuration read-only and publishes a loopback port for the proxy.
+### Pair once
 
-1. **Host** — run one relay per Foundry instance with Podman, Docker or Python. Set the exact Foundry browser origin and list world IDs with distinct GM keys under `worlds` in `relay/config.yaml`. Serve HTTPS and secure WebSockets through Caddy or another reverse proxy, or supply both TLS paths for direct TLS. The configurable Foundry URL defaults to `http://localhost:30000`. The relay checks reachability when the GM connects. Foundry browser hooks deliver the events, so the desktop needs no Foundry or Discord proxy cookie.
-2. **GM** — install [Call Notes Connector by manifest URL](FoundryVTT/README.md#install-call-notes-connector-by-url) or extract `call-notes-connector.zip` into `Data/modules/`. Enable it and open **Configure Settings → Call Notes Connector → Configure relay**. Enter the public HTTPS relay URL and the matching GM key. Keep the active GM’s Foundry tab open. The module syncs self-registrations automatically.
-3. **Player** — choose **Campaign Settings → Register FoundryVTT**. Enter the trusted HTTPS base URL without `/v1/events`, copy the generated player token and save the campaign. In Foundry, open **Configure Settings → Call Notes Connector → Configure relay**, verify the prefilled URL and paste the token. Leave your player tab open.
-4. **During play** — start recording and select **Connect Foundry**. Each session requires an explicit connection. **Disconnect Foundry** leaves voice capture running. Pause skips tabletop events during a break. Temporary interruptions trigger automatic retries with a visible reason and a cancel button. Disconnecting or ending recording cancels retries. There is no history replay.
+These steps describe module v0.2.3. In v0.2.2 the pairing button is labelled **Connect**. Check the installed version in Foundry Setup. The stable link always serves the latest published release.
 
-**Upgrades.** Update Call Notes, the module and the relay together for protocol 1. Disable the old `call-notes` copy and re-enter credentials once in the `call-notes-connector` settings if upgrading from the old namespace. The relay applies configurable authentication limits and supplies a retry delay. See [connection diagnostics](FoundryVTT/README.md#connection-status-and-authentication-limits) for proxy settings and common errors.
+1. **Host.** Run one relay per Foundry instance. Set the exact browser origin and give each world its own GM key in `relay/config.yaml`. The [Compose setup for Caddy](https://github.com/vechs/call-notes-connector#run-with-compose-and-existing-caddy) uses `ghcr.io/vechs/call-notes-relay` on Linux AMD64 or ARM64, mounts the config read-only and publishes a loopback port. Set `foundry_url` to an address reachable from the relay. The default `http://localhost:30000` works only when Foundry shares its network namespace. The relay checks reachability when the GM connects. Events arrive over WebSockets.
+2. **GM.** In Foundry Setup, choose **Add-on Modules → Install Module** and paste the [stable manifest URL](https://github.com/vechs/call-notes-connector/releases/latest/download/module.json). Enable **Call Notes Connector** in the world. In **Configure Settings → Call Notes Connector → Configure relay**, enter the public HTTPS relay URL and that world's GM key. Choose **Save and connect**.
+3. **Player.** In Call Notes, choose **Campaign Settings → Register FoundryVTT**. Enter the same trusted HTTPS base URL without `/v1/events`, copy the generated player token and save the campaign. In your Foundry account, open **Configure relay**, verify the address, paste the player token and choose **Save and connect**. No GM approval is needed.
 
-**Event filters.** In the player’s Foundry settings, **Save filters** controls which public events leave the browser. Use **Campaign Settings → Edit FoundryVTT** to further restrict events recorded on this device. All 12 categories start enabled. Reconnect after changing desktop filters. Previously recorded events remain unchanged.
+### Record a session
+
+With connector **v0.2.3** or later, the active GM and registered players reconnect when they enter the world in the same browser profile. Either can join first. Keep both Foundry sessions open. **Connected · waiting for the recorder** means the player is ready.
+
+Start the transcript and select **Connect Foundry** in Call Notes for each session. **Disconnect Foundry** leaves voice capture running. Pausing skips tabletop events during the break. Temporary interruptions show a reason and a retry delay. Choose **Cancel Foundry retry** to stop attempts, or **Retry Foundry** after resolving a blocking error. The relay has no history to replay after a pause or disconnection. See the [connection diagnostics](https://github.com/vechs/call-notes-connector#connection-status-and-authentication-limits).
+
+**Upgrades.** The module, relay and desktop must support protocol 1. Foundry’s update button follows the stable manifest for published releases. Starting with v0.2.3, the module migrates saved `call-notes-connector` connections in the same profile. If upgrading from the older `call-notes` module ID, disable the old copy and pair once under the new name.
+
+### Control what gets recorded
+
+**Event filters.** In the player’s Foundry settings, **Save filters** controls which public events leave the browser. Use **Campaign Settings → Edit FoundryVTT → Events to record** to further restrict events recorded on this device. All 12 categories start enabled. Reconnect after changing desktop filters. Previously recorded events remain unchanged.
 
 **PF2E encounters.** Blue timeline flags mark encounter starts and ends, rounds and visible player turns. They have playback waypoints and use the same read-only Foundry feed as dice rolls. They never create chapters. Only encounters with a visible player-owned character are eligible. The module omits hidden and NPC turns.
 
@@ -59,7 +68,9 @@ For an existing Caddy installation, the [Compose setup](FoundryVTT/README.md#run
 
 **Corrections.** When Call Notes first generates session notes, it looks for likely character or user name misspellings and misheard Hero Point phrases within 20 seconds of public events. Open the **Assistant** to accept or reject suggestions. This offline pass needs no provider key. Optional Review Queue requests can include nearby public event excerpts as evidence. Events cannot be edited as speech, merged into dialogue or targeted by an assistant correction. Their timestamps and public descriptions travel with Markdown, Obsidian notes and session ZIP files.
 
-**Credentials.** The app stores a random 256-bit player token and URL in `<campaign>/.callnotes/.foundry.json` with owner-only permissions. The Foundry server stores the relay URL and a world- and user-specific verifier on the player’s record. Raw keys stay in the appropriate browser profile and the player’s local app or relay config. Use separate trusted browser profiles for GM and player. When changing computers, enter the token again or regenerate it and update Foundry. To revoke access, choose **Disconnect and forget** in the Foundry module. Removing the local registration alone does not revoke it. The feed and ZIP never include the registration file.
+**Credentials.** Call Notes stores the URL, player token and event exclusions in the owner-only file `<campaign>/.callnotes/.foundry.json`. The public relay URL is a Foundry world setting. The player’s User document holds a verifier. The module saves the key in a hidden client setting for this browser profile, world, user and role. Use separate trusted profiles for GM and player. A hidden setting is accessible to scripts on the same Foundry site.
+
+When **Saved in this browser** appears, leave the key blank to reuse it. A new profile or cleared site data requires pairing again. Changing relay addresses requires a new key. To revoke registration, choose **Disconnect and forget** in Foundry. Removing the desktop registration alone leaves the Foundry registration in place. The JSONL feed and ZIP exclude the registration file.
 
 ## Ignore Discord speakers
 
