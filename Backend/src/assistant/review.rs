@@ -10,7 +10,7 @@ use std::{
 use uuid::Uuid;
 
 const BATCH: usize = 80;
-const NEIGHBOURS: usize = 4;
+pub(super) const NEIGHBOURS: usize = 4;
 
 // These words are common in dialogue and review instructions. They should not
 // by themselves bring unrelated material into the provider's context.
@@ -65,10 +65,6 @@ impl Sessions {
             });
         json!([line, session, row.time, row.speaker, row.actor, row.text])
     }
-
-    fn context(&mut self, rows: &[Row]) -> Vec<Value> {
-        rows.iter().map(|row| self.row(row, None)).collect()
-    }
 }
 
 fn proposals(folder: &Path, chunk: &[Row], first: usize, answer: &str) -> StorageResult<usize> {
@@ -100,13 +96,15 @@ fn proposals(folder: &Path, chunk: &[Row], first: usize, answer: &str) -> Storag
 
 pub(super) fn run(
     folder: &Path,
-    prompt: &str,
+    input: &Value,
     campaign: &Value,
     mut selected: Vec<Row>,
     related: &[Row],
     library: &references::Library,
     mut complete: impl FnMut(&str, Value) -> StorageResult<String>,
 ) -> StorageResult<Value> {
+    let preview = input["action"] == "reviewPlan";
+    let prompt = input["prompt"].as_str().unwrap_or_default().trim();
     let saved = crate::review::reviewed(folder)?;
     let pending = |r: &Row| {
         !saved
@@ -114,10 +112,11 @@ pub(super) fn run(
             .is_some_and(|v| v.matches(&r.speaker, r.actor.as_deref(), &r.text))
     };
     selected.retain(pending);
-    if selected.is_empty() {
-        return Ok(json!({"answer":"No queued entries left to review. No requests sent."}));
-    }
-    let job = Job::start(folder, selected.len(), None)?;
+    let job = if preview {
+        None
+    } else {
+        Some(Job::start(folder, selected.len(), None)?)
+    };
     let system = format!(
         r#"{GUIDE} Find likely transcription mistakes. Preserve wording and meaning.
 Queue entries may have gaps. Do not assume consecutive lines are adjacent dialogue.
@@ -126,6 +125,33 @@ Propose text changes only for entries. Copy the exact integer line from each ent
 Return only JSON in this format: {{"suggestions":[{{"line":1,"after":"complete replacement text","reason":"brief evidence"}}]}}.
 Return an empty suggestions array when uncertain."#
     );
+    let eligible: Vec<_> = related.iter().filter(|row| pending(row)).collect();
+    let mut receipts = super::checkpoint::Checkpoint::load(
+        folder, input, &system, campaign, &selected, &eligible, library,
+    )?;
+    // Keep the queue's original order for read-only boundary context on
+    // resume. Only pending rows get line numbers and may receive proposals.
+    let queue = selected;
+    let positions: HashMap<Uuid, usize> = queue
+        .iter()
+        .enumerate()
+        .map(|(i, row)| (row.id, i))
+        .collect();
+    let mut selected: Vec<_> = queue
+        .iter()
+        .filter(|row| receipts.pending(row))
+        .cloned()
+        .collect();
+    if input["confirmedEntries"]
+        .as_u64()
+        .is_some_and(|n| selected.len() as u64 > n)
+    {
+        return Err(invalid(
+            "Review scope changed. Recalculate the estimate and confirm the new entry count.",
+        ));
+    }
+    let skipped = queue.len() - selected.len();
+    let mut bytes = Vec::new();
     let instructions = terms(prompt);
     let mut history = Index::default();
     for (id, r) in related.iter().enumerate().filter(|(_, r)| pending(r)) {
@@ -166,7 +192,10 @@ Return an empty suggestions array when uncertain."#
                 break;
             }
         }
-        if !job.proceed(reviewed, selected.len()) {
+        if job
+            .as_ref()
+            .is_some_and(|job| !job.proceed(reviewed, selected.len()))
+        {
             return Ok(
                 json!({"answer":format!("Stopped after {reviewed} entries. {count} new suggestions.")}),
             );
@@ -179,12 +208,18 @@ Return an empty suggestions array when uncertain."#
             .map(|(i, r)| sessions.row(r, Some(reviewed + i + 1)))
             .collect();
         let end = reviewed + chunk.len();
-        let preceding: Vec<_> = selected[reviewed.saturating_sub(NEIGHBOURS)..reviewed]
+        let first = positions[&chunk[0].id];
+        let last = positions[&chunk[chunk.len() - 1].id] + 1;
+        let preceding: Vec<_> = queue[first.saturating_sub(NEIGHBOURS)..first]
             .iter()
             .filter(|row| unchanged(row))
             .map(|row| sessions.row(row, None))
             .collect();
-        let following = sessions.context(&selected[end..(end + NEIGHBOURS).min(selected.len())]);
+        let following: Vec<_> = queue[last..(last + NEIGHBOURS).min(queue.len())]
+            .iter()
+            .filter(|row| unchanged(row))
+            .map(|row| sessions.row(row, None))
+            .collect();
         let context = if history.0.is_empty() && parts.is_empty() {
             String::new()
         } else {
@@ -230,6 +265,11 @@ Return an empty suggestions array when uncertain."#
         let body = json!({"request":prompt,"campaign":campaign,"sessions":sessions.0,
             "entries":entries,"otherSessionExcerpts":other,"preceding":preceding,
             "following":following,"references":references});
+        if preview {
+            bytes.push(system.len() + body.to_string().len() + 64);
+            reviewed = end;
+            continue;
+        }
         count += complete(&system, body)
             .and_then(|answer| proposals(folder, chunk, reviewed + 1, &answer))
             .map_err(|error| {
@@ -238,9 +278,20 @@ Return an empty suggestions array when uncertain."#
                     selected.len()
                 ))
             })?;
+        receipts.commit(chunk)?;
         reviewed = end;
     }
-    Ok(json!({"answer":format!("Reviewed {reviewed} entries. {count} new suggestions.")}))
+    let mut answer = if preview {
+        super::budget::estimate(folder, input, reviewed, &bytes)?
+    } else if reviewed == 0 {
+        "No queued entries left to review. No requests sent.".into()
+    } else {
+        format!("Reviewed {reviewed} entries. {count} new suggestions.")
+    };
+    if skipped > 0 {
+        answer.push_str(&format!(" Skipped {skipped} unchanged AI reviews."));
+    }
+    Ok(json!({"answer":answer,"entries":reviewed,"skipped":skipped}))
 }
 
 #[cfg(test)]
@@ -264,12 +315,13 @@ mod tests {
                 actor: (i % 2 == 0).then(|| "Orson".into()),
                 text: format!("Line {i} — What's next?\nYes."),
                 origin: None,
+                absorbed: Vec::new(),
             })
             .collect();
         let (mut calls, mut seen, mut neighbours, mut bytes) = (0, 0, 0, 0);
         run(
             tmp.path(),
-            "",
+            &json!({}),
             &json!({}),
             rows.clone(),
             &[],

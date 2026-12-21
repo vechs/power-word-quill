@@ -98,6 +98,12 @@ final class Assistant: ObservableObject {
     @Published var toolLimit = UserDefaults.standard.object(forKey: "aiToolLimit") as? Int ?? 8 {
         didSet { UserDefaults.standard.set(toolLimit, forKey: "aiToolLimit") }
     }
+    @Published var reviewCents = UserDefaults.standard.integer(forKey: "solReviewCents") {
+        didSet { UserDefaults.standard.set(reviewCents, forKey: "solReviewCents") }
+    }
+    @Published var monthlyCents = UserDefaults.standard.integer(forKey: "solMonthlyCents") {
+        didSet { UserDefaults.standard.set(monthlyCents, forKey: "solMonthlyCents") }
+    }
     @Published var port = UserDefaults.standard.integer(forKey: "mcpPort")
     @Published fileprivate var endpoint: Endpoint?
     @Published var listenerStatus = ""
@@ -172,7 +178,7 @@ final class Assistant: ObservableObject {
                 answer = "This entry has changed. Discard this suggestion and review it again."
                 return
             }
-            guard call.correctLine(row.id, with: .text(item.after)) else { return }
+            guard call.correctLine(row.id, with: .text(item.after), source: "Assistant") else { return }
         }
         do {
             try RustTranscriptStorage.execute("assistant", ["input": [
@@ -182,13 +188,30 @@ final class Assistant: ObservableObject {
         } catch { answer = error.localizedDescription }
     }
 
-    func send(_ prompt: String, session: UUID?, reviewIDs: [UUID]? = nil) {
+    fileprivate func plan(_ prompt: String, session: UUID?, ids: [UUID], force: Bool) async -> ReviewPlan {
+        let provider = provider.rawValue, model = model, history = history, references = references, folder = folder
+        let reviewCents = reviewCents, monthlyCents = monthlyCents
+        return await Task.detached(priority: .userInitiated) {
+            do {
+                var fields: [String: Any] = [
+                    "action": "reviewPlan", "folder": folder, "prompt": prompt, "provider": provider,
+                    "model": model, "history": history, "references": references,
+                    "review": true, "reviewIds": ids.map(\.uuidString), "forceReview": force,
+                    "reviewCents": reviewCents, "monthlyCents": monthlyCents
+                ]
+                if let session { fields["session"] = session.uuidString }
+                return try RustTranscriptStorage.value("assistant", ["input": fields])
+            } catch { return ReviewPlan(answer: error.localizedDescription, entries: 0) }
+        }.value
+    }
+
+    func send(_ prompt: String, session: UUID?, reviewIDs: [UUID]? = nil, forceReview: Bool = false, confirmedEntries: Int? = nil) {
         guard !folder.isEmpty, !busy, reviewIDs?.isEmpty != true else { return }
         busy = true
         answer = ""
         toolsUsed = []
         let ticket = generation
-        let toolLimit = toolLimit
+        let toolLimit = toolLimit, reviewCents = reviewCents, monthlyCents = monthlyCents
         let provider = provider, model = model, history = history, references = references, folder = folder
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> (String, [String]) in
@@ -200,9 +223,11 @@ final class Assistant: ObservableObject {
                     var fields: [String: Any] = [
                         "action": "ask", "folder": folder, "prompt": prompt, "provider": provider.rawValue,
                         "key": try provider.read(), "model": model, "history": history,
-                        "references": references, "review": reviewIDs != nil, "toolLimit": toolLimit
+                        "references": references, "review": reviewIDs != nil, "toolLimit": toolLimit,
+                        "forceReview": forceReview, "reviewCents": reviewCents, "monthlyCents": monthlyCents
                     ]
                     if let reviewIDs { fields["reviewIds"] = reviewIDs.map(\.uuidString) }
+                    if let confirmedEntries { fields["confirmedEntries"] = confirmedEntries }
                     if let session { fields["session"] = session.uuidString }
                     let reply: Reply = try RustTranscriptStorage.value("assistant", ["input": fields])
                     return (reply.answer, reply.tools ?? [])
@@ -247,6 +272,12 @@ struct AssistantSettings: View {
             Text("Ask can retrieve more text and queue suggested edits. Each follow-up can cost extra. Set the limit to 0 for a single request.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+        Section("GPT-6.2 Sol review budgets") {
+            Stepper("Per review · \(budget(ai.reviewCents))", value: $ai.reviewCents, in: 0...100000, step: 10)
+            Stepper("Per campaign per UTC month · \(budget(ai.monthlyCents))", value: $ai.monthlyCents, in: 0...100000, step: 100)
+            Text("Set 0 for unlimited. Limits estimate Standard charges for Sol reviews on this device. A limited review reserves room for input and caps output before sending each batch. Other models and Ask are excluded.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
         Section("Local MCP server") {
             Text("For external clients only. The built-in Assistant works with this server off. A client with the bearer token can read this campaign’s sessions, roster and active references and suggest edits. Keep the token private.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -268,6 +299,10 @@ struct AssistantSettings: View {
         }.onAppear { if ai.port > 0 { port = String(ai.port) } }
     }
 
+    private func budget(_ cents: Int) -> String {
+        cents == 0 ? "Unlimited" : String(format: "US$%.2f", Double(cents) / 100)
+    }
+
     private func updateKey(_ value: String?) {
         let provider = ai.provider
         key = ""
@@ -283,6 +318,11 @@ struct AssistantSettings: View {
     }
 }
 
+private struct ReviewPlan: Decodable, Sendable {
+    let answer: String
+    let entries: Int
+}
+
 struct QueueReviewButton: View {
     @EnvironmentObject private var ai: Assistant
     let session: UUID?
@@ -290,23 +330,63 @@ struct QueueReviewButton: View {
     let onSubmit: () -> Void
     @ViewState private var instructions = ""
     @ViewState private var confirm = false
+    @ViewState private var force = false
+    @ViewState private var estimate: ReviewPlan?
+
+    private struct Options: Equatable {
+        let instructions: String
+        let force: Bool
+        let ids: [UUID]
+        let model: String
+        let provider: String
+        let history: Bool
+        let references: Bool
+    }
 
     var body: some View {
-        Button(session == nil ? "Review all sessions" : "Review session") { confirm = true }
-            .disabled(ai.busy || ids.isEmpty)
-            .help("Ask the AI assistant to review only the remaining flagged entries")
-            .alert("Send \(ids.count) queued \(ids.count == 1 ? "entry" : "entries") for paid review?",
-                   isPresented: $confirm) {
+        Button(session == nil ? "Review all sessions" : "Review session") {
+            estimate = nil
+            force = false
+            confirm = true
+        }
+        .disabled(ai.busy || ids.isEmpty)
+        .help("Ask the AI assistant to review remaining flagged entries")
+        .sheet(isPresented: $confirm) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Paid review · \(ids.count) queued").font(.title2)
+                Text("\(ai.provider.title) · \(ai.model) will receive selected queue text, campaign context\(ai.history && session != nil ? ", matching history from other sessions" : "")\(ai.references ? ", matching active references" : ""). This may use multiple paid requests.")
                 TextField("Optional review instructions", text: $instructions)
-                Button("Cancel", role: .cancel) {}
-                Button("Send for review") {
-                    guard !ai.busy, !ids.isEmpty else { return }
-                    ai.send(instructions, session: session, reviewIDs: ids)
-                    onSubmit()
+                Toggle("Review unchanged entries again", isOn: $force)
+                Text("Completed batches are remembered locally. Resume with the same instructions or rerun to regenerate suggestions lost on quit.")
+                    .foregroundStyle(.secondary).font(.callout)
+                if let estimate {
+                    Text(estimate.answer).font(.callout)
+                } else {
+                    ProgressView("Estimating locally…").controlSize(.small)
                 }
-            } message: {
-                Text("\(ai.provider.title) · \(ai.model) will receive the queued text, campaign context\(ai.history && session != nil ? ", matching history from other sessions" : "")\(ai.references ? ", matching active references" : ""). This can use multiple paid requests. Review suggestions in the Assistant before applying them.")
+                HStack {
+                    Spacer()
+                    Button("Cancel") { confirm = false }.keyboardShortcut(.cancelAction)
+                    Button("Send for review") {
+                        guard !ai.busy, !ids.isEmpty, (estimate?.entries ?? 0) > 0 else { return }
+                        confirm = false
+                        ai.send(instructions, session: session, reviewIDs: ids, forceReview: force,
+                                confirmedEntries: estimate?.entries)
+                        onSubmit()
+                    }
+                    .disabled(ai.busy || (estimate?.entries ?? 0) == 0)
+                }
             }
+            .padding(20).frame(width: 480)
+            .task(id: Options(instructions: instructions, force: force, ids: ids,
+                              model: ai.model, provider: ai.provider.rawValue,
+                              history: ai.history, references: ai.references)) {
+                estimate = nil
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                let value = await ai.plan(instructions, session: session, ids: ids, force: force)
+                if !Task.isCancelled { estimate = value }
+            }
+        }
     }
 }
 
