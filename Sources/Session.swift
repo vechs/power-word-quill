@@ -780,7 +780,7 @@ final class CallSession: ObservableObject {
         let gap = nextOffset.flatMap { offset in
             wallGap.flatMap { abs(offset - $0) < 0.25 ? offset : nil }
         }
-        let clip = RewhisperClip(recording: audio.recording.url.path, offset: audio.time,
+        let clip = RewhisperClip(recording: audio.recording.url.path, microphone: line.source == .microphone, offset: audio.time,
                                  duration_ms: line.durationMs.map { max(0, $0) },
                                  seconds_to_next: (line.durationMs ?? 0) > 0 ? gap : wallGap,
                                  context: context)

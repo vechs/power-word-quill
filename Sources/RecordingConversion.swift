@@ -75,6 +75,7 @@ struct RewhisperClip: Encodable, Sendable {
     }
 
     let recording: String
+    let microphone: Bool
     let offset: TimeInterval
     let duration_ms: Int?
     let seconds_to_next: TimeInterval?
