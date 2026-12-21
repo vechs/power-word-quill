@@ -216,6 +216,7 @@ final class CallSession: ObservableObject {
     private var campaignStorage: CampaignStorage?
     @Published private(set) var foundryRegistered = false
     @Published private(set) var foundryState: FoundryStream.State = .disconnected
+    @Published private(set) var foundryDiagnostic: String?
     private var foundryTask: Task<Void, Never>?
     private var foundryStream: FoundryStream?
     private var foundryStart: Date?
@@ -773,6 +774,7 @@ final class CallSession: ObservableObject {
         guard state == .live, foundryRegistered, !capturePaused, foundryStream == nil,
               let session = sessionID, let folder = archive?.folder else { return }
         let stream = FoundryStream(folder: folder, session: session)
+        foundryDiagnostic = nil
         do {
             try stream.connect()
             foundryStream = stream
@@ -785,7 +787,8 @@ final class CallSession: ObservableObject {
                 }
             }
         } catch {
-            warning = "Could not connect to Foundry. " + error.localizedDescription
+            foundryState = .error
+            foundryDiagnostic = "Could not connect to Foundry. " + error.localizedDescription
         }
     }
 
@@ -803,6 +806,7 @@ final class CallSession: ObservableObject {
         }
         foundryStream = nil
         foundryState = .disconnected
+        foundryDiagnostic = nil
     }
 
     private func receiveFoundry() {
@@ -811,6 +815,7 @@ final class CallSession: ObservableObject {
         do {
             let batch = try stream.drain()
             if foundryState != batch.state { foundryState = batch.state }
+            if foundryDiagnostic != batch.error { foundryDiagnostic = batch.error }
             if !batch.events.isEmpty && !capturePaused {
                 let writer = try feed(for: stream.session)
                 defer { publishFeed(stream.session) }
@@ -827,11 +832,13 @@ final class CallSession: ObservableObject {
             }
             if batch.state == .error || batch.state == .disconnected {
                 disconnectFoundry()
-                warning = batch.error ?? "Foundry disconnected. Check the relay and GM connection before reconnecting."
+                foundryState = .error
+                foundryDiagnostic = batch.error ?? "Foundry disconnected. Check the relay and GM connection before reconnecting."
             }
         } catch {
             disconnectFoundry()
-            warning = "Could not receive Foundry events. " + error.localizedDescription
+            foundryState = .error
+            foundryDiagnostic = "Could not receive Foundry events. " + error.localizedDescription
         }
     }
 

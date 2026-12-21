@@ -22,10 +22,17 @@ class Desktop(test_server.Session):
                               CN_TEST_CERT=str(self.cert)))
         try:
             self.assertTrue((await publisher.receive_json(timeout=120))["listening"])
+            await publisher.send_json({"kind": "chat", "id": "filtered", "user": "Player", "text": "Excluded"})
             for _ in range(2):
                 await publisher.send_json(test_server.EVENT)
-            # Closing the publisher should end the desktop connection, too.
+            # A lost publisher disconnects the desktop. A replacement should
+            # receive a subscription automatically, with deduplication intact.
             await publisher.close()
+            publisher = await self.connect(await self.ticket("player", "a", test_server.ONE))
+            self.assertTrue((await publisher.receive_json(timeout=2))["ready"])
+            self.assertTrue((await publisher.receive_json(timeout=8))["listening"])
+            await publisher.send_json(test_server.EVENT)
+            await publisher.send_json({"kind": "round", "id": "round2", "user": "Encounter", "text": "Round 2"})
             self.assertEqual(await asyncio.wait_for(process.wait(), 12), 0)
         finally:
             if process.returncode is None:
