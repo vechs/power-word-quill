@@ -38,6 +38,21 @@ With a member list, automatic detection only assigns names from that list. Add g
 
 Existing Call Notes transcripts, recordings, binned entries, highlights and actors are copied into **Imported sessions**. The dash in the server field leaves automatic matching off. Set your own server in Campaign Settings to enable it. Existing campaigns keep their names and settings. The legacy source folders are retained as a migration backup. Discord window frames are processed in memory. The built app can transcribe offline.
 
+## Foundry VTT 14
+
+Foundry is optional and independent of Discord capture. The companion project lives in its own Git repository at `FoundryVTT/`, alongside this app’s sources. A checkout of Call Notes alone does not include it. See the companion [installation and relay configuration guide](FoundryVTT/README.md) if you have both repositories.
+
+1. **Host** — run the HTTPS/WebSocket service from `FoundryVTT/relay/` with one `config.yaml` per world, a publicly trusted TLS certificate, the exact Foundry browser origin and a random GM key. The configurable Foundry URL defaults to `http://localhost:30000`. The relay checks reachability when the GM connects. Foundry browser hooks deliver the events, so the desktop needs no Foundry or Discord proxy cookie.
+2. **GM** — install the companion `module/` as `Data/modules/call-notes/`, enable it and open **Configure Settings → Call Notes → Configure relay**. Enter the public HTTPS relay URL and the matching GM key. Keep the active GM’s Foundry tab open. The module syncs self-registrations automatically.
+3. **Player** — choose **Campaign Settings → Register FoundryVTT**. Enter the trusted HTTPS base URL without `/v1/events`, copy the generated player token and save the campaign. In Foundry, open **Configure Settings → Call Notes → Configure relay**, verify the prefilled URL and paste the token. Leave your player tab open.
+4. **During play** — start recording and select **Connect Foundry**. Each session requires an explicit connection. **Disconnect Foundry** leaves voice capture running. Pause skips tabletop events during a break. If the player or GM disconnects, reconnect once both modules are online. There is no history replay.
+
+**Visibility.** Only the player’s own module sends their eligible public events. The module checks [message and content visibility](https://foundryvtt.com/api/v14/classes/foundry.documents.ChatMessage.html) before sending. It skips whispers, blind or GM-only rolls, hidden speakers, NPC statistics, unknown rich cards and raw HTML. Private rolls produce no marker. Public text, dice and supported system actions appear as distinct read-only timeline entries. When the connector identifies a Hero Point reroll, it has its own label and event kind. Ordinary rerolls remain distinct. As with speech, public text can include spoilers if a participant types them.
+
+**Corrections.** When Call Notes first generates session notes, it looks for likely character or user name misspellings and misheard Hero Point phrases within 20 seconds of public events. Open the **Assistant** to accept or reject suggestions. This offline pass needs no provider key. Optional Review Queue requests can include nearby public event excerpts as evidence. Events cannot be edited as speech, merged into dialogue or targeted by an assistant correction. Their timestamps and public descriptions travel with Markdown, Obsidian notes and session ZIP files.
+
+**Credentials.** The app stores a random 256-bit player token and URL in `<campaign>/.callnotes/.foundry.json` with owner-only permissions. The Foundry server stores the relay URL and a world- and user-specific verifier on the player’s record. Raw keys stay in the appropriate browser profile and the player’s local app or relay config. Use separate trusted browser profiles for GM and player. When changing computers, enter the token again or regenerate it and update Foundry. To revoke access, choose **Disconnect and forget** in the Foundry module. Removing the local registration alone does not revoke it. The feed and ZIP never include the registration file.
+
 ## Ignore Discord speakers
 
 Open **Call Notes → Settings** (Command–Comma), or choose **Preferences** from the transcript menu. Add the display name you use for the participant in **Speakers**. Names match in full, regardless of capitalization. The list persists between calls.
@@ -163,11 +178,17 @@ Call Notes creates `<Transcript_Path>/<Campaign_Name>/<session-UUID>.jsonl` when
 
 `seq` starts at 1 in each file and increases with every record. The capture start is time zero for `start_ms` and `end_ms`. Speech becomes eligible to append three seconds after it appears in Call Notes. A correction points to the original speech sequence in `ref` and contains the fields that changed. The single-entry editor and a revision restore can change multiple fields together. A correction waits for any earlier records to publish in sequence. Overlapping speech includes `speaker_durations_ms` in the original speech record, then emits a speaker correction for the longest observed duration. Clearing an actor emits `"actor":null`. Consumers should apply corrections in sequence. After a pause, use `recording_offset_ms` rather than elapsed wall time for playback. On merged entries, `recording_offset_ms` gives the playback position in the merged audio or, when `audio_session_id` is present, the named source session’s recording.
 
+A Foundry event uses the next sequence and one point in time. The nested `token` is the visible tabletop character name. It is unrelated to authentication. Consumers can anchor a manual insert after a Foundry sequence. Corrections cannot change the event.
+
+```json
+{"seq":4,"type":"foundry","start_ms":23500,"recording_offset_ms":19500,"foundry":{"id":"msg17","kind":"hero_point","user":"Taylor","token":"Marigold","text":"Reroll with Hero Point · 17","total":17}}
+```
+
 A transcript merge appends one correction to the first entry with the joined text, `merged_refs` (the other entries’ original sequence numbers) and `merged_duration_ms`. Keep the original entries for replay. Apply manual insertions before hiding merged children. Each new list replaces the previous list for that anchor. An empty list restores the original timing and releases its children. Corrections can include an `edit_source` label.
 
 Editing an older session creates its feed on demand. For entries captured before durations were stored, the end and start timestamps are the same. The JSONL feed is a separate output file from the transcript archive managed by the Bin.
 
-Manual entries append a `correction` with a new `seq`, a per-session `manual` number, and an `after` reference. Use `after_type: "seq"` for an original speech sequence and `after_type: "manual"` for an earlier manual entry. Render the new row directly after its target. A later edit to that row uses `ref` pointing to the manual insertion's `seq`. Existing speech sequence numbers and recording offsets keep their original values.
+Manual entries append a `correction` with a new `seq`, a per-session `manual` number, and an `after` reference. Use `after_type: "seq"` for an original speech or Foundry sequence and `after_type: "manual"` for an earlier manual entry. Render the new row directly after its target. A later edit to that row uses `ref` pointing to the manual insertion's `seq`. Existing speech sequence numbers and recording offsets keep their original values.
 
 ## Manage, export and import transcripts
 

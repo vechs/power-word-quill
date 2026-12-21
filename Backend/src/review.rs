@@ -77,7 +77,7 @@ fn name_key(text: &str) -> String {
 
 // A bounded edit distance identifies likely spelling or phonetic substitutions
 // near campaign-specific names, without treating unfamiliar dialogue as incorrect.
-fn distance(first: &str, second: &str) -> usize {
+pub(crate) fn distance(first: &str, second: &str) -> usize {
     let second: Vec<_> = second.chars().collect();
     let mut row: Vec<_> = (0..=second.len()).collect();
     for (i, ch) in first.chars().enumerate() {

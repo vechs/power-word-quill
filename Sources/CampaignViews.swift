@@ -56,6 +56,10 @@ struct NewCampaignSheet: View {
     @ViewState private var serverName: String
     @ViewState private var vault: String?
     @ViewState private var choosingVault = false
+    @ViewState private var showingFoundry = false
+    @ViewState private var loadedFoundry = false
+    @ViewState private var originalFoundry: FoundryRegistration?
+    @ViewState private var foundry: FoundryRegistration?
     @ViewState private var members: [Member]
     private struct Member: Identifiable {
         let id = UUID()
@@ -114,6 +118,15 @@ struct NewCampaignSheet: View {
                     failure = nil
                 } catch { failure = error.localizedDescription }
             }
+            HStack {
+                if let foundry {
+                    Label(URL(string: foundry.url)?.host ?? "FoundryVTT", systemImage: "die.face.5")
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                }
+                Button(foundry == nil ? "Register FoundryVTT" : "Edit FoundryVTT…") { showingFoundry = true }
+            }
+            .sheet(isPresented: $showingFoundry) { FoundryRegistrationSheet(registration: $foundry) }
             if campaign != nil {
                 HStack {
                     Text("Channel Members").font(.headline)
@@ -154,7 +167,15 @@ struct NewCampaignSheet: View {
         }
         .padding(22)
         .frame(width: 470)
-        .onAppear { editingName = true }
+        .onAppear {
+            editingName = true
+            guard let campaign, !loadedFoundry else { return }
+            loadedFoundry = true
+            do {
+                originalFoundry = try call.foundryRegistration(for: campaign)
+                foundry = originalFoundry
+            } catch { failure = error.localizedDescription }
+        }
     }
 
     private func save() {
@@ -164,9 +185,10 @@ struct NewCampaignSheet: View {
                     if actors[member.name] == nil { actors[member.name] = member.defaultActor }
                 }
                 try call.updateCampaign(campaign, name: name, serverName: serverName,
-                                        members: members.map(\.name), defaultActors: actors, vault: vault)
+                                        members: members.map(\.name), defaultActors: actors, vault: vault,
+                                        foundryChange: foundry == originalFoundry ? nil : .some(foundry))
             } else {
-                try call.createCampaign(name: name, serverName: serverName, vault: vault)
+                try call.createCampaign(name: name, serverName: serverName, vault: vault, foundry: foundry)
             }
             dismiss()
         } catch {

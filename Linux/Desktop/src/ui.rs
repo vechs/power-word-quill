@@ -3,6 +3,7 @@ mod assistant;
 mod chapters;
 mod devices;
 mod health;
+mod foundry;
 mod vault;
 mod selection;
 mod revisions;
@@ -96,7 +97,14 @@ enum Dialog {
         versions: Vec<call_notes_backend::revisions::Version>,
     },
     EmptyBin,
+    Foundry {
+        parent: Box<Dialog>,
+        url: Field,
+        secret: String,
+        copied: bool,
+    },
     Campaign {
+        foundry: foundry::Registration,
         existing: Option<Uuid>,
         name: Field,
         server: Field,
@@ -142,6 +150,7 @@ enum Dialog {
 
 struct ActiveRecording {
     control: Recording,
+    foundry: foundry::Link,
     vault_refresh: Option<(f64, Instant)>,
     id: Uuid,
     library: Library,
@@ -439,6 +448,7 @@ impl Desktop {
                         .await;
                     if this
                         .update(cx, |view, cx| {
+                            view.drain_foundry(cx);
                             view.publish_feeds(cx);
                             view.update_playback(cx);
                             view.poll_suggestions(cx);
@@ -748,6 +758,7 @@ impl Desktop {
             id,
             library,
             control,
+            foundry: Default::default(),
             vault_refresh: None,
             stopping: false,
         });
@@ -773,7 +784,9 @@ impl Desktop {
     }
 
     fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        self.drain_foundry(cx);
         if let Some(live) = &mut self.live {
+            live.disconnect_foundry();
             live.stopping = true;
             live.control.stop();
             self.status = "Saving recording…".into();
@@ -786,7 +799,19 @@ impl Desktop {
             return;
         };
         match event {
-            media::Event::Started(start) => {
+            media::Event::Started(start, anchor) => {
+                let registered = match foundry::Registration::load(&live.library.folder) {
+                    Ok(registration) => registration.registered(),
+                    Err(error) => {
+                        self.error = Some(format!("Foundry · {error}"));
+                        false
+                    }
+                };
+                if registered {
+                    if let Some(live) = &mut self.live {
+                        live.foundry.started(start, anchor, live.control.paused);
+                    }
+                }
                 if self.active.is_some_and(|id| self.settings.whisper_vaults.contains_key(&id)) {
                     if let Some(live) = &mut self.live {
                         live.vault_refresh = Some((start, Instant::now()));
@@ -851,6 +876,8 @@ impl Desktop {
                 }
             }
             media::Event::Finished(error) => {
+                self.drain_foundry(cx);
+                if let Some(live) = &mut self.live { live.disconnect_foundry(); }
                 self.live = None;
                 self.writer = Default::default();
                 self.mic_error = None;
@@ -944,9 +971,16 @@ impl Desktop {
                     .collect()
             })
             .unwrap_or_default();
+        let foundry = if let Some(campaign) = existing {
+            let folder = self.settings.root.join(&campaign.name).join(".callnotes");
+            self.result(foundry::Registration::load(&folder), cx).unwrap_or_default()
+        } else {
+            Default::default()
+        };
         window.focus(&name.read(cx).focus_handle(cx), cx);
         self.menu = None;
         self.dialog = Some(Dialog::Campaign {
+            foundry,
             existing: id,
             vault: field(
                 id.and_then(|id| self.settings.whisper_vaults.get(&id))
@@ -970,6 +1004,7 @@ impl Desktop {
             return;
         }
         let Some(Dialog::Campaign {
+            foundry,
             existing,
             name,
             server,
@@ -1035,7 +1070,23 @@ impl Desktop {
             )
         };
         let select_created = existing.is_none();
-        if let Some(campaign) = self.result(result, cx) {
+        let result = result.map(|campaign| {
+            let folder = self.settings.root.join(&campaign.name).join(".callnotes");
+            let saved = foundry.save(&folder);
+            (campaign, saved)
+        });
+        if let Some((campaign, saved)) = self.result(result, cx) {
+            // Creation or rename may already have happened. Keep the draft and that
+            // identity on a credentials write failure so a retry cannot duplicate it.
+            if let Err(error) = saved {
+                if let Some(Dialog::Campaign { existing, .. }) = &mut self.dialog {
+                    *existing = Some(campaign.id);
+                }
+                self.load_campaigns(cx);
+                self.error = Some(format!("Campaign saved. Could not save Foundry settings. {error}"));
+                cx.notify();
+                return;
+            }
             self.dialog = None;
             self.error = None;
             self.settings.set_vault(campaign.id, vault);
@@ -1199,6 +1250,7 @@ impl Desktop {
         let Some(line) = self.line(id).cloned() else {
             return;
         };
+        if line.foundry.is_some() { return; }
         let text = field(line.text, cx);
         window.focus(&text.read(cx).focus_handle(cx), cx);
         self.menu = None;
@@ -1820,7 +1872,7 @@ impl Desktop {
             .map_or(self.session, |queue| queue.session);
         let entries: Vec<_> = data
             .display_rows(scope)
-            .filter(|line| !data.binned.contains(&line.id))
+            .filter(|line| line.foundry.is_none() && !data.binned.contains(&line.id))
             .map(Line::review_entry)
             .collect();
         let speakers = self
@@ -2841,7 +2893,9 @@ impl Desktop {
                                         .on_click(
                                             cx.listener(|view, _, _, cx| {
                                                 if let Some(live) = &mut view.live {
-                                                    live.control.toggle_pause();
+                                                    let at = Instant::now();
+                                                    live.control.toggle_pause(at);
+                                                    live.foundry.pause(live.control.paused, at);
                                                     view.mic_voice = None;
                                                     cx.notify();
                                                 }
@@ -3171,6 +3225,9 @@ impl Desktop {
             if !t.binned.contains(&line.id)
                 && (query.is_empty()
                     || line.text.to_lowercase().contains(&query)
+                    || line.foundry.as_ref().is_some_and(|event| {
+                        "foundryvtt".contains(&query) || event.kind.replace('_', " ").contains(&query)
+                    })
                     || line.speaker.to_lowercase().contains(&query)
                     || line
                         .actor
@@ -3238,6 +3295,7 @@ impl Desktop {
             time: anchor.time + shift,
             speaker: content.speaker,
             source: "Discord".into(),
+            foundry: None,
             text: content.text,
             duration_ms: None,
             actor: content.actor,
@@ -3561,7 +3619,10 @@ impl Desktop {
                 let last = index + 1 == count;
                 let id = line.id;
                 let multi = self.selection.active();
-                let body = if multi {
+                let speech = line.foundry.is_none();
+                let body = if let Some(event) = &line.foundry {
+                    self.foundry_card(line, event, cx)
+                } else if multi {
                     div()
                         .p_3()
                         .flex()
@@ -3579,7 +3640,7 @@ impl Desktop {
                 };
                 rows.push(
                     div()
-                        .when(multi, |row| {
+                        .when(multi && speech, |row| {
                             row.capture_any_mouse_down(cx.listener(
                                 move |view, event, window, cx| {
                                     view.selection_press(id, event, window, cx)
@@ -3595,7 +3656,8 @@ impl Desktop {
                             row.bg(color(SELECTED)).border_2().border_color(color(GREEN))
                         })
                         .when(first && !rows.is_empty(), |row| row.mt_4())
-                        .when(first && !multi, |row| {
+                        .when(!speech, |row| row.rounded_t_lg().border_color(color(FOUNDRY)))
+                        .when(first && !multi && speech, |row| {
                             row.rounded_t_lg()
                                 .child(self.speaker_header(line, &members, cx))
                         })
@@ -3854,7 +3916,15 @@ impl Desktop {
                 )),
                 Some(button("confirm-empty","Permanently empty bin").on_click(cx.listener(|v,_,_,cx|v.empty_bin(true,cx))))
             ),
+            Dialog::Foundry {url, copied, ..} => (
+                "Register FoundryVTT".into(),
+                self.foundry_form(url, *copied, cx),
+                Some(button("apply-foundry", "Use registration").on_click(cx.listener(|v, _, _, cx| {
+                    v.finish_foundry_dialog(true, cx);
+                }))),
+            ),
             Dialog::Campaign {
+                foundry,
                 existing,
                 name,
                 server,
@@ -3873,6 +3943,7 @@ impl Desktop {
                     .child(label("Obsidian Vault"))
                     .child(input("vault-path", vault, "Optional absolute folder path · clear to disconnect"))
                     .child(label("Saving a blank vault creates campaign folders. Recording writes linked notes in Call Notes/Sessions and Player Notes/Sessions. Call Notes/References syncs to References. Whisper can use note names as hints.").whitespace_normal())
+                    .child(foundry.configure(cx))
                     .child(label("Channel members"))
                     .children(members.iter().enumerate().map(|(index, (member, actor))| {
                         div()
@@ -4351,6 +4422,7 @@ impl Desktop {
                                     )
                                     .on_click(cx.listener(
                                         |v, _, _, cx| {
+                                            if v.finish_foundry_dialog(false, cx) { return; }
                                             v.dialog = None;
                                             v.menu = None;
                                             v.error = None;
@@ -4385,6 +4457,7 @@ impl Desktop {
 
 impl Drop for Desktop {
     fn drop(&mut self) {
+        if let Some(live) = &mut self.live { live.disconnect_foundry(); }
         if let Some(mut player) = self.player.take() {
             let _ = player.kill();
             let _ = player.wait();
@@ -4443,6 +4516,10 @@ impl Render for Desktop {
             .on_action(|_: &super::PreviousControl, window, cx| window.focus_prev(cx))
             .capture_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
+                    if view.finish_foundry_dialog(false, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if view.dialog.is_none() && view.review_queue.is_some() {
                         view.close_review(cx);
                         cx.stop_propagation();
@@ -4604,6 +4681,7 @@ impl Render for Desktop {
                             .justify_between()
                             .gap_2()
                             .items_center()
+                            .flex_wrap()
                             .px_6()
                             .py_3()
                             .border_t_1()
@@ -4620,6 +4698,7 @@ impl Render for Desktop {
                                     &self.status
                                 }
                             )))
+                            .when_some(self.foundry_button(cx), |row, button| row.child(button))
                             .when_some(self.live.as_ref().filter(|_| self.health_count > 0), |status, live| {
                                 let id = live.id;
                                 status.child(button("live-health", format!("Capture alerts · {}", self.health_count))

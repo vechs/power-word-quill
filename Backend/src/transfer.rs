@@ -119,9 +119,13 @@ fn speech(seq: usize, line: &Value) -> Value {
         - line["sessionStart"].as_f64().unwrap_or_default())
         * 1000.)
         .round() as u64;
-    let mut record = json!({"type":"speech","seq":seq,"start_ms":start,
+    let mut record = if line["source"] == "Foundry" {
+        json!({"type":"foundry","seq":seq,"start_ms":start,"foundry":line["foundry"]})
+    } else {
+        json!({"type":"speech","seq":seq,"start_ms":start,
         "end_ms":start.saturating_add(line["durationMs"].as_u64().unwrap_or_default()),
-        "speaker":line["speaker"],"actor":line["actor"],"text":line["text"]});
+        "speaker":line["speaker"],"actor":line["actor"],"text":line["text"]})
+    };
     if let Some(offset) = line["recordingOffset"].as_f64() {
         record["recording_offset_ms"] = json!((offset * 1000.).round() as u64);
     }
@@ -482,7 +486,19 @@ fn valid_line(line: &Value, id: Uuid, session: Uuid) -> bool {
         && archive::line_id(line, "session") == Some(session)
         && line["sessionStart"].as_f64().is_some_and(valid_time)
         && line["time"].as_f64().is_some_and(valid_time)
-        && matches!(line["source"].as_str(), Some("Microphone" | "Discord"))
+        && match line["source"].as_str() {
+            Some("Foundry") => serde_json::from_value::<crate::foundry::Event>(
+                line["foundry"].clone(),
+            )
+            .is_ok_and(|event| {
+                event.valid()
+                    && line["speaker"] == event.user
+                    && line["actor"] == json!(event.token)
+                    && line["text"] == event.text
+            }),
+            Some("Microphone" | "Discord") => line["foundry"].is_null(),
+            _ => false,
+        }
         && line["speaker"].is_string()
         && line["text"].is_string()
         && ["actor", "originalText"]
@@ -518,6 +534,7 @@ fn journal(
         return Err(invalid("The ZIP is missing transcript events."));
     }
     let mut targets = BTreeMap::new();
+    let mut immutable = BTreeSet::new();
     let mut manuals = BTreeSet::new();
     let mut bytes = vec![];
     for (index, (event, raw)) in events.iter().zip(records).enumerate() {
@@ -551,6 +568,7 @@ fn journal(
                         children.iter().all(|child| {
                             child.as_u64().is_some_and(|seq| {
                                 distinct.insert(seq)
+                                    && !immutable.contains(&seq)
                                     && targets.get(&seq).is_some_and(|id| *id != event.line_id)
                             })
                         }) && (if children.is_empty() {
@@ -567,6 +585,25 @@ fn journal(
             record["manual"].as_u64(),
             &event.line,
         ) {
+            (Some("foundry"), None, Some(line)) => {
+                immutable.insert(seq);
+                record["start_ms"].is_u64()
+                    && line["source"] == "Foundry"
+                    && record["foundry"] == line["foundry"]
+                    && record.as_object().is_some_and(|item| {
+                        item.keys().all(|key| {
+                            matches!(
+                                key.as_str(),
+                                "seq"
+                                    | "type"
+                                    | "start_ms"
+                                    | "recording_offset_ms"
+                                    | "audio_session_id"
+                                    | "foundry"
+                            )
+                        })
+                    })
+            }
             (Some("speech"), None, Some(_)) => record["start_ms"]
                 .as_u64()
                 .zip(record["end_ms"].as_u64())
@@ -581,11 +618,15 @@ fn journal(
                 anchor && manual > 0 && manuals.insert(manual)
             }
             (Some("correction"), None, None) => {
-                record["ref"].as_u64().and_then(|r| targets.get(&r)) == Some(&event.line_id)
+                record["ref"]
+                    .as_u64()
+                    .filter(|r| !immutable.contains(r))
+                    .and_then(|r| targets.get(&r))
+                    == Some(&event.line_id)
             }
             _ => false,
         };
-        if !valid || !link {
+        if !valid || !link || (record["type"] != "foundry" && !record["foundry"].is_null()) {
             return Err(invalid(format!(
                 "Invalid transcript event {seq} in the ZIP."
             )));
@@ -593,9 +634,11 @@ fn journal(
         if let Some(line) = &event.line {
             if !seen.insert(event.line_id)
                 || !valid_line(line, event.line_id, id)
-                || ["speaker", "text", "actor"]
-                    .iter()
-                    .any(|key| record[key] != line[key])
+                || (line["source"] == "Foundry") != immutable.contains(&seq)
+                || (!immutable.contains(&seq)
+                    && ["speaker", "text", "actor"]
+                        .iter()
+                        .any(|key| record[key] != line[key]))
             {
                 return Err(invalid(format!(
                     "Invalid transcript row at sequence {seq}."

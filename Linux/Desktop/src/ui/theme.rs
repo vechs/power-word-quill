@@ -20,6 +20,7 @@ pub(super) const GREEN: Tint = Tint(0xa9debf, 0x146347);
 pub(super) const DANGER: Tint = Tint(0xffc2b4, 0x9e2d21);
 pub(super) const ACCENT_HOVER: Tint = Tint(0xc6ead6, 0x104d36);
 pub(super) const SELECTED: Tint = Tint(0x254737, 0xd8f1e3);
+pub(super) const FOUNDRY: Tint = Tint(0xffc47a, 0x8d4812);
 pub(super) const HIGHLIGHT: Tint = Tint(0x486d57, 0xafdec6);
 
 pub(super) fn color(tint: Tint) -> gpui::Rgba {

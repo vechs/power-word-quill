@@ -4,6 +4,7 @@ pub mod assistant;
 mod bin_cleanup;
 pub mod campaigns;
 pub mod chapters;
+pub mod foundry;
 pub mod obsidian;
 pub mod vault_refs;
 mod ffi;

@@ -54,7 +54,7 @@ struct SessionMerge: Sendable {
                                       speaker: line.speaker, source: line.source, text: line.text,
                                       durationMs: line.durationMs, actor: line.actor, originalText: line.originalText,
                                       speakerDurationsMs: line.speakerDurationsMs,
-                                      originLineID: line.originLineID ?? line.id)
+                                      originLineID: line.originLineID ?? line.id, foundry: line.foundry)
             remapped[line.id.uuidString] = copy.id.uuidString
             if let (source, position) = audioLocations[line.id] {
                 if mergeAudio, let offset = audioBases[source] {

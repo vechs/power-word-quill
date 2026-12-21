@@ -169,6 +169,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
     let mut removed = HashSet::new();
     let mut merged = HashSet::new();
     let mut insertions = HashMap::<Uuid, Vec<Uuid>>::new();
+    let mut sequence_order = HashMap::new();
     for item in packages {
         removed.extend(crate::bin_cleanup::ids(&item.join("removed-entries.json"))?);
         if exists(&item.join("merged-session.json"))? {
@@ -219,12 +220,16 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 }
                 if let Some(seq) = record["seq"].as_u64() {
                     sequences.insert(seq, id);
+                    sequence_order.insert(id, seq);
                 }
                 lines.insert(id, entry["line"].take());
             } else if entry["record"]["type"] == "correction" {
                 let Some(line) = lines.get_mut(&id) else {
                     continue;
                 };
+                if line["source"] == "Foundry" {
+                    return Err(invalid("A Foundry event cannot be corrected."));
+                }
                 let correction = &entry["record"];
                 if let Some(refs) = correction["merged_refs"].as_array() {
                     let children = refs
@@ -292,6 +297,13 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
             .as_f64()
             .unwrap_or_default()
             .total_cmp(&second["time"].as_f64().unwrap_or_default())
+            // A session merge flattens insertions into records at the same
+            // timestamp. Preserve journal order instead of sorting random IDs.
+            .then_with(|| line_id(first, "session").cmp(&line_id(second, "session")))
+            .then_with(|| {
+                let seq = |line: &Value| line_id(line, "id").and_then(|id| sequence_order.get(&id));
+                seq(first).cmp(&seq(second))
+            })
             .then_with(|| first["id"].as_str().cmp(&second["id"].as_str()))
     });
     let visible = |line: &Value| {

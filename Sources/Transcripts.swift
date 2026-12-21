@@ -17,8 +17,10 @@ struct TranscriptLine: Codable, Identifiable, Sendable {
     var originLineID: UUID? = nil
     var absorbedIDs: [UUID]? = nil
 
+    var foundry: FoundryEvent? = nil
+
     func sharesPanel(with other: Self) -> Bool {
-        session == other.session && speaker == other.speaker && actor == other.actor
+        source != .foundry && other.source != .foundry && session == other.session && speaker == other.speaker && actor == other.actor
     }
 
     static func hidingMergedCopies(_ lines: [Self], isBinned: (Self) -> Bool) -> [Self] {
