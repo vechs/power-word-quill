@@ -6,6 +6,7 @@ struct TranscriptSelectionBar: View {
     let speakers: [String]
     let actors: [String]
     let correct: (TranscriptCorrection) -> Void
+    let merge: () -> Void
     let bin: () -> Void
     let done: () -> Void
 
@@ -27,6 +28,9 @@ struct TranscriptSelectionBar: View {
                 }
             }
             .disabled(count == 0)
+            Button("Merge", systemImage: "arrow.triangle.merge", action: merge)
+                .disabled(count < 2)
+                .help("Combine consecutive entries by one speaker and actor. Restore fragments in Revision History.")
             Button("Bin selected entries", systemImage: "trash", role: .destructive, action: bin)
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
                 .disabled(count == 0).help("Move selected entries to the Bin")

@@ -6,6 +6,7 @@ pub mod campaigns;
 mod ffi;
 pub mod references;
 pub mod review;
+pub mod revisions;
 pub mod rewhisper;
 pub mod speech;
 pub mod health;

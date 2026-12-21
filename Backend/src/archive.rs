@@ -73,7 +73,9 @@ pub fn package(folder: &Path, session: Uuid) -> PathBuf {
 pub fn rename_session(folder: &Path, session: Uuid, name: &str) -> StorageResult<Option<String>> {
     let name = name.trim();
     if name.chars().any(char::is_control) || name.chars().count() > 160 {
-        return Err(invalid("Use a session name of up to 160 characters on one line."));
+        return Err(invalid(
+            "Use a session name of up to 160 characters on one line.",
+        ));
     }
     if !package(folder, session).is_dir() && !legacy_path(folder, session).is_file() {
         return Err(invalid("This session is no longer available."));
@@ -178,6 +180,10 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 merged.insert(session);
             }
         }
+        // Keep grouping separate from manual positioning. A later correction
+        // can restore an earlier grouping without touching original records.
+        let mut folds = HashMap::<Uuid, Vec<Uuid>>::new();
+        let mut original_durations = HashMap::<Uuid, Value>::new();
         let mut sequences = HashMap::new();
         let mut manual_ids = HashMap::new();
         let bytes = match fs::read(item.join("feed-journal.jsonl")) {
@@ -220,6 +226,27 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                     continue;
                 };
                 let correction = &entry["record"];
+                if let Some(refs) = correction["merged_refs"].as_array() {
+                    let children = refs
+                        .iter()
+                        .map(|r| {
+                            r.as_u64()
+                                .and_then(|seq| sequences.get(&seq).copied())
+                                .filter(|child| *child != id)
+                                .ok_or_else(|| invalid("Invalid merged transcript reference."))
+                        })
+                        .collect::<StorageResult<Vec<_>>>()?;
+                    let duration = original_durations
+                        .entry(id)
+                        .or_insert_with(|| line["durationMs"].clone());
+                    if children.is_empty() {
+                        folds.remove(&id);
+                        line["durationMs"] = duration.clone();
+                    } else {
+                        folds.insert(id, children);
+                        line["durationMs"] = correction["merged_duration_ms"].clone();
+                    }
+                }
                 if let Some(text) = correction.get("text").filter(|value| value.is_string()) {
                     if line["originalText"].is_null() {
                         line["originalText"] = line["text"].clone();
@@ -234,6 +261,27 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 }
             }
         }
+        let children: HashSet<_> = folds.values().flatten().copied().collect();
+        for (&root, ids) in &folds {
+            if children.contains(&root) {
+                continue;
+            }
+            let mut members = Vec::new();
+            let mut pending = ids.clone();
+            let mut seen = HashSet::new();
+            while let Some(child) = pending.pop() {
+                if seen.insert(child) {
+                    members.push(child);
+                    if let Some(nested) = folds.get(&child) {
+                        pending.extend(nested);
+                    }
+                }
+            }
+            if let Some(line) = lines.get_mut(&root) {
+                line["absorbedIDs"] = serde_json::to_value(members)?;
+            }
+        }
+        removed.extend(children);
     }
     let mut ordered: Vec<Value> = lines.into_values().collect();
     if session.is_none() && !merged.is_empty() {
