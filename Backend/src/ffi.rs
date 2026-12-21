@@ -15,6 +15,30 @@ struct ReferenceImport {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    VaultInitialize {
+        vault: PathBuf,
+    },
+    VaultScan {
+        folder: PathBuf,
+        vault: Option<PathBuf>,
+        previous: Option<String>,
+    },
+    VaultSync {
+        folder: PathBuf,
+        vault: Option<PathBuf>,
+        token: String,
+        pdfs: std::collections::HashMap<PathBuf, Vec<String>>,
+    },
+    InheritChapters {
+        folder: PathBuf,
+        sources: Vec<Uuid>,
+        staged: PathBuf,
+        session: Uuid,
+        remapped: std::collections::BTreeMap<Uuid, Uuid>,
+    },
+    Chapters {
+        input: Value,
+    },
     MergeTracks {
         output: PathBuf,
         parts: Vec<(PathBuf, u64)>,
@@ -199,6 +223,17 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             session,
             group,
         } => json!(crate::revisions::undo_group(&folder, session, group)?),
+        Request::InheritChapters {
+            folder,
+            sources,
+            staged,
+            session,
+            remapped,
+        } => {
+            crate::chapters::inherit(&folder, &sources, &staged, session, &remapped)?;
+            json!(true)
+        }
+        Request::Chapters { input } => crate::chapters::request(input)?,
         Request::DefaultRoot => json!(campaigns::default_root()?),
         Request::CampaignList { root } => json!(campaigns::load(&root)?),
         Request::CampaignCreate {
@@ -239,17 +274,45 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             json!(true)
         }
         Request::Assistant { input } => crate::assistant::request(input)?,
+        Request::VaultInitialize { vault } => {
+            crate::obsidian::initialize(&vault)?;
+            json!(true)
+        }
+        Request::VaultScan {
+            folder,
+            vault,
+            previous,
+        } => {
+            let scan = crate::vault_refs::Inventory::scan(vault.as_deref())?;
+            let token = scan.token();
+            if previous.as_ref() == Some(&token) {
+                Value::Null
+            } else {
+                json!({"token":token,"pdfs":scan.pending_pdfs(&folder)?})
+            }
+        }
+        Request::VaultSync {
+            folder,
+            vault,
+            token,
+            mut pdfs,
+        } => {
+            let scan = crate::vault_refs::Inventory::scan(vault.as_deref())?;
+            if scan.token() != token {
+                Value::Null
+            } else {
+                json!(scan.sync(&folder, |path| pdfs
+                    .remove(path)
+                    .ok_or_else(|| invalid("Cannot read PDF.")))?)
+            }
+        }
         Request::ReferenceLoad { folder } => json!(references::Library::load(&folder)?.documents),
         Request::ReferenceImport { folder, files } => {
             let documents = files
                 .into_iter()
                 .map(|file| references::Document::import(&file.path, file.pdf_pages))
                 .collect::<StorageResult<Vec<_>>>()?;
-            json!(
-                references::Library::load(&folder)?
-                    .append(&folder, documents)?
-                    .documents
-            )
+            json!(references::Library::append(&folder, documents)?.documents)
         }
         Request::ReferenceRename { folder, id, title } => {
             json!(references::Library::rename(&folder, id, &title)?.documents)

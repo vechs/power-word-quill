@@ -3,6 +3,7 @@
 mod budget;
 mod checkpoint;
 mod mcp;
+pub(crate) mod ollama;
 mod provider;
 mod review;
 mod tools;
@@ -37,6 +38,11 @@ pub const PROVIDERS: &[(&str, &str, &[&str])] = &[
         "Anthropic Claude",
         &["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
     ),
+    (
+        "ollama",
+        "Ollama · local",
+        &["qwen3:1.7b", "qwen3:0.6b", "qwen3:4b"],
+    ),
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -49,7 +55,7 @@ struct Row {
     text: String,
     #[serde(rename = "originLineID", skip_serializing)]
     origin: Option<Uuid>,
-    #[serde(rename="absorbedIDs",default,skip_serializing)]
+    #[serde(rename = "absorbedIDs", default, skip_serializing)]
     absorbed: Vec<Uuid>,
 }
 
@@ -421,8 +427,16 @@ fn ask(
             .filter_map(|(i, r)| keep.contains(&i).then_some(r))
             .collect();
     }
-    let body = json!({"question":prompt,"campaign":campaign,"selectedSession":session,"selectedExcerpts":selected,
+    if input["provider"] == "ollama" {
+        selected.sort_by_cached_key(&relevance);
+        selected.truncate(16);
+        related.truncate(4);
+    }
+    let mut body = json!({"question":prompt,"campaign":campaign,"selectedSession":session,"selectedExcerpts":selected,
         "otherSessionExcerpts":related,"references":excerpts(&references,prompt)});
+    if input["provider"] == "ollama" {
+        ollama::compact(&mut body);
+    }
     let answer=complete(&format!("{GUIDE} Answer the user's question. Cite sessions, speakers and reference headings where useful. Acknowledge missing evidence."),body)?;
     Ok(json!({"answer":answer}))
 }

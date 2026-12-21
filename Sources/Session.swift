@@ -137,8 +137,9 @@ final class CallSession: ObservableObject {
     @Published private(set) var identifyingDiscordServer = false
     var selectedCampaign: Campaign? { campaigns.first { $0.id == selectedCampaignID } }
     var campaignDirectory: URL? { selectedCampaign.map { transcriptRoot.appendingPathComponent($0.name, isDirectory: true) } }
+    private(set) var transcriptRevision: UInt = 0
     @Published private(set) var lines: [TranscriptLine] = [] {
-        didSet { cachedPanels = nil; cachedSessions = nil }
+        didSet { cachedPanels = nil; cachedSessions = nil; transcriptRevision &+= 1 }
     }
     // Live audio meters and previews publish much more frequently than text.
     // Keep only the active search and session list, never a history of queries.
@@ -171,7 +172,7 @@ final class CallSession: ObservableObject {
     @Published private var pendingFeeds: Set<UUID> = []
     @Published private(set) var binnedLines: [TranscriptLine] = []
     @Published private var binnedEntriesBySession: [UUID: Set<UUID>] = [:] {
-        didSet { cachedPanels = nil }
+        didSet { cachedPanels = nil; transcriptRevision &+= 1 }
     }
 
     var visibleLines: [TranscriptLine] { lines.filter { !isEntryBinned($0) } }
@@ -187,7 +188,7 @@ final class CallSession: ObservableObject {
     @Published private(set) var recordingAudio = false
     @Published private(set) var lastRecordedSession: UUID?
     @Published private(set) var references = ReferenceLibrary() {
-        didSet { cachedPanels = nil }
+        didSet { cachedPanels = nil; transcriptRevision &+= 1 }
     }
     @Published private(set) var regions: [SpeakerRegion] = []
     let preview = DiscordPreview()
@@ -200,15 +201,8 @@ final class CallSession: ObservableObject {
     @Published private(set) var microphoneOnly = false
     @Published var warning: String?
     @Published private(set) var vaultCount: Int?
-    @Published private var whisperVaults = UserDefaults.standard.dictionary(forKey: "whisperVaults") as? [String: String] ?? [:]
-    var whisperVault: String? { selectedCampaignID.flatMap { whisperVaults[$0.uuidString] } }
-
-    func configureVault(_ url: URL?, for id: UUID) {
-        guard id == selectedCampaignID, canEditCampaign else { return }
-        whisperVaults[id.uuidString] = url?.path
-        vaultCount = nil
-        UserDefaults.standard.set(whisperVaults, forKey: "whisperVaults")
-    }
+    @Published private(set) var campaignVaults = CampaignVaults()
+    var whisperVault: String? { selectedCampaignID.flatMap { campaignVaults[$0] } }
 
     @Published var useGPU = true
     @Published private(set) var refreshing = false
@@ -220,6 +214,7 @@ final class CallSession: ObservableObject {
     private var microphoneRetryAfter = -Double.infinity
     private var archive: TranscriptArchive?
     private var campaignStorage: CampaignStorage?
+    private var vaultMonitor: Task<Void, Never>?
     private var routingTask: Task<Void, Never>?
     private var routingGeneration = UUID()
     private var automaticWindowID: CGWindowID?
@@ -292,11 +287,13 @@ final class CallSession: ObservableObject {
         }
     }
 
-    func createCampaign(name: String, serverName: String) throws {
+    func createCampaign(name: String, serverName: String, vault: String?) throws {
         guard state == .idle, !archiveBusy, !mergingSessions, let campaignStorage else {
             throw AppError.message("Campaign storage is unavailable while recording or moving transcripts.")
         }
+        if let vault { try RustTranscriptStorage.execute("vault_initialize", ["vault": vault]) }
         let campaign = try campaignStorage.createCampaign(name: name, serverName: serverName)
+        campaignVaults[campaign.id] = vault
         campaigns = try campaignStorage.loadCampaigns()
         cancelRouting()
         automaticWindowID = nil
@@ -304,15 +301,19 @@ final class CallSession: ObservableObject {
     }
 
     var canEditCampaign: Bool {
-        state == .idle && !archiveBusy && !hasPendingFeedWrites && !mergingSessions && rewhispering == nil
+        state == .idle && updatingChapters == nil && !archiveBusy && !hasPendingFeedWrites && !mergingSessions && rewhispering == nil
     }
 
-    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String]) throws {
+    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String], vault: String?) throws {
         guard canEditCampaign, let campaignStorage else {
             throw AppError.message("Finish recording or exporting before editing campaign settings.")
         }
         cancelRouting()
+        if let vault, campaignVaults[campaign.id] != vault || FileManager.default.fileExists(atPath: vault) {
+            try RustTranscriptStorage.execute("vault_initialize", ["vault": vault])
+        }
         let updated = try campaignStorage.updateCampaign(campaign, name: name, serverName: serverName, members: members, defaultActors: defaultActors)
+        campaignVaults[updated.id] = vault
         campaigns = try campaignStorage.loadCampaigns()
         if selectedCampaignID == updated.id {
             selectedCampaignID = nil
@@ -323,7 +324,7 @@ final class CallSession: ObservableObject {
     }
 
     func changeTranscriptRoot(to root: URL) async throws {
-        guard state == .idle, !archiveBusy, !hasPendingFeedWrites, !mergingSessions, rewhispering == nil else {
+        guard state == .idle, updatingChapters == nil, !archiveBusy, !hasPendingFeedWrites, !mergingSessions, rewhispering == nil else {
             throw AppError.message("Finish the current recording or transcript operation before moving transcripts.")
         }
         guard root.standardizedFileURL != transcriptRoot.standardizedFileURL else { return }
@@ -370,6 +371,7 @@ final class CallSession: ObservableObject {
                 }
             }
         } catch { warning = "Could not load references. \(error.localizedDescription)" }
+        monitorVault(whisperVault, folder: selectedArchive.folder)
         do { lines = try selectedArchive.load() }
         catch { warning = "Could not read transcript history. \(error.localizedDescription)" }
         do { binnedLines = try selectedArchive.load(inBin: true) }
@@ -392,7 +394,45 @@ final class CallSession: ObservableObject {
         }
     }
 
+    // Only the open campaign is watched. A disconnect gets one final pass
+    // to remove linked documents without touching ordinary manual imports.
+    private func monitorVault(_ vault: String?, folder: URL) {
+        vaultMonitor?.cancel()
+        vaultMonitor = Task { [weak self] in
+            var previous: String?
+            var lastError: String?
+            repeat {
+                do {
+                    let token = previous
+                    let worker = Task.detached(priority: .utility) {
+                        try ReferenceLibrary.syncVault(vault, folder: folder, previous: token)
+                    }
+                    let result = try await withTaskCancellationHandler {
+                        try await worker.value
+                    } onCancel: { worker.cancel() }
+                    guard !Task.isCancelled, self?.archive?.folder == folder, self?.whisperVault == vault else { return }
+                    if let (next, warnings) = result {
+                        self?.references = try ReferenceLibrary.load(from: folder)
+                        previous = next
+                        if let issue = warnings.first { self?.warning = "Vault reference · " + issue }
+                    }
+                    lastError = nil
+                } catch {
+                    guard !Task.isCancelled, self?.archive?.folder == folder else { return }
+                    if lastError != error.localizedDescription {
+                        self?.warning = "Vault references · " + error.localizedDescription
+                        lastError = error.localizedDescription
+                    }
+                }
+                if vault == nil || self == nil { break }
+                try? await Task.sleep(for: .seconds(5))
+            } while !Task.isCancelled
+        }
+    }
+
     private func clearCampaign() {
+        vaultMonitor?.cancel()
+        vaultMonitor = nil
         rewhisperStatus = nil
         recoveredSpeech = nil
         references = ReferenceLibrary()
@@ -658,6 +698,7 @@ final class CallSession: ObservableObject {
         do {
             try await capture.start(filter: filter, recordingURL: recordingURL, microphoneUID: input)
             state = .live
+            startVaultNotes(session: id, start: start)
             microphoneRetryAfter = ProcessInfo.processInfo.systemUptime + 3
             microphoneRoute = AudioDevices.shared.$currentInput
                 .prepend(input).removeDuplicates().dropFirst()
@@ -716,6 +757,7 @@ final class CallSession: ObservableObject {
     func stop() async {
         guard state == .live || state == .starting else { return }
         state = .stopping
+        liveVaultTask?.cancel()
         microphoneRoute = nil
         capturePaused = false
         let savedRecording = await capture?.stop() ?? false
@@ -743,6 +785,14 @@ final class CallSession: ObservableObject {
                 DispatchQueue.main.async { continuation.resume() }
             }
         }
+        await liveVaultTask?.value
+        liveVaultTask = nil
+        if let id = sessionID, lines.contains(where: { $0.session == id && (whisperVault != nil || !isEntryBinned($0)) }) {
+            // Finish any marker write before generating the automatic offline digest.
+            _ = await chapterTask?.result
+            do { _ = try await chapterBook(.generate(model: nil), session: id) }
+            catch { warning = "Could not generate session notes. " + error.localizedDescription }
+        }
         let finishedSession = sessionID
         sessionID = nil
         if let finishedSession { publishFeed(finishedSession) }
@@ -751,7 +801,61 @@ final class CallSession: ObservableObject {
         state = .idle
     }
 
+    @Published private(set) var updatingChapters: UUID?
+    private var chapterTask: Task<ChapterBook, Error>?
+    private var liveVaultTask: Task<Void, Never>?
+
+    private func destination(for session: UUID, starting: Date? = nil) -> ChapterBook.Destination? {
+        guard let vault = whisperVault, let campaign = selectedCampaign,
+              let position = TranscriptSession.vaultPosition(session, in: transcriptSessions, starting: starting) else { return nil }
+        return .init(vault: vault, campaign: campaign.name, position: position)
+    }
+
+    private func startVaultNotes(session: UUID, start: Date) {
+        guard let folder = archive?.folder, let target = destination(for: session, starting: start) else { return }
+        liveVaultTask = Task { [weak self] in
+            repeat {
+                do {
+                    _ = try await Task.detached(priority: .utility) {
+                        try ChapterBook.request(.live, folder: folder, session: session, destination: target)
+                    }.value
+                } catch {
+                    if self?.sessionID == session { self?.warning = "Obsidian · " + error.localizedDescription }
+                }
+                try? await Task.sleep(for: .seconds(60))
+            } while !Task.isCancelled && self?.sessionID == session && self?.whisperVault == target.vault
+        }
+    }
+
+    func chapterBook(_ action: ChapterBook.Action, session: UUID) async throws -> ChapterBook {
+        guard let archive, !archiveBusy, !mergingSessions else { throw AppError.message("Archive busy.") }
+        if case .load = action {
+            if updatingChapters == session { _ = await chapterTask?.result }
+            return try await Task.detached(priority: .utility) {
+                try ChapterBook.request(action, folder: archive.folder, session: session)
+            }.value
+        }
+        guard updatingChapters == nil, lines.contains(where: { $0.session == session }) else {
+            throw AppError.message("Session unavailable. Try again after the current operation finishes.")
+        }
+        updatingChapters = session
+        defer { chapterTask = nil; updatingChapters = nil }
+        let target: ChapterBook.Destination?
+        switch action {
+        case .generate, .export: target = destination(for: session)
+        default: target = nil
+        }
+        let task = Task.detached(priority: .utility) {
+            try ChapterBook.request(action, folder: archive.folder, session: session, destination: target)
+        }
+        chapterTask = task
+        let result = try await task.value
+        if let message = result.publicationWarning { warning = message }
+        return result
+    }
+
     func finishForQuit() async {
+        _ = await chapterTask?.result
         _ = try? await importTask?.value
         _ = try? await mergeTask?.value
         _ = try? await emptyBinTask?.value
@@ -889,7 +993,7 @@ final class CallSession: ObservableObject {
 
     func canBin(_ session: UUID?) -> Bool {
         guard let session, archive != nil, !archiveBusy, !mergingSessions else { return false }
-        return session != sessionID && !pendingFeeds.contains(session) &&
+        return session != updatingChapters && session != sessionID && !pendingFeeds.contains(session) &&
             (recordings[session] != nil || mergedSessions[session] != nil || lines.contains { $0.session == session })
     }
 

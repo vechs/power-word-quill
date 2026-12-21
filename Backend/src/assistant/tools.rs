@@ -9,6 +9,7 @@ pub(super) struct Registry<'a> {
     folder: &'a Path,
     only: Option<Uuid>,
     references: bool,
+    local: bool,
 }
 
 impl<'a> Registry<'a> {
@@ -18,6 +19,7 @@ impl<'a> Registry<'a> {
             folder,
             only: None,
             references: true,
+            local: false,
         }
     }
 
@@ -27,6 +29,7 @@ impl<'a> Registry<'a> {
             folder,
             only: session.filter(|_| input["history"] != true),
             references: input["references"] == true,
+            local: input["provider"] == "ollama",
         })
     }
 
@@ -41,7 +44,7 @@ impl<'a> Registry<'a> {
         };
         let mut tools = vec![
             schema("list_sessions","List available sessions in this campaign and their UUIDs.",json!({}),json!([])),
-            schema("read_session","Read up to 150 chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
+            schema("read_session","Read a page of chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("campaign_context","Get the campaign roster, actors and optional session cast.",json!({"session":id}),json!([])),
             schema("suggest_corrections","Queue text proposals for human approval. Use the entry id as line and its exact current text as before. Never edits directly.",
                 json!({"session":id,"suggestions":{"type":"array","items":suggestion,"maxItems":150}}),json!(["session","suggestions"])),
@@ -69,10 +72,11 @@ impl<'a> Registry<'a> {
                 let query = args["query"]
                     .as_str()
                     .ok_or_else(|| invalid("Missing query."))?;
-                Ok(json!(excerpts(
-                    &references::Library::load(self.folder)?,
-                    query
-                )))
+                let mut results = json!(excerpts(&references::Library::load(self.folder)?, query));
+                if self.local {
+                    super::ollama::limit_references(&mut results);
+                }
+                Ok(results)
             }
             "read_session" | "suggest_corrections" => {
                 let id = session.ok_or_else(|| invalid("Select a session ID."))?;
@@ -80,7 +84,8 @@ impl<'a> Registry<'a> {
                 if name == "read_session" {
                     let offset: Option<usize> = serde_json::from_value(args["offset"].clone())?;
                     let start = offset.unwrap_or(0).min(lines.len());
-                    let end = (start + 150).min(lines.len());
+                    let page = if self.local { 4 } else { 150 };
+                    let end = (start + page).min(lines.len());
                     Ok(
                         json!({"entries":lines[start..end],"nextOffset":(end<lines.len()).then_some(end)}),
                     )

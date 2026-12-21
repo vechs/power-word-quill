@@ -27,10 +27,16 @@ final class CallNotesDelegate: NSObject, NSApplicationDelegate {
     let assistant = Assistant()
     private var quitting = false
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if let dark = UserDefaults.standard.object(forKey: "darkAppearance") as? Bool {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) { call.recoverFeeds() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if call.state == .idle && !call.hasPendingFeedWrites && !call.mergingSessions && !call.emptyingBin && !call.importingZIP { return .terminateNow }
+        if call.state == .idle && !call.hasPendingFeedWrites && !call.mergingSessions && !call.emptyingBin && !call.importingZIP && call.updatingChapters == nil { return .terminateNow }
         guard !quitting else { return .terminateLater }
         quitting = true
         Task {
@@ -59,11 +65,41 @@ private extension Color {
     }
 }
 
+private struct AppearanceToggle: View {
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("darkAppearance") private var preference: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let dark = preference ?? (scheme == .dark)
+        Button {
+            // Set the application appearance so Settings, sheets and AppKit text
+            // views follow the same selection as the SwiftUI workspace.
+            NSApp.appearance = NSAppearance(named: dark ? .aqua : .darkAqua)
+            preference = !dark
+        } label: {
+            Image(systemName: dark ? "moon.fill" : "sun.max.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(accent)
+                .frame(width: 20, height: 20)
+                .background(paper, in: Circle())
+                .frame(width: 38, alignment: dark ? .trailing : .leading)
+                .padding(2)
+                .background(accent.opacity(0.32), in: Capsule())
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: dark)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dark mode")
+        .accessibilityValue(dark ? "On" : "Off")
+        .help(dark ? "Switch to light mode" : "Switch to dark mode")
+    }
+}
+
 private enum SidePanel: String, CaseIterable {
-    case reference = "Reference"
-    case speakers = "Speakers"
+    case reference = "References"
     case highlights = "Highlights"
     case actors = "Actors"
+    case chapters = "Chapters"
 }
 
 struct WorkspaceView: View {
@@ -103,7 +139,8 @@ struct WorkspaceView: View {
     @ViewState private var reviewingSpeech: CallSession.RecoveredSpeech?
     @ViewState private var addActorForLine: UUID?
     @ViewState private var collapsedActorSections: Set<ActorSection> = []
-    @ViewState private var enlargingPreview = false
+    @ViewState private var showingSpeakerPreview = false
+    @ViewState private var chapterAnchor: TranscriptLine?
     @FocusState private var searching: Bool
 
     private var sessions: [TranscriptSession] { call.transcriptSessions }
@@ -166,8 +203,10 @@ struct WorkspaceView: View {
                                 ReferencePanel(library: call.references, selection: $reference,
                                                importFiles: { importing = true }, rename: call.renameReference,
                                                toggleActive: call.toggleReference)
-                            case .speakers:
-                                SpeakerPanel(call: call, preview: call.preview, onEnlarge: { enlargingPreview = true })
+                            case .chapters:
+                                ChaptersPanel(call: call, session: filterSession ?? call.sessionID,
+                                              newAnchor: $chapterAnchor, showLine: showPassage)
+                                    .id(call.campaignDirectory)
                             case .highlights:
                                 HighlightsPanel(call: call, session: filterSession, showLine: showPassage)
                             case .actors:
@@ -222,6 +261,7 @@ struct WorkspaceView: View {
             query = ""
             passageToShow = nil
             editingLine = nil
+            chapterAnchor = nil
             reviewingSpeech = nil
             addActorForLine = nil
             playbackReference = nil
@@ -231,7 +271,7 @@ struct WorkspaceView: View {
             if filterSession == nil && query.isEmpty && !showingReviewQueue && !selection.active &&
                 playbackReference == nil && follow { filterSession = id }
         }
-        .onChange(of: side == .speakers && !showAssistant, initial: true) { _, visible in
+        .onChange(of: showingSpeakerPreview, initial: true) { _, visible in
             call.setPreview(visible)
         }
         .onChange(of: side) { _, side in
@@ -288,15 +328,17 @@ struct WorkspaceView: View {
         }
         .sheet(isPresented: $showingNewCampaign) { NewCampaignSheet(call: call) }
         .sheet(item: $editingCampaign) { NewCampaignSheet(call: call, campaign: $0) }
-        .sheet(isPresented: $enlargingPreview) {
+        .sheet(isPresented: $showingSpeakerPreview) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Spacer()
-                    Button("Done") { enlargingPreview = false }.keyboardShortcut(.cancelAction)
+                    Button("Done") { showingSpeakerPreview = false }.keyboardShortcut(.cancelAction)
                 }
-                SpeakerPanel(call: call, preview: call.preview, previewWidth: 900)
+                ScrollView {
+                    SpeakerPanel(call: call, preview: call.preview, previewWidth: 800)
+                }
             }
-            .padding(20).frame(width: 940).background(panel)
+            .padding(20).frame(width: 840, height: 580).background(panel)
         }
         .sheet(isPresented: $showingBin) {
             TranscriptBinView(call: call) { session in
@@ -356,13 +398,16 @@ struct WorkspaceView: View {
                 .frame(maxWidth: 200)
                 .disabled(call.state != .idle || call.movingTranscriptRoot)
             }
-            campaignMenu
-            if let campaign = call.selectedCampaign {
-                Button("Edit active campaign", systemImage: "square.and.pencil") { editingCampaign = campaign }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .help("Edit \(campaign.name)")
-                    .disabled(!call.canEditCampaign)
+            HStack(spacing: 5) {
+                campaignMenu
+                if let campaign = call.selectedCampaign {
+                    Button("Edit active campaign", systemImage: "square.and.pencil") { editingCampaign = campaign }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Edit \(campaign.name)")
+                        .disabled(!call.canEditCampaign)
+                }
             }
+            AppearanceToggle()
             if call.state == .live {
                 Button(call.capturePaused ? "Resume" : "Pause",
                        systemImage: call.capturePaused ? "play.fill" : "pause.fill",
@@ -377,7 +422,6 @@ struct WorkspaceView: View {
                         if !call.hasDiscordSource { await call.chooseDiscordSource() }
                         guard call.hasDiscordSource else { return }
                         if call.campaigns.isEmpty { showingNewCampaign = true; return }
-                        side = .speakers
                         filterSession = nil
                         query = ""
                         follow = true
@@ -390,26 +434,31 @@ struct WorkspaceView: View {
                 .disabled(call.refreshing || call.identifyingDiscordServer || call.movingTranscriptRoot ||
                           call.state == .starting || call.state == .stopping || call.rewhispering != nil)
                 Menu {
-                    if call.canUseSystemCapturePicker {
-                        Button("Choose Discord Source…", systemImage: "macwindow") { Task { await call.chooseDiscordSource() } }
-                    }
-                    Button("Find Discord windows", systemImage: "arrow.clockwise") { Task { await call.findWindows() } }
-                    Button("Test microphone", systemImage: "mic") {
-                        if call.campaigns.isEmpty {
-                            showingNewCampaign = true
-                            return
+                    if call.state == .live {
+                        Button("Discord speaker preview…", systemImage: "person.2") { showingSpeakerPreview = true }
+                            .disabled(call.microphoneOnly || call.capturePaused)
+                    } else {
+                        if call.canUseSystemCapturePicker {
+                            Button("Choose Discord Source…", systemImage: "macwindow") { Task { await call.chooseDiscordSource() } }
                         }
-                        side = .reference
-                        filterSession = nil
-                        query = ""
-                        follow = true
-                        Task { await call.start(microphoneOnly: true) }
-                    }
-                    .disabled(call.rewhispering != nil)
-                    Toggle("Use Metal GPU", isOn: $call.useGPU)
-                    Button("Privacy & Security settings", systemImage: "lock.shield") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
-                            NSWorkspace.shared.open(url)
+                        Button("Find Discord windows", systemImage: "arrow.clockwise") { Task { await call.findWindows() } }
+                        Button("Test microphone", systemImage: "mic") {
+                            if call.campaigns.isEmpty {
+                                showingNewCampaign = true
+                                return
+                            }
+                            side = .reference
+                            filterSession = nil
+                            query = ""
+                            follow = true
+                            Task { await call.start(microphoneOnly: true) }
+                        }
+                        .disabled(call.rewhispering != nil)
+                        Toggle("Use Metal GPU", isOn: $call.useGPU)
+                        Button("Privacy & Security settings", systemImage: "lock.shield") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
+                                NSWorkspace.shared.open(url)
+                            }
                         }
                     }
                 } label: {
@@ -419,7 +468,7 @@ struct WorkspaceView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("Capture options")
-                .disabled(call.state != .idle || call.refreshing)
+                .disabled((call.state != .idle && call.state != .live) || call.refreshing)
             }
         }
         .padding(.horizontal, 24).padding(.vertical, 18)
@@ -895,8 +944,6 @@ struct WorkspaceView: View {
                         .help(line.time.formatted(date: .abbreviated, time: .standard))
                 }
                 Spacer()
-                Button("Revision history", systemImage: "clock.arrow.circlepath") { historyLine = line }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Revision history and undo")
                 actorMenu(for: line)
                 Button("Edit transcription", systemImage: "square.and.pencil") {
                     editingLine = line
@@ -916,6 +963,8 @@ struct WorkspaceView: View {
                               call.movingTranscriptRoot || call.mergingSessions)
                     .help(audio == nil ? "No recording for this entry" : "Rewhisper this entry from its recording")
                 }
+                Button("Revision history", systemImage: "clock.arrow.circlepath") { historyLine = line }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Revision history and undo")
                 Button("Move entry to Bin", systemImage: "trash") {
                     call.setEntryBinned(line, true)
                 }
@@ -927,7 +976,12 @@ struct WorkspaceView: View {
             let ranges = call.highlights[line.session, default: []]
                 .filter { $0.lineID == line.id }.compactMap { $0.range(in: line) }
             SelectablePassage(text: line.text, ranges: ranges, edit: { editingLine = line },
-                              selectEntry: { startSelection(line.id) }) { range in
+                              selectEntry: { startSelection(line.id) }, markChapter: {
+                                  filterSession = line.session
+                                  chapterAnchor = line
+                                  showAssistant = false
+                                  side = .chapters
+                              }) { range in
                 call.highlightSelection(in: line, range: range)
             }
             // Menu tracking can outlast a long press. Only the passage owns this
@@ -1064,7 +1118,7 @@ private struct ReferencePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Reference").font(.system(size: 25, design: .serif))
+                Text("References").font(.system(size: 25, design: .serif))
                 Spacer()
                 if selection != nil {
                     Button("Back to references", systemImage: "arrow.left") { selection = nil }

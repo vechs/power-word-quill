@@ -15,28 +15,39 @@ pub fn import(folder: &Path, paths: Vec<PathBuf>) -> StorageResult<Library> {
         let pdf = path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
-        let pages = if pdf {
-            let result = Command::new(media::tool("pdftotext"))
-                .args(["-layout"])
-                .arg(&path)
-                .arg("-")
-                .output()
-                .map_err(|error| {
-                    io::Error::other(format!("PDF import needs pdftotext from Poppler. {error}"))
-                })?;
-            if !result.status.success() {
-                return Err(io::Error::other(format!("Could not read {}.", path.display())).into());
-            }
-            Some(
-                String::from_utf8_lossy(&result.stdout)
-                    .split('\u{c}')
-                    .map(str::to_owned)
-                    .collect(),
-            )
-        } else {
-            None
-        };
+        let pages = if pdf { Some(pdf_pages(&path)?) } else { None };
         documents.push(Document::import(&path, pages)?);
     }
-    Library::load(folder)?.append(folder, documents)
+    Library::append(folder, documents)
+}
+
+fn pdf_pages(path: &Path) -> StorageResult<Vec<String>> {
+    let result = Command::new(media::tool("pdftotext"))
+        .args(["-layout"])
+        .arg(path)
+        .arg("-")
+        .output()
+        .map_err(|error| {
+            io::Error::other(format!("PDF import needs pdftotext from Poppler. {error}"))
+        })?;
+    if !result.status.success() {
+        return Err(io::Error::other(format!("Could not read {}.", path.display())).into());
+    }
+    Ok(String::from_utf8_lossy(&result.stdout)
+        .split('\u{c}')
+        .map(str::to_owned)
+        .collect())
+}
+
+pub fn refresh(
+    folder: &Path,
+    vault: Option<&Path>,
+    previous: Option<&str>,
+) -> StorageResult<Option<(String, Vec<String>)>> {
+    let scan = call_notes_backend::vault_refs::Inventory::scan(vault)?;
+    let token = scan.token();
+    if previous == Some(token.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some((token, scan.sync(folder, pdf_pages)?)))
 }

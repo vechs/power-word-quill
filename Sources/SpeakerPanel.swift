@@ -3,8 +3,7 @@ import SwiftUI
 struct SpeakerPanel: View {
     @ObservedObject var call: CallSession
     @ObservedObject var preview: DiscordPreview
-    var previewWidth: CGFloat = 360
-    var onEnlarge: (() -> Void)?
+    let previewWidth: CGFloat
     @ViewState private var draft: CGRect?
     @ViewState private var lookupID = UUID()
     @ViewState private var name = ""
@@ -13,14 +12,7 @@ struct SpeakerPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Discord speakers").font(.system(size: 25, design: .serif))
-                Spacer()
-                if let onEnlarge, preview.image != nil {
-                    Button("Enlarge preview", systemImage: "arrow.up.left.and.arrow.down.right", action: onEnlarge)
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                }
-            }
+            Text("Discord speakers").font(.system(size: 25, design: .serif))
             if call.state != .live {
                 Text("Speaker detection starts with your transcript.")
                     .font(.callout).foregroundStyle(.secondary)

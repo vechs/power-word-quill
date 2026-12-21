@@ -5,6 +5,7 @@ struct SelectablePassage: NSViewRepresentable {
     let ranges: [NSRange]
     var edit: (() -> Void)? = nil
     var selectEntry: (() -> Void)? = nil
+    var markChapter: (() -> Void)? = nil
     let highlight: (NSRange) -> Void
 
     func makeNSView(context: Context) -> PassageTextView {
@@ -26,6 +27,7 @@ struct SelectablePassage: NSViewRepresentable {
         view.highlight = highlight
         view.edit = edit
         view.selectEntry = selectEntry
+        view.markChapter = markChapter
         guard view.string != text || view.highlightRanges != ranges else { return }
         let selection = view.selectedRange()
         let sameText = view.string == text
@@ -57,6 +59,8 @@ final class PassageTextView: NSTextView {
     var highlight: ((NSRange) -> Void)?
     var edit: (() -> Void)?
     var selectEntry: (() -> Void)?
+    var markChapter: (() -> Void)?
+    @objc private func addMarker() { markChapter?() }
     private var pressOrigin = NSPoint.zero
 
     override func mouseDown(with event: NSEvent) {
@@ -81,6 +85,12 @@ final class PassageTextView: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let range = selectedRange()
         let menu = super.menu(for: event) ?? NSMenu()
+        if markChapter != nil {
+            let marker = NSMenuItem(title: "Start Chapter or Scene…", action: #selector(addMarker), keyEquivalent: "")
+            marker.target = self
+            menu.insertItem(marker, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
         if range.length > 0, let selection = Range(range, in: string),
            !string[selection].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let item = NSMenuItem(title: "Highlight Selection", action: #selector(saveHighlight(_:)), keyEquivalent: "")

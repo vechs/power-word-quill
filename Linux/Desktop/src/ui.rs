@@ -1,7 +1,9 @@
 mod actors;
 mod assistant;
+mod chapters;
 mod devices;
 mod health;
+mod vault;
 mod selection;
 mod revisions;
 use crate::{
@@ -43,14 +45,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
-const BACKGROUND: u32 = 0x141917;
-const SIDEBAR: u32 = 0x1a211e;
-const PANEL: u32 = 0x212b26;
-const BORDER: u32 = 0x35423b;
-const TEXT: u32 = 0xeaf0ec;
-const MUTED: u32 = 0xa6b6ad;
-const GREEN: u32 = 0xa9debf;
-const DANGER: u32 = 0xffc2b4;
+mod theme;
+use theme::*;
 
 type Field = Entity<EditableTextState>;
 
@@ -60,6 +56,7 @@ enum Page {
     Highlights,
     Reference,
     Actors,
+    Chapters,
     Bin,
 }
 
@@ -83,6 +80,13 @@ enum Menu {
 }
 
 enum Dialog {
+    Marker {
+        session: Uuid,
+        line: Uuid,
+        marker: Option<Uuid>,
+        title: Field,
+        scene: bool,
+    },
     Health {
         id: Uuid,
         incidents: Vec<call_notes_backend::health::Incident>,
@@ -96,6 +100,7 @@ enum Dialog {
         existing: Option<Uuid>,
         name: Field,
         server: Field,
+        vault: Field,
         member: Field,
         members: Vec<(String, Field)>,
     },
@@ -109,7 +114,6 @@ enum Dialog {
     Settings {
         root: Field,
         model: Field,
-        vault: Field,
         ignored: Field,
         forward: Field,
         assistant_model: Field,
@@ -138,6 +142,7 @@ enum Dialog {
 
 struct ActiveRecording {
     control: Recording,
+    vault_refresh: Option<(f64, Instant)>,
     id: Uuid,
     library: Library,
     stopping: bool,
@@ -191,12 +196,14 @@ pub struct Desktop {
     focus: FocusHandle,
     settings: Settings,
     assistant: assistant::Panel,
+    chapters: chapters::Chapters,
     campaigns: Vec<Campaign>,
     active: Option<Uuid>,
     session: Option<Uuid>,
     transcript: Option<Transcript>,
     bin: Option<Transcript>,
     references: ReferenceLibrary,
+    vault_scan: vault::Monitor,
     expanded_references: BTreeSet<Uuid>,
     importing_references: bool,
     importing_zip: bool,
@@ -264,9 +271,9 @@ fn button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Sta
         .py_2()
         .text_sm()
         .cursor_pointer()
-        .bg(rgb(PANEL))
-        .hover(|style| style.bg(rgb(BORDER)))
-        .focus_visible(|style| style.border_1().border_color(rgb(GREEN)))
+        .bg(color(PANEL))
+        .hover(|style| style.bg(color(BORDER)))
+        .focus_visible(|style| style.border_1().border_color(color(GREEN)))
         .child(label)
 }
 
@@ -284,9 +291,9 @@ fn icon_button(
         .rounded_md()
         .p_2()
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(BORDER)))
-        .focus_visible(|style| style.border_1().border_color(rgb(GREEN)))
-        .child(gpui::svg().path(icon).size(px(16.)).text_color(rgb(MUTED)))
+        .hover(|style| style.bg(color(BORDER)))
+        .focus_visible(|style| style.border_1().border_color(color(GREEN)))
+        .child(gpui::svg().path(icon).size(px(16.)).text_color(color(MUTED)))
 }
 
 fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
@@ -301,20 +308,20 @@ fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> 
         .px_3()
         .py_2()
         .text_sm()
-        .hover(|style| style.bg(rgb(BORDER)))
-        .focus_visible(|style| style.bg(rgb(BORDER)))
+        .hover(|style| style.bg(color(BORDER)))
+        .focus_visible(|style| style.bg(color(BORDER)))
         .child(label.into())
 }
 
 fn label(text: impl Into<SharedString>) -> Div {
-    div().text_sm().text_color(rgb(MUTED)).child(text.into())
+    div().text_sm().text_color(color(MUTED)).child(text.into())
 }
 
 fn card() -> Div {
     div()
-        .bg(rgb(PANEL))
+        .bg(color(PANEL))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(color(BORDER))
         .rounded_lg()
 }
 
@@ -326,14 +333,14 @@ fn input(
     text_input(id)
         .state(state.downgrade())
         .placeholder(hint)
-        .placeholder_color(rgb(MUTED))
-        .caret_color(gpui::rgb_to_hsla(rgb(GREEN)))
+        .placeholder_color(color(MUTED))
+        .caret_color(gpui::rgb_to_hsla(color(GREEN)))
         .caret_blink_interval_500ms()
-        .text_color(rgb(TEXT))
-        .bg(rgb(BACKGROUND))
+        .text_color(color(TEXT))
+        .bg(color(BACKGROUND))
         .border_1()
-        .border_color(rgb(BORDER))
-        .focus(|style| style.border_color(rgb(GREEN)))
+        .border_color(color(BORDER))
+        .focus(|style| style.border_color(color(GREEN)))
         .rounded_md()
         .px_3()
         .py_2()
@@ -348,7 +355,7 @@ impl Render for ReferenceTooltip {
             .max_w(px(320.))
             .p_3()
             .text_sm()
-            .text_color(rgb(TEXT))
+            .text_color(color(TEXT))
             .child(self.0.clone())
     }
 }
@@ -370,12 +377,14 @@ impl Desktop {
             focus: cx.focus_handle(),
             settings,
             assistant: assistant::Panel::new(cx),
+            chapters: Default::default(),
             campaigns: Vec::new(),
             active: None,
             session: None,
             transcript: None,
             bin: None,
             references: ReferenceLibrary::default(),
+            vault_scan: Default::default(),
             expanded_references: BTreeSet::new(),
             importing_references: false,
             importing_zip: false,
@@ -433,6 +442,8 @@ impl Desktop {
                             view.publish_feeds(cx);
                             view.update_playback(cx);
                             view.poll_suggestions(cx);
+                            view.poll_vault(cx);
+                            view.refresh_live_notes(cx);
                         })
                         .is_err()
                     {
@@ -449,6 +460,7 @@ impl Desktop {
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.live.is_none()
             && self.feeds.is_empty()
+            && !self.chapters.busy()
             && !self.merging
             && !self.importing_zip
             && self.rewhispering.is_none()
@@ -469,6 +481,7 @@ impl Desktop {
                     .read_with(cx, |view, _| {
                         view.live.is_none()
                             && view.feeds.is_empty()
+                            && !view.chapters.busy()
                             && !view.merging
                             && !view.importing_zip
                             && view.rewhispering.is_none()
@@ -556,11 +569,15 @@ impl Desktop {
     }
 
     fn load_references(&mut self, cx: &mut Context<Self>) {
+        self.vault_scan.reset();
         self.expanded_references.clear();
         self.passages.clear();
         self.references = self
             .library()
-            .and_then(|library| self.result(ReferenceLibrary::load(&library.folder), cx))
+            .and_then(|library| {
+                self.result(archive::directory(&library.folder), cx)?;
+                self.result(ReferenceLibrary::load(&library.folder), cx)
+            })
             .unwrap_or_default();
     }
 
@@ -731,6 +748,7 @@ impl Desktop {
             id,
             library,
             control,
+            vault_refresh: None,
             stopping: false,
         });
         self.page = Page::Transcript;
@@ -768,6 +786,14 @@ impl Desktop {
             return;
         };
         match event {
+            media::Event::Started(start) => {
+                if self.active.is_some_and(|id| self.settings.whisper_vaults.contains_key(&id)) {
+                    if let Some(live) = &mut self.live {
+                        live.vault_refresh = Some((start, Instant::now()));
+                    }
+                    self.refresh_live_notes(cx);
+                }
+            }
             media::Event::Status(status) if !live.stopping => self.status = status,
             media::Event::Status(_) => {}
             media::Event::Incident(event) => {
@@ -848,6 +874,7 @@ impl Desktop {
                 if self.session == Some(id) {
                     self.select_recording(cx);
                 }
+                self.summarize_on_stop(id, cx);
             }
         }
         cx.notify();
@@ -884,6 +911,7 @@ impl Desktop {
             || self.importing_zip
             || self.importing_references
             || self.assistant.busy
+            || self.chapters.busy()
         {
             return;
         }
@@ -920,6 +948,12 @@ impl Desktop {
         self.menu = None;
         self.dialog = Some(Dialog::Campaign {
             existing: id,
+            vault: field(
+                id.and_then(|id| self.settings.whisper_vaults.get(&id))
+                    .map(|path| path.to_string_lossy())
+                    .unwrap_or_default(),
+                cx,
+            ),
             name,
             server,
             member,
@@ -939,6 +973,7 @@ impl Desktop {
             existing,
             name,
             server,
+            vault,
             member,
             members,
         }) = &self.dialog
@@ -947,6 +982,22 @@ impl Desktop {
         };
         let name = name.read(cx).as_str().trim().to_owned();
         let server = server.read(cx).as_str().trim().to_owned();
+        let path = vault.read(cx).as_str().trim();
+        let vault = match self.settings.validate_vault(*existing, path) {
+            Ok(vault) => vault,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        if let Some(path) = vault.as_deref().filter(|p| p.is_dir()) {
+            if let Err(error) = call_notes_backend::obsidian::initialize(path) {
+                self.error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        }
         let mut names: Vec<_> = members.iter().map(|(name, _)| name.clone()).collect();
         let default_actors: BTreeMap<_, _> = members
             .iter()
@@ -987,9 +1038,12 @@ impl Desktop {
         if let Some(campaign) = self.result(result, cx) {
             self.dialog = None;
             self.error = None;
+            self.settings.set_vault(campaign.id, vault);
             self.load_campaigns(cx);
             if select_created {
                 self.select_campaign(campaign.id, cx);
+            } else {
+                self.result(self.settings.save(), cx);
             }
         }
     }
@@ -999,13 +1053,6 @@ impl Desktop {
         self.dialog = Some(Dialog::Settings {
             root: field(self.settings.root.to_string_lossy(), cx),
             model: field(self.settings.model.to_string_lossy(), cx),
-            vault: field(
-                self.active
-                    .and_then(|id| self.settings.whisper_vaults.get(&id))
-                    .map(|path| path.to_string_lossy())
-                    .unwrap_or_default(),
-                cx,
-            ),
             ignored: field("", cx),
             assistant_model: field(self.settings.assistant_model.clone(), cx),
             mcp_port: field(self.settings.mcp_port.to_string(), cx),
@@ -1020,7 +1067,6 @@ impl Desktop {
         let Some(Dialog::Settings {
             root,
             model,
-            vault,
             ignored,
             forward,
             assistant_model,
@@ -1062,22 +1108,6 @@ impl Desktop {
             })?;
             settings.playback_forward = parse_seconds(forward)?;
             settings.playback_backward = parse_seconds(backward)?;
-            if let Some(id) = self.active {
-                let path = vault.read(cx).as_str().trim();
-                if path.is_empty() {
-                    settings.whisper_vaults.remove(&id);
-                } else {
-                    let path = PathBuf::from(path);
-                    if self.settings.whisper_vaults.get(&id) != Some(&path)
-                        && (!path.is_absolute() || !path.is_dir())
-                    {
-                        return Err(io::Error::other(
-                            "Choose an absolute vault folder or clear the field.",
-                        ).into());
-                    }
-                    settings.whisper_vaults.insert(id, path);
-                }
-            }
             if !root.is_absolute() {
                 return Err(io::Error::other("Use an absolute transcripts path.").into());
             }
@@ -1087,9 +1117,9 @@ impl Desktop {
                 );
             }
             if root != self.settings.root {
-                if self.assistant.busy {
+                if self.assistant.busy || self.chapters.busy() {
                     return Err(io::Error::other(
-                        "Wait for the assistant to finish before moving the transcript folder.",
+                        "Wait for the assistant and chapter processing to finish before moving the transcript folder.",
                     )
                     .into());
                 }
@@ -1304,6 +1334,7 @@ impl Desktop {
             || self.merging
             || self.rewhispering.is_some()
             || self.assistant.busy
+            || self.chapters.busy()
         {
             self.error = Some("Wait for recording and pending changes to finish first.".into());
             cx.notify();
@@ -1348,10 +1379,21 @@ impl Desktop {
             return;
         }
         if let Some(library) = self.library() {
+            if self.chapters.pending(&library, id) {
+                self.error = Some("Wait for session notes to finish first.".into());
+                cx.notify();
+                return;
+            }
             if self
                 .result(archive::move_session(&library.folder, id, binned), cx)
                 .is_some()
             {
+                // Pending records remain in the journal while the feed is in the Bin.
+                if binned {
+                    self.feeds.remove(&id);
+                } else if archive::package(&library.folder,id).join("feed-journal.jsonl").is_file() {
+                    self.feeds.insert(id,library);
+                }
                 self.session = None;
                 self.select_recording(cx);
                 self.reload(cx);
@@ -1658,7 +1700,7 @@ impl Desktop {
                     .relative()
                     .h(px(12.))
                     .rounded_full()
-                    .bg(rgb(BORDER))
+                    .bg(color(BORDER))
                     .aria_label(format!("{name} volume"))
                     .cursor_pointer()
                     .child(
@@ -1669,7 +1711,7 @@ impl Desktop {
                     .child(
                         div()
                             .h_full()
-                            .bg(rgb(if muted { MUTED } else { GREEN }))
+                            .bg(color(if muted { MUTED } else { GREEN }))
                             .rounded_full()
                             .w(gpui::relative(f32::from(gain) / 100.)),
                     )
@@ -1716,7 +1758,7 @@ impl Desktop {
                         .relative()
                         .h(px(10.))
                         .rounded_full()
-                        .bg(rgb(BORDER))
+                        .bg(color(BORDER))
                         .aria_label("Recording position")
                         .cursor_pointer()
                         .child(
@@ -1728,7 +1770,7 @@ impl Desktop {
                             div()
                                 .h_full()
                                 .rounded_full()
-                                .bg(rgb(GREEN))
+                                .bg(color(GREEN))
                                 .w(gpui::relative((position / playback.duration) as f32)),
                         )
                         .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
@@ -1993,7 +2035,7 @@ impl Desktop {
                             )
                         })
                         .when_some(self.error.clone(), |panel, error| {
-                            panel.child(label(error).text_color(rgb(DANGER)))
+                            panel.child(label(error).text_color(color(DANGER)))
                         })
                         .child(
                             div()
@@ -2023,7 +2065,7 @@ impl Desktop {
                                             .gap_2()
                                             .cursor_pointer()
                                             .when(queue.selected == Some(id), |row| {
-                                                row.border_color(rgb(GREEN))
+                                                row.border_color(color(GREEN))
                                             })
                                             .child(
                                                 div()
@@ -2227,6 +2269,7 @@ impl Desktop {
             || self.rewhispering.is_some()
             || self.importing_references
             || self.assistant.busy
+            || self.chapters.busy()
         {
             self.error = Some("Finish recording and pending tasks before importing a ZIP.".into());
             cx.notify();
@@ -2445,7 +2488,7 @@ impl Desktop {
                     .flex()
                     .justify_between()
                     .items_center()
-                    .child(div().text_xl().child("Reference"))
+                    .child(div().text_xl().child("References"))
                     .child(
                         button("import-reference", "Import documents")
                             .on_click(cx.listener(|view, _, _, cx| view.import_references(cx))),
@@ -2508,7 +2551,7 @@ impl Desktop {
                                             "INACTIVE"
                                         },
                                     )
-                                    .text_color(rgb(if document.active { GREEN } else { MUTED }))
+                                    .text_color(color(if document.active { GREEN } else { MUTED }))
                                     .on_click(cx.listener(
                                         move |v, _, _, cx| {
                                             if v.importing_references {
@@ -2714,7 +2757,7 @@ impl Desktop {
             .px_6()
             .py_4()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(color(BORDER))
             .child(
                 div()
                     .flex()
@@ -2726,7 +2769,7 @@ impl Desktop {
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
+                            .gap_1()
                             .child(button("campaign", format!("{campaign}  ⌄")).on_click(
                                 cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Campaigns, cx)),
                             ))
@@ -2737,7 +2780,8 @@ impl Desktop {
                                             v.campaign_dialog(Some(id), window, cx)
                                         })),
                                 )
-                            }),
+                            })
+                            .child(self.theme_toggle(cx)),
                     )
                     .child(
                         div()
@@ -2758,9 +2802,9 @@ impl Desktop {
                                             "Capture"
                                         },
                                     )
-                                    .bg(rgb(GREEN))
-                                    .text_color(rgb(BACKGROUND))
-                                    .hover(|style| style.bg(rgb(0xc6ead6)))
+                                    .bg(color(GREEN))
+                                    .text_color(color(BACKGROUND))
+                                    .hover(|style| style.bg(color(ACCENT_HOVER)))
                                     .on_click(cx.listener(
                                         |v, _, _, cx| {
                                             if matches!(v.capture, CaptureState::Ready) {
@@ -2814,7 +2858,7 @@ impl Desktop {
                                             "Stop recording"
                                         },
                                     )
-                                    .text_color(rgb(DANGER))
+                                    .text_color(color(DANGER))
                                     .on_click(cx.listener(|v, _, _, cx| v.stop_recording(cx))),
                                 )
                             }),
@@ -2927,7 +2971,7 @@ impl Desktop {
                     )
                     .on_click(cx.listener(move |view, _, _, cx| view.select_campaign(id, cx)))
                 }))
-                .child(div().my_1().h(px(1.)).bg(rgb(BORDER)))
+                .child(div().my_1().h(px(1.)).bg(color(BORDER)))
                 .child(menu_item("new-campaign", "New Campaign").on_click(
                     cx.listener(|view, _, window, cx| view.campaign_dialog(None, window, cx)),
                 )),
@@ -2956,7 +3000,11 @@ impl Desktop {
                                         .on_click(cx.listener(move |view, _, _, cx| {
                                             view.session = Some(id);
                                             view.select_recording(cx);
-                                            view.page = Page::Transcript;
+                                            if view.page == Page::Chapters {
+                                                view.load_chapters(cx);
+                                            } else {
+                                                view.page = Page::Transcript;
+                                            }
                                             view.menu = None;
                                             cx.notify();
                                         })),
@@ -3054,9 +3102,10 @@ impl Desktop {
     fn sidebar(&self, cx: &Context<Self>) -> Div {
         let rows = [
             (Page::Transcript, "Transcripts"),
+            (Page::Reference, "References"),
             (Page::Highlights, "Highlights"),
-            (Page::Reference, "Reference"),
             (Page::Actors, "Actors"),
+            (Page::Chapters, "Chapters"),
             (Page::Bin, "Bin"),
         ];
         div()
@@ -3064,9 +3113,9 @@ impl Desktop {
             .flex_col()
             .w(px(206.))
             .flex_none()
-            .bg(rgb(SIDEBAR))
+            .bg(color(SIDEBAR))
             .border_r_1()
-            .border_color(rgb(BORDER))
+            .border_color(color(BORDER))
             .p_4()
             .child(
                 div()
@@ -3080,11 +3129,14 @@ impl Desktop {
             .children(rows.into_iter().map(|(page, title)| {
                 menu_item(title, title)
                     .when(page == self.page, |row| {
-                        row.bg(rgb(PANEL)).text_color(rgb(GREEN))
+                        row.bg(color(PANEL)).text_color(color(GREEN))
                     })
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.selection = Default::default();
                         view.page = page;
+                        if page == Page::Chapters {
+                            view.load_chapters(cx);
+                        }
                         view.menu = None;
                         view.highlight_menu = None;
                         cx.notify();
@@ -3290,16 +3342,19 @@ impl Desktop {
                                             view.play_line(playable, false, cx)
                                         }
                                     })),
+                            )
+                            .child(
+                                icon_button(SharedString::from(format!("marker-{id}")), "bookmark.svg",
+                                    "Start a chapter or scene here")
+                                    .tooltip(|_, cx| cx.new(|_| ReferenceTooltip("Start a chapter or scene here".into())).into())
+                                    .on_click(cx.listener(move |v, _, window, cx| v.edit_marker(id, None, window, cx))),
                             ),
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .child(button(SharedString::from(format!("history-{id}")), "↶")
-                                .aria_label("Revision history and undo")
-                                .on_click(cx.listener(move |view, _, _, cx| view.revision_history(id, cx))))
+                            .gap_1()
                             .child(
                                 button(
                                     SharedString::from(format!("actor-{id}")),
@@ -3347,6 +3402,17 @@ impl Desktop {
                             )
                             .child(
                                 icon_button(
+                                    SharedString::from(format!("history-{id}")),
+                                    "history.svg",
+                                    "Revision history and undo",
+                                )
+                                .tooltip(|_, cx| {
+                                    cx.new(|_| ReferenceTooltip("Revision history and undo".into())).into()
+                                })
+                                .on_click(cx.listener(move |view, _, _, cx| view.revision_history(id, cx))),
+                            )
+                            .child(
+                                icon_button(
                                     SharedString::from(format!("bin-{id}")),
                                     "bin.svg",
                                     "Bin transcript entry",
@@ -3365,7 +3431,7 @@ impl Desktop {
                     .w_full()
                     .min_h(px(22.))
                     .whitespace_normal()
-                    .selection_color(gpui::rgb_to_hsla(rgb(0x486d57)))
+                    .selection_color(gpui::rgb_to_hsla(color(HIGHLIGHT)))
                     // The speaker, actor and action controls must never arm the hold timer.
                     .capture_any_mouse_down(cx.listener(move |view, event, window, cx| {
                         view.passage_press(id, event, window, cx);
@@ -3434,7 +3500,7 @@ impl Desktop {
                         );
                         Some(
                             button(id, section.label().to_owned())
-                                .text_color(rgb(GREEN))
+                                .text_color(color(GREEN))
                                 .tooltip(move |_, cx| {
                                     cx.new(|_| ReferenceTooltip(preview.clone())).into()
                                 })
@@ -3484,7 +3550,7 @@ impl Desktop {
                             .items_center()
                             .gap_3()
                             .child(label(store::day_label(line.time)))
-                            .child(div().flex_1().h(px(1.)).bg(rgb(BORDER))),
+                            .child(div().flex_1().h(px(1.)).bg(color(BORDER))),
                     );
                 }
                 day = Some(date);
@@ -3521,12 +3587,12 @@ impl Desktop {
                             ))
                         })
                         .flex_none()
-                        .bg(rgb(PANEL))
+                        .bg(color(PANEL))
                         .border_x_1()
                         .border_t_1()
-                        .border_color(rgb(BORDER))
+                        .border_color(color(BORDER))
                         .when(self.selection.contains(id), |row| {
-                            row.bg(rgb(0x254737)).border_2().border_color(rgb(GREEN))
+                            row.bg(color(SELECTED)).border_2().border_color(color(GREEN))
                         })
                         .when(first && !rows.is_empty(), |row| row.mt_4())
                         .when(first && !multi, |row| {
@@ -3553,7 +3619,7 @@ impl Desktop {
                                     .right_0()
                                     .top(px(4.))
                                     .h(px(1.))
-                                    .bg(rgb(BORDER)),
+                                    .bg(color(BORDER)),
                             )
                             .children(["left", "right"].into_iter().map(|side| {
                                 div()
@@ -3601,7 +3667,7 @@ impl Desktop {
                     SharedString::from(format!("speaker-{id}")),
                     format!("{}  ⌄", line.speaker),
                 )
-                .text_color(rgb(GREEN))
+                .text_color(color(GREEN))
                 .on_click(
                     cx.listener(move |view, _, _, cx| view.toggle_menu(Menu::Speaker(id), cx)),
                 ),
@@ -3610,7 +3676,7 @@ impl Desktop {
                 panel.child(
                     div()
                         .mt_2()
-                        .bg(rgb(BACKGROUND))
+                        .bg(color(BACKGROUND))
                         .rounded_md()
                         .p_1()
                         .when(members.is_empty(), |menu| {
@@ -3629,10 +3695,10 @@ impl Desktop {
 
     fn content(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let scroll = div()
-            .id(if self.page == Page::Actors {
-                "actors-scroll"
-            } else {
-                "transcript-scroll"
+            .id(match self.page {
+                Page::Actors => "actors-scroll",
+                Page::Chapters => "chapters-scroll",
+                _ => "transcript-scroll",
             })
             .flex_1()
             .overflow_y_scroll()
@@ -3690,13 +3756,14 @@ impl Desktop {
                                                 })),
                                         ),
                                 )
-                                .child(div().text_color(rgb(GREEN)).child(quote)),
+                                .child(div().text_color(color(GREEN)).child(quote)),
                         );
                     }
                 }
                 panel
             }
             Page::Actors => self.actors_page(cx),
+            Page::Chapters => self.chapters_page(cx),
             Page::Bin => {
                 let session_rows = self
                     .bin
@@ -3753,7 +3820,7 @@ impl Desktop {
                             .child(div().text_xl().child("Bin"))
                             .child(
                                 button("empty-bin", "Empty")
-                                    .text_color(rgb(DANGER))
+                                    .text_color(color(DANGER))
                                     .on_click(cx.listener(|v, _, _, cx| v.empty_bin(false, cx))),
                             ),
                     )
@@ -3767,6 +3834,11 @@ impl Desktop {
     fn render_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let dialog = self.dialog.as_ref()?;
         let (heading, form, action) = match dialog {
+            Dialog::Marker { line, title, scene, marker, .. } => (
+                if marker.is_some() { "Edit marker" } else { "New marker" }.into(),
+                self.marker_form(*line, title, *scene, cx),
+                Some(button("save-marker", "Save").on_click(cx.listener(|v,_,_,cx| v.save_marker(cx)))),
+            ),
             Dialog::Health { id, incidents } => (
                 "Recording health".into(), self.health_report(*id, incidents, cx), None,
             ),
@@ -3786,6 +3858,7 @@ impl Desktop {
                 existing,
                 name,
                 server,
+                vault,
                 member,
                 members,
             } => {
@@ -3797,6 +3870,9 @@ impl Desktop {
                     .child(input("campaign-name", name, "Campaign name"))
                     .child(label("Discord server name"))
                     .child(input("server-name", server, "Discord server name"))
+                    .child(label("Obsidian Vault"))
+                    .child(input("vault-path", vault, "Optional absolute folder path · clear to disconnect"))
+                    .child(label("Saving a blank vault creates campaign folders. Recording writes linked notes in Call Notes/Sessions and Player Notes/Sessions. Call Notes/References syncs to References. Whisper can use note names as hints.").whitespace_normal())
                     .child(label("Channel members"))
                     .children(members.iter().enumerate().map(|(index, (member, actor))| {
                         div()
@@ -3954,10 +4030,10 @@ impl Desktop {
                             .w_full()
                             .rounded_md()
                             .p_3()
-                            .bg(rgb(BACKGROUND))
+                            .bg(color(BACKGROUND))
                             .border_1()
-                            .border_color(rgb(BORDER))
-                            .caret_color(gpui::rgb_to_hsla(rgb(GREEN)))
+                            .border_color(color(BORDER))
+                            .caret_color(gpui::rgb_to_hsla(color(GREEN)))
                             .caret_blink_interval_500ms()
                             .whitespace_normal(),
                     )
@@ -3996,7 +4072,6 @@ impl Desktop {
             Dialog::Settings {
                 root,
                 model,
-                vault,
                 ignored,
                 forward,
                 assistant_model,
@@ -4010,22 +4085,17 @@ impl Desktop {
                     .gap_3()
                     .child(self.device_picker(true, draft, cx))
                     .child(self.device_picker(false, draft, cx))
-                    .when_some(self.device_error.clone(), |form,error| form.child(label(error).text_color(rgb(DANGER))))
+                    .when_some(self.device_error.clone(), |form,error| form.child(label(error).text_color(color(DANGER))))
                     .child(label("Transcripts folder"))
                     .child(input("transcript-path", root, "Transcripts folder"))
                     .child(label("Whisper model file"))
                     .child(input("model-path", model, "Path to a Whisper .bin model"))
-                    .when_some(self.current_campaign(), |form, campaign| {
-                        form.child(label(format!("Whisper · Obsidian vault for {}", campaign.name)))
-                            .child(input("vault-path", vault, "Optional absolute folder path · clear to disable"))
-                            .child(label("Uses note titles and name aliases locally on the next recording.").whitespace_normal())
-                    })
                     .child(label("Whisper acceleration"))
                     .child(div().flex().flex_wrap().gap_2().children(
                         media::ACCELERATORS.iter().copied().map(|choice| {
                             button(choice, choice)
                                 .when(draft.acceleration == choice, |button| {
-                                    button.text_color(rgb(GREEN)).bg(rgb(BORDER))
+                                    button.text_color(color(GREEN)).bg(color(BORDER))
                                 })
                                 .on_click(cx.listener(move |v, _, _, cx| {
                                     if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
@@ -4040,7 +4110,7 @@ impl Desktop {
                         media::CODECS.iter().copied().map(|choice| {
                             button(choice, choice.to_uppercase())
                                 .when(draft.codec == choice, |button| {
-                                    button.text_color(rgb(GREEN)).bg(rgb(BORDER))
+                                    button.text_color(color(GREEN)).bg(color(BORDER))
                                 })
                                 .on_click(cx.listener(move |v, _, _, cx| {
                                     if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
@@ -4267,7 +4337,7 @@ impl Desktop {
                         )
                         .child(form)
                         .when_some(self.error.clone(), |dialog, error| {
-                            dialog.child(label(error).text_color(rgb(DANGER)))
+                            dialog.child(label(error).text_color(color(DANGER)))
                         })
                         .child(
                             div()
@@ -4291,9 +4361,9 @@ impl Desktop {
                                 .when_some(action, |row, button| {
                                     row.child(
                                         button
-                                            .bg(rgb(GREEN))
-                                            .text_color(rgb(BACKGROUND))
-                                            .hover(|style| style.bg(rgb(0xc6ead6))),
+                                            .bg(color(GREEN))
+                                            .text_color(color(BACKGROUND))
+                                            .hover(|style| style.bg(color(ACCENT_HOVER))),
                                     )
                                 }),
                         ),
@@ -4324,6 +4394,7 @@ impl Drop for Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        theme::apply(self.settings.light_mode);
         let content = self.content(cx);
         let sharing = match self.capture {
             CaptureState::Sharing(source) => format!("Sharing {}", source.label().to_lowercase()),
@@ -4447,8 +4518,8 @@ impl Render for Desktop {
             .relative()
             .size_full()
             .flex()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
+            .bg(color(BACKGROUND))
+            .text_color(color(TEXT))
             .child(if self.assistant.open {
                 self.assistant_panel(cx)
             } else {
@@ -4473,7 +4544,7 @@ impl Render for Desktop {
                                     label(warning)
                                         .whitespace_normal()
                                         .flex_1()
-                                        .text_color(rgb(DANGER)),
+                                        .text_color(color(DANGER)),
                                 )
                                 .child(
                                     button("change-device", "Change audio device")
@@ -4522,7 +4593,7 @@ impl Render for Desktop {
                                 .px_6()
                                 .py_2()
                                 .text_sm()
-                                .text_color(rgb(DANGER))
+                                .text_color(color(DANGER))
                                 .child(error.clone()),
                         )
                     })
@@ -4536,7 +4607,7 @@ impl Render for Desktop {
                             .px_6()
                             .py_3()
                             .border_t_1()
-                            .border_color(rgb(BORDER))
+                            .border_color(color(BORDER))
                             .child(label(format!(
                                 "{sharing} · {}",
                                 if self
@@ -4552,7 +4623,7 @@ impl Render for Desktop {
                             .when_some(self.live.as_ref().filter(|_| self.health_count > 0), |status, live| {
                                 let id = live.id;
                                 status.child(button("live-health", format!("Capture alerts · {}", self.health_count))
-                                    .text_color(rgb(DANGER))
+                                    .text_color(color(DANGER))
                                     .on_click(cx.listener(move |v, _, _, cx| v.open_health(id, cx))))
                             })
                             .when(self.live.is_some(), |status| {

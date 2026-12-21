@@ -48,7 +48,11 @@ pub fn empty_bin(folder: &Path) -> StorageResult<()> {
             {
                 continue;
             }
-            if package(folder, id).try_exists()? {
+            if package(folder, id).try_exists()?
+                || folder
+                    .join(format!("{}.jsonl", id.to_string().to_uppercase()))
+                    .try_exists()?
+            {
                 return Err(invalid("A session is present in both history and the Bin."));
             }
             sessions.insert(id);
@@ -66,6 +70,11 @@ pub fn empty_bin(folder: &Path) -> StorageResult<()> {
         let removed = dir.join("removed-entries.json");
         let mut excluded = ids(&removed)?;
         excluded.extend(&binned);
+        if dir.join("chapters.json").try_exists()? {
+            let mut notes = crate::chapters::Notes::read(&dir)?;
+            notes.retain(|id| !excluded.contains(&id));
+            notes.write(&dir)?;
+        }
         let highlights = dir.join("highlights.json");
         let mut data = read_json(&highlights)?;
         if let Some(items) = data.as_array_mut() {
@@ -121,7 +130,9 @@ pub fn empty_bin(folder: &Path) -> StorageResult<()> {
             .parent()
             .unwrap()
             .join(format!("{}.jsonl", id.to_string().to_uppercase()));
-        if feed.try_exists()? {
+        // A newer file created at the same path is independent of the
+        // withdrawn feed. Older bins left their only copy at the public path.
+        if (!path.is_dir() || !path.join(WITHDRAWN).try_exists()?) && feed.try_exists()? {
             fs::remove_file(feed)?;
         }
         if path.is_dir() {
@@ -179,5 +190,31 @@ fn purge_keeps_shared_audio_and_public_history() -> StorageResult<()> {
     assert!(package(&folder.join("SharedAudio"), source)
         .join("recording.wav")
         .is_file());
+    Ok(())
+}
+
+#[test]
+fn session_feed_follows_the_bin_and_restores_exact_bytes() -> StorageResult<()> {
+    let root = tempfile::tempdir()?;
+    let folder = root.path().join(".callnotes");
+    let id = Uuid::new_v4();
+    prepare_package(&folder, id)?;
+    let feed = root
+        .path()
+        .join(format!("{}.jsonl", id.to_string().to_uppercase()));
+    let bytes = b"{\"seq\":1}\n";
+    fs::write(&feed, bytes)?;
+    move_session(&folder, id, true)?;
+    assert!(!feed.exists());
+    fs::write(&feed, "unexpected")?;
+    assert!(move_session(&folder, id, false).is_err());
+    assert_eq!(fs::read(&feed)?, b"unexpected");
+    fs::remove_file(&feed)?;
+    move_session(&folder, id, false)?;
+    assert_eq!(fs::read(&feed)?, bytes);
+    move_session(&folder, id, true)?;
+    empty_bin(&folder)?;
+    assert!(!feed.exists());
+    assert!(!package(&folder.join("Bin"), id).exists());
     Ok(())
 }
