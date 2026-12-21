@@ -1,5 +1,6 @@
 import ScreenCaptureKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum DiscordCampaignMatch {
     static func fromTitle(_ title: String?, campaigns: [Campaign]) -> Campaign? {
@@ -53,6 +54,8 @@ struct NewCampaignSheet: View {
     let campaign: Campaign?
     @ViewState private var name: String
     @ViewState private var serverName: String
+    @ViewState private var vault: String?
+    @ViewState private var choosingVault = false
     @ViewState private var members: [Member]
     private struct Member: Identifiable {
         let id = UUID()
@@ -65,6 +68,7 @@ struct NewCampaignSheet: View {
         self.campaign = campaign
         _name = ViewState(wrappedValue: campaign?.name ?? "")
         _serverName = ViewState(wrappedValue: campaign?.serverName ?? "")
+        _vault = ViewState(wrappedValue: campaign.flatMap { call.campaignVaults[$0.id] })
         _members = ViewState(wrappedValue: (campaign?.channelMembers ?? []).map { Member(name: $0, defaultActor: campaign?.defaultActor(for: $0) ?? "") })
     }
     @ViewState private var failure: String?
@@ -86,6 +90,29 @@ struct NewCampaignSheet: View {
                         .labelsHidden().textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Discord Server Name")
                 }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Obsidian Vault").font(.headline)
+                    Spacer()
+                    Button(vault == nil ? "Choose Folder…" : "Change…") { choosingVault = true }
+                    if vault != nil { Button("Disconnect") { vault = nil } }
+                }
+                if let vault {
+                    Text(vault).lineLimit(1).truncationMode(.middle).help(vault)
+                    if let campaign, campaign.id == call.selectedCampaignID,
+                       vault == call.campaignVaults[campaign.id], let count = call.vaultCount, count >= 0 {
+                        Text("\(count) names in the last scan").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text("Saving a blank vault creates campaign folders. Recording writes linked notes in Call Notes/Sessions and Player Notes/Sessions. Call Notes/References syncs to References. Whisper can use note names as hints.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .fileImporter(isPresented: $choosingVault, allowedContentTypes: [.folder]) { result in
+                do {
+                    vault = try result.get().resolvingSymlinksInPath().path
+                    failure = nil
+                } catch { failure = error.localizedDescription }
             }
             if campaign != nil {
                 HStack {
@@ -137,9 +164,9 @@ struct NewCampaignSheet: View {
                     if actors[member.name] == nil { actors[member.name] = member.defaultActor }
                 }
                 try call.updateCampaign(campaign, name: name, serverName: serverName,
-                                        members: members.map(\.name), defaultActors: actors)
+                                        members: members.map(\.name), defaultActors: actors, vault: vault)
             } else {
-                try call.createCampaign(name: name, serverName: serverName)
+                try call.createCampaign(name: name, serverName: serverName, vault: vault)
             }
             dismiss()
         } catch {

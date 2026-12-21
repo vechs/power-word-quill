@@ -13,6 +13,25 @@ struct Campaign: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+// Paths are local to this computer and never part of a portable campaign.
+struct CampaignVaults {
+    private let defaults: UserDefaults
+    private var paths: [String: String]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        paths = defaults.dictionary(forKey: "whisperVaults") as? [String: String] ?? [:]
+    }
+
+    subscript(campaign: UUID) -> String? {
+        get { paths[campaign.uuidString] }
+        set {
+            paths[campaign.uuidString] = newValue
+            defaults.set(paths, forKey: "whisperVaults")
+        }
+    }
+}
+
 struct CampaignStorage: Sendable {
     let root: URL
 

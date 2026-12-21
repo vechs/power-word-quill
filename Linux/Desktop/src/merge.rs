@@ -157,6 +157,13 @@ pub fn sessions(
         },
     )?;
     feed.publish_due(store::now())?;
+    call_notes_backend::chapters::inherit(
+        &library.folder,
+        &selected.iter().copied().collect::<Vec<_>>(),
+        &output.folder,
+        id,
+        &remapped,
+    )?;
     fs::rename(package, archive::package(&library.folder, id))?;
     let published = output.feed_path(id);
     if published.is_file() {

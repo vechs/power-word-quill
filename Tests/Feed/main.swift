@@ -292,7 +292,7 @@ check(try scratch.loadSharedRecordings()[session]?.start == start, "Merged audio
 print("PASS: permanent removal retains shared recordings and unrelated entries")
 
 let presets: [String: [String]] = try RustTranscriptStorage.value("assistant", ["input": ["action": "models"]])
-for key in ["openai", "gemini", "claude"] {
+for key in ["openai", "gemini", "claude", "ollama"] {
     check(presets[key]?.first?.isEmpty == false, "Each provider has a default model from the shared backend")
 }
 print("PASS: provider menus use the shared Rust model presets")
@@ -336,6 +336,9 @@ do {
     _ = try feed.publishDue(now: start)
     let prefix = try Data(contentsOf: output)
     let fields: [String: Any] = ["folder": folder.path, "session": sid.uuidString, "id": rows[0].id.uuidString]
+    let scene = ChapterBook.Marker(id: UUID(), lineID: rows[2].id, kind: "scene", title: "Deliberations")
+    let notes = try ChapterBook.request(.save(scene, new: true), folder: folder, session: sid)
+    check(notes.markers.first?.lineID == rows[2].id, "Saved scene starts at the chosen entry")
     let merged: TranscriptVersion = try RustTranscriptStorage.value("revision_merge",
         fields.merging(["ids": rows.map { $0.id.uuidString }]) { _, value in value })
     check(merged.text == "Efforts and deliberations." && merged.merged_refs == [2, 3], "Merged punctuation and sequence refs")
@@ -344,6 +347,10 @@ do {
     _ = try feed.publishDue(now: start)
     let visible = try scratch.load()
     check(visible.count == 1 && visible[0].durationMs == 2750 && visible[0].id == rows[0].id, "Replayed merged duration")
+    let report = try ChapterBook.request(.generate(model: nil), folder: folder, session: sid)
+    check(!report.stale && report.model == nil && report.report.summary.first?.lineID == rows[0].id,
+          "An offline summary links to the visible merged line")
+    check(report.markers.first?.lineID == rows[0].id, "Scene follows its merged entry")
     let reopened = try TranscriptFeed(journal: journal, output: output)
     try reopened.openOutput()
     let history: [TranscriptVersion] = try RustTranscriptStorage.value("revision_history", fields)
@@ -357,4 +364,27 @@ do {
     check(published.starts(with: prefix) && originals.map(\.id) == rows.map(\.id), "Restored IDs, append-only feed")
     check(originals[0].durationMs == 750 && originals[2].recordingOffset == 2, "Restored timing")
     print("PASS: merged fragments, journal replay, undo, original audio waypoints")
+    let restored = try ChapterBook.request(.load, folder: folder, session: sid)
+    check(restored.stale && restored.markers.first?.lineID == rows[2].id, "Undo restores original scene and marks notes stale")
+    let cleared = try ChapterBook.request(.remove(notes.markers[0].id), folder: folder, session: sid)
+    check(cleared.markers.isEmpty, "Scene removal")
+    check(try Data(contentsOf: output) == published, "Chapter actions leave the transcript feed intact")
+    print("PASS: scene anchors, offline summaries and original feed preservation")
+}
+
+do {
+    let suite = "CallNotesVaultTests-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let first = UUID(), second = UUID()
+    defaults.set([first.uuidString: "/First"], forKey: "whisperVaults")
+    var vaults = CampaignVaults(defaults: defaults)
+    check(vaults[first] == "/First" && vaults[second] == nil, "Existing vaults remain campaign-specific")
+    vaults[second] = "/Second"
+    var reopened = CampaignVaults(defaults: defaults)
+    check(reopened[first] == "/First" && reopened[second] == "/Second", "Vault choices survive restart independently")
+    reopened[second] = nil
+    let saved = CampaignVaults(defaults: defaults)
+    check(saved[first] == "/First" && saved[second] == nil, "Disconnect affects only the edited campaign")
+    print("PASS: campaign vault isolation, restart, and disconnection")
 }

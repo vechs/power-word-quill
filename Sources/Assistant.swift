@@ -3,13 +3,14 @@ import Security
 import SwiftUI
 
 private enum Provider: String, CaseIterable, Identifiable {
-    case openai, gemini, claude
+    case openai, gemini, claude, ollama
     var id: String { rawValue }
     var title: String {
         switch self {
         case .openai: "OpenAI / ChatGPT"
         case .gemini: "Google Gemini"
         case .claude: "Anthropic Claude"
+        case .ollama: "Ollama · local"
         }
     }
     private static let presets: [String: [String]] =
@@ -88,6 +89,9 @@ final class Assistant: ObservableObject {
     }
     @Published var model: String {
         didSet { UserDefaults.standard.set(model, forKey: "model-" + provider.rawValue) }
+    }
+    var localModel: String {
+        provider == .ollama ? model : (UserDefaults.standard.string(forKey: "model-ollama") ?? Provider.ollama.defaultModel)
     }
     @Published var history = UserDefaults.standard.bool(forKey: "aiHistory") {
         didSet { UserDefaults.standard.set(history, forKey: "aiHistory") }
@@ -222,10 +226,11 @@ final class Assistant: ObservableObject {
                 do {
                     var fields: [String: Any] = [
                         "action": "ask", "folder": folder, "prompt": prompt, "provider": provider.rawValue,
-                        "key": try provider.read(), "model": model, "history": history,
+                        "model": model, "history": history,
                         "references": references, "review": reviewIDs != nil, "toolLimit": toolLimit,
                         "forceReview": forceReview, "reviewCents": reviewCents, "monthlyCents": monthlyCents
                     ]
+                    if provider != .ollama { fields["key"] = try provider.read() }
                     if let reviewIDs { fields["reviewIds"] = reviewIDs.map(\.uuidString) }
                     if let confirmedEntries { fields["confirmedEntries"] = confirmedEntries }
                     if let session { fields["session"] = session.uuidString }
@@ -259,17 +264,22 @@ struct AssistantSettings: View {
                     ForEach(ai.provider.models, id: \.self) { name in Button(name) { ai.model = name } }
                 }.fixedSize()
             }
-            SecureField("API key", text: $key)
-            HStack {
-                Button("Save to Keychain") { updateKey(key.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                    .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Forget key") { updateKey(nil) }
+            if ai.provider == .ollama {
+                Text("Start Ollama on this Mac and install the chosen model first. Call Notes contacts localhost only when asked. For less memory pressure, wait until recording finishes.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                SecureField("API key", text: $key)
+                HStack {
+                    Button("Save to Keychain") { updateKey(key.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                        .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Forget key") { updateKey(nil) }
+                }
+                if !keyStatus.isEmpty { Text(keyStatus).font(.caption) }
             }
-            if !keyStatus.isEmpty { Text(keyStatus).font(.caption) }
             Toggle("Include other sessions in this campaign", isOn: $ai.history)
             Toggle("Include active references", isOn: $ai.references)
             Stepper("Tool calls per question · \(ai.toolLimit)", value: $ai.toolLimit, in: 0...32)
-            Text("Ask can retrieve more text and queue suggested edits. Each follow-up can cost extra. Set the limit to 0 for a single request.")
+            Text("Ask can retrieve more text and queue suggested edits.\(ai.provider == .ollama ? "" : " Each follow-up can cost extra.") Set the limit to 0 for a single request.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         Section("GPT-6.2 Sol review budgets") {
@@ -353,8 +363,8 @@ struct QueueReviewButton: View {
         .help("Ask the AI assistant to review remaining flagged entries")
         .sheet(isPresented: $confirm) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Paid review · \(ids.count) queued").font(.title2)
-                Text("\(ai.provider.title) · \(ai.model) will receive selected queue text, campaign context\(ai.history && session != nil ? ", matching history from other sessions" : "")\(ai.references ? ", matching active references" : ""). This may use multiple paid requests.")
+                Text("\(ai.provider == .ollama ? "Local" : "Paid") review · \(ids.count) queued").font(.title2)
+                Text("\(ai.provider.title) · \(ai.model) will receive selected queue text, campaign context\(ai.history && session != nil ? ", matching history from other sessions" : "")\(ai.references ? ", matching active references" : "").\(ai.provider == .ollama ? "" : " This may use multiple paid requests.")")
                 TextField("Optional review instructions", text: $instructions)
                 Toggle("Review unchanged entries again", isOn: $force)
                 Text("Completed batches are remembered locally. Resume with the same instructions or rerun to regenerate suggestions lost on quit.")
@@ -429,7 +439,7 @@ struct AssistantPanel: View {
             Button("Ask") { ai.send(prompt, session: session) }
                 .disabled(ai.busy || call.selectedCampaign == nil || call.emptyingBin ||
                           prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Text("Ask shares the roster and text from \(session == nil ? "all sessions" : "the selected session")\(ai.history && session != nil ? " and other sessions" : "")\(ai.references ? " and active references" : "") with \(ai.provider.title). Up to \(ai.toolLimit) tool calls per question. API charges may apply.")
+            Text("Ask shares the roster and text from \(session == nil ? "all sessions" : "the selected session")\(ai.history && session != nil ? " and other sessions" : "")\(ai.references ? " and active references" : "") with \(ai.provider.title). Up to \(ai.toolLimit) tool calls per question.\(ai.provider == .ollama ? "" : " API charges may apply.")")
                 .font(.caption).foregroundStyle(.secondary)
             AssistantActivity()
             Divider()

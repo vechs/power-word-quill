@@ -96,6 +96,8 @@ fn number(value: &str) -> Option<u32> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) vault: Option<crate::vault_refs::Source>,
     #[serde(default = "enabled")]
     pub active: bool,
     pub id: Uuid,
@@ -131,6 +133,12 @@ pub struct Library {
 
 fn enabled() -> bool {
     true
+}
+
+pub(crate) fn writer() -> StorageResult<std::sync::MutexGuard<'static, ()>> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .map_err(|_| invalid("Could not update references."))
 }
 
 impl Library {
@@ -211,6 +219,7 @@ impl Library {
         let sections: BTreeMap<u32, LegacySection> =
             serde_json::from_value(legacy["articles"].clone())?;
         let mut document = Document {
+            vault: None,
             active: true,
             id: Uuid::new_v4(),
             title: "Imported PDF".into(),
@@ -241,22 +250,28 @@ impl Library {
         )
     }
 
-    pub fn append(&self, folder: &Path, documents: Vec<Document>) -> StorageResult<Self> {
-        let mut all = self.documents.clone();
-        for mut document in documents {
-            let original = document.title.clone();
-            let mut copy = 2;
-            while all.iter().any(|other| other.title == document.title) {
-                document.title = format!("{original} ({copy})");
-                copy += 1;
-            }
-            all.push(document);
+    pub fn append(folder: &Path, documents: Vec<Document>) -> StorageResult<Self> {
+        let _guard = writer()?;
+        let mut all = Self::load(folder)?.documents;
+        for document in documents {
+            Self::push_unique(&mut all, document);
         }
         Self::save(folder, &all)?;
         Ok(Self::new(all))
     }
 
+    pub(crate) fn push_unique(all: &mut Vec<Document>, mut document: Document) {
+        let original = document.title.clone();
+        let mut copy = 2;
+        while all.iter().any(|other| other.title == document.title) {
+            document.title = format!("{original} ({copy})");
+            copy += 1;
+        }
+        all.push(document);
+    }
+
     pub fn toggle(folder: &Path, id: Uuid) -> StorageResult<Self> {
+        let _guard = writer()?;
         let mut documents = Self::load(folder)?.documents;
         let doc = documents
             .iter_mut()
@@ -272,6 +287,7 @@ impl Library {
         if title.is_empty() || title.contains(['\n', '\r']) {
             return Err(invalid("Enter a reference name on one line."));
         }
+        let _guard = writer()?;
         let mut documents = Self::load(folder)?.documents;
         if documents
             .iter()
@@ -474,6 +490,7 @@ impl Document {
             return Err(invalid("The document contains no readable text."));
         }
         Ok(Self {
+            vault: None,
             active: true,
             id: Uuid::new_v4(),
             title,
@@ -483,6 +500,20 @@ impl Document {
 }
 
 fn markdown_blocks(text: &str) -> Vec<Block> {
+    // Keep Obsidian YAML out of the searchable body and heading detector.
+    let text = text.trim_start_matches('\u{feff}');
+    let mut lines = text.split_inclusive('\n');
+    let mut text = text;
+    if lines.next().is_some_and(|l| l.trim_end() == "---") {
+        let mut offset = text.find('\n').map_or(text.len(), |i| i + 1);
+        for line in lines {
+            offset += line.len();
+            if matches!(line.trim_end(), "---" | "...") {
+                text = &text[offset..];
+                break;
+            }
+        }
+    }
     let mut blocks: Vec<Block> = Vec::new();
     let mut fence = None;
     for text in text.lines().map(str::trim) {
@@ -764,7 +795,7 @@ mod tests {
             ]))?,
         ];
         let folders = root.path().join(".callnotes");
-        Library::default().append(&folders, documents)?;
+        Library::append(&folders, documents)?;
         let library = Library::load(&folders)?;
         assert_eq!(library.documents.len(), 3);
         assert_eq!(library.documents[0].sections[2].depth, 2);

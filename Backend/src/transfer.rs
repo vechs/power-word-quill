@@ -54,6 +54,8 @@ struct Index {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Session {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chapters: Option<crate::chapters::Notes>,
     feed: String,
     events: Vec<Event>,
     highlights: Vec<Highlight>,
@@ -144,6 +146,7 @@ fn snapshot(
 ) -> StorageResult<Session> {
     let package = archive::package(folder, id);
     let mut session = Session {
+        chapters: read(&package.join("chapters.json"))?,
         feed,
         events: vec![],
         highlights: read(&package.join("highlights.json"))?,
@@ -200,6 +203,10 @@ fn snapshot(
             });
         }
     }
+    if let Some(notes) = &mut session.chapters {
+        notes.retain(|id| known.contains(&id) && !session.removed.contains(&id));
+        notes.validate()?;
+    }
     let mut text = records.join("\n");
     if !records.is_empty() {
         text.push('\n');
@@ -233,6 +240,9 @@ pub fn export(request: Export) -> StorageResult<()> {
         sessions: BTreeMap::new(),
         recordings: BTreeMap::new(),
     };
+    for doc in &mut index.references {
+        doc.vault = None;
+    }
     let mut lines = BTreeSet::new();
     for Note { id, markdown } in notes {
         let prefix = id.to_string().to_uppercase();
@@ -672,6 +682,11 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
                 .filter_map(|e| archive::line_id(e.line.as_ref()?, "audioSessionID")),
         );
         let package = archive::prepare_package(&folder, id)?;
+        if let Some(notes) = &mut session.chapters {
+            notes.validate()?;
+            notes.retain(|line| ids.contains(&line) && !session.removed.contains(&line));
+            notes.write(&package)?;
+        }
         fs::write(package.join("feed-journal.jsonl"), bytes)?;
         fs::write(
             stage
@@ -756,6 +771,9 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
     store(&folder, "actors.json", &index.actors)?;
     store(&folder, "Cast.json", &index.cast)?;
     store(&folder, "ReviewedEntries.json", &index.reviewed)?;
+    for doc in &mut index.references {
+        doc.vault = None;
+    }
     references::Library::save(&folder, &index.references)?;
     let campaign = campaigns::install_import(root, stage.path(), index.campaign)?;
     Ok(Imported {

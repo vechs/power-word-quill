@@ -55,6 +55,7 @@ pub struct Plan {
 }
 
 pub enum Event {
+    Started(f64),
     Status(String),
     Incident(Incident),
     SpeakerActivity(Vec<String>),
@@ -668,6 +669,7 @@ fn record(
     store::write(&package.join("recording-start.json"), &captured_at)?;
     store::write(&package.join("recording-format.json"), &base_codec)?;
     let mut recorder = Recorder::new(audio.clone(), 0.)?;
+    let _ = events.send(Event::Started(captured_at));
     let mut discord = None::<AudioInput>;
     let mut gates = [SpeechGate::default(), SpeechGate::default()];
     let mut next_frame = [None::<f64>; 2];

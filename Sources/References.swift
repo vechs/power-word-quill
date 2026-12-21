@@ -76,14 +76,40 @@ final class ReferenceLibrary: @unchecked Sendable {
         ]))
     }
 
+    private static func pages(_ url: URL) throws -> [String] {
+        guard let pdf = PDFDocument(url: url), !pdf.isLocked else {
+            throw AppError.message("Could not read \(url.lastPathComponent).")
+        }
+        return (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+    }
+
+    struct VaultScan: Decodable, Sendable {
+        let token: String
+        let pdfs: [String]
+    }
+
+    static func syncVault(_ vault: String?, folder: URL, previous: String?) throws -> (String, [String])? {
+        var fields: [String: Any] = ["folder": folder.path]
+        fields["vault"] = vault
+        fields["previous"] = previous
+        guard let scan: VaultScan = try RustTranscriptStorage.optionalValue("vault_scan", fields) else { return nil }
+        var pdfs: [String: [String]] = [:]
+        for path in scan.pdfs {
+            try Task.checkCancellation()
+            pdfs[path] = try? pages(URL(fileURLWithPath: path))
+        }
+        try Task.checkCancellation()
+        fields["token"] = scan.token
+        fields["pdfs"] = pdfs
+        guard let warnings: [String] = try RustTranscriptStorage.optionalValue("vault_sync", fields) else { return nil }
+        return (scan.token, warnings)
+    }
+
     static func importing(_ urls: [URL], into folder: URL) throws -> ReferenceLibrary {
         let files: [[String: Any]] = try urls.map { url in
             var fields: [String: Any] = ["path": url.path]
             if url.pathExtension.lowercased() == "pdf" {
-                guard let pdf = PDFDocument(url: url), !pdf.isLocked else {
-                    throw AppError.message("Could not read \(url.lastPathComponent).")
-                }
-                fields["pdf_pages"] = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+                fields["pdf_pages"] = try pages(url)
             }
             return fields
         }

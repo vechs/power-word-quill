@@ -105,6 +105,10 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     )?;
     let line = json!({"session":id,"id":Uuid::new_v4(),"speaker":"B","text":"Legacy","time":51.5,"sessionStart":50.,"source":"Discord"});
     archive::append_line(&folder, id, &line)?;
+    crate::chapters::request(
+        json!({"folder":folder,"session":id,"action":"save","kind":"scene","title":"Arrival","lineID":line["id"]}),
+    )?;
+    crate::chapters::request(json!({"folder":folder,"session":id,"action":"generate"}))?;
     let path = dir.path().join("test.zip");
     export(Export {
         destination: path.clone(),
@@ -118,6 +122,12 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     let result = import(dir.path(), &path)?;
     let target = dir.path().join(result.campaign.name);
     let imported = archive::load(&target.join(".callnotes"))?;
+    let notes = crate::chapters::request(
+        json!({"folder":target.join(".callnotes"),"session":id,"action":"load"}),
+    )?;
+    assert_eq!(notes["markers"][0]["title"], "Arrival");
+    assert_eq!(notes["markers"][0]["lineID"], line["id"]);
+    assert_eq!(notes["stale"], false);
     assert_eq!(imported, [line]);
     let records = fs::read_to_string(target.join(filename))?;
     assert!(records.starts_with(feed));
