@@ -679,6 +679,13 @@ struct WorkspaceView: View {
                     }
                 }
             }
+            if call.state == .live, let diagnostic = call.foundryDiagnostic {
+                Label(diagnostic, systemImage: call.foundryState == .reconnecting ? "arrow.clockwise" : "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(call.foundryState == .reconnecting ? Color.orange : .red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 26).padding(.vertical, 6)
+            }
             HStack {
                 Text("\(results.count) \(results.count == 1 ? "entry" : "entries")")
                 Spacer()
@@ -880,7 +887,8 @@ struct WorkspaceView: View {
     }
 
     private func panelRow(_ row: TranscriptPanelRow) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let eventColor = row.line.foundry?.isMarker == true ? Color.blue : .orange
+        return VStack(alignment: .leading, spacing: 0) {
             if let event = row.line.foundry {
                 FoundryEventBadge(event: event).padding(.top, 11)
             } else if row.startsPanel {
@@ -907,7 +915,7 @@ struct WorkspaceView: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(row.line.source == .foundry ? Color.orange.opacity(0.10) : Color.primary.opacity(0.045),
+        .background(row.line.source == .foundry ? eventColor.opacity(0.10) : Color.primary.opacity(0.045),
                     in: UnevenRoundedRectangle(
             topLeadingRadius: row.startsPanel ? 9 : 0,
             bottomLeadingRadius: row.endsPanel ? 9 : 0,

@@ -101,6 +101,7 @@ enum Dialog {
         parent: Box<Dialog>,
         url: Field,
         secret: String,
+        excluded: BTreeSet<String>,
         copied: bool,
     },
     Campaign {
@@ -3916,9 +3917,9 @@ impl Desktop {
                 )),
                 Some(button("confirm-empty","Permanently empty bin").on_click(cx.listener(|v,_,_,cx|v.empty_bin(true,cx))))
             ),
-            Dialog::Foundry {url, copied, ..} => (
+            Dialog::Foundry {url, copied, excluded, ..} => (
                 "Register FoundryVTT".into(),
-                self.foundry_form(url, *copied, cx),
+                self.foundry_form(url, *copied, excluded, cx),
                 Some(button("apply-foundry", "Use registration").on_click(cx.listener(|v, _, _, cx| {
                     v.finish_foundry_dialog(true, cx);
                 }))),
@@ -4675,6 +4676,9 @@ impl Render for Desktop {
                         )
                     })
                     .child(content)
+                    .when_some(self.live.as_ref().and_then(|live| live.foundry.diagnostic()), |view, message| {
+                        view.child(message)
+                    })
                     .child(
                         div()
                             .flex()

@@ -10,7 +10,24 @@ use std::path::Path;
 struct Config {
     url: String,
     secret: String,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    excluded: BTreeSet<String>,
 }
+
+const CATEGORIES: &[(&str, &str)] = &[
+    ("chat", "Chat"),
+    ("roll", "Other rolls"),
+    ("hero_point", "Hero Points"),
+    ("attack", "Attacks"),
+    ("damage", "Damage"),
+    ("healing", "Healing"),
+    ("spell", "Spells"),
+    ("check", "Checks"),
+    ("save", "Saves"),
+    ("action", "Actions"),
+    ("initiative", "Initiative"),
+    ("encounter", "Encounters"),
+];
 
 #[derive(Default)]
 pub(super) struct Registration {
@@ -57,8 +74,15 @@ impl Registration {
             .items_center()
             .gap_2()
             .child(
-                button("foundry-settings", "Register FoundryVTT")
-                    .on_click(cx.listener(|v, _, window, cx| v.foundry_dialog(window, cx))),
+                button(
+                    "foundry-settings",
+                    if self.registered() {
+                        "Edit FoundryVTT…"
+                    } else {
+                        "Register FoundryVTT"
+                    },
+                )
+                .on_click(cx.listener(|v, _, window, cx| v.foundry_dialog(window, cx))),
             )
             .when(self.current.is_some(), |row| {
                 row.child(label("Registered · connect during recording"))
@@ -102,6 +126,7 @@ impl Desktop {
                 Config {
                     url: String::new(),
                     secret,
+                    excluded: BTreeSet::new(),
                 }
             }
         };
@@ -112,13 +137,20 @@ impl Desktop {
             parent,
             url,
             secret: config.secret,
+            excluded: config.excluded,
             copied: false,
         });
         self.error = None;
         cx.notify();
     }
 
-    pub(super) fn foundry_form(&self, url: &Field, copied: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn foundry_form(
+        &self,
+        url: &Field,
+        copied: bool,
+        excluded: &BTreeSet<String>,
+        cx: &Context<Self>,
+    ) -> Div {
         let copy = button(
             "copy-foundry",
             if copied {
@@ -153,6 +185,21 @@ impl Desktop {
             .child(label("Use a trusted relay. Copy this campaign’s player token to the Call Notes module settings in Foundry. Keep it private.").whitespace_normal())
             .child(div().flex().items_center().gap_2().child(copy).child(rotate))
             .child(label("To revoke a token, replace or remove it in Foundry too.").whitespace_normal())
+            .child(label("Events to record"))
+            .child(div().flex().flex_wrap().gap_2().children(CATEGORIES.iter().map(|&(key, name)| {
+                let enabled = !excluded.contains(key);
+                let caption = format!("{}  {name}", if enabled { "☑" } else { "☐" });
+                button(SharedString::from(format!("foundry-filter-{key}")), caption)
+                    .w(px(168.))
+                    .when(enabled, |button| button.text_color(color(GREEN)).bg(color(SELECTED)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if let Some(Dialog::Foundry { excluded, .. }) = &mut view.dialog {
+                            if !excluded.remove(key) { excluded.insert(key.to_owned()); }
+                        }
+                        cx.notify();
+                    }))
+            })))
+            .child(label("Only events shared by your Foundry module can be recorded. Encounters include start, end, rounds and visible player turns.").whitespace_normal())
             .child(label("Save the campaign to apply changes. Choose Connect Foundry while recording. A GM must be online.").whitespace_normal())
     }
 
@@ -161,6 +208,7 @@ impl Desktop {
         let Some(Dialog::Foundry {
             url,
             secret,
+            excluded,
             parent,
             ..
         }) = &self.dialog
@@ -171,6 +219,7 @@ impl Desktop {
             let config = Config {
                 url: url.read(cx).as_str().trim().to_owned(),
                 secret: secret.clone(),
+                excluded: excluded.clone(),
             };
             let Dialog::Campaign { foundry, .. } = &**parent else {
                 return false;
@@ -202,6 +251,7 @@ enum State {
     #[default]
     Disconnected,
     Connecting,
+    Reconnecting,
     Connected,
     Error,
 }
@@ -217,6 +267,7 @@ struct Drain {
 pub(super) struct Link {
     clock: Option<(f64, Instant)>,
     state: State,
+    reason: Option<String>,
     breaks: Vec<(f64, Option<f64>)>,
     seen: BTreeSet<String>,
 }
@@ -240,7 +291,24 @@ impl Link {
         }
     }
     fn active(&self) -> bool {
-        matches!(self.state, State::Connecting | State::Connected)
+        matches!(
+            self.state,
+            State::Connecting | State::Connected | State::Reconnecting
+        )
+    }
+
+    pub(super) fn diagnostic(&self) -> Option<Div> {
+        self.reason.as_ref().map(|message| {
+            label(message.clone())
+                .px_6()
+                .py_2()
+                .whitespace_normal()
+                .text_color(color(if self.state == State::Reconnecting {
+                    FOUNDRY
+                } else {
+                    DANGER
+                }))
+        })
     }
     // Arrival time, not the UI tick, determines whether an event falls inside a break.
     fn line(&mut self, session: Uuid, mut raw: Value) -> Option<Line> {
@@ -290,6 +358,7 @@ impl ActiveRecording {
         if self.foundry.active() {
             let _ = self.relay("disconnect");
             self.foundry.state = State::Disconnected;
+            self.foundry.reason = None;
         }
     }
 }
@@ -303,6 +372,7 @@ impl Desktop {
         let disconnect = live.foundry.active();
         let label = match live.foundry.state {
             State::Connecting => "Connecting Foundry · Cancel",
+            State::Reconnecting => "Cancel Foundry retry",
             State::Connected if live.control.paused => "Foundry paused · Disconnect",
             State::Connected => "Disconnect Foundry",
             State::Error => "Retry Foundry",
@@ -324,9 +394,12 @@ impl Desktop {
                         match live.relay("connect") {
                             Ok(_) => {
                                 live.foundry.state = State::Connecting;
-                                v.error = None;
+                                live.foundry.reason = None;
                             }
-                            Err(error) => v.error = Some(format!("Foundry · {error}")),
+                            Err(error) => {
+                                live.foundry.state = State::Error;
+                                live.foundry.reason = Some(format!("Foundry · {error}"));
+                            }
                         }
                     }
                     cx.notify();
@@ -346,16 +419,18 @@ impl Desktop {
             Ok(batch) => batch,
             Err(error) => {
                 live.disconnect_foundry();
-                self.error = Some(format!("Foundry · {error}"));
+                live.foundry.state = State::Error;
+                live.foundry.reason = Some(format!("Foundry · {error}"));
                 cx.notify();
                 return;
             }
         };
-        if live.foundry.state != batch.state {
-            live.foundry.state = batch.state;
-            if let Some(message) = batch.error {
-                self.error = Some(format!("Foundry · {message}"));
+        if live.foundry.state != batch.state || live.foundry.reason != batch.error {
+            if batch.state == State::Error {
+                live.disconnect_foundry();
             }
+            live.foundry.state = batch.state;
+            live.foundry.reason = batch.error;
             cx.notify();
         }
         let lines: Vec<_> = batch
@@ -381,8 +456,15 @@ impl Desktop {
             "save" => "Save",
             "initiative" => "Initiative",
             "healing" => "Healing",
+            "encounter_start" | "encounter_end" => "Encounter",
+            "round" => "Round",
+            "turn" => "Turn",
             _ => "Action",
         };
+        let marker = matches!(
+            event.kind.as_str(),
+            "encounter_start" | "encounter_end" | "round" | "turn"
+        );
         let who = event.token.as_ref().map_or_else(
             || event.user.clone(),
             |token| format!("{} · {}", event.user, token),
@@ -392,6 +474,9 @@ impl Desktop {
             .flex_col()
             .gap_2()
             .p_3()
+            .when(marker, |row| {
+                row.border_l_2().border_color(color(ENCOUNTER))
+            })
             .child(
                 div()
                     .flex()
@@ -401,12 +486,17 @@ impl Desktop {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(color(FOUNDRY))
+                            .text_color(color(if marker { ENCOUNTER } else { FOUNDRY }))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(format!("◆ FoundryVTT · {kind}")),
+                            .child(format!(
+                                "{} FoundryVTT · {kind}",
+                                if marker { "⚑" } else { "◆" }
+                            )),
                     )
                     .child(label(store::clock(line.time)))
-                    .child(label(who).whitespace_normal())
+                    .when(!marker || event.kind == "turn", |row| {
+                        row.child(label(who).whitespace_normal())
+                    })
                     .child(div().flex_1())
                     .when(!self.selection.active(), |row| {
                         row.child(
@@ -442,6 +532,32 @@ mod tests {
     }
 
     #[test]
+    fn reconnecting_stays_cancellable_and_preserves_timing() {
+        let retry: Drain = serde_json::from_value(json!({
+            "state": "reconnecting", "error": "Retrying in 2s.", "events": []
+        }))
+        .unwrap();
+        let mut link = Link {
+            state: retry.state,
+            reason: retry.error,
+            ..Link::default()
+        };
+        assert!(link.active());
+        assert_eq!(link.reason.as_deref(), Some("Retrying in 2s."));
+        let start = Instant::now();
+        link.started(100., start, false);
+        link.pause(true, start + Duration::from_secs(2));
+        link.pause(false, start + Duration::from_secs(7));
+        let marker = json!({"id":"round1","kind":"round","user":"Encounter","text":"Round 1","received":109.});
+        let id = Uuid::new_v4();
+        let line = link.line(id, marker.clone()).unwrap();
+        assert_eq!(line.recording_offset, Some(4.));
+        assert_eq!(line.foundry.unwrap().kind, "round");
+        link.state = State::Connected;
+        assert!(link.line(id, marker).is_none());
+    }
+
+    #[test]
     fn registering_a_new_endpoint_needs_a_new_credential() -> StorageResult<()> {
         let dir = tempfile::tempdir()?;
         let folder = dir.path().join("Adventure/.callnotes");
@@ -450,6 +566,7 @@ mod tests {
         let mut config = Config {
             url: "https://example.org/first".into(),
             secret: generate()?,
+            excluded: BTreeSet::from(["chat".into(), "encounter".into()]),
         };
         draft.validate(&config)?;
         draft.current = Some(config.clone());
@@ -458,6 +575,7 @@ mod tests {
         draft.save(&folder)?;
         let mut saved = Registration::load(&folder)?;
         assert!(saved.registered());
+        assert_eq!(saved.current.as_ref().unwrap().excluded, config.excluded);
         config.url = "https://example.org/second".into();
         assert!(saved.validate(&config).is_err());
         config.secret = generate()?;
