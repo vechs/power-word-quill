@@ -15,6 +15,10 @@ struct ReferenceImport {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    MergeTracks {
+        output: PathBuf,
+        parts: Vec<(PathBuf, u64)>,
+    },
     DefaultRoot,
     RenameSession {
         folder: PathBuf,
@@ -146,6 +150,9 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             name,
         } => json!(archive::rename_session(&folder, session, &name)?),
         Request::ZipImport { root, path } => json!(crate::transfer::import(&root, &path)?),
+        Request::MergeTracks { output, parts } => {
+            json!(crate::recording::merge_tracks(&output, &parts)?)
+        }
         Request::DefaultRoot => json!(campaigns::default_root()?),
         Request::CampaignList { root } => json!(campaigns::load(&root)?),
         Request::CampaignCreate {

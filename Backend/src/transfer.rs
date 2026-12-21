@@ -93,6 +93,8 @@ struct Merge {
 
 #[derive(Serialize, Deserialize)]
 struct Recording {
+    #[serde(default)]
+    separated: bool,
     name: String,
     start: f64,
 }
@@ -275,9 +277,29 @@ pub fn export(request: Export) -> StorageResult<()> {
             let name = format!("{}/recording.{codec}", id.to_string().to_uppercase());
             entries.push(Entry::File {
                 name: name.clone(),
-                path,
+                path: path.clone(),
             });
-            index.recordings.insert(id, Recording { name, start });
+            let separated = crate::recording::open_tracks(&path)?.is_some();
+            if separated {
+                for path in crate::recording::track_paths(&path) {
+                    entries.push(Entry::File {
+                        name: format!(
+                            "{}/{}",
+                            id.to_string().to_uppercase(),
+                            path.file_name().unwrap().to_string_lossy()
+                        ),
+                        path,
+                    });
+                }
+            }
+            index.recordings.insert(
+                id,
+                Recording {
+                    name,
+                    start,
+                    separated,
+                },
+            );
             break;
         }
     }
@@ -413,6 +435,7 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
             recordings.insert(
                 source,
                 Recording {
+                    separated: false,
                     name: name.clone(),
                     start,
                 },
@@ -668,6 +691,21 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
         let package = archive::prepare_package(&base, id)?;
         let output = File::create_new(package.join(format!("recording.{codec}")))?;
         copy(&mut zip, &recording.name, MAX_TOTAL, output)?;
+        if recording.separated {
+            let mix = package.join(format!("recording.{codec}"));
+            for path in crate::recording::track_paths(&mix) {
+                let name = format!(
+                    "{}/{}",
+                    id.to_string().to_uppercase(),
+                    path.file_name().unwrap().to_string_lossy()
+                );
+                if !used.insert(name.clone()) {
+                    return Err(invalid("Duplicate isolated recording."));
+                }
+                copy(&mut zip, &name, MAX_TOTAL, File::create_new(path)?)?;
+            }
+            crate::recording::open_tracks(&mix)?;
+        }
         store(&package, "recording-start.json", &recording.start)?;
         store(&package, "recording-format.json", &codec)?;
     }
