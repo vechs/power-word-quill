@@ -11,7 +11,15 @@ struct FoundryEvent: Codable, Sendable, Equatable {
     let text: String
     let total: Int32?
 
-    var label: String { kind == "hero_point" ? "Hero Point reroll" : kind.capitalized }
+    var isMarker: Bool { ["encounter_start", "encounter_end", "round", "turn"].contains(kind) }
+
+    var label: String {
+        switch kind {
+        case "hero_point": "Hero Point reroll"
+        case "encounter_start", "encounter_end": "Encounter"
+        default: kind.capitalized
+        }
+    }
 
     func line(session: UUID, start: Date, received: Date, timeline: CaptureTimeline) -> TranscriptLine? {
         guard received >= start, let time = timeline.recordingTime(for: received.timeIntervalSinceReferenceDate) else {
@@ -26,6 +34,7 @@ struct FoundryEvent: Codable, Sendable, Equatable {
 struct FoundryRegistration: Codable, Sendable, Equatable {
     let url: String
     let secret: String
+    var excluded: [String]? = nil
 
     static func generate() throws -> String {
         try RustTranscriptStorage.value("foundry", ["input": ["action": "generate"]])
@@ -52,7 +61,7 @@ struct FoundryStream {
     let folder: URL
     let session: UUID
 
-    enum State: String, Decodable { case connecting, connected, disconnected, error }
+    enum State: String, Decodable { case connecting, reconnecting, connected, disconnected, error }
 
     struct Receipt: Decodable {
         let event: FoundryEvent
@@ -95,6 +104,14 @@ struct FoundryRegistrationSheet: View {
     @ViewState private var secret = ""
     @ViewState private var copied = false
     @ViewState private var failure: String?
+    @ViewState private var excluded = Set<String>()
+
+    private static let categories = [
+        ("chat", "Chat"), ("roll", "Other rolls"), ("hero_point", "Hero Points"),
+        ("attack", "Attacks"), ("damage", "Damage"), ("healing", "Healing"),
+        ("spell", "Spells"), ("check", "Checks"), ("save", "Saves"),
+        ("action", "Actions"), ("initiative", "Initiative"), ("encounter", "Encounters"),
+    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -117,6 +134,20 @@ struct FoundryRegistrationSheet: View {
             Text("Use a trusted relay. Paste this token in your player settings in the Foundry module. Save the campaign, then choose Connect Foundry during a recording.")
             Text("Regenerating or removing a token here does not revoke it in Foundry. Replace or clear the module’s player token too.")
                 .font(.callout).foregroundStyle(.secondary)
+            Divider()
+            Text("Events to record").font(.headline)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 8) {
+                ForEach(Self.categories, id: \.0) { kind, name in
+                    Toggle(name, isOn: Binding(
+                        get: { !excluded.contains(kind) },
+                        set: { enabled in
+                            if enabled { excluded.remove(kind) } else { excluded.insert(kind) }
+                        }
+                    )).toggleStyle(.checkbox)
+                }
+            }
+            Text("Only events shared by your Foundry module can be recorded. Encounters include start, end, rounds and visible player turns.")
+                .font(.callout).foregroundStyle(.secondary)
             if let failure { Text(failure).foregroundStyle(.red) }
             HStack {
                 if registration != nil {
@@ -126,7 +157,8 @@ struct FoundryRegistrationSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done") {
                     do {
-                        let draft = FoundryRegistration(url: url.trimmingCharacters(in: .whitespacesAndNewlines), secret: secret)
+                        let draft = FoundryRegistration(url: url.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                        secret: secret, excluded: excluded.isEmpty ? nil : excluded.sorted())
                         if let registration, draft.url != registration.url, draft.secret == registration.secret {
                             throw AppError.message("Regenerate the player token before changing the relay URL. This keeps the old token private.")
                         }
@@ -142,6 +174,7 @@ struct FoundryRegistrationSheet: View {
             if let registration {
                 url = registration.url
                 secret = registration.secret
+                excluded = Set(registration.excluded ?? [])
             } else { generate() }
         }
     }
@@ -163,12 +196,17 @@ struct FoundryConnectionButton: View {
         case .connecting:
             Button("Connecting…", systemImage: "xmark.circle", action: call.stopFoundry)
                 .buttonStyle(.borderless).help("Cancel Foundry connection")
+        case .reconnecting:
+            Button("Cancel Foundry retry", systemImage: "xmark.circle", action: call.stopFoundry)
+                .buttonStyle(.borderless).foregroundStyle(.orange)
+                .help("Stop automatic reconnection for this recording")
         case .connected:
             Button(call.capturePaused ? "Foundry paused" : "Disconnect Foundry",
                    systemImage: "checkmark.circle.fill", action: call.stopFoundry)
                 .buttonStyle(.borderless).foregroundStyle(.green).help("Disconnect Foundry")
         case .disconnected, .error:
-            Button("Connect Foundry", systemImage: "die.face.5", action: call.connectFoundry)
+            Button(call.foundryState == .error ? "Retry Foundry" : "Connect Foundry",
+                   systemImage: "die.face.5", action: call.connectFoundry)
                 .disabled(call.capturePaused)
                 .help("Receive public Foundry events for this recording. The GM must be online.")
         }
@@ -180,14 +218,17 @@ struct FoundryEventBadge: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Label("Foundry · " + event.label, systemImage: event.kind == "chat" ? "bubble.left" : "die.face.5.fill")
+            Label("Foundry · " + event.label, systemImage: event.isMarker ? "flag.fill" : event.kind == "chat" ? "bubble.left" : "die.face.5.fill")
                 .font(.caption.weight(.bold))
                 .padding(.horizontal, 7).padding(.vertical, 4)
-                .background(.orange.opacity(0.18), in: Capsule())
-            Text(event.user).font(.system(size: 14, weight: .semibold))
+                .background((event.isMarker ? Color.blue : .orange).opacity(0.18), in: Capsule())
+            if !event.isMarker || event.kind == "turn" {
+                Text(event.user).font(.system(size: 14, weight: .semibold))
+            }
             if let token = event.token {
                 Text("· " + token).foregroundStyle(.secondary)
             }
+            if event.isMarker { Rectangle().fill(.blue.opacity(0.45)).frame(height: 1) }
         }
     }
 }

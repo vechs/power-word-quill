@@ -196,6 +196,10 @@ do {
     try config.validate()
     try FoundryRegistration.save(config, to: archive.folder)
     check(try FoundryRegistration.load(from: archive.folder) == config, "Campaign registration persists")
+    var filtered = config
+    filtered.excluded = ["chat", "encounter"]
+    try FoundryRegistration.save(filtered, to: archive.folder)
+    check(try FoundryRegistration.load(from: archive.folder) == filtered, "Per-campaign Foundry exclusions persist")
     do {
         try FoundryRegistration(url: "http://relay.example.org", secret: secret).validate()
         check(false, "Refuse plaintext relay connections")

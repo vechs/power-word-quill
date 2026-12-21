@@ -405,6 +405,9 @@ do {
     let receipt = batch.events[0]
     let event = receipt.event
     check(batch.state == .connected && event.label == "Hero Point reroll", "Foundry hero point event")
+    let pending = try JSONDecoder().decode(FoundryStream.Batch.self, from: Data(
+        #"{"state":"reconnecting","error":"Publisher offline. Retrying in 4s.","events":[]}"#.utf8))
+    check(pending.state == .reconnecting && pending.error?.contains("4s") == true, "Foundry retry diagnostics")
     var timeline = CaptureTimeline()
     timeline.setPaused(true, at: start.timeIntervalSinceReferenceDate + 4)
     let paused = start.addingTimeInterval(12)
@@ -441,5 +444,20 @@ do {
           "Reopen a Foundry event with a manual entry anchored after it")
     let export = ObsidianExport(lines: recovered, references: ReferenceLibrary())!
     check(export.markdown.contains("Foundry · Hero Point reroll"), "Standalone export identifies Foundry events")
+    let markers = [("encounter_start", "Encounter started"), ("round", "Round 1"),
+                   ("turn", "Player turn"), ("encounter_end", "Encounter ended")]
+    for (offset, (kind, text)) in markers.enumerated() {
+        let marker = FoundryEvent(id: kind, kind: kind, user: kind == "turn" ? "Archie" : "Encounter",
+                                  token: nil, text: text, total: nil)
+        check(marker.isMarker && !event.isMarker && !marker.label.contains("_"), "Distinct encounter timeline markers")
+        let arrival = row.time.addingTimeInterval(Double(offset + 1))
+        let entry = marker.line(session: sid, start: start, received: arrival, timeline: timeline)!
+        try reopened.addSpeech(entry, publishAt: start)
+    }
+    _ = try reopened.publishDue(now: start)
+    let markerFeed = try decode(Data(contentsOf: output)).suffix(markers.count)
+    check(markerFeed.allSatisfy { $0["type"] as? String == "foundry" }, "Encounter markers stay on the Foundry timeline")
+    check(try storage.load().suffix(markers.count).compactMap { $0.foundry?.kind } == markers.map(\.0), "Encounter markers survive restart")
+    check(try ChapterBook.request(.load, folder: folder, session: sid).markers.isEmpty, "Encounter markers never create chapters")
     print("PASS: Foundry event schema, hidden timing, pause, merge boundaries, immutable events and manual inserts")
 }

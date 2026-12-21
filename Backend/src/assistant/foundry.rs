@@ -77,6 +77,7 @@ fn suggest(row: &Row, nearby: &[(f64, &Event)]) -> Option<(String, String)> {
     }
     let names: BTreeSet<_> = nearby
         .iter()
+        .filter(|(_, ev)| !ev.is_boundary())
         .flat_map(|(_, ev)| ev.token.iter().chain(std::iter::once(&ev.user)))
         .flat_map(|name| WORD.find_iter(name).map(|m| m.as_str()))
         .collect();

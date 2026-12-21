@@ -21,6 +21,7 @@ pub(super) const DANGER: Tint = Tint(0xffc2b4, 0x9e2d21);
 pub(super) const ACCENT_HOVER: Tint = Tint(0xc6ead6, 0x104d36);
 pub(super) const SELECTED: Tint = Tint(0x254737, 0xd8f1e3);
 pub(super) const FOUNDRY: Tint = Tint(0xffc47a, 0x8d4812);
+pub(super) const ENCOUNTER: Tint = Tint(0x97caff, 0x125b97);
 pub(super) const HIGHLIGHT: Tint = Tint(0x486d57, 0xafdec6);
 
 pub(super) fn color(tint: Tint) -> gpui::Rgba {
@@ -98,7 +99,7 @@ mod tests {
         for light in [true, false] {
             apply(light);
             for background in [BACKGROUND, SIDEBAR, PANEL, SELECTED] {
-                for text in [TEXT, MUTED, GREEN, DANGER] {
+                for text in [TEXT, MUTED, GREEN, DANGER, ENCOUNTER] {
                     let a = luminance(background);
                     let b = luminance(text);
                     assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
