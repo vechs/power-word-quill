@@ -71,6 +71,8 @@ struct Event {
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<Value>,
     publish_at: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit_group: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -192,6 +194,7 @@ fn snapshot(
             records.push(speech(records.len() + 1, &line).to_string());
             session.events.push(Event {
                 line_id,
+                edit_group: None,
                 publish_at: line["time"].as_f64().unwrap_or_default(),
                 line: Some(line),
             });
@@ -529,7 +532,26 @@ fn journal(
             })
             && (record["audio_session_id"].is_null()
                 || archive::line_id(&record, "audio_session_id").is_some())
-            && durations(&record["speaker_durations_ms"]);
+            && durations(&record["speaker_durations_ms"])
+            && (record["edit_source"].is_null() || record["edit_source"].is_string())
+            && record.get("merged_refs").is_none_or(|refs| {
+                event.line.is_none()
+                    && refs.as_array().is_some_and(|children| {
+                        let mut distinct = BTreeSet::new();
+                        children.iter().all(|child| {
+                            child.as_u64().is_some_and(|seq| {
+                                distinct.insert(seq)
+                                    && targets.get(&seq).is_some_and(|id| *id != event.line_id)
+                            })
+                        }) && (if children.is_empty() {
+                            record["merged_duration_ms"].is_null()
+                        } else {
+                            record["merged_duration_ms"]
+                                .as_i64()
+                                .is_some_and(|v| v >= 0)
+                        })
+                    })
+            });
         let link = match (
             record["type"].as_str(),
             record["manual"].as_u64(),

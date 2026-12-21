@@ -235,6 +235,15 @@ impl Desktop {
                         ),
                     )
                     .child(
+                        button("batch-merge", "Merge")
+                            .when(self.selection.ids.len() < 2, |b| {
+                                b.opacity(0.45).cursor_default().tab_stop(false)
+                            })
+                            .when(self.selection.ids.len() >= 2, |b| {
+                                b.on_click(cx.listener(|v, _, _, cx| v.merge_selection(cx)))
+                            }),
+                    )
+                    .child(
                         icon_button("batch-bin", "bin.svg", "Bin selected entries")
                             .on_click(cx.listener(|v, _, _, cx| v.apply_selection(None, None, cx))),
                     )

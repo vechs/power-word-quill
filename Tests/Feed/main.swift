@@ -320,3 +320,41 @@ do {
     check(try Data(contentsOf: portableFeed) == altered, "A conflict leaves published bytes alone")
 }
 print("PASS: cross-platform feed continuation and conflict detection")
+
+do {
+    let sid = UUID()
+    let folder = root.appendingPathComponent("merge-entries")
+    let scratch = try TranscriptArchive(folder: folder)
+    let journal = try scratch.journal(for: sid)
+    let output = TranscriptFeed.output(for: sid, folder: root)
+    let feed = try TranscriptFeed(journal: journal, output: output)
+    let rows = ["Efforts.", "and...", "deliberations."].enumerated().map { index, text in
+        TranscriptLine(id: UUID(), session: sid, sessionStart: start, time: start.addingTimeInterval(Double(index)),
+                       speaker: "Red", source: .discord, text: text, durationMs: 750, recordingOffset: Double(index))
+    }
+    for row in rows { try feed.addSpeech(row, publishAt: start) }
+    _ = try feed.publishDue(now: start)
+    let prefix = try Data(contentsOf: output)
+    let fields: [String: Any] = ["folder": folder.path, "session": sid.uuidString, "id": rows[0].id.uuidString]
+    let merged: TranscriptVersion = try RustTranscriptStorage.value("revision_merge",
+        fields.merging(["ids": rows.map { $0.id.uuidString }]) { _, value in value })
+    check(merged.text == "Efforts and deliberations." && merged.merged_refs == [2, 3], "Merged punctuation and sequence refs")
+    try feed.correct(rows[0], with: .text(merged.text), now: start, source: "Merge",
+                     merged: merged.merged_refs, duration: merged.merged_duration_ms)
+    _ = try feed.publishDue(now: start)
+    let visible = try scratch.load()
+    check(visible.count == 1 && visible[0].durationMs == 2750 && visible[0].id == rows[0].id, "Replayed merged duration")
+    let reopened = try TranscriptFeed(journal: journal, output: output)
+    try reopened.openOutput()
+    let history: [TranscriptVersion] = try RustTranscriptStorage.value("revision_history", fields)
+    check(history.map(\.seq) == [1, 4], "Merged edit history")
+    let undo: TranscriptVersion = try RustTranscriptStorage.value("revision_restore",
+        fields.merging(["seq": 1, "expected": 4]) { _, value in value })
+    try reopened.correct(rows[0], with: .text(undo.text), now: start, source: "Restore #1", merged: [])
+    _ = try reopened.publishDue(now: start)
+    let originals = try scratch.load()
+    let published = try Data(contentsOf: output)
+    check(published.starts(with: prefix) && originals.map(\.id) == rows.map(\.id), "Restored IDs, append-only feed")
+    check(originals[0].durationMs == 750 && originals[2].recordingOffset == 2, "Restored timing")
+    print("PASS: merged fragments, journal replay, undo, original audio waypoints")
+}

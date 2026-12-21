@@ -15,6 +15,7 @@ struct TranscriptLine: Codable, Identifiable, Sendable {
     var audioSessionID: UUID? = nil
     var recordingOffset: TimeInterval? = nil
     var originLineID: UUID? = nil
+    var absorbedIDs: [UUID]? = nil
 
     func sharesPanel(with other: Self) -> Bool {
         session == other.session && speaker == other.speaker && actor == other.actor
@@ -22,6 +23,9 @@ struct TranscriptLine: Codable, Identifiable, Sendable {
 
     static func hidingMergedCopies(_ lines: [Self], isBinned: (Self) -> Bool) -> [Self] {
         var shown = Set(lines.filter { $0.originLineID == nil && !isBinned($0) }.map(\.id))
+        for line in lines where line.originLineID == nil && !isBinned(line) {
+            if let ids = line.absorbedIDs { shown.formUnion(ids) }
+        }
         // An available original wins. If it is in the Bin, retain one visible copy.
         return lines.filter { line in
             guard let origin = line.originLineID else { return true }
@@ -169,7 +173,7 @@ struct TranscriptSession: Identifiable, Sendable {
 
 struct TranscriptHighlight: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
-    let lineID: UUID
+    var lineID: UUID
     let location: Int
     let length: Int
     var quote: String? = nil

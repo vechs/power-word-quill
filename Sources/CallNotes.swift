@@ -99,6 +99,7 @@ struct WorkspaceView: View {
 
     @ViewState private var editingCampaign: Campaign?
     @ViewState private var editingLine: TranscriptLine?
+    @ViewState private var historyLine: TranscriptLine?
     @ViewState private var reviewingSpeech: CallSession.RecoveredSpeech?
     @ViewState private var addActorForLine: UUID?
     @ViewState private var collapsedActorSections: Set<ActorSection> = []
@@ -256,6 +257,9 @@ struct WorkspaceView: View {
                 if let recording { playbackReference = PlaybackReference(owner: reviewScope, recording: recording) }
                 jumpToEntry(id)
             }, jump: jumpToPlayback, showAssistant: { showAssistant = true })
+        }
+        .sheet(item: $historyLine) { line in
+            RevisionSheet(call: call, line: line)
         }
         .sheet(item: $reviewingSpeech) { draft in
             TranscriptEditSheet(line: draft.preview, submitKey: call.transcriptSubmitKey,
@@ -783,6 +787,9 @@ struct WorkspaceView: View {
         return TranscriptSelectionBar(
             count: ids.count, speakers: call.speakerChoices, actors: call.actorChoices,
             correct: { call.correctSelection(ids, with: $0) },
+            merge: {
+                if call.mergeEntries(ids) { selection = TranscriptSelection() }
+            },
             bin: {
                 if call.setEntriesBinned(ids, true) { selection = TranscriptSelection() }
             },
@@ -888,6 +895,8 @@ struct WorkspaceView: View {
                         .help(line.time.formatted(date: .abbreviated, time: .standard))
                 }
                 Spacer()
+                Button("Revision history", systemImage: "clock.arrow.circlepath") { historyLine = line }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Revision history and undo")
                 actorMenu(for: line)
                 Button("Edit transcription", systemImage: "square.and.pencil") {
                     editingLine = line

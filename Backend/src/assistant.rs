@@ -47,6 +47,8 @@ struct Row {
     text: String,
     #[serde(rename = "originLineID", skip_serializing)]
     origin: Option<Uuid>,
+    #[serde(rename="absorbedIDs",default,skip_serializing)]
+    absorbed: Vec<Uuid>,
 }
 
 fn rows(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Row>> {
@@ -70,7 +72,7 @@ fn rows(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Row>> {
         let mut shown: HashSet<_> = visible
             .iter()
             .filter(|r| r.origin.is_none())
-            .map(|r| r.id)
+            .flat_map(|r| std::iter::once(r.id).chain(r.absorbed.iter().copied()))
             .collect();
         visible.retain(|r| r.origin.is_none_or(|id| shown.insert(id)));
     }

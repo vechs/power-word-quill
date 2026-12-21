@@ -1,0 +1,367 @@
+//! A merge is one correction to the first line. Its children remain in the
+//! journal, with their own timing, manual anchors and revision histories.
+use crate::{archive, bin_cleanup, invalid, StorageResult};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
+use uuid::Uuid;
+
+pub fn join(parts: &[String]) -> String {
+    let mut result = String::new();
+    for part in parts.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let first = part.chars().next().unwrap();
+        let previous = result.split_whitespace().last().unwrap_or("");
+        let abbreviation = matches!(
+            previous,
+            "Dr." | "Mr." | "St." | "Ms." | "Mrs." | "e.g." | "i.e."
+        ) || (previous.ends_with('.') && previous.chars().count() == 2);
+        let contraction = part.strip_prefix(['\'', '’']).is_some_and(|tail| {
+            matches!(
+                tail.split(|c: char| !c.is_alphabetic()).next(),
+                Some("s" | "re" | "ll" | "ve" | "m" | "d" | "t")
+            )
+        });
+        let continuation = first.is_lowercase() || ",.;:!?".contains(first) || contraction;
+        if continuation && !abbreviation {
+            if result.ends_with("...") || result.ends_with('…') {
+                result.truncate(result.trim_end_matches(['.', '…']).len());
+            } else if result.ends_with('.') {
+                result.pop();
+            }
+            if first == ',' && result.ends_with(',') {
+                result.pop();
+            }
+        }
+        if !result.is_empty()
+            && !result.ends_with([' ', '(', '[', '—', '-', '‘', '“'])
+            && !",.!?:;)]".contains(first)
+            && !contraction
+        {
+            result.push(' ');
+        }
+        result.push_str(part);
+    }
+    if result.ends_with(char::is_alphanumeric) {
+        result.push('.');
+    }
+    result
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Version {
+    pub seq: u64,
+    pub time: f64,
+    pub speaker: String,
+    pub actor: Option<String>,
+    pub text: String,
+    pub merged_refs: Vec<u64>,
+    pub merged_duration_ms: Option<u64>,
+    pub source: String,
+    pub batch: Option<Uuid>,
+}
+
+impl Version {
+    pub fn patch(&self, previous: &Version, source: &str) -> Value {
+        let mut patch = json!({"edit_source":source});
+        if self.text != previous.text {
+            patch["text"] = json!(self.text);
+        }
+        if self.actor != previous.actor {
+            patch["actor"] = json!(self.actor);
+        }
+        if self.speaker != previous.speaker {
+            patch["speaker"] = json!(self.speaker);
+        }
+        if self.merged_refs != previous.merged_refs {
+            patch["merged_refs"] = json!(self.merged_refs);
+            if let Some(duration) = self.merged_duration_ms {
+                patch["merged_duration_ms"] = json!(duration);
+            }
+        }
+        patch
+    }
+}
+
+pub fn history(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Vec<Version>> {
+    Ok(journal(folder, session, id)?.versions)
+}
+
+#[derive(Default)]
+struct Journal {
+    versions: Vec<Version>,
+    refs: HashMap<Uuid, u64>,
+    latest: HashMap<Uuid, u64>,
+}
+
+fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
+    let path = archive::package(folder, session).join("feed-journal.jsonl");
+    let mut state = Journal::default();
+    for bytes in archive::read_complete_lines(&path)? {
+        let entry: Value = serde_json::from_str(&bytes)?;
+        let Some(line) = archive::line_id(&entry, "lineID") else {
+            continue;
+        };
+        let record = &entry["record"];
+        let seq = record["seq"]
+            .as_u64()
+            .ok_or_else(|| invalid("Missing sequence."))?;
+        if !entry["line"].is_null() {
+            state.refs.insert(line, seq);
+        }
+        state.latest.insert(line, seq);
+        if line != id {
+            continue;
+        }
+        let mut v = if let Some(previous) = state.versions.last() {
+            previous.clone()
+        } else {
+            Version {
+                seq,
+                time: 0.,
+                speaker: String::new(),
+                actor: None,
+                text: String::new(),
+                merged_refs: vec![],
+                merged_duration_ms: None,
+                source: String::new(),
+                batch: None,
+            }
+        };
+        v.seq = seq;
+        v.batch = archive::line_id(&entry, "editGroup");
+        v.time = entry["publishAt"].as_f64().unwrap_or_default();
+        v.source = record["edit_source"]
+            .as_str()
+            .unwrap_or(if state.versions.is_empty() {
+                "Original"
+            } else if v.batch.is_some() {
+                "Bulk edit"
+            } else {
+                "Edit"
+            })
+            .to_owned();
+        if let Some(s) = record["text"].as_str() {
+            v.text = s.into();
+        }
+        if let Some(s) = record["speaker"].as_str() {
+            v.speaker = s.into();
+        }
+        if let Some(actor) = record.get("actor") {
+            v.actor = actor.as_str().map(str::to_owned);
+        }
+        if let Some(children) = record.get("merged_refs") {
+            v.merged_refs = serde_json::from_value(children.clone())?;
+            v.merged_duration_ms = record["merged_duration_ms"].as_u64();
+        }
+        state.versions.push(v);
+    }
+    Ok(state)
+}
+
+// Return the ordered IDs only after checking the actual archive, so a search
+// filter cannot accidentally join two lines across intervening dialogue.
+fn block(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Vec<Value>> {
+    let binned = bin_cleanup::ids(&archive::package(folder, session).join("binned-entries.json"))?;
+    let rows = archive::load_scope(folder, Some(session))?;
+    let visible: Vec<_> = rows
+        .iter()
+        .filter(|r| archive::line_id(r, "id").is_some_and(|id| !binned.contains(&id)))
+        .collect();
+    if ids.len() < 2 || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+        return Err(invalid("Select at least two different entries."));
+    }
+    let block = visible
+        .windows(ids.len())
+        .find(|block| {
+            block
+                .iter()
+                .zip(ids)
+                .all(|(r, id)| archive::line_id(r, "id") == Some(*id))
+        })
+        .ok_or_else(|| {
+            invalid("Select consecutive entries from one session, including any hidden by search.")
+        })?;
+    if block.iter().any(|r| {
+        r["speaker"] != block[0]["speaker"]
+            || r["actor"] != block[0]["actor"]
+            || r["audioSessionID"] != block[0]["audioSessionID"]
+    }) {
+        return Err(invalid(
+            "Merge entries from one speaker, actor and recording. Adjust the selection first.",
+        ));
+    }
+    Ok(block.iter().map(|row| (*row).clone()).collect())
+}
+
+pub fn merge(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Version> {
+    let rows = block(folder, session, ids)?;
+    let mut state = journal(folder, session, ids[0])?;
+    let mut next = state
+        .versions
+        .pop()
+        .ok_or_else(|| invalid("No original speech."))?;
+    let mut parts = Vec::new();
+    let mut span = 0;
+    let anchor = &rows[0];
+    for (&id, row) in ids.iter().zip(&rows) {
+        parts.push(row["text"].as_str().unwrap_or_default().to_string());
+        let delta = match (
+            row["recordingOffset"].as_f64(),
+            anchor["recordingOffset"].as_f64(),
+        ) {
+            (Some(a), Some(b)) => a - b,
+            _ => {
+                row["time"].as_f64().unwrap_or_default()
+                    - anchor["time"].as_f64().unwrap_or_default()
+            }
+        };
+        span = span.max(
+            ((delta * 1000.).round() as u64)
+                .saturating_add(row["durationMs"].as_u64().unwrap_or_default()),
+        );
+        if id != ids[0] {
+            next.merged_refs.push(
+                *state
+                    .refs
+                    .get(&id)
+                    .ok_or_else(|| invalid("Missing entry sequence."))?,
+            );
+        }
+    }
+    next.merged_duration_ms = Some(span);
+    next.text = join(&parts);
+    if next.text.is_empty() {
+        return Err(invalid("Select at least one non-empty entry."));
+    }
+    Ok(next)
+}
+
+/// Redoing a merge must not hide a newer edit, an unrelated intervening
+/// line, or a fragment that has since been independently removed.
+pub fn restore(
+    folder: &Path,
+    session: Uuid,
+    id: Uuid,
+    seq: u64,
+    expected: u64,
+) -> StorageResult<Version> {
+    let state = journal(folder, session, id)?;
+    let current = state
+        .versions
+        .last()
+        .filter(|v| v.seq == expected)
+        .ok_or_else(|| invalid("This entry changed. Reopen its history."))?;
+    let desired = state
+        .versions
+        .iter()
+        .find(|v| v.seq == seq)
+        .ok_or_else(|| invalid("The chosen version no longer exists."))?;
+    if !current.merged_refs.starts_with(&desired.merged_refs) {
+        let extra = desired
+            .merged_refs
+            .strip_prefix(&current.merged_refs[..])
+            .ok_or_else(|| invalid("Restore the unmerged version first."))?;
+        let reverse: HashMap<_, _> = state.refs.iter().map(|(&id, &seq)| (seq, id)).collect();
+        let mut ids = vec![id];
+        for child in extra {
+            let child = reverse
+                .get(child)
+                .ok_or_else(|| invalid("Missing merged entry."))?;
+            if state.latest[child] > seq {
+                return Err(invalid(
+                    "A fragment was edited. Select the entries and merge again.",
+                ));
+            }
+            ids.push(*child);
+        }
+        block(folder, session, &ids)?;
+    }
+    Ok(desired.clone())
+}
+
+/// Group identity is private journal metadata. External consumers still get
+/// exactly one ordinary field correction per affected sequence.
+#[derive(Serialize)]
+pub struct Inverse {
+    pub id: Uuid,
+    pub field: String,
+    pub value: Option<String>,
+}
+
+pub fn undo_group(folder: &Path, session: Uuid, group: Uuid) -> StorageResult<Vec<Inverse>> {
+    let pkg = archive::package(folder, session);
+    let binned = bin_cleanup::ids(&pkg.join("binned-entries.json"))?;
+    let mut visible: HashSet<_> = archive::load_scope(folder, Some(session))?
+        .iter()
+        .filter_map(|line| archive::line_id(line, "id"))
+        .collect();
+    let mut result = Vec::new();
+    let mut values = HashMap::new();
+    let mut changed = HashSet::new();
+    for bytes in archive::read_complete_lines(&pkg.join("feed-journal.jsonl"))? {
+        let entry: Value = serde_json::from_str(&bytes)?;
+        let Some(id) = archive::line_id(&entry, "lineID") else {
+            continue;
+        };
+        if changed.contains(&id) {
+            return Err(invalid(
+                "A later change affects this group. Restore individual versions instead.",
+            ));
+        }
+        let record = &entry["record"];
+        let matches = archive::line_id(&entry, "editGroup") == Some(group);
+        for field in ["actor", "speaker"] {
+            let Some(value) = record.get(field) else {
+                continue;
+            };
+            let old = values.insert((id, field), value.as_str().map(str::to_owned));
+            if matches {
+                if !visible.remove(&id) || binned.contains(&id) || !changed.insert(id) {
+                    return Err(invalid(
+                        "One or more entries in this edit are no longer available.",
+                    ));
+                }
+                let value = old.ok_or_else(|| invalid("No previous value in the journal."))?;
+                result.push(Inverse {
+                    id,
+                    field: field.to_string(),
+                    value,
+                });
+            }
+        }
+    }
+    if result.is_empty() {
+        return Err(invalid("This edit group was not found."));
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn joins_contractions_and_respects_sentence_breaks() {
+        assert_eq!(
+            join(&["  We.", "’ll", "ask Dr.", "Jones", "?", "I", "'m ready!"].map(String::from)),
+            "We’ll ask Dr. Jones? I'm ready!"
+        );
+    }
+    #[test]
+    fn jury_fragments() {
+        let parts = [
+            "Efforts.",
+            "and...",
+            "deliberations that they have presented to the jury.",
+            "I can confirm the jury has delivered their",
+            "verdict",
+            "and I will deliver the charges accordingly.",
+            "I would also like to thank the witnesses.",
+            "and their testimonies.",
+            "as they were significant contributions to the deciding of what",
+        ];
+        assert_eq!(join(&parts.map(String::from)),"Efforts and deliberations that they have presented to the jury. I can confirm the jury has delivered their verdict and I will deliver the charges accordingly. I would also like to thank the witnesses and their testimonies as they were significant contributions to the deciding of what.");
+    }
+}
