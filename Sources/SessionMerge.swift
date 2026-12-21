@@ -98,6 +98,7 @@ struct SessionMerge: Sendable {
         let writer = try FileHandle(forWritingTo: combined)
         var bases: [UUID: TimeInterval] = [:]
         var bytes = 0
+        var trackParts: [[Any]] = []
         defer { try? writer.close() }
         for (id, recording) in sources {
             let raw = staging.appendingPathComponent(id.uuidString + ".pcm")
@@ -105,14 +106,17 @@ struct SessionMerge: Sendable {
             try RecordingConversion.decodePCM(recording.url, to: raw)
             let input = try FileHandle(forReadingFrom: raw)
             defer { try? input.close() }
+            let start = bytes
             bases[id] = Double(bytes) / 32_000
             while let chunk = try input.read(upToCount: 256 * 1024), !chunk.isEmpty {
                 try writer.write(contentsOf: chunk)
                 bytes += chunk.count
             }
+            trackParts.append([recording.url.path, bytes - start])
         }
         try writer.synchronize()
         try RecordingConversion.transcode(combined, to: output, codec: codec, inputIsRaw: true)
+        try RustTranscriptStorage.execute("merge_tracks", ["output": output.path, "parts": trackParts])
         return bases
     }
 }

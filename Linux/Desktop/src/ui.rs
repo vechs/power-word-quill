@@ -133,6 +133,7 @@ struct ActiveRecording {
 }
 
 struct Playback {
+    separated: bool,
     session: Uuid,
     path: PathBuf,
     duration: f64,
@@ -221,6 +222,8 @@ pub struct Desktop {
     writer: store::LiveWriter,
     feeds: BTreeMap<Uuid, Library>,
     player: Option<Child>,
+    mixer: media::Mixer,
+    gain_drag: Option<(usize, gpui::Bounds<gpui::Pixels>)>,
     playback: Option<Playback>,
     status: String,
     error: Option<String>,
@@ -397,6 +400,8 @@ impl Desktop {
             writer: Default::default(),
             feeds: BTreeMap::new(),
             player: None,
+            mixer: Default::default(),
+            gain_drag: None,
             playback: None,
             status: "Ready".into(),
             error,
@@ -1339,8 +1344,10 @@ impl Desktop {
         {
             return;
         }
-        let duration = media::recording_duration(&path).unwrap_or(f64::INFINITY);
+        let separated = media::track_duration(&path);
+        let duration = separated.unwrap_or_else(|| media::recording_duration(&path).unwrap_or(f64::INFINITY));
         self.playback = Some(Playback {
+            separated: separated.is_some(),
             session,
             path,
             duration,
@@ -1477,6 +1484,7 @@ impl Desktop {
                 &playback.path,
                 playback.position,
                 self.settings.output_device.as_deref(),
+                self.mixer.clone(),
             );
             self.player = self.result(result, cx);
             if self.player.is_some() {
@@ -1552,78 +1560,159 @@ impl Desktop {
         }
     }
 
+    fn set_gain(&mut self, x: gpui::Pixels, cx: &mut Context<Self>) {
+        let Some((index, bounds)) = self.gain_drag else {
+            return;
+        };
+        if bounds.size.width <= px(0.) {
+            return;
+        }
+        let fraction = ((x - bounds.left()) / bounds.size.width).clamp(0., 1.);
+        self.mixer.lock().unwrap_or_else(|e| e.into_inner()).gain[index] =
+            (fraction * 100.).round() as u8;
+        cx.notify();
+    }
+
+    fn gain_control(&self, index: usize, cx: &Context<Self>) -> Div {
+        let levels = *self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let gain = levels.gain[index];
+        let muted = levels.muted[index];
+        let name = ["Mic", "Discord"][index];
+        let bounds = Rc::new(Cell::new(gpui::Bounds::<gpui::Pixels>::default()));
+        let measured = bounds.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .flex_1()
+            .child(
+                button(
+                    ("mute-track", index),
+                    if muted {
+                        format!("Unmute {name}")
+                    } else {
+                        format!("Mute {name}")
+                    },
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.mixer.lock().unwrap_or_else(|e| e.into_inner()).muted[index] = !muted;
+                    cx.notify();
+                })),
+            )
+            .child(
+                div()
+                    .id(("gain-track", index))
+                    .flex_1()
+                    .relative()
+                    .h(px(12.))
+                    .rounded_full()
+                    .bg(rgb(BORDER))
+                    .aria_label(format!("{name} volume"))
+                    .cursor_pointer()
+                    .child(
+                        gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
+                    .child(
+                        div()
+                            .h_full()
+                            .bg(rgb(if muted { MUTED } else { GREEN }))
+                            .rounded_full()
+                            .w(gpui::relative(f32::from(gain) / 100.)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                            v.gain_drag = Some((index, bounds.get()));
+                            v.set_gain(event.position.x, cx);
+                        }),
+                    ),
+            )
+            .child(label(format!("{gain}%")).w(px(38.)))
+    }
+
     fn recording_controls(&self, cx: &Context<Self>) -> Option<Div> {
         let playback = self.playback.as_ref()?;
         let position = playback.waypoint();
         let bounds = Rc::new(Cell::new(gpui::Bounds::<gpui::Pixels>::default()));
         let measured = bounds.clone();
         let clock = |seconds: f64| format!("{:02}:{:02}", seconds as u64 / 60, seconds as u64 % 60);
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_6()
-                .py_2()
-                .child(
-                    button(
-                        "recording-play",
-                        if self.player.is_some() {
-                            "Pause recording"
-                        } else {
-                            "Play recording"
-                        },
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| view.toggle_playback(cx))),
+        let bar = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_6()
+            .py_2()
+            .child(
+                button(
+                    "recording-play",
+                    if self.player.is_some() {
+                        "Pause recording"
+                    } else {
+                        "Play recording"
+                    },
                 )
-                .child(label(clock(position)))
-                .when(playback.duration.is_finite(), |bar| {
-                    bar.child(
-                        div()
-                            .id("recording-position")
-                            .flex_1()
-                            .relative()
-                            .h(px(10.))
-                            .rounded_full()
-                            .bg(rgb(BORDER))
-                            .aria_label("Recording position")
-                            .cursor_pointer()
-                            .child(
-                                gpui::canvas(
-                                    move |bounds, _, _| measured.set(bounds),
-                                    |_, _, _, _| {},
-                                )
+                .on_click(cx.listener(|view, _, _, cx| view.toggle_playback(cx))),
+            )
+            .child(label(clock(position)))
+            .when(playback.duration.is_finite(), |bar| {
+                bar.child(
+                    div()
+                        .id("recording-position")
+                        .flex_1()
+                        .relative()
+                        .h(px(10.))
+                        .rounded_full()
+                        .bg(rgb(BORDER))
+                        .aria_label("Recording position")
+                        .cursor_pointer()
+                        .child(
+                            gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
                                 .absolute()
                                 .size_full(),
-                            )
-                            .child(
-                                div()
-                                    .h_full()
-                                    .rounded_full()
-                                    .bg(rgb(GREEN))
-                                    .w(gpui::relative((position / playback.duration) as f32)),
-                            )
-                            .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
-                                let bounds = bounds.get();
-                                if bounds.size.width <= px(0.) {
-                                    return;
-                                }
-                                let fraction =
-                                    (event.position().x - bounds.left()) / bounds.size.width;
-                                if let Some(playback) = &view.playback {
-                                    view.seek_playback_at(
-                                        playback.duration * f64::from(fraction),
-                                        cx,
-                                    );
-                                }
-                            })),
+                        )
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .bg(rgb(GREEN))
+                                .w(gpui::relative((position / playback.duration) as f32)),
+                        )
+                        .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+                            let bounds = bounds.get();
+                            if bounds.size.width <= px(0.) {
+                                return;
+                            }
+                            let fraction = (event.position().x - bounds.left()) / bounds.size.width;
+                            if let Some(playback) = &view.playback {
+                                view.seek_playback_at(playback.duration * f64::from(fraction), cx);
+                            }
+                        })),
+                )
+                .child(label(clock(playback.duration)))
+            })
+            .child(
+                icon_button("jump-playback", "jump.svg", "Jump to playback position")
+                    .on_click(cx.listener(|view, _, _, cx| view.jump_to_playback(cx))),
+            );
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .child(bar)
+                .when(playback.separated, |controls| {
+                    controls.child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .px_6()
+                            .pb_2()
+                            .child(self.gain_control(0, cx))
+                            .child(self.gain_control(1, cx)),
                     )
-                    .child(label(clock(playback.duration)))
-                })
-                .child(
-                    icon_button("jump-playback", "jump.svg", "Jump to playback position")
-                        .on_click(cx.listener(|view, _, _, cx| view.jump_to_playback(cx))),
-                ),
+                }),
         )
     }
 
@@ -2007,6 +2096,7 @@ impl Desktop {
             (next_path == recording && (delta - wall).abs() < 0.25).then_some(delta)
         });
         let clip = Clip {
+            microphone: Some(line.source.eq_ignore_ascii_case("microphone")),
             recording,
             offset,
             duration_ms: line.duration_ms,
@@ -4173,14 +4263,29 @@ impl Render for Desktop {
         };
         div()
             .id("app")
-            .capture_any_mouse_down(cx.listener(|v, _, _, _| v.hold = None))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|v, _, _, _| v.hold = None))
+            .capture_any_mouse_down(cx.listener(|v, _, _, _| {
+                v.hold = None;
+                v.gain_drag = None;
+            }))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|v, _, _, _| {
+                    v.hold = None;
+                    v.gain_drag = None;
+                }),
+            )
             .capture_any_mouse_up(cx.listener(|v, event: &gpui::MouseUpEvent, _, _| {
                 if event.button == MouseButton::Left {
                     v.hold = None;
+                    v.gain_drag = None;
                 }
             }))
-            .on_mouse_move(cx.listener(|v, event: &gpui::MouseMoveEvent, _, _| {
+            .on_mouse_move(cx.listener(|v, event: &gpui::MouseMoveEvent, _, cx| {
+                if event.pressed_button == Some(MouseButton::Left) {
+                    v.set_gain(event.position.x, cx);
+                } else {
+                    v.gain_drag = None;
+                }
                 if let Some((origin, _)) = &v.hold {
                     if event.pressed_button != Some(MouseButton::Left)
                         || (event.position.x - origin.x).abs() > px(5.)

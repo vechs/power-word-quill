@@ -17,6 +17,7 @@ const CONTEXT_CHARACTERS: usize = 4_096;
 #[derive(Deserialize)]
 pub struct Clip {
     pub recording: PathBuf,
+    pub microphone: Option<bool>,
     pub offset: f64,
     pub duration_ms: Option<u64>,
     pub seconds_to_next: Option<f64>,
@@ -206,7 +207,26 @@ pub fn review(
     review_gap: bool,
 ) -> StorageResult<Review> {
     let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
-    let audio = read_samples(ffmpeg(), &clip.recording, clip.offset, duration)?;
+    // Isolate the known input for this phrase. A following gap can contain
+    // someone else, so keep scanning the complete mix for recovery drafts.
+    let mut isolated = Vec::new();
+    if let Some(microphone) = clip.microphone {
+        if matches!(crate::recording::open_tracks(&clip.recording), Ok(Some(_))) {
+            let tracks = crate::recording::track_paths(&clip.recording);
+            isolated = read_samples(
+                ffmpeg(),
+                &tracks[usize::from(!microphone)],
+                clip.offset,
+                duration,
+            )
+            .unwrap_or_default();
+        }
+    }
+    let audio = if isolated.iter().any(|sample| *sample != 0.) {
+        isolated
+    } else {
+        read_samples(ffmpeg(), &clip.recording, clip.offset, duration)?
+    };
     let gap_length = (clip.seconds_to_next.unwrap_or_default() - duration).min(8.);
     let gap_audio = if review_gap && clip.duration_ms.is_some_and(|ms| ms > 0) && gap_length >= 0.65
     {

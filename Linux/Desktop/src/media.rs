@@ -162,8 +162,94 @@ pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageRes
     Ok(())
 }
 
-pub fn play(file: &Path, offset: f64, target: Option<&str>) -> StorageResult<Child> {
-    // Seek in the source format before decoding, then replay the PCM through PipeWire.
+#[derive(Clone, Copy)]
+pub struct Levels {
+    pub gain: [u8; 2],
+    pub muted: [bool; 2],
+}
+
+impl Default for Levels {
+    fn default() -> Self {
+        Self {
+            gain: [70; 2],
+            muted: [false; 2],
+        }
+    }
+}
+
+pub type Mixer = Arc<Mutex<Levels>>;
+
+pub fn track_duration(file: &Path) -> Option<f64> {
+    call_notes_backend::recording::open_tracks(file)
+        .ok()
+        .flatten()
+        .map(|(_, bytes)| bytes as f64 / 32_000.)
+}
+
+// Read the aligned mono WAVs in lockstep. Keep playback gain out of both
+// recordings and Whisper. A single PipeWire stream keeps the tracks in sync.
+fn render_tracks(
+    tracks: &mut [std::fs::File; 2],
+    mut bytes: u64,
+    mixer: &Mixer,
+    mut output: impl io::Write,
+) -> io::Result<()> {
+    let mut mic = [0u8; 640];
+    let mut remote = [0u8; 640];
+    while bytes > 0 {
+        let size = bytes.min(mic.len() as u64) as usize;
+        tracks[0].read_exact(&mut mic[..size])?;
+        tracks[1].read_exact(&mut remote[..size])?;
+        let levels = *mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let [local, discord] = [0, 1].map(|i| {
+            if levels.muted[i] {
+                0
+            } else {
+                i32::from(levels.gain[i])
+            }
+        });
+        for (a, b) in mic[..size]
+            .chunks_exact_mut(2)
+            .zip(remote[..size].chunks_exact(2))
+        {
+            let sample = |v: &[u8]| i32::from(i16::from_le_bytes([v[0], v[1]]));
+            let value = (sample(a) * local + sample(b) * discord) / 100;
+            a.copy_from_slice(
+                &(value.clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes(),
+            );
+        }
+        output.write_all(&mic[..size])?;
+        bytes -= size as u64;
+    }
+    Ok(())
+}
+
+pub fn play(file: &Path, offset: f64, target: Option<&str>, mixer: Mixer) -> StorageResult<Child> {
+    let mut player = Command::new(tool("pw-play"));
+    if let Some(target) = target {
+        player.args([
+            "--target",
+            target,
+            "--properties",
+            r#"{"node.dont-reconnect":true}"#,
+        ]);
+    }
+    player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
+    if let Ok(Some((mut tracks, bytes))) = call_notes_backend::recording::open_tracks(file) {
+        use std::io::{Seek, SeekFrom};
+        let start = ((offset * RATE).round() as u64).min(bytes / 2) * 2;
+        for track in &mut tracks {
+            track.seek(SeekFrom::Start(44 + start))?;
+        }
+        let mut player = player.stdin(Stdio::piped()).spawn()?;
+        let sink = player.stdin.take().expect("player stdin was piped");
+        thread::spawn(move || {
+            // Closing the player on pause or seek also closes this pipe.
+            let _ = render_tracks(&mut tracks, bytes - start, &mixer, sink);
+        });
+        return Ok(player);
+    }
+    // Older archives only contain the mixed stream.
     let mut decode = command("ffmpeg")
         .args([
             "-nostdin",
@@ -178,19 +264,7 @@ pub fn play(file: &Path, offset: f64, target: Option<&str>) -> StorageResult<Chi
         .stdout(Stdio::piped())
         .spawn()?;
     let pcm = decode.stdout.take().expect("FFmpeg stdout was piped");
-    let mut player = Command::new(tool("pw-play"));
-    if let Some(target) = target {
-        player.args([
-            "--target",
-            target,
-            "--properties",
-            r#"{"node.dont-reconnect":true}"#,
-        ]);
-    }
-    let player = player
-        .args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"])
-        .stdin(Stdio::from(pcm))
-        .spawn();
+    let player = player.stdin(Stdio::from(pcm)).spawn();
     if player.is_err() {
         let _ = decode.kill();
     }
@@ -798,6 +872,32 @@ fn record(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn mixer_isolates_mutes_and_clamps_without_changing_originals() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("recording.wav");
+        let mut recorder = Recorder::new(path.clone(), 0.)?;
+        recorder.ingest(&[0.75; 1601], true, 0.);
+        recorder.ingest(&[0.5; 1601], false, 0.);
+        recorder.finish()?;
+        let mix = std::fs::read(&path)?;
+        for (gain, muted, expected) in [
+            ([100, 100], [false, true], 24575),
+            ([100, 50], [true, false], 8192),
+            ([100, 100], [false, false], i16::MAX),
+            ([100, 100], [true, true], 0),
+        ] {
+            let mut output = Vec::new();
+            let mixer = Arc::new(Mutex::new(Levels { gain, muted }));
+            let (mut files, bytes) = call_notes_backend::recording::open_tracks(&path)?.unwrap();
+            render_tracks(&mut files, bytes, &mixer, &mut output)?;
+            assert_eq!(output.len(), 3202);
+            assert!(output.chunks_exact(2).all(|s| s == expected.to_le_bytes()));
+        }
+        assert_eq!(std::fs::read(path)?, mix);
+        Ok(())
+    }
+
     #[test]
     fn device_names_survive_reconnection_and_exclude_app_streams() {
         let dump = |serial: usize| {

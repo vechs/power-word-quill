@@ -129,6 +129,15 @@ check(shared.count == 2 && shared[first]?.codec == .aiff && shared[second]?.code
       "Text-only merge sources are shared recordings")
 check(try Data(contentsOf: shared[first]!.url) == Data(contentsOf: nativeAIFF), "Source audio bytes are preserved")
 let importedAudio = try transferred.recording(for: mergedID)!
+for source in ["microphone", "discord"] {
+    let ext = source + ".wav"
+    let original = combined.url.deletingPathExtension().appendingPathExtension(ext)
+    let restored = importedAudio.url.deletingPathExtension().appendingPathExtension(ext)
+    let sharedTrack = shared[first]!.url.deletingPathExtension().appendingPathExtension(ext)
+    check(try Data(contentsOf: original).count == 64_044, "Merged tracks have the same duration as the mix")
+    check(try Data(contentsOf: original) == Data(contentsOf: restored), "ZIP preserves merged " + source)
+    check(try Data(contentsOf: sharedTrack).count == 32_044, "ZIP preserves shared " + source)
+}
 check(try Data(contentsOf: importedAudio.url) == Data(contentsOf: combined.url), "Combined audio bytes are preserved")
 check(try transferred.loadHighlights(for: mergedID).first?.lineID == copied[0].id, "Highlight anchors are preserved")
 let importedFeed = target.output(for: textID, campaign: restored.campaign)

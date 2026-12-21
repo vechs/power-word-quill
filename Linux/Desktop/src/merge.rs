@@ -82,11 +82,12 @@ pub fn sessions(
     if !recordings.is_empty() {
         let raw = staging.path().join("merged.raw");
         let mut track = fs::File::create(&raw)?;
+        let mut parts = Vec::new();
         for (time, source, audio) in recordings {
             let converted = staging.path().join(format!("{source}.raw"));
             let args = vec![
                 PathBuf::from("-i"),
-                audio,
+                audio.clone(),
                 "-map".into(),
                 "0:a:0".into(),
                 "-f".into(),
@@ -102,7 +103,8 @@ pub fn sessions(
                 source,
                 (time, track.seek(SeekFrom::End(0))? as f64 / 32_000.),
             );
-            io::copy(&mut fs::File::open(converted)?, &mut track)?;
+            let length = io::copy(&mut fs::File::open(converted)?, &mut track)?;
+            parts.push((audio, length));
         }
         track.flush()?;
         media::encode(
@@ -110,6 +112,10 @@ pub fn sessions(
             &package.join(format!("recording.{codec}")),
             &codec,
             true,
+        )?;
+        call_notes_backend::recording::merge_tracks(
+            &package.join(format!("recording.{codec}")),
+            &parts,
         )?;
         store::write(&package.join("recording-start.json"), &start)?;
         store::write(&package.join("recording-format.json"), &codec)?;
