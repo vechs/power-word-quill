@@ -55,7 +55,7 @@ Click **Current Actors**, any group name, or **Ungrouped** to collapse or expand
 
 Changing the actor from the main view applies it to the remaining entries in that speaker’s turn. The chevron beside a speaker name lets you reassign the whole turn. Double-click transcript text or use its pencil to edit the speaker, actor and text for that one entry. By default **Enter** saves and **Shift+Enter** inserts a newline. Swap these in Settings. The speaker name identifies the person whose voice was captured. The actor identifies the character they are playing.
 
-Press and hold a row for half a second to enter **Multi-Select**. Click to set a new anchor, Control-click to toggle individual rows, Shift-click to select a range, or use Shift and the arrow keys to extend the selection. The highlighted rows are the ones affected. The toolbar below playback lets you assign a speaker or actor, or move the selection to the Bin. Each changed entry gets its own correction. Leave Multi-Select to restore the usual playback shortcuts.
+Hold the transcript text for half a second or choose **Transcript actions (…) → Multi-Select**. The menu starts with the first visible entry. Speaker and actor menus stay available for ordinary edits outside Multi-Select. Click to set a new anchor, Control-click to toggle individual rows, Shift-click to select a range, or use Shift and the arrow keys to extend the selection. The highlighted rows are the ones affected. The toolbar below playback lets you assign a speaker or actor, or move the selection to the Bin. Each changed entry gets its own correction. Leave Multi-Select to restore the usual playback shortcuts.
 
 ## Optional AI assistant
 
@@ -106,7 +106,7 @@ Consecutive sequences from the same speaker and actor share a panel. Speaker cor
 ### Transfer sessions between computers
 
 1. Finish recording and let pending JSONL writes complete. Choose one session or **All sessions** in the campaign.
-2. Open **Transcript actions** (the ellipsis by the Transcript heading) on macOS or **Import / Export** on Linux. Choose **Export to ZIP**.
+2. Open **Transcript actions (…)** beside the Transcript heading on macOS or beside Merge on Linux. Choose **Export to ZIP**.
 3. Send the intact ZIP to the other computer. In the same menu on that computer, choose **Import from ZIP** and select the file. No existing campaign is required.
 
 Call Notes opens a new campaign under the configured transcript folder. If the name is taken, the new copy gets a suffix such as ` (2)`. Importing again keeps both copies, including edits made on the destination computer.
@@ -205,7 +205,7 @@ Unpack the amd64 archive and run `./call-notes-desktop` from a Wayland session o
 1. Create or choose a campaign and enter the Discord server name and exact display names of the channel members.
 2. Select **Capture** and choose the Discord window or the display that shows the voice roster. Keep the speaker rings and names visible. App capture can find Discord and Vesktop audio streams through PipeWire.
 3. Choose **Start transcript**. For a solo check, choose **Transcribe microphone only** from the arrow beside **Capture**, speak, and pause. With Discord quiet, the transcript uses **You**.
-4. Open a saved session to search, double-click and edit sequences, highlight selected passages, or play recordings at the transcript timestamps. Use **Import / Export** for Obsidian Markdown, ZIP transfers, or the selected session's JSONL path.
+4. Open a saved session to search, double-click and edit sequences, highlight selected passages, or play recordings at the transcript timestamps. Use **Transcript actions (…)** for Obsidian Markdown, ZIP transfers, or the selected session's JSONL path.
 
 The amd64 distribution includes the English Whisper model, CPU and Vulkan inference, FFmpeg, and local speaker-name OCR. In **Settings**, use **Auto** to select acceleration or **CPU** to bypass GPU inference. CUDA and ROCm require a Whisper adapter built with the corresponding toolkit. Importing a text-based PDF uses `pdftotext` from Poppler.
 

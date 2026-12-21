@@ -16,7 +16,19 @@ impl Selection {
         self.ids.contains(&id)
     }
 
+    fn begin(&mut self, id: Uuid) {
+        if self.active() {
+            return;
+        }
+        self.anchor = Some(id);
+        self.cursor = Some(id);
+        self.ids.insert(id);
+    }
+
     fn click(&mut self, id: Uuid, toggle: bool, range: bool, visible: &[Uuid]) {
+        if !self.active() {
+            return;
+        }
         if range {
             if let (Some(start), Some(end)) = (
                 visible.iter().position(|v| Some(*v) == self.anchor),
@@ -50,28 +62,53 @@ impl Desktop {
             .collect()
     }
 
-    pub(super) fn row_press(
+    pub(super) fn start_selection(
+        &mut self,
+        held: Option<Uuid>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Transcript
+            || self.dialog.is_some()
+            || self.review_queue.is_some()
+            || self.selection.active()
+        {
+            return;
+        }
+        let visible = self.visible_ids(cx);
+        let id = match held {
+            Some(id) if visible.contains(&id) => id,
+            Some(_) => return,
+            None => {
+                self.menu = None;
+                let Some(&first) = visible.first() else {
+                    cx.notify();
+                    return;
+                };
+                first
+            }
+        };
+        self.follow_live = false;
+        self.menu = None;
+        self.highlight_menu = None;
+        self.selection.begin(id);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn passage_press(
         &mut self,
         id: Uuid,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button != MouseButton::Left || self.dialog.is_some() || self.review_queue.is_some()
+        if event.button != MouseButton::Left
+            || event.click_count != 1
+            || self.selection.active()
+            || self.dialog.is_some()
+            || self.review_queue.is_some()
         {
-            return;
-        }
-        if self.selection.active() {
-            self.selection.click(
-                id,
-                event.modifiers.control,
-                event.modifiers.shift,
-                &self.visible_ids(cx),
-            );
-            self.menu = None;
-            window.focus(&self.focus, cx);
-            cx.stop_propagation();
-            cx.notify();
             return;
         }
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -79,22 +116,38 @@ impl Desktop {
                 .timer(Duration::from_millis(500))
                 .await;
             let _ = this.update_in(cx, |v, window, cx| {
-                if v.page != Page::Transcript
-                    || v.dialog.is_some()
-                    || v.review_queue.is_some()
-                    || !v.visible_ids(cx).contains(&id)
-                {
-                    return;
+                if window.is_window_active() {
+                    v.start_selection(Some(id), window, cx);
                 }
-                v.follow_live = false;
-                v.menu = None;
-                v.highlight_menu = None;
-                v.selection.click(id, false, false, &[]);
-                window.focus(&v.focus, cx);
-                cx.notify();
             });
         });
         self.hold = Some((event.position, task));
+    }
+
+    pub(super) fn selection_press(
+        &mut self,
+        id: Uuid,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button != MouseButton::Left
+            || !self.selection.active()
+            || self.dialog.is_some()
+            || self.review_queue.is_some()
+        {
+            return;
+        }
+        self.selection.click(
+            id,
+            event.modifiers.control,
+            event.modifiers.shift,
+            &self.visible_ids(cx),
+        );
+        self.menu = None;
+        window.focus(&self.focus, cx);
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(super) fn extend_selection(&mut self, direction: isize, cx: &mut Context<Self>) {
@@ -234,6 +287,21 @@ impl Desktop {
 mod tests {
     use super::*;
     #[test]
+    fn row_clicks_only_modify_an_existing_selection() {
+        let ids = [Uuid::new_v4(), Uuid::new_v4()];
+        let mut selection = Selection::default();
+        for (toggle, range) in [(false, false), (true, false), (false, true)] {
+            selection.click(ids[0], toggle, range, &ids);
+            assert!(!selection.active());
+            assert!(selection.ids.is_empty());
+        }
+        selection.begin(ids[1]);
+        assert_eq!(selection.ids, BTreeSet::from([ids[1]]));
+        selection.click(ids[0], false, false, &ids);
+        assert_eq!(selection.ids, BTreeSet::from([ids[0]]));
+    }
+
+    #[test]
     fn range_follows_display_order_and_can_shrink() {
         let ids = [
             Uuid::new_v4(),
@@ -242,7 +310,7 @@ mod tests {
             Uuid::new_v4(),
         ];
         let mut selection = Selection::default();
-        selection.click(ids[1], false, false, &ids);
+        selection.begin(ids[1]);
         selection.click(ids[3], false, true, &ids);
         assert_eq!(selection.ids.len(), 3);
         selection.click(ids[0], false, true, &ids);

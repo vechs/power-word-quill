@@ -747,7 +747,7 @@ struct WorkspaceView: View {
         searching = false
         follow = false
         NSApp.keyWindow?.makeFirstResponder(nil)
-        selection.select(id)
+        selection.begin(at: id)
     }
 
     private func selectEntry(_ id: UUID, modifiers: NSEvent.ModifierFlags) {
@@ -830,9 +830,6 @@ struct WorkspaceView: View {
             bottomTrailingRadius: row.endsPanel ? 9 : 0,
             topTrailingRadius: row.startsPanel ? 9 : 0
         ))
-        .contentShape(Rectangle())
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 5)
-            .onEnded { _ in startSelection(row.id) })
         .allowsHitTesting(!selection.active)
         .overlay {
             if selection.active {
@@ -903,7 +900,12 @@ struct WorkspaceView: View {
                               selectEntry: { startSelection(line.id) }) { range in
                 call.highlightSelection(in: line, range: range)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Menu tracking can outlast a long press. Only the passage owns this
+            // gesture, including its blank space for a new manual entry.
+            .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+            .contentShape(Rectangle())
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 5)
+                .onEnded { _ in startSelection(line.id) })
             let citations = call.references.references(in: line.text)
             if !citations.isEmpty {
                 ScrollView(.horizontal) {
