@@ -66,7 +66,7 @@ enum Menu {
     Campaigns,
     Sessions,
     Sources,
-    Export,
+    TranscriptActions,
     Provider,
     AssistantModel,
     BatchSpeaker,
@@ -2722,8 +2722,10 @@ impl Desktop {
                                 .on_click(cx.listener(|v, _, _, cx| v.merge_dialog(cx))),
                         )
                         .child(
-                            button("export", "Import / Export  ⌄").on_click(
-                                cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Export, cx)),
+                            button("transcript-actions", "Transcript actions  …").on_click(
+                                cx.listener(|v, _, _, cx| {
+                                    v.toggle_menu(Menu::TranscriptActions, cx)
+                                }),
                             ),
                         ),
                 ),
@@ -2862,8 +2864,13 @@ impl Desktop {
                         )),
                     )
                 }),
-            Menu::Export => {
+            Menu::TranscriptActions => {
                 base()
+                    .when(self.page == Page::Transcript && !self.selection.active(), |list| {
+                        list.child(menu_item("multi-select", "Multi-Select").on_click(
+                            cx.listener(|view, _, window, cx| view.start_selection(None, window, cx)),
+                        ))
+                    })
                     .when_some(self.session, |list, id| {
                         list.child(menu_item("copy-jsonl", "Copy JSONL path").on_click(
                             cx.listener(move |view, _, _, cx| {
@@ -3205,6 +3212,10 @@ impl Desktop {
                     .min_h(px(22.))
                     .whitespace_normal()
                     .selection_color(gpui::rgb_to_hsla(rgb(0x486d57)))
+                    // The speaker, actor and action controls must never arm the hold timer.
+                    .capture_any_mouse_down(cx.listener(move |view, event, window, cx| {
+                        view.passage_press(id, event, window, cx);
+                    }))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |view, _: &MouseDownEvent, window, cx| {
@@ -3348,11 +3359,13 @@ impl Desktop {
                 };
                 rows.push(
                     div()
-                        .capture_any_mouse_down(cx.listener(
-                            move |view, event: &MouseDownEvent, window, cx| {
-                                view.row_press(id, event, window, cx)
-                            },
-                        ))
+                        .when(multi, |row| {
+                            row.capture_any_mouse_down(cx.listener(
+                                move |view, event, window, cx| {
+                                    view.selection_press(id, event, window, cx)
+                                },
+                            ))
+                        })
                         .flex_none()
                         .bg(rgb(PANEL))
                         .border_x_1()
@@ -4154,6 +4167,8 @@ impl Render for Desktop {
         };
         div()
             .id("app")
+            .capture_any_mouse_down(cx.listener(|v, _, _, _| v.hold = None))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|v, _, _, _| v.hold = None))
             .capture_any_mouse_up(cx.listener(|v, event: &gpui::MouseUpEvent, _, _| {
                 if event.button == MouseButton::Left {
                     v.hold = None;
@@ -4161,7 +4176,8 @@ impl Render for Desktop {
             }))
             .on_mouse_move(cx.listener(|v, event: &gpui::MouseMoveEvent, _, _| {
                 if let Some((origin, _)) = &v.hold {
-                    if (event.position.x - origin.x).abs() > px(5.)
+                    if event.pressed_button != Some(MouseButton::Left)
+                        || (event.position.x - origin.x).abs() > px(5.)
                         || (event.position.y - origin.y).abs() > px(5.)
                     {
                         v.hold = None;
