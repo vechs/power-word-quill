@@ -834,7 +834,7 @@ final class CallSession: ObservableObject {
                     self.recoveredSpeech = RecoveredSpeech(anchor: current.id, preview: preview, offset: draft.offset_after_entry)
                 }
                 if let text = result.text, text != current.text {
-                    self.rewhisperStatus = self.correctLine(id, with: .text(text)) ? "Transcription updated." : nil
+                    self.rewhisperStatus = self.correctLine(id, with: .text(text), source: "Rewhisper") ? "Transcription updated." : nil
                 } else if result.text != nil {
                     self.rewhisperStatus = "Rewhisper matched this entry."
                 } else {
@@ -1014,7 +1014,11 @@ final class CallSession: ObservableObject {
     private func saveHighlights(_ saved: [TranscriptHighlight], for session: UUID) {
         guard let archive, !archiveBusy else { return }
         do {
-            try archive.writeHighlights(saved, for: session)
+            // The display may temporarily project a fragment onto its merged
+            // parent. Keep the original highlight anchor for undo and export.
+            let originals = try archive.loadHighlights(for: session)
+            let byID = Dictionary(originals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            try archive.writeHighlights(saved.map { byID[$0.id] ?? $0 }, for: session)
             highlights[session] = saved
         } catch { warning = "Could not save the highlight. \(error.localizedDescription)" }
     }
@@ -1022,8 +1026,16 @@ final class CallSession: ObservableObject {
     private func readHighlights(for session: UUID) {
         guard let archive else { return }
         do {
-            let saved = try archive.loadHighlights(for: session)
-            if !saved.isEmpty { highlights[session] = saved }
+            var saved = try archive.loadHighlights(for: session)
+            guard !saved.isEmpty else { highlights[session] = nil; return }
+            var parents: [UUID: UUID] = [:]
+            for line in lines where line.session == session {
+                for child in line.absorbedIDs ?? [] { parents[child] = line.id }
+            }
+            for i in saved.indices {
+                if let parent = parents[saved[i].lineID] { saved[i].lineID = parent }
+            }
+            highlights[session] = saved
         } catch { warning = "Could not read saved highlights. \(error.localizedDescription)" }
     }
 
@@ -1185,8 +1197,8 @@ final class CallSession: ObservableObject {
     }
 
     @discardableResult
-    func correctLine(_ id: UUID, with correction: TranscriptCorrection) -> Bool {
-        correctLines([id], with: correction)
+    func correctLine(_ id: UUID, with correction: TranscriptCorrection, source: String? = nil) -> Bool {
+        correctLines([id], with: correction, source: source)
     }
 
     @discardableResult
@@ -1200,7 +1212,7 @@ final class CallSession: ObservableObject {
     }
 
     @discardableResult
-    private func correctLines(_ ids: [UUID], with correction: TranscriptCorrection) -> Bool {
+    private func correctLines(_ ids: [UUID], with correction: TranscriptCorrection, source: String? = nil) -> Bool {
         let requested = Set(ids)
         let indices = lines.indices.filter { requested.contains(lines[$0].id) && !isEntryBinned(lines[$0]) }
         guard !archiveBusy, !mergingSessions, !indices.isEmpty, indices.count == requested.count else { return false }
@@ -1220,6 +1232,7 @@ final class CallSession: ObservableObject {
         do {
             let now = Date()
             var writers: [UUID: TranscriptFeed] = [:]
+            let group = indices.count > 1 ? UUID() : nil
             var revised = lines
             defer {
                 // Publish the batch once, including any successfully journalled
@@ -1240,7 +1253,7 @@ final class CallSession: ObservableObject {
                         try writer.addSpeech(original, publishAt: now)
                     }
                 }
-                try writer.correct(line, with: edit, now: now)
+                try writer.correct(line, with: edit, now: now, source: source, group: group)
                 revised[index] = updated
             }
             return true
@@ -1248,6 +1261,81 @@ final class CallSession: ObservableObject {
             reportFeedError(error)
             return false
         }
+    }
+
+    func undoGroup(_ group: UUID, session: UUID, redo: Bool) throws {
+        struct Inverse: Decodable { let id: UUID; let field: String; let value: String? }
+        guard let archive, !archiveBusy, !mergingSessions else { throw AppError.message("Archive busy.") }
+        let edits: [Inverse] = try RustTranscriptStorage.value("undo_group", [
+            "folder": archive.folder.path, "session": session.uuidString, "group": group.uuidString
+        ])
+        let writer = try feed(for: session)
+        let rows = Dictionary(uniqueKeysWithValues: lines.filter { $0.session == session }.map { ($0.id, $0) })
+        let newGroup = UUID()
+        defer { publishFeed(session) }
+        for edit in edits {
+            guard let row = rows[edit.id] else { throw AppError.message("Missing transcript entry.") }
+            let change: TranscriptCorrection = edit.field == "actor" ? .actor(edit.value) : .speaker(edit.value ?? row.speaker)
+            try writer.correct(row, with: change, now: Date(), source: redo ? "Redo group" : "Undo group", group: newGroup)
+        }
+        lines = try archive.load()
+    }
+
+    func revisionHistory(_ line: TranscriptLine) throws -> [TranscriptVersion] {
+        guard let archive else { throw AppError.message("Campaign unavailable.") }
+        return try RustTranscriptStorage.value("revision_history", [
+            "folder": archive.folder.path, "session": line.session.uuidString, "id": line.id.uuidString
+        ])
+    }
+
+    func mergeEntries(_ ids: Set<UUID>) -> Bool {
+        let rows = lines.filter { ids.contains($0.id) && !isEntryBinned($0) }
+        guard let anchor = rows.first, rows.count == ids.count, rows.count >= 2,
+              rows.allSatisfy({ $0.sharesPanel(with: anchor) }),
+              let archive, !archiveBusy, !mergingSessions else {
+            warning = "Choose consecutive entries from one session, speaker and actor."
+            return false
+        }
+        do {
+            let writer = try feed(for: anchor.session)
+            defer { publishFeed(anchor.session) }
+            if rows.contains(where: { !writer.contains($0.id) }) {
+                for line in lines where line.session == anchor.session {
+                    try writer.addSpeech(line, publishAt: Date())
+                }
+            }
+            let next: TranscriptVersion = try RustTranscriptStorage.value("revision_merge", [
+                "folder": archive.folder.path, "session": anchor.session.uuidString,
+                "ids": rows.map { $0.id.uuidString }
+            ])
+            try writer.correct(anchor, with: .text(next.text), now: Date(), source: "Merge",
+                               merged: next.merged_refs, duration: next.merged_duration_ms)
+            lines = try archive.load()
+            readHighlights(for: anchor.session)
+            return true
+        } catch { warning = error.localizedDescription; return false }
+    }
+
+    func restoreVersion(_ target: TranscriptVersion, for line: TranscriptLine, current: TranscriptVersion, action: String) throws {
+        guard let archive, !archiveBusy, !mergingSessions,
+              lines.contains(where: { $0.id == line.id && !isEntryBinned($0) }) else {
+            throw AppError.message("The entry is no longer available.")
+        }
+        let next: TranscriptVersion = try RustTranscriptStorage.value("revision_restore", [
+            "folder": archive.folder.path, "session": line.session.uuidString,
+            "id": line.id.uuidString, "seq": target.seq, "expected": current.seq
+        ])
+        let changedGroup = next.merged_refs != current.merged_refs
+        let edit = TranscriptCorrection.entry(speaker: next.speaker == current.speaker ? nil : next.speaker,
+                                               actor: next.actor == current.actor ? nil : .some(next.actor),
+                                               text: next.text == current.text ? nil : next.text)
+        let writer = try feed(for: line.session)
+        defer { publishFeed(line.session) }
+        try writer.correct(line, with: edit, now: Date(), source: "\(action) #\(target.seq)",
+                           merged: changedGroup ? next.merged_refs : nil,
+                           duration: changedGroup ? next.merged_duration_ms : nil)
+        lines = try archive.load()
+        readHighlights(for: line.session)
     }
 
     private func feed(for session: UUID) throws -> TranscriptFeed {
@@ -1390,7 +1478,7 @@ final class CallSession: ObservableObject {
                 try writer.addSpeech(line, publishAt: now.addingTimeInterval(3))
                 if speaker != line.speaker {
                     do {
-                        try writer.correct(line, with: .speaker(speaker), now: now)
+                        try writer.correct(line, with: .speaker(speaker), now: now, source: "Discord activity")
                         line.apply(.speaker(speaker))
                     } catch { reportFeedError(error) }
                 }

@@ -20,6 +20,28 @@ enum Request {
         parts: Vec<(PathBuf, u64)>,
     },
     DefaultRoot,
+    UndoGroup {
+        folder: PathBuf,
+        session: Uuid,
+        group: Uuid,
+    },
+    RevisionHistory {
+        folder: PathBuf,
+        session: Uuid,
+        id: Uuid,
+    },
+    RevisionMerge {
+        folder: PathBuf,
+        session: Uuid,
+        ids: Vec<Uuid>,
+    },
+    RevisionRestore {
+        folder: PathBuf,
+        session: Uuid,
+        id: Uuid,
+        seq: u64,
+        expected: u64,
+    },
     RenameSession {
         folder: PathBuf,
         session: Uuid,
@@ -150,9 +172,33 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             name,
         } => json!(archive::rename_session(&folder, session, &name)?),
         Request::ZipImport { root, path } => json!(crate::transfer::import(&root, &path)?),
+        Request::RevisionHistory {
+            folder,
+            session,
+            id,
+        } => json!(crate::revisions::history(&folder, session, id)?),
+        Request::RevisionMerge {
+            folder,
+            session,
+            ids,
+        } => json!(crate::revisions::merge(&folder, session, &ids)?),
+        Request::RevisionRestore {
+            folder,
+            session,
+            id,
+            seq,
+            expected,
+        } => json!(crate::revisions::restore(
+            &folder, session, id, seq, expected
+        )?),
         Request::MergeTracks { output, parts } => {
             json!(crate::recording::merge_tracks(&output, &parts)?)
         }
+        Request::UndoGroup {
+            folder,
+            session,
+            group,
+        } => json!(crate::revisions::undo_group(&folder, session, group)?),
         Request::DefaultRoot => json!(campaigns::default_root()?),
         Request::CampaignList { root } => json!(campaigns::load(&root)?),
         Request::CampaignCreate {

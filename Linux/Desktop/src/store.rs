@@ -156,6 +156,8 @@ pub struct Line {
     pub recording_offset: Option<f64>,
     #[serde(rename = "originLineID", skip_serializing_if = "Option::is_none")]
     pub origin_line_id: Option<Uuid>,
+    #[serde(rename = "absorbedIDs", default, skip_serializing)]
+    pub absorbed_ids: Vec<Uuid>,
 }
 
 impl Line {
@@ -289,7 +291,7 @@ impl Transcript {
             .lines
             .iter()
             .filter(|line| line.origin_line_id.is_none() && !self.binned.contains(&line.id))
-            .map(|line| line.id)
+            .flat_map(|line| std::iter::once(line.id).chain(line.absorbed_ids.iter().copied()))
             .collect();
         self.lines.iter().filter(move |line| {
             line.origin_line_id
@@ -354,6 +356,17 @@ impl Library {
             );
         }
         let lines: Vec<Line> = serde_json::from_value(Value::Array(archive::load(&folder)?))?;
+        if !highlights.is_empty() {
+            let parents: BTreeMap<_, _> = lines
+                .iter()
+                .flat_map(|line| line.absorbed_ids.iter().map(move |id| (*id, line.id)))
+                .collect();
+            for (_, highlight) in &mut highlights {
+                if let Some(id) = parents.get(&highlight.line) {
+                    highlight.line = *id;
+                }
+            }
+        }
         for line in &lines {
             let session = sessions.entry(line.session).or_insert(Session {
                 id: line.session,
@@ -494,6 +507,30 @@ impl Library {
         write(&file, &values)
     }
 
+    pub fn merge_entries(&self, lines: &[&Line]) -> StorageResult<()> {
+        let anchor = lines
+            .first()
+            .ok_or_else(|| io::Error::other("Select two or more entries."))?;
+        let session = anchor.session;
+        let mut feed = Feed::open(self, session)?;
+        for line in lines {
+            if line.session != session {
+                return Err(io::Error::other("Select entries in one session.").into());
+            }
+            if !feed.contains(line.id) {
+                feed.speech(line, now())?;
+            }
+        }
+        let ids: Vec<_> = lines.iter().map(|line| line.id).collect();
+        let next = call_notes_backend::revisions::merge(&self.folder, session, &ids)?;
+        feed.correct(
+            anchor.id,
+            json!({"text":next.text,"merged_refs":next.merged_refs,
+            "merged_duration_ms":next.merged_duration_ms,"edit_source":"Merge"}),
+        )?;
+        feed.publish_due(now())
+    }
+
     pub fn correct(&self, line: &Line, changes: Value) -> StorageResult<()> {
         if changes.as_object().is_none_or(|fields| fields.is_empty()) {
             return Ok(());
@@ -512,11 +549,24 @@ impl Library {
             return Ok(());
         }
         let mut feed = Feed::open(self, session)?;
+        let group = (lines.len() > 1).then(Uuid::new_v4);
         for line in lines {
             if !feed.contains(line.id) {
                 feed.speech(line, now())?;
             }
-            feed.correct(line.id, changes.clone())?;
+            feed.correct_group(line.id, changes.clone(), group)?;
+        }
+        feed.publish_due(now())
+    }
+
+    pub fn undo_group(&self, session: Uuid, group: Uuid, redo: bool) -> StorageResult<()> {
+        let actions = call_notes_backend::revisions::undo_group(&self.folder, session, group)?;
+        let mut feed = Feed::open(self, session)?;
+        let new_group = Uuid::new_v4();
+        for action in actions {
+            let source = if redo { "Redo group" } else { "Undo group" };
+            let patch = json!({(action.field): action.value, "edit_source": source});
+            feed.correct_group(action.id, patch, Some(new_group))?;
         }
         feed.publish_due(now())
     }
@@ -670,6 +720,8 @@ struct JournalEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<Line>,
     record: Value,
+    #[serde(rename = "editGroup", skip_serializing_if = "Option::is_none")]
+    edit_group: Option<Uuid>,
     #[serde(rename = "publishAt")]
     publish_at: f64,
 }
@@ -808,6 +860,7 @@ impl Feed {
             line_id: line.id,
             line: Some(line.clone()),
             record,
+            edit_group: None,
             publish_at,
         })?;
         self.references.insert(line.id, seq);
@@ -825,6 +878,7 @@ impl Feed {
             line_id: line.id,
             line: Some(line.clone()),
             record: speech_record(seq, line),
+            edit_group: None,
             publish_at,
         };
         self.add(entry)?;
@@ -832,7 +886,16 @@ impl Feed {
         Ok(())
     }
 
-    pub fn correct(&mut self, line_id: Uuid, mut changes: Value) -> StorageResult<()> {
+    pub fn correct(&mut self, line_id: Uuid, changes: Value) -> StorageResult<()> {
+        self.correct_group(line_id, changes, None)
+    }
+
+    fn correct_group(
+        &mut self,
+        line_id: Uuid,
+        mut changes: Value,
+        edit_group: Option<Uuid>,
+    ) -> StorageResult<()> {
         let reference = self
             .references
             .get(&line_id)
@@ -844,6 +907,7 @@ impl Feed {
             line_id,
             line: None,
             record: changes,
+            edit_group,
             publish_at: now(),
         })
     }
@@ -934,7 +998,113 @@ mod tests {
             audio_session_id: None,
             recording_offset: None,
             origin_line_id: None,
+            absorbed_ids: Vec::new(),
         }
+    }
+
+    #[test]
+    fn undo_group_replays_different_actors_and_refuses_stale_edits() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let a = line(id);
+        let mut b = line(id);
+        b.time += 1.;
+        b.actor = Some("Original".into());
+        let group = || -> StorageResult<Uuid> {
+            Ok(
+                call_notes_backend::revisions::history(&library.folder, id, a.id)?
+                    .last()
+                    .unwrap()
+                    .batch
+                    .unwrap(),
+            )
+        };
+        library.correct_many(id, &[&a, &b], json!({"actor":"Guard"}))?;
+        library.undo_group(id, group()?, false)?;
+        let rows = library.load(false)?.lines;
+        assert_eq!(rows[0].actor, None);
+        assert_eq!(rows[1].actor, b.actor);
+        library.undo_group(id, group()?, true)?;
+        assert!(
+            library
+                .load(false)?
+                .lines
+                .iter()
+                .all(|r| r.actor.as_deref() == Some("Guard"))
+        );
+        library.correct(&b, json!({"text":"A later edit"}))?;
+        assert!(library.undo_group(id, group()?, false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn merge_fragments_undo_redo_and_zip_keep_times_anchors_and_feed() -> StorageResult<()> {
+        use call_notes_backend::revisions;
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let campaign = campaigns::create(root, "Trip".into(), "Council".into())?;
+        let library = Library {
+            folder: root.join(&campaign.name).join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let mut first = line(id);
+        first.text = "Tickets.".into();
+        first.recording_offset = Some(1.5);
+        let mut second = line(id);
+        second.time += 60.;
+        second.recording_offset = Some(4.5);
+        second.text = "confirmations.".into();
+        let mut middle = line(id);
+        middle.time += 1.;
+        middle.recording_offset = Some(2.5);
+        middle.text = "and...".into();
+        let mut feed = Feed::open(&library, id)?;
+        feed.speech(&first, now())?;
+        feed.speech(&second, now())?;
+        feed.insert(&middle, first.id, now())?;
+        feed.publish_due(now())?;
+        library.add_highlight(&second, 0..13)?;
+        let original = fs::read(library.feed_path(id))?;
+        assert!(library.merge_entries(&[&first, &second]).is_err());
+        library.merge_entries(&[&first, &middle, &second])?;
+        let data = library.load(false)?;
+        assert_eq!(data.lines.len(), 1);
+        assert_eq!(data.lines[0].text, "Tickets and confirmations.");
+        assert_eq!(data.lines[0].duration_ms, Some(3950));
+        assert_eq!(data.lines[0].recording_offset, Some(1.5));
+        assert_eq!(data.highlights[0].1.line, first.id);
+        let path = root.join("test.zip");
+        library.export_zip(path.clone(), &data, Some(id), campaign, &Default::default())?;
+        let dest = root.join("dest");
+        let result = transfer::import(&dest, &path)?;
+        let library = Library {
+            folder: dest.join(result.campaign.name).join(".callnotes"),
+        };
+        assert_eq!(library.load(false)?.lines.len(), 1);
+        let versions = revisions::history(&library.folder, id, first.id)?;
+        assert_eq!(versions[1].merged_refs, [3, 2]);
+        let undo = revisions::restore(&library.folder, id, first.id, 1, 4)?;
+        library.correct(&first, undo.patch(&versions[1], "Restore #1"))?;
+        let restored = library.load(false)?;
+        assert_eq!(
+            restored.lines.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [first.id, middle.id, second.id]
+        );
+        assert_eq!(restored.lines[0].duration_ms, first.duration_ms);
+        assert_eq!(restored.highlights[0].1.line, second.id);
+        assert_eq!(restored.lines[2].recording_offset, Some(4.5));
+        assert!(revisions::restore(&library.folder, id, first.id, 4, 4).is_err());
+        let redo = revisions::restore(&library.folder, id, first.id, 4, 5)?;
+        library.correct(&first, redo.patch(&undo, "Restore #4"))?;
+        assert_eq!(
+            library.load(false)?.lines[0].text,
+            "Tickets and confirmations."
+        );
+        assert!(fs::read(library.feed_path(id))?.starts_with(&original));
+        Ok(())
     }
 
     #[test]

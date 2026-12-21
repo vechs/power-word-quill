@@ -615,6 +615,7 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
                 audio_session_id: None,
                 recording_offset: recording_offset(packet.metadata.time, paused),
                 origin_line_id: None,
+                absorbed_ids: Vec::new(),
             };
             let _ = events.send(Event::Text(line, winner));
         }

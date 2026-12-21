@@ -24,11 +24,14 @@ struct TranscriptFeedRecord: Codable {
     let after: Int?
     let after_type: String?
     let manual: Int?
+    var merged_refs: [Int]?
+    var merged_duration_ms: Int?
+    var edit_source: String?
     private let includesActor: Bool
 
     private enum CodingKeys: String, CodingKey {
         case seq, type, start_ms, end_ms, speaker, speaker_durations_ms, recording_offset_ms, audio_session_id, actor, text, ref
-        case after, after_type, manual
+        case after, after_type, manual, merged_refs, merged_duration_ms, edit_source
     }
 
     init(seq: Int, line: TranscriptLine, insertion: (after: Int, type: String, manual: Int)? = nil) {
@@ -104,6 +107,9 @@ struct TranscriptFeedRecord: Codable {
         after_type = try data.decodeIfPresent(String.self, forKey: .after_type)
         manual = try data.decodeIfPresent(Int.self, forKey: .manual)
         includesActor = data.contains(.actor)
+        merged_refs = try data.decodeIfPresent([Int].self, forKey: .merged_refs)
+        merged_duration_ms = try data.decodeIfPresent(Int.self, forKey: .merged_duration_ms)
+        edit_source = try data.decodeIfPresent(String.self, forKey: .edit_source)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -121,6 +127,9 @@ struct TranscriptFeedRecord: Codable {
         try data.encodeIfPresent(recording_offset_ms, forKey: .recording_offset_ms)
         try data.encodeIfPresent(audio_session_id, forKey: .audio_session_id)
         try data.encodeIfPresent(text, forKey: .text)
+        try data.encodeIfPresent(merged_refs, forKey: .merged_refs)
+        try data.encodeIfPresent(merged_duration_ms, forKey: .merged_duration_ms)
+        try data.encodeIfPresent(edit_source, forKey: .edit_source)
         if includesActor { try data.encode(actor, forKey: .actor) }
     }
 
@@ -135,6 +144,7 @@ struct TranscriptFeedEntry: Codable {
     let line: TranscriptLine?
     let record: TranscriptFeedRecord
     let publishAt: Date
+    var editGroup: UUID? = nil
 }
 
 @MainActor
@@ -199,11 +209,14 @@ final class TranscriptFeed {
         sequences[line.id] = seq
     }
 
-    func correct(_ line: TranscriptLine, with correction: TranscriptCorrection, now: Date) throws {
+    func correct(_ line: TranscriptLine, with correction: TranscriptCorrection, now: Date,
+                 source: String? = nil, group: UUID? = nil, merged: [Int]? = nil, duration: Int? = nil) throws {
         guard let ref = sequences[line.id] else { throw AppError.message("The original speech entry is missing.") }
-        try add(TranscriptFeedEntry(lineID: line.id, line: nil,
-                                    record: TranscriptFeedRecord(seq: entries.count + 1, ref: ref, correction: correction),
-                                    publishAt: now))
+        var record = TranscriptFeedRecord(seq: entries.count + 1, ref: ref, correction: correction)
+        record.edit_source = source
+        record.merged_refs = merged
+        record.merged_duration_ms = duration
+        try add(TranscriptFeedEntry(lineID: line.id, line: nil, record: record, publishAt: now, editGroup: group))
     }
 
     func openOutput() throws {

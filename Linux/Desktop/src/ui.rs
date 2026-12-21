@@ -3,6 +3,7 @@ mod assistant;
 mod devices;
 mod health;
 mod selection;
+mod revisions;
 use crate::{
     media::{self, Activity, Recording},
     merge, reference_files,
@@ -85,6 +86,10 @@ enum Dialog {
     Health {
         id: Uuid,
         incidents: Vec<call_notes_backend::health::Incident>,
+    },
+    History {
+        id: Uuid,
+        versions: Vec<call_notes_backend::revisions::Version>,
     },
     EmptyBin,
     Campaign {
@@ -796,7 +801,7 @@ impl Desktop {
                 let result = self.writer.update(&library, id, |feed| {
                     feed.speech(&line, store::now() + 3.)?;
                     if let Some(speaker) = dominant {
-                        feed.correct(line.id, json!({"speaker":speaker}))?;
+                        feed.correct(line.id, json!({"speaker":speaker,"edit_source":"Discord activity"}))?;
                         line.speaker = speaker;
                     }
                     Ok(())
@@ -2193,7 +2198,7 @@ impl Desktop {
                             .text
                             .as_deref()
                             .filter(|text| *text != current_text)
-                            .map(|text| library.correct(current, json!({"text": text})));
+                            .map(|text| library.correct(current, json!({"text": text,"edit_source":"Rewhisper"})));
                         if let Some(draft) = result.gap {
                             view.recovered_speech = Some((id, draft));
                         }
@@ -3189,6 +3194,7 @@ impl Desktop {
             audio_session_id: anchor.audio_session_id,
             recording_offset: anchor.recording_offset.map(|offset| offset + shift),
             origin_line_id: None,
+            absorbed_ids: Vec::new(),
         };
         let result = (|| {
             let at = store::now();
@@ -3291,6 +3297,9 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_2()
+                            .child(button(SharedString::from(format!("history-{id}")), "↶")
+                                .aria_label("Revision history and undo")
+                                .on_click(cx.listener(move |view, _, _, cx| view.revision_history(id, cx))))
                             .child(
                                 button(
                                     SharedString::from(format!("actor-{id}")),
@@ -3760,6 +3769,9 @@ impl Desktop {
         let (heading, form, action) = match dialog {
             Dialog::Health { id, incidents } => (
                 "Recording health".into(), self.health_report(*id, incidents, cx), None,
+            ),
+            Dialog::History { versions, .. } => (
+                "Revision History".into(),self.history_form(versions,cx),None
             ),
             Dialog::EmptyBin => (
                 "Empty this campaign’s bin?".into(),
