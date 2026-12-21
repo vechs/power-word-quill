@@ -819,8 +819,10 @@ dependencies = [
 name = "call_notes_backend"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "dirs 6.0.0",
  "regex",
+ "ring",
  "roxmltree",
  "serde",
  "serde_json",

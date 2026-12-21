@@ -67,6 +67,14 @@ impl ReviewUsage {
         self.sol_cost += (prompt * if long { 2.0 } else { 1.0 } + completion) / 1_000_000.0;
     }
 
+    pub(super) fn standard(&self) -> Option<(u64, u64, f64)> {
+        (self.reported == self.responses && !self.nonstandard).then_some((
+            self.input,
+            self.output,
+            self.sol_cost,
+        ))
+    }
+
     pub(super) fn finish(self, model: &str, result: StorageResult<Value>) -> StorageResult<Value> {
         if self.responses == 0 {
             return result;
