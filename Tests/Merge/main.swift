@@ -188,3 +188,36 @@ check(another.campaign.name == "Adventure (2)" && another.campaign.id != restore
 check(try transferred.load().first(where: { $0.id == textCopies[0].id })?.text == "Edited after import",
       "Reimport never overwrites changes")
 print("PASS: Swift ZIP round trip, scoped sessions, names, highlights, both merge types, edits and conflicts")
+
+do {
+    let secret = try FoundryRegistration.generate()
+    check(secret.count == 64 && secret.allSatisfy(\.isHexDigit), "Foundry generates a 256-bit player token")
+    let config = FoundryRegistration(url: "https://relay.example.org", secret: secret)
+    try config.validate()
+    try FoundryRegistration.save(config, to: archive.folder)
+    check(try FoundryRegistration.load(from: archive.folder) == config, "Campaign registration persists")
+    do {
+        try FoundryRegistration(url: "http://relay.example.org", secret: secret).validate()
+        check(false, "Refuse plaintext relay connections")
+    } catch {}
+    let event = FoundryEvent(id: "evt01", kind: "roll", user: "Taylor", token: "Mira", text: "Roll · 12", total: 12)
+    let row = event.line(session: first, start: early, received: early.addingTimeInterval(0.75), timeline: CaptureTimeline())!
+    let table = SessionMerge(sessions: sessions, lines: lines + [row], recordings: sourceRecordings, merged: [:], highlights: [:])
+    let id = UUID()
+    let feedURL = root.appendingPathComponent(id.uuidString + ".jsonl")
+    try table.save(name: "Session with rolls", mergeAudio: false, codec: .aiff, id: id, destination: archive, output: feedURL)
+    let rows = try archive.load().filter { $0.session == id }
+    check(rows.count == 3 && rows[1].foundry == event && rows[1].audioSessionID == first, "Merged event keeps source metadata")
+    let zip = root.appendingPathComponent("table.zip")
+    try await TranscriptZIP.export(to: zip, campaign: campaign, folder: archive.folder, lines: rows,
+                                   recordings: [:], references: ReferenceLibrary(), highlights: [:])
+    let result = try TranscriptZIP.restore(zip, root: target.root)
+    let copy = try target.archive(for: result.campaign)
+    let restoredRows = try copy.load()
+    check(restoredRows.count == 3 && restoredRows[1].foundry == event && restoredRows[1].recordingOffset == 0.75,
+          "Foundry events survive session transfer with playback timing")
+    check(try FoundryRegistration.load(from: copy.folder) == nil, "ZIP excludes player credentials")
+    try FoundryRegistration.save(nil, to: archive.folder)
+    check(try FoundryRegistration.load(from: archive.folder) == nil, "Remove only the campaign registration")
+    print("PASS: Foundry registration, feed, merged timestamps and portable ZIP")
+}

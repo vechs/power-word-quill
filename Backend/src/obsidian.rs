@@ -261,6 +261,9 @@ fn note(
             }
         }
         let mut who = literal(row["speaker"].as_str().unwrap_or_default());
+        if row["source"] == "Foundry" {
+            who = format!("Foundry · {who}");
+        }
         if let Some(actor) = row["actor"].as_str().filter(|s| !s.is_empty()) {
             write!(who, " · {}", literal(actor))?;
         }

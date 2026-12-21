@@ -133,6 +133,7 @@ pub(super) fn compact(body: &mut Value) {
     let mut length = body.to_string().len();
     for key in [
         "otherSessionExcerpts",
+        "foundryEvents",
         "preceding",
         "following",
         "references",

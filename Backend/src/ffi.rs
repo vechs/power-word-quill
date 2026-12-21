@@ -15,6 +15,7 @@ struct ReferenceImport {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    Foundry { input: Value },
     VaultInitialize {
         vault: PathBuf,
     },
@@ -233,6 +234,7 @@ fn dispatch(request: Request) -> StorageResult<Value> {
             crate::chapters::inherit(&folder, &sources, &staged, session, &remapped)?;
             json!(true)
         }
+        Request::Foundry { input } => crate::foundry::request(input)?,
         Request::Chapters { input } => crate::chapters::request(input)?,
         Request::DefaultRoot => json!(campaigns::default_root()?),
         Request::CampaignList { root } => json!(campaigns::load(&root)?),

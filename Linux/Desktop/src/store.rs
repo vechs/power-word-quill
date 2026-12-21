@@ -176,6 +176,8 @@ pub struct Line {
     pub time: f64,
     pub speaker: String,
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foundry: Option<call_notes_backend::foundry::Event>,
     pub text: String,
     pub duration_ms: Option<u64>,
     pub actor: Option<String>,
@@ -204,7 +206,8 @@ impl Line {
     }
 
     pub fn shares_panel(&self, other: &Self) -> bool {
-        self.session == other.session && self.speaker == other.speaker && self.actor == other.actor
+        self.foundry.is_none() && other.foundry.is_none()
+            && self.session == other.session && self.speaker == other.speaker && self.actor == other.actor
     }
 }
 
@@ -549,6 +552,9 @@ impl Library {
     }
 
     pub fn merge_entries(&self, lines: &[&Line]) -> StorageResult<()> {
+        if lines.iter().any(|line| line.foundry.is_some()) {
+            return Err(io::Error::other("Foundry events cannot be merged with speech.").into());
+        }
         let anchor = lines
             .first()
             .ok_or_else(|| io::Error::other("Select two or more entries."))?;
@@ -588,6 +594,9 @@ impl Library {
     ) -> StorageResult<()> {
         if lines.is_empty() {
             return Ok(());
+        }
+        if lines.iter().any(|line| line.foundry.is_some()) {
+            return Err(io::Error::other("Foundry events cannot be edited.").into());
         }
         let mut feed = Feed::open(self, session)?;
         let group = (lines.len() > 1).then(Uuid::new_v4);
@@ -810,7 +819,11 @@ pub struct Feed {
 fn speech_record(seq: usize, line: &Line) -> Value {
     let start = ((line.time - line.session_start) * 1000.).round().max(0.) as u64;
     let end = start.saturating_add(line.duration_ms.unwrap_or(0));
-    let mut record = json!({"seq":seq,"type":"speech","start_ms":start,"end_ms":end,"speaker":line.speaker,"actor":line.actor,"text":line.text});
+    let mut record = if let Some(event) = &line.foundry {
+        json!({"seq":seq,"type":"foundry","start_ms":start,"foundry":event})
+    } else {
+        json!({"seq":seq,"type":"speech","start_ms":start,"end_ms":end,"speaker":line.speaker,"actor":line.actor,"text":line.text})
+    };
     if let Some(durations) = line
         .speaker_durations_ms
         .as_ref()
@@ -857,7 +870,7 @@ impl Feed {
         let mut manual_ids = BTreeMap::new();
         for (index, entry) in entries.iter().enumerate() {
             let manual = entry.record["manual"].as_u64();
-            if entry.record["type"] == "speech" || manual.is_some() {
+            if matches!(entry.record["type"].as_str(), Some("speech" | "foundry")) || manual.is_some() {
                 references.insert(entry.line_id, index + 1);
             }
             if let Some(manual) = manual {
@@ -941,6 +954,9 @@ impl Feed {
             .references
             .get(&line_id)
             .ok_or_else(|| io::Error::other("Original speech record is missing"))?;
+        if self.entries[*reference - 1].record["type"] == "foundry" {
+            return Err(io::Error::other("Foundry events cannot be corrected.").into());
+        }
         changes["seq"] = json!(self.entries.len() + 1);
         changes["ref"] = json!(reference);
         changes["type"] = json!("correction");
@@ -1061,6 +1077,7 @@ mod tests {
             time: 103.25,
             speaker: "Cameron / You".into(),
             source: "Discord".into(),
+            foundry: None,
             text: "Article 23.5".into(),
             duration_ms: Some(950),
             actor: None,

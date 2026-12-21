@@ -138,3 +138,41 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     );
     Ok(())
 }
+
+#[test]
+fn event_feed_roundtrip_rejects_hidden_fields_and_event_edits() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let id = Uuid::new_v4();
+    let stream = dir.path().join("test.zip");
+    let event = json!({"id":"tableRoll","kind":"hero_point","user":"Player","text":"Reroll with Hero Point · 17","total":17});
+    let mut record =
+        json!({"seq":1,"type":"foundry","start_ms":3200,"recording_offset_ms":700,"foundry":event});
+    let file = format!("{id}/Transcript.jsonl");
+    for extra in [
+        json!({"blind":true}),
+        json!({"formula":"secret"}),
+        json!({"text":"<span hidden>secret</span>"}),
+    ] {
+        let mut invalid = record.clone();
+        invalid["foundry"]
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        fixture(&stream, &[(&file, &format!("{invalid}\n"))])?;
+        assert!(import(dir.path(), &stream).is_err());
+    }
+    let edit = json!({"seq":2,"type":"correction","ref":1,"text":"altered"});
+    fixture(&stream, &[(&file, &format!("{record}\n{edit}\n"))])?;
+    assert!(import(dir.path(), &stream).is_err());
+    let manual = json!({"seq":2,"type":"correction","manual":1,"after_type":"seq","after":1,"speaker":"Player","text":"After"});
+    record["foundry"]["token"] = json!("Cast");
+    fixture(&stream, &[(&file, &format!("{record}\n{manual}\n"))])?;
+    let out = import(dir.path(), &stream)?;
+    let folder = dir.path().join(out.campaign.name).join(".callnotes");
+    let items = archive::load(&folder)?;
+    assert_eq!(items[0]["source"], "Foundry");
+    assert_eq!(items[0]["recordingOffset"], 0.7);
+    assert_eq!(items[0]["actor"], "Cast");
+    assert_eq!(items[1]["text"], "After");
+    Ok(())
+}

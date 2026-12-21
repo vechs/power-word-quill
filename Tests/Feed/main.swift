@@ -388,3 +388,58 @@ do {
     check(saved[first] == "/First" && saved[second] == nil, "Disconnect affects only the edited campaign")
     print("PASS: campaign vault isolation, restart, and disconnection")
 }
+
+do {
+    let folder = root.appendingPathComponent("foundry")
+    let storage = try TranscriptArchive(folder: folder)
+    let sid = UUID()
+    let journal = try storage.journal(for: sid)
+    let output = TranscriptFeed.output(for: sid, folder: root)
+    let feed = try TranscriptFeed(journal: journal, output: output)
+    let example: [String: Any] = [
+        "state": "connected",
+        "events": [["id": "roll1", "kind": "hero_point", "user": "Taylor", "token": "Mira",
+                    "text": "Hero Point reroll · 21", "total": 21, "received": start.timeIntervalSinceReferenceDate + 22]]
+    ]
+    let batch = try JSONDecoder().decode(FoundryStream.Batch.self, from: JSONSerialization.data(withJSONObject: example))
+    let receipt = batch.events[0]
+    let event = receipt.event
+    check(batch.state == .connected && event.label == "Hero Point reroll", "Foundry hero point event")
+    var timeline = CaptureTimeline()
+    timeline.setPaused(true, at: start.timeIntervalSinceReferenceDate + 4)
+    let paused = start.addingTimeInterval(12)
+    check(event.line(session: sid, start: start, received: paused, timeline: timeline) == nil, "Suppress paused event")
+    timeline.setPaused(false, at: start.timeIntervalSinceReferenceDate + 14)
+    check(event.line(session: sid, start: start, received: paused, timeline: timeline) == nil, "Discard delayed pause event")
+    let row = event.line(session: sid, start: start, received: receipt.received!, timeline: timeline)!
+    check(row.recordingOffset == 12 && row.source == .foundry && row.actor == "Mira", "Foundry playback uses compressed time")
+    let neighbor = TranscriptLine(id: UUID(), session: sid, sessionStart: start, time: start, speaker: "Taylor",
+                                  source: .discord, text: "Roll it", actor: "Mira")
+    check(!row.sharesPanel(with: neighbor) && !neighbor.sharesPanel(with: row), "Foundry breaks split actor and speaker turns")
+    try feed.addSpeech(neighbor, publishAt: start)
+    try feed.addSpeech(row, publishAt: start)
+    do {
+        try feed.correct(row, with: .text("another result"), now: start)
+        check(false, "Foundry rows must reject corrections")
+    } catch {}
+    _ = try feed.publishDue(now: start)
+    let published = try decode(Data(contentsOf: output))
+    let record = published[1]
+    check(record["type"] as? String == "foundry" && record["seq"] as? Int == 2, "Shared feed sequence for Foundry")
+    check(record["start_ms"] as? Int == 22000 && record["recording_offset_ms"] as? Int == 12000, "Event timestamps")
+    check(Set(record.keys) == Set(["type", "seq", "start_ms", "recording_offset_ms", "foundry"]), "Event payload shape")
+    let publicFields = record["foundry"] as! [String: Any]
+    check(publicFields["received"] == nil && publicFields["total"] as? Int == 21, "Receipt time stays outside public metadata")
+    let reopened = try TranscriptFeed(journal: journal, output: output)
+    try reopened.openOutput()
+    let inserted = TranscriptLine(id: UUID(), session: sid, sessionStart: start, time: row.time,
+                                  speaker: "Discord speaker", source: .discord, text: "Great!")
+    try reopened.insert(inserted, after: row.id, now: start)
+    _ = try reopened.publishDue(now: start)
+    let recovered = try storage.load()
+    check(recovered.map(\.id) == [neighbor.id, row.id, inserted.id] && recovered[1].foundry == event,
+          "Reopen a Foundry event with a manual entry anchored after it")
+    let export = ObsidianExport(lines: recovered, references: ReferenceLibrary())!
+    check(export.markdown.contains("Foundry · Hero Point reroll"), "Standalone export identifies Foundry events")
+    print("PASS: Foundry event schema, hidden timing, pause, merge boundaries, immutable events and manual inserts")
+}

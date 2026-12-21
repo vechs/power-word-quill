@@ -1,0 +1,580 @@
+//! Campaign editor draft and explicit, recording-scoped Foundry connection.
+//! The shared backend owns credentials on disk, TLS and event validation.
+use super::*;
+use call_notes_backend::foundry::{Event, request};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Config {
+    url: String,
+    secret: String,
+}
+
+#[derive(Default)]
+pub(super) struct Registration {
+    current: Option<Config>,
+    changed: bool,
+}
+
+impl Registration {
+    pub(super) fn load(folder: &Path) -> StorageResult<Self> {
+        let data = request(json!({"action":"load", "folder":folder}))?;
+        Ok(Self {
+            current: serde_json::from_value(data)?,
+            changed: false,
+        })
+    }
+
+    pub(super) fn registered(&self) -> bool {
+        self.current.is_some()
+    }
+
+    fn validate(&self, config: &Config) -> StorageResult<()> {
+        if self.current.as_ref().is_some_and(|previous| {
+            previous.secret == config.secret
+                && previous.url.trim_end_matches('/') != config.url.trim_end_matches('/')
+        }) {
+            return Err(
+                io::Error::other("Generate a new token before changing the relay URL.").into(),
+            );
+        }
+        request(json!({"action":"validate","config":config}))?;
+        Ok(())
+    }
+
+    pub(super) fn save(&self, folder: &Path) -> StorageResult<()> {
+        if self.changed {
+            request(json!({"action":"save","folder":folder,"config":self.current}))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn configure(&self, cx: &Context<Desktop>) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                button("foundry-settings", "Register FoundryVTT")
+                    .on_click(cx.listener(|v, _, window, cx| v.foundry_dialog(window, cx))),
+            )
+            .when(self.current.is_some(), |row| {
+                row.child(label("Registered · connect during recording"))
+                    .child(
+                        button("foundry-remove", "Remove")
+                            .text_color(color(DANGER))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(Dialog::Campaign { foundry, .. }) = &mut view.dialog {
+                                    foundry.current = None;
+                                    foundry.changed = true;
+                                    view.error = Some(
+                                        "Clear the player token in Foundry to revoke access."
+                                            .into(),
+                                    );
+                                }
+                                cx.notify();
+                            })),
+                    )
+            })
+    }
+}
+
+fn generate() -> StorageResult<String> {
+    Ok(serde_json::from_value(request(
+        json!({"action":"generate"}),
+    )?)?)
+}
+
+impl Desktop {
+    fn foundry_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::Campaign { foundry, .. }) = &self.dialog else {
+            return;
+        };
+        let current = foundry.current.clone();
+        let config = match current {
+            Some(config) => config,
+            None => {
+                let Some(secret) = self.result(generate(), cx) else {
+                    return;
+                };
+                Config {
+                    url: String::new(),
+                    secret,
+                }
+            }
+        };
+        let url = field(config.url, cx);
+        window.focus(&url.read(cx).focus_handle(cx), cx);
+        let parent = Box::new(self.dialog.take().unwrap());
+        self.dialog = Some(Dialog::Foundry {
+            parent,
+            url,
+            secret: config.secret,
+            copied: false,
+        });
+        self.error = None;
+        cx.notify();
+    }
+
+    pub(super) fn foundry_form(&self, url: &Field, copied: bool, cx: &Context<Self>) -> Div {
+        let copy = button(
+            "copy-foundry",
+            if copied {
+                "Token copied"
+            } else {
+                "Copy player token"
+            },
+        )
+        .on_click(cx.listener(|v, _, _, cx| {
+            if let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(secret.clone()));
+                *copied = true;
+            }
+            cx.notify();
+        }));
+        let rotate =
+            button("rotate-foundry", "Generate new token").on_click(cx.listener(|v, _, _, cx| {
+                if let Some(next) = v.result(generate(), cx) {
+                    if let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog {
+                        *secret = next;
+                        *copied = false;
+                    }
+                }
+                cx.notify();
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(label("FoundryVTT relay URL"))
+            .child(input("foundry-url",url,"https://relay.example.org"))
+            .child(label("Use a trusted relay. Copy this campaign’s player token to the Call Notes module settings in Foundry. Keep it private.").whitespace_normal())
+            .child(div().flex().items_center().gap_2().child(copy).child(rotate))
+            .child(label("To revoke a token, replace or remove it in Foundry too.").whitespace_normal())
+            .child(label("Save the campaign to apply changes. Choose Connect Foundry while recording. A GM must be online.").whitespace_normal())
+    }
+
+    // Cancel or Escape returns to the unsaved campaign instead of losing the roster.
+    pub(super) fn finish_foundry_dialog(&mut self, apply: bool, cx: &mut Context<Self>) -> bool {
+        let Some(Dialog::Foundry {
+            url,
+            secret,
+            parent,
+            ..
+        }) = &self.dialog
+        else {
+            return false;
+        };
+        let updated = if apply {
+            let config = Config {
+                url: url.read(cx).as_str().trim().to_owned(),
+                secret: secret.clone(),
+            };
+            let Dialog::Campaign { foundry, .. } = &**parent else {
+                return false;
+            };
+            let valid = foundry.validate(&config);
+            if self.result(valid, cx).is_none() {
+                return true;
+            }
+            Some(config)
+        } else {
+            None
+        };
+        if let Some(Dialog::Foundry { mut parent, .. }) = self.dialog.take() {
+            if let (Dialog::Campaign { foundry, .. }, Some(config)) = (&mut *parent, updated) {
+                foundry.current = Some(config);
+                foundry.changed = true;
+            }
+            self.dialog = Some(*parent);
+        }
+        self.error = None;
+        cx.notify();
+        true
+    }
+}
+
+#[derive(PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum State {
+    #[default]
+    Disconnected,
+    Connecting,
+    Connected,
+    Error,
+}
+
+#[derive(Deserialize)]
+struct Drain {
+    state: State,
+    error: Option<String>,
+    events: Vec<Value>,
+}
+
+#[derive(Default)]
+pub(super) struct Link {
+    clock: Option<(f64, Instant)>,
+    state: State,
+    breaks: Vec<(f64, Option<f64>)>,
+    seen: BTreeSet<String>,
+}
+
+impl Link {
+    pub(super) fn started(&mut self, start: f64, anchor: Instant, paused: bool) {
+        self.clock = Some((start, anchor));
+        if paused {
+            self.pause(true, anchor);
+        }
+    }
+    pub(super) fn pause(&mut self, paused: bool, at: Instant) {
+        let Some((start, anchor)) = self.clock else {
+            return;
+        };
+        let time = start + at.saturating_duration_since(anchor).as_secs_f64();
+        if paused {
+            self.breaks.push((time, None));
+        } else if let Some(last) = self.breaks.last_mut() {
+            last.1 = Some(time);
+        }
+    }
+    fn active(&self) -> bool {
+        matches!(self.state, State::Connecting | State::Connected)
+    }
+    // Arrival time, not the UI tick, determines whether an event falls inside a break.
+    fn line(&mut self, session: Uuid, mut raw: Value) -> Option<Line> {
+        let (start, _) = self.clock?;
+        let time = raw.as_object_mut()?.remove("received")?.as_f64()?;
+        let event: Event = serde_json::from_value(raw).ok()?;
+        if time < start || !self.seen.insert(event.id.clone()) {
+            return None;
+        }
+        let mut offset = time - start;
+        for &(from, to) in &self.breaks {
+            if time < from {
+                break;
+            }
+            let end = to?;
+            if time < end {
+                return None;
+            }
+            offset -= end - from;
+        }
+        Some(Line {
+            id: Uuid::new_v4(),
+            session,
+            session_start: start,
+            time,
+            source: "Foundry".into(),
+            speaker: event.user.clone(),
+            actor: event.token.clone(),
+            text: event.text.clone(),
+            foundry: Some(event),
+            recording_offset: Some(offset.max(0.)),
+            duration_ms: None,
+            speaker_durations_ms: None,
+            original_text: None,
+            audio_session_id: None,
+            origin_line_id: None,
+            absorbed_ids: Vec::new(),
+        })
+    }
+}
+
+impl ActiveRecording {
+    fn relay(&self, action: &str) -> StorageResult<Value> {
+        request(json!({"action":action,"folder":self.library.folder,"session":self.id}))
+    }
+    pub(super) fn disconnect_foundry(&mut self) {
+        if self.foundry.active() {
+            let _ = self.relay("disconnect");
+            self.foundry.state = State::Disconnected;
+        }
+    }
+}
+
+impl Desktop {
+    pub(super) fn foundry_button(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let live = self.live.as_ref()?;
+        if live.stopping || live.foundry.clock.is_none() {
+            return None;
+        }
+        let disconnect = live.foundry.active();
+        let label = match live.foundry.state {
+            State::Connecting => "Connecting Foundry · Cancel",
+            State::Connected if live.control.paused => "Foundry paused · Disconnect",
+            State::Connected => "Disconnect Foundry",
+            State::Error => "Retry Foundry",
+            State::Disconnected => "Connect Foundry",
+        };
+        Some(
+            button("connect-foundry", label)
+                .when(live.foundry.state == State::Connected, |button| {
+                    button.text_color(color(FOUNDRY))
+                })
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if disconnect {
+                        v.drain_foundry(cx);
+                    }
+                    let Some(live) = &mut v.live else { return };
+                    if disconnect {
+                        live.disconnect_foundry();
+                    } else {
+                        match live.relay("connect") {
+                            Ok(_) => {
+                                live.foundry.state = State::Connecting;
+                                v.error = None;
+                            }
+                            Err(error) => v.error = Some(format!("Foundry · {error}")),
+                        }
+                    }
+                    cx.notify();
+                })),
+        )
+    }
+
+    pub(super) fn drain_foundry(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut().filter(|live| live.foundry.active()) else {
+            return;
+        };
+        let id = live.id;
+        let result = live
+            .relay("drain")
+            .and_then(|raw| Ok(serde_json::from_value::<Drain>(raw)?));
+        let batch = match result {
+            Ok(batch) => batch,
+            Err(error) => {
+                live.disconnect_foundry();
+                self.error = Some(format!("Foundry · {error}"));
+                cx.notify();
+                return;
+            }
+        };
+        if live.foundry.state != batch.state {
+            live.foundry.state = batch.state;
+            if let Some(message) = batch.error {
+                self.error = Some(format!("Foundry · {message}"));
+            }
+            cx.notify();
+        }
+        let lines: Vec<_> = batch
+            .events
+            .into_iter()
+            .filter_map(|event| live.foundry.line(id, event))
+            .collect();
+        for line in lines {
+            self.handle_recording(id, media::Event::Text(line, None), cx);
+        }
+    }
+
+    pub(super) fn foundry_card(&self, line: &Line, event: &Event, cx: &Context<Self>) -> Div {
+        let id = line.id;
+        let kind = match event.kind.as_str() {
+            "hero_point" => "Hero Point reroll",
+            "chat" => "Chat",
+            "roll" => "Dice roll",
+            "attack" => "Attack",
+            "damage" => "Damage",
+            "spell" => "Spell",
+            "check" => "Check",
+            "save" => "Save",
+            "initiative" => "Initiative",
+            "healing" => "Healing",
+            _ => "Action",
+        };
+        let who = event.token.as_ref().map_or_else(
+            || event.user.clone(),
+            |token| format!("{} · {}", event.user, token),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(color(FOUNDRY))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(format!("◆ FoundryVTT · {kind}")),
+                    )
+                    .child(label(store::clock(line.time)))
+                    .child(label(who).whitespace_normal())
+                    .child(div().flex_1())
+                    .when(!self.selection.active(), |row| {
+                        row.child(
+                            button(SharedString::from(format!("play-foundry-{id}")), "▶")
+                                .aria_label("Play recording at this event")
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    if let Some(line) = v.line(id).cloned() {
+                                        v.play_line(line, false, cx);
+                                    }
+                                })),
+                        )
+                        .child(
+                            icon_button(
+                                SharedString::from(format!("bin-foundry-{id}")),
+                                "bin.svg",
+                                "Bin Foundry event",
+                            )
+                            .on_click(cx.listener(move |v, _, _, cx| v.bin_entry(id, true, cx))),
+                        )
+                    }),
+            )
+            .child(div().whitespace_normal().child(line.text.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn receipt(id: &str, received: f64) -> Value {
+        json!({"id":id, "received":received, "kind":"hero_point", "user":"Taylor",
+            "token":"Marigold","text":"Reroll with Hero Point · 19", "total":19})
+    }
+
+    #[test]
+    fn registering_a_new_endpoint_needs_a_new_credential() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("Adventure/.callnotes");
+        let mut draft = Registration::load(&folder)?;
+        assert!(!draft.registered());
+        let mut config = Config {
+            url: "https://example.org/first".into(),
+            secret: generate()?,
+        };
+        draft.validate(&config)?;
+        draft.current = Some(config.clone());
+        draft.changed = true;
+        assert!(!Registration::load(&folder)?.registered());
+        draft.save(&folder)?;
+        let mut saved = Registration::load(&folder)?;
+        assert!(saved.registered());
+        config.url = "https://example.org/second".into();
+        assert!(saved.validate(&config).is_err());
+        config.secret = generate()?;
+        saved.validate(&config)?;
+        config.url = "http://example.org/unsafe".into();
+        assert!(saved.validate(&config).is_err());
+        saved.current = None;
+        saved.changed = true;
+        saved.save(&folder)?;
+        assert!(!Registration::load(&folder)?.registered());
+        Ok(())
+    }
+
+    #[test]
+    fn foundry_events_follow_the_compacted_recording_clock() {
+        let id = Uuid::new_v4();
+        let mut link = Link::default();
+        let anchor = Instant::now();
+        link.started(100., anchor, false);
+        link.pause(true, anchor + Duration::from_secs(4));
+        link.pause(false, anchor + Duration::from_secs(10));
+        link.pause(true, anchor + Duration::from_secs(13));
+        assert!(link.line(id, receipt("early", 99.)).is_none());
+        assert!(link.line(id, receipt("paused", 104.)).is_none());
+        assert!(link.line(id, receipt("late", 114.)).is_none());
+        let event = link.line(id, receipt("first", 111.5)).unwrap();
+        assert_eq!(event.time, 111.5);
+        assert_eq!(event.recording_offset, Some(5.5));
+        assert!(link.line(id, receipt("first", 112.)).is_none());
+        link.pause(false, anchor + Duration::from_secs(20));
+        assert_eq!(
+            link.line(id, receipt("final", 121.))
+                .unwrap()
+                .recording_offset,
+            Some(8.)
+        );
+    }
+
+    #[test]
+    fn foundry_event_stays_read_only_through_merge_and_zip() -> StorageResult<()> {
+        use call_notes_backend::transfer;
+        let dir = tempfile::tempdir()?;
+        let campaign = campaigns::create(dir.path(), "Adventure".into(), "Table".into())?;
+        let library = Library {
+            folder: dir.path().join(&campaign.name).join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let mut link = Link::default();
+        link.started(100., Instant::now(), false);
+        let event = link.line(id, receipt("roll", 103.5)).unwrap();
+        let mut speech = event.clone();
+        speech.id = Uuid::new_v4();
+        speech.time += 0.5;
+        speech.recording_offset = Some(4.);
+        speech.source = "Discord".into();
+        speech.text = "I spent my hero point.".into();
+        speech.foundry = None;
+        assert!(!speech.shares_panel(&event));
+        let mut feed = Feed::open(&library, id)?;
+        feed.speech(&event, 0.)?;
+        feed.speech(&speech, 0.)?;
+        assert!(feed.correct(event.id, json!({"text":"Changed"})).is_err());
+        feed.correct(speech.id, json!({"text":"Corrected"}))?;
+        feed.publish_due(store::now())?;
+        let rows = archive::read_complete_lines(&library.feed_path(id))?;
+        let row: Value = serde_json::from_str(&rows[0])?;
+        assert_eq!(row["foundry"]["kind"], "hero_point");
+        assert_eq!(row["foundry"]["total"], 19);
+        assert_eq!(row["type"], "foundry");
+        assert_eq!(row["start_ms"], 3500);
+        assert_eq!(row["recording_offset_ms"], 3500);
+        assert!(!rows[0].contains("received"));
+        assert_eq!(serde_json::from_str::<Value>(&rows[2])?["ref"], 2);
+        let mut manual = speech.clone();
+        manual.id = Uuid::new_v4();
+        manual.time = event.time;
+        manual.recording_offset = event.recording_offset;
+        let mut feed = Feed::open(&library, id)?;
+        feed.insert(&manual, event.id, 0.)?;
+        feed.publish_due(store::now())?;
+        let mut second = Feed::open(&library, other)?;
+        speech.session = other;
+        speech.id = Uuid::new_v4();
+        speech.session_start += 100.;
+        speech.time += 100.;
+        second.speech(&speech, 0.)?;
+        second.publish_due(store::now())?;
+        let merged = merge::sessions(
+            library.clone(),
+            "Merged".into(),
+            BTreeSet::from([id, other]),
+            false,
+            "mp3".into(),
+        )?;
+        let transcript = library.load(false)?;
+        let copy = transcript.display_rows(Some(merged)).next().unwrap();
+        assert_eq!(copy.foundry, event.foundry);
+        assert_eq!(copy.audio_session_id, Some(id));
+        let zip = dir.path().join("export.zip");
+        library.export_zip(
+            zip.clone(),
+            &transcript,
+            None,
+            campaign,
+            &ReferenceLibrary::default(),
+        )?;
+        let dest = dir.path().join("destination");
+        let imported = transfer::import(&dest, &zip)?;
+        let library = Library {
+            folder: dest.join(imported.campaign.name).join(".callnotes"),
+        };
+        let restored = library.load(false)?;
+        let lines: Vec<_> = restored.display_rows(Some(id)).collect();
+        assert_eq!(lines[0].foundry, event.foundry);
+        assert_eq!(lines[1].id, manual.id);
+        assert_eq!(lines[2].text, "Corrected");
+        Ok(())
+    }
+}

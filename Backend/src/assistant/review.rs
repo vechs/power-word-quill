@@ -119,7 +119,7 @@ pub(super) fn run(
     } else {
         Some(Job::start(folder, selected.len(), None)?)
     };
-    let system = format!(
+    let mut system = format!(
         r#"{GUIDE} Find likely transcription mistakes. Preserve wording and meaning.
 Queue entries may have gaps. Do not assume consecutive lines are adjacent dialogue.
 Dialogue rows are [line, zero-based index into sessions, time, speaker, actor, text].
@@ -127,6 +127,9 @@ Propose text changes only for entries. Copy the exact integer line from each ent
 Return only JSON in this format: {{"suggestions":[{{"line":1,"after":"complete replacement text","reason":"brief evidence"}}]}}.
 Return an empty suggestions array when uncertain."#
     );
+    if selected.iter().any(|r| !r.nearby.is_empty()) {
+        system.push_str(" Public Foundry events are context only. Each row is [session index,time,kind,user,character,description]. Use these to check names and game terms. Never assume the player spoke a roll total.");
+    }
     let eligible: Vec<_> = related.iter().filter(|row| pending(row)).collect();
     let mut receipts = super::checkpoint::Checkpoint::load(
         folder, input, &system, campaign, &selected, &eligible, library,
@@ -267,6 +270,20 @@ Return an empty suggestions array when uncertain."#
         let mut body = json!({"request":prompt,"campaign":campaign,"sessions":sessions.0,
             "entries":entries,"otherSessionExcerpts":other,"preceding":preceding,
             "following":following,"references":references});
+        let mut evidence = Vec::new();
+        for row in chunk {
+            for item in &row.nearby {
+                let mut event = item.as_array().unwrap().clone();
+                event.insert(0, json!(sessions.0.iter().position(|s| *s == row.session)));
+                let event = Value::Array(event);
+                if evidence.len() < (if local { 4 } else { 24 }) && !evidence.contains(&event) {
+                    evidence.push(event);
+                }
+            }
+        }
+        if !evidence.is_empty() {
+            body["foundryEvents"] = json!(evidence);
+        }
         if local {
             super::ollama::compact(&mut body);
         }
@@ -320,6 +337,8 @@ mod tests {
                 actor: (i % 2 == 0).then(|| "Orson".into()),
                 text: format!("Line {i} — What's next?\nYes."),
                 origin: None,
+                foundry: None,
+                nearby: Vec::new(),
                 absorbed: Vec::new(),
             })
             .collect();

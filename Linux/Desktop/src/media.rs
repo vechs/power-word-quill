@@ -55,7 +55,7 @@ pub struct Plan {
 }
 
 pub enum Event {
-    Started(f64),
+    Started(f64, Instant),
     Status(String),
     Incident(Incident),
     SpeakerActivity(Vec<String>),
@@ -301,7 +301,7 @@ pub fn recording_duration(file: &Path) -> StorageResult<f64> {
 }
 
 enum Control {
-    Pause(bool),
+    Pause(bool, Instant),
     Microphone(Option<String>),
 }
 
@@ -331,9 +331,9 @@ impl Recording {
         })
     }
 
-    pub fn toggle_pause(&mut self) {
+    pub fn toggle_pause(&mut self, at: Instant) {
         self.paused = !self.paused;
-        let _ = self.control.send(Control::Pause(self.paused));
+        let _ = self.control.send(Control::Pause(self.paused, at));
     }
 
     pub fn microphone(&self, target: Option<String>) {
@@ -602,6 +602,7 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
                 session_start: started,
                 time: started + packet.metadata.time.max(0.),
                 source: source.name().into(),
+                foundry: None,
                 speaker: packet.metadata.speaker,
                 text,
                 duration_ms: Some((packet.samples.len() / 16) as u64),
@@ -669,7 +670,7 @@ fn record(
     store::write(&package.join("recording-start.json"), &captured_at)?;
     store::write(&package.join("recording-format.json"), &base_codec)?;
     let mut recorder = Recorder::new(audio.clone(), 0.)?;
-    let _ = events.send(Event::Started(captured_at));
+    let _ = events.send(Event::Started(captured_at, anchor));
     let mut discord = None::<AudioInput>;
     let mut gates = [SpeechGate::default(), SpeechGate::default()];
     let mut next_frame = [None::<f64>; 2];
@@ -707,8 +708,8 @@ fn record(
         // either gate. Preserve wall time while compacting recording positions.
         for command in commands.try_iter() {
             match command {
-                Control::Pause(true) if pause_start.is_none() => {
-                    pause_start = Some(Instant::now());
+                Control::Pause(true, at) if pause_start.is_none() => {
+                    pause_start = Some(at.max(anchor));
                     mic = None;
                     discord = None;
                     while blocks.try_recv().is_ok() {}
@@ -726,9 +727,9 @@ fn record(
                     let _ = events.send(Event::SpeakerActivity(Vec::new()));
                     last_mic_voice = None;
                 }
-                Control::Pause(false) => {
+                Control::Pause(false, at) => {
                     if let Some(start) = pause_start.take() {
-                        paused += start.elapsed().as_secs_f64();
+                        paused += at.saturating_duration_since(start).as_secs_f64();
                         next_scan = Instant::now();
                     }
                 }

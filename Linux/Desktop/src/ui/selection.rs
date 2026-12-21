@@ -58,6 +58,7 @@ impl Desktop {
         self.visible_groups(cx)
             .into_iter()
             .flatten()
+            .filter(|line| line.foundry.is_none())
             .map(|line| line.id)
             .collect()
     }
