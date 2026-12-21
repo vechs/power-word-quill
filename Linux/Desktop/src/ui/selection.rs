@@ -222,7 +222,7 @@ impl Desktop {
                     .flex_wrap()
                     .child(
                         label(format!("Multi-Select  ·  {}", self.selection.ids.len()))
-                            .text_color(rgb(GREEN)),
+                            .text_color(color(GREEN)),
                     )
                     .child(
                         button("batch-speaker", "Speaker  ⌄").on_click(

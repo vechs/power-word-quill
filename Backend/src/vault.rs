@@ -44,6 +44,17 @@ fn similar(a: &str, b: &str) -> bool {
 impl Vocabulary {
     pub fn read(path: &Path) -> io::Result<Self> {
         let mut index = Self::default();
+        Self::scan(path, |file, text| {
+            if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
+                index.add(stem);
+            }
+            index.frontmatter(text);
+            index.names.len() < 20_000
+        })?;
+        Ok(index)
+    }
+
+    pub(crate) fn scan(path: &Path, mut visit: impl FnMut(&Path, &str) -> bool) -> io::Result<()> {
         let mut pending = vec![path.to_path_buf()];
         let mut budget = 50_000;
         while let Some(folder) = pending.pop() {
@@ -52,8 +63,8 @@ impl Vocabulary {
                 other => other?,
             };
             for entry in entries.flatten() {
-                if budget == 0 || index.names.len() >= 20_000 {
-                    return Ok(index);
+                if budget == 0 {
+                    return Ok(());
                 }
                 budget -= 1;
                 let Ok(kind) = entry.file_type() else {
@@ -64,24 +75,27 @@ impl Vocabulary {
                 }
                 let file = entry.path();
                 if kind.is_dir() {
-                    pending.push(file);
+                    if file != path.join("Call Notes") {
+                        pending.push(file);
+                    }
                 } else if kind.is_file()
                     && file
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
                 {
-                    if let Some(stem) = file.file_stem().and_then(|s| s.to_str()) {
-                        index.add(stem);
-                    }
-                    let Ok(f) = File::open(file) else { continue };
                     let mut bytes = Vec::new();
-                    if f.take(8192).read_to_end(&mut bytes).is_ok() {
-                        index.frontmatter(&String::from_utf8_lossy(&bytes));
+                    if let Ok(f) = File::open(&file) {
+                        if f.take(8192).read_to_end(&mut bytes).is_err() {
+                            bytes.clear();
+                        }
+                    }
+                    if !visit(&file, &String::from_utf8_lossy(&bytes)) {
+                        return Ok(());
                     }
                 }
             }
         }
-        Ok(index)
+        Ok(())
     }
 
     pub fn count(&self) -> usize {
@@ -91,6 +105,10 @@ impl Vocabulary {
     // Only simple YAML scalar, inline list and block list forms. Ignore all
     // other properties rather than treating arbitrary YAML as prompt material.
     fn frontmatter(&mut self, text: &str) {
+        Self::aliases(text, |name| self.add(name));
+    }
+
+    pub(crate) fn aliases(text: &str, mut add: impl FnMut(&str)) {
         let mut lines = text.trim_start_matches('\u{feff}').lines();
         if lines.next() != Some("---") {
             return;
@@ -102,7 +120,7 @@ impl Vocabulary {
         for line in lines.take(end) {
             if list {
                 if let Some(value) = line.trim_start().strip_prefix("- ") {
-                    self.add(value);
+                    add(value);
                     continue;
                 }
             }
@@ -117,10 +135,10 @@ impl Vocabulary {
             list = value.is_empty();
             if let Some(items) = value.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
                 for item in items.split(',') {
-                    self.add(item);
+                    add(item);
                 }
             } else {
-                self.add(value);
+                add(value);
             }
         }
     }

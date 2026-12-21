@@ -1,11 +1,11 @@
-use super::{ask, tools::Registry, Job, DEFAULT_TOOL_LIMIT, MAX_TOOL_LIMIT};
+use super::{ask, ollama, tools::Registry, Job, DEFAULT_TOOL_LIMIT, MAX_TOOL_LIMIT};
 use crate::{invalid, StorageResult};
 use serde_json::{json, Value};
 use std::{collections::HashSet, path::Path, time::Duration};
 
 fn provider(input: &Value) -> StorageResult<&str> {
     match input["provider"].as_str() {
-        Some(p @ ("openai" | "gemini" | "claude")) => Ok(p),
+        Some(p @ ("openai" | "gemini" | "claude" | "ollama")) => Ok(p),
         _ => Err(invalid("Choose an AI provider.")),
     }
 }
@@ -40,10 +40,16 @@ impl Client {
         if model.is_empty() {
             return Err(invalid("Choose a model."));
         }
-        let key = input["key"].as_str().unwrap_or_default().trim().to_owned();
-        if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
-            return Err(invalid("Save a valid API key in Settings."));
-        }
+        let key = if provider == "ollama" {
+            ollama::check_name(model)?;
+            String::new()
+        } else {
+            let key = input["key"].as_str().unwrap_or_default().trim().to_owned();
+            if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
+                return Err(invalid("Save a valid API key in Settings."));
+            }
+            key
+        };
         let agent = ureq::Agent::config_builder()
             .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(120)))
@@ -59,6 +65,7 @@ impl Client {
 
     pub(super) fn send(&self, payload: &Value) -> StorageResult<Value> {
         let url = match self.provider.as_str() {
+            "ollama" => return ollama::send(payload),
             "openai" => "https://api.openai.com/v1/responses",
             "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
             "claude" => "https://api.anthropic.com/v1/messages",
@@ -148,7 +155,11 @@ impl Client {
             let mut payload = self.payload(&system, body);
             payload["tools"] =
                 Value::Array(definitions.iter().map(|d| self.tool_schema(d)).collect());
-            let mut remaining_bytes = 512 * 1024;
+            let mut remaining_bytes = if self.provider == "ollama" {
+                2200
+            } else {
+                512 * 1024
+            };
             loop {
                 job.check(None)?;
                 let response = send(&payload)?;
@@ -201,11 +212,15 @@ impl Client {
                 // One final answer is allowed after exhausting the budget. Give
                 // every parallel request a response even if some were denied.
                 if activity.len() == limit {
-                    payload["tool_choice"] = if self.provider == "claude" {
-                        json!({"type":"none"})
+                    if self.provider == "ollama" {
+                        payload.as_object_mut().unwrap().remove("tools");
                     } else {
-                        json!("none")
-                    };
+                        payload["tool_choice"] = if self.provider == "claude" {
+                            json!({"type":"none"})
+                        } else {
+                            json!("none")
+                        };
+                    }
                 }
             }
         })?;
@@ -214,6 +229,10 @@ impl Client {
     }
 
     fn payload(&self, system: &str, body: Value) -> Value {
+        if self.provider == "ollama" {
+            let json_mode = body["entries"].is_array();
+            return ollama::payload(&self.model, system, body, json_mode);
+        }
         let message = json!({"role":"user","content":body.to_string()});
         match self.provider.as_str() {
             "openai" => {
@@ -248,6 +267,22 @@ impl Client {
     }
 
     fn calls<'a>(&self, response: &'a Value) -> StorageResult<Vec<Call<'a>>> {
+        if self.provider == "ollama" {
+            return Ok(response["message"]["tool_calls"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|item| {
+                    let function = &item["function"];
+                    let name = function["name"].as_str().unwrap_or_default();
+                    Call {
+                        id: name,
+                        name,
+                        arguments: function.get("arguments").cloned(),
+                    }
+                })
+                .collect());
+        }
         let (items, kind, id_key) = match self.provider.as_str() {
             "openai" => (&response["output"], "function_call", "call_id"),
             "claude" => (&response["content"], "tool_use", "id"),
@@ -297,6 +332,7 @@ impl Client {
             "claude" => {
                 json!({"type":"tool_result","tool_use_id":id,"content":text,"is_error":failed})
             }
+            "ollama" => json!({"role":"tool","tool_name":id,"content":text}),
             _ => json!({"role":"tool","tool_call_id":id,"content":text}),
         }
     }
@@ -314,7 +350,15 @@ impl Client {
                 history.push(json!({"role":"assistant","content":response["content"]}));
                 history.push(json!({"role":"user","content":outputs}));
             } else {
-                history.push(response["choices"][0]["message"].clone());
+                if self.provider == "ollama" {
+                    let mut message = response["message"].clone();
+                    if let Some(map) = message.as_object_mut() {
+                        map.remove("thinking");
+                    }
+                    history.push(message);
+                } else {
+                    history.push(response["choices"][0]["message"].clone());
+                }
                 history.extend(outputs);
             }
         }
@@ -341,6 +385,11 @@ impl Client {
                 .filter_map(|block| block["text"].as_str())
                 .collect::<Vec<_>>()
                 .join("\n")
+        } else if self.provider == "ollama" {
+            answer["message"]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
         } else {
             answer["choices"][0]["message"]["content"]
                 .as_str()
@@ -366,6 +415,7 @@ fn extract_only_visible_provider_text() -> StorageResult<()> {
             "claude" => {
                 json!({"content":[{"type":"thinking","thinking":"internal"},{"type":"text","text":"Answer"}]})
             }
+            "ollama" => json!({"message":{"thinking":"internal","content":"Answer"}}),
             "gemini" => json!({"choices":[{"message":{"content":"Answer"}}]}),
             _ => panic!("Add a response fixture for {id}"),
         };
@@ -387,6 +437,7 @@ mod conversations {
                 json!({"output":[{"type":"message","content":[{"type":"output_text","text":"Done"}]}]})
             }
             "claude" => json!({"content":[{"type":"text","text":"Done"}]}),
+            "ollama" => json!({"message":{"content":"Done"}}),
             _ => json!({"choices":[{"message":{"content":"Done"}}]}),
         }
     }
@@ -396,6 +447,9 @@ mod conversations {
             "openai" => json!({"output":[{"type":"reasoning","encrypted_content":"opaque"},
                 {"type":"function_call","call_id":id,"name":name,"arguments":args.to_string()}]}),
             "claude" => json!({"content":[{"type":"tool_use","id":id,"name":name,"input":args}]}),
+            "ollama" => {
+                json!({"message":{"role":"assistant","tool_calls":[{"function":{"name":name,"arguments":args}}]}})
+            }
             _ => json!({"choices":[{"message":{"role":"assistant","tool_calls":[{
                 "id":id,"type":"function","function":{"name":name,"arguments":args.to_string()},
                 "extra_content":{"google":{"thought_signature":"opaque"}}}]}}]}),
@@ -426,7 +480,8 @@ mod conversations {
                 for forbidden in ["api-secret","mcp-secret","127.0.0.1",".callnotes"] {
                     assert!(!body.contains(forbidden));
                 }
-                assert_eq!(payload["tools"].as_array().unwrap().len(),5);
+                if provider=="ollama" && round==3 { assert!(payload["tools"].is_null()); }
+                else {assert_eq!(payload["tools"].as_array().unwrap().len(),5);}
                 if round==1 {
                     let first=&payload["tools"][0];
                     let schema=match provider {
@@ -452,6 +507,11 @@ mod conversations {
                         assert_eq!(output["tool_use_id"],id);
                         &output["content"]
                     }
+                    "ollama"=>{
+                        let output=messages.as_array().unwrap().last().unwrap();
+                        assert_eq!(output["tool_name"],if round==2 {"read_session"} else {"suggest_corrections"});
+                        &output["content"]
+                    }
                     _=>{
                         assert_eq!(messages[2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"],"opaque");
                         let output=messages.as_array().unwrap().last().unwrap();
@@ -468,7 +528,7 @@ mod conversations {
                         "suggestions":[{"line":line,"before":"Here","after":"Hear","reason":"Verb"}]})));
                 }
                 assert_eq!(result["queued"],1);
-                assert!(body.contains("none"));
+                if provider!="ollama" {assert!(body.contains("none"));}
                 Ok(answer(provider))
             })?;
             assert_eq!(round, 3);
@@ -480,6 +540,49 @@ mod conversations {
             assert_eq!(archive::load(&folder)?[0]["text"], "Here");
             assert!(request(json!({"action":"progress","folder":folder}))?.is_null());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn local_reviews_need_no_key_and_retain_each_confirmed_entry() -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().join("Campaign/.callnotes");
+        let session = Uuid::new_v4();
+        archive::prepare_package(&folder, session)?;
+        let ids: Vec<_> = (0..13).map(|_| Uuid::new_v4()).collect();
+        for (i, id) in ids.iter().enumerate() {
+            archive::append_line(
+                &folder,
+                session,
+                &json!({"id":id,"session":session,"time":i,"speaker":"A","text":format!("Entry {i}")}),
+            )?;
+        }
+        let mut input = json!({"provider":"ollama","model":"qwen3:1.7b","review":true,"session":session,"reviewIds":ids,"folder":folder,"action":"reviewPlan"});
+        let preview = request(input.clone())?;
+        assert_eq!(preview["entries"], 13);
+        assert!(preview["answer"].as_str().unwrap().contains("2 requests"));
+        input["action"] = json!("ask");
+        let client = Client::new(&input)?;
+        assert!(client.key.is_empty());
+        let mut seen = vec![];
+        client.run(&folder, &input, |body| {
+            assert!(body["tools"].is_null());
+            assert_eq!(body["format"], "json");
+            let data: Value =
+                serde_json::from_str(body["messages"][1]["content"].as_str().unwrap())?;
+            let entries = data["entries"].as_array().unwrap();
+            assert!(entries.len() <= 12);
+            for entry in entries {
+                seen.push(entry[5].clone());
+            }
+            Ok(json!({"message":{"content":"{\"suggestions\":[]}"}}))
+        })?;
+        assert_eq!(
+            seen,
+            (0..13)
+                .map(|i| json!(format!("Entry {i}")))
+                .collect::<Vec<_>>()
+        );
         Ok(())
     }
 

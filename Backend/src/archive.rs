@@ -379,6 +379,10 @@ fn identify_legacy_copies(lines: &mut [Value], merged: &HashSet<Uuid>) {
     }
 }
 
+pub(crate) const WITHDRAWN: &str = "withdrawn-feed.jsonl";
+
+// Withdraw the public file with its session. Keep the exact published prefix
+// for restore, including the case where the journal has unpublished records.
 pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult<()> {
     let bin = folder.join("Bin");
     if to_bin {
@@ -396,10 +400,40 @@ pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult
             "A transcript with the same ID already exists at the destination.",
         ));
     }
-    if exists(&package(source, session))? {
-        fs::rename(prepare_package(source, session)?, destination)?;
+    if !exists(&package(source, session))? && !exists(&legacy_path(source, session))? {
+        return Err(invalid("This session is no longer available."));
+    }
+    if folder.is_symlink() || bin.is_symlink() || package(source, session).is_symlink() {
+        return Err(invalid("Cannot move a linked session."));
+    }
+    let original = prepare_package(source, session)?;
+    let Some(parent) = folder.parent().filter(|_| folder.ends_with(".callnotes")) else {
+        return Ok(fs::rename(original, destination)?);
+    };
+    let feed = legacy_path(parent, session);
+    let held = original.join(WITHDRAWN);
+    if held.is_symlink() || feed.is_symlink() || (held.exists() && feed.exists()) {
+        return Err(invalid(
+            "Session feed conflict. Check the campaign folder before retrying.",
+        ));
+    }
+    let (from, to) = if to_bin {
+        (&feed, &held)
     } else {
-        fs::rename(legacy_path(source, session), legacy)?;
+        (&held, &feed)
+    };
+    let transfer = exists(from)?;
+    if transfer {
+        if !from.is_file() {
+            return Err(invalid("Expected a regular session feed."));
+        }
+        fs::rename(from, to)?;
+    }
+    if let Err(error) = fs::rename(&original, &destination) {
+        if transfer {
+            fs::rename(to, from)?;
+        }
+        return Err(error.into());
     }
     Ok(())
 }

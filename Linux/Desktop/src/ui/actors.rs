@@ -64,16 +64,16 @@ impl Desktop {
             .items_center()
             .gap_2()
             .rounded_sm()
-            .hover(|style| style.bg(rgb(BORDER)))
-            .focus_visible(|style| style.bg(rgb(BORDER)))
+            .hover(|style| style.bg(color(BORDER)))
+            .focus_visible(|style| style.bg(color(BORDER)))
             .when(section == ActorSection::Current, |row| row.text_xl())
             .when(section != ActorSection::Current, |row| {
-                row.mt_3().text_color(rgb(GREEN))
+                row.mt_3().text_color(color(GREEN))
             })
             .child(
                 div()
                     .w_4()
-                    .text_color(rgb(GREEN))
+                    .text_color(color(GREEN))
                     .child(if expanded { "⌄" } else { "›" }),
             )
             .child(div().min_w_0().whitespace_normal().child(title.to_owned()))
@@ -134,7 +134,7 @@ impl Desktop {
                 }));
         }
         panel = panel
-            .child(div().h(px(1.)).bg(rgb(BORDER)).my_2())
+            .child(div().h(px(1.)).bg(color(BORDER)).my_2())
             .child(div().text_xl().child("All Actors"))
             .child(
                 div()
@@ -228,7 +228,7 @@ impl Desktop {
                                 SharedString::from(format!("actor-remove-{index}")),
                                 "Remove actor",
                             )
-                            .text_color(rgb(DANGER))
+                            .text_color(color(DANGER))
                             .on_click(cx.listener(
                                 move |v, _, _, cx| v.actor_action("remove", &removed, "", cx),
                             )),

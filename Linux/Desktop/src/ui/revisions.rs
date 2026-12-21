@@ -151,7 +151,7 @@ impl Desktop {
                         .items_center()
                         .child(label(header).flex_1().whitespace_normal())
                         .when(seq == current.seq, |v| {
-                            v.child(label("Current").text_color(rgb(GREEN)))
+                            v.child(label("Current").text_color(color(GREEN)))
                         })
                         .when(
                             version.text != current.text

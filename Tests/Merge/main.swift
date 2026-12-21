@@ -50,6 +50,9 @@ let lines = [
     TranscriptLine(id: UUID(), session: second, sessionStart: late, time: late.addingTimeInterval(0.5),
                    speaker: "Cameron", source: .discord, text: "Second"),
 ]
+try archive.append(lines[0])
+let chapter = ChapterBook.Marker(id: UUID(), lineID: lines[0].id, kind: "chapter", title: "Arrival")
+_ = try ChapterBook.request(.save(chapter, new: true), folder: archive.folder, session: first)
 let sessions = TranscriptSession.list(lines: lines, recordings: sourceRecordings)
 let mark = TranscriptHighlight(lineID: lines[0].id, range: NSRange(location: 0, length: 5), quote: "First")
 let merge = SessionMerge(sessions: sessions, lines: lines.reversed(), recordings: sourceRecordings,
@@ -62,6 +65,8 @@ let copied = try archive.load().filter { $0.session == mergedID }
 check(copied.map(\.time) == lines.map(\.time), "The original wall-clock times and chronology survive the merge")
 check(copied.map(\.recordingOffset) == [0.25, 1.5], "Offsets follow the actual concatenated audio length")
 check(try archive.loadHighlights(for: mergedID).first?.lineID == copied[0].id, "Highlights follow copied entries")
+let mergedNotes = try ChapterBook.request(.load, folder: archive.folder, session: mergedID)
+check(!mergedNotes.stale && mergedNotes.markers.first?.lineID == copied[0].id, "Merge remaps chapter and refreshes notes")
 let combined = try archive.recording(for: mergedID)!
 let pcm = root.appendingPathComponent("merged.pcm")
 try RecordingConversion.decodePCM(combined.url, to: pcm)
@@ -88,6 +93,34 @@ let listed = TranscriptSession.list(lines: lines + copied + textCopies, recordin
 check(listed[0].name != nil && listed[1].name != nil && listed[2].id == second,
       "Merged items sort above original sessions on the last transcription day")
 check(sourceRecordings.values.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) }, "The merge preserves source audio")
+
+let vault = root.appendingPathComponent("Vault")
+try FileManager.default.createDirectory(at: vault.appendingPathComponent(".obsidian"), withIntermediateDirectories: true)
+try RustTranscriptStorage.execute("vault_initialize", ["vault": vault.path])
+let earliest = TranscriptSession.vaultPosition(first, in: listed)!
+let next = TranscriptSession.vaultPosition(second, in: listed)!
+let live = TranscriptSession.vaultPosition(UUID(), in: listed, starting: late.addingTimeInterval(30))!
+check(earliest.number == 1 && next.number == 2 && live.number == 3 && earliest.date.count == 10,
+      "Live and saved notes reverse the full picker, including merge priority")
+let spells = vault.appendingPathComponent("Call Notes/References/Spells.md")
+try "# Shadow Step\nStep from one shadow into another.".write(to: spells, atomically: true, encoding: .utf8)
+let synced = try ReferenceLibrary.syncVault(vault.path, folder: archive.folder, previous: nil)!
+let docs = try ReferenceLibrary.load(from: archive.folder).documents
+check(synced.1.isEmpty && docs.count == 1, "Swift imports vault references through the Rust bridge")
+check(try ReferenceLibrary.syncVault(vault.path, folder: archive.folder, previous: synced.0) == nil, "Skip unchanged vault")
+let vaultTarget = ChapterBook.Destination(vault: vault.path, campaign: "Adventure", position: next)
+let created = try ChapterBook.request(.live, folder: archive.folder, session: second, destination: vaultTarget)
+let filename = "Session 002 - \(next.date).md"
+check(created.exported?.hasSuffix("/Call Notes/Sessions/" + filename) == true, "Create notes before the first line")
+let player = vault.appendingPathComponent("Player Notes/Sessions/" + filename)
+let custom = try String(contentsOf: player, encoding: .utf8) + "**My clue**"
+try custom.write(to: player, atomically: true, encoding: .utf8)
+try archive.append(lines[1])
+_ = try ChapterBook.request(.generate(model: nil), folder: archive.folder, session: second, destination: vaultTarget)
+check(try String(contentsOf: player, encoding: .utf8) == custom, "Refreshing summaries leaves player edits untouched")
+check(try String(contentsOfFile: created.exported!, encoding: .utf8).contains("Cameron"), "Summary refresh includes new dialogue")
+_ = try ReferenceLibrary.syncVault(nil, folder: archive.folder, previous: synced.0)
+check(try ReferenceLibrary.load(from: archive.folder).documents.isEmpty, "Disconnect removes linked references")
 
 let roster = DiscordMemberRoster(members: ["Cameron Brookfield", "Captain Taylor Woods"])
 for noise in ["XQTR", "SXQTR", "9A5 S", "Other Member", "   "] {
@@ -121,6 +154,8 @@ check(restored.sessions == 2 && !restored.legacy && restored.campaign.defaultAct
       "The import creates a campaign with the original roster")
 check(try transferred.loadSessionNames()[textID] == label && label == "The return", "The custom session name transfers")
 check(try transferred.loadMergedSessions()[textID]?.name == "Text merge", "Renaming preserves the original merge")
+let importedNotes = try ChapterBook.request(.load, folder: transferred.folder, session: mergedID)
+check(importedNotes.markers.first?.lineID == copied[0].id && !importedNotes.stale, "ZIP restores chapters and notes")
 let importedLines = try transferred.load()
 check(importedLines.count == 4 && Set(importedLines.map(\.id)) == Set((copied + textCopies).map(\.id)),
       "The imported archive contains exactly the selected sessions")

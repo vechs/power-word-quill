@@ -166,6 +166,21 @@ struct TranscriptSession: Identifiable, Sendable {
         }
     }
 
+    // The session picker is newest first and includes same-day merge priority.
+    static func vaultPosition(_ id: UUID, in sessions: [Self], starting: Date? = nil) -> (number: Int, date: String, start: Date)? {
+        var list = sessions
+        if let starting, !list.contains(where: { $0.id == id }) {
+            // Before the first line or finalized recording, project the new session into the picker.
+            let first = list.firstIndex { item in
+                item.lastTranscribed < starting && !(item.isMerged && Calendar.current.isDate(item.lastTranscribed, inSameDayAs: starting))
+            } ?? list.endIndex
+            list.insert(Self(id: id, start: starting, lastTranscribed: starting, name: nil, isMerged: false), at: first)
+        }
+        guard let index = list.firstIndex(where: { $0.id == id }) else { return nil }
+        let day = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+        return (list.count - index, day.format(list[index].start), list[index].start)
+    }
+
     var displayName: String {
         name ?? start.formatted(date: .abbreviated, time: .standard)
     }

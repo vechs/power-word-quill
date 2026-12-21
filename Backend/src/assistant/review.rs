@@ -103,6 +103,8 @@ pub(super) fn run(
     library: &references::Library,
     mut complete: impl FnMut(&str, Value) -> StorageResult<String>,
 ) -> StorageResult<Value> {
+    let local = input["provider"] == "ollama";
+    let batch_size = if local { 12 } else { BATCH };
     let preview = input["action"] == "reviewPlan";
     let prompt = input["prompt"].as_str().unwrap_or_default().trim();
     let saved = crate::review::reviewed(folder)?;
@@ -200,7 +202,7 @@ Return an empty suggestions array when uncertain."#
                 json!({"answer":format!("Stopped after {reviewed} entries. {count} new suggestions.")}),
             );
         }
-        let chunk = &selected[reviewed..(reviewed + BATCH).min(selected.len())];
+        let chunk = &selected[reviewed..(reviewed + batch_size).min(selected.len())];
         let mut sessions = Sessions::default();
         let entries: Vec<_> = chunk
             .iter()
@@ -262,9 +264,12 @@ Return an empty suggestions array when uncertain."#
             .map(|(_, part)| part)
             .collect();
 
-        let body = json!({"request":prompt,"campaign":campaign,"sessions":sessions.0,
+        let mut body = json!({"request":prompt,"campaign":campaign,"sessions":sessions.0,
             "entries":entries,"otherSessionExcerpts":other,"preceding":preceding,
             "following":following,"references":references});
+        if local {
+            super::ollama::compact(&mut body);
+        }
         if preview {
             bytes.push(system.len() + body.to_string().len() + 64);
             reviewed = end;

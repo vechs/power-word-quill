@@ -57,6 +57,7 @@ pub fn write(path: &Path, data: &impl Serialize) -> StorageResult<()> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub light_mode: bool,
     pub root: PathBuf,
     pub model: PathBuf,
     pub whisper_vaults: BTreeMap<Uuid, PathBuf>,
@@ -83,6 +84,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            light_mode: false,
             root: campaigns::default_root().unwrap_or_else(|_| PathBuf::from("Transcripts")),
             model: PathBuf::new(),
             whisper_vaults: BTreeMap::new(),
@@ -109,6 +111,30 @@ impl Default for Settings {
 }
 
 impl Settings {
+    // Keep absolute paths local to this device. The campaign editor can target
+    // a different campaign than the one currently open for transcription.
+    pub fn validate_vault(&self, campaign: Option<Uuid>, value: &str) -> StorageResult<Option<PathBuf>> {
+        if value.is_empty() {
+            return Ok(None);
+        }
+        let path = PathBuf::from(value);
+        if campaign.and_then(|id| self.whisper_vaults.get(&id)) != Some(&path) {
+            if !path.is_absolute() || !path.is_dir() {
+                return Err(io::Error::other("Choose an absolute vault folder or clear the field.").into());
+            }
+            return Ok(Some(path.canonicalize()?));
+        }
+        Ok(Some(path))
+    }
+
+    pub fn set_vault(&mut self, campaign: Uuid, vault: Option<PathBuf>) {
+        if let Some(path) = vault {
+            self.whisper_vaults.insert(campaign, path);
+        } else {
+            self.whisper_vaults.remove(&campaign);
+        }
+    }
+
     pub fn load() -> StorageResult<Self> {
         let mut settings: Self = read(&Self::path()?)?.unwrap_or_default();
         settings.playback_forward = settings.playback_forward.max(1);
@@ -234,6 +260,17 @@ impl Session {
             (self.latest * 1000.) as i64,
             self.id,
         ))
+    }
+
+    // Before the first spoken line a new session may not yet be in the picker.
+    pub fn vault_position(items: &[Self], id: Uuid, starting: Option<f64>) -> Option<(usize, f64)> {
+        if let Some((i, item)) = items.iter().rev().enumerate().find(|(_, item)| item.id == id) {
+            return Some((i + 1, item.start));
+        }
+        let start = starting?;
+        let live = Self { id, start, latest: start, merged_name: None, custom_name: None };
+        let older = items.iter().filter(|item| item.sort_key() > live.sort_key()).count();
+        Some((older + 1, start))
     }
 
     pub fn label(&self) -> String {
@@ -983,6 +1020,39 @@ impl Feed {
 mod tests {
     use super::*;
 
+    #[test]
+    fn new_vault_session_uses_reverse_picker_order_before_first_line() {
+        let start = now();
+        let item = |time, merged_name| Session {
+            id: Uuid::new_v4(), start: time, latest: time, merged_name, custom_name: None,
+        };
+        let items = [item(start, Some("Merged".into())), item(start - 86400., None)];
+        assert_eq!(Session::vault_position(&items, Uuid::new_v4(), Some(start)), Some((2, start)));
+        assert_eq!(Session::vault_position(&items, items[1].id, None), Some((1, items[1].start)));
+    }
+
+    #[test]
+    fn vault_changes_target_the_edited_campaign() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let (a,b) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut settings = Settings { last_campaign: Some(a), ..Default::default() };
+        for id in [a,b] {
+            let folder = root.path().join(id.to_string());
+            fs::create_dir(&folder)?;
+            let choice = settings.validate_vault(Some(id), folder.to_str().unwrap())?;
+            settings.set_vault(id, choice);
+        }
+        let mut loaded: Settings = serde_json::from_value(serde_json::to_value(settings)?)?;
+        assert_ne!(loaded.whisper_vaults[&a], loaded.whisper_vaults[&b]);
+        assert!(loaded.validate_vault(Some(b), "relative").is_err());
+        loaded.set_vault(b, loaded.validate_vault(Some(b), "")?);
+        assert!(!loaded.whisper_vaults.contains_key(&b));
+        assert_eq!(loaded.whisper_vaults[&a], root.path().canonicalize()?.join(a.to_string()));
+        assert_eq!(loaded.last_campaign,Some(a));
+        Ok(())
+    }
+
+
     fn line(session: Uuid) -> Line {
         Line {
             id: Uuid::new_v4(),
@@ -1004,6 +1074,35 @@ mod tests {
             origin_line_id: None,
             absorbed_ids: Vec::new(),
         }
+    }
+
+    #[test]
+    fn whole_session_bin_withdraws_feed_and_resumes_pending_sequence_on_restore() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library { folder: tmp.path().join("Game/.callnotes") };
+        let session = Uuid::new_v4();
+        let first = line(session);
+        let second = line(session);
+        let mut writer = Feed::open(&library, session)?;
+        writer.speech(&first, 0.)?;
+        writer.speech(&second, now() + 3600.)?;
+        writer.publish_due(now())?;
+        let path = library.feed_path(session);
+        let bytes = fs::read(&path)?;
+        library.set_line_bin(&first, true)?;
+        assert_eq!(fs::read(&path)?, bytes);
+        archive::move_session(&library.folder, session, true)?;
+        assert!(!path.exists());
+        assert!(library.recover_feeds()?.is_empty());
+        assert!(!path.exists());
+        archive::move_session(&library.folder, session, false)?;
+        assert_eq!(library.recover_feeds()?, vec![session]);
+        assert_eq!(fs::read(&path)?, bytes);
+        Feed::open(&library, session)?.publish_due(now() + 7200.)?;
+        let restored = fs::read(&path)?;
+        assert!(restored.starts_with(&bytes));
+        assert_eq!(restored.iter().filter(|&&b| b == b'\n').count(), 2);
+        Ok(())
     }
 
     #[test]
@@ -1149,7 +1248,7 @@ mod tests {
         actors(&source.folder, Some(id), None, "add", "Mira", "Party")?;
         let document = root.join("rules.md");
         fs::write(&document, "# The gate\nOpen only on a full moon.")?;
-        let references = call_notes_backend::references::Library::default().append(
+        let references = call_notes_backend::references::Library::append(
             &source.folder,
             vec![call_notes_backend::references::Document::import(
                 &document, None,

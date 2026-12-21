@@ -45,6 +45,7 @@ struct SessionMerge: Sendable {
         encoder.outputFormatting = [.sortedKeys]
         var journalData = Data()
         var feedData = Data()
+        var remapped: [String: String] = [:]
         var copiedHighlights: [TranscriptHighlight] = []
         let sorted = lines.sorted { ($0.time, $0.id) < ($1.time, $1.id) }
         let marksByLine = Dictionary(grouping: highlights.values.flatMap { $0 }, by: \.lineID)
@@ -54,6 +55,7 @@ struct SessionMerge: Sendable {
                                       durationMs: line.durationMs, actor: line.actor, originalText: line.originalText,
                                       speakerDurationsMs: line.speakerDurationsMs,
                                       originLineID: line.originLineID ?? line.id)
+            remapped[line.id.uuidString] = copy.id.uuidString
             if let (source, position) = audioLocations[line.id] {
                 if mergeAudio, let offset = audioBases[source] {
                     copy.recordingOffset = offset + position
@@ -75,6 +77,10 @@ struct SessionMerge: Sendable {
         try staged.writeMergedSession(MergedSessionMetadata(name: name, start: start, lastTranscribed: last), for: id)
         if !copiedHighlights.isEmpty { try staged.writeHighlights(copiedHighlights, for: id) }
         if !journalData.isEmpty { try RustTranscriptStorage.append(journalData, to: journal, journal: true) }
+        try RustTranscriptStorage.execute("inherit_chapters", [
+            "folder": destination.folder.path, "sources": sessions.map { $0.id.uuidString },
+            "staged": directory.path, "session": id.uuidString, "remapped": remapped
+        ])
         let stagedFeed = directory.appendingPathComponent("feed.jsonl")
         try feedData.write(to: stagedFeed)
         let package = journal.deletingLastPathComponent()

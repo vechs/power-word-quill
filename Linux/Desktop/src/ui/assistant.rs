@@ -279,23 +279,31 @@ impl Desktop {
         self.assistant.result = None;
         cx.notify();
         let runtime = self.runtime.clone();
-        let key = cx.read_credentials(&format!(
-            "call-notes://ai/{}",
-            self.settings.assistant_provider
-        ));
+        let key = (self.settings.assistant_provider != "ollama").then(|| {
+            cx.read_credentials(&format!(
+                "call-notes://ai/{}",
+                self.settings.assistant_provider
+            ))
+        });
         cx.spawn(async move |this, cx| {
-            let result = match key.await {
-                Ok(Some((_, secret))) => {
-                    input["key"] = json!(String::from_utf8_lossy(&secret));
-                    runtime
-                        .spawn_blocking(move || request(input).map_err(|e| e.to_string()))
-                        .await
-                        .map_err(|e| e.to_string())
-                        .and_then(|r| r)
+            let result = async {
+                if let Some(key) = key {
+                    match key.await {
+                        Ok(Some((_, secret))) => {
+                            input["key"] = json!(String::from_utf8_lossy(&secret));
+                        }
+                        Ok(None) => {
+                            return Err("Save an API key for this provider in Settings.".into());
+                        }
+                        Err(_) => return Err("Unlock your desktop keyring and try again.".into()),
+                    }
                 }
-                Ok(None) => Err("Save an API key for this provider in Settings.".into()),
-                Err(_) => Err("Unlock your desktop keyring and try again.".into()),
-            };
+                runtime
+                    .spawn_blocking(move || request(input).map_err(|e| e.to_string()))
+                    .await
+                    .map_err(|e| e.to_string())?
+            }
+            .await;
             let _ = this.update(cx, |view, cx| {
                 view.assistant.busy = false;
                 view.assistant.progress = None;
@@ -334,6 +342,9 @@ impl Desktop {
             return;
         };
         let provider = draft.assistant_provider.clone();
+        if provider == "ollama" {
+            return;
+        }
         let key = if clear {
             String::new()
         } else {
@@ -445,22 +456,28 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap_2()
-            .child(label(key_help).whitespace_normal())
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
+            .when(draft.assistant_provider == "ollama", |form| {
+                form.child(label("Start Ollama with the selected model installed. No key required. Running local inference during a call can compete with Whisper for memory and GPU time.").whitespace_normal())
+            })
+            .when(draft.assistant_provider != "ollama", |form| {
+                form
+                    .child(label(key_help).whitespace_normal())
                     .child(
-                        button("ai-key-save", "Store key from clipboard")
-                            .on_click(cx.listener(|v, _, _, cx| v.save_key(false, cx))),
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                button("ai-key-save", "Store key from clipboard")
+                                    .on_click(cx.listener(|v, _, _, cx| v.save_key(false, cx))),
+                            )
+                            .child(
+                                button("ai-key-clear", "Forget key")
+                                    .on_click(cx.listener(|v, _, _, cx| v.save_key(true, cx))),
+                            ),
                     )
-                    .child(
-                        button("ai-key-clear", "Forget key")
-                            .on_click(cx.listener(|v, _, _, cx| v.save_key(true, cx))),
-                    ),
-            )
-            .when_some(self.assistant.key_status.clone(), |form, status| {
-                form.child(label(status).whitespace_normal())
+                    .when_some(self.assistant.key_status.clone(), |form, status| {
+                        form.child(label(status).whitespace_normal())
+                    })
             })
             .child(
                 button(
@@ -646,8 +663,14 @@ impl Desktop {
                         .as_array()
                         .is_some_and(|ids| ids.len() == queue.findings.len())
             });
+            let local = self.settings.assistant_provider == "ollama";
+            let cost = if local {
+                "This runs locally and may use significant resources."
+            } else {
+                "This can use multiple paid requests."
+            };
             let disclosure = format!(
-                "Send {} queued entries and campaign context{history}{references} to {} · {}? This can use multiple paid requests. Review suggestions in the Assistant before applying them.",
+                "Send {} queued entries and campaign context{history}{references} to {} · {}? {cost} Review suggestions in the Assistant before applying them.",
                 queue.findings.len(),
                 self.settings.assistant_provider,
                 self.settings.assistant_model
@@ -716,12 +739,22 @@ impl Desktop {
                                     .on_click(cx.listener(|v, _, _, cx| v.estimate_review(cx))),
                             )
                             .when(plan.is_some_and(|(_, _, count)| *count > 0), |row| {
-                                row.child(button("confirm-review", "Confirm paid review").on_click(
-                                    cx.listener(|v, _, window, cx| {
-                                        window.focus(&v.focus, cx);
-                                        v.ask(true, cx);
-                                    }),
-                                ))
+                                row.child(
+                                    button(
+                                        "confirm-review",
+                                        if local {
+                                            "Confirm local review"
+                                        } else {
+                                            "Confirm paid review"
+                                        },
+                                    )
+                                    .on_click(cx.listener(
+                                        |v, _, window, cx| {
+                                            window.focus(&v.focus, cx);
+                                            v.ask(true, cx);
+                                        },
+                                    )),
+                                )
                             }),
                     ),
             );
@@ -786,9 +819,14 @@ impl Desktop {
             })
             .map(|line| (line.id, line))
             .collect();
+        let cost = if self.settings.assistant_provider == "ollama" {
+            "Runs on this computer."
+        } else {
+            "API charges may apply."
+        };
         let disclosure = format!(
             "Ask shares campaign context and text from {scope}{history}{references}. \
-                Up to {} tool calls per question. API charges may apply.",
+                Up to {} tool calls per question. {cost}",
             self.settings.assistant_tool_limit
         );
         let header = div()
@@ -823,7 +861,7 @@ impl Desktop {
         div()
             .w(px(320.))
             .flex_none()
-            .bg(rgb(SIDEBAR))
+            .bg(color(SIDEBAR))
             .p_3()
             .flex()
             .flex_col()
@@ -886,12 +924,12 @@ impl Desktop {
             .child(
                 label(format!("Before · {}", item.before))
                     .whitespace_normal()
-                    .text_color(rgb(DANGER)),
+                    .text_color(color(DANGER)),
             )
             .child(
                 label(format!("After · {}", item.after))
                     .whitespace_normal()
-                    .text_color(rgb(GREEN)),
+                    .text_color(color(GREEN)),
             )
             .child(label(item.reason.clone()).whitespace_normal())
             .child(
