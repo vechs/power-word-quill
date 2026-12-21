@@ -182,8 +182,8 @@ final class Assistant: ObservableObject {
         } catch { answer = error.localizedDescription }
     }
 
-    func send(_ prompt: String, review: Bool, session: UUID?) {
-        guard !folder.isEmpty, !busy else { return }
+    func send(_ prompt: String, session: UUID?, reviewIDs: [UUID]? = nil) {
+        guard !folder.isEmpty, !busy, reviewIDs?.isEmpty != true else { return }
         busy = true
         answer = ""
         toolsUsed = []
@@ -200,8 +200,9 @@ final class Assistant: ObservableObject {
                     var fields: [String: Any] = [
                         "action": "ask", "folder": folder, "prompt": prompt, "provider": provider.rawValue,
                         "key": try provider.read(), "model": model, "history": history,
-                        "references": references, "review": review, "toolLimit": toolLimit
+                        "references": references, "review": reviewIDs != nil, "toolLimit": toolLimit
                     ]
+                    if let reviewIDs { fields["reviewIds"] = reviewIDs.map(\.uuidString) }
                     if let session { fields["session"] = session.uuidString }
                     let reply: Reply = try RustTranscriptStorage.value("assistant", ["input": fields])
                     return (reply.answer, reply.tools ?? [])
@@ -282,13 +283,58 @@ struct AssistantSettings: View {
     }
 }
 
+struct QueueReviewButton: View {
+    @EnvironmentObject private var ai: Assistant
+    let session: UUID?
+    let ids: [UUID]
+    let onSubmit: () -> Void
+    @ViewState private var instructions = ""
+    @ViewState private var confirm = false
+
+    var body: some View {
+        Button(session == nil ? "Review all sessions" : "Review session") { confirm = true }
+            .disabled(ai.busy || ids.isEmpty)
+            .help("Ask the AI assistant to review only the remaining flagged entries")
+            .alert("Send \(ids.count) queued \(ids.count == 1 ? "entry" : "entries") for paid review?",
+                   isPresented: $confirm) {
+                TextField("Optional review instructions", text: $instructions)
+                Button("Cancel", role: .cancel) {}
+                Button("Send for review") {
+                    guard !ai.busy, !ids.isEmpty else { return }
+                    ai.send(instructions, session: session, reviewIDs: ids)
+                    onSubmit()
+                }
+            } message: {
+                Text("\(ai.provider.title) · \(ai.model) will receive the queued text, campaign context\(ai.history && session != nil ? ", matching history from other sessions" : "")\(ai.references ? ", matching active references" : ""). This can use multiple paid requests. Review suggestions in the Assistant before applying them.")
+            }
+    }
+}
+
+struct AssistantActivity: View {
+    @EnvironmentObject private var ai: Assistant
+
+    var body: some View {
+        if let progress = ai.progress {
+            if let limit = progress.toolLimit {
+                ProgressView(progress.tools.last.map { "Tool \(progress.completed)/\(limit) · \($0)" }
+                    ?? "Waiting for \(ai.provider.title)…").controlSize(.small)
+                Button(progress.stopped ? "Stopping…" : "Stop after this request") { ai.stopReview() }
+                    .disabled(progress.stopped)
+            } else {
+                ProgressView("Reviewed \(progress.completed) of \(progress.total)", value: Double(progress.completed), total: Double(progress.total))
+                Button(progress.stopped ? "Stopping after this batch…" : "Stop after this batch") { ai.stopReview() }
+                    .disabled(progress.stopped)
+            }
+        } else if ai.busy { ProgressView("Waiting for \(ai.provider.title)…").controlSize(.small) }
+    }
+}
+
 struct AssistantPanel: View {
     @EnvironmentObject private var ai: Assistant
     @ObservedObject var call: CallSession
     let session: UUID?
     let showLine: (TranscriptLine) -> Void
     @ViewState private var prompt = ""
-    @ViewState private var confirm = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -300,25 +346,12 @@ struct AssistantPanel: View {
             Text("\(ai.provider.title) · \(ai.model)").font(.caption).foregroundStyle(.secondary)
             TextField("Ask about this campaign…", text: $prompt, axis: .vertical)
                 .lineLimit(2...6).textFieldStyle(.roundedBorder)
-            HStack {
-                Button("Ask") { ai.send(prompt, review: false, session: session) }
-                    .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(session == nil ? "Review all sessions" : "Review session") { confirm = true }
-            }.disabled(ai.busy || call.selectedCampaign == nil || call.emptyingBin)
+            Button("Ask") { ai.send(prompt, session: session) }
+                .disabled(ai.busy || call.selectedCampaign == nil || call.emptyingBin ||
+                          prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Text("Ask shares the roster and text from \(session == nil ? "all sessions" : "the selected session")\(ai.history && session != nil ? " and other sessions" : "")\(ai.references ? " and active references" : "") with \(ai.provider.title). Up to \(ai.toolLimit) tool calls per question. API charges may apply.")
                 .font(.caption).foregroundStyle(.secondary)
-            if let progress = ai.progress {
-                if let limit = progress.toolLimit {
-                    ProgressView(progress.tools.last.map { "Tool \(progress.completed)/\(limit) · \($0)" }
-                        ?? "Waiting for \(ai.provider.title)…").controlSize(.small)
-                    Button(progress.stopped ? "Stopping…" : "Stop after this request") { ai.stopReview() }
-                        .disabled(progress.stopped)
-                } else {
-                    ProgressView("Reviewed \(progress.completed) of \(progress.total)", value: Double(progress.completed), total: Double(progress.total))
-                    Button(progress.stopped ? "Stopping after this batch…" : "Stop after this batch") { ai.stopReview() }
-                        .disabled(progress.stopped)
-                }
-            } else if ai.busy { ProgressView("Waiting for \(ai.provider.title)…").controlSize(.small) }
+            AssistantActivity()
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -334,9 +367,6 @@ struct AssistantPanel: View {
             }
         }
         .padding(18).frame(width: 330)
-        .confirmationDialog("Send every entry in \(session == nil ? "all sessions" : "this session") to \(ai.provider.title) for review?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Send for review") { ai.send(prompt, review: true, session: session) }
-        } message: { Text("The review can use multiple paid requests. You decide which suggestions to apply.") }
         .task {
             repeat {
                 ai.refresh()

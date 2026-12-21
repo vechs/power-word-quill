@@ -244,7 +244,7 @@ struct WorkspaceView: View {
             ReviewQueueSheet(call: call, session: reviewScope, playback: playback, focus: { id, recording in
                 if let recording { playbackReference = PlaybackReference(owner: reviewScope, recording: recording) }
                 jumpToEntry(id)
-            }, jump: jumpToPlayback)
+            }, jump: jumpToPlayback, showAssistant: { showAssistant = true })
         }
         .sheet(item: $reviewingSpeech) { draft in
             TranscriptEditSheet(line: draft.preview, submitKey: call.transcriptSubmitKey,
