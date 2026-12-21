@@ -5,6 +5,8 @@ struct SpeakerPreferences: View {
     @ObservedObject var call: CallSession
     @ViewState private var name = ""
     @ViewState private var choosingFolder = false
+    @ViewState private var choosingVault = false
+    @ViewState private var vaultCampaign: UUID?
     @ViewState private var editingCampaign: Campaign?
     @ViewState private var folderError: String?
 
@@ -30,6 +32,35 @@ struct SpeakerPreferences: View {
                     }
                 }
                 .disabled(call.campaigns.isEmpty || !call.canEditCampaign)
+            }
+            if let campaign = call.selectedCampaign {
+                Section("Whisper · Obsidian · " + campaign.name) {
+                    if let path = call.whisperVault {
+                        Text(path).lineLimit(1).truncationMode(.middle).help(path)
+                        if let count = call.vaultCount, count >= 0 {
+                            Text("\(count) names in the last scan").font(.caption)
+                        }
+                    }
+                    HStack {
+                        Button("Choose Vault Folder…") {
+                            vaultCampaign = campaign.id
+                            choosingVault = true
+                        }
+                        if call.whisperVault != nil {
+                            Button("Disconnect") { call.configureVault(nil, for: campaign.id) }
+                        }
+                    }
+                    .disabled(!call.canEditCampaign)
+                    .fileImporter(isPresented: $choosingVault, allowedContentTypes: [.folder]) { result in
+                        guard let id = vaultCampaign else { return }
+                        switch result {
+                        case .success(let url): call.configureVault(url, for: id)
+                        case .failure(let error): folderError = error.localizedDescription
+                        }
+                    }
+                    Text("At recording start, Whisper looks up matching note titles and name aliases locally. Notes stay unchanged.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Audio") {
                 AudioDevicePickers()

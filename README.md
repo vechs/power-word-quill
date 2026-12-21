@@ -18,6 +18,12 @@ If you add a manual speaker box, redraw it when the Discord layout changes. Disc
 
 In **Reference**, import a text-based PDF, DOCX or Markdown document into the active campaign. Expand each document to browse its headings and subsections. The transcript links to matching headings, numbered citations, and quoted definitions. Double-click the document name to rename it. Click **ACTIVE** to switch it to **INACTIVE** and exclude it from matching, review and assistant retrieval. Click again to restore it. You can still read the document while it is off.
 
+### Recording health and Obsidian hints
+
+During capture, watch for warnings about missing microphone buffers, stale Discord frames, visible remote activity without audio, or transcription delays and failures. Choose a session and open **Transcript actions (…) → Recording health** to inspect its markers. Once recording finishes, use a marker to listen from just before the event. A warning points to a possible gap. It cannot recover audio that never reached the recorder.
+
+For campaign-specific spelling hints, select the campaign and open **Settings → Whisper · Obsidian**. Choose your vault on macOS or enter its absolute path on Linux. Start a new session to pick up changes. Call Notes reads Markdown filenames and simple frontmatter fields (`name`, `title`, `alias`, `aliases`) locally. When recent unprompted speech matches a distinctive word, Whisper can use up to three related names in the next phrase. Disconnect the folder to stop using it for future sessions. Call Notes leaves notes untouched, skips hidden folders and symlinks, and runs no Dataview queries. The vault stays local. Names transcribed into dialogue can be shared like any other transcript text.
+
 ## Campaigns and storage
 
 Use **Campaigns → New Campaign** to enter the campaign name and Discord server name. When a selected Discord window exposes a recognized server name, Call Notes selects its matching campaign. Pick the campaign manually when the server name is hidden or ambiguous. The selected campaign scopes the session picker, transcripts, actors and highlights.

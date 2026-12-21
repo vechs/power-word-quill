@@ -1,6 +1,7 @@
 use crate::store::{self, Library, Line, Settings};
 use call_notes_backend::{
     StorageResult,
+    health::{Incident, Monitor},
     recording::Recorder,
     rewhisper::{Clip, Review},
     speech::{SpeechGate, SpeechPacket},
@@ -49,10 +50,13 @@ pub struct Plan {
     pub settings: Settings,
     pub activity: Arc<Mutex<Activity>>,
     pub microphone_only: bool,
+    #[cfg_attr(not(feature = "live-whisper"), allow(dead_code))]
+    pub vault: Option<PathBuf>,
 }
 
 pub enum Event {
     Status(String),
+    Incident(Incident),
     SpeakerActivity(Vec<String>),
     Microphone(bool),
     MicrophoneError(Option<String>),
@@ -545,6 +549,7 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
     let (ready_tx, ready_rx) = mpsc::sync_channel(0);
     let events = events.clone();
     let session = plan.id;
+    let vault = plan.vault.clone();
     let worker = thread::spawn(move || {
         let mut whisper = match Whisper::open_with(&model, selection) {
             Some(whisper) => whisper,
@@ -553,18 +558,35 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
                 return;
             }
         };
+        let metadata = match vault {
+            Some(path) => match whisper.set_vault(&path) {
+                Ok(count) => format!(" · {count} vault names"),
+                Err(_) => " · Vault unavailable, continuing without hints".into(),
+            },
+            None => String::new(),
+        };
         let _ = events.send(Event::Status(format!(
-            "Whisper · {}",
+            "Whisper · {}{metadata}",
             whisper.acceleration().label()
         )));
         let _ = ready_tx.send(true);
         while let Ok((source, packet, started, paused)) = rx.recv() {
+            let skipped = |reason: &str| {
+                let _ = events.send(Event::Incident(Incident::new(
+                    packet.metadata.time - paused,
+                    format!("{} · {reason}", source.name()),
+                )));
+            };
             let Some(text) = whisper.decode(&packet.samples) else {
+                skipped("Whisper decode failed");
                 let _ = events.send(Event::Status("Whisper could not decode a segment".into()));
                 continue;
             };
             let text = text.to_string_lossy().into_owned();
-            if text.is_empty() || matches!(text.as_str(), "[BLANK_AUDIO]" | "(silence)") {
+            if !text.chars().any(char::is_alphanumeric)
+                || matches!(text.as_str(), "[BLANK_AUDIO]" | "(silence)")
+            {
+                skipped("Possible speech without text");
                 continue;
             }
             let durations = packet.metadata.speaker_counts;
@@ -656,14 +678,21 @@ fn record(
     let no_remote_names = BTreeSet::new();
     let mut last_mic_voice = None;
     let mut mic_voice_until = Instant::now();
-    let send = |source, packet, blocking, paused| {
+    let mut health = Monitor::default();
+    let mut remote_voice_until = Instant::now();
+    let mut mic_buffers_until = Instant::now();
+    let send = |source: Source, packet: Option<SpeechPacket>, blocking, paused: f64| {
         if let Some(packet) = packet {
             if blocking {
                 let _ = speech.send((source, packet, captured_at, paused));
-            } else if speech
-                .try_send((source, packet, captured_at, paused))
-                .is_err()
-            {
+            } else if let Err(error) = speech.try_send((source, packet, captured_at, paused)) {
+                let (source, packet, _, _) = match error {
+                    mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job) => job,
+                };
+                let _ = events.send(Event::Incident(Incident::new(
+                    packet.metadata.time - paused,
+                    format!("{} · Whisper backlog", source.name()),
+                )));
                 let _ = events.send(Event::Status(
                     "Whisper is behind live audio. The recording is still being saved.".into(),
                 ));
@@ -687,6 +716,9 @@ fn record(
                         *gate = SpeechGate::default();
                     }
                     next_frame = [None; 2];
+                    health = Monitor::default();
+                    remote_voice_until = Instant::now();
+                    mic_buffers_until = Instant::now();
                     last_presence.clear();
                     let _ = events.send(Event::SpeakerActivity(Vec::new()));
                     last_mic_voice = None;
@@ -767,6 +799,10 @@ fn record(
                 }
             }
             if let Err(error) = recorder.flush(anchor.elapsed().as_secs_f64() - paused) {
+                let _ = events.send(Event::Incident(Incident::new(
+                    anchor.elapsed().as_secs_f64() - paused,
+                    "Recording could not be saved",
+                )));
                 fatal = Some(error);
                 break;
             }
@@ -780,6 +816,17 @@ fn record(
             .unwrap_or_default();
         if Instant::now() >= next_presence {
             next_presence = Instant::now() + Duration::from_millis(250);
+            let now = Instant::now();
+            if let Some(event) = health.observe(
+                anchor.elapsed().as_secs_f64() - paused,
+                now < mic_buffers_until,
+                plan.microphone_only || activity.recent(),
+                // Discord lights the local user's ring during microphone speech.
+                !plan.microphone_only && now >= mic_voice_until && !activity.names.is_empty(),
+                now < remote_voice_until,
+            ) {
+                let _ = events.send(Event::Incident(event));
+            }
             let names: Vec<_> = activity.names.iter().cloned().collect();
             if names != last_presence {
                 last_presence = names.clone();
@@ -810,6 +857,7 @@ fn record(
             .sqrt();
         if source.mic() {
             mic_seen = block.instant;
+            mic_buffers_until = block.instant + Duration::from_millis(650);
             if mic_error {
                 let _ = events.send(Event::MicrophoneError(None));
                 mic_error = false;
@@ -822,6 +870,9 @@ fn record(
                 last_mic_voice = Some(voice);
                 let _ = events.send(Event::Microphone(voice));
             }
+        }
+        if !source.mic() && rms >= call_notes_backend::speech::call_notes_speech_threshold(false) {
+            remote_voice_until = block.instant + Duration::from_millis(800);
         }
         if !source.mic()
             && activity.names.is_empty()

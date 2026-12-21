@@ -2,6 +2,12 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+typedef struct CallNotesHealth CallNotesHealth;
+CallNotesHealth *call_notes_health_new(void);
+char *call_notes_health_tick(CallNotesHealth *monitor, double offset, bool mic_receiving,
+                            bool recent_frames, bool remote_speaking, bool remote_audio);
+void call_notes_health_free(CallNotesHealth *monitor);
+
 typedef struct CallNotesSpeechGate CallNotesSpeechGate;
 typedef struct CallNotesSpeechPacket CallNotesSpeechPacket;
 typedef struct CallNotesWhisper CallNotesWhisper;
@@ -18,6 +24,7 @@ const float *call_notes_packet_samples(const CallNotesSpeechPacket *packet, size
 void call_notes_packet_free(CallNotesSpeechPacket *packet);
 
 CallNotesWhisper *call_notes_whisper_open(const char *path, bool use_gpu);
+int call_notes_whisper_vault(CallNotesWhisper *context, const char *path);
 char *call_notes_whisper_decode(CallNotesWhisper *context, const float *audio, size_t count);
 void call_notes_whisper_close(CallNotesWhisper *context);
 void call_notes_audio_text_free(char *text);
