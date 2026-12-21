@@ -36,7 +36,6 @@ pub(super) struct Panel {
     folder: Option<PathBuf>,
     result: Option<String>,
     key_status: Option<String>,
-    confirm_review: Option<Option<Uuid>>,
     suggestions: Vec<Suggestion>,
     next_poll: Instant,
     port: u16,
@@ -53,7 +52,6 @@ impl Panel {
             folder: None,
             result: None,
             key_status: None,
-            confirm_review: None,
             suggestions: vec![],
             next_poll: Instant::now(),
             port: 0,
@@ -76,7 +74,6 @@ impl Desktop {
             panel.progress = None;
             panel.folder = folder.clone();
             panel.result = None;
-            panel.confirm_review = None;
             panel.prompt.update(cx, |text, cx| text.emplace("", cx));
             panel.suggestions.clear();
             panel.refresh();
@@ -192,20 +189,36 @@ impl Desktop {
             cx.notify();
             return;
         };
-        if review && self.assistant.confirm_review != Some(self.session) {
-            self.assistant.confirm_review = Some(self.session);
-            cx.notify();
-            return;
-        }
-        self.assistant.confirm_review = None;
-        let prompt = self.assistant.prompt.read(cx).as_str().trim();
-        if !review && prompt.is_empty() {
-            return;
-        }
-        let mut input = json!({"action":"ask","folder":folder,"session":self.session,
+        let (session, prompt, ids) = if review {
+            let Some(queue) = self
+                .review_queue
+                .as_mut()
+                .filter(|q| !q.loading && !q.findings.is_empty())
+            else {
+                return;
+            };
+            let Some(field) = queue.review_prompt.take() else {
+                return;
+            };
+            let ids: Vec<_> = queue.findings.iter().map(|item| item.id).collect();
+            queue.submitted = true;
+            self.assistant.open = true;
+            (
+                queue.session,
+                field.read(cx).as_str().trim().to_owned(),
+                Some(ids),
+            )
+        } else {
+            let prompt = self.assistant.prompt.read(cx).as_str().trim();
+            if prompt.is_empty() {
+                return;
+            }
+            (self.session, prompt.to_owned(), None)
+        };
+        let mut input = json!({"action":"ask","folder":folder,"session":session,
              "toolLimit":self.settings.assistant_tool_limit,
              "provider":self.settings.assistant_provider,"model":self.settings.assistant_model,
-             "review":review,"prompt":prompt,"references":self.settings.assistant_references,"history":self.settings.assistant_history});
+             "review":review,"reviewIds":ids,"prompt":prompt,"references":self.settings.assistant_references,"history":self.settings.assistant_history});
         self.assistant.busy = true;
         self.assistant.refresh();
         self.assistant.result = None;
@@ -467,6 +480,164 @@ impl Desktop {
             })
     }
 
+    fn assistant_activity(&self, id: &'static str, cx: &Context<Self>) -> Option<Div> {
+        let Some(progress) = self.assistant.progress.as_ref() else {
+            return self.assistant.busy.then(|| label("Working…"));
+        };
+        let (status, stop) = match progress.tool_limit {
+            Some(limit) => (
+                progress.tools.last().map_or_else(
+                    || "Waiting for provider…".into(),
+                    |name| format!("Tool {}/{limit} · {name}", progress.completed),
+                ),
+                "Stop after this request",
+            ),
+            None => (
+                format!("Reviewed {} of {}", progress.completed, progress.total),
+                "Stop after this batch",
+            ),
+        };
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .items_center()
+                .child(label(status).whitespace_normal())
+                .child(
+                    button(
+                        id,
+                        if progress.stopped {
+                            "Stopping…"
+                        } else {
+                            stop
+                        },
+                    )
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        let _ = request(json!({"action":"stop","folder":v.assistant.folder}));
+                        v.assistant.refresh();
+                        cx.notify();
+                    })),
+                ),
+        )
+    }
+
+    pub(super) fn queue_review_button(
+        &self,
+        queue: &ReviewQueue,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let enabled = !queue.loading
+            && !queue.findings.is_empty()
+            && !self.assistant.busy
+            && queue.review_prompt.is_none();
+        button(
+            "ai-review",
+            if queue.session.is_some() {
+                "Review session"
+            } else {
+                "Review all sessions"
+            },
+        )
+        .when(!enabled, |button| {
+            button.opacity(0.45).cursor_default().tab_stop(false)
+        })
+        .when(enabled, |button| {
+            button.on_click(cx.listener(|v, _, _, cx| {
+                if let Some(queue) = &mut v.review_queue {
+                    queue.review_prompt = Some(field("", cx));
+                    cx.notify();
+                }
+            }))
+        })
+    }
+
+    pub(super) fn queue_review_status(
+        &self,
+        queue: &ReviewQueue,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        if let Some(prompt) = &queue.review_prompt {
+            let history = if queue.session.is_some() && self.settings.assistant_history {
+                ", matching history from other sessions"
+            } else {
+                ""
+            };
+            let references = if self.settings.assistant_references {
+                ", matching active references"
+            } else {
+                ""
+            };
+            let disclosure = format!(
+                "Send {} queued entries and campaign context{history}{references} to {} · {}? This can use multiple paid requests. Review suggestions in the Assistant before applying them.",
+                queue.findings.len(),
+                self.settings.assistant_provider,
+                self.settings.assistant_model
+            );
+            return Some(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(label(disclosure).whitespace_normal())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().flex_1().child(input(
+                                "review-instructions",
+                                prompt,
+                                "Optional review instructions",
+                            )))
+                            .child(button("cancel-review", "Cancel").on_click(cx.listener(
+                                |v, _, window, cx| {
+                                    if let Some(q) = &mut v.review_queue {
+                                        q.review_prompt = None;
+                                    }
+                                    window.focus(&v.focus, cx);
+                                    cx.notify();
+                                },
+                            )))
+                            .child(button("confirm-review", "Confirm paid review").on_click(
+                                cx.listener(|v, _, window, cx| {
+                                    window.focus(&v.focus, cx);
+                                    v.ask(true, cx);
+                                }),
+                            )),
+                    ),
+            );
+        }
+        if self.assistant.busy {
+            return self.assistant_activity("stop-queue-review", cx);
+        }
+        if !queue.submitted {
+            return None;
+        }
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .gap_2()
+                .items_center()
+                .child(
+                    label(self.assistant.result.clone()?)
+                        .flex_1()
+                        .whitespace_normal(),
+                )
+                .child(
+                    button("view-assistant", "View in Assistant").on_click(cx.listener(
+                        |v, _, _, cx| {
+                            v.assistant.open = true;
+                            v.close_review(cx);
+                        },
+                    )),
+                ),
+        )
+    }
+
     pub(super) fn assistant_panel(&self, cx: &Context<Self>) -> Div {
         let panel = &self.assistant;
         let provider = PROVIDERS
@@ -501,7 +672,7 @@ impl Desktop {
             .collect();
         let disclosure = format!(
             "Ask shares campaign context and text from {scope}{history}{references}. \
-                Up to {} tool calls per question. Review sends all selected entries in batches. API charges may apply.",
+                Up to {} tool calls per question. API charges may apply.",
             self.settings.assistant_tool_limit
         );
         let header = div()
@@ -530,38 +701,9 @@ impl Desktop {
             .child(input(
                 "ai-prompt",
                 &panel.prompt,
-                "Question or review instructions",
+                "Ask about this campaign…",
             ))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        button("ai-ask", "Ask")
-                            .on_click(cx.listener(|v, _, _, cx| v.ask(false, cx))),
-                    )
-                    .child(
-                        button(
-                            "ai-review",
-                            if panel.confirm_review == Some(self.session) {
-                                "Confirm paid review"
-                            } else if self.session.is_some() {
-                                "Review session"
-                            } else {
-                                "Review all sessions"
-                            },
-                        )
-                        .on_click(cx.listener(|v, _, _, cx| v.ask(true, cx))),
-                    )
-                    .when(panel.confirm_review == Some(self.session), |bar| {
-                        bar.child(button("cancel-review", "Cancel").on_click(cx.listener(
-                            |v, _, _, cx| {
-                                v.assistant.confirm_review = None;
-                                cx.notify();
-                            },
-                        )))
-                    }),
-            );
+            .child(button("ai-ask", "Ask").on_click(cx.listener(|v, _, _, cx| v.ask(false, cx))));
         div()
             .w(px(320.))
             .flex_none()
@@ -579,40 +721,7 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .when(panel.busy && panel.progress.is_none(), |view| {
-                        view.child(label("Working…"))
-                    })
-                    .when_some(panel.progress.as_ref(), |view, progress| {
-                        let (status, stop) = match progress.tool_limit {
-                            Some(limit) => (
-                                progress.tools.last().map_or_else(
-                                    || "Waiting for provider…".into(),
-                                    |name| format!("Tool {}/{limit} · {name}", progress.completed),
-                                ),
-                                "Stop after this request",
-                            ),
-                            None => (
-                                format!("Reviewed {} of {}", progress.completed, progress.total),
-                                "Stop after this batch",
-                            ),
-                        };
-                        view.child(label(status).whitespace_normal()).child(
-                            button(
-                                "stop-review",
-                                if progress.stopped {
-                                    "Stopping…"
-                                } else {
-                                    stop
-                                },
-                            )
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                let _ =
-                                    request(json!({"action":"stop","folder":v.assistant.folder}));
-                                v.assistant.refresh();
-                                cx.notify();
-                            })),
-                        )
-                    })
+                    .children(self.assistant_activity("stop-assistant", cx))
                     .when_some(panel.result.clone(), |view, answer| {
                         view.child(div().flex_none().whitespace_normal().child(answer))
                     })

@@ -37,7 +37,7 @@ pub const PROVIDERS: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 struct Row {
     id: Uuid,
     session: Uuid,
@@ -213,12 +213,13 @@ impl<'a> Job<'a> {
         Ok(())
     }
 
-    fn proceed(&self, completed: usize) -> bool {
+    fn proceed(&self, completed: usize, total: usize) -> bool {
         let mut reviews = JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let Some(progress) = reviews.get_mut(self.0) else {
             return false;
         };
         progress.completed = completed;
+        progress.total = total;
         !progress.stopped
     }
 }
@@ -367,11 +368,21 @@ fn ask(
     let mut related = if history { rows(folder, None)? } else { vec![] };
     related.retain(|r| Some(r.session) != session);
     if review {
+        // Only the confirmed queue can supply targets. Missing or empty IDs
+        // must never silently widen a paid review to the entire session.
+        let ids: Vec<Uuid> = serde_json::from_value(input["reviewIds"].clone())
+            .map_err(|_| invalid("Start a paid review from the Review Queue."))?;
+        if !related.is_empty() {
+            let origins: HashSet<_> = selected.iter().map(|r| r.origin.unwrap_or(r.id)).collect();
+            related.retain(|r| !origins.contains(&r.origin.unwrap_or(r.id)));
+        }
+        let mut by_id: HashMap<_, _> = selected.into_iter().map(|r| (r.id, r)).collect();
+        let targets = ids.into_iter().filter_map(|id| by_id.remove(&id)).collect();
         return review::run(
             folder,
             prompt,
             &campaign,
-            &selected,
+            targets,
             &related,
             &references,
             complete,
@@ -429,8 +440,11 @@ mod tests {
         }
         archive::write_json(&pkg.join("binned-entries.json"), &json!([hidden]))?;
         let visible = rows(&folder, Some(id))?;
+        let mut ids: Vec<_> = visible.iter().map(|row| row.id).collect();
+        ids.extend([hidden, visible[0].id]);
+        let input = json!({"session":id,"review":true,"reviewIds":ids});
         let mut n: usize = 0;
-        ask(&folder, &json!({"session":id,"review":true}), |_, body| {
+        ask(&folder, &input, |_, body| {
             let first = n * 80;
             assert_eq!(
                 body["entries"][0],
@@ -457,7 +471,7 @@ mod tests {
             .to_string())
         })?;
         assert_eq!(n, 2);
-        let interrupted = ask(&folder, &json!({"session":id,"review":true}), |_, _| {
+        let interrupted = ask(&folder, &input, |_, _| {
             let progress = request(json!({"folder":folder,"action":"progress"}))?;
             assert_eq!(progress["total"], 81);
             request(json!({"folder":folder,"action":"stop"}))?;

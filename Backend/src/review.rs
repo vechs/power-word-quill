@@ -25,6 +25,12 @@ pub(crate) struct Reviewed {
     text: String,
 }
 
+impl Reviewed {
+    pub(crate) fn matches(&self, speaker: &str, actor: Option<&str>, text: &str) -> bool {
+        self.speaker == speaker && self.actor.as_deref() == actor && self.text == text
+    }
+}
+
 impl From<&Entry> for Reviewed {
     fn from(entry: &Entry) -> Self {
         Self {
@@ -145,7 +151,7 @@ pub fn scan(
         let entry = &entries[index];
         if reviewed
             .get(&entry.id)
-            .is_some_and(|saved| *saved == Reviewed::from(entry))
+            .is_some_and(|saved| saved.matches(&entry.speaker, entry.actor.as_deref(), &entry.text))
         {
             continue;
         }
