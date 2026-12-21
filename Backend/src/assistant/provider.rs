@@ -116,9 +116,15 @@ impl Client {
         // Mandatory review batches have their own scope and cost confirmation.
         // No tool can widen a batch or enqueue an out-of-batch correction.
         if input["review"] == true || limit == 0 {
-            return ask(folder, input, |system, body| {
-                self.text(&send(&self.payload(system, body))?)
+            let mut usage = super::usage::ReviewUsage::default();
+            let result = ask(folder, input, |system, body| {
+                let response = send(&self.payload(system, body))?;
+                if input["review"] == true && self.provider == "openai" {
+                    usage.record(&response);
+                }
+                self.text(&response)
             });
+            return usage.finish(&self.model, result);
         }
         let registry = Registry::assistant(folder, input)?;
         let definitions = registry.definitions();
