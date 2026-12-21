@@ -8,6 +8,8 @@ pub mod references;
 pub mod review;
 pub mod rewhisper;
 pub mod speech;
+pub mod health;
+pub mod vault;
 #[cfg(feature = "whisper")]
 pub mod whisper;
 pub mod transfer;

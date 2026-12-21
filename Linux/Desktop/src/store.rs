@@ -59,6 +59,7 @@ pub fn write(path: &Path, data: &impl Serialize) -> StorageResult<()> {
 pub struct Settings {
     pub root: PathBuf,
     pub model: PathBuf,
+    pub whisper_vaults: BTreeMap<Uuid, PathBuf>,
     pub acceleration: String,
     pub codec: String,
     pub input_device: Option<String>,
@@ -82,6 +83,7 @@ impl Default for Settings {
         Self {
             root: campaigns::default_root().unwrap_or_else(|_| PathBuf::from("Transcripts")),
             model: PathBuf::new(),
+            whisper_vaults: BTreeMap::new(),
             acceleration: "Auto".into(),
             codec: "mp3".into(),
             input_device: None,

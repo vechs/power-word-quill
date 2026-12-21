@@ -74,14 +74,22 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     private let speech: @Sendable (Speech) -> Void
     private let preview: @Sendable (CGImage) -> Void
     private let status: @Sendable (Set<String>, Int, Float, Float, MicrophoneStatus, String?) -> Void
+    private var health = call_notes_health_new()
+    private let microphoneOnly: Bool
+    private let incident: @Sendable (RecordingIncident) -> Void
     private let recordingFailed: @Sendable (Error) -> Void
     private let failed: @Sendable (Error) -> Void
 
-    init(sessionStart: Date, hostStart: TimeInterval, speech: @escaping @Sendable (Speech) -> Void, preview: @escaping @Sendable (CGImage) -> Void,
+    deinit { call_notes_health_free(health) }
+
+    init(sessionStart: Date, hostStart: TimeInterval, microphoneOnly: Bool, speech: @escaping @Sendable (Speech) -> Void, preview: @escaping @Sendable (CGImage) -> Void,
          status: @escaping @Sendable (Set<String>, Int, Float, Float, MicrophoneStatus, String?) -> Void,
+         incident: @escaping @Sendable (RecordingIncident) -> Void,
          recordingFailed: @escaping @Sendable (Error) -> Void, failed: @escaping @Sendable (Error) -> Void) {
         self.sessionStart = sessionStart
         self.hostStart = hostStart
+        self.microphoneOnly = microphoneOnly
+        self.incident = incident
         self.recordingFailed = recordingFailed
         self.speech = speech
         self.preview = preview
@@ -227,6 +235,8 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
                 self.level = [:]
                 self.lastAudio = [:]
                 self.lastDiscordVoice = -.infinity
+                call_notes_health_free(self.health)
+                self.health = call_notes_health_new()
                 self.micLastVoice = -.infinity
                 self.micZeroSince = nil
                 self.skippingIgnoredDiscord = false
@@ -503,6 +513,17 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         guard let recordingTime = timeline.recordingTime(for: CMClockGetTime(CMClockGetHostTimeClock()).seconds) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         processDiscordAudio(now: now)
+        // Discord also lights our own ring when speaking into the microphone.
+        let remoteSpeaking = now - micLastVoice >= 0.6 && now - lastFrame < 1.5 &&
+            !ignoredSpeakers.includedNames(from: active).isEmpty
+        if let data = call_notes_health_tick(health, recordingTime - hostStart,
+                                             lastAudio[.microphone] != nil, microphoneOnly || now - lastFrame < 1.5,
+                                             !microphoneOnly && remoteSpeaking, now - lastDiscordVoice < 0.8) {
+            defer { call_notes_audio_text_free(data) }
+            if let event = try? JSONDecoder().decode(RecordingIncident.self, from: Data(String(cString: data).utf8)) {
+                incident(event)
+            }
+        }
         do { try recorder?.flush(hostTime: recordingTime) }
         catch { reportRecordingError(error) }
         if pendingDiscordAudio.isEmpty && now - (lastAudio[.discord] ?? now) > 0.65 {
@@ -519,6 +540,9 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     }
 
     private func reportRecordingError(_ error: Error) {
+        if let time = timeline.recordingTime(for: CMClockGetTime(CMClockGetHostTimeClock()).seconds) {
+            incident(RecordingIncident(offset: max(0, time - hostStart), reason: "Recording could not be saved"))
+        }
         recorder?.discardIncomplete()
         recorder = nil
         recordingFailed(error)

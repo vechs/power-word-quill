@@ -1,6 +1,7 @@
 mod actors;
 mod assistant;
 mod devices;
+mod health;
 mod selection;
 use crate::{
     media::{self, Activity, Recording},
@@ -81,6 +82,10 @@ enum Menu {
 }
 
 enum Dialog {
+    Health {
+        id: Uuid,
+        incidents: Vec<call_notes_backend::health::Incident>,
+    },
     EmptyBin,
     Campaign {
         existing: Option<Uuid>,
@@ -99,6 +104,7 @@ enum Dialog {
     Settings {
         root: Field,
         model: Field,
+        vault: Field,
         ignored: Field,
         forward: Field,
         assistant_model: Field,
@@ -214,6 +220,7 @@ pub struct Desktop {
     vision_configuration: Arc<Mutex<visual::Configuration>>,
     active_names: Vec<String>,
     mic_voice: Option<bool>,
+    health_count: usize,
     devices: Option<media::Devices>,
     device_error: Option<String>,
     mic_error: Option<String>,
@@ -392,6 +399,7 @@ impl Desktop {
             vision_configuration: Arc::new(Mutex::new(visual::Configuration::default())),
             active_names: Vec::new(),
             mic_voice: None,
+            health_count: 0,
             devices: None,
             mic_error: None,
             device_error: None,
@@ -706,12 +714,14 @@ impl Desktop {
             settings: self.settings.clone(),
             activity: self.activity.clone(),
             microphone_only,
+            vault: self.active.and_then(|id| self.settings.whisper_vaults.get(&id)).cloned(),
         };
         let result = Recording::start(plan, sender).map_err(Into::into);
         let Some(control) = self.result(result, cx) else {
             return;
         };
         self.selection = Default::default();
+        self.health_count = 0;
         self.live = Some(ActiveRecording {
             id,
             library,
@@ -755,6 +765,19 @@ impl Desktop {
         match event {
             media::Event::Status(status) if !live.stopping => self.status = status,
             media::Event::Status(_) => {}
+            media::Event::Incident(event) => {
+                self.health_count += 1;
+                let package = archive::package(&live.library.folder, id);
+                if let Err(error) = event.save(&package) {
+                    self.error = Some(format!("Could not save recording health. {error}"));
+                }
+                if let Some(Dialog::Health { id: shown, incidents }) = &mut self.dialog {
+                    if *shown == id {
+                        let position = incidents.partition_point(|i| i.offset <= event.offset);
+                        incidents.insert(position, event);
+                    }
+                }
+            }
             media::Event::SpeakerActivity(names) => self.active_names = names,
             media::Event::MicrophoneError(error) => {
                 self.mic_error = error;
@@ -971,6 +994,13 @@ impl Desktop {
         self.dialog = Some(Dialog::Settings {
             root: field(self.settings.root.to_string_lossy(), cx),
             model: field(self.settings.model.to_string_lossy(), cx),
+            vault: field(
+                self.active
+                    .and_then(|id| self.settings.whisper_vaults.get(&id))
+                    .map(|path| path.to_string_lossy())
+                    .unwrap_or_default(),
+                cx,
+            ),
             ignored: field("", cx),
             assistant_model: field(self.settings.assistant_model.clone(), cx),
             mcp_port: field(self.settings.mcp_port.to_string(), cx),
@@ -985,6 +1015,7 @@ impl Desktop {
         let Some(Dialog::Settings {
             root,
             model,
+            vault,
             ignored,
             forward,
             assistant_model,
@@ -1026,6 +1057,22 @@ impl Desktop {
             })?;
             settings.playback_forward = parse_seconds(forward)?;
             settings.playback_backward = parse_seconds(backward)?;
+            if let Some(id) = self.active {
+                let path = vault.read(cx).as_str().trim();
+                if path.is_empty() {
+                    settings.whisper_vaults.remove(&id);
+                } else {
+                    let path = PathBuf::from(path);
+                    if self.settings.whisper_vaults.get(&id) != Some(&path)
+                        && (!path.is_absolute() || !path.is_dir())
+                    {
+                        return Err(io::Error::other(
+                            "Choose an absolute vault folder or clear the field.",
+                        ).into());
+                    }
+                    settings.whisper_vaults.insert(id, path);
+                }
+            }
             if !root.is_absolute() {
                 return Err(io::Error::other("Use an absolute transcripts path.").into());
             }
@@ -2968,7 +3015,9 @@ impl Desktop {
                         ))
                     })
                     .when_some(self.session, |list, id| {
-                        list.child(menu_item("copy-jsonl", "Copy JSONL path").on_click(
+                        list.child(menu_item("recording-health", "Recording health…")
+                            .on_click(cx.listener(move |v, _, _, cx| v.open_health(id, cx))))
+                        .child(menu_item("copy-jsonl", "Copy JSONL path").on_click(
                             cx.listener(move |view, _, _, cx| {
                                 if let Some(library) = view.library() {
                                     let path = library.feed_path(id);
@@ -3709,6 +3758,9 @@ impl Desktop {
     fn render_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let dialog = self.dialog.as_ref()?;
         let (heading, form, action) = match dialog {
+            Dialog::Health { id, incidents } => (
+                "Recording health".into(), self.health_report(*id, incidents, cx), None,
+            ),
             Dialog::EmptyBin => (
                 "Empty this campaign’s bin?".into(),
                 div().whitespace_normal().child(concat!(
@@ -3932,6 +3984,7 @@ impl Desktop {
             Dialog::Settings {
                 root,
                 model,
+                vault,
                 ignored,
                 forward,
                 assistant_model,
@@ -3950,6 +4003,11 @@ impl Desktop {
                     .child(input("transcript-path", root, "Transcripts folder"))
                     .child(label("Whisper model file"))
                     .child(input("model-path", model, "Path to a Whisper .bin model"))
+                    .when_some(self.current_campaign(), |form, campaign| {
+                        form.child(label(format!("Whisper · Obsidian vault for {}", campaign.name)))
+                            .child(input("vault-path", vault, "Optional absolute folder path · clear to disable"))
+                            .child(label("Uses note titles and name aliases locally on the next recording.").whitespace_normal())
+                    })
                     .child(label("Whisper acceleration"))
                     .child(div().flex().flex_wrap().gap_2().children(
                         media::ACCELERATORS.iter().copied().map(|choice| {
@@ -4479,6 +4537,12 @@ impl Render for Desktop {
                                     &self.status
                                 }
                             )))
+                            .when_some(self.live.as_ref().filter(|_| self.health_count > 0), |status, live| {
+                                let id = live.id;
+                                status.child(button("live-health", format!("Capture alerts · {}", self.health_count))
+                                    .text_color(rgb(DANGER))
+                                    .on_click(cx.listener(move |v, _, _, cx| v.open_health(id, cx))))
+                            })
                             .when(self.live.is_some(), |status| {
                                 status.child(label(match self.mic_voice {
                                     None => "Microphone · Waiting",
