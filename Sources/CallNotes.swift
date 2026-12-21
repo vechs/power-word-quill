@@ -88,6 +88,8 @@ struct WorkspaceView: View {
     @ViewState private var renamingSession = false
     @ViewState private var sessionName = ""
     @ViewState private var showingReviewQueue = false
+    @ViewState private var showingHealth = false
+    @ViewState private var healthSession: UUID?
     @ViewState private var reviewScope: UUID?
     @ViewState private var playbackReference: PlaybackReference?
     private struct PlaybackReference {
@@ -238,6 +240,15 @@ struct WorkspaceView: View {
             TranscriptEditSheet(line: line, submitKey: call.transcriptSubmitKey,
                                 speakers: call.speakerChoices, actors: call.actorChoices) { speaker, actor, text in
                 call.correctEntry(line.id, speaker: speaker, actor: actor, text: text)
+            }
+        }
+        .sheet(isPresented: $showingHealth) {
+            if let id = healthSession {
+                RecordingHealthSheet(call: call, session: id) { recording, time in
+                    playbackReference = PlaybackReference(owner: id, recording: recording)
+                    playback.load(recording)
+                    playback.play(from: time)
+                }
             }
         }
         .sheet(isPresented: $showingReviewQueue) {
@@ -503,6 +514,10 @@ struct WorkspaceView: View {
                                 }
                             }
                         }.disabled(!call.canEditCampaign)
+                        Button("Recording health…", systemImage: "waveform.path.ecg") {
+                            healthSession = filterSession ?? call.sessionID
+                            showingHealth = true
+                        }.disabled(filterSession == nil && call.sessionID == nil)
                         Button("Show JSONL in Finder", systemImage: "folder") { revealFeed() }
                         SettingsLink { Label("Preferences…", systemImage: "gear") }
                         Button("Move selected session to Bin", systemImage: "trash", role: .destructive) {
@@ -614,6 +629,12 @@ struct WorkspaceView: View {
             HStack {
                 Text("\(results.count) \(results.count == 1 ? "entry" : "entries")")
                 Spacer()
+                if call.state == .live, call.healthCount > 0 {
+                    Button("Capture alerts · \(call.healthCount)", systemImage: "exclamationmark.triangle") {
+                        healthSession = call.sessionID
+                        showingHealth = true
+                    }.help(call.lastHealthIssue ?? "Recording health").foregroundStyle(.orange).buttonStyle(.borderless)
+                }
                 if let status = call.rewhisperStatus { Text(status) }
                 if let draft = call.recoveredSpeech {
                     Button("Review recovered speech") { reviewingSpeech = draft }

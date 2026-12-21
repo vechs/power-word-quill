@@ -116,6 +116,8 @@ fn candidates(mut devices: Vec<Gpu>, preferred: Acceleration) -> Vec<Gpu> {
 pub struct Whisper {
     context: NonNull<c_void>,
     acceleration: Acceleration,
+    vault: crate::vault::Vocabulary,
+    next_hint: Option<(std::time::Instant, CString)>,
 }
 
 impl Whisper {
@@ -142,6 +144,8 @@ impl Whisper {
                     return Some(Self {
                         context,
                         acceleration: gpu.backend,
+                        vault: Default::default(),
+                        next_hint: None,
                     });
                 }
             }
@@ -152,6 +156,8 @@ impl Whisper {
         NonNull::new(unsafe { call_whisper_open(path.as_ptr(), -1) }).map(|context| Self {
             context,
             acceleration: Acceleration::Cpu,
+            vault: Default::default(),
+            next_hint: None,
         })
     }
 
@@ -161,8 +167,33 @@ impl Whisper {
 
     /// Transcribe mono 16 kHz PCM. A single caller owns the model at a time.
     pub fn decode(&mut self, audio: &[f32]) -> Option<CString> {
-        let bytes = self.run(audio, &[], 0, 0)?;
-        CString::new(String::from_utf8_lossy(&bytes).trim()).ok()
+        // Only an unprompted phrase may seed its immediate successor. No
+        // feedback loop, permanent word bias or injection of whole note bodies.
+        let prompt = self
+            .next_hint
+            .take()
+            .filter(|(at, _)| at.elapsed().as_secs() < 20)
+            .map(|(_, hint)| self.tokenize(&hint))
+            .filter(|tokens| tokens.len() <= 24)
+            .unwrap_or_default();
+        let bytes = self.run(audio, &prompt, 0, 0)?;
+        let text = String::from_utf8_lossy(&bytes);
+        if prompt.is_empty() && self.vault.count() > 0 {
+            let hint = self.vault.hints(&text);
+            if !hint.is_empty() {
+                self.next_hint = CString::new(hint)
+                    .ok()
+                    .map(|s| (std::time::Instant::now(), s));
+            }
+        }
+        CString::new(text.trim()).ok()
+    }
+
+    pub fn set_vault(&mut self, path: &std::path::Path) -> std::io::Result<usize> {
+        self.next_hint = None;
+        self.vault = Default::default();
+        self.vault = crate::vault::Vocabulary::read(path)?;
+        Ok(self.vault.count())
     }
 
     fn run(&mut self, audio: &[f32], prompt: &[i32], width: i32, limit: i32) -> Option<Vec<u8>> {
@@ -274,6 +305,28 @@ pub unsafe extern "C" fn call_notes_whisper_open(
         .map_or(std::ptr::null_mut(), |context| {
             Box::into_raw(Box::new(context))
         })
+}
+
+/// # Safety
+/// Context must be live and exclusive. The path must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn call_notes_whisper_vault(
+    context: *mut Whisper,
+    path: *const c_char,
+) -> i32 {
+    let Some(context) = (unsafe { context.as_mut() }) else {
+        return -1;
+    };
+    if path.is_null() {
+        return -1;
+    }
+    let Ok(path) = unsafe { CStr::from_ptr(path) }.to_str() else {
+        return -1;
+    };
+    context
+        .set_vault(std::path::Path::new(path))
+        .map(|n| n as i32)
+        .unwrap_or(-1)
 }
 
 /// # Safety

@@ -218,6 +218,10 @@ final class WhisperEngine {
 
     deinit { call_notes_whisper_close(context) }
 
+    func indexVault(_ path: String) -> Int {
+        Int(call_notes_whisper_vault(context, path))
+    }
+
     func decode(_ samples: [Float]) throws -> String {
         guard let result = samples.withUnsafeBufferPointer({
             call_notes_whisper_decode(context, $0.baseAddress, $0.count)

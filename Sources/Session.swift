@@ -9,12 +9,13 @@ final class TranscriptionQueue: @unchecked Sendable {
     private let slots = DispatchSemaphore(value: 20)
     private var engine: WhisperEngine?
 
-    func prepare(useGPU: Bool) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+    func prepare(useGPU: Bool, vault: String?) async throws -> Int? {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int?, Error>) in
             queue.async {
                 do {
-                    self.engine = try WhisperEngine(useGPU: useGPU)
-                    continuation.resume()
+                    let engine = try WhisperEngine(useGPU: useGPU)
+                    self.engine = engine
+                    continuation.resume(returning: vault.map { engine.indexVault($0) })
                 } catch {
                     continuation.resume(throwing: error)
                 }
@@ -181,6 +182,8 @@ final class CallSession: ObservableObject {
     }
     @Published private(set) var binnedRecordings: [UUID: TranscriptRecording] = [:]
     private var sharedRecordings: [UUID: TranscriptRecording] = [:]
+    @Published private(set) var healthCount = 0
+    @Published private(set) var lastHealthIssue: String?
     @Published private(set) var recordingAudio = false
     @Published private(set) var lastRecordedSession: UUID?
     @Published private(set) var references = ReferenceLibrary() {
@@ -196,6 +199,17 @@ final class CallSession: ObservableObject {
     @Published private(set) var capturePaused = false
     @Published private(set) var microphoneOnly = false
     @Published var warning: String?
+    @Published private(set) var vaultCount: Int?
+    @Published private var whisperVaults = UserDefaults.standard.dictionary(forKey: "whisperVaults") as? [String: String] ?? [:]
+    var whisperVault: String? { selectedCampaignID.flatMap { whisperVaults[$0.uuidString] } }
+
+    func configureVault(_ url: URL?, for id: UUID) {
+        guard id == selectedCampaignID, canEditCampaign else { return }
+        whisperVaults[id.uuidString] = url?.path
+        vaultCount = nil
+        UserDefaults.standard.set(whisperVaults, forKey: "whisperVaults")
+    }
+
     @Published var useGPU = true
     @Published private(set) var refreshing = false
 
@@ -342,6 +356,7 @@ final class CallSession: ObservableObject {
         clearCampaign()
         archive = selectedArchive
         selectedCampaignID = campaign.id
+        vaultCount = nil
         UserDefaults.standard.set(campaign.id.uuidString, forKey: "selectedCampaignID")
         do {
             references = try ReferenceLibrary.load(from: selectedArchive.folder)
@@ -566,7 +581,10 @@ final class CallSession: ObservableObject {
             state = .idle
             return
         }
-        do { try await transcriber.prepare(useGPU: useGPU) }
+        do {
+            vaultCount = try await transcriber.prepare(useGPU: useGPU, vault: whisperVault)
+            if vaultCount == -1 { warning = "Obsidian vault unavailable. Continuing without name hints." }
+        }
         catch {
             warning = error.localizedDescription
             state = .idle
@@ -588,13 +606,18 @@ final class CallSession: ObservableObject {
         do { try feed(for: id).openOutput() }
         catch { reportFeedError(error) }
         dropped = 0
+        healthCount = 0
+        lastHealthIssue = nil
         regions = []
-        let capture = CallAudioCapture(sessionStart: start, hostStart: hostStart) { [weak self, transcriber] item in
+        let capture = CallAudioCapture(sessionStart: start, hostStart: hostStart, microphoneOnly: microphoneOnly) { [weak self, transcriber] item in
             let accepted = transcriber.enqueue(item) { result in
                 DispatchQueue.main.async { self?.receive(result, speech: item, session: id, start: start) }
             }
             if !accepted {
-                DispatchQueue.main.async { self?.reportBacklog(for: id) }
+                DispatchQueue.main.async {
+                    self?.reportBacklog(for: id)
+                    self?.markSkipped(item, session: id, start: start, reason: "Whisper backlog")
+                }
             }
         } preview: { [weak self] frame in
             DispatchQueue.main.async {
@@ -612,6 +635,8 @@ final class CallSession: ObservableObject {
                 if self.micError != micError { self.micError = micError }
                 if micStatus == .noBuffers || micStatus == .unreadable { self.retryStalledMicrophone() }
             }
+        } incident: { [weak self] issue in
+            DispatchQueue.main.async { self?.recordIncident(issue, session: id) }
         } recordingFailed: { [weak self] error in
             DispatchQueue.main.async {
                 guard let self, self.sessionID == id else { return }
@@ -1324,12 +1349,32 @@ final class CallSession: ObservableObject {
         catch { warning = "Could not update reference suggestions. \(error.localizedDescription)" }
     }
 
+    private func recordIncident(_ issue: RecordingIncident, session: UUID) {
+        guard session == sessionID, let archive else { return }
+        do { try issue.save(archive.folder, session) }
+        catch { warning = "Could not save recording health. \(error.localizedDescription)" }
+        lastHealthIssue = issue.reason
+        healthCount += 1
+    }
+
+    private func markSkipped(_ speech: Speech, session: UUID, start: Date, reason: String) {
+        guard sessionID == session, ignoredSpeakers.filtered(speech) != nil else { return }
+        let offset = speech.recordingOffset ?? max(0, speech.time.timeIntervalSince(start))
+        recordIncident(RecordingIncident(offset: offset, reason: "\(speech.source.rawValue) · \(reason)"), session: session)
+    }
+
     private func receive(_ result: Result<String, Error>, speech: Speech, session: UUID, start: Date) {
         guard sessionID == session, let speech = ignoredSpeakers.filtered(speech) else { return }
         do {
+            if case .failure = result {
+                markSkipped(speech, session: session, start: start, reason: "Whisper decode failed")
+            }
             let text = try result.get()
             guard text.rangeOfCharacter(from: .alphanumerics) != nil,
-                  text.range(of: #"^(?:\[[^\]]+\]|\([^()]+\))[.!]?$"#, options: .regularExpression) == nil else { return }
+                  text.range(of: #"^(?:\[[^\]]+\]|\([^()]+\))[.!]?$"#, options: .regularExpression) == nil else {
+                markSkipped(speech, session: session, start: start, reason: "Possible speech without text")
+                return
+            }
             let index = (lines.lastIndex { $0.time <= speech.time }).map { $0 + 1 } ?? 0
             let speaker = speech.dominantSpeaker ?? speech.speaker
             let actor = speech.source == .discord ? selectedCampaign?.defaultActor(for: speaker) : nil
