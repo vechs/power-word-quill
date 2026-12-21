@@ -11,6 +11,9 @@ struct ReviewQueueSheet: View {
     @ObservedObject var playback: RecordingPlayback
     let focus: (UUID, TranscriptRecording?) -> Void
     let jump: (TimeInterval) -> Void
+    let showAssistant: () -> Void
+    @EnvironmentObject private var ai: Assistant
+    @ViewState private var submitted = false
     @ViewState private var findings: [ReviewFinding] = []
     @ViewState private var selected: UUID?
     @ViewState private var scrollRequest = UUID()
@@ -32,10 +35,24 @@ struct ReviewQueueSheet: View {
                 if loading { ProgressView().controlSize(.small) }
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
                     .labelStyle(.iconOnly).disabled(loading)
+                QueueReviewButton(session: session, ids: items.map(\.id)) {
+                    submitted = true
+                    showAssistant()
+                }
+                .disabled(loading || error != nil || call.selectedCampaign == nil || call.emptyingBin)
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text("\(items.count) flagged \(items.count == 1 ? "entry" : "entries")")
                 .font(.caption).foregroundStyle(.secondary)
+            if ai.busy {
+                HStack { AssistantActivity() }
+            } else if submitted {
+                HStack {
+                    Text(ai.answer).font(.callout).textSelection(.enabled)
+                    Spacer()
+                    Button("View in Assistant") { showAssistant(); dismiss() }
+                }
+            }
             if let recording {
                 RecordingControls(playback: playback) { position in
                     jump(position)

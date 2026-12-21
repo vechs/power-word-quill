@@ -144,6 +144,8 @@ struct ReviewQueue {
     id: Uuid,
     session: Option<Uuid>,
     findings: Vec<Finding>,
+    review_prompt: Option<Field>,
+    submitted: bool,
     selected: Option<Uuid>,
     loading: bool,
 }
@@ -1651,6 +1653,8 @@ impl Desktop {
             id: request,
             session: scope,
             findings: Vec::new(),
+            review_prompt: None,
+            submitted: false,
             selected: None,
             loading: true,
         });
@@ -1789,12 +1793,14 @@ impl Desktop {
                                 .child(button("refresh-review", "Refresh").on_click(
                                     cx.listener(|view, _, _, cx| view.open_review_queue(cx)),
                                 ))
+                                .child(self.queue_review_button(queue, cx))
                                 .child(
                                     button("close-review", "Close").on_click(
                                         cx.listener(|view, _, _, cx| view.close_review(cx)),
                                     ),
                                 ),
                         )
+                        .children(self.queue_review_status(queue, cx))
                         .children(self.recording_controls(cx))
                         .when(queue.selected.is_some(), |panel| {
                             panel.child(
@@ -4210,6 +4216,11 @@ impl Render for Desktop {
                     || (view.playback.is_none()
                         && view.review_queue.is_none()
                         && !view.selection.active())
+                    || view
+                        .review_queue
+                        .as_ref()
+                        .and_then(|q| q.review_prompt.as_ref())
+                        .is_some_and(|prompt| prompt.read(cx).focus_handle(cx).is_focused(window))
                     || view.search.read(cx).focus_handle(cx).is_focused(window)
                     || view.actor.read(cx).focus_handle(cx).is_focused(window)
                     || view
