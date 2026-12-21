@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TranscriptSelectionBar: View {
     let count: Int
+    let containsEvents: Bool
     let speakers: [String]
     let actors: [String]
     let correct: (TranscriptCorrection) -> Void
@@ -20,16 +21,16 @@ struct TranscriptSelectionBar: View {
                     Button(name) { correct(.speaker(name)) }
                 }
             }
-            .disabled(count == 0 || speakers.isEmpty)
+            .disabled(containsEvents || count == 0 || speakers.isEmpty)
             Menu("Actor:") {
                 Button("No actor") { correct(.actor(nil)) }
                 ForEach(actors, id: \.self) { actor in
                     Button(actor) { correct(.actor(actor)) }
                 }
             }
-            .disabled(count == 0)
+            .disabled(containsEvents || count == 0)
             Button("Merge", systemImage: "arrow.triangle.merge", action: merge)
-                .disabled(count < 2)
+                .disabled(containsEvents || count < 2)
                 .help("Combine consecutive entries by one speaker and actor. Restore fragments in Revision History.")
             Button("Bin selected entries", systemImage: "trash", role: .destructive, action: bin)
                 .labelStyle(.iconOnly).buttonStyle(.borderless)

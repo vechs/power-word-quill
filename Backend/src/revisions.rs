@@ -115,6 +115,9 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
         if line != id {
             continue;
         }
+        if record["type"] == "foundry" {
+            return Err(invalid("Foundry events are read-only."));
+        }
         let mut v = if let Some(previous) = state.versions.last() {
             previous.clone()
         } else {
@@ -185,7 +188,8 @@ fn block(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Vec<Value>
             invalid("Select consecutive entries from one session, including any hidden by search.")
         })?;
     if block.iter().any(|r| {
-        r["speaker"] != block[0]["speaker"]
+        r["source"] == "Foundry"
+            || r["speaker"] != block[0]["speaker"]
             || r["actor"] != block[0]["actor"]
             || r["audioSessionID"] != block[0]["audioSessionID"]
     }) {

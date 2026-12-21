@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 
 enum AudioSource: String, Codable {
+    case foundry = "Foundry"
     case discord = "Discord"
     case microphone = "Microphone"
 }

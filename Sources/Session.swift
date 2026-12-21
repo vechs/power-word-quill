@@ -214,6 +214,13 @@ final class CallSession: ObservableObject {
     private var microphoneRetryAfter = -Double.infinity
     private var archive: TranscriptArchive?
     private var campaignStorage: CampaignStorage?
+    @Published private(set) var foundryRegistered = false
+    @Published private(set) var foundryState: FoundryStream.State = .disconnected
+    private var foundryTask: Task<Void, Never>?
+    private var foundryStream: FoundryStream?
+    private var foundryStart: Date?
+    private var foundryTimeline = CaptureTimeline()
+    private var seenFoundryEvents = Set<String>()
     private var vaultMonitor: Task<Void, Never>?
     private var routingTask: Task<Void, Never>?
     private var routingGeneration = UUID()
@@ -287,13 +294,29 @@ final class CallSession: ObservableObject {
         }
     }
 
-    func createCampaign(name: String, serverName: String, vault: String?) throws {
+    func foundryRegistration(for campaign: Campaign) throws -> FoundryRegistration? {
+        guard let campaignStorage else { throw AppError.message("Campaign storage unavailable.") }
+        return try FoundryRegistration.load(from: campaignStorage.archive(for: campaign).folder)
+    }
+
+    private func saveFoundry(_ registration: FoundryRegistration?, for campaign: Campaign) {
+        guard let campaignStorage else { return }
+        do {
+            let folder = try campaignStorage.archive(for: campaign).folder
+            try FoundryRegistration.save(registration, to: folder)
+        } catch {
+            warning = "Campaign saved, but Foundry registration could not be changed. " + error.localizedDescription
+        }
+    }
+
+    func createCampaign(name: String, serverName: String, vault: String?, foundry: FoundryRegistration? = nil) throws {
         guard state == .idle, !archiveBusy, !mergingSessions, let campaignStorage else {
             throw AppError.message("Campaign storage is unavailable while recording or moving transcripts.")
         }
         if let vault { try RustTranscriptStorage.execute("vault_initialize", ["vault": vault]) }
         let campaign = try campaignStorage.createCampaign(name: name, serverName: serverName)
         campaignVaults[campaign.id] = vault
+        if let foundry { saveFoundry(foundry, for: campaign) }
         campaigns = try campaignStorage.loadCampaigns()
         cancelRouting()
         automaticWindowID = nil
@@ -304,7 +327,7 @@ final class CallSession: ObservableObject {
         state == .idle && updatingChapters == nil && !archiveBusy && !hasPendingFeedWrites && !mergingSessions && rewhispering == nil
     }
 
-    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String], vault: String?) throws {
+    func updateCampaign(_ campaign: Campaign, name: String, serverName: String, members: [String], defaultActors: [String: String], vault: String?, foundryChange: FoundryRegistration?? = nil) throws {
         guard canEditCampaign, let campaignStorage else {
             throw AppError.message("Finish recording or exporting before editing campaign settings.")
         }
@@ -314,6 +337,7 @@ final class CallSession: ObservableObject {
         }
         let updated = try campaignStorage.updateCampaign(campaign, name: name, serverName: serverName, members: members, defaultActors: defaultActors)
         campaignVaults[updated.id] = vault
+        if let foundryChange { saveFoundry(foundryChange, for: updated) }
         campaigns = try campaignStorage.loadCampaigns()
         if selectedCampaignID == updated.id {
             selectedCampaignID = nil
@@ -356,6 +380,8 @@ final class CallSession: ObservableObject {
         let selectedArchive = try campaignStorage.archive(for: campaign)
         clearCampaign()
         archive = selectedArchive
+        do { foundryRegistered = try FoundryRegistration.load(from: selectedArchive.folder) != nil }
+        catch { warning = "Check Foundry registration. " + error.localizedDescription }
         selectedCampaignID = campaign.id
         vaultCount = nil
         UserDefaults.standard.set(campaign.id.uuidString, forKey: "selectedCampaignID")
@@ -431,6 +457,8 @@ final class CallSession: ObservableObject {
     }
 
     private func clearCampaign() {
+        disconnectFoundry()
+        foundryRegistered = false
         vaultMonitor?.cancel()
         vaultMonitor = nil
         rewhisperStatus = nil
@@ -643,6 +671,9 @@ final class CallSession: ObservableObject {
         captureFailedWhileStarting = false
         updateActors(.load, session: id, inherit: latestOriginalSession)
         sessionID = id
+        foundryStart = start
+        foundryTimeline = CaptureTimeline()
+        seenFoundryEvents.removeAll()
         do { try feed(for: id).openOutput() }
         catch { reportFeedError(error) }
         dropped = 0
@@ -738,9 +769,77 @@ final class CallSession: ObservableObject {
         }
     }
 
+    func connectFoundry() {
+        guard state == .live, foundryRegistered, !capturePaused, foundryStream == nil,
+              let session = sessionID, let folder = archive?.folder else { return }
+        let stream = FoundryStream(folder: folder, session: session)
+        do {
+            try stream.connect()
+            foundryStream = stream
+            foundryState = .connecting
+            // The Rust worker owns the WebSocket. Only drain its local queue here.
+            foundryTask = Task { [weak self] in
+                while !Task.isCancelled, self?.sessionID == session, self?.foundryStream != nil {
+                    self?.receiveFoundry()
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+            }
+        } catch {
+            warning = "Could not connect to Foundry. " + error.localizedDescription
+        }
+    }
+
+    func stopFoundry() {
+        receiveFoundry()
+        disconnectFoundry()
+    }
+
+    private func disconnectFoundry() {
+        foundryTask?.cancel()
+        foundryTask = nil
+        if let stream = foundryStream {
+            do { try stream.disconnect() }
+            catch { warning = "Foundry disconnect failed. " + error.localizedDescription }
+        }
+        foundryStream = nil
+        foundryState = .disconnected
+    }
+
+    private func receiveFoundry() {
+        guard let stream = foundryStream, sessionID == stream.session, let start = foundryStart,
+              archive?.folder == stream.folder else { return }
+        do {
+            let batch = try stream.drain()
+            if foundryState != batch.state { foundryState = batch.state }
+            if !batch.events.isEmpty && !capturePaused {
+                let writer = try feed(for: stream.session)
+                defer { publishFeed(stream.session) }
+                for receipt in batch.events {
+                    let event = receipt.event
+                    guard !seenFoundryEvents.contains(event.id),
+                          let line = event.line(session: stream.session, start: start,
+                                                received: receipt.received ?? Date(), timeline: foundryTimeline) else { continue }
+                    try writer.addSpeech(line, publishAt: Date())
+                    seenFoundryEvents.insert(event.id)
+                    let index = (lines.lastIndex { $0.time <= line.time }).map { $0 + 1 } ?? 0
+                    lines.insert(line, at: index)
+                }
+            }
+            if batch.state == .error || batch.state == .disconnected {
+                disconnectFoundry()
+                warning = batch.error ?? "Foundry disconnected. Check the relay and GM connection before reconnecting."
+            }
+        } catch {
+            disconnectFoundry()
+            warning = "Could not receive Foundry events. " + error.localizedDescription
+        }
+    }
+
     func toggleCapturePause() {
         guard state == .live, let capture else { return }
+        receiveFoundry()
         capturePaused.toggle()
+        foundryTimeline.setPaused(capturePaused, at: Date().timeIntervalSinceReferenceDate)
         capture.setPaused(capturePaused)
         clearCaptureDisplay()
     }
@@ -756,6 +855,8 @@ final class CallSession: ObservableObject {
 
     func stop() async {
         guard state == .live || state == .starting else { return }
+        stopFoundry()
+        foundryStart = nil
         state = .stopping
         liveVaultTask?.cancel()
         microphoneRoute = nil
@@ -891,7 +992,7 @@ final class CallSession: ObservableObject {
 
     func rewhisper(_ id: UUID) {
         guard state == .idle, rewhispering == nil, !archiveBusy, !mergingSessions,
-              let line = lines.first(where: { $0.id == id }), !isEntryBinned(line),
+              let line = lines.first(where: { $0.id == id }), line.source != .foundry, !isEntryBinned(line),
               let audio = audio(for: line), let folder = archive?.folder else { return }
         guard let model = WhisperEngine.bundledModel else {
             warning = "Whisper could not find the bundled model."
@@ -902,7 +1003,7 @@ final class CallSession: ObservableObject {
             guard other.session == line.session, other.id != id, abs(delta) <= 60, !isEntryBinned(other) else { return nil }
             return .init(relative_seconds: delta, text: other.text)
         }
-        let next = lines.first { $0.session == line.session && $0.time > line.time }
+        let next = lines.first { $0.session == line.session && $0.source != .foundry && $0.time > line.time }
         let nextOffset = next.flatMap { self.audio(for: $0) }
             .flatMap { $0.recording.url == audio.recording.url ? $0.time - audio.time : nil }
         let wallGap = next?.time.timeIntervalSince(line.time)
@@ -1207,7 +1308,7 @@ final class CallSession: ObservableObject {
         let rows = TranscriptPanelRow.layout(transcriptRows(session: session), separateDays: session == nil) { line in
             guard !isEntryBinned(line) else { return false }
             if words.isEmpty { return true }
-            let dialogue = "\(line.speaker) \(line.actor ?? "") \(line.source.rawValue) \(line.text)"
+            let dialogue = "\(line.speaker) \(line.actor ?? "") \(line.source.rawValue) \(line.foundry?.label ?? "") \(line.text)"
             let remaining = words.filter { !dialogue.localizedStandardContains($0) }
             if remaining.isEmpty { return true }
             let headings = references.references(in: line.text).compactMap(references.exportHeading).joined(separator: " ")
@@ -1219,7 +1320,7 @@ final class CallSession: ObservableObject {
 
     func reviewQueue(session: UUID?) async throws -> [ReviewFinding] {
         guard let folder = archive?.folder else { return [] }
-        let entries = transcriptRows(session: session).filter { !isEntryBinned($0) }
+        let entries = transcriptRows(session: session).filter { $0.source != .foundry && !isEntryBinned($0) }
         let speakers = speakerChoices
         let actors = actorChoices
         return try await Task.detached(priority: .userInitiated) {
@@ -1318,7 +1419,7 @@ final class CallSession: ObservableObject {
     @discardableResult
     private func correctLines(_ ids: [UUID], with correction: TranscriptCorrection, source: String? = nil) -> Bool {
         let requested = Set(ids)
-        let indices = lines.indices.filter { requested.contains(lines[$0].id) && !isEntryBinned(lines[$0]) }
+        let indices = lines.indices.filter { requested.contains(lines[$0].id) && lines[$0].source != .foundry && !isEntryBinned(lines[$0]) }
         guard !archiveBusy, !mergingSessions, !indices.isEmpty, indices.count == requested.count else { return false }
         let edit: TranscriptCorrection
         switch correction {

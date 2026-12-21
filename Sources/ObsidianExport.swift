@@ -40,7 +40,8 @@ struct ObsidianExport {
                     return "[[#\(label)|\(Self.text(section.label))]]"
                 }
                 let referencesText = links.isEmpty ? "" : " · " + links.joined(separator: " · ")
-                parts.append("- **\(time) · \(speaker)** (\(line.source.rawValue)) — \(Self.text(line.text))\(referencesText)")
+                let source = line.foundry.map { "Foundry · " + Self.text($0.label) } ?? line.source.rawValue
+                parts.append("- **\(time) · \(speaker)** (\(source)) — \(Self.text(line.text))\(referencesText)")
             }
             parts.append("")
         }

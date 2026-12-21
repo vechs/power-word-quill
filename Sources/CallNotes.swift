@@ -682,6 +682,9 @@ struct WorkspaceView: View {
             HStack {
                 Text("\(results.count) \(results.count == 1 ? "entry" : "entries")")
                 Spacer()
+                if call.state == .live && call.foundryRegistered {
+                    FoundryConnectionButton(call: call)
+                }
                 if call.state == .live, call.healthCount > 0 {
                     Button("Capture alerts · \(call.healthCount)", systemImage: "exclamationmark.triangle") {
                         healthSession = call.sessionID
@@ -834,7 +837,8 @@ struct WorkspaceView: View {
     private func selectionBar(_ rows: [TranscriptPanelRow]) -> some View {
         let ids = selection.ids.intersection(rows.lazy.map(\.id))
         return TranscriptSelectionBar(
-            count: ids.count, speakers: call.speakerChoices, actors: call.actorChoices,
+            count: ids.count, containsEvents: rows.contains { ids.contains($0.id) && $0.line.source == .foundry },
+            speakers: call.speakerChoices, actors: call.actorChoices,
             correct: { call.correctSelection(ids, with: $0) },
             merge: {
                 if call.mergeEntries(ids) { selection = TranscriptSelection() }
@@ -877,7 +881,9 @@ struct WorkspaceView: View {
 
     private func panelRow(_ row: TranscriptPanelRow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if row.startsPanel {
+            if let event = row.line.foundry {
+                FoundryEventBadge(event: event).padding(.top, 11)
+            } else if row.startsPanel {
                 Menu {
                     ForEach(call.speakerChoices, id: \.self) { name in
                         Button(name) { call.correctSpeakerInTurn(row.line.id, speaker: name, session: filterSession) }
@@ -901,7 +907,8 @@ struct WorkspaceView: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.primary.opacity(0.045), in: UnevenRoundedRectangle(
+        .background(row.line.source == .foundry ? Color.orange.opacity(0.10) : Color.primary.opacity(0.045),
+                    in: UnevenRoundedRectangle(
             topLeadingRadius: row.startsPanel ? 9 : 0,
             bottomLeadingRadius: row.endsPanel ? 9 : 0,
             bottomTrailingRadius: row.endsPanel ? 9 : 0,
@@ -928,8 +935,10 @@ struct WorkspaceView: View {
     private func lineRow(_ line: TranscriptLine) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Image(systemName: line.source == .microphone ? "mic" : "headphones")
-                    .font(.caption).foregroundStyle(.secondary).help(line.source.rawValue)
+                if line.source != .foundry {
+                    Image(systemName: line.source == .microphone ? "mic" : "headphones")
+                        .font(.caption).foregroundStyle(.secondary).help(line.source.rawValue)
+                }
                 let time = line.time.formatted(date: .omitted, time: .standard)
                 let audio = call.audio(for: line)
                 if let audio, line.session != call.sessionID {
@@ -944,27 +953,29 @@ struct WorkspaceView: View {
                         .help(line.time.formatted(date: .abbreviated, time: .standard))
                 }
                 Spacer()
-                actorMenu(for: line)
-                Button("Edit transcription", systemImage: "square.and.pencil") {
-                    editingLine = line
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Edit transcription")
-                if call.rewhispering == line.id {
-                    ProgressView().controlSize(.mini).accessibilityLabel("Rewhispering")
-                } else {
-                    Button("Rewhisper", systemImage: "ear") {
-                        call.rewhisper(line.id)
+                if line.source != .foundry {
+                    actorMenu(for: line)
+                    Button("Edit transcription", systemImage: "square.and.pencil") {
+                        editingLine = line
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
-                    .disabled(audio == nil || call.state != .idle || call.rewhispering != nil ||
-                              call.movingTranscriptRoot || call.mergingSessions)
-                    .help(audio == nil ? "No recording for this entry" : "Rewhisper this entry from its recording")
+                    .help("Edit transcription")
+                    if call.rewhispering == line.id {
+                        ProgressView().controlSize(.mini).accessibilityLabel("Rewhispering")
+                    } else {
+                        Button("Rewhisper", systemImage: "ear") {
+                            call.rewhisper(line.id)
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .disabled(audio == nil || call.state != .idle || call.rewhispering != nil ||
+                                  call.movingTranscriptRoot || call.mergingSessions)
+                        .help(audio == nil ? "No recording for this entry" : "Rewhisper this entry from its recording")
+                    }
+                    Button("Revision history", systemImage: "clock.arrow.circlepath") { historyLine = line }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("Revision history and undo")
                 }
-                Button("Revision history", systemImage: "clock.arrow.circlepath") { historyLine = line }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Revision history and undo")
                 Button("Move entry to Bin", systemImage: "trash") {
                     call.setEntryBinned(line, true)
                 }
@@ -975,7 +986,7 @@ struct WorkspaceView: View {
             }
             let ranges = call.highlights[line.session, default: []]
                 .filter { $0.lineID == line.id }.compactMap { $0.range(in: line) }
-            SelectablePassage(text: line.text, ranges: ranges, edit: { editingLine = line },
+            SelectablePassage(text: line.text, ranges: ranges, edit: line.source == .foundry ? nil : { editingLine = line },
                               selectEntry: { startSelection(line.id) }, markChapter: {
                                   filterSession = line.session
                                   chapterAnchor = line

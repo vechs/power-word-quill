@@ -180,6 +180,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         .map_err(|_| invalid("Cannot save session notes."))?;
     let package = archive::package(folder, session);
     let mut notes = Notes::read(&package)?;
+    let first_summary = notes.fingerprint.is_empty();
     let mut persist = true;
     match cmd.action.as_str() {
         "load" | "export" | "live" => persist = false,
@@ -247,6 +248,9 @@ pub fn request(input: Value) -> StorageResult<Value> {
         notes.write(&package)?;
     }
     drop(guard);
+    if first_summary && cmd.action == "generate" {
+        crate::assistant::foundry::queue(folder, &rows)?;
+    }
     let stale = notes.fingerprint != hash;
     if stale {
         // Don't display or export outdated dialogue after edits or binning.

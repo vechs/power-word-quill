@@ -2,6 +2,7 @@
 //! path into the journal. Only the desktop's normal correction UI has one.
 mod budget;
 mod checkpoint;
+pub(crate) mod foundry;
 mod mcp;
 pub(crate) mod ollama;
 mod provider;
@@ -53,6 +54,10 @@ struct Row {
     speaker: String,
     actor: Option<String>,
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    foundry: Option<crate::foundry::Event>,
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    nearby: Vec<Value>,
     #[serde(rename = "originLineID", skip_serializing)]
     origin: Option<Uuid>,
     #[serde(rename = "absorbedIDs", default, skip_serializing)]
@@ -261,7 +266,7 @@ fn propose(
         let Some(line) = archive::line_id(change, "line") else {
             continue;
         };
-        let Some(row) = rows.iter().find(|r| r.id == line) else {
+        let Some(row) = rows.iter().find(|r| r.id == line && r.foundry.is_none()) else {
             continue;
         };
         if require_before && change["before"].as_str() != Some(&row.text) {
@@ -389,8 +394,20 @@ fn ask(
             let origins: HashSet<_> = selected.iter().map(|r| r.origin.unwrap_or(r.id)).collect();
             related.retain(|r| !origins.contains(&r.origin.unwrap_or(r.id)));
         }
-        let mut by_id: HashMap<_, _> = selected.into_iter().map(|r| (r.id, r)).collect();
-        let targets = ids.into_iter().filter_map(|id| by_id.remove(&id)).collect();
+        let timeline = foundry::Timeline::new(&selected);
+        let mut by_id: HashMap<_, _> = selected
+            .iter()
+            .filter(|r| r.foundry.is_none())
+            .map(|r| (r.id, r))
+            .collect();
+        let targets = ids
+            .into_iter()
+            .filter_map(|id| by_id.remove(&id))
+            .map(|r| Row {
+                nearby: timeline.context(r),
+                ..r.clone()
+            })
+            .collect();
         return review::run(
             folder,
             input,

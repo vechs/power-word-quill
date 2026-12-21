@@ -445,7 +445,9 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
     for line in lines {
         let record: Value = serde_json::from_str(&line)?;
         let manual = record["manual"].as_u64();
-        if record["type"] == "speech" || (record["type"] == "correction" && manual.is_some()) {
+        if matches!(record["type"].as_str(), Some("speech" | "foundry"))
+            || (record["type"] == "correction" && manual.is_some())
+        {
             let sequence = record["seq"]
                 .as_u64()
                 .ok_or_else(|| invalid("Legacy transcript sequence is missing."))?;
@@ -473,7 +475,7 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 .saturating_sub(offset)
                 .max(0);
             end_times.insert(sequence, offset.saturating_add(duration));
-            let line = json!({
+            let mut line = json!({
                 "id": line_id, "session": id, "sessionStart": start,
                 "time": start + offset as f64 / 1000.0, "speaker": record["speaker"],
                 "source": if record["speaker"] == "Nettle" { "Microphone" } else { "Discord" },
@@ -482,6 +484,18 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 "audioSessionID": record["audio_session_id"],
                 "recordingOffset": record["recording_offset_ms"].as_f64().map(|ms| ms / 1000.0)
             });
+            if record["type"] == "foundry" {
+                let event: crate::foundry::Event =
+                    serde_json::from_value(record["foundry"].clone())?;
+                if !event.valid() {
+                    return Err(invalid("Invalid Foundry event."));
+                }
+                line["source"] = json!("Foundry");
+                line["foundry"] = record["foundry"].clone();
+                line["speaker"] = json!(event.user);
+                line["actor"] = json!(event.token);
+                line["text"] = json!(event.text);
+            }
             serde_json::to_writer(
                 &mut contents,
                 &json!({ "lineID": line_id, "line": line, "record": record, "publishAt": start }),

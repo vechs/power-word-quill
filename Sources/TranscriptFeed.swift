@@ -8,8 +8,9 @@ enum TranscriptCorrection {
 }
 
 struct TranscriptFeedRecord: Codable {
-    enum Kind: String, Codable { case speech, correction }
+    enum Kind: String, Codable { case speech, correction, foundry }
 
+    let foundry: FoundryEvent?
     let seq: Int
     let type: Kind
     let start_ms: Int?
@@ -30,34 +31,36 @@ struct TranscriptFeedRecord: Codable {
     private let includesActor: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case seq, type, start_ms, end_ms, speaker, speaker_durations_ms, recording_offset_ms, audio_session_id, actor, text, ref
+        case seq, type, foundry, start_ms, end_ms, speaker, speaker_durations_ms, recording_offset_ms, audio_session_id, actor, text, ref
         case after, after_type, manual, merged_refs, merged_duration_ms, edit_source
     }
 
     init(seq: Int, line: TranscriptLine, insertion: (after: Int, type: String, manual: Int)? = nil) {
         self.seq = seq
-        type = insertion == nil ? .speech : .correction
+        foundry = line.foundry
+        type = foundry != nil ? .foundry : insertion == nil ? .speech : .correction
         let offset = line.time.timeIntervalSince(line.sessionStart) * 1_000
         let start = max(0, Int(offset.rounded()))
         start_ms = insertion == nil ? start : nil
-        end_ms = insertion == nil ? max(start, Int((offset + Double(line.durationMs ?? 0)).rounded())) : nil
-        speaker = line.speaker
+        end_ms = type == .speech ? max(start, Int((offset + Double(line.durationMs ?? 0)).rounded())) : nil
+        speaker = foundry == nil ? line.speaker : nil
         speaker_durations_ms = line.speakerDurationsMs.flatMap { $0.count > 1 ? $0 : nil }
         recording_offset_ms = line.recordingOffset.map { Int(($0 * 1000).rounded()) }
         audio_session_id = line.audioSessionID
-        actor = line.actor
-        text = line.text
+        actor = foundry == nil ? line.actor : nil
+        text = foundry == nil ? line.text : nil
         ref = nil
         after = insertion?.after
         after_type = insertion?.type
         manual = insertion?.manual
-        includesActor = true
+        includesActor = foundry == nil
     }
 
     init(seq: Int, ref: Int, correction: TranscriptCorrection) {
         self.seq = seq
         self.ref = ref
         type = .correction
+        foundry = nil
         after = nil
         after_type = nil
         manual = nil
@@ -93,6 +96,7 @@ struct TranscriptFeedRecord: Codable {
     init(from decoder: Decoder) throws {
         let data = try decoder.container(keyedBy: CodingKeys.self)
         seq = try data.decode(Int.self, forKey: .seq)
+        foundry = try data.decodeIfPresent(FoundryEvent.self, forKey: .foundry)
         type = try data.decode(Kind.self, forKey: .type)
         start_ms = try data.decodeIfPresent(Int.self, forKey: .start_ms)
         end_ms = try data.decodeIfPresent(Int.self, forKey: .end_ms)
@@ -115,6 +119,7 @@ struct TranscriptFeedRecord: Codable {
     func encode(to encoder: Encoder) throws {
         var data = encoder.container(keyedBy: CodingKeys.self)
         try data.encode(seq, forKey: .seq)
+        try data.encodeIfPresent(foundry, forKey: .foundry)
         try data.encode(type, forKey: .type)
         try data.encodeIfPresent(start_ms, forKey: .start_ms)
         try data.encodeIfPresent(end_ms, forKey: .end_ms)
@@ -165,7 +170,7 @@ final class TranscriptFeed {
         self.output = output
         entries = try Self.read(journal)
         for entry in entries {
-            if entry.record.type == .speech || entry.record.manual != nil {
+            if entry.record.type != .correction || entry.record.manual != nil {
                 sequences[entry.lineID] = entry.record.seq
             }
             if let manual = entry.record.manual {
@@ -211,6 +216,7 @@ final class TranscriptFeed {
 
     func correct(_ line: TranscriptLine, with correction: TranscriptCorrection, now: Date,
                  source: String? = nil, group: UUID? = nil, merged: [Int]? = nil, duration: Int? = nil) throws {
+        guard line.source != .foundry else { throw AppError.message("Foundry events are read-only.") }
         guard let ref = sequences[line.id] else { throw AppError.message("The original speech entry is missing.") }
         var record = TranscriptFeedRecord(seq: entries.count + 1, ref: ref, correction: correction)
         record.edit_source = source
