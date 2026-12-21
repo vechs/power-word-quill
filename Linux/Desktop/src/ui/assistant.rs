@@ -33,6 +33,8 @@ pub(super) struct Panel {
     pub busy: bool,
     progress: Option<Progress>,
     pub prompt: Field,
+    review_plan: Option<(Value, String, u64)>,
+    force_review: bool,
     folder: Option<PathBuf>,
     result: Option<String>,
     key_status: Option<String>,
@@ -49,6 +51,8 @@ impl Panel {
             busy: false,
             progress: None,
             prompt: field("", cx),
+            review_plan: None,
+            force_review: false,
             folder: None,
             result: None,
             key_status: None,
@@ -74,6 +78,7 @@ impl Desktop {
             panel.progress = None;
             panel.folder = folder.clone();
             panel.result = None;
+            panel.review_plan = None;
             panel.prompt.update(cx, |text, cx| text.emplace("", cx));
             panel.suggestions.clear();
             panel.refresh();
@@ -162,7 +167,8 @@ impl Desktop {
                 cx.notify();
                 return;
             };
-            let result = library.correct(line, json!({"text":item.after}));
+            let result =
+                library.correct(line, json!({"text":item.after,"edit_source":"Assistant"}));
             if self.result(result, cx).is_none() {
                 return;
             }
@@ -180,6 +186,53 @@ impl Desktop {
         }
     }
 
+    fn review_input(&self, cx: &Context<Self>) -> Option<Value> {
+        let queue = self
+            .review_queue
+            .as_ref()
+            .filter(|q| !q.loading && !q.findings.is_empty())?;
+        let text = queue.review_prompt.as_ref()?.read(cx).as_str().trim();
+        let ids: Vec<_> = queue.findings.iter().map(|item| item.id).collect();
+        Some(
+            json!({"action":"reviewPlan", "review":true, "folder":self.assistant.folder,
+            "session":queue.session, "prompt":text, "reviewIds":ids,
+            "forceReview":self.assistant.force_review, "provider":self.settings.assistant_provider,
+            "model":self.settings.assistant_model,"history":self.settings.assistant_history,
+            "references":self.settings.assistant_references,"reviewCents":self.settings.sol_review_cents,
+            "monthlyCents":self.settings.sol_monthly_cents}),
+        )
+    }
+
+    fn estimate_review(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.review_input(cx) else {
+            return;
+        };
+        self.assistant.review_plan = Some((input.clone(), "Estimating locally…".into(), 0));
+        cx.notify();
+        let copy = input.clone();
+        let work = self
+            .runtime
+            .spawn_blocking(move || request(copy).map_err(|e| e.to_string()));
+        cx.spawn(async move |this, cx| {
+            let result = work.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |v, cx| {
+                if v.review_input(cx).as_ref() != Some(&input) {
+                    return;
+                }
+                let (text, entries) = match result {
+                    Ok(plan) => (
+                        plan["answer"].as_str().unwrap_or_default().to_owned(),
+                        plan["entries"].as_u64().unwrap_or(0),
+                    ),
+                    Err(e) => (e, 0),
+                };
+                v.assistant.review_plan = Some((input, text, entries));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn ask(&mut self, review: bool, cx: &mut Context<Self>) {
         if self.assistant.busy {
             return;
@@ -189,36 +242,38 @@ impl Desktop {
             cx.notify();
             return;
         };
-        let (session, prompt, ids) = if review {
-            let Some(queue) = self
-                .review_queue
-                .as_mut()
-                .filter(|q| !q.loading && !q.findings.is_empty())
+        let mut input = if review {
+            let Some(mut input) = self.review_input(cx) else {
+                return;
+            };
+            let Some((_, _, count)) = self
+                .assistant
+                .review_plan
+                .as_ref()
+                .filter(|(request, _, count)| *count > 0 && *request == input)
             else {
+                self.estimate_review(cx);
                 return;
             };
-            let Some(field) = queue.review_prompt.take() else {
-                return;
-            };
-            let ids: Vec<_> = queue.findings.iter().map(|item| item.id).collect();
-            queue.submitted = true;
+            input["confirmedEntries"] = (*count).into();
+            if let Some(queue) = &mut self.review_queue {
+                queue.review_prompt = None;
+                queue.submitted = true;
+            }
+            self.assistant.review_plan = None;
             self.assistant.open = true;
-            (
-                queue.session,
-                field.read(cx).as_str().trim().to_owned(),
-                Some(ids),
-            )
+            input["action"] = "ask".into();
+            input
         } else {
             let prompt = self.assistant.prompt.read(cx).as_str().trim();
             if prompt.is_empty() {
                 return;
             }
-            (self.session, prompt.to_owned(), None)
-        };
-        let mut input = json!({"action":"ask","folder":folder,"session":session,
+            json!({"action":"ask","folder":folder,"session":self.session,
              "toolLimit":self.settings.assistant_tool_limit,
              "provider":self.settings.assistant_provider,"model":self.settings.assistant_model,
-             "review":review,"reviewIds":ids,"prompt":prompt,"references":self.settings.assistant_references,"history":self.settings.assistant_history});
+             "review":false,"prompt":prompt,"references":self.settings.assistant_references,"history":self.settings.assistant_history})
+        };
         self.assistant.busy = true;
         self.assistant.refresh();
         self.assistant.result = None;
@@ -456,6 +511,21 @@ impl Desktop {
                     }))
                 })))
             .child(label("Ask can retrieve more text and queue suggested edits. Each follow-up can cost extra. Set 0 for a single request.").whitespace_normal())
+            .child(label("Sol review budgets · 0 is unlimited. Estimates apply to Standard reviews here, excluding Ask and other models.").whitespace_normal())
+            .children([(false,draft.sol_review_cents),(true,draft.sol_monthly_cents)].into_iter().map(|(monthly,cents)|{
+                let scope=if monthly {"Per campaign per UTC month"} else {"Per review"};
+                let amount=if cents==0{"Unlimited".into()}else{format!("US${:.2}", cents as f64/100.)};
+                div().flex().items_center().gap_2().child(label(format!("{scope} · {amount}")))
+                    .children([("−",-1),("+",1)].into_iter().map(move |(title,delta)|{
+                        button(SharedString::from(format!("sol-budget-{monthly}-{title}")),title).on_click(cx.listener(move|v,_,_,cx|{
+                            if let Some(Dialog::Settings{draft,..})=&mut v.dialog{
+                                let (target,step)=if monthly {(&mut draft.sol_monthly_cents,100)}else{(&mut draft.sol_review_cents,10)};
+                                *target=target.saturating_add_signed(delta*step).min(100_000);
+                            }
+                            cx.notify();
+                        }))
+                    }))
+            }))
             .child(label(mcp_help).whitespace_normal())
             .child(input("mcp-port", port, "0"))
             .when_some(self.assistant.listener.as_ref(), |form, listener| {
@@ -547,7 +617,8 @@ impl Desktop {
             button.on_click(cx.listener(|v, _, _, cx| {
                 if let Some(queue) = &mut v.review_queue {
                     queue.review_prompt = Some(field("", cx));
-                    cx.notify();
+                    v.assistant.force_review = false;
+                    v.estimate_review(cx);
                 }
             }))
         })
@@ -569,6 +640,12 @@ impl Desktop {
             } else {
                 ""
             };
+            let plan = self.assistant.review_plan.as_ref().filter(|(value, _, _)| {
+                value["prompt"] == prompt.read(cx).as_str().trim()
+                    && value["reviewIds"]
+                        .as_array()
+                        .is_some_and(|ids| ids.len() == queue.findings.len())
+            });
             let disclosure = format!(
                 "Send {} queued entries and campaign context{history}{references} to {} · {}? This can use multiple paid requests. Review suggestions in the Assistant before applying them.",
                 queue.findings.len(),
@@ -582,6 +659,39 @@ impl Desktop {
                     .flex_col()
                     .gap_2()
                     .child(label(disclosure).whitespace_normal())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                button(
+                                    "review-force",
+                                    if self.assistant.force_review {
+                                        "✓ Rerun unchanged"
+                                    } else {
+                                        "Rerun unchanged"
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    |v, _, _, cx| {
+                                        v.assistant.force_review = !v.assistant.force_review;
+                                        v.estimate_review(cx);
+                                    },
+                                )),
+                            )
+                            .child(
+                                label(
+                                    plan.map_or(
+                                        "Recalculate after editing instructions.",
+                                        |(_, text, _)| text.as_str(),
+                                    )
+                                    .to_owned(),
+                                )
+                                .flex_1()
+                                .whitespace_normal(),
+                            ),
+                    )
                     .child(
                         div()
                             .flex()
@@ -601,12 +711,18 @@ impl Desktop {
                                     cx.notify();
                                 },
                             )))
-                            .child(button("confirm-review", "Confirm paid review").on_click(
-                                cx.listener(|v, _, window, cx| {
-                                    window.focus(&v.focus, cx);
-                                    v.ask(true, cx);
-                                }),
-                            )),
+                            .child(
+                                button("review-estimate", "Estimate")
+                                    .on_click(cx.listener(|v, _, _, cx| v.estimate_review(cx))),
+                            )
+                            .when(plan.is_some_and(|(_, _, count)| *count > 0), |row| {
+                                row.child(button("confirm-review", "Confirm paid review").on_click(
+                                    cx.listener(|v, _, window, cx| {
+                                        window.focus(&v.focus, cx);
+                                        v.ask(true, cx);
+                                    }),
+                                ))
+                            }),
                     ),
             );
         }

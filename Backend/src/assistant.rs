@@ -1,5 +1,7 @@
 //! Shared, opt-in assistant. Neither providers nor MCP clients have a write
 //! path into the journal. Only the desktop's normal correction UI has one.
+mod budget;
+mod checkpoint;
 mod mcp;
 mod provider;
 mod review;
@@ -328,6 +330,9 @@ pub fn request(input: Value) -> StorageResult<Value> {
             }
             Ok(json!(job))
         }
+        "reviewPlan" if input["review"] == true => ask(folder, &input, |_, _| {
+            Err(invalid("A preview cannot send requests."))
+        }),
         "ask" => {
             let client = provider::Client::new(&input)?;
             client.run(folder, &input, |payload| client.send(payload))
@@ -382,7 +387,7 @@ fn ask(
         let targets = ids.into_iter().filter_map(|id| by_id.remove(&id)).collect();
         return review::run(
             folder,
-            prompt,
+            input,
             &campaign,
             targets,
             &related,
@@ -473,6 +478,8 @@ mod tests {
             .to_string())
         })?;
         assert_eq!(n, 2);
+        let mut input = input;
+        input["forceReview"] = json!(true);
         let interrupted = ask(&folder, &input, |_, _| {
             let progress = request(json!({"folder":folder,"action":"progress"}))?;
             assert_eq!(progress["total"], 81);

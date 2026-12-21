@@ -117,10 +117,23 @@ impl Client {
         // No tool can widen a batch or enqueue an out-of-batch correction.
         if input["review"] == true || limit == 0 {
             let mut usage = super::usage::ReviewUsage::default();
+            let mut budget = super::budget::Budget::new();
             let result = ask(folder, input, |system, body| {
-                let response = send(&self.payload(system, body))?;
+                let entries = body["entries"].as_array().map_or(0, Vec::len);
+                let mut payload = self.payload(system, body);
+                let response = if input["review"] == true && super::budget::sol(input) {
+                    budget.send(folder, input, &mut payload, entries, &mut send)?
+                } else {
+                    send(&payload)?
+                };
                 if input["review"] == true && self.provider == "openai" {
                     usage.record(&response);
+                    if response["status"]
+                        .as_str()
+                        .is_some_and(|status| status != "completed")
+                    {
+                        return Err(invalid("The provider did not finish this batch. Resume to retry with sufficient budget."));
+                    }
                 }
                 self.text(&response)
             });
