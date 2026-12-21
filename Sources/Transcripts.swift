@@ -91,8 +91,16 @@ struct TranscriptSelection {
     private var retained = Set<UUID>()
     var active: Bool { cursor != nil }
 
+    mutating func begin(at id: UUID) {
+        guard !active else { return }
+        cursor = id
+        anchor = id
+        ids = [id]
+    }
+
     mutating func select(_ id: UUID, extending: Bool = false, toggling: Bool = false,
                          in order: [UUID] = []) {
+        guard active else { return }
         cursor = id
         if extending, let anchor, let start = order.firstIndex(of: anchor),
            let end = order.firstIndex(of: id) {
