@@ -6,6 +6,8 @@ mod foundry;
 mod health;
 mod navigation;
 mod palette;
+#[cfg(target_os = "macos")]
+mod permissions;
 mod pickers;
 mod playback;
 mod references;
@@ -168,6 +170,7 @@ struct ActiveRecording {
     vault_refresh: Option<(f64, Instant)>,
     id: Uuid,
     library: Library,
+    started: bool,
     stopping: bool,
 }
 
@@ -253,6 +256,8 @@ pub struct Desktop {
     menu: Option<pickers::Picker>,
     dialog: Option<Dialog>,
     sources: Vec<CaptureSource>,
+    #[cfg(target_os = "macos")]
+    permissions: permissions::Access,
     capture: CaptureState,
     capture_task: Option<Task<()>>,
     stop_capture: Option<oneshot::Sender<()>>,
@@ -425,7 +430,7 @@ impl Render for ReferenceTooltip {
 }
 
 impl Desktop {
-    pub fn new(runtime: Handle, cx: &mut Context<Self>) -> Self {
+    pub fn new(runtime: Handle, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (settings, error) = match Settings::load() {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error.to_string())),
@@ -475,6 +480,8 @@ impl Desktop {
             menu: None,
             dialog: None,
             sources: Vec::new(),
+            #[cfg(target_os = "macos")]
+            permissions: permissions::Access::Checking,
             capture: CaptureState::Ready,
             capture_task: None,
             stop_capture: None,
@@ -525,6 +532,8 @@ impl Desktop {
         };
         this.load_campaigns(cx);
         this.refresh_sources(cx);
+        #[cfg(target_os = "macos")]
+        this.request_permissions(_window, cx);
         this
     }
 
@@ -713,6 +722,11 @@ impl Desktop {
     }
 
     fn share(&mut self, source: CaptureSource, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if !self.permissions.allows(false) {
+            self.recheck_permissions(cx);
+            return;
+        }
         if !matches!(self.capture, CaptureState::Ready)
             || !self.sources.contains(&source)
             || self.live.is_some()
@@ -776,6 +790,8 @@ impl Desktop {
                 view.capture = CaptureState::Ready;
                 if let Err(error) = result {
                     if !error.to_lowercase().contains("cancel") {
+                        #[cfg(target_os = "macos")]
+                        view.recheck_permissions(cx);
                         view.error = Some(error);
                     }
                 }
@@ -793,6 +809,11 @@ impl Desktop {
     }
 
     fn start_recording(&mut self, microphone_only: bool, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if !self.permissions.allows(microphone_only) {
+            self.recheck_permissions(cx);
+            return;
+        }
         let Some(library) = self.library() else {
             self.error = Some("Create or choose a campaign first.".into());
             cx.notify();
@@ -822,7 +843,6 @@ impl Desktop {
         let Some(control) = self.result(result, cx) else {
             return;
         };
-        self.selection = Default::default();
         self.health_count = 0;
         self.live = Some(ActiveRecording {
             id,
@@ -830,19 +850,9 @@ impl Desktop {
             control,
             foundry: Default::default(),
             vault_refresh: None,
+            started: false,
             stopping: false,
         });
-        self.page = Page::Transcript;
-        self.session = Some(id);
-        let previous = self
-            .transcript
-            .iter()
-            .flat_map(|data| data.sessions.iter())
-            .filter(|s| s.merged_name.is_none() && s.id != id)
-            .max_by(|a, b| a.latest.total_cmp(&b.latest))
-            .map(|s| s.id);
-        self.load_cast(previous, cx);
-        self.follow_live = true;
         self.error = None;
         self.status = "Loading Whisper…".into();
         cx.spawn(async move |this, cx| {
@@ -865,11 +875,25 @@ impl Desktop {
     }
 
     fn handle_recording(&mut self, id: Uuid, event: media::Event, cx: &mut Context<Self>) {
-        let Some(live) = self.live.as_ref().filter(|live| live.id == id) else {
+        let Some(live) = self.live.as_mut().filter(|live| live.id == id) else {
             return;
         };
         match event {
             media::Event::Started(start, anchor) => {
+                // Only switch sessions and persist the inherited cast once
+                // the worker has confirmed the audio sources are ready.
+                live.started = true;
+                self.selection = Default::default();
+                self.page = Page::Transcript;
+                self.session = Some(id);
+                let previous = self
+                    .transcript
+                    .iter()
+                    .flat_map(|data| data.sessions.iter())
+                    .filter(|s| s.merged_name.is_none() && s.id != id)
+                    .max_by(|a, b| a.latest.total_cmp(&b.latest))
+                    .map(|s| s.id);
+                self.follow_live = true;
                 let registered = match foundry::Registration::load(&live.library.folder) {
                     Ok(registration) => registration.registered(),
                     Err(error) => {
@@ -878,10 +902,9 @@ impl Desktop {
                     }
                 };
                 if registered {
-                    if let Some(live) = &mut self.live {
-                        live.foundry.started(start, anchor, live.control.paused);
-                    }
+                    live.foundry.started(start, anchor, live.control.paused);
                 }
+                self.load_cast(previous, cx);
                 if self
                     .active
                     .is_some_and(|id| self.settings.whisper_vaults.contains_key(&id))
@@ -956,6 +979,7 @@ impl Desktop {
                 }
             }
             media::Event::Finished(error) => {
+                let started = live.started;
                 self.drain_foundry(cx);
                 if let Some(live) = &mut self.live {
                     live.disconnect_foundry();
@@ -966,6 +990,15 @@ impl Desktop {
                 self.mic_voice = None;
                 self.active_names.clear();
                 self.error = error;
+                if !started {
+                    #[cfg(target_os = "macos")]
+                    if self.error.is_some() {
+                        self.recheck_permissions(cx);
+                    }
+                    self.status = "Ready".into();
+                    cx.notify();
+                    return;
+                }
                 self.status = if self.error.is_some() {
                     "Recording ended".into()
                 } else {
@@ -2446,6 +2479,7 @@ impl Desktop {
                                     .child(
                                         label(match self.live.as_ref() {
                                             Some(live) if live.stopping => "Finishing recording…",
+                                            Some(live) if !live.started => "Preparing recording…",
                                             Some(live) if live.control.paused => "Recording paused",
                                             Some(_) => "Transcribing locally",
                                             None if matches!(
@@ -2542,7 +2576,7 @@ impl Desktop {
                                 )
                             })
                             .when_some(self.live.as_ref(), |row, live| {
-                                row.when(!live.stopping, |row| {
+                                row.when(live.started && !live.stopping, |row| {
                                     row.child(
                                         tool_button(
                                             "pause-capture",
@@ -2575,6 +2609,8 @@ impl Desktop {
                                         "stop",
                                         if live.stopping {
                                             "Finishing…"
+                                        } else if !live.started {
+                                            "Cancel"
                                         } else {
                                             "Stop recording"
                                         },
@@ -3951,6 +3987,10 @@ impl Render for Desktop {
         );
         self.sync_timeline(cx);
         let content = self.content(self.page, cx);
+        #[cfg(target_os = "macos")]
+        let permission_notice = self.permission_notice(cx);
+        #[cfg(not(target_os = "macos"))]
+        let permission_notice: Option<Div> = None;
         let inspector = (!self.assistant.open).then(|| self.content(self.inspector, cx));
         let sharing = match self.capture {
             CaptureState::Sharing(source) => format!("Sharing {}", source.label().to_lowercase()),
@@ -4160,6 +4200,7 @@ impl Render for Desktop {
                             .flex_1()
                             .min_w_0()
                             .child(self.toolbar(cx))
+                            .children(permission_notice)
                             .when_some(self.device_prompt(), |view, warning| {
                                 view.child(
                                     div()

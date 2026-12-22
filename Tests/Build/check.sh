@@ -6,6 +6,15 @@ cd "$(dirname "$0")/../.."
 app="dist/Power Word Quill.app"
 codesign --verify --deep --strict "$app"
 test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = "Power Word Quill"
+test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
+helper="$app/Contents/MacOS/call-notes-media"
+# Only inspect the status protocol. Never request grants during a build check.
+"$helper" permissions | python3 -c '
+import json, sys
+access = json.load(sys.stdin)
+if set(access) != {"microphone", "screen"} or not all(isinstance(v, bool) for v in access.values()):
+    raise SystemExit("Invalid microphone or screen permission response")
+'
 cmp Desktop/assets/PowerWordQuill.icns "$app/Contents/Resources/PowerWordQuill.icns"
 for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/call-notes-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
     [[ $(lipo -archs "$binary") == arm64 ]] || { echo "Expected only arm64 in $binary" >&2; exit 1; }
