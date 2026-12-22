@@ -19,17 +19,7 @@ use gpui::{
 
 use tokio::runtime::Runtime;
 
-actions!(
-    call_notes,
-    [
-        NextControl,
-        PreviousControl,
-        EditorEnter,
-        EditorShiftEnter,
-        FocusSearch,
-        OpenSettings
-    ]
-);
+actions!(call_notes, [NextControl, PreviousControl]);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
@@ -64,29 +54,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |app: &mut App| {
             gpui_base::init(app);
+            ui::bind_shortcuts(app);
             app.bind_keys([
-                KeyBinding::new(
-                    if cfg!(target_os = "macos") {
-                        "cmd-f"
-                    } else {
-                        "ctrl-f"
-                    },
-                    FocusSearch,
-                    Some("CallNotes"),
-                ),
-                KeyBinding::new(
-                    if cfg!(target_os = "macos") {
-                        "cmd-,"
-                    } else {
-                        "ctrl-,"
-                    },
-                    OpenSettings,
-                    Some("CallNotes"),
-                ),
-                KeyBinding::new("tab", NextControl, Some("CallNotes")),
-                KeyBinding::new("shift-tab", PreviousControl, Some("CallNotes")),
-                KeyBinding::new("enter", EditorEnter, Some("TranscriptEdit")),
-                KeyBinding::new("shift-enter", EditorShiftEnter, Some("TranscriptEdit")),
+                KeyBinding::new("tab", NextControl, Some("PowerWordQuill")),
+                KeyBinding::new("shift-tab", PreviousControl, Some("PowerWordQuill")),
             ]);
             let bounds = Bounds::centered(None, size(px(1360.), px(850.)), app);
             let options = WindowOptions {

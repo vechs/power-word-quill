@@ -272,19 +272,31 @@ impl Desktop {
     }
 
     fn choose(&mut self, index: usize, bin: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.menu.as_ref().and_then(|p| p.cursor.original(index)) else {
+        let Some(picker) = self.menu.as_mut() else {
             return;
         };
+        let Some(index) = picker
+            .cursor
+            .original(index)
+            .filter(|&i| i < picker.choices.len())
+        else {
+            return;
+        };
+        // A committed actor choice ends interaction with the button. Restore
+        // passive focus so Space controls playback. Escape and Tab still use
+        // the opener, and a modal keeps focus inside its own keyboard scope.
+        match picker.menu {
+            Menu::Actor(_) | Menu::BatchActor => picker.restore = self.focus.clone(),
+            Menu::EditActor => picker.restore = self.dialog_scope.start.clone(),
+            _ => {}
+        }
         let Some(mut picker) = self.close_picker(window, cx) else {
             return;
         };
-        if index >= picker.choices.len() {
-            return;
-        }
         let choice = picker.choices.swap_remove(index);
         if bin {
             if let Some(id) = choice.bin_session {
-                self.bin_session(id, true, cx);
+                self.request_bin_session(id, cx);
             }
         } else {
             (choice.pick)(self, window, cx);
@@ -633,6 +645,14 @@ impl Desktop {
                 }
             }
             Menu::TranscriptActions => {
+                choices.push(Choice::new("Keyboard shortcuts…", |v, window, cx| {
+                    v.show_shortcuts(window, cx)
+                }));
+                if self.page == Page::Transcript && self.active.is_some() {
+                    choices.push(Choice::new("Find and Replace…", |v, window, cx| {
+                        v.open_replace(window, cx)
+                    }));
+                }
                 if self.page == Page::Transcript && !self.selection.active() {
                     choices.push(Choice::new("Multi-Select", |v, window, cx| {
                         v.start_selection(None, window, cx)

@@ -78,8 +78,43 @@ impl Panel {
             listener: None,
         }
     }
+    fn configure_listener(&mut self, port: u16) -> StorageResult<()> {
+        // The backend rotates the token in place on a campaign change, so a
+        // same-port switch never races the previous socket shutting down.
+        self.port = 0;
+        let previous = self.listener.take();
+        let Some(folder) = self.folder.as_ref().filter(|_| port != 0) else {
+            if previous.is_some() {
+                request(json!({"action":"listen", "port":0}))?;
+            }
+            return Ok(());
+        };
+        let result = archive::directory(folder)
+            .and_then(|_| request(json!({"action":"listen","folder":folder,"port":port})))
+            .and_then(|value| Ok(serde_json::from_value(value)?));
+        match result {
+            Ok(listener) => {
+                self.port = port;
+                self.listener = Some(listener);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = request(json!({"action":"listen","port":0}));
+                Err(error)
+            }
+        }
+    }
+
     pub fn refresh(&mut self) {
         self.next_poll = Instant::now();
+    }
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        if self.listener.is_some() {
+            let _ = request(json!({"action":"listen","port":0}));
+        }
     }
 }
 
@@ -100,31 +135,57 @@ impl Desktop {
             panel.prompt.update(cx, |text, cx| text.emplace("", cx));
             panel.suggestions.clear();
             panel.refresh();
-        } else if panel.port == self.settings.mcp_port {
+        } else if panel.port == self.settings.listener_port() {
             return;
         }
-        // Rebind the scope on the existing port without racing socket shutdown.
-        let previous = panel.listener.take();
-        if previous.is_some() && (folder.is_none() || self.settings.mcp_port == 0) {
-            let _ = request(json!({"action":"listen","port":0}));
+        if let Err(error) = panel.configure_listener(self.settings.listener_port()) {
+            self.error = Some(format!("MCP server unavailable. {error}"));
         }
-        panel.port = 0;
-        if let Some(folder) = folder.filter(|_| self.settings.mcp_port > 0) {
-            let port = self.settings.mcp_port;
-            let result = archive::directory(&folder)
-                .and_then(|_| request(json!({"action":"listen","folder":folder,"port":port})))
-                .and_then(|value| Ok(serde_json::from_value(value)?));
-            match result {
-                Ok(listener) => {
-                    panel.port = port;
-                    panel.listener = Some(listener);
-                }
-                Err(error) => {
-                    let _ = request(json!({"action":"listen","port":0}));
-                    self.error = Some(format!("MCP server unavailable. {error}"))
-                }
+    }
+
+    fn toggle_mcp(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Settings { mcp_port, .. }) = &self.dialog else {
+            return;
+        };
+        let mut settings = self.settings.clone();
+        let start = self.assistant.listener.is_none();
+        if start {
+            if self.assistant.folder.is_none() {
+                self.error = Some("Select a campaign before starting the MCP server.".into());
+                cx.notify();
+                return;
             }
+            let Ok(port) = mcp_port
+                .read(cx)
+                .as_str()
+                .trim()
+                .parse::<std::num::NonZeroU16>()
+            else {
+                self.error = Some("Choose a port between 1 and 65535 to start the server.".into());
+                cx.notify();
+                return;
+            };
+            settings.set_mcp_port(port.get());
         }
+        settings.mcp_enabled = start;
+        self.error = None;
+        cx.notify();
+        if let Err(error) = self.assistant.configure_listener(settings.listener_port()) {
+            self.error = Some(format!("MCP server unavailable. {error}"));
+            return;
+        }
+        // Start/stop is immediate. Save only these fields, leaving unrelated
+        // edits in the open Settings draft until the user chooses Save changes.
+        if let Err(error) = settings.save() {
+            let _ = self.assistant.configure_listener(0);
+            settings.mcp_enabled = false;
+            self.error = Some(format!("Server off. Could not save MCP settings. {error}"));
+        }
+        if let Some(Dialog::Settings { draft, .. }) = &mut self.dialog {
+            draft.mcp_enabled = settings.mcp_enabled;
+            draft.mcp_port = settings.mcp_port;
+        }
+        self.settings = settings;
     }
 
     pub(super) fn poll_suggestions(&mut self, cx: &mut Context<Self>) {
@@ -586,14 +647,25 @@ impl Desktop {
     }
 
     pub(super) fn mcp_settings(&self, port: &Field, cx: &Context<Self>) -> Div {
+        let running = self.assistant.listener.is_some();
+        let available = self.assistant.folder.is_some();
         setting_group("Local MCP server")
             .child(
-                label("External clients with the bearer token can read this campaign and suggest edits. The built-in Assistant works with this server off.")
+                label("Streamable HTTP on this computer only. Clients with the bearer token can read this campaign and suggest edits. The built-in Assistant works with the server off.")
                     .whitespace_normal(),
             )
-            .child(setting_row("Loopback port", input("mcp-port", port, "0")))
-            .child(label("Set the port to 0 to disable the server. Save changes to apply.").whitespace_normal())
-            .when(self.assistant.listener.is_none(), |panel| panel.child(label("Server off")))
+            .child(setting_row("Loopback port", input("mcp-port", port, "8080")))
+            .child(div().flex().items_center().gap_2()
+                .child(label(if running { "Running" } else { "Server off" }).flex_1())
+                .child(button("mcp-toggle", if running { "Stop server" } else { "Start server" })
+                    .bg(color(ACCENT)).text_color(color(BACKGROUND))
+                    .when(!running && !available, |b| b.opacity(0.5).cursor_default())
+                    .when(running || available, |b| b.on_click(cx.listener(|v, _, _, cx| v.toggle_mcp(cx))))))
+            .child(label(if available {
+                "Start and Stop apply immediately. Save changes to update the port. Port 0 disables the server."
+            } else {
+                "Choose a campaign to enable the server."
+            }).whitespace_normal())
             .when_some(self.assistant.listener.as_ref(), |panel, listener| {
                 panel.child(
                     div()
@@ -899,7 +971,7 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(gpui::img("raven.png").size(px(24.)).flex_none())
+                    .child(gpui::img("raven.png").size(px(48.)).flex_none())
                     .child(heading("Assistant").ml_1().flex_1())
                     .child(
                         tool_button("ai-settings", "settings.svg", "Assistant settings").on_click(
