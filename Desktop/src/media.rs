@@ -205,6 +205,49 @@ impl Default for Levels {
 
 pub type Mixer = Arc<Mutex<Levels>>;
 
+// Keep playback speed independent of recording, export and transcription.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Speed(usize);
+
+impl Default for Speed {
+    fn default() -> Self {
+        Self(3)
+    }
+}
+
+impl Speed {
+    const STEPS: [f64; 16] = [
+        0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2., 2.5, 3., 3.5, 4., 5., 6., 7., 8.,
+    ];
+
+    pub fn adjusted(self, delta: i32) -> Self {
+        if delta == 0 {
+            return Self::default();
+        }
+        Self(
+            self.0
+                .saturating_add_signed(delta as isize)
+                .min(Self::STEPS.len() - 1),
+        )
+    }
+
+    pub fn multiplier(self) -> f64 {
+        Self::STEPS[self.0]
+    }
+
+    // Each atempo stage handles 0.5–2× without dropping samples for speed.
+    fn filter(self) -> String {
+        let mut remaining = self.multiplier();
+        let mut filters = Vec::new();
+        while remaining != 1. {
+            let stage = remaining.clamp(0.5, 2.);
+            filters.push(format!("atempo={stage}"));
+            remaining /= stage;
+        }
+        filters.join(",")
+    }
+}
+
 pub fn track_duration(file: &Path) -> Option<f64> {
     call_notes_backend::recording::open_tracks(file)
         .ok()
@@ -218,17 +261,27 @@ fn render_tracks(
     tracks: &mut [std::fs::File; 2],
     mut bytes: u64,
     mixer: &Mixer,
+    speed: Speed,
     mut output: impl io::Write,
 ) -> io::Result<()> {
     let mut mic = [0u8; 640];
     let mut remote = [0u8; 640];
     let started = Instant::now();
     let total = bytes;
+    // At slow rates the tempo filter needs roughly 200 ms of source PCM
+    // before it can produce a packet. At 0.25× a fixed 120 ms of wall time
+    // supplies only 30 ms of source and leaves the playhead ahead of audio.
+    let lookahead = if speed.multiplier() < 1. {
+        Duration::from_secs_f64(0.2 / speed.multiplier())
+    } else {
+        Duration::from_millis(120)
+    };
     while bytes > 0 {
         // A pipe can hold seconds of already mixed samples. Limit lookahead
         // so mute and gain changes take effect while the user is listening.
-        let elapsed = Duration::from_secs_f64((total - bytes) as f64 / (2. * RATE));
-        if let Some(delay) = elapsed.checked_sub(started.elapsed() + Duration::from_millis(120)) {
+        let elapsed =
+            Duration::from_secs_f64((total - bytes) as f64 / (2. * RATE * speed.multiplier()));
+        if let Some(delay) = elapsed.checked_sub(started.elapsed() + lookahead) {
             thread::sleep(delay);
         }
         let size = bytes.min(mic.len() as u64) as usize;
@@ -260,6 +313,7 @@ fn render_tracks(
 
 pub struct Player {
     output: Child,
+    decoder: Option<Child>,
     producer: Option<JoinHandle<io::Result<()>>>,
 }
 
@@ -274,6 +328,14 @@ impl Player {
             return Err(io::Error::other(
                 "Could not play audio. Reconnect the output or choose another in Settings.",
             ));
+        }
+        if let Some(decoder) = &mut self.decoder {
+            let Some(status) = decoder.try_wait()? else {
+                return Ok(false);
+            };
+            if !status.success() {
+                return Err(io::Error::other("FFmpeg could not decode this recording."));
+            }
         }
         if let Some(producer) = &self.producer {
             if !producer.is_finished() {
@@ -293,11 +355,21 @@ impl Drop for Player {
     fn drop(&mut self) {
         // Closing the reading end stops either producer on a pause or a seek.
         let _ = self.output.kill();
+        if let Some(decoder) = &mut self.decoder {
+            let _ = decoder.kill();
+            let _ = decoder.wait();
+        }
         let _ = self.output.wait();
     }
 }
 
-pub fn play(file: &Path, offset: f64, target: Option<&str>, mixer: Mixer) -> StorageResult<Player> {
+pub fn play(
+    file: &Path,
+    offset: f64,
+    target: Option<&str>,
+    mixer: Mixer,
+    speed: Speed,
+) -> StorageResult<Player> {
     #[cfg(not(target_os = "linux"))]
     let mut player = {
         let mut player = command("power-word-quill-media");
@@ -318,58 +390,86 @@ pub fn play(file: &Path, offset: f64, target: Option<&str>, mixer: Mixer) -> Sto
         player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
         player
     };
-    play_into(file, offset, mixer, &mut player)
+    play_into(file, offset, mixer, speed, &mut player)
 }
 
 fn play_into(
     file: &Path,
     offset: f64,
     mixer: Mixer,
+    speed: Speed,
     player: &mut Command,
 ) -> StorageResult<Player> {
-    if let Ok(Some((mut tracks, bytes))) = call_notes_backend::recording::open_tracks(file) {
+    let mut split = call_notes_backend::recording::open_tracks(file)
+        .ok()
+        .flatten();
+    if let Some((tracks, bytes)) = &mut split {
         use std::io::{Seek, SeekFrom};
-        let start = ((offset * RATE).round() as u64).min(bytes / 2) * 2;
-        for track in &mut tracks {
+        let start = ((offset * RATE).round() as u64).min(*bytes / 2) * 2;
+        for track in tracks {
             track.seek(SeekFrom::Start(44 + start))?;
         }
-        let mut output = player.stdin(Stdio::piped()).spawn()?;
-        let sink = output.stdin.take().expect("player stdin was piped");
-        let producer =
-            thread::spawn(move || render_tracks(&mut tracks, bytes - start, &mixer, sink));
-        return Ok(Player {
-            output,
-            producer: Some(producer),
-        });
+        *bytes -= start;
     }
-    // Older archives only contain the mixed stream.
-    let mut decode = command("ffmpeg")
-        .args([
-            "-nostdin",
-            "-loglevel",
-            "error",
-            "-ss",
-            &format!("{:.3}", offset.max(0.)),
-            "-i",
-        ])
-        .arg(file)
-        .args(["-f", "s16le", "-ar", "16000", "-ac", "1", "pipe:1"])
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let pcm = decode.stdout.take().expect("FFmpeg stdout was piped");
-    let player = player.stdin(Stdio::from(pcm)).spawn();
-    if player.is_err() {
-        let _ = decode.kill();
-    }
-    let producer = thread::spawn(move || {
-        if !decode.wait()?.success() {
-            return Err(io::Error::other("FFmpeg could not decode this recording."));
+    // At normal speed stream mixed WAV samples directly to the device. Otherwise
+    // apply tempo after live gain changes, or inside the existing legacy decoder.
+    let mut decoder = None;
+    if split.is_none() || speed != Speed::default() {
+        let mut decode = command("ffmpeg");
+        decode.args(["-nostdin", "-loglevel", "error"]);
+        if split.is_some() {
+            decode.stdin(Stdio::piped()).args([
+                "-probesize",
+                "32",
+                "-analyzeduration",
+                "1",
+                "-f",
+                "s16le",
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                "-i",
+                "pipe:0",
+            ]);
+        } else {
+            decode
+                .args(["-ss", &format!("{:.3}", offset.max(0.)), "-i"])
+                .arg(file);
         }
-        Ok(())
+        if speed != Speed::default() {
+            decode.arg("-af").arg(speed.filter());
+        }
+        let mut child = decode
+            .args(["-f", "s16le", "-ar", "16000", "-ac", "1", "pipe:1"])
+            .stdout(Stdio::piped())
+            .spawn()?;
+        player.stdin(Stdio::from(
+            child.stdout.take().expect("FFmpeg stdout was piped"),
+        ));
+        decoder = Some(child);
+    } else {
+        player.stdin(Stdio::piped());
+    }
+    let mut output = player.spawn().inspect_err(|_| {
+        if let Some(child) = &mut decoder {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    })?;
+    let producer = split.map(|(mut tracks, bytes)| {
+        let sink = decoder
+            .as_mut()
+            .unwrap_or(&mut output)
+            .stdin
+            .take()
+            .expect("mixer sink was piped");
+        thread::spawn(move || render_tracks(&mut tracks, bytes, &mixer, speed, sink))
     });
     Ok(Player {
-        output: player?,
-        producer: Some(producer),
+        output,
+        decoder,
+        producer,
     })
 }
 
@@ -1368,7 +1468,7 @@ mod tests {
             let mut output = Vec::new();
             let mixer = Arc::new(Mutex::new(Levels { gain, muted }));
             let (mut files, bytes) = call_notes_backend::recording::open_tracks(&path)?.unwrap();
-            render_tracks(&mut files, bytes, &mixer, &mut output)?;
+            render_tracks(&mut files, bytes, &mixer, Speed::default(), &mut output)?;
             assert_eq!(output.len(), 3202);
             assert!(output.chunks_exact(2).all(|s| s == expected.to_le_bytes()));
         }
@@ -1378,11 +1478,17 @@ mod tests {
 
     // Exercise the real pipe and seek path without opening an audio device.
     #[cfg(unix)]
-    fn playback_bytes(file: &Path, offset: f64, mixer: Mixer) -> StorageResult<Vec<u8>> {
+    fn playback_bytes(
+        file: &Path,
+        offset: f64,
+        mixer: Mixer,
+        speed: Speed,
+    ) -> StorageResult<Vec<u8>> {
         let mut player = play_into(
             file,
             offset,
             mixer,
+            speed,
             Command::new("cat").stdout(Stdio::piped()),
         )?;
         let mut bytes = Vec::new();
@@ -1414,7 +1520,7 @@ mod tests {
             gain: [100, 50],
             muted: [true, false],
         }));
-        let output = playback_bytes(&path, 0.075, levels)?;
+        let output = playback_bytes(&path, 0.075, levels, Speed::default())?;
         assert_eq!(output, 8192i16.to_le_bytes().repeat(400));
         Ok(())
     }
@@ -1435,12 +1541,77 @@ mod tests {
         }
         assert!(track_duration(&path).is_none());
         assert_eq!(recording_duration(&path)?, 0.1);
-        let output = playback_bytes(&path, 0.05, Mixer::default())?;
+        let output = playback_bytes(&path, 0.05, Mixer::default(), Speed::default())?;
         assert_eq!(output.len(), 1600);
         assert!(output.iter().any(|&byte| byte != 0));
         std::fs::write(&path, b"corrupt")?;
-        let error = playback_bytes(&path, 0., Mixer::default()).unwrap_err();
+        let error = playback_bytes(&path, 0., Mixer::default(), Speed::default()).unwrap_err();
         assert!(error.to_string().contains("could not decode"));
+        Ok(())
+    }
+
+    #[test]
+    fn playback_speed_is_bounded_and_uses_pitch_preserving_stages() {
+        let normal = Speed::default();
+        assert_eq!(normal.multiplier(), 1.);
+        assert_eq!(normal.adjusted(-1).multiplier(), 0.75);
+        assert_eq!(normal.adjusted(1).multiplier(), 1.25);
+        let min = normal.adjusted(i32::MIN);
+        let max = normal.adjusted(i32::MAX);
+        assert_eq!(min.adjusted(-1).multiplier(), 0.25);
+        assert_eq!(max.adjusted(1).multiplier(), 8.);
+        assert_eq!(max.adjusted(0), normal);
+        for index in 0..Speed::STEPS.len() {
+            let speed = Speed(index);
+            let mut product = 1.;
+            for stage in speed.filter().split_terminator(',') {
+                let factor: f64 = stage.strip_prefix("atempo=").unwrap().parse().unwrap();
+                assert!((0.5..=2.).contains(&factor));
+                product *= factor;
+            }
+            assert_eq!(product, speed.multiplier());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn playback_changes_duration_without_changing_pitch_on_tracks_and_legacy_mix()
+    -> StorageResult<()> {
+        if command("ffmpeg").arg("-version").output().is_err() {
+            return Ok(());
+        }
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("recording.wav");
+        let mut recorder = Recorder::new(path.clone(), 0.)?;
+        let tone: Vec<_> = (0..40_000)
+            .map(|i| 0.5 * (std::f32::consts::TAU * (i % 40) as f32 / 40.).sin())
+            .collect();
+        recorder.ingest(&tone, false, 0.);
+        recorder.finish()?;
+        for speed in [
+            Speed::default().adjusted(100),
+            Speed::default().adjusted(-100),
+        ] {
+            // A 0.5 s seek leaves exactly two seconds of 400 Hz audio.
+            let bytes = playback_bytes(&path, 0.5, Mixer::default(), speed)?;
+            let samples: Vec<_> = bytes
+                .chunks_exact(2)
+                .map(|s| i16::from_le_bytes([s[0], s[1]]))
+                .collect();
+            let seconds = samples.len() as f64 / RATE;
+            let crossings = samples.windows(2).filter(|s| s[0] <= 0 && s[1] > 0).count();
+            // WSOLA's final overlap window can shorten the stream slightly.
+            assert!(
+                (seconds * speed.multiplier() - 2.).abs() < 0.15,
+                "{seconds}"
+            );
+            assert!((crossings as f64 / seconds - 400.).abs() < 10.);
+            if speed.multiplier() > 1. {
+                for track in call_notes_backend::recording::track_paths(&path) {
+                    std::fs::remove_file(track)?;
+                }
+            }
+        }
         Ok(())
     }
 

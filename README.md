@@ -124,6 +124,8 @@ Open **Keyboard shortcuts** and type part of a command or key name to filter the
 | Jump to playback position | ⌘⇧J | Ctrl+Shift+J |
 | Toggle Assistant | ⌘⇧A | Ctrl+Shift+A |
 | Start Multi-Select | ⌘⇧M | Ctrl+Shift+M |
+| Slow down / speed up | `[` / `]` | `[` / `]` |
+| Normal speed | `=` | `=` |
 
 **Find** selects the live transcript search field. It filters dialogue, speakers and references without changing any entries. Use **Enter** or **Shift+Enter** in a search field to step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
 
@@ -140,6 +142,7 @@ Open a dropdown with a click, Enter, Space or an up/down arrow. You can also typ
 - **Highlight a passage.** Drag to select text within a transcript entry, right-click and choose **Highlight Selection**. Open the **Highlights** tab to revisit the entry or remove the highlight. Saved highlights appear in the Obsidian export.
 - **Play a recording.** Choose a finished session in the session picker and use **Play recording**. Click a timestamp with a play icon to start at that transcript entry. Sessions recorded before this feature was added have transcript text available for reference.
   Space toggles playback, Left and Right skip backward and forward (10 and 30 seconds by default, configurable in Settings), and Shift–Left or Shift–Right jumps between entries. All Sessions shows local date separators. Saved recordings remain playable during a new call.
+- **Playback speed.** Use **−** and **+** on the player or press `[` and `]` for 0.25× through 8×. Click the speed or press `=` for 1×. The player and Review Queue share the rate until you quit. Seeking uses recording time at every speed. Playback preserves pitch and leaves recording, transcription and export unchanged. Linux and Windows need FFmpeg with the `atempo` filter.
 - **Review Queue.** Open the queue for the current session or All Sessions. Local language analysis flags likely transcription and attribution issues using the campaign roster, actor names, references and nearby dialogue. For a suggested campaign term, use **✓** to apply the displayed replacement or **×** to keep the original. Either choice marks the current version reviewed. Only accepting writes a text correction to JSONL. Other flags still need manual review. Double-click an entry to edit. Saved reviews leave the queue and advance playback when the top entry is resolved. Refresh to include new live entries. The queue and main player share the same recording and position. **Jump to** beside playback takes you to the corresponding entry.
 
 New sessions save a ready-to-play mix and two synchronized mono WAVs, **Mic** and **Discord**. The Discord track contains everyone on the call together. Adjust each source’s volume or mute it during playback. The controls leave the recordings and exported mix unchanged. Rewhisper can use the relevant source for an entry and falls back to the mix when needed. Older mixed-only recordings still play.

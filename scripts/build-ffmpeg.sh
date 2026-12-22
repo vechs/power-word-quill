@@ -70,13 +70,14 @@ if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
             --enable-muxer=adts,aiff,flac,ipod,mp3,ogg,pcm_s16le,wav \
             --enable-decoder=aac,alac,flac,mp3,opus,vorbis,pcm_s16be,pcm_s16le \
             --enable-encoder=aac,flac,libmp3lame,libvorbis,pcm_s16be,pcm_s16le \
-            --enable-parser=aac,mpegaudio,flac,opus,vorbis --enable-filter=aresample
+            --enable-parser=aac,mpegaudio,flac,opus,vorbis --enable-filter=aresample,atempo
         make -j "$jobs" ffmpeg
     )
     printf '%s\n' "$config_hash" > "$build/config.sha256"
 fi
 
 "$build/$ffmpeg/ffmpeg" -hide_banner -protocols | grep -Eq '^[[:space:]]+pipe$'
+"$build/$ffmpeg/ffmpeg" -hide_banner -filters | grep -E "[[:space:]]atempo[[:space:]]" >/dev/null
 
 resources="$app/Contents/Resources/FFmpeg"
 mkdir -p "$app/Contents/MacOS" "$resources"

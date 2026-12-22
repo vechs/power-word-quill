@@ -193,6 +193,26 @@ impl Desktop {
         self.jump_to_entry(line.id, cx);
     }
 
+    pub(super) fn change_speed(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let speed = self.playback_speed.adjusted(delta);
+        if speed == self.playback_speed || self.playback.is_none() {
+            return;
+        }
+        let playing = self.player.is_some();
+        // Snapshot the recording offset at the old rate before changing tempo.
+        self.pause_playback();
+        self.playback_speed = speed;
+        if playing
+            && self
+                .playback
+                .as_ref()
+                .is_some_and(|p| p.position + 0.05 < p.duration)
+        {
+            self.toggle_playback(cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
         if self.player.is_some() {
             self.pause_playback();
@@ -216,11 +236,12 @@ impl Desktop {
                 playback.position,
                 self.settings.output_device.as_deref(),
                 self.mixer.clone(),
+                self.playback_speed,
             );
             self.player = self.result(result, cx);
             if self.player.is_some() {
                 if let Some(playback) = &mut self.playback {
-                    playback.started = Some(Instant::now());
+                    playback.started = Some((Instant::now(), self.playback_speed));
                 }
             }
         }
@@ -409,6 +430,34 @@ impl Desktop {
         } else {
             ("play.svg", "Play recording")
         };
+        let rate = format!("{}×", self.playback_speed.multiplier());
+        let speed_controls = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(1.))
+            .children(
+                [
+                    (-1, "−", "Slower"),
+                    (0, rate.as_str(), "Reset playback speed"),
+                    (1, "+", "Faster"),
+                ]
+                .into_iter()
+                .map(|(delta, label, help)| {
+                    let available =
+                        delta == 0 || self.playback_speed.adjusted(delta) != self.playback_speed;
+                    button(("playback-speed", (delta + 1) as usize), label.to_owned())
+                        .tab_stop(enabled && available)
+                        .aria_label(help)
+                        .text_center()
+                        .when(delta == 0, |button| {
+                            button.w(px(54.)).aria_value(rate.clone())
+                        })
+                        .when(!available, |button| button.opacity(0.45).cursor_default())
+                        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(help.into())).into())
+                        .on_click(cx.listener(move |view, _, _, cx| view.change_speed(delta, cx)))
+                }),
+            );
         let bar = div()
             .flex()
             .flex_wrap()
@@ -437,21 +486,13 @@ impl Desktop {
                         bounds.clone(),
                     )
                     .focusable()
+                    .key_context("PlaybackSlider")
                     .tab_stop(enabled)
                     .aria_label("Recording position")
                     .aria_min_numeric_value(0.)
                     .aria_max_numeric_value(playback.duration)
                     .aria_numeric_value(position)
                     .aria_value(clock(position))
-                    .on_key_down(cx.listener(|v, event: &KeyDownEvent, _, cx| {
-                        if event.keystroke.key == "space"
-                            && !event.keystroke.modifiers.modified()
-                            && !event.is_held
-                        {
-                            v.toggle_playback(cx);
-                            cx.stop_propagation();
-                        }
-                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, event: &MouseDownEvent, _, cx| {
@@ -472,7 +513,8 @@ impl Desktop {
                 tool_button("jump-playback", "jump.svg", "Jump to playback position")
                     .tab_stop(enabled)
                     .on_click(cx.listener(|view, _, _, cx| view.jump_to_playback(cx))),
-            );
+            )
+            .child(speed_controls);
         Some(
             div()
                 .id(("recording-controls", usize::from(review)))
@@ -552,5 +594,31 @@ fn clock(seconds: f64) -> String {
         )
     } else {
         format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playback_waypoint_is_in_source_seconds_across_rate_changes() {
+        let start = Instant::now();
+        let mut playback = Playback {
+            separated: true,
+            session: Uuid::nil(),
+            path: PathBuf::default(),
+            duration: 30.,
+            position: 5.,
+            started: Some((start, media::Speed::default().adjusted(100))),
+        };
+        let pause = start + Duration::from_secs(2);
+        playback.position = playback.waypoint_at(pause);
+        playback.started = None;
+        let resume = pause + Duration::from_secs(60);
+        assert_eq!(playback.waypoint_at(resume), 21.);
+        playback.started = Some((resume, media::Speed::default().adjusted(-100)));
+        assert_eq!(playback.waypoint_at(resume + Duration::from_secs(4)), 22.);
+        assert_eq!(playback.waypoint_at(resume + Duration::from_secs(80)), 30.);
     }
 }

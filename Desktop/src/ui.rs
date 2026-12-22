@@ -194,7 +194,7 @@ struct Playback {
     path: PathBuf,
     duration: f64,
     position: f64,
-    started: Option<Instant>,
+    started: Option<(Instant, media::Speed)>,
 }
 
 struct ReviewQueue {
@@ -216,11 +216,14 @@ struct ManualContent {
 
 impl Playback {
     fn waypoint(&self) -> f64 {
-        (self.position
-            + self
-                .started
-                .map_or(0., |started| started.elapsed().as_secs_f64()))
-        .min(self.duration)
+        self.waypoint_at(Instant::now())
+    }
+
+    fn waypoint_at(&self, now: Instant) -> f64 {
+        let elapsed = self.started.map_or(0., |(started, speed)| {
+            now.duration_since(started).as_secs_f64() * speed.multiplier()
+        });
+        (self.position + elapsed).min(self.duration)
     }
 }
 
@@ -293,6 +296,7 @@ pub struct Desktop {
     gain_focus: [FocusHandle; 2],
     gain_drag: Option<(usize, gpui::Bounds<gpui::Pixels>)>,
     playback: Option<Playback>,
+    playback_speed: media::Speed,
     status: String,
     error: Option<String>,
     notice: Option<(String, Instant)>,
@@ -522,6 +526,7 @@ impl Desktop {
             gain_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             gain_drag: None,
             playback: None,
+            playback_speed: media::Speed::default(),
             status: "Ready".into(),
             error,
             notice: None,
