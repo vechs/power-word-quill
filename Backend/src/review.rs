@@ -6,7 +6,7 @@ use std::{
 };
 use uuid::Uuid;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub id: Uuid,
@@ -45,6 +45,46 @@ impl From<&Entry> for Reviewed {
 pub struct Finding {
     pub id: Uuid,
     pub reasons: Vec<String>,
+    // In-memory GPUI edit, separate from the legacy list of display reasons.
+    #[serde(skip)]
+    pub suggestion: Option<Suggestion>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Suggestion {
+    original: Entry,
+    replacement: String,
+}
+
+impl Suggestion {
+    pub fn replacement_for(&self, current: &Entry) -> Option<&str> {
+        let before = &self.original;
+        (before.id == current.id
+            && before.session == current.session
+            && before.text == current.text
+            && before.speaker == current.speaker
+            && before.actor == current.actor)
+            .then_some(self.replacement.as_str())
+    }
+
+    /// Recheck the session journal as well as the displayed version. A review
+    /// can stay open while another editor changes, merges or hides this row.
+    pub fn verify(&self, folder: &Path, current: &Entry) -> StorageResult<&str> {
+        let stale =
+            || crate::invalid("This entry changed or was removed. Refresh the Review Queue.");
+        let replacement = self.replacement_for(current).ok_or_else(stale)?;
+        let package = archive::package(folder, current.session);
+        if crate::bin_cleanup::ids(&package.join("binned-entries.json"))?.contains(&current.id) {
+            return Err(stale());
+        }
+        let row = archive::load_scope(folder, Some(current.session))?
+            .into_iter()
+            .find(|row| archive::line_id(row, "id") == Some(current.id) && row["foundry"].is_null())
+            .ok_or_else(stale)?;
+        self.replacement_for(&serde_json::from_value(row)?)
+            .ok_or_else(stale)?;
+        Ok(replacement)
+    }
 }
 
 pub(crate) fn reviewed(folder: &Path) -> StorageResult<BTreeMap<Uuid, Reviewed>> {
@@ -65,10 +105,21 @@ pub fn mark(folder: &Path, entry: &Entry) -> StorageResult<()> {
     )
 }
 
+// Keep byte positions in the original string. Unicode case folding can change
+// byte length, and the same spelling can also appear inside a longer word.
+fn terms(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let separator = |ch: char| !ch.is_alphanumeric() && ch != '\'' && ch != '’';
+    text.split_inclusive(separator)
+        .scan(0, move |offset, part| {
+            let start = *offset;
+            *offset += part.len();
+            Some((start, part.trim_end_matches(separator)))
+        })
+        .filter(|(_, word)| !word.is_empty())
+}
+
 fn tokens(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|ch: char| !ch.is_alphanumeric() && ch != '\'' && ch != '’')
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
+    terms(text).map(|(_, word)| word.to_lowercase())
 }
 
 fn name_key(text: &str) -> String {
@@ -104,9 +155,11 @@ pub fn scan(
     let reviewed = reviewed(folder)?;
     let names: HashSet<_> = roster.iter().map(|name| name_key(name)).collect();
     let actor_names: HashSet<_> = actors.iter().map(|name| name_key(name)).collect();
-    let mut vocabulary = BTreeSet::<String>::new();
+    let mut vocabulary = BTreeMap::new();
     for term in roster.iter().chain(actors) {
-        vocabulary.extend(tokens(term).filter(|word| word.chars().count() >= 5));
+        for (_, word) in terms(term).filter(|(_, word)| word.chars().count() >= 5) {
+            vocabulary.entry(word.to_lowercase()).or_insert(word);
+        }
     }
     // Reference headings supply the domain vocabulary; surrounding dialogue supplies
     // evidence that a citation or term is relevant to this part of the conversation.
@@ -197,7 +250,7 @@ pub fn scan(
                 chars
                     .windows(2)
                     .any(|pair| pair[0].is_lowercase() && pair[1].is_uppercase())
-                    && !vocabulary.contains(&word.to_lowercase())
+                    && !vocabulary.contains_key(&word.to_lowercase())
                     && !reference_names.contains(&word.to_lowercase())
             })
             .take(2)
@@ -232,10 +285,11 @@ pub fn scan(
             .filter(|&&i| i != index)
             .flat_map(|&i| words[i].iter().map(String::as_str))
             .collect();
-        for word in current {
+        let mut suggestion = None;
+        for (word, (start, original)) in current.iter().zip(terms(&entry.text)) {
             let length = word.chars().count();
             if length < 5
-                || vocabulary.contains(word)
+                || vocabulary.contains_key(word)
                 || reference_words.contains(word)
                 || reference_names.contains(word)
                 || frequency.get(word.as_str()).copied().unwrap_or(0) > 3
@@ -243,7 +297,7 @@ pub fn scan(
                 continue;
             }
             let mut alternatives = vocabulary
-                .iter()
+                .keys()
                 .map(String::as_str)
                 .chain(nearby_words.iter().copied().filter(|term| {
                     reference_words.contains(*term) || reference_names.contains(*term)
@@ -255,8 +309,27 @@ pub fn scan(
                 });
             if let Some(alternative) = alternatives.next() {
                 if alternatives.all(|other| other == alternative) {
+                    // Prefer the campaign spelling, then the spelling actually
+                    // used in nearby dialogue supporting this reference term.
+                    let spelling = vocabulary
+                        .get(alternative)
+                        .copied()
+                        .or_else(|| {
+                            context
+                                .iter()
+                                .filter(|&&i| i != index)
+                                .flat_map(|&i| terms(&entries[i].text).map(|(_, term)| term))
+                                .find(|term| term.to_lowercase() == alternative)
+                        })
+                        .unwrap_or(alternative);
+                    let mut replacement = entry.text.clone();
+                    replacement.replace_range(start..start + original.len(), spelling);
+                    suggestion = Some(Suggestion {
+                        original: entry.clone(),
+                        replacement,
+                    });
                     reasons.push(format!(
-                        "Possible campaign term: “{word}” → “{alternative}”"
+                        "Possible campaign term: “{original}” → “{spelling}”"
                     ));
                     break;
                 }
@@ -266,6 +339,7 @@ pub fn scan(
             findings.push(Finding {
                 id: entry.id,
                 reasons,
+                suggestion,
             });
         }
     }
@@ -275,6 +349,48 @@ pub fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggestions_replace_one_exact_term_and_require_the_original_version() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut entry = Entry {
+            id: Uuid::new_v4(),
+            session: Uuid::new_v4(),
+            time: 100.,
+            speaker: "Nettle".into(),
+            actor: None,
+            duration_ms: None,
+            text: "Élan — xgrimnahzzz,  “grimnah”!\nGrimnah?".into(),
+        };
+        let scan_one = |line: &Entry, actors: &[String]| {
+            scan(
+                tmp.path(),
+                std::slice::from_ref(line),
+                &[],
+                actors,
+                &Library::new(vec![]),
+            )
+        };
+        assert!(scan_one(&entry, &["Grimnar".into(), "Grimnat".into()])?.is_empty());
+        let results = scan_one(&entry, &["Grimnar".into()])?;
+        let proposal = results[0].suggestion.as_ref().unwrap();
+        assert_eq!(
+            proposal.replacement_for(&entry),
+            Some("Élan — xgrimnahzzz,  “Grimnar”!\nGrimnah?")
+        );
+        let mut changed = entry.clone();
+        changed.session = Uuid::new_v4();
+        assert!(proposal.replacement_for(&changed).is_none());
+        changed = entry.clone();
+        changed.text.push('!');
+        assert!(proposal.replacement_for(&changed).is_none());
+        mark(tmp.path(), &entry)?;
+        assert!(scan_one(&entry, &["Grimnar".into()])?.is_empty());
+        entry.actor = Some("Grimnar".into());
+        assert!(proposal.replacement_for(&entry).is_none());
+        assert_eq!(scan_one(&entry, &["Grimnar".into()])?.len(), 1);
+        Ok(())
+    }
 
     #[test]
     fn review_is_chronological_contextual_and_persists_only_the_reviewed_version(
@@ -312,7 +428,7 @@ mod tests {
         assert!(findings[0]
             .reasons
             .iter()
-            .any(|reason| reason.contains("grimnar")));
+            .any(|reason| reason.contains("Grimnar")));
         assert!(findings[0]
             .reasons
             .iter()

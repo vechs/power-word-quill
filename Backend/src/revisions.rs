@@ -317,7 +317,7 @@ pub fn undo_group(folder: &Path, session: Uuid, group: Uuid) -> StorageResult<Ve
         }
         let record = &entry["record"];
         let matches = archive::line_id(&entry, "editGroup") == Some(group);
-        for field in ["actor", "speaker"] {
+        for field in ["actor", "speaker", "text"] {
             let Some(value) = record.get(field) else {
                 continue;
             };

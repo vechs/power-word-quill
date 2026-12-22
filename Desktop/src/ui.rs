@@ -11,7 +11,10 @@ mod permissions;
 mod pickers;
 mod playback;
 mod references;
+mod replace;
 mod revisions;
+mod shortcuts;
+pub(crate) use shortcuts::bind_shortcuts;
 mod selection;
 mod settings;
 use settings::{
@@ -95,6 +98,8 @@ enum Menu {
 }
 
 enum Dialog {
+    Shortcuts(shortcuts::Guide),
+    Replace(Box<replace::Form>),
     Marker {
         session: Uuid,
         line: Uuid,
@@ -111,6 +116,11 @@ enum Dialog {
         versions: Vec<call_notes_backend::revisions::Version>,
     },
     EmptyBin,
+    BinSession {
+        campaign: Uuid,
+        session: Uuid,
+        name: String,
+    },
     NewActorGroup {
         name: Field,
     },
@@ -243,6 +253,7 @@ pub struct Desktop {
     timeline: timeline::Timeline,
     transcript_scroll: gpui::ListState,
     jump_target: Option<Uuid>,
+    find_result: Option<Uuid>,
     follow_live: bool,
     selection: selection::Selection,
     hold: Option<(gpui::Point<gpui::Pixels>, Task<()>)>,
@@ -438,6 +449,7 @@ impl Desktop {
         let search = field("", cx);
         let actor = field("", cx);
         let search_subscription = cx.subscribe(&search, |view, _, _: &TextChanged, cx| {
+            view.find_result = None;
             view.selection = Default::default();
             cx.notify()
         });
@@ -467,6 +479,7 @@ impl Desktop {
             timeline: Default::default(),
             transcript_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, px(320.)),
             jump_target: None,
+            find_result: None,
             follow_live: true,
             selection: Default::default(),
             hold: None,
@@ -1288,9 +1301,9 @@ impl Desktop {
                     })
             };
             settings.assistant_model = assistant_model.read(cx).as_str().trim().to_owned();
-            settings.mcp_port = mcp_port.read(cx).as_str().trim().parse().map_err(|_| {
+            settings.set_mcp_port(mcp_port.read(cx).as_str().trim().parse().map_err(|_| {
                 io::Error::other("Use an MCP port between 1 and 65535, or 0 to disable.")
-            })?;
+            })?);
             settings.playback_forward = parse_seconds(forward)?;
             settings.playback_backward = parse_seconds(backward)?;
             if !root.is_absolute() {
@@ -1559,6 +1572,51 @@ impl Desktop {
         }
     }
 
+    fn request_bin_session(&mut self, session: Uuid, cx: &mut Context<Self>) {
+        let (Some(campaign), Some(data)) = (self.active, &self.transcript) else {
+            return;
+        };
+        let Some(item) = data.sessions.iter().find(|s| s.id == session) else {
+            return;
+        };
+        if self.merging || self.live.as_ref().is_some_and(|live| live.id == session) {
+            return;
+        }
+        self.error = None;
+        self.dialog = Some(Dialog::BinSession {
+            campaign,
+            session,
+            name: item.label(),
+        });
+        cx.notify();
+    }
+
+    fn confirm_bin_session(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::BinSession {
+            campaign,
+            session,
+            ref name,
+        }) = self.dialog
+        else {
+            return;
+        };
+        // A live Discord preview can change the selected campaign while the
+        // confirmation is open. Never target the new campaign or its selection.
+        let current = self.active == Some(campaign)
+            && self.transcript.as_ref().is_some_and(|data| {
+                data.sessions
+                    .iter()
+                    .any(|s| s.id == session && s.label() == *name)
+            });
+        self.dialog = None;
+        cx.notify();
+        if current {
+            self.bin_session(session, true, cx);
+        } else {
+            self.error = Some("The campaign or session changed. Choose the session again.".into());
+        }
+    }
+
     fn bin_session(&mut self, id: Uuid, binned: bool, cx: &mut Context<Self>) {
         if self.merging {
             return;
@@ -1690,6 +1748,38 @@ impl Desktop {
         }
         self.playback = None;
         cx.notify();
+    }
+
+    fn resolve_local_review(&mut self, id: Uuid, accept: bool, cx: &mut Context<Self>) {
+        let (Some(queue), Some(data), Some(library)) =
+            (&self.review_queue, &self.transcript, self.library())
+        else {
+            return;
+        };
+        let Some(suggestion) = queue
+            .findings
+            .iter()
+            .find(|f| f.id == id)
+            .and_then(|finding| finding.suggestion.as_ref())
+        else {
+            return;
+        };
+        let Some(line) = data
+            .display_rows(queue.session)
+            .find(|line| line.id == id && line.foundry.is_none() && !data.binned.contains(&id))
+        else {
+            self.error = Some("This entry is no longer visible. Refresh the Review Queue.".into());
+            cx.notify();
+            return;
+        };
+        let result = library.resolve_local_review(line, suggestion, accept);
+        if self.result(result, cx).is_some() {
+            self.error = None;
+            if accept {
+                self.reload(cx);
+            }
+            self.finish_review(id, cx);
+        }
     }
 
     fn finish_review(&mut self, id: Uuid, cx: &mut Context<Self>) {
@@ -1960,7 +2050,53 @@ impl Desktop {
                                 ),
                         )
                         .child(div().whitespace_normal().child(line.text.clone()))
-                        .child(label(finding.reasons.join(" · ")).whitespace_normal())
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    label(finding.reasons.join(" · "))
+                                        .whitespace_normal()
+                                        .flex_1(),
+                                )
+                                .when(finding.suggestion.is_some(), |mut actions| {
+                                    for (accept, icon, title, tint) in [
+                                        (
+                                            true,
+                                            "check.svg",
+                                            "Apply suggestion and mark reviewed",
+                                            ACCENT,
+                                        ),
+                                        (
+                                            false,
+                                            "close.svg",
+                                            "Keep original and mark reviewed",
+                                            DANGER,
+                                        ),
+                                    ] {
+                                        actions = actions.child(
+                                            control(SharedString::from(format!(
+                                                "local-review-{accept}-{id}"
+                                            )))
+                                            .aria_label(title)
+                                            .tooltip(move |_, cx| {
+                                                cx.new(|_| ReferenceTooltip(title.into())).into()
+                                            })
+                                            .flex_none()
+                                            .flex()
+                                            .items_center()
+                                            .child(glyph(icon, 16., tint))
+                                            .on_click(cx.listener(move |v, _, window, cx| {
+                                                cx.stop_propagation();
+                                                window.focus(&v.review_scope.start, cx);
+                                                v.resolve_local_review(id, accept, cx);
+                                            })),
+                                        );
+                                    }
+                                    actions
+                                }),
+                        )
                         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
                             if event.click_count() == 2 {
                                 view.open_edit(id, window, cx);
@@ -2446,13 +2582,7 @@ impl Desktop {
                                 tool_button("show-assistant", "panel.svg", "Toggle assistant")
                                     .aria_toggled(self.assistant.open.into())
                                     .on_click(cx.listener(|v, _, window, cx| {
-                                        v.assistant.open = !v.assistant.open;
-                                        if v.assistant.open {
-                                            window.focus(&v.assistant.prompt.focus_handle(cx), cx);
-                                            v.assistant.refresh();
-                                            v.poll_suggestions(cx);
-                                        }
-                                        cx.notify();
+                                        v.toggle_assistant(window, cx);
                                     })),
                             )
                             .when(locked, shield),
@@ -2716,11 +2846,7 @@ impl Desktop {
                                     ),
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
-                                view.follow_live = !view.follow_live;
-                                if view.follow_live {
-                                    view.timeline.follow_pending = true;
-                                }
-                                cx.notify();
+                                view.toggle_follow(cx);
                             })),
                     )
                     .child(self.picker(
@@ -2771,10 +2897,48 @@ impl Desktop {
                                     &self.search,
                                     "Search dialogue, speakers or references",
                                 )
+                                .capture_action(cx.listener(
+                                    |v, action: &gpui_base::input::Enter, _, cx| {
+                                        cx.stop_propagation();
+                                        v.step_find(action.shift, cx);
+                                    },
+                                ))
+                                .capture_action(cx.listener(
+                                    |v, _: &gpui_base::input::Escape, window, cx| {
+                                        cx.stop_propagation();
+                                        v.search.update(cx, |s, cx| s.emplace("", cx));
+                                        window.focus(&v.focus, cx);
+                                    },
+                                ))
                                 .bg(color(PANEL))
                                 .border_0()
                                 .flex_1()
                                 .min_w_0(),
+                            )
+                            .when(
+                                !self.search.read(cx).as_str().trim().is_empty() && !in_bin,
+                                |row| {
+                                    let current = self.find_result.and_then(|id| {
+                                        self.timeline.rows.iter().position(|r| r.id == id)
+                                    });
+                                    let count = self.timeline.rows.len();
+                                    row.child(label(current.map_or_else(
+                                        || format!("{count} results"),
+                                        |i| format!("{} / {count}", i + 1),
+                                    )))
+                                    .child(
+                                        tool_button("find-prev", "previous.svg", "Previous match")
+                                            .on_click(
+                                                cx.listener(|v, _, _, cx| v.step_find(true, cx)),
+                                            ),
+                                    )
+                                    .child(
+                                        tool_button("find-next", "next.svg", "Next match")
+                                            .on_click(
+                                                cx.listener(|v, _, _, cx| v.step_find(false, cx)),
+                                            ),
+                                    )
+                                },
                             )
                             .when(!self.search.read(cx).as_str().is_empty(), |row| {
                                 row.child(
@@ -3333,11 +3497,14 @@ impl Desktop {
                 .border_x_1()
                 .when(first || multi, |row| row.border_t_1())
                 .border_color(color(BORDER))
-                .when(self.selection.contains(id), |row| {
-                    row.bg(color(SELECTED))
-                        .border_2()
-                        .border_color(color(ACCENT))
-                })
+                .when(
+                    self.selection.contains(id) || self.find_result == Some(id),
+                    |row| {
+                        row.bg(color(SELECTED))
+                            .border_2()
+                            .border_color(color(ACCENT))
+                    },
+                )
                 .when(first && (index != 0 || date), |row| row.mt_1())
                 .when(!speech, |row| {
                     row.rounded_t_lg().border_color(color(FOUNDRY))
@@ -3579,6 +3746,8 @@ impl Desktop {
             _ => 520.,
         };
         let (heading, form, action): (String, _, _) = match dialog {
+            Dialog::Shortcuts(guide) => ("Keyboard shortcuts".into(), self.shortcut_guide(guide,cx), None),
+            Dialog::Replace(form) => ("Find and Replace".into(), self.replace_form(form,cx), None),
             Dialog::Marker { line, title, scene, marker, .. } => (
                 if marker.is_some() { "Edit marker" } else { "New marker" }.into(),
                 self.marker_form(*line, title, *scene, cx),
@@ -3595,6 +3764,14 @@ impl Desktop {
                 div().child(input("group-name", name, "Group name")),
                 Some(button("create-actor-group", "Create group")
                     .on_click(cx.listener(|v, _, _, cx| v.submit_actor_group(cx)))),
+            ),
+            Dialog::BinSession { name, .. } => (
+                "Move session to Bin?".into(),
+                div().whitespace_normal().child(format!(
+                    "“{name}” and its recordings will move to the Bin. The JSONL file will be withdrawn. You can restore the session from the Bin."
+                )),
+                Some(button("confirm-bin-session", "Move to Bin")
+                    .on_click(cx.listener(|v, _, _, cx| v.confirm_bin_session(cx)))),
             ),
             Dialog::EmptyBin => (
                 "Empty this campaign’s bin?".into(),
@@ -3756,7 +3933,18 @@ impl Desktop {
                     .child(
                         div().id("edit-transcription")
                             .child(field_view(text, "", true, false))
-                            .key_context("TranscriptEdit")
+                            // GPUI Kit handles Enter before a parent key-down listener.
+                            // Capture only the submit action. The other chord retains
+                            // the textarea's own selection, indentation and undo logic.
+                            .capture_action(cx.listener(|v, action: &gpui_base::input::Enter, window, cx| {
+                                if fields::submits_edit(action, v.settings.shift_submits) {
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                    v.submit_edit(cx);
+                                } else {
+                                    cx.propagate();
+                                }
+                            }))
                             .min_h(px(100.))
                             .w_full()
                             .rounded_md()
@@ -3770,12 +3958,6 @@ impl Desktop {
                         "Shift+Enter submits · Enter adds a newline"
                     } else {
                         "Enter submits · Shift+Enter adds a newline"
-                    }))
-                    .on_action(cx.listener(|v, _: &super::EditorEnter, window, cx| {
-                        v.editor_key(false, window, cx)
-                    }))
-                    .on_action(cx.listener(|v, _: &super::EditorShiftEnter, window, cx| {
-                        v.editor_key(true, window, cx)
                     }));
                 (
                     if recovered_offset.is_some() {
@@ -3944,11 +4126,11 @@ impl Desktop {
                                         if action.is_some() { "Cancel" } else { "Close" },
                                     )
                                     .on_click(cx.listener(
-                                        |v, _, _, cx| {
+                                        |v, _, window, cx| {
                                             if v.finish_foundry_dialog(false, cx) {
                                                 return;
                                             }
-                                            v.dismiss_dialog();
+                                            v.close_dialog(window, cx);
                                             v.menu = None;
                                             v.error = None;
                                             cx.notify();
@@ -3965,14 +4147,6 @@ impl Desktop {
                 .child(self.dialog_scope.end())
                 .into_any_element(),
         )
-    }
-
-    fn editor_key(&mut self, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if shift == self.settings.shift_submits {
-            self.submit_edit(cx);
-        } else if let Some(Dialog::Edit { text, .. }) = &self.dialog {
-            text.update(cx, |text, cx| text.newline(window, cx));
-        }
     }
 }
 
@@ -4048,17 +4222,10 @@ impl Render for Desktop {
                 }
             }))
             .track_focus(&self.focus)
-            .key_context("CallNotes")
-            .on_action(cx.listener(|view, _: &super::FocusSearch, window, cx| {
-                if view.dialog.is_none() && view.review_queue.is_none() && view.menu.is_none() {
-                    view.search
-                        .update(cx, |field, cx| field.focus_search(window, cx));
-                }
-            }))
-            .on_action(cx.listener(|view, _: &super::OpenSettings, _, cx| {
-                if view.dialog.is_none() && view.review_queue.is_none() && view.menu.is_none() {
-                    view.open_settings(cx);
-                }
+            .key_context("PowerWordQuill")
+            .capture_action(cx.listener(|view, action: &shortcuts::Invoke, window, cx| {
+                cx.stop_propagation();
+                view.invoke(action, window, cx);
             }))
             .on_action(cx.listener(|view, _: &super::NextControl, window, cx| {
                 view.move_focus(false, window, cx)
@@ -4070,7 +4237,8 @@ impl Render for Desktop {
                 if view.picker_key(event, window, cx) {
                     return;
                 }
-                if view.submit_question(event, window, cx) {
+                if view.navigate_list(event, window, cx) || view.submit_question(event, window, cx)
+                {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;
@@ -4087,17 +4255,6 @@ impl Render for Desktop {
                     && !event.keystroke.modifiers.modified()
                     && view.submit_name_field(window, cx)
                 {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    return;
-                }
-                if event.keystroke.key == "enter"
-                    && !event.keystroke.modifiers.control
-                    && !event.keystroke.modifiers.platform
-                    && let Some(Dialog::Edit { text, .. }) = &view.dialog
-                    && text.focus_handle(cx).is_focused(window)
-                {
-                    view.editor_key(event.keystroke.modifiers.shift, window, cx);
                     window.prevent_default();
                     cx.stop_propagation();
                     return;
@@ -4119,7 +4276,7 @@ impl Render for Desktop {
                     if view.dialog.is_some() {
                         view.error = None;
                     }
-                    view.dismiss_dialog();
+                    view.close_dialog(window, cx);
                     view.highlight_menu = None;
                     cx.notify();
                     return;
