@@ -4,7 +4,6 @@ import AVFoundation
 import CoreAudio
 import CoreGraphics
 import PDFKit
-import ScreenCaptureKit
 import Vision
 
 enum AppError: LocalizedError {
@@ -19,30 +18,21 @@ private func fail(_ error: Error) -> Never {
     exit(1)
 }
 
-// Ask from the same bundled executable that performs capture. Never create a
-// capture session or enumerate windows just to ask for privacy permissions.
-private func permissions(request: Bool) async throws {
-    if request && AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+// The system picker in the host handles Discord consent separately.
+private func permissions(requestMicrophone: Bool) async throws {
+    if requestMicrophone && AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
         _ = await AVCaptureDevice.requestAccess(for: .audio)
     }
-    var screen = CGPreflightScreenCaptureAccess()
-    if request && !screen {
-        screen = CGRequestScreenCaptureAccess()
-    }
     let access = [
-        "microphone": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-        "screen": screen
+        "microphone": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     ]
     FileHandle.standardOutput.write(try JSONEncoder().encode(access))
 }
 
-private final class Reader: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, SCStreamOutput, SCStreamDelegate {
+private final class Reader: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     private var converter = AudioNormalizer()
-    let queue = DispatchQueue(label: "CallNotes.media")
+    let queue = DispatchQueue(label: "PowerWordQuill.media")
     var session: AVCaptureSession?
-    var stream: SCStream?
-    var width = 0, height = 0
-
     func microphone(_ uid: String) async throws {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw AppError.message("Allow Microphone access for Power Word Quill in System Settings.")
@@ -62,78 +52,8 @@ private final class Reader: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
         capture.startRunning()
     }
 
-    func discord(_ action: String, _ args: [String]) async throws {
-        guard CGPreflightScreenCaptureAccess() else {
-            throw AppError.message("Allow Screen & System Audio Recording for Power Word Quill in System Settings.")
-        }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let candidates = content.windows.filter {
-            guard let bundle = $0.owningApplication?.bundleIdentifier.lowercased() else { return false }
-            return ["com.hnc.discord", "com.hnc.discordptb", "com.hnc.discordcanary"].contains(bundle)
-                && $0.windowLayer == 0 && $0.frame.width > 100 && $0.frame.height > 100
-        }
-        guard let window = candidates.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
-            throw AppError.message("Open the Discord desktop window and allow Screen & System Audio Recording.")
-        }
-        if action == "check" { return }
-        let filter = SCContentFilter(desktopIndependentWindow: window)
-        let config = SCStreamConfiguration()
-        config.queueDepth = 3
-        config.showsCursor = false
-        config.ignoreShadowsSingleWindow = true
-        config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 5)
-        let audio = action == "discord"
-        if audio {
-            config.width = 2
-            config.height = 2
-            config.capturesAudio = true
-            config.excludesCurrentProcessAudio = true
-            config.sampleRate = 48_000
-            config.channelCount = 1
-        } else {
-            guard args.count == 4, let w = Int(args[2]), let h = Int(args[3]),
-                  (1...4096).contains(w), (1...4096).contains(h) else { throw AppError.message("Invalid frame size.") }
-            width = w
-            height = h
-            config.width = w
-            config.height = h
-            config.preservesAspectRatio = true
-        }
-        let capture = SCStream(filter: filter, configuration: config, delegate: self)
-        try capture.addStreamOutput(self, type: audio ? .audio : .screen, sampleHandlerQueue: queue)
-        stream = capture
-        try await capture.startCapture()
-    }
-
-    func stream(_ stream: SCStream, didStopWithError error: Error) { fail(error) }
-
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         audio(sample)
-    }
-
-    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        if type == .audio { audio(sample); return }
-        guard type == .screen, let frame = sample.imageBuffer,
-              CVPixelBufferGetWidth(frame) == width, CVPixelBufferGetHeight(frame) == height,
-              CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else { return }
-        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
-        guard let data = CVPixelBufferGetBaseAddress(frame) else { return }
-        let stride = CVPixelBufferGetBytesPerRow(frame)
-        var rgb = Data(count: width * height * 3)
-        rgb.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
-            let dst = raw.bindMemory(to: UInt8.self)
-            let src = data.assumingMemoryBound(to: UInt8.self)
-            for y in 0..<height {
-                for x in 0..<width {
-                    let i = y * stride + 4 * x, j = 3 * (y * width + x)
-                    dst[j] = src[i+2]
-                    dst[j+1] = src[i+1]
-                    dst[j+2] = src[i]
-                }
-            }
-        }
-        write(rgb)
     }
 
     private func audio(_ sample: CMSampleBuffer) {
@@ -156,8 +76,8 @@ struct MacMedia {
             let target = args.dropFirst(2).first ?? ""
             let reader = Reader()
             switch action {
-            case "permissions", "request-permissions":
-                try await permissions(request: action == "request-permissions")
+            case "permissions", "request-microphone":
+                try await permissions(requestMicrophone: action == "request-microphone")
                 return
             case "devices":
                 let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified)
@@ -180,14 +100,6 @@ struct MacMedia {
                 return
             case "ocr": try recognize(); return
             case "mic": try await reader.microphone(target)
-            case "check", "frames", "discord":
-                try await reader.discord(action, args)
-                if action == "check" { return }
-                if action == "discord" && target == "--notify-ready" {
-                    // Discord may be silent. A successful SCStream start is
-                    // sufficient. Keep this acknowledgement out of the PCM.
-                    FileHandle.standardError.write(Data("stream-ready\n".utf8))
-                }
             default: throw AppError.message("Unknown media operation.")
             }
             // Close capture if the desktop disappears, even when the device has stalled.

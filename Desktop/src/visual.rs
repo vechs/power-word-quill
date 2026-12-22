@@ -1,9 +1,11 @@
 use crate::media::{self, Activity};
 use crate::platform::Capture;
 use call_notes_backend::campaigns::Campaign;
+#[cfg(not(target_os = "macos"))]
+use std::io::Read;
 use std::{
     collections::BTreeSet,
-    io::{self, Read, Write},
+    io::{self, Write},
     process::{Child, Stdio},
     sync::{Arc, Mutex},
     thread,
@@ -12,8 +14,8 @@ use std::{
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
-const WIDTH: usize = 1440;
-const HEIGHT: usize = 900;
+pub(crate) const WIDTH: usize = 1440;
+pub(crate) const HEIGHT: usize = 900;
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Configuration {
@@ -31,33 +33,39 @@ pub struct Monitor(Option<Child>);
 
 impl Monitor {
     pub fn start(
-        capture: &Capture,
+        capture: &mut Capture,
         activity: Arc<Mutex<Activity>>,
         configuration: Arc<Mutex<Configuration>>,
         events: UnboundedSender<Message>,
     ) -> Self {
-        let mut command = capture.frames(WIDTH, HEIGHT);
-        let mut child = match command.stdout(Stdio::piped()).spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                let _ = events.send(Message::Status(format!(
-                    "Could not start the speaker detection video reader. {error}"
-                )));
-                return Self(None);
-            }
-        };
-        let mut output = child.stdout.take().expect("Screen frame output was piped");
-        let (frames, pending) = std::sync::mpsc::sync_channel(1);
-        thread::spawn(move || {
-            let mut pixels = vec![0; WIDTH * HEIGHT * 3];
-            while output.read_exact(&mut pixels).is_ok() {
-                match frames.try_send(pixels) {
-                    Ok(()) => pixels = vec![0; WIDTH * HEIGHT * 3],
-                    Err(std::sync::mpsc::TrySendError::Full(frame)) => pixels = frame,
-                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
+        #[cfg(target_os = "macos")]
+        let (child, pending) = (None, capture.frames.take().expect("one monitor per share"));
+        #[cfg(not(target_os = "macos"))]
+        let (child, pending) = {
+            let mut command = capture.frames(WIDTH, HEIGHT);
+            let mut child = match command.stdout(Stdio::piped()).spawn() {
+                Ok(child) => child,
+                Err(error) => {
+                    let _ = events.send(Message::Status(format!(
+                        "Could not start the speaker detection video reader. {error}"
+                    )));
+                    return Self(None);
                 }
-            }
-        });
+            };
+            let mut output = child.stdout.take().expect("Screen frame output was piped");
+            let (frames, pending) = std::sync::mpsc::sync_channel(1);
+            thread::spawn(move || {
+                let mut pixels = vec![0; WIDTH * HEIGHT * 3];
+                while output.read_exact(&mut pixels).is_ok() {
+                    match frames.try_send(pixels) {
+                        Ok(()) => pixels = vec![0; WIDTH * HEIGHT * 3],
+                        Err(std::sync::mpsc::TrySendError::Full(frame)) => pixels = frame,
+                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
+                    }
+                }
+            });
+            (Some(child), pending)
+        };
         thread::spawn(move || {
             let mut processor = Detector {
                 configuration: Configuration::default(),
@@ -101,7 +109,7 @@ impl Monitor {
                 *published = Activity::default();
             }
         });
-        Self(Some(child))
+        Self(child)
     }
 }
 
@@ -241,7 +249,7 @@ fn read_region(
 ) -> io::Result<String> {
     #[cfg(target_os = "macos")]
     let mut command = {
-        let mut command = media::command("call-notes-media");
+        let mut command = media::command("power-word-quill-media");
         command.arg("ocr").arg(page);
         command
     };

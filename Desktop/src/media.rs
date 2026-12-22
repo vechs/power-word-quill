@@ -54,6 +54,8 @@ pub struct Plan {
     pub settings: Settings,
     pub activity: Arc<Mutex<Activity>>,
     pub microphone_only: bool,
+    #[cfg(target_os = "macos")]
+    pub discord_share: Option<u64>,
     #[cfg_attr(not(feature = "live-whisper"), allow(dead_code))]
     pub vault: Option<PathBuf>,
 }
@@ -95,7 +97,7 @@ pub fn command(name: &str) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let mut cmd = if name == "call-notes-media" {
+        let mut cmd = if name == "power-word-quill-media" {
             let mut cmd = Command::new(std::env::current_exe().expect("desktop executable"));
             cmd.arg("--media");
             cmd
@@ -293,7 +295,7 @@ impl Drop for Player {
 pub fn play(file: &Path, offset: f64, target: Option<&str>, mixer: Mixer) -> StorageResult<Player> {
     #[cfg(not(target_os = "linux"))]
     let mut player = {
-        let mut player = command("call-notes-media");
+        let mut player = command("power-word-quill-media");
         player.args(["play", target.unwrap_or_default()]);
         player
     };
@@ -404,7 +406,7 @@ impl Recording {
         let stop = stopping.clone();
         let (control, commands) = mpsc::channel();
         thread::Builder::new()
-            .name("call-notes-audio".into())
+            .name("power-word-quill-audio".into())
             .spawn(move || {
                 let error = record(plan, &events, &stop, commands)
                     .err()
@@ -459,6 +461,61 @@ struct Block {
     samples: [f32; CHUNK],
 }
 
+fn sample_from_pcm(bytes: &[u8]) -> f32 {
+    let value = f32::from_le_bytes(bytes.try_into().expect("four PCM bytes"));
+    if value.is_finite() {
+        value.clamp(-1., 1.)
+    } else {
+        0.
+    }
+}
+
+// ScreenCaptureKit delivers variable-sized mono Float32 buffers. Keep partial
+// blocks local to this subscription so they never cross a pause or session.
+#[cfg(target_os = "macos")]
+fn discord_blocks(sender: mpsc::Sender<Block>) -> impl FnMut(&[u8]) + Send {
+    let mut samples = [0.; CHUNK];
+    let mut cursor = 0;
+    move |bytes| {
+        for sample in bytes.chunks_exact(4) {
+            samples[cursor] = sample_from_pcm(sample);
+            cursor += 1;
+            if cursor == CHUNK {
+                cursor = 0;
+                if sender
+                    .send(Block {
+                        source: Source::Discord,
+                        instant: Instant::now(),
+                        samples,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_discord(
+    stream: Option<u64>,
+    pcm: mpsc::Sender<Block>,
+    ready: Option<mpsc::Sender<Source>>,
+) -> io::Result<crate::mac_capture::AudioTap> {
+    let stream = stream.ok_or_else(|| io::Error::other("Choose Discord before recording."))?;
+    crate::mac_capture::AudioTap::open(
+        stream,
+        move || {
+            if let Some(notify) = ready {
+                // The stream can be ready long before the first remote sound.
+                let _ = notify.send(Source::Discord);
+            }
+        },
+        discord_blocks(pcm),
+    )
+}
+
 struct AudioInput {
     child: Child,
     reader: Option<JoinHandle<()>>,
@@ -471,9 +528,18 @@ impl AudioInput {
         sender: mpsc::Sender<Block>,
         ready: Option<mpsc::Sender<Source>>,
     ) -> io::Result<Self> {
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
         let command = {
-            let mut helper = command("call-notes-media");
+            if !source.mic() {
+                return Err(io::Error::other("Choose Discord in the macOS picker."));
+            }
+            let mut helper = command("power-word-quill-media");
+            helper.args(["mic", target.unwrap_or_default()]);
+            helper
+        };
+        #[cfg(target_os = "windows")]
+        let command = {
+            let mut helper = command("power-word-quill-media");
             helper.args([
                 if source.mic() { "mic" } else { "discord" },
                 target.unwrap_or_default(),
@@ -513,35 +579,12 @@ impl AudioInput {
         sender: mpsc::Sender<Block>,
         mut ready: Option<mpsc::Sender<Source>>,
     ) -> io::Result<Self> {
-        #[cfg(target_os = "macos")]
-        if !source.mic() && ready.is_some() {
-            command.stderr(Stdio::piped());
-        }
         let mut child = command.stdout(Stdio::piped()).spawn().map_err(|error| {
             io::Error::other(format!(
                 "Could not start {} capture. {error}",
                 source.name()
             ))
         })?;
-        #[cfg(target_os = "macos")]
-        if let (Some(stderr), Some(notify)) = (child.stderr.take(), ready.as_ref()) {
-            use std::io::{BufRead, BufReader};
-            let notify = notify.clone();
-            ready = None;
-            // A silent Discord call might send no audio for minutes. Read
-            // the native stream acknowledgement independently of its PCM.
-            thread::spawn(move || {
-                let mut errors = BufReader::new(stderr);
-                for line in errors.by_ref().lines().map_while(Result::ok) {
-                    if line == "stream-ready" {
-                        let _ = notify.send(Source::Discord);
-                        // Keep stderr open for native diagnostics until exit.
-                        let _ = io::copy(&mut errors, &mut io::sink());
-                        break;
-                    }
-                }
-            });
-        }
         let mut output = child.stdout.take().expect("Audio stdout was piped");
         let reader = thread::spawn(move || {
             let mut pcm = [0; CHUNK * 4];
@@ -552,12 +595,7 @@ impl AudioInput {
                 }
                 let mut samples = [0.; CHUNK];
                 for (sample, bytes) in samples.iter_mut().zip(pcm.chunks_exact(4)) {
-                    let value = f32::from_le_bytes(bytes.try_into().expect("four PCM bytes"));
-                    *sample = if value.is_finite() {
-                        value.clamp(-1., 1.)
-                    } else {
-                        0.
-                    };
+                    *sample = sample_from_pcm(bytes);
                 }
                 if sender
                     .send(Block {
@@ -595,7 +633,7 @@ fn wait_for_inputs(
             return Err(io::Error::other(if source.mic() {
                 "Microphone did not start. Check microphone access and the selected input."
             } else {
-                "Discord audio did not start. Check screen recording access and reopen the Discord window."
+                "Discord audio did not start. Stop sharing and choose the Discord window again."
             }));
         }
         if !need_mic && !need_discord {
@@ -665,7 +703,7 @@ impl Devices {
 
     #[cfg(not(target_os = "linux"))]
     pub fn scan() -> Result<Self, String> {
-        let output = command("call-notes-media")
+        let output = command("power-word-quill-media")
             .arg("devices")
             .output()
             .map_err(|e| e.to_string())?;
@@ -692,7 +730,7 @@ fn pipewire_nodes() -> StorageResult<Vec<Value>> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn discord_node() -> StorageResult<Option<String>> {
     Ok(Some("Discord".into()))
 }
@@ -866,16 +904,18 @@ fn record(
         pcm.clone(),
         Some(notify.clone()),
     )?;
-    let mut discord = if cfg!(target_os = "macos") && !plan.microphone_only {
-        Some(AudioInput::open(
-            Source::Discord,
-            Some("--notify-ready"),
+    #[cfg(target_os = "macos")]
+    let mut discord = if !plan.microphone_only {
+        Some(open_discord(
+            plan.discord_share,
             pcm.clone(),
             Some(notify.clone()),
         )?)
     } else {
         None
     };
+    #[cfg(not(target_os = "macos"))]
+    let mut discord: Option<AudioInput> = None;
     drop(notify);
     // Retain the first buffers in the same queue and on the same clock.
     // An aborted start must leave no archive, feed, cast or Obsidian note.
@@ -883,7 +923,7 @@ fn record(
     if !wait_for_inputs(ready, discord.is_some(), stopping, deadline, || {
         if microphone.ended() {
             Some(Source::Microphone)
-        } else if discord.as_mut().is_some_and(AudioInput::ended) {
+        } else if discord.as_mut().is_some_and(|input| input.ended()) {
             Some(Source::Discord)
         } else {
             None
@@ -1009,13 +1049,18 @@ fn record(
                     }
                 }
             }
-            if discord.as_mut().is_some_and(AudioInput::ended) {
+            if discord.as_mut().is_some_and(|input| input.ended()) {
                 discord = None;
                 send(Source::Discord, gates[1].finish(false), false, paused);
                 gates[1] = SpeechGate::default();
                 next_frame[1] = None;
             }
             if discord.is_none() && !plan.microphone_only {
+                #[cfg(target_os = "macos")]
+                let target: StorageResult<_> = open_discord(plan.discord_share, pcm.clone(), None)
+                    .map(Some)
+                    .map_err(Into::into);
+                #[cfg(not(target_os = "macos"))]
                 let target = discord_node().and_then(|node| {
                     node.map(|target| {
                         AudioInput::open(Source::Discord, Some(&target), pcm.clone(), None)
@@ -1204,12 +1249,7 @@ mod tests {
             "dd if=/dev/zero bs=1280 count=1 2>/dev/null; exec /bin/sleep 10",
         ]);
         let _mic = AudioInput::spawn(mic, Source::Microphone, pcm.clone(), Some(notify.clone()))?;
-        let mut discord = Command::new("/bin/sh");
-        discord.args([
-            "-c",
-            "echo diagnostic >&2; echo stream-ready >&2; exec /bin/sleep 10",
-        ]);
-        let _discord = AudioInput::spawn(discord, Source::Discord, pcm, Some(notify))?;
+        notify.send(Source::Discord).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         assert!(wait_for_inputs(
             ready,
@@ -1223,6 +1263,26 @@ mod tests {
         assert_eq!(first.samples, [0.; CHUNK]);
         assert!(blocks.try_recv().is_err());
         Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn discord_audio_buffers_are_bound_to_one_subscription() {
+        let (pcm, blocks) = mpsc::channel();
+        assert!(open_discord(None, pcm.clone(), None).is_err());
+        let mut audio = discord_blocks(pcm.clone());
+        audio(&0.5_f32.to_le_bytes().repeat(100));
+        assert!(blocks.try_recv().is_err());
+        audio(&2_f32.to_le_bytes().repeat(CHUNK));
+        let first = blocks.try_recv().unwrap();
+        assert!(!first.source.mic());
+        assert_eq!(first.samples[..100], [0.5; 100]);
+        assert!(first.samples[100..].iter().all(|&s| s == 1.));
+        drop(audio);
+        let mut resumed = discord_blocks(pcm);
+        resumed(&f32::NAN.to_le_bytes().repeat(CHUNK));
+        assert_eq!(blocks.try_recv().unwrap().samples, [0.; CHUNK]);
+        assert!(blocks.try_recv().is_err());
     }
 
     #[test]

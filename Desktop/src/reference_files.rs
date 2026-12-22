@@ -22,7 +22,7 @@ pub fn import(folder: &Path, paths: Vec<PathBuf>) -> StorageResult<Library> {
 
 fn pdf_pages(path: &Path) -> StorageResult<Vec<String>> {
     #[cfg(target_os = "macos")]
-    let result = media::command("call-notes-media")
+    let result = media::command("power-word-quill-media")
         .arg("pdf")
         .arg(path)
         .output()?;

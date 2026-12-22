@@ -1,7 +1,12 @@
 //! OS-specific window selection and raw RGB delivery. The detector, timeline,
 //! speech gates and all views are shared across the three desktop targets.
+#[cfg(target_os = "macos")]
+pub use crate::mac_capture::{Capture, CaptureSource};
+#[cfg(not(target_os = "macos"))]
 use crate::media;
+#[cfg(not(target_os = "macos"))]
 use std::{future::Future, process::Command};
+#[cfg(not(target_os = "macos"))]
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[cfg(target_os = "linux")]
@@ -79,33 +84,41 @@ impl Capture {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CaptureSource;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 impl CaptureSource {
     pub fn label(self) -> &'static str {
         "Discord window"
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub struct Capture;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 impl Capture {
     pub async fn available_sources() -> Result<Vec<CaptureSource>> {
         Ok(vec![CaptureSource])
     }
 
     pub async fn start(_: CaptureSource) -> Result<Self> {
-        let result = media::command("call-notes-media").arg("check").output()?;
+        let result = media::command("power-word-quill-media")
+            .arg("check")
+            .output()?;
         if !result.status.success() {
-            return Err(std::io::Error::other(
-                String::from_utf8_lossy(&result.stderr).trim().to_string(),
-            )
-            .into());
+            let detail = String::from_utf8_lossy(&result.stderr);
+            let message = if detail.trim().is_empty() {
+                format!(
+                    "Discord window capture could not start ({}).",
+                    result.status
+                )
+            } else {
+                detail.trim().to_owned()
+            };
+            return Err(std::io::Error::other(message).into());
         }
         Ok(Self)
     }
@@ -121,7 +134,7 @@ impl Capture {
     }
 
     pub fn frames(&self, width: usize, height: usize) -> Command {
-        let mut command = media::command("call-notes-media");
+        let mut command = media::command("power-word-quill-media");
         command
             .arg("frames")
             .arg(width.to_string())
