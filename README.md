@@ -287,7 +287,24 @@ From a native arm64 shell on an Apple Silicon Mac, use the following commands at
 
 ### Prepare the Mac
 
-Install the Apple developer tools with the macOS 15 SDK or newer, Rust 1.100.0, Python 3, CMake and pkg-config. Both cross-builds use Ninja. Linux also uses Shaderc. Windows uses zip and unzip. Use a checkout path without spaces for the Mac FFmpeg build. With Nix and flakes enabled the scripts can resolve missing CMake, pkg-config, Ninja and Shaderc tools. With Homebrew and rustup use the following.
+Install Xcode or Command Line Tools with a macOS 15 SDK or newer. Use a checkout path without spaces for the Mac FFmpeg build. The GPUI frontend uses Rust. The bundled media helper still uses Apple's Swift compiler for AVFoundation, ScreenCaptureKit, Vision and PDFKit.
+
+On Apple Silicon with Nix flakes enabled, run these commands from the repository root. The shell uses Rust 1.100.0 from [GPUI's toolchain file](vendor/gpui/rust-toolchain.toml) and supplies Cargo, rustfmt, Clippy, rust-analyzer, Rust sources, Python 3, CMake, pkg-config and FFmpeg for playback tests. It keeps Apple's Clang, Swift compiler and SDK in use. No rustup override is required.
+
+```sh
+nix develop .
+cargo test --locked --manifest-path Desktop/Cargo.toml
+./scripts/build.sh macos-arm64
+exit
+```
+
+For Linux and Windows builds from the Mac, the separate cross shell adds Ninja, Shaderc and the four Rust target libraries. Substitute an individual target for `all` to build just that distribution.
+
+```sh
+nix develop .#cross --command ./scripts/build.sh all
+```
+
+The packaged `nix build .` and `nix run .` targets are for [Linux](#nixos). Alternatively, on a Mac with Homebrew, Python 3 and rustup, run the following.
 
 ```sh
 brew install cmake pkg-config ninja shaderc
