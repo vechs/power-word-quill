@@ -5,7 +5,7 @@ import SwiftUI
 
 final class TranscriptionQueue: @unchecked Sendable {
     // The Whisper context is opened, used, and freed on this queue.
-    private let queue = DispatchQueue(label: "local.callnotes.whisper", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "local.powerwordquill.classic.whisper", qos: .userInitiated)
     private let slots = DispatchSemaphore(value: 20)
     private var engine: WhisperEngine?
 

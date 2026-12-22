@@ -24,10 +24,10 @@ private struct BufferedDiscordAudio {
 
 final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     // Sample and timer state lives on queue. AVCaptureSession controls live on micControl.
-    private let queue = DispatchQueue(label: "local.callnotes.capture", qos: .userInitiated)
-    private let micControl = DispatchQueue(label: "local.callnotes.microphone", qos: .userInitiated)
-    private let indicatorQueue = DispatchQueue(label: "local.callnotes.speaker-indicators", qos: .userInitiated)
-    private let labelQueue = DispatchQueue(label: "local.callnotes.speaker-labels", qos: .utility)
+    private let queue = DispatchQueue(label: "local.powerwordquill.classic.capture", qos: .userInitiated)
+    private let micControl = DispatchQueue(label: "local.powerwordquill.classic.microphone", qos: .userInitiated)
+    private let indicatorQueue = DispatchQueue(label: "local.powerwordquill.classic.speaker-indicators", qos: .userInitiated)
+    private let labelQueue = DispatchQueue(label: "local.powerwordquill.classic.speaker-labels", qos: .utility)
     private let imageContext = CIContext()
     private let sessionStart: Date
     private let hostStart: TimeInterval
