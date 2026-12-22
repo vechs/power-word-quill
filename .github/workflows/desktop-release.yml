@@ -4,6 +4,7 @@ on:
   pull_request:
   workflow_dispatch:
   push:
+    branches: [main]
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
 
@@ -19,8 +20,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: Check desktop version and build routing
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check the release version
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 scripts/release-version.py "$GITHUB_REF_NAME"
+          else
+            python3 scripts/release-version.py
+          fi
+      - run: bash Tests/Build/hosts.sh
+
   build:
     name: Build ${{ matrix.target }}
+    needs: preflight
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: macos-26
     timeout-minutes: 120
     strategy:
@@ -36,13 +56,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Check the release version
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            python3 scripts/release-version.py "$GITHUB_REF_NAME"
-          else
-            python3 scripts/release-version.py
-          fi
       - name: Prepare the Apple Silicon build host
         run: bash .github/scripts/prepare-mac.sh "$TARGET"
       - name: Build the release archive
@@ -86,11 +99,10 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: bash .github/scripts/prepare-mac.sh verify
-      - name: Run the build routing and Rust suites
+      - name: Run the Rust suites
         env:
           CARGO_BUILD_JOBS: '3'
         run: |
-          bash Tests/Build/hosts.sh
           cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
           cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
           cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop
