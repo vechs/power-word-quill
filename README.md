@@ -206,7 +206,7 @@ In Obsidian’s Reading view or Live Preview, the player page uses a [native not
 
 During capture the generated page refreshes about once a minute using offline excerpts. Recording never starts an LLM. After recording drains, Power Word Quill refreshes the page with the final dialogue and matches related vault notes by unambiguous names and aliases. Generating new notes from **Chapters**, including with local Ollama, also updates the linked page. To publish an older session or retry a failed write, generate current notes and use **Export to Obsidian** on macOS or **Publish to Obsidian** on Linux. If Power Word Quill reports a conflict, preserve your edits by moving the conflicting generated file aside before retrying.
 
-The filename uses the session’s local start date and reverse position in the full campaign picker at first publication, starting at `001`. This number is independent of JSONL sequences. Later imports, merges and renames leave published filenames and links in place. Binning does not delete vault pages. **Transcript actions → Export to Obsidian** remains a separate standalone Markdown export.
+The filename uses the session’s local start date and reverse position in the full campaign picker at first publication, starting at `001`. This number is independent of JSONL sequences. Later imports, merges and renames leave published filenames and links in place. Moving a session to the Bin leaves both pages in place. When you empty the Bin, you can [keep, archive or delete the paired notes](#obsidian-notes-when-emptying-the-bin). **Transcript actions → Export to Obsidian** remains a separate standalone Markdown export.
 
 **Sync references.** Put Markdown (`.md` or `.markdown`), PDF or DOCX files anywhere under `Power Word Quill/References/`. The active campaign checks for changes about every five seconds. Each readable file becomes a separate document in **References**. PDF extraction uses PDFKit on macOS and Poppler’s `pdftotext` on Linux. Updating a file at the same path retains its display name and active status. Removing a file or disconnecting the vault removes its linked copy from the active library. Manual imports are independent. Source files are never changed. Extracted documents behave like other references, including in ZIP transfers and the context available to enabled assistant tools. The vault path stays on this device.
 
@@ -273,6 +273,18 @@ Consecutive sequences from the same speaker and actor share a panel. Speaker cor
 - **Empty the Bin.** Confirming **Empty** permanently removes all binned entries and sessions in this campaign from Power Word Quill. For individual entries, published JSONL and the underlying recording remain intact. Their words can still appear in the complete JSONL included in ZIP exports. For whole sessions the feed and session files are deleted. Audio still used by a surviving text-only merge is kept. This action cannot be undone.
 - **Merge sessions.** Choose **Merge** beside **Sessions**, name the new session and select at least two source sessions. Select **Merge audio** to join their recordings in capture order, with gaps between sessions removed. The new session keeps original entry timestamps and uses the latest original transcription date for sorting. It appears above regular sessions from that date. The originals stay in the campaign. If every source has both isolated tracks, the merged recording retains both. Including an older mixed-only source produces a mixed-only recording. A text-only merge can still play entries from their source recordings.
 - **Export to Obsidian.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited reference excerpts in the same note. The search field filters the view.
+
+### Obsidian notes when emptying the Bin
+
+In the GPUI desktop, open **Bin → Empty** in a campaign with a linked vault. Choose an action for each whole session before confirming **Permanently empty bin**. Individual transcript entries never trigger a note action. **Cancel** leaves everything in place.
+
+| Choice | Effect on that session’s notes |
+| --- | --- |
+| **Keep** (default) | Leave both notes where they are, even if the vault is offline. |
+| **Archive** | Move matching notes to `Archived/` at the vault root as `generated-<session-uuid>.md` and `player-<session-uuid>.md`. |
+| **Delete** | Permanently remove both matching notes, including your own writing in Player Notes. |
+
+Power Word Quill checks the session UUID in Markdown frontmatter under `Power Word Quill/Sessions/`, the legacy `Call Notes/Sessions/` and `Player Notes/Sessions/`. Files without a matching ID stay in place. Duplicate matches or an existing archive destination stop the operation. Choose **Keep** or resolve the conflict and retry. Archive preserves the file contents exactly, so embedded links to the old locations may need updating. The vault index skips `Archived/`.
 
 ### Transfer sessions between computers
 

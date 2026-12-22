@@ -79,6 +79,7 @@ impl Vocabulary {
                         || ![
                             crate::obsidian::CURRENT.folder,
                             crate::obsidian::LEGACY.folder,
+                            "Archived",
                         ]
                         .iter()
                         .any(|name| file == path.join(name))
