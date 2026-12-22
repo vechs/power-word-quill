@@ -1,10 +1,23 @@
 #!/bin/bash
-# Check the actual release files after ./scripts/build.sh all on Apple Silicon.
+# Check just the distributable archives, including a freshly extracted Mac app.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-app="dist/macos-arm64/Power Word Quill.app"
+dist=${1:-dist}
+version=$(python3 scripts/release-version.py)
+mkdir -p .build
+scratch=$(mktemp -d "$PWD/.build/check-package.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+check_digest() {
+    # Only hash the expected archive, even when validating downloaded artifacts.
+    local name=$1
+    (cd "$dist" && shasum -a 256 "$name" | cmp - "$name.sha256")
+}
+check_digest power-word-quill-macos-arm64.zip
+/usr/bin/ditto -x -k "$dist/power-word-quill-macos-arm64.zip" "$scratch"
+app="$scratch/Power Word Quill.app"
 codesign --verify --deep --strict "$app"
+test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
 test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = "Power Word Quill"
 test "$(plutil -extract CFBundleName raw "$app/Contents/Info.plist")" = "Power Word Quill"
 test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = PowerWordQuill
@@ -60,16 +73,15 @@ with tempfile.TemporaryDirectory() as temp:
             raise SystemExit(f"Invalid {extension} playback after seek")
 PYTHON
 
-mkdir -p .build
-scratch=$(mktemp -d "$PWD/.build/check-package.XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
 model="$app/Contents/Resources/ggml-small.en-q5_1.bin"
+echo "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30  $model" | shasum -a 256 -c -
 
 check_linux() {
     local arch=$1 name=power-word-quill-linux-$1 pkg
-    (cd dist && shasum -a 256 -c "$name.tar.gz.sha256")
-    /usr/bin/tar -xzf "dist/$name.tar.gz" -C "$scratch"
+    check_digest "$name.tar.gz"
+    /usr/bin/tar -xzf "$dist/$name.tar.gz" -C "$scratch"
     pkg="$scratch/$name"
+    test "$(cat "$pkg/VERSION")" = "$version"
     for binary in "$pkg/power-word-quill" "$pkg/tools/call-notes-pipewire-frames" "$pkg/lib/libCallWhisper.so"; do
         if [[ ! -x "$binary" ]]; then
             echo "Missing or incorrect Linux binary $binary" >&2
@@ -122,20 +134,23 @@ PYTHON
 
 check_windows() {
     local arch=$1 name=power-word-quill-windows-$1
-    (cd dist && shasum -a 256 -c "$name.zip.sha256")
-    python3 - "$name" "$arch" "$model" <<'PYTHON'
+    check_digest "$name.zip"
+    python3 - "$name" "$arch" "$model" "$dist" "$version" <<'PYTHON'
 from pathlib import Path
 from struct import unpack_from
 import sys
 from zipfile import ZipFile
 
-name, arch, model = sys.argv[1:]
-with ZipFile(f"dist/{name}.zip") as archive:
+name, arch, model, dist, version = sys.argv[1:]
+with ZipFile(Path(dist) / f"{name}.zip") as archive:
+    assert archive.testzip() is None, name
+    assert archive.read(f"{name}/VERSION").decode().strip() == version, name
     for binary in ["power-word-quill.exe", "CallWhisper.dll"]:
         path = f"{name}/{binary}"
         data = archive.read(path)
         if binary.endswith(".exe"):
             assert "Power Word Quill".encode("utf-16-le") in data, path
+            assert version.encode("utf-16-le") in data, path
             assert b"\x89PNG\r\n\x1a\n" in data, path
         assert data[:2] == b"MZ", path
         pe = unpack_from("<I", data, 0x3c)[0]
