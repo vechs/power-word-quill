@@ -3,13 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-    echo "Usage: ./scripts/build.sh [macos-arm64|linux-amd64|all] (default: macos-arm64)"
+    echo "Usage: ./scripts/build.sh [macos-arm64|macos-swift|linux-amd64|linux-arm64|windows-amd64|windows-arm64|all] (default: macos-arm64)"
 }
 
 if (( $# > 1 )); then usage >&2; exit 2; fi
 target=${1-macos-arm64}
 case "$target" in
-    macos-arm64|linux-amd64|all) ;;
+    macos-arm64|macos-swift|linux-amd64|linux-arm64|windows-amd64|windows-arm64|all) ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -42,5 +42,15 @@ fetch "${WHISPER_MODEL##*/}" https://huggingface.co/ggerganov/whisper.cpp/resolv
     bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30
 unpack "whisper-$version.tar.gz" "$WHISPER_SOURCE"
 
-if [[ "$target" != linux-amd64 ]]; then bash scripts/build-macos.sh; fi
-if [[ "$target" != macos-arm64 ]]; then bash scripts/build-linux.sh; fi
+case "$target" in
+    windows-*) bash scripts/build-windows-cross.sh "${target#windows-}" ;;
+    linux-*) bash scripts/build-linux.sh "${target#linux-}" ;;
+    macos-*) bash scripts/build-macos.sh "$target" ;;
+    all)
+        bash scripts/build-macos.sh macos-arm64
+        for arch in amd64 arm64; do
+            bash scripts/build-linux.sh "$arch"
+            bash scripts/build-windows-cross.sh "$arch"
+        done
+        ;;
+esac

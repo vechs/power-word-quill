@@ -78,7 +78,7 @@ struct SpeakerPreferences: View {
             } header: {
                 Text("Ignored Discord speakers")
             } footer: {
-                Text("Use the Discord display name. Call Notes skips new transcript entries when it recognizes that speaker.")
+                Text("Use the Discord display name. Power Word Quill skips new transcript entries when it recognizes that speaker.")
             }
             Section {
                 Toggle("Skip unidentified Discord audio", isOn: Binding(

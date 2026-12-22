@@ -1,0 +1,556 @@
+use super::*;
+
+impl Desktop {
+    pub(super) fn play_line(&mut self, line: Line, in_bin: bool, cx: &mut Context<Self>) {
+        if self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.id == line.session)
+        {
+            self.error = Some("This recording is still being saved.".into());
+            cx.notify();
+            return;
+        }
+        let Some(library) = self.library() else {
+            return;
+        };
+        let result = (|| {
+            let Some((path, offset)) = library.audio_location(&line, in_bin)? else {
+                return Err(
+                    io::Error::other("No audio recording is available for this entry.").into(),
+                );
+            };
+            Ok((path, offset))
+        })();
+        if let Some((path, offset)) = self.result(result, cx) {
+            self.pause_playback();
+            self.set_recording(line.session, path, cx);
+            self.seek_recording(offset);
+            self.toggle_playback(cx);
+        }
+    }
+
+    pub(super) fn set_recording(&mut self, session: Uuid, path: PathBuf, cx: &mut Context<Self>) {
+        if self
+            .playback
+            .as_ref()
+            .is_some_and(|audio| audio.path == path && audio.session == session)
+        {
+            return;
+        }
+        let separated = media::track_duration(&path);
+        if separated.is_none() {
+            // FFmpeg can be slow to inspect compressed recordings. Start
+            // playback immediately and populate the scrubber when it returns.
+            let source = path.clone();
+            let probe = self.runtime.spawn_blocking(move || {
+                let duration = media::recording_duration(&source).ok();
+                (source, duration)
+            });
+            cx.spawn(async move |this, cx| {
+                if let Ok((source, Some(duration))) = probe.await {
+                    let _ = this.update(cx, |view, cx| {
+                        if let Some(audio) = &mut view.playback
+                            && audio.session == session
+                            && audio.path == source
+                        {
+                            audio.duration = duration;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+        self.playback = Some(Playback {
+            separated: separated.is_some(),
+            session,
+            path,
+            duration: separated.unwrap_or(f64::INFINITY),
+            position: 0.,
+            started: None,
+        });
+    }
+
+    pub(super) fn select_recording(&mut self, cx: &mut Context<Self>) {
+        self.load_cast(None, cx);
+        self.selection = Default::default();
+        self.pause_playback();
+        self.playback = None;
+        self.ensure_recording(cx);
+    }
+
+    pub(super) fn ensure_recording(&mut self, cx: &mut Context<Self>) {
+        let Some(library) = self.library() else {
+            self.pause_playback();
+            self.playback = None;
+            return;
+        };
+        if self.playback.as_ref().is_some_and(|audio| {
+            audio.path.starts_with(&library.folder)
+                && self.session.is_none_or(|id| id == audio.session)
+        }) {
+            return;
+        }
+        self.pause_playback();
+        self.playback = None;
+        if let Some(data) = &self.transcript {
+            let recording = library.initial_recording(
+                data,
+                self.session,
+                self.live.as_ref().map(|live| live.id),
+            );
+            if let Some(Some((session, path))) = self.result(recording, cx) {
+                self.set_recording(session, path, cx);
+            }
+        }
+    }
+
+    pub(super) fn pause_playback(&mut self) {
+        if let Some(playback) = &mut self.playback {
+            playback.position = playback.waypoint();
+            playback.started = None;
+        }
+        self.player = None;
+    }
+
+    pub(super) fn seek_recording(&mut self, at: f64) {
+        if let Some(playback) = &mut self.playback {
+            playback.position = at.clamp(0., playback.duration);
+        }
+    }
+
+    pub(super) fn seek_playback_at(&mut self, position: f64, cx: &mut Context<Self>) {
+        let playing = self.player.is_some();
+        self.pause_playback();
+        self.seek_recording(position);
+        if playing {
+            self.toggle_playback(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn step_playback(&mut self, direction: i32, cx: &mut Context<Self>) {
+        if let Some(queue) = &self.review_queue {
+            let Some(selected) = queue.selected else {
+                return;
+            };
+            let Some(index) = queue.findings.iter().position(|item| item.id == selected) else {
+                return;
+            };
+            let target = index as i32 + direction;
+            if target >= 0 {
+                if let Some(item) = queue.findings.get(target as usize) {
+                    self.select_review(item.id, self.player.is_some(), cx);
+                }
+            }
+            return;
+        }
+        let (Some(playback), Some(data), Some(library)) =
+            (&self.playback, &self.transcript, self.library())
+        else {
+            return;
+        };
+        let position = playback.waypoint();
+        let mut locate = library.audio_lookup(false);
+        let entries: Vec<_> = data
+            .display_rows(Some(playback.session))
+            .filter(|line| !data.binned.contains(&line.id))
+            .filter_map(|line| {
+                locate(line)
+                    .ok()
+                    .flatten()
+                    .map(|(path, offset)| (line, path, offset))
+            })
+            .collect();
+        let current = entries
+            .iter()
+            .rposition(|(_, path, offset)| *path == playback.path && *offset <= position + 0.01)
+            .map(|i| i as i32)
+            .or_else(|| {
+                entries
+                    .iter()
+                    .position(|(_, path, _)| *path == playback.path)
+                    .map(|i| i as i32 - 1)
+            });
+        let Some(target) = current
+            .map(|index| index + direction)
+            .filter(|&index| index >= 0)
+            .and_then(|index| entries.get(index as usize))
+        else {
+            return;
+        };
+        let (line, path, offset) = (target.0.clone(), target.1.clone(), target.2);
+        let playing = self.player.is_some();
+        self.pause_playback();
+        self.set_recording(line.session, path, cx);
+        self.seek_recording(offset);
+        if playing {
+            self.toggle_playback(cx);
+        }
+        self.session = Some(line.session);
+        self.load_cast(None, cx);
+        self.jump_to_entry(line.id, cx);
+    }
+
+    pub(super) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+        if self.player.is_some() {
+            self.pause_playback();
+        } else if let Some(playback) = &mut self.playback {
+            if playback.position + 0.05 >= playback.duration {
+                playback.position = 0.;
+            }
+            if self.devices.as_ref().is_some_and(|d| {
+                self.settings
+                    .output_device
+                    .as_ref()
+                    .is_some_and(|target| !d.outputs.contains_key(target))
+            }) {
+                self.error =
+                    Some("Selected output unavailable. Choose another output in Settings.".into());
+                cx.notify();
+                return;
+            }
+            let result = media::play(
+                &playback.path,
+                playback.position,
+                self.settings.output_device.as_deref(),
+                self.mixer.clone(),
+            );
+            self.player = self.result(result, cx);
+            if self.player.is_some() {
+                if let Some(playback) = &mut self.playback {
+                    playback.started = Some(Instant::now());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn update_playback(&mut self, cx: &mut Context<Self>) {
+        if let Some(player) = &mut self.player {
+            match player.finished() {
+                Ok(false) => {}
+                Ok(true) => self.pause_playback(),
+                Err(error) => {
+                    self.player = None;
+                    if let Some(playback) = &mut self.playback {
+                        playback.started = None;
+                    }
+                    self.error = Some(error.to_string());
+                }
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn jump_to_playback(&mut self, cx: &mut Context<Self>) {
+        let (Some(audio), Some(data), Some(library)) =
+            (&self.playback, &self.transcript, self.library())
+        else {
+            return;
+        };
+        let position = audio.waypoint();
+        let mut locate = library.audio_lookup(false);
+        let queued: BTreeMap<_, _> = self
+            .review_queue
+            .iter()
+            .flat_map(|queue| queue.findings.iter())
+            .enumerate()
+            .map(|(index, item)| (item.id, index))
+            .collect();
+        let mut review: Option<(Uuid, usize, f64)> = None;
+        let mut prior: Option<(Uuid, f64)> = None;
+        let mut upcoming: Option<(Uuid, f64)> = None;
+        for line in data
+            .display_rows(Some(audio.session))
+            .filter(|line| !data.binned.contains(&line.id))
+        {
+            if let Ok(Some((path, offset))) = locate(line) {
+                if path != audio.path {
+                    continue;
+                }
+                if offset <= position
+                    && let Some(index) = queued.get(&line.id)
+                    && review.is_none_or(|(_, _, best)| offset >= best)
+                {
+                    review = Some((line.id, *index, offset));
+                }
+                if offset <= position && prior.is_none_or(|(_, best)| offset > best) {
+                    prior = Some((line.id, offset));
+                } else if offset > position && upcoming.is_none_or(|(_, best)| offset < best) {
+                    upcoming = Some((line.id, offset));
+                }
+            }
+        }
+        if let Some((id, index, _)) = review
+            && let Some(queue) = &mut self.review_queue
+        {
+            queue.selected = Some(id);
+            self.review_scroll.scroll_to_reveal_item(index);
+        }
+        if let Some((id, _)) = prior.or(upcoming) {
+            if self.review_queue.is_none() {
+                self.session = Some(audio.session);
+                self.load_cast(None, cx);
+            }
+            self.page = Page::Transcript;
+            self.jump_to_entry(id, cx);
+        }
+    }
+
+    pub(super) fn set_gain(&mut self, x: gpui::Pixels, cx: &mut Context<Self>) {
+        let Some((index, bounds)) = self.gain_drag else {
+            return;
+        };
+        if bounds.size.width <= px(0.) {
+            return;
+        }
+        let fraction = ((x - bounds.left()) / bounds.size.width).clamp(0., 1.);
+        self.mixer.lock().unwrap_or_else(|e| e.into_inner()).gain[index] =
+            (fraction * 100.).round() as u8;
+        cx.notify();
+    }
+
+    fn gain_control(&self, index: usize, enabled: bool, cx: &Context<Self>) -> Div {
+        let levels = *self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let gain = levels.gain[index];
+        let muted = levels.muted[index];
+        let name = ["Mic", "Discord"][index];
+        let help = match (index, muted) {
+            (0, false) => "Mute Mic",
+            (0, true) => "Unmute Mic",
+            (_, false) => "Mute Discord",
+            (_, true) => "Unmute Discord",
+        };
+        let bounds = Rc::new(Cell::new(gpui::Bounds::default()));
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_1()
+            .min_w(px(190.))
+            .child(
+                tool_button(
+                    ("mute-track", index),
+                    if muted { "muted.svg" } else { "volume.svg" },
+                    help,
+                )
+                .tab_stop(enabled)
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(label(name))
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    let mut mixer = v.mixer.lock().unwrap_or_else(|e| e.into_inner());
+                    mixer.muted[index] = !mixer.muted[index];
+                    cx.notify();
+                })),
+            )
+            .child(
+                slider(
+                    ("gain-track", index),
+                    f32::from(gain) / 100.,
+                    muted,
+                    bounds.clone(),
+                )
+                .when(enabled, |track| track.track_focus(&self.gain_focus[index]))
+                .aria_label(format!("{name} volume"))
+                .aria_min_numeric_value(0.)
+                .aria_max_numeric_value(100.)
+                .aria_numeric_value(f64::from(gain))
+                .aria_numeric_value_step(5.)
+                .on_key_down(cx.listener(move |v, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.modifiers.modified() {
+                        return;
+                    }
+                    let mut mixer = v.mixer.lock().unwrap_or_else(|e| e.into_inner());
+                    let level = &mut mixer.gain[index];
+                    *level = match event.keystroke.key.as_str() {
+                        "left" | "down" => level.saturating_sub(5),
+                        "right" | "up" => level.saturating_add(5).min(100),
+                        "home" => 0,
+                        "end" => 100,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                        v.gain_drag = Some((index, bounds.get()));
+                        v.set_gain(event.position.x, cx);
+                    }),
+                ),
+            )
+            .child(
+                label(if muted {
+                    "Muted".into()
+                } else {
+                    format!("{gain}%")
+                })
+                .w(px(42.))
+                .text_right(),
+            )
+    }
+
+    pub(super) fn recording_controls(
+        &self,
+        review: bool,
+        cx: &Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let playback = self.playback.as_ref()?;
+        let position = playback.waypoint();
+        let bounds = Rc::new(Cell::new(gpui::Bounds::default()));
+        let enabled = self.review_queue.is_some() == review && self.dialog.is_none();
+        let (icon, title) = if self.player.is_some() {
+            ("pause.svg", "Pause recording")
+        } else {
+            ("play.svg", "Play recording")
+        };
+        let bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_2()
+            .child(
+                tool_button("recording-play", icon, title)
+                    .tab_stop(enabled)
+                    .on_click(cx.listener(|view, _, _, cx| view.toggle_playback(cx))),
+            )
+            .child(
+                label(if playback.separated {
+                    "Recording"
+                } else {
+                    "Mixed recording"
+                })
+                .flex_none(),
+            )
+            .child(label(clock(position)).flex_none())
+            .when(playback.duration.is_finite(), |bar| {
+                bar.child(
+                    slider(
+                        "recording-position",
+                        (position / playback.duration) as f32,
+                        false,
+                        bounds.clone(),
+                    )
+                    .focusable()
+                    .tab_stop(enabled)
+                    .aria_label("Recording position")
+                    .aria_min_numeric_value(0.)
+                    .aria_max_numeric_value(playback.duration)
+                    .aria_numeric_value(position)
+                    .aria_value(clock(position))
+                    .on_key_down(cx.listener(|v, event: &KeyDownEvent, _, cx| {
+                        if event.keystroke.key == "space"
+                            && !event.keystroke.modifiers.modified()
+                            && !event.is_held
+                        {
+                            v.toggle_playback(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                            let bounds = bounds.get();
+                            if bounds.size.width <= px(0.) {
+                                return;
+                            }
+                            let fraction = (event.position.x - bounds.left()) / bounds.size.width;
+                            if let Some(playback) = &view.playback {
+                                view.seek_playback_at(playback.duration * f64::from(fraction), cx);
+                            }
+                        }),
+                    ),
+                )
+                .child(label(clock(playback.duration)).flex_none())
+            })
+            .child(
+                tool_button("jump-playback", "jump.svg", "Jump to playback position")
+                    .tab_stop(enabled)
+                    .on_click(cx.listener(|view, _, _, cx| view.jump_to_playback(cx))),
+            );
+        Some(
+            div()
+                .id(("recording-controls", usize::from(review)))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .px_3()
+                .py_1()
+                .when(playback.separated, |controls| {
+                    controls.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_x_4()
+                            .child(self.gain_control(0, enabled, cx))
+                            .child(self.gain_control(1, enabled, cx)),
+                    )
+                })
+                .child(bar),
+        )
+    }
+}
+
+fn slider(
+    id: impl Into<gpui::ElementId>,
+    fraction: f32,
+    muted: bool,
+    bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
+) -> Stateful<Div> {
+    let fraction = gpui::relative(fraction.clamp(0., 1.));
+    let tint = color(if muted { MUTED } else { ACCENT });
+    div()
+        .id(id)
+        .role(Role::Slider)
+        .flex_1()
+        .min_w(px(44.))
+        .relative()
+        .h(px(20.))
+        .rounded_md()
+        .focus_visible(|s| s.bg(color(SELECTED)))
+        .cursor_pointer()
+        .child(
+            gpui::canvas(move |rect, _, _| bounds.set(rect), |_, _, _, _| {})
+                .absolute()
+                .size_full(),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(8.))
+                .w_full()
+                .h(px(4.))
+                .rounded_full()
+                .bg(color(BORDER))
+                .child(div().w(fraction).h_full().rounded_full().bg(tint)),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(fraction)
+                .ml(px(-5.))
+                .top(px(5.))
+                .size(px(10.))
+                .rounded_full()
+                .bg(tint),
+        )
+}
+
+fn clock(seconds: f64) -> String {
+    let seconds = seconds as u64;
+    if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}

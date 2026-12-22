@@ -2,16 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Call Notes</string>
-    <key>CFBundleDisplayName</key><string>Call Notes</string>
-    <key>CFBundleExecutable</key><string>CallNotes</string>
+    <key>CFBundleName</key><string>Power Word Quill</string>
+    <key>CFBundleDisplayName</key><string>Power Word Quill</string>
+    <key>CFBundleExecutable</key><string>PowerWordQuill</string>
+    <key>CFBundleIconFile</key><string>PowerWordQuill.icns</string>
     <key>CFBundleIdentifier</key><string>local.callnotes.discord</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>2.1.2</string>
     <key>CFBundleVersion</key><string>14</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
-    <key>NSMicrophoneUsageDescription</key><string>Call Notes transcribes and records your microphone and Discord audio locally during a session you start.</string>
-    <key>NSAudioCaptureUsageDescription</key><string>Call Notes transcribes and records the audio played by your Discord call.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Power Word Quill transcribes and records your microphone and Discord audio locally during a session you start.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Power Word Quill transcribes and records the audio played by your Discord call.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

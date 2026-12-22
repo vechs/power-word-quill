@@ -676,13 +676,13 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
         let index: Index = serde_json::from_str(&text(&mut zip, INDEX)?)?;
         if index.version != VERSION {
             return Err(invalid(
-                "Unsupported Call Notes ZIP version. Update Call Notes and try again.",
+                "Unsupported Power Word Quill ZIP version. Update Power Word Quill and try again.",
             ));
         }
         index
     };
     if index.sessions.is_empty() {
-        return Err(invalid("No Call Notes sessions found in this ZIP."));
+        return Err(invalid("No Power Word Quill sessions found in this ZIP."));
     }
     archive::directory(root)?;
     let stage = tempfile::tempdir_in(root)?;

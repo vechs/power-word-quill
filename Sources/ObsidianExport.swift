@@ -19,10 +19,10 @@ struct ObsidianExport {
         let localTime = DateFormatter()
         localTime.timeStyle = .medium
         let multipleSessions = sessions.count > 1
-        filename = multipleSessions ? "Call Notes - Transcript history"
-            : "Call Notes - \(filenameDate.string(from: first.sessionStart))"
+        filename = multipleSessions ? "Power Word Quill - Transcript history"
+            : "Power Word Quill - \(filenameDate.string(from: first.sessionStart))"
 
-        var parts = [multipleSessions ? "# Call Notes transcript history\n" : "# Call Notes transcript\n"]
+        var parts = [multipleSessions ? "# Power Word Quill transcript history\n" : "# Power Word Quill transcript\n"]
         var citations: [String: ReferenceSection] = [:]
         for session in sessions {
             guard let firstLine = session.first else { continue }

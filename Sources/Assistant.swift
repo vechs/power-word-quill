@@ -265,7 +265,7 @@ struct AssistantSettings: View {
                 }.fixedSize()
             }
             if ai.provider == .ollama {
-                Text("Start Ollama on this Mac and install the chosen model first. Call Notes contacts localhost only when asked. For less memory pressure, wait until recording finishes.")
+                Text("Start Ollama on this Mac and install the chosen model first. Power Word Quill contacts localhost only when asked. For less memory pressure, wait until recording finishes.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 SecureField("API key", text: $key)

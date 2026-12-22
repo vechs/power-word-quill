@@ -157,7 +157,7 @@ final class CallAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
 
     private func startMicrophone(uid: String) throws {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            throw AppError.message("Allow Call Notes in Privacy & Security → Microphone.")
+            throw AppError.message("Allow Power Word Quill in Privacy & Security → Microphone.")
         }
         guard let device = AVCaptureDevice(uniqueID: uid), device.isConnected, device.hasMediaType(.audio) else {
             throw AppError.message("Reconnect the microphone or choose another input in Settings.")

@@ -53,7 +53,7 @@ pub(super) fn listen(folder: &Path, port: u16) -> StorageResult<Value> {
         let context = scope.clone();
         let listener = server.clone();
         thread::Builder::new()
-            .name("Call Notes MCP".into())
+            .name("Power Word Quill MCP".into())
             .spawn(move || {
                 while let Ok(request) = listener.recv() {
                     let Some(active) = context.lock().unwrap().clone() else {

@@ -86,7 +86,7 @@ struct AudioDevicePickers: View {
     var body: some View {
         picker("Input", selection: $devices.input, choices: devices.inputs)
         picker("Output", selection: $devices.output, choices: devices.outputs)
-        Text("Input records your microphone. Output plays Call Notes recordings. Discord uses its own output settings.")
+        Text("Input records your microphone. Output plays Power Word Quill recordings. Discord uses its own output settings.")
             .font(.caption).foregroundStyle(.secondary)
     }
 

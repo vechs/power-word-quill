@@ -19,7 +19,7 @@ struct SpeakerPanel: View {
             } else if call.capturePaused {
                 Text("Speaker detection is paused.").font(.callout).foregroundStyle(.secondary)
             } else if let image = preview.image {
-                Text("Keep Discord’s voice roster or call tiles visible. Call Notes reads names beside active speaking rings automatically.")
+                Text("Keep Discord’s voice roster or call tiles visible. Power Word Quill reads names beside active speaking rings automatically.")
                     .font(.callout).foregroundStyle(.secondary)
                 Text(detectionStatus).font(.caption).foregroundStyle(.secondary)
                 if call.ignoredSpeakers.skipsUnidentified {

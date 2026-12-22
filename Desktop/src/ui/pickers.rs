@@ -1,0 +1,941 @@
+//! One window-level menu for every picker. Opening a list never reflows the transcript
+//! or a dialog. Build choices only on open, not once per visible transcript entry.
+use super::*;
+use call_notes_backend::assistant::PROVIDERS;
+use gpui::{
+    Anchor, Bounds, Pixels, ScrollStrategy, UniformListScrollHandle, anchored, canvas, point,
+    uniform_list,
+};
+
+const ROW_HEIGHT: f32 = 26.;
+const VISIBLE_ROWS: usize = 10;
+const PREFIX_TIMEOUT: Duration = Duration::from_millis(800);
+
+type Pick = Box<dyn FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>)>;
+
+struct Choice {
+    title: String,
+    current: bool,
+    separator: bool,
+    bin_session: Option<Uuid>,
+    pick: Pick,
+}
+
+impl Choice {
+    fn new(
+        title: impl Into<String>,
+        pick: impl FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            current: false,
+            separator: false,
+            bin_session: None,
+            pick: Box::new(pick),
+        }
+    }
+
+    fn current(mut self, current: bool) -> Self {
+        self.current = current;
+        self
+    }
+}
+
+#[derive(Default)]
+struct Cursor {
+    index: usize,
+    bin: bool,
+    prefix: String,
+    typed: Option<Instant>,
+    actor_filter: Option<ActorFilter>,
+}
+
+/// Actor searches stay active until edited or the menu closes. Keep callbacks
+/// in the original list and translate only the visible row numbers.
+struct ActorFilter {
+    query: String,
+    names: Vec<String>,
+    rows: Vec<usize>,
+}
+
+impl ActorFilter {
+    fn new(choices: &[Choice]) -> Self {
+        Self {
+            query: String::new(),
+            names: choices
+                .iter()
+                .skip(1)
+                .map(|c| c.title.to_lowercase())
+                .collect(),
+            rows: (0..choices.len()).collect(),
+        }
+    }
+
+    fn update(&mut self, text: Option<&str>) {
+        if let Some(text) = text {
+            self.query.push_str(text);
+        } else {
+            self.query.pop();
+        }
+        self.rows.clear();
+        let query = self.query.to_lowercase();
+        // Row zero clears the assignment. It isn't an actor named "No actor".
+        if query.is_empty() {
+            self.rows.push(0);
+        }
+        for (index, name) in self.names.iter().enumerate() {
+            if name.contains(&query) {
+                self.rows.push(index + 1);
+            }
+        }
+        if !query.is_empty() {
+            self.rows
+                .sort_by_key(|&i| !self.names[i - 1].starts_with(&query));
+        }
+    }
+}
+
+impl Cursor {
+    fn count(&self, choices: &[Choice]) -> usize {
+        self.actor_filter
+            .as_ref()
+            .map_or(choices.len(), |f| f.rows.len())
+    }
+
+    fn original(&self, index: usize) -> Option<usize> {
+        match &self.actor_filter {
+            Some(filter) => filter.rows.get(index).copied(),
+            None => Some(index),
+        }
+    }
+
+    fn filter_actors(&mut self, text: Option<&str>) {
+        if let Some(filter) = &mut self.actor_filter {
+            filter.update(text);
+            self.index = 0;
+        }
+    }
+
+    fn navigate(&mut self, key: &str, choices: &[Choice]) {
+        let count = self.count(choices);
+        if count == 0 {
+            return;
+        }
+        self.prefix.clear();
+        self.bin = key == "right"
+            && self.actor_filter.is_none()
+            && choices[self.index].bin_session.is_some();
+        self.index = match key {
+            "down" => (self.index + 1) % count,
+            "up" => (self.index + count - 1) % count,
+            "home" => 0,
+            "end" => count - 1,
+            "pageup" => self.index.saturating_sub(VISIBLE_ROWS),
+            "pagedown" => (self.index + VISIBLE_ROWS).min(count - 1),
+            _ => self.index,
+        };
+    }
+
+    fn typeahead(&mut self, text: &str, now: Instant, choices: &[Choice]) {
+        if self.actor_filter.is_some() {
+            self.filter_actors(Some(text));
+            return;
+        }
+        if self
+            .typed
+            .is_none_or(|last| now.duration_since(last) >= PREFIX_TIMEOUT)
+        {
+            self.prefix.clear();
+        }
+        self.typed = Some(now);
+        self.bin = false;
+        self.prefix.push_str(&text.to_lowercase());
+        // Unnamed sessions can start with a space-padded day. Compare only the
+        // typed characters, without allocating a lowercase copy of every label.
+        let length = self.prefix.chars().count();
+        if let Some(index) = choices.iter().position(|choice| {
+            choice
+                .title
+                .trim_start()
+                .chars()
+                .flat_map(char::to_lowercase)
+                .take(length)
+                .eq(self.prefix.chars())
+        }) {
+            self.index = index;
+        }
+    }
+}
+
+pub(super) struct Picker {
+    menu: Menu,
+    anchor: Bounds<Pixels>,
+    focus: FocusHandle,
+    restore: FocusHandle,
+    scroll: UniformListScrollHandle,
+    choices: Vec<Choice>,
+    cursor: Cursor,
+}
+
+fn printable(event: &KeyDownEvent) -> Option<&str> {
+    let stroke = &event.keystroke;
+    if stroke.modifiers.control || stroke.modifiers.platform || stroke.modifiers.function {
+        return None;
+    }
+    if stroke.key == "space" {
+        return Some(" ");
+    }
+    let text = stroke.key_char.as_deref().unwrap_or(&stroke.key);
+    (text.chars().count() == 1 && !text.chars().any(char::is_control)).then_some(text)
+}
+
+impl Desktop {
+    pub(super) fn picker(
+        &self,
+        menu: Menu,
+        trigger: Stateful<Div>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        // GPUI's mouse ClickEvent supplies a pointer position, not the control's bounds.
+        // Measure the control, so a keyboard activation has the exact same anchor.
+        let bounds = Rc::new(Cell::new(Bounds::default()));
+        let measure = bounds.clone();
+        let key_bounds = bounds.clone();
+        let key_menu = menu.clone();
+        trigger
+            .aria_expanded(self.menu.as_ref().is_some_and(|picker| picker.menu == menu))
+            .relative()
+            .child(
+                canvas(move |area, _, _| measure.set(area), |_, _, _, _| {})
+                    .absolute()
+                    .inset_0(),
+            )
+            .on_key_down(cx.listener(move |v, event: &KeyDownEvent, window, cx| {
+                let key = &event.keystroke.key;
+                if !event.keystroke.modifiers.modified() && matches!(key.as_str(), "up" | "down") {
+                    v.open_picker(key_menu.clone(), key_bounds.get(), window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if key != "space" && printable(event).is_some() {
+                    v.open_picker(key_menu.clone(), key_bounds.get(), window, cx);
+                    v.picker_key(event, window, cx);
+                }
+            }))
+            .on_click(cx.listener(move |v, _, window, cx| {
+                v.open_picker(menu.clone(), bounds.get(), window, cx);
+                cx.stop_propagation();
+            }))
+    }
+
+    fn open_picker(
+        &mut self,
+        menu: Menu,
+        anchor: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let choices = self.choices(&menu, cx);
+        let actor_filter = matches!(menu, Menu::Actor(_) | Menu::EditActor | Menu::BatchActor)
+            .then(|| ActorFilter::new(&choices));
+        let index = choices
+            .iter()
+            .position(|choice| choice.current)
+            .unwrap_or(0);
+        let scroll = UniformListScrollHandle::new();
+        if index != 0 {
+            scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        }
+        let restore = window.focused(cx).unwrap_or_else(|| self.focus.clone());
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        self.menu = Some(Picker {
+            menu,
+            anchor,
+            focus,
+            restore,
+            scroll,
+            choices,
+            cursor: Cursor {
+                index,
+                actor_filter,
+                ..Default::default()
+            },
+        });
+        cx.notify();
+    }
+
+    fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Picker> {
+        let picker = self.menu.take()?;
+        window.focus(&picker.restore, cx);
+        cx.notify();
+        Some(picker)
+    }
+
+    fn choose(&mut self, index: usize, bin: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.menu.as_ref().and_then(|p| p.cursor.original(index)) else {
+            return;
+        };
+        let Some(mut picker) = self.close_picker(window, cx) else {
+            return;
+        };
+        if index >= picker.choices.len() {
+            return;
+        }
+        let choice = picker.choices.swap_remove(index);
+        if bin {
+            if let Some(id) = choice.bin_session {
+                self.bin_session(id, true, cx);
+            }
+        } else {
+            (choice.pick)(self, window, cx);
+        }
+    }
+
+    pub(super) fn picker_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(picker) = &mut self.menu else {
+            return false;
+        };
+        let key = &event.keystroke.key;
+        let cursor = &mut picker.cursor;
+        match key.as_str() {
+            "escape" => {
+                self.close_picker(window, cx);
+            }
+            "tab" => {
+                self.close_picker(window, cx);
+                self.move_focus(event.keystroke.modifiers.shift, window, cx);
+            }
+            "enter" => {
+                let (index, bin) = (cursor.index, cursor.bin);
+                if !event.is_held {
+                    self.choose(index, bin, window, cx);
+                }
+            }
+            "backspace" if cursor.actor_filter.is_some() => {
+                cursor.filter_actors(None);
+                picker.scroll = UniformListScrollHandle::new();
+                cx.notify();
+            }
+            "up" | "down" | "home" | "end" | "pageup" | "pagedown" | "left" | "right" => {
+                cursor.navigate(key, &picker.choices);
+                picker
+                    .scroll
+                    .scroll_to_item(cursor.index, ScrollStrategy::Nearest);
+                cx.notify();
+            }
+            _ => {
+                if let Some(text) = printable(event) {
+                    cursor.typeahead(text, Instant::now(), &picker.choices);
+                    if cursor.actor_filter.is_some() {
+                        picker.scroll = UniformListScrollHandle::new();
+                    } else {
+                        picker
+                            .scroll
+                            .scroll_to_item(cursor.index, ScrollStrategy::Nearest);
+                    }
+                    cx.notify();
+                }
+            }
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        true
+    }
+
+    fn picker_row(&self, index: usize, cx: &Context<Self>) -> Option<Div> {
+        let picker = self.menu.as_ref()?;
+        let original = picker.cursor.original(index)?;
+        let choice = picker.choices.get(original)?;
+        let active = picker.cursor.index == index;
+        let title = choice.title.clone();
+        Some(
+            div()
+                .h(px(ROW_HEIGHT))
+                .flex()
+                .items_center()
+                .gap_1()
+                .when(choice.separator, |row| {
+                    row.border_t_1().border_color(color(BORDER))
+                })
+                .child(
+                    menu_item(("choice", original), title.clone())
+                        .role(Role::MenuItem)
+                        .tab_stop(false)
+                        .aria_selected(choice.current)
+                        .aria_position_in_set(index + 1)
+                        .aria_size_of_set(picker.cursor.count(&picker.choices))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .when(choice.current, |item| item.text_color(color(ACCENT)))
+                        .when(active && !picker.cursor.bin, |item| {
+                            item.bg(color(BORDER))
+                                .border_l_2()
+                                .border_color(color(ACCENT))
+                                .aria_active_descendant()
+                        })
+                        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into())
+                        .on_click(
+                            cx.listener(move |v, _, window, cx| v.choose(index, false, window, cx)),
+                        ),
+                )
+                .when(choice.bin_session.is_some(), |row| {
+                    row.child(
+                        tool_button(("choice-bin", index), "bin.svg", "Bin session")
+                            .tab_stop(false)
+                            .when(active && picker.cursor.bin, |b| {
+                                b.bg(color(BORDER)).aria_active_descendant()
+                            })
+                            .on_click(cx.listener(move |v, _, window, cx| {
+                                v.choose(index, true, window, cx)
+                            })),
+                    )
+                }),
+        )
+    }
+
+    pub(super) fn render_picker(&self, cx: &Context<Self>) -> Option<Div> {
+        let picker = self.menu.as_ref()?;
+        let count = picker.cursor.count(&picker.choices);
+        let width = match picker.menu {
+            Menu::Sessions => 350.,
+            Menu::Campaigns
+            | Menu::EditCampaign
+            | Menu::TranscriptActions
+            | Menu::InputDevice
+            | Menu::OutputDevice => 310.,
+            _ => 232.,
+        };
+        let list = card()
+            .id("picker-options")
+            .role(Role::Menu)
+            .track_focus(&picker.focus)
+            .w(px(width).max(picker.anchor.size.width))
+            .shadow_lg()
+            .p_1()
+            .occlude()
+            .on_action(cx.listener(|v, _: &crate::NextControl, window, cx| {
+                v.close_picker(window, cx);
+                v.move_focus(false, window, cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|v, _: &crate::PreviousControl, window, cx| {
+                v.close_picker(window, cx);
+                v.move_focus(true, window, cx);
+                cx.stop_propagation();
+            }))
+            .when_some(picker.cursor.actor_filter.as_ref(), |list, filter| {
+                let text = if filter.query.is_empty() {
+                    "Type to filter actors…".to_owned()
+                } else {
+                    format!("Filter · {}", filter.query)
+                };
+                list.child(label(text).px_2().py_1().truncate())
+            })
+            .when(count == 0, |list| {
+                let message = if picker.cursor.actor_filter.is_some() {
+                    "No matching actors"
+                } else {
+                    "Add channel members in Campaign Settings."
+                };
+                list.child(label(message).p_2().whitespace_normal())
+            })
+            .when(count > 0, |list| {
+                // An actor catalogue or a campaign's session list can span hundreds of entries.
+                list.child(
+                    uniform_list(
+                        "picker-rows",
+                        count,
+                        cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
+                            range
+                                .filter_map(|index| view.picker_row(index, cx))
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .track_scroll(&picker.scroll)
+                    .w_full()
+                    .h(px(ROW_HEIGHT * count.min(VISIBLE_ROWS) as f32)),
+                )
+            })
+            .when(picker.menu == Menu::TranscriptActions, |list| {
+                list.child(
+                    label(concat!(
+                        "ZIP includes members, actors, full references, audio and JSONL history, ",
+                        "including hidden entries."
+                    ))
+                    .px_2()
+                    .py_1()
+                    .whitespace_normal(),
+                )
+            });
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .child(div().absolute().inset_0().occlude().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, window, cx| {
+                        window.prevent_default();
+                        v.close_picker(window, cx);
+                        cx.stop_propagation();
+                    }),
+                ))
+                .child(
+                    anchored()
+                        .attach(picker.anchor, Anchor::BottomLeft)
+                        .offset(point(px(0.), px(3.)))
+                        .snap_to_window_with_margin(px(6.))
+                        .child(list),
+                ),
+        )
+    }
+
+    fn actor_options(&self, menu: &Menu) -> Vec<String> {
+        let Some(cast) = &self.cast else {
+            return Vec::new();
+        };
+        if *menu == Menu::BatchActor {
+            let Some(data) = &self.transcript else {
+                return Vec::new();
+            };
+            let sessions = data
+                .display_rows(self.session)
+                .filter(|line| self.selection.contains(line.id) && !data.binned.contains(&line.id))
+                .map(|line| line.session)
+                .collect::<BTreeSet<_>>();
+            return cast.shared_actors(sessions);
+        }
+        let id = match (menu, &self.dialog) {
+            (Menu::Actor(id), _) | (Menu::EditActor, Some(Dialog::Edit { id, .. })) => *id,
+            _ => return Vec::new(),
+        };
+        cast.shared_actors(self.line(id).map(|line| line.session))
+    }
+
+    fn choices(&self, menu: &Menu, cx: &Context<Self>) -> Vec<Choice> {
+        let mut choices = Vec::new();
+        match menu {
+            Menu::EditCampaign => {
+                for campaign in &self.campaigns {
+                    let id = campaign.id;
+                    choices.push(
+                        Choice::new(campaign.name.clone(), move |v, window, cx| {
+                            v.campaign_dialog(Some(id), window, cx)
+                        })
+                        .current(self.active == Some(id)),
+                    );
+                }
+            }
+            Menu::Codec | Menu::Acceleration | Menu::SubmitKey => {
+                let Some(Dialog::Settings { draft, .. }) = &self.dialog else {
+                    return choices;
+                };
+                let options = match menu {
+                    Menu::Codec => media::CODECS,
+                    Menu::Acceleration => media::ACCELERATORS,
+                    _ => &["Enter", "Shift+Enter"],
+                };
+                for &value in options {
+                    let menu = menu.clone();
+                    let selected = match menu {
+                        Menu::Codec => draft.codec == value,
+                        Menu::Acceleration => draft.acceleration == value,
+                        _ => draft.shift_submits == (value == "Shift+Enter"),
+                    };
+                    let label = if menu == Menu::Codec {
+                        value.to_uppercase()
+                    } else {
+                        value.to_owned()
+                    };
+                    choices.push(
+                        Choice::new(label, move |v, _, cx| {
+                            if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                                match menu {
+                                    Menu::Codec => draft.codec = value.into(),
+                                    Menu::Acceleration => draft.acceleration = value.into(),
+                                    _ => draft.shift_submits = value == "Shift+Enter",
+                                }
+                                cx.notify();
+                            }
+                        })
+                        .current(selected),
+                    );
+                }
+            }
+            Menu::Campaigns => {
+                for campaign in &self.campaigns {
+                    let id = campaign.id;
+                    choices.push(
+                        Choice::new(
+                            format!("{} · {}", campaign.name, campaign.server_name),
+                            move |v, _, cx| v.select_campaign(id, cx),
+                        )
+                        .current(self.active == Some(id)),
+                    );
+                }
+                let mut new = Choice::new("New Campaign", |v, window, cx| {
+                    v.campaign_dialog(None, window, cx)
+                });
+                new.separator = true;
+                choices.push(new);
+            }
+            Menu::Sessions => {
+                choices.push(
+                    Choice::new("All sessions", |v, _, cx| v.pick_session(None, cx))
+                        .current(self.session.is_none()),
+                );
+                for session in self.transcript.iter().flat_map(|data| &data.sessions) {
+                    let id = session.id;
+                    let mut choice = Choice::new(session.label(), move |v, _, cx| {
+                        v.pick_session(Some(id), cx)
+                    })
+                    .current(self.session == Some(id));
+                    if self.live.as_ref().is_none_or(|live| live.id != id) {
+                        choice.bin_session = Some(id);
+                    }
+                    choices.push(choice);
+                }
+            }
+            Menu::Sources => {
+                for &source in &self.sources {
+                    choices.push(Choice::new(source.label(), move |v, _, cx| {
+                        v.share(source, cx)
+                    }));
+                }
+                if matches!(self.capture, CaptureState::Sharing(_)) {
+                    choices.push(Choice::new("Stop sharing", |v, _, _| {
+                        if let Some(stop) = v.stop_capture.take() {
+                            v.capture = CaptureState::Stopping;
+                            let _ = stop.send(());
+                        }
+                    }));
+                }
+                choices.push(Choice::new("Refresh sharing sources", |v, _, cx| {
+                    v.refresh_sources(cx)
+                }));
+                if self.live.is_none() {
+                    choices.push(Choice::new("Transcribe microphone only", |v, _, cx| {
+                        v.start_recording(true, cx)
+                    }));
+                }
+            }
+            Menu::TranscriptActions => {
+                if self.page == Page::Transcript && !self.selection.active() {
+                    choices.push(Choice::new("Multi-Select", |v, window, cx| {
+                        v.start_selection(None, window, cx)
+                    }));
+                }
+                if let Some(id) = self.session {
+                    choices.push(Choice::new("Recording health…", move |v, _, cx| {
+                        v.open_health(id, cx)
+                    }));
+                    choices.push(Choice::new("Copy JSONL path", move |v, _, cx| {
+                        if let Some(library) = v.library() {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                library.feed_path(id).to_string_lossy().into_owned(),
+                            ));
+                            v.status = "JSONL path copied".into();
+                        }
+                    }));
+                }
+                choices.push(Choice::new("Export to Obsidian Markdown", |v, _, cx| {
+                    v.export(false, cx)
+                }));
+                choices.push(Choice::new("Export to ZIP", |v, _, cx| v.export(true, cx)));
+                choices.push(Choice::new("Import from ZIP…", |v, _, cx| {
+                    v.import_zip(cx)
+                }));
+            }
+            Menu::ActorGroup(actor) => {
+                if let Some(cast) = &self.cast {
+                    let current = cast
+                        .groups
+                        .iter()
+                        .find(|(_, members)| members.contains(actor))
+                        .map(|(group, _)| group);
+                    for group in std::iter::once(None).chain(cast.groups.keys().map(Some)) {
+                        let actor = actor.clone();
+                        let title = group.cloned().unwrap_or_default();
+                        choices.push(
+                            Choice::new(
+                                group.map_or("Ungrouped", String::as_str),
+                                move |v, _, cx| v.actor_action("assign", &actor, &title, cx),
+                            )
+                            .current(current == group),
+                        );
+                    }
+                }
+            }
+            Menu::Speaker(_) | Menu::EditSpeaker | Menu::BatchSpeaker => {
+                let selected = match (menu, &self.dialog) {
+                    (Menu::Speaker(id), _) => self.line(*id).map(|line| &line.speaker),
+                    (Menu::EditSpeaker, Some(Dialog::Edit { speaker, .. })) => Some(speaker),
+                    _ => None,
+                };
+                for name in self
+                    .current_campaign()
+                    .into_iter()
+                    .flat_map(|campaign| &campaign.channel_members)
+                {
+                    let menu = menu.clone();
+                    let speaker = name.clone();
+                    choices.push(
+                        Choice::new(name, move |v, _, cx| match menu {
+                            Menu::Speaker(id) => v.change_turn(id, false, Some(speaker), cx),
+                            Menu::BatchSpeaker => v.apply_selection(Some(menu), Some(speaker), cx),
+                            _ => {
+                                if let Some(Dialog::Edit { speaker: field, .. }) = &mut v.dialog {
+                                    *field = speaker;
+                                }
+                            }
+                        })
+                        .current(Some(name) == selected),
+                    );
+                }
+            }
+            Menu::Actor(_) | Menu::EditActor | Menu::BatchActor => {
+                let selected = match (menu, &self.dialog) {
+                    (Menu::Actor(id), _) => self.line(*id).and_then(|line| line.actor.as_ref()),
+                    (Menu::EditActor, Some(Dialog::Edit { actor, .. })) => actor.as_ref(),
+                    _ => None,
+                };
+                for actor in
+                    std::iter::once(None).chain(self.actor_options(menu).into_iter().map(Some))
+                {
+                    let menu = menu.clone();
+                    let current = actor.as_ref() == selected;
+                    let title = actor.clone().unwrap_or_else(|| "No actor".into());
+                    choices.push(
+                        Choice::new(title, move |v, _, cx| match menu {
+                            Menu::Actor(id) => v.change_turn(id, true, actor, cx),
+                            Menu::BatchActor => v.apply_selection(Some(menu), actor, cx),
+                            _ => {
+                                if let Some(Dialog::Edit { actor: field, .. }) = &mut v.dialog {
+                                    *field = actor;
+                                }
+                            }
+                        })
+                        .current(current),
+                    );
+                }
+            }
+            Menu::Provider | Menu::AssistantModel | Menu::InputDevice | Menu::OutputDevice => {
+                let Some(Dialog::Settings {
+                    draft,
+                    assistant_model,
+                    ..
+                }) = &self.dialog
+                else {
+                    return choices;
+                };
+                if *menu == Menu::Provider {
+                    for &(id, label, models) in PROVIDERS {
+                        choices.push(
+                            Choice::new(label, move |v, _, cx| {
+                                if let Some(Dialog::Settings {
+                                    draft,
+                                    assistant_model,
+                                    ..
+                                }) = &mut v.dialog
+                                {
+                                    v.assistant.key_status = None;
+                                    draft.assistant_provider = id.into();
+                                    assistant_model
+                                        .update(cx, |text, cx| text.emplace(models[0], cx));
+                                }
+                            })
+                            .current(draft.assistant_provider == id),
+                        );
+                    }
+                } else if *menu == Menu::AssistantModel {
+                    let (_, _, models) = PROVIDERS
+                        .iter()
+                        .find(|(id, _, _)| draft.assistant_provider == *id)
+                        .unwrap_or(&PROVIDERS[0]);
+                    for &name in *models {
+                        choices.push(
+                            Choice::new(name, move |v, _, cx| {
+                                if let Some(Dialog::Settings {
+                                    assistant_model, ..
+                                }) = &v.dialog
+                                {
+                                    assistant_model.update(cx, |text, cx| text.emplace(name, cx));
+                                }
+                            })
+                            .current(name == assistant_model.read(cx).as_str()),
+                        );
+                    }
+                } else {
+                    let input = *menu == Menu::InputDevice;
+                    let (selected, devices) = if input {
+                        (
+                            &draft.input_device,
+                            self.devices.as_ref().map(|d| &d.inputs),
+                        )
+                    } else {
+                        (
+                            &draft.output_device,
+                            self.devices.as_ref().map(|d| &d.outputs),
+                        )
+                    };
+                    let options = std::iter::once((None, "System default")).chain(
+                        devices
+                            .into_iter()
+                            .flatten()
+                            .map(|(id, title)| (Some(id.clone()), title.as_str())),
+                    );
+                    for (target, title) in options {
+                        let current = *selected == target;
+                        choices.push(
+                            Choice::new(title, move |v, _, _| {
+                                if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                                    if input {
+                                        draft.input_device = target;
+                                    } else {
+                                        draft.output_device = target;
+                                    }
+                                }
+                            })
+                            .current(current),
+                        );
+                    }
+                }
+            }
+        }
+        choices
+    }
+
+    fn pick_session(&mut self, id: Option<Uuid>, cx: &mut Context<Self>) {
+        self.session = id;
+        self.select_recording(cx);
+        self.page = Page::Transcript;
+        if self.inspector == Page::Chapters {
+            self.load_chapters(cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options() -> Vec<Choice> {
+        ["No actor", "Cassandra", "Cyrus", "Cyrene", "Émile"]
+            .into_iter()
+            .map(|name| Choice::new(name, |_, _, _| {}))
+            .collect()
+    }
+
+    #[test]
+    fn actor_filter_persists_through_pauses_arrows_and_unmatched_queries() {
+        let choices = options();
+        let mut cursor = Cursor {
+            actor_filter: Some(ActorFilter::new(&choices)),
+            ..Default::default()
+        };
+        let now = Instant::now();
+        cursor.typeahead("Y", now, &choices);
+        cursor.typeahead("r", now + Duration::from_secs(4), &choices);
+        assert_eq!(cursor.count(&choices), 2);
+        assert_eq!(cursor.original(cursor.index), Some(2));
+        cursor.navigate("down", &choices);
+        assert_eq!(cursor.original(cursor.index), Some(3));
+        cursor.typeahead("x", now + Duration::from_secs(5), &choices);
+        cursor.navigate("end", &choices);
+        assert_eq!(cursor.original(cursor.index), None);
+        cursor.filter_actors(None);
+        assert_eq!(cursor.original(cursor.index), Some(2));
+        cursor.filter_actors(None);
+        cursor.filter_actors(None);
+        assert_eq!(cursor.count(&choices), choices.len());
+        assert_eq!(cursor.original(cursor.index), Some(0));
+        cursor.typeahead("É", now, &choices);
+        assert_eq!(cursor.original(cursor.index), Some(4));
+    }
+
+    #[test]
+    fn actor_prefixes_rank_first_even_after_scrolling_past_the_first_page() {
+        let mut choices = options();
+        choices.extend((0..150).map(|i| Choice::new(format!("Alias {i}"), |_, _, _| {})));
+        choices.push(Choice::new("Lia", |_, _, _| {}));
+        let mut cursor = Cursor {
+            actor_filter: Some(ActorFilter::new(&choices)),
+            ..Default::default()
+        };
+        cursor.navigate("end", &choices);
+        cursor.typeahead("lia", Instant::now(), &choices);
+        assert_eq!(cursor.count(&choices), 151);
+        assert_eq!(cursor.original(cursor.index), Some(155));
+        cursor.navigate("pagedown", &choices);
+        assert_eq!(cursor.original(cursor.index), Some(14));
+        cursor.typeahead("s 143", Instant::now(), &choices);
+        assert_eq!(cursor.count(&choices), 1);
+        assert_eq!(cursor.original(cursor.index), Some(148));
+    }
+
+    #[test]
+    fn quick_prefix_keeps_first_match_and_expires_between_names() {
+        let choices = options();
+        let mut cursor = Cursor::default();
+        let now = Instant::now();
+        cursor.typeahead("c", now, &choices);
+        assert_eq!(cursor.index, 1);
+        cursor.typeahead("Y", now + Duration::from_millis(110), &choices);
+        assert_eq!(cursor.index, 2);
+        cursor.typeahead("é", now + Duration::from_secs(2), &choices);
+        assert_eq!(cursor.index, 4);
+        cursor.typeahead("x", now + Duration::from_millis(2100), &choices);
+        assert_eq!(cursor.index, 4);
+    }
+
+    #[test]
+    fn date_prefix_skips_day_padding_and_can_include_spaces() {
+        let choices =
+            ["All sessions", " 3 Jan", " 3 May"].map(|name| Choice::new(name, |_, _, _| {}));
+        let mut cursor = Cursor::default();
+        let now = Instant::now();
+        for key in ["3", " ", "m"] {
+            cursor.typeahead(key, now, &choices);
+        }
+        assert_eq!(cursor.index, 2);
+    }
+
+    #[test]
+    fn arrow_navigation_wraps_restarts_typing_and_handles_an_empty_roster() {
+        let choices = options();
+        let mut cursor = Cursor::default();
+        cursor.navigate("up", &[]);
+        cursor.navigate("up", &choices);
+        assert_eq!(cursor.index, 4);
+        cursor.navigate("down", &choices);
+        assert_eq!(cursor.index, 0);
+        let now = Instant::now();
+        cursor.typeahead("c", now, &choices);
+        cursor.navigate("end", &choices);
+        cursor.typeahead("c", now, &choices);
+        assert_eq!(cursor.index, 1);
+        cursor.navigate("pagedown", &choices);
+        assert_eq!(cursor.index, 4);
+        cursor.navigate("pageup", &choices);
+        assert_eq!(cursor.index, 0);
+    }
+
+    #[test]
+    fn bin_focus_never_transfers_to_another_session() {
+        let mut choices = options();
+        choices[1].bin_session = Some(Uuid::new_v4());
+        let mut cursor = Cursor::default();
+        cursor.navigate("right", &choices);
+        assert!(!cursor.bin);
+        cursor.navigate("down", &choices);
+        cursor.navigate("right", &choices);
+        assert!(cursor.bin);
+        cursor.navigate("down", &choices);
+        assert!(!cursor.bin);
+    }
+}
