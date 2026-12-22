@@ -22,3 +22,9 @@ target_link_libraries(CallWhisper PRIVATE whisper)
 if(APPLE)
     set_target_properties(CallWhisper PROPERTIES INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR YES)
 endif()
+
+if(WIN32)
+    # Export the exact interface used by Backend/src/whisper.rs. This includes
+    # seven C functions linked into the adapter from the static whisper library.
+    target_sources(CallWhisper PRIVATE CallWhisper.def)
+endif()
