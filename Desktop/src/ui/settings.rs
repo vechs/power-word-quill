@@ -305,6 +305,7 @@ impl Desktop {
             backward,
             assistant_model,
             mcp_port,
+            custom_fields,
             draft,
         }) = &self.dialog
         else {
@@ -312,7 +313,7 @@ impl Desktop {
         };
         let form = div().flex().flex_col().gap_2();
         match page {
-            SettingsPage::Theme => self.theme_settings(draft, cx),
+            SettingsPage::Theme => self.theme_settings(draft, custom_fields, cx),
             SettingsPage::General => form
                 .child(
                     setting_group("Transcript folder")
