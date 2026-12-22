@@ -357,8 +357,10 @@ impl Desktop {
                     setting_group("Audio devices")
                         .child(self.device_picker(true, draft, cx))
                         .child(self.device_picker(false, draft, cx))
-                        .when_some(self.device_error.clone(), |g, error| {
-                            g.child(label(error).text_color(color(DANGER)).whitespace_normal())
+                        .when_some(self.device_prompt().filter(|_|self.dismissed_device.is_none()), |g, error| {
+                            g.child(Banner::render("dismiss-settings-device",error,true,cx,|v| {
+                                v.dismissed_device = v.device_prompt();
+                            }))
                         })
                         .child(setting_row(
                             "Recording format",

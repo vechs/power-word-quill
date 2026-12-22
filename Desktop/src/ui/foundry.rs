@@ -280,6 +280,7 @@ pub(super) struct Link {
     clock: Option<(f64, Instant)>,
     state: State,
     reason: Option<String>,
+    dismissed: bool,
     breaks: Vec<(f64, Option<f64>)>,
     seen: BTreeSet<String>,
 }
@@ -309,18 +310,23 @@ impl Link {
         )
     }
 
-    pub(super) fn diagnostic(&self) -> Option<Div> {
-        self.reason.as_ref().map(|message| {
-            label(message.clone())
-                .px_6()
-                .py_2()
-                .whitespace_normal()
-                .text_color(color(if self.state == State::Reconnecting {
-                    FOUNDRY
-                } else {
-                    DANGER
-                }))
-        })
+    pub(super) fn diagnostic(&self, cx: &Context<Desktop>) -> Option<Div> {
+        let message = self.reason.as_ref().filter(|_| !self.dismissed)?;
+        Some(
+            Banner::render(
+                "dismiss-foundry",
+                message.clone(),
+                self.state != State::Reconnecting,
+                cx,
+                |v| {
+                    if let Some(live) = &mut v.live {
+                        live.foundry.dismissed = true;
+                    }
+                },
+            )
+            .mx_3()
+            .my_1(),
+        )
     }
     // Arrival time, not the UI tick, determines whether an event falls inside a break.
     fn line(&mut self, session: Uuid, mut raw: Value) -> Option<Line> {
@@ -400,6 +406,7 @@ impl Desktop {
                         v.drain_foundry(cx);
                     }
                     let Some(live) = &mut v.live else { return };
+                    live.foundry.dismissed = false;
                     if disconnect {
                         live.disconnect_foundry();
                     } else {
@@ -431,6 +438,7 @@ impl Desktop {
             Ok(batch) => batch,
             Err(error) => {
                 live.disconnect_foundry();
+                live.foundry.dismissed = false;
                 live.foundry.state = State::Error;
                 live.foundry.reason = Some(format!("Foundry · {error}"));
                 cx.notify();
@@ -442,6 +450,7 @@ impl Desktop {
                 live.disconnect_foundry();
             }
             live.foundry.state = batch.state;
+            live.foundry.dismissed = false;
             live.foundry.reason = batch.error;
             cx.notify();
         }
