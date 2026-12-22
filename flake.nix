@@ -99,6 +99,29 @@
       };
       builds = nixpkgs.lib.genAttrs linuxSystems perSystem;
       defaults = attr: builtins.mapAttrs (_: build: { default = build.${attr}; }) builds;
+      # Use the host Xcode or Command Line Tools for Swift, Clang and signing.
+      macPkgs = pkgsFor "aarch64-darwin";
+      macShell = { targets ? [ ], extraTools ? [ ] }:
+        let
+          rust = macPkgs.rust-bin.stable.${gpuiToolchain.channel}.minimal.override {
+            extensions = gpuiToolchain.components ++ [ "rust-src" "rust-analyzer" ];
+            inherit targets;
+          };
+        in macPkgs.mkShellNoCC {
+          name = "power-word-quill-dev";
+          packages = (with macPkgs; [
+            cmake
+            pkg-config
+            python3
+            (lib.getBin ffmpeg) # Playback tests run outside the app bundle.
+          ]) ++ extraTools;
+          # Expose Rust directly to avoid rust-overlay's compiler wrapper.
+          # Cargo and Swift need to share the same Apple SDK.
+          shellHook = ''
+            export PATH="${rust}/bin:$PATH"
+          '';
+          RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
+        };
       # Consume the caller's own Stylix module. Plain nix run and standalone
       # installations have no dependency on Stylix or a particular theme.
       module = homeManager: { config, lib, pkgs, ... }:
@@ -143,9 +166,17 @@
       packages = defaults "package";
       apps = defaults "app";
       devShells = defaults "shell" // {
-        aarch64-darwin = import ./develop.nix {
-          pkgs = pkgsFor "aarch64-darwin";
-          inherit gpuiToolchain;
+        aarch64-darwin = {
+          default = macShell { };
+          cross = macShell {
+            extraTools = with macPkgs; [ ninja shaderc ];
+            targets = [
+              "x86_64-unknown-linux-gnu"
+              "aarch64-unknown-linux-gnu"
+              "x86_64-pc-windows-gnu"
+              "aarch64-pc-windows-gnullvm"
+            ];
+          };
         };
       };
     };

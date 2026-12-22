@@ -360,7 +360,7 @@ For one specific package use `./scripts/build.sh <target>` with `macos-arm64`, `
 
 Use Rust 1.100.0 with Cargo and Python 3. With rustup, run `rustup toolchain install 1.100.0` and `rustup override set 1.100.0` in this checkout. The Mac Nix shells supply Rust and Python directly.
 
-**macOS** requires Xcode or Command Line Tools with Swift and the macOS 15.2+ SDK for capture, media and signing. With Homebrew, run `brew install cmake pkg-config ninja shaderc`. Alternatively, use Nix directly.
+**macOS** requires Xcode or Command Line Tools with Swift and the macOS 15.2+ SDK for capture, media and signing. With Homebrew, run `brew install cmake pkg-config ninja shaderc`. The root [flake.nix](flake.nix) also provides a native Mac shell and a `cross` shell with the Linux and Windows targets.
 
 ```sh
 nix develop . --command ./scripts/build.sh macos-arm64
