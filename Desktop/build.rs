@@ -31,8 +31,8 @@ fn mac_capture() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let sources = [
         "../Native/MacCapture.swift",
-        "../Sources/AudioNormalizer.swift",
-        "../Sources/DiscordCaptureSource.swift",
+        "../Native/AudioNormalizer.swift",
+        "../Native/DiscordCaptureSource.swift",
     ];
     for source in sources {
         println!("cargo:rerun-if-changed={source}");

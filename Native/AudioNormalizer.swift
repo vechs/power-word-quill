@@ -1,5 +1,12 @@
 import AVFoundation
 
+enum AppError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self { case let .message(text): return text }
+    }
+}
+
 struct AudioNormalizer {
     private static let output = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                               sampleRate: 16_000, channels: 1, interleaved: false)!

@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
-use std::ffi::{c_char, CStr, CString};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::slice;
 use tempfile::NamedTempFile;
 
 const RATE: u32 = 16_000;
@@ -275,106 +273,6 @@ fn aiff_header(bytes: u32) -> [u8; 54] {
     header[38..42].copy_from_slice(b"SSND");
     header[42..46].copy_from_slice(&(bytes + 8).to_be_bytes());
     header
-}
-
-fn error_text(error: impl ToString) -> *mut c_char {
-    CString::new(error.to_string().replace('\0', ""))
-        .unwrap()
-        .into_raw()
-}
-
-/// # Safety
-/// Path must be a valid C string and error, if supplied, must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_recording_open(
-    path: *const c_char,
-    host_start: f64,
-    error: *mut *mut c_char,
-) -> *mut Recorder {
-    let result = if path.is_null() || !host_start.is_finite() {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid recording path or starting time",
-        ))
-    } else {
-        unsafe { CStr::from_ptr(path) }
-            .to_str()
-            .map_err(io::Error::other)
-            .and_then(|path| Recorder::new(path.into(), host_start))
-    };
-    match result {
-        Ok(recorder) => Box::into_raw(Box::new(recorder)),
-        Err(reason) => {
-            if let Some(error) = unsafe { error.as_mut() } {
-                *error = error_text(reason);
-            }
-            std::ptr::null_mut()
-        }
-    }
-}
-
-/// # Safety
-/// Recorder must be live and exclusive, and samples must contain count valid floats.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_recording_ingest(
-    recorder: *mut Recorder,
-    samples: *const f32,
-    count: usize,
-    microphone: bool,
-    host_time: f64,
-) {
-    if samples.is_null() || count == 0 {
-        return;
-    }
-    if let Some(recorder) = unsafe { recorder.as_mut() } {
-        recorder.ingest(
-            unsafe { slice::from_raw_parts(samples, count) },
-            microphone,
-            host_time,
-        );
-    }
-}
-
-/// # Safety
-/// Recorder must be live and exclusive.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_recording_flush(
-    recorder: *mut Recorder,
-    host_time: f64,
-) -> *mut c_char {
-    if let Some(recorder) = unsafe { recorder.as_mut() } {
-        if let Err(error) = recorder.flush(host_time) {
-            return error_text(error);
-        }
-    }
-    std::ptr::null_mut()
-}
-
-/// # Safety
-/// Recorder must be live and exclusive; published must be valid writable storage.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_recording_finish(
-    recorder: *mut Recorder,
-    published: *mut bool,
-) -> *mut c_char {
-    if let (Some(recorder), Some(published)) =
-        (unsafe { recorder.as_mut() }, unsafe { published.as_mut() })
-    {
-        match recorder.finish() {
-            Ok(value) => *published = value,
-            Err(error) => return error_text(error),
-        }
-    }
-    std::ptr::null_mut()
-}
-
-/// # Safety
-/// A non-null recorder must be live and owned by the caller.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_recording_free(recorder: *mut Recorder) {
-    if !recorder.is_null() {
-        drop(unsafe { Box::from_raw(recorder) });
-    }
 }
 
 #[cfg(test)]

@@ -3,13 +3,6 @@
 import AppKit
 import ScreenCaptureKit
 
-enum AppError: LocalizedError {
-    case message(String)
-    var errorDescription: String? {
-        switch self { case let .message(text): return text }
-    }
-}
-
 // The Rust callback copies borrowed bytes before returning. IDs, never raw
 // owner pointers, distinguish late callbacks from subsequent shares/recordings.
 typealias CaptureCallback = @convention(c) (UInt64, UInt64, Int32, UnsafeRawPointer?, Int) -> Void
@@ -133,8 +126,9 @@ private final class CaptureSession {
 
     private func selection() async throws -> SCContentFilter? {
         if #available(macOS 15.2, *) {
-            guard let filter = try await picker.choose(allowDisplay: false) else { return nil }
-            return try await DiscordCaptureSource.resolve(filter, pickerOnly: true).filter
+            guard let filter = try await picker.choose() else { return nil }
+            try DiscordCaptureSource.validate(filter)
+            return filter
         }
         // 15.0–15.1 cannot inspect the picker selection to verify Discord.
         // Only the explicitly labelled Find Discord action reaches this code.

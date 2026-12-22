@@ -1,11 +1,7 @@
 import AppKit
 import ScreenCaptureKit
 
-struct DiscordCaptureSource {
-    let filter: SCContentFilter
-    let label: String
-    let routingWindow: SCWindow?
-
+enum DiscordCaptureSource {
     static func isDiscord(_ bundleID: String?) -> Bool {
         guard let id = bundleID?.lowercased() else { return false }
         return ["com.hnc.discord", "com.hnc.discordptb", "com.hnc.discordcanary"].contains(id)
@@ -18,51 +14,21 @@ struct DiscordCaptureSource {
 
     @available(macOS 15.2, *)
     @MainActor
-    static func resolve(_ selection: SCContentFilter, pickerOnly: Bool = false) async throws -> Self {
+    static func validate(_ selection: SCContentFilter) throws {
         switch selection.style {
         case .window:
             guard selection.includedWindows.count == 1, let window = selection.includedWindows.first,
                   isDiscord(window.owningApplication?.bundleIdentifier) else {
                 throw AppError.message("Choose the Discord call window in the macOS picker.")
             }
-            return Self(filter: selection, label: "Discord window", routingWindow: window)
         case .application:
             guard selection.includedApplications.count == 1, let application = selection.includedApplications.first,
                   isDiscord(application.bundleIdentifier) else {
                 throw AppError.message("Choose the Discord app in the macOS picker.")
             }
-            var windows = selection.includedWindows
-            if !pickerOnly, windows.isEmpty, CGPreflightScreenCaptureAccess(),
-               let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) {
-                windows = content.windows.filter { $0.owningApplication?.processID == application.processID }
-            }
-            return Self(filter: selection, label: "Discord app", routingWindow: largestCallWindow(windows))
-        case .display where !pickerOnly:
-            guard selection.includedDisplays.count == 1, let display = selection.includedDisplays.first else {
-                throw AppError.message("Choose the display that shows Discord.")
-            }
-            // A display picker result can carry other apps' audio. Use the selected display
-            // with an inclusion filter so only Discord contributes video and playback.
-            guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-                throw AppError.message("Allow Screen & System Audio Recording to use a display for Discord, or choose the Discord window or app.")
-            }
-            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-            let bounds = CGDisplayBounds(display.displayID)
-            let windows = content.windows.filter { bounds.intersects($0.frame) && isCallWindow($0) }
-            guard let window = largestCallWindow(windows), let application = window.owningApplication else {
-                throw AppError.message("Move the Discord call window onto the selected display and try again.")
-            }
-            let filter = SCContentFilter(display: display, including: [application], exceptingWindows: [])
-            filter.includeMenuBar = false
-            return Self(filter: filter, label: "Discord on selected display", routingWindow: window)
         default:
-            throw AppError.message(pickerOnly ? "Choose a Discord window or application." :
-                "Choose a Discord window, the Discord app, or its display.")
+            throw AppError.message("Choose a Discord window or application.")
         }
-    }
-
-    private static func largestCallWindow(_ windows: [SCWindow]) -> SCWindow? {
-        windows.filter(isCallWindow).max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
     }
 }
 
@@ -76,13 +42,12 @@ final class DiscordSourcePicker: NSObject, SCContentSharingPickerObserver {
 
     private var result: CheckedContinuation<Selection?, Error>?
 
-    func choose(allowDisplay: Bool = true) async throws -> SCContentFilter? {
+    func choose() async throws -> SCContentFilter? {
         guard result == nil else { return nil }
         let selection: Selection? = try await withCheckedThrowingContinuation { continuation in
             result = continuation
             var config = SCContentSharingPickerConfiguration()
             config.allowedPickerModes = [.singleWindow, .singleApplication]
-            if allowDisplay { config.allowedPickerModes.insert(.singleDisplay) }
             config.allowsChangingSelectedContent = false
             config.excludedBundleIDs = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
                 .filter { !DiscordCaptureSource.isDiscord($0) }

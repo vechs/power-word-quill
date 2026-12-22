@@ -1,5 +1,4 @@
 use std::error::Error;
-use std::ffi::{c_char, CStr, CString};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -58,28 +57,6 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
     temporary.as_file().sync_all()?;
     temporary.persist(manifest.destination)?;
     Ok(())
-}
-
-/// Writes the manifest's ZIP.
-///
-/// # Safety
-/// The input must be a valid NUL-terminated string for the duration of this call.
-/// Returns null on success or a string released with `call_notes_storage_free`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn cn_zip_export(manifest: *const c_char) -> *mut c_char {
-    let result = (|| {
-        if manifest.is_null() {
-            return Err("The ZIP manifest is missing.".into());
-        }
-        let contents = unsafe { CStr::from_ptr(manifest) }.to_str()?;
-        crate::transfer::export(serde_json::from_str(contents)?)
-    })();
-    match result {
-        Ok(()) => std::ptr::null_mut(),
-        Err(error) => CString::new(error.to_string().replace('\0', "�"))
-            .expect("interior NULs were replaced")
-            .into_raw(),
-    }
 }
 
 #[cfg(test)]

@@ -9,9 +9,6 @@ model="$WHISPER_MODEL"
 
 # Keep a stable path distinct from the preview's retired bundle identity.
 app="$PWD/dist/macos-arm64/Power Word Quill.app"
-if [[ "${1:-}" == macos-swift ]]; then
-    app="$PWD/dist/Power Word Quill Classic.app"
-fi
 
 # macOS remembers privacy grants by code identity. Ad hoc signing ties them
 # to one binary hash. Never guess between teams or use a distribution key
@@ -46,25 +43,16 @@ fi
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
 "$CMAKE" --build "$build/native" --parallel "${BUILD_JOBS:-8}"
 
-if [[ "${1:-}" == macos-swift ]]; then
-    manifest=Backend/Cargo.toml
-    features=whisper
-    CFLAGS_aarch64_apple_darwin="${CFLAGS_aarch64_apple_darwin:-${CFLAGS:-}} -mmacosx-version-min=15.0" \
-        "$CARGO" build --release --locked --features "$features" --manifest-path "$manifest" --target-dir "$build/rust"
-else
-    manifest=Desktop/Cargo.toml
-    features=live-whisper
-    export CALL_NOTES_WHISPER_LIB_DIR="$build/native"
-    MACOSX_DEPLOYMENT_TARGET=15.0 "$CARGO" build --release --locked --features "$features" \
-        --manifest-path "$manifest" --target-dir "$build/gpui-mac"
-fi
+export CALL_NOTES_WHISPER_LIB_DIR="$build/native"
+MACOSX_DEPLOYMENT_TARGET=15.0 "$CARGO" build --release --locked --features live-whisper \
+    --manifest-path Desktop/Cargo.toml --target-dir "$build/gpui-mac"
 mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources}
 bash scripts/build-ffmpeg.sh "$app"
 cp Native/Info.plist "$app/Contents/"
 cp Desktop/assets/PowerWordQuill.icns "$app/Contents/Resources/"
 cp "$build/native/libCallWhisper.dylib" "$app/Contents/Frameworks/"
 cp "$upstream/LICENSE" "$app/Contents/Resources/Whisper-LICENSE.txt"
-"$CARGO" metadata --locked --manifest-path "$manifest" --features "$features" \
+"$CARGO" metadata --locked --manifest-path Desktop/Cargo.toml --features live-whisper \
     --filter-platform aarch64-apple-darwin --format-version 1 |
     python3 scripts/package-rust-licenses.py "$app/Contents/Resources/Licenses"
 if [[ ! -f "$app/Contents/Resources/ggml-small.en-q5_1.bin" ]] ||
@@ -73,25 +61,20 @@ if [[ ! -f "$app/Contents/Resources/ggml-small.en-q5_1.bin" ]] ||
 fi
 rm -f -- "$app/Contents/Resources/Codex.pdf" "$app/Contents/MacOS/call-notes-media"
 
-if [[ "$features" == live-whisper ]]; then
-    plutil -replace CFBundleShortVersionString -string "2.0.0" "$app/Contents/Info.plist"
-    cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
-    cp "$build/gpui-mac/release/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
-    swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
-        Native/MacMedia.swift Sources/AudioNormalizer.swift -o "$app/Contents/MacOS/power-word-quill-media"
-    codesign --force --sign "$identity" --identifier local.powerwordquill.media "$app/Contents/MacOS/power-word-quill-media"
-else
-    plutil -replace CFBundleIdentifier -string local.powerwordquill.classic "$app/Contents/Info.plist"
-    plutil -replace CFBundleName -string "Power Word Quill Classic" "$app/Contents/Info.plist"
-    plutil -replace CFBundleDisplayName -string "Power Word Quill Classic" "$app/Contents/Info.plist"
-    swiftc -O -whole-module-optimization -module-cache-path "$build/swift" -swift-version 6 -target arm64-apple-macosx15.0 \
-        -import-objc-header Native/CallNotesBridge.h -L "$build/rust/release" -lcall_notes_backend \
-        -L "$build/native" -lCallWhisper -framework Security -framework CoreFoundation \
-        -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-        Sources/*.swift -o "$app/Contents/MacOS/PowerWordQuill"
-fi
+cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
+cp "$build/gpui-mac/release/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
+swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
+    Native/MacMedia.swift Native/AudioNormalizer.swift -o "$app/Contents/MacOS/power-word-quill-media"
+codesign --force --sign "$identity" --identifier local.powerwordquill.media "$app/Contents/MacOS/power-word-quill-media"
 codesign --force --sign "$identity" "$app/Contents/MacOS/ffmpeg"
 codesign --force --sign "$identity" "$app/Contents/Frameworks/libCallWhisper.dylib"
 codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 echo "Built $app"
+name=power-word-quill-macos-arm64.zip
+stage=$(mktemp -d "$build/mac-archive.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$name"
+(cd "$stage" && shasum -a 256 "$name" > "$name.sha256")
+mv "$stage/$name" "$stage/$name.sha256" dist/
+echo "Built $PWD/dist/$name and its SHA-256 checksum"
