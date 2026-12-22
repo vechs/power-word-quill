@@ -465,9 +465,14 @@ struct AudioInput {
 }
 
 impl AudioInput {
-    fn open(source: Source, target: Option<&str>, sender: mpsc::Sender<Block>) -> io::Result<Self> {
+    fn open(
+        source: Source,
+        target: Option<&str>,
+        sender: mpsc::Sender<Block>,
+        ready: Option<mpsc::Sender<Source>>,
+    ) -> io::Result<Self> {
         #[cfg(not(target_os = "linux"))]
-        let mut command = {
+        let command = {
             let mut helper = command("call-notes-media");
             helper.args([
                 if source.mic() { "mic" } else { "discord" },
@@ -476,7 +481,7 @@ impl AudioInput {
             helper
         };
         #[cfg(target_os = "linux")]
-        let mut command = {
+        let command = {
             let mut command = Command::new(tool("pw-record"));
             command.args([
                 "--rate",
@@ -499,16 +504,52 @@ impl AudioInput {
             command.arg("-");
             command
         };
+        Self::spawn(command, source, sender, ready)
+    }
+
+    fn spawn(
+        mut command: Command,
+        source: Source,
+        sender: mpsc::Sender<Block>,
+        mut ready: Option<mpsc::Sender<Source>>,
+    ) -> io::Result<Self> {
+        #[cfg(target_os = "macos")]
+        if !source.mic() && ready.is_some() {
+            command.stderr(Stdio::piped());
+        }
         let mut child = command.stdout(Stdio::piped()).spawn().map_err(|error| {
             io::Error::other(format!(
                 "Could not start {} capture. {error}",
                 source.name()
             ))
         })?;
+        #[cfg(target_os = "macos")]
+        if let (Some(stderr), Some(notify)) = (child.stderr.take(), ready.as_ref()) {
+            use std::io::{BufRead, BufReader};
+            let notify = notify.clone();
+            ready = None;
+            // A silent Discord call might send no audio for minutes. Read
+            // the native stream acknowledgement independently of its PCM.
+            thread::spawn(move || {
+                let mut errors = BufReader::new(stderr);
+                for line in errors.by_ref().lines().map_while(Result::ok) {
+                    if line == "stream-ready" {
+                        let _ = notify.send(Source::Discord);
+                        // Keep stderr open for native diagnostics until exit.
+                        let _ = io::copy(&mut errors, &mut io::sink());
+                        break;
+                    }
+                }
+            });
+        }
         let mut output = child.stdout.take().expect("Audio stdout was piped");
         let reader = thread::spawn(move || {
             let mut pcm = [0; CHUNK * 4];
             while output.read_exact(&mut pcm).is_ok() {
+                if let Some(notify) = ready.take() {
+                    // A silent mic is healthy. Require an actual buffer, not speech.
+                    let _ = notify.send(source);
+                }
                 let mut samples = [0.; CHUNK];
                 for (sample, bytes) in samples.iter_mut().zip(pcm.chunks_exact(4)) {
                     let value = f32::from_le_bytes(bytes.try_into().expect("four PCM bytes"));
@@ -539,6 +580,48 @@ impl AudioInput {
     fn ended(&mut self) -> bool {
         self.child.try_wait().is_ok_and(|status| status.is_some())
     }
+}
+
+fn wait_for_inputs(
+    ready: mpsc::Receiver<Source>,
+    mut need_discord: bool,
+    stopping: &AtomicBool,
+    deadline: Instant,
+    mut ended: impl FnMut() -> Option<Source>,
+) -> io::Result<bool> {
+    let mut need_mic = true;
+    while !stopping.load(Ordering::Acquire) {
+        if let Some(source) = ended() {
+            return Err(io::Error::other(if source.mic() {
+                "Microphone did not start. Check microphone access and the selected input."
+            } else {
+                "Discord audio did not start. Check screen recording access and reopen the Discord window."
+            }));
+        }
+        if !need_mic && !need_discord {
+            return Ok(true);
+        }
+        if Instant::now() >= deadline {
+            let source = if need_mic { "Microphone" } else { "Discord" };
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "{source} audio did not start within 10 seconds. Check recording permissions and devices."
+                ),
+            ));
+        }
+        match ready.recv_timeout(Duration::from_millis(50)) {
+            Ok(Source::Microphone) => need_mic = false,
+            Ok(Source::Discord) => need_discord = false,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(io::Error::other(
+                    "Audio capture ended during setup. Check recording permissions and devices.",
+                ));
+            }
+        }
+    }
+    Ok(false)
 }
 
 impl Drop for AudioInput {
@@ -774,14 +857,46 @@ fn record(
     }
     let captured_at = store::now();
     let anchor = Instant::now();
+    let (pcm, blocks) = mpsc::channel();
+    let (notify, ready) = mpsc::channel();
+    let mut mic_target = plan.settings.input_device.clone();
+    let mut microphone = AudioInput::open(
+        Source::Microphone,
+        mic_target.as_deref(),
+        pcm.clone(),
+        Some(notify.clone()),
+    )?;
+    let mut discord = if cfg!(target_os = "macos") && !plan.microphone_only {
+        Some(AudioInput::open(
+            Source::Discord,
+            Some("--notify-ready"),
+            pcm.clone(),
+            Some(notify.clone()),
+        )?)
+    } else {
+        None
+    };
+    drop(notify);
+    // Retain the first buffers in the same queue and on the same clock.
+    // An aborted start must leave no archive, feed, cast or Obsidian note.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    if !wait_for_inputs(ready, discord.is_some(), stopping, deadline, || {
+        if microphone.ended() {
+            Some(Source::Microphone)
+        } else if discord.as_mut().is_some_and(AudioInput::ended) {
+            Some(Source::Discord)
+        } else {
+            None
+        }
+    })? {
+        return Ok(());
+    }
     let package = plan.library.package(plan.id)?;
     call_notes_backend::archive::append(&plan.library.feed_path(plan.id), b"", false)?;
     let codec = plan.settings.codec.as_str();
     let base_codec = if codec == "aiff" { "aiff" } else { "wav" };
     let audio = package.join(format!("recording.{base_codec}"));
-    let (pcm, blocks) = mpsc::channel();
-    let mut mic = None::<AudioInput>;
-    let mut mic_target = plan.settings.input_device.clone();
+    let mut mic = Some(microphone);
     let mut mic_seen = Instant::now();
     let mut mic_error = false;
     let mut pause_start = None;
@@ -790,7 +905,6 @@ fn record(
     store::write(&package.join("recording-format.json"), &base_codec)?;
     let mut recorder = Recorder::new(audio.clone(), 0.)?;
     let _ = events.send(Event::Started(captured_at, anchor));
-    let mut discord = None::<AudioInput>;
     let mut gates = [SpeechGate::default(), SpeechGate::default()];
     let mut next_frame = [None::<f64>; 2];
     let mut next_scan = Instant::now();
@@ -885,7 +999,8 @@ fn record(
             if mic.is_none() {
                 mic_seen = Instant::now();
                 last_mic_voice = None;
-                match AudioInput::open(Source::Microphone, mic_target.as_deref(), pcm.clone()) {
+                match AudioInput::open(Source::Microphone, mic_target.as_deref(), pcm.clone(), None)
+                {
                     Ok(input) => mic = Some(input),
                     Err(error) => {
                         let _ =
@@ -903,7 +1018,7 @@ fn record(
             if discord.is_none() && !plan.microphone_only {
                 let target = discord_node().and_then(|node| {
                     node.map(|target| {
-                        AudioInput::open(Source::Discord, Some(&target), pcm.clone())
+                        AudioInput::open(Source::Discord, Some(&target), pcm.clone(), None)
                             .map_err(Into::into)
                     })
                     .transpose()
@@ -1046,6 +1161,70 @@ fn record(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn start_requires_each_requested_source_and_honours_cancel_and_timeout() {
+        let stop = AtomicBool::new(false);
+        let check = |messages: &[Source], discord, exited| {
+            let (send, receive) = mpsc::channel();
+            for source in messages {
+                send.send(*source).unwrap();
+            }
+            drop(send);
+            wait_for_inputs(
+                receive,
+                discord,
+                &stop,
+                Instant::now() + Duration::from_secs(1),
+                || exited,
+            )
+        };
+        use Source::{Discord, Microphone};
+        assert!(check(&[Microphone], false, None).unwrap());
+        assert!(check(&[Discord, Microphone], true, None).unwrap());
+        assert!(check(&[Microphone, Microphone], true, None).is_err());
+        assert!(check(&[Discord], true, None).is_err());
+        assert!(check(&[Microphone], false, Some(Microphone)).is_err());
+        assert!(check(&[Discord, Microphone], true, Some(Discord)).is_err());
+        let (_send, receive) = mpsc::channel();
+        let timeout = wait_for_inputs(receive, false, &stop, Instant::now(), || None);
+        assert_eq!(timeout.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        stop.store(true, Ordering::Release);
+        assert!(!check(&[Microphone, Discord], true, None).unwrap());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn silent_mic_and_quiet_discord_are_ready_without_polluting_pcm() -> io::Result<()> {
+        let (notify, ready) = mpsc::channel();
+        let (pcm, blocks) = mpsc::channel();
+        let mut mic = Command::new("/bin/sh");
+        mic.args([
+            "-c",
+            "dd if=/dev/zero bs=1280 count=1 2>/dev/null; exec /bin/sleep 10",
+        ]);
+        let _mic = AudioInput::spawn(mic, Source::Microphone, pcm.clone(), Some(notify.clone()))?;
+        let mut discord = Command::new("/bin/sh");
+        discord.args([
+            "-c",
+            "echo diagnostic >&2; echo stream-ready >&2; exec /bin/sleep 10",
+        ]);
+        let _discord = AudioInput::spawn(discord, Source::Discord, pcm, Some(notify))?;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        assert!(wait_for_inputs(
+            ready,
+            true,
+            &AtomicBool::new(false),
+            deadline,
+            || None
+        )?);
+        let first = blocks.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(first.source.mic());
+        assert_eq!(first.samples, [0.; CHUNK]);
+        assert!(blocks.try_recv().is_err());
+        Ok(())
+    }
+
     #[test]
     fn mixer_isolates_mutes_and_clamps_without_changing_originals() -> StorageResult<()> {
         let dir = tempfile::tempdir()?;
