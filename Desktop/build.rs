@@ -71,5 +71,8 @@ fn mac_capture() {
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-search=native={}", runtime.display());
     println!("cargo:rustc-link-search=native=/usr/lib/swift");
+    // Xcode can emit @rpath references even for system Swift libraries.
+    // Cargo's test binaries run outside the app bundle, without a Swift launcher.
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     println!("cargo:rustc-link-lib=static=QuillCapture");
 }
