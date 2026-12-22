@@ -1,6 +1,6 @@
 # Power Word Quill
 
-Power Word Quill is a local, searchable record of Discord calls. This branch previews one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The earlier Swift app remains available for comparison.
+Power Word Quill is a local, searchable record of Discord calls. The preview uses one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The earlier Swift app remains available for comparison.
 
 | Preview target | Window rendering | Capture and speaker detection |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Use the pencil beside the campaign or **Settings → General → Edit campaign�
 
 With a member list, automatic detection only assigns names from that list. Add guests before the call. Sharing a covered window can still provide frames with clipped labels or badges next to a speaking ring. If the name cannot be matched, the entry uses **Discord speaker** or is skipped under **Skip unidentified Discord audio**. Without a roster, macOS can use the name read from the screen directly.
 
-In **Settings → General → Transcript folder**, use **Choose folder…** or enter an absolute path. **Save changes** moves the campaign folders. Cancel leaves them in place. The default on macOS is `~/Documents/Transcripts`, using the platform's Documents directory in the Rust backend. The app stores each campaign under its own folder. Public JSONL files are directly inside the campaign folder. Recordings and private archive data are in its `.callnotes` subfolder.
+In **Settings → General → Transcript folder**, use **Choose folder…** or enter an absolute path. **Save changes** moves the campaign folders. Cancel leaves them in place. The default is a `Transcripts` folder inside your system’s Documents directory, usually `~/Documents/Transcripts` on macOS. The app stores each campaign under its own folder. Public JSONL files are directly inside the campaign folder. Recordings and private archive data are in its `.callnotes` subfolder.
 
 Legacy transcripts, recordings, binned entries, highlights and actors are copied into **PF2E**, associated with **Come Hell or Highwater**. The legacy source folders are retained as a migration backup. Discord window frames are processed in memory. The built app can transcribe offline.
 
@@ -208,11 +208,11 @@ Attachments/
 
 In Obsidian’s Reading view or Live Preview, the player page uses a [native note embed](https://help.obsidian.md/embeds) such as `![[Power Word Quill/Sessions/Session 001 - 2026-12-03#Session summary]]`. Invisible HTML comments delimit the embed in the Markdown source. The next top-level heading keeps the transcript out of the embed. No plugin is required. Even if an editor saves an older copy of the player file, that copy contains only a link to the latest summary.
 
-During capture the generated page refreshes about once a minute using offline excerpts. Recording never starts an LLM. After recording drains, Power Word Quill refreshes the page with the final dialogue and matches related vault notes by unambiguous names and aliases. Generating new notes from **Chapters**, including with local Ollama, also updates the linked page. To publish an older session or retry a failed write, generate current notes and use **Export to Obsidian** on macOS or **Publish to Obsidian** on Linux. If Power Word Quill reports a conflict, preserve your edits by moving the conflicting generated file aside before retrying.
+During capture the generated page refreshes about once a minute using offline excerpts. Recording never starts an LLM. After recording drains, Power Word Quill refreshes the page with the final dialogue and matches related vault notes by unambiguous names and aliases. Generating new notes from **Chapters**, including with local Ollama, also updates the linked page. To publish an older session or retry a failed write, select that session, generate current notes and choose **Chapters → Publish to Obsidian**. If Power Word Quill reports a conflict, preserve your edits by moving the conflicting generated file aside before retrying.
 
-The filename uses the session’s local start date and reverse position in the full campaign picker at first publication, starting at `001`. This number is independent of JSONL sequences. Later imports, merges and renames leave published filenames and links in place. Moving a session to the Bin leaves both pages in place. When you empty the Bin, you can [keep, archive or delete the paired notes](#obsidian-notes-when-emptying-the-bin). **Transcript actions → Export to Obsidian** remains a separate standalone Markdown export.
+The filename uses the session’s local start date and reverse position in the full campaign picker at first publication, starting at `001`. This number is independent of JSONL sequences. Later imports, merges and renames leave published filenames and links in place. Moving a session to the Bin leaves both pages in place. When you empty the Bin, you can [keep, archive or delete the paired notes](#obsidian-notes-when-emptying-the-bin). **Transcript actions → Export to Obsidian Markdown** saves a standalone copy without updating either linked note.
 
-**Sync references.** Put Markdown (`.md` or `.markdown`), PDF or DOCX files anywhere under `Power Word Quill/References/`. The active campaign checks for changes about every five seconds. Each readable file becomes a separate document in **References**. PDF extraction uses PDFKit on macOS and Poppler’s `pdftotext` on Linux. Updating a file at the same path retains its display name and active status. Removing a file or disconnecting the vault removes its linked copy from the active library. Manual imports are independent. Source files are never changed. Extracted documents behave like other references, including in ZIP transfers and the context available to enabled assistant tools. The vault path stays on this device.
+**Sync references.** Put Markdown (`.md` or `.markdown`), PDF or DOCX files under `Power Word Quill/References/` or the corresponding `Call Notes/References/` folder in a legacy vault. The active campaign checks for changes about every five seconds. Each readable file becomes a separate document in **References**. PDF extraction uses PDFKit on macOS and Poppler’s `pdftotext` on Linux and Windows. Updating a file at the same path retains its display name and active status. Removing a file or disconnecting the vault removes its linked copy from the active library. Manual imports are independent. Source files are never changed. Extracted documents behave like other references, including in ZIP transfers and the context available to enabled assistant tools. The vault path stays on this device.
 
 ### Optional local model
 
@@ -270,13 +270,13 @@ Manual entries append a `correction` with a new `seq`, a per-session `manual` nu
 
 ## Manage, export and import transcripts
 
-Consecutive sequences from the same speaker and actor share a panel. Speaker corrections can join adjacent matching panels. Each sequence keeps its timestamp, actor, edit, Rewhisper, revision history and Bin controls. Use the Bin button at the far right to hide just that entry from Power Word Quill and Obsidian exports. Restore it from **Transcript Bin → Transcript entries**.
+Consecutive sequences from the same speaker and actor share a panel. Speaker corrections can join adjacent matching panels. Each sequence keeps its timestamp, actor, edit, Rewhisper, revision history and Bin controls. Use the Bin button at the far right to hide just that entry from Power Word Quill and Obsidian exports. Open **Bin** and choose **Restore entry** to bring it back.
 
-- **Rename a session.** Select a session, then click **Rename** beside the session picker. Clear the name and save to restore the original date or merge title. Names follow sessions through the Bin and ZIP transfers. Changing a name keeps the session ID, JSONL filename, sort order and playback positions intact.
-- **Move a session to the Bin.** Use the bin icon beside a finished session in the session picker. Check the session name and confirm **Move to Bin**, or cancel with **Escape**. Open **Bin** on the session toolbar and choose **Restore** to put a session back in the history. Binning an entire session immediately withdraws its public JSONL. The Bin keeps its exact bytes, highlights, notes and recording until you restore or empty it. Restore puts the file back and resumes publication. Binning individual entries preserves the public feed.
+- **Rename a session.** Select a session, then click the **Rename session** pencil beside the session picker. Clear the name and save to restore the original date or merge title. Names follow sessions through the Bin and ZIP transfers. Changing a name keeps the session ID, JSONL filename, sort order and playback positions intact.
+- **Move a session to the Bin.** Use the bin icon beside a finished session in the session picker. Check the session name and confirm **Move to Bin**, or cancel with **Escape**. Open **Bin** on the transcript toolbar and choose **Restore session** to put a session back in the history. Binning an entire session immediately withdraws its public JSONL. The Bin keeps its exact bytes, highlights, notes and recording until you restore or empty it. Restore puts the file back and resumes publication. Binning individual entries preserves the public feed.
 - **Empty the Bin.** Confirming **Empty** permanently removes all binned entries and sessions in this campaign from Power Word Quill. For individual entries, published JSONL and the underlying recording remain intact. Their words can still appear in the complete JSONL included in ZIP exports. For whole sessions the feed and session files are deleted. Audio still used by a surviving text-only merge is kept. This action cannot be undone.
 - **Merge sessions.** Choose **Merge** beside **Sessions**, name the new session and select at least two source sessions. Select **Merge audio** to join their recordings in capture order, with gaps between sessions removed. The new session keeps original entry timestamps and uses the latest original transcription date for sorting. It appears above regular sessions from that date. The originals stay in the campaign. If every source has both isolated tracks, the merged recording retains both. Including an older mixed-only source produces a mixed-only recording. A text-only merge can still play entries from their source recordings.
-- **Export to Obsidian.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited reference excerpts in the same note. The search field filters the view.
+- **Export to Obsidian Markdown.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian Markdown**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited reference excerpts in the same note. The search field filters the view.
 
 ### Obsidian notes when emptying the Bin
 
@@ -293,7 +293,7 @@ Power Word Quill checks the session UUID in Markdown frontmatter under `Power Wo
 ### Transfer sessions between computers
 
 1. Finish recording and let pending JSONL writes complete. Choose one session or **All sessions** in the campaign.
-2. Open **Transcript actions (…)** beside Merge. Choose **Export to ZIP**.
+2. Open **Transcript actions (…)** beside **Follow live**. Choose **Export to ZIP**.
 3. Send the intact ZIP to the other computer. In the same menu on that computer, choose **Import from ZIP** and select the file. No existing campaign is required.
 
 Power Word Quill opens a new campaign under the configured transcript folder. If the name is taken, the new copy gets a suffix such as ` (2)`. Importing again keeps both copies, including edits made on the destination computer.
@@ -413,7 +413,16 @@ swiftc -O -swift-version 6 -module-cache-path .build/swift \
 
 ## Portability
 
-The Rust crate uses the platform Documents location and has no dependency on Apple frameworks in its default configuration. Run `cargo test --manifest-path Backend/Cargo.toml` for the portable backend tests. The macOS build enables the Whisper adapter and links whisper.cpp with Metal.
+The default backend build uses the platform Documents directory and requires neither Apple frameworks nor a Whisper installation. The macOS release links whisper.cpp with Metal.
+
+Run the backend and shared desktop checks from the repository root with Rust 1.100.0. On macOS you can use the development shell described [above](#prepare-the-mac).
+
+```sh
+cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
+cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop
+```
+
+The default suites skip two integration tests that open local sockets. The [contributor guide](AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash Tests/Build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
 ### Linux Wayland desktop
 
