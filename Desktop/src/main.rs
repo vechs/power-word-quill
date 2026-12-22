@@ -59,7 +59,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |app: &mut App| {
             gpui_base::init(app);
-            ui::bind_shortcuts(app);
             app.bind_keys([
                 KeyBinding::new("tab", NextControl, Some("PowerWordQuill")),
                 KeyBinding::new("shift-tab", PreviousControl, Some("PowerWordQuill")),

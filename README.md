@@ -108,6 +108,8 @@ Keep the person’s Discord display name and speaking indicator visible. Phrases
 
 ## Keyboard shortcuts and search
 
+**Settings → Hotkeys** lets you reassign 23 workspace, navigation and playback commands. Choose a key button and press the new combination. Escape cancels recording the shortcut. Check any conflict warning, then choose **Save changes**. One custom shortcut replaces all aliases for that command. Use **Reset** on a changed command or **Reset all** to restore defaults. Tab navigation, text editing and selection commands stay contextual. The table below shows defaults.
+
 Open **Keyboard shortcuts** and type part of a command or key name to filter the list. The guide shows the current playback intervals and the configured transcript submit key. **Escape** returns to the previous view. Linux and Windows keep **?** available while typing in a text field.
 
 | Action | macOS | Linux and Windows |

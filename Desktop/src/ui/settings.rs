@@ -6,6 +6,7 @@ use super::*;
 pub(super) enum SettingsPage {
     General,
     Theme,
+    Hotkeys,
     Audio,
     Discord,
     Assistant,
@@ -18,6 +19,7 @@ impl SettingsPage {
         match self {
             Self::General => "General",
             Self::Theme => "Theme",
+            Self::Hotkeys => "Hotkeys",
             Self::Audio => "Audio",
             Self::Discord => "Discord",
             Self::Assistant => "Assistant",
@@ -29,6 +31,7 @@ impl SettingsPage {
         match self {
             Self::General => "general-fields",
             Self::Theme => "theme-fields",
+            Self::Hotkeys => "hotkey-fields",
             Self::Audio => "audio-fields",
             Self::Discord => "discord-fields",
             Self::Assistant => "assistant-fields",
@@ -266,6 +269,7 @@ impl Desktop {
                     [
                         SettingsPage::General,
                         SettingsPage::Theme,
+                        SettingsPage::Hotkeys,
                         SettingsPage::Audio,
                         SettingsPage::Discord,
                         SettingsPage::Assistant,
@@ -287,6 +291,7 @@ impl Desktop {
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 if let Some(Dialog::Settings { page, .. }) = &mut v.dialog {
                                     *page = tab;
+                                    v.cancel_recording_key(cx);
                                     cx.notify();
                                 }
                             }))
@@ -306,6 +311,7 @@ impl Desktop {
             assistant_model,
             mcp_port,
             custom_fields,
+            recorder,
             draft,
         }) = &self.dialog
         else {
@@ -313,6 +319,7 @@ impl Desktop {
         };
         let form = div().flex().flex_col().gap_2();
         match page {
+            SettingsPage::Hotkeys => self.hotkey_settings(draft, recorder, cx),
             SettingsPage::Theme => self.theme_settings(draft, custom_fields, cx),
             SettingsPage::General => form
                 .child(

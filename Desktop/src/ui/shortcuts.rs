@@ -1,74 +1,67 @@
-//! Shared GPUI shortcut registry. Use the same chords for key dispatch and
-//! the searchable guide, including platform aliases and current preferences.
+//! The shortcut guide, settings draft and active key handler resolve the same
+//! registry. Only overrides are persisted. No process-global bindings survive
+//! a reset, and GPUI Kit retains its own editing and focus commands.
 use super::*;
+use gpui::{Keystroke, OperatingSystem};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Command {
-    Help,
-    Find,
-    Replace,
-    Next,
-    Previous,
-    Settings,
-    Review,
-    Follow,
-    Jump,
-    Assistant,
-    Select,
+struct Binding {
+    command: Command,
+    id: &'static str,
+    group: &'static str,
+    title: &'static str,
+    mac: &'static str,
+    other: &'static str,
 }
 
-#[derive(gpui::Action, Clone, Debug, PartialEq)]
-#[action(namespace = power_word_quill, no_json)]
-pub(super) struct Invoke(Command);
+// Variant names are stable preference keys, independent of translated titles.
+macro_rules! shortcuts {
+    ($($group:literal { $($command:ident: $title:literal, $mac:literal, $other:literal;)* })*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum Command { $($($command,)*)* }
+        const COMMANDS: &[Binding] = &[
+            $($(Binding {
+                command: Command::$command,
+                id: stringify!($command),
+                group: $group,
+                title: $title,
+                mac: $mac,
+                other: $other,
+            },)*)*
+        ];
+    };
+}
 
-const COMMANDS: &[(Command, &str, &str, &str)] = &[
-    (Command::Help, "Keyboard shortcuts", "cmd-/ f1", "ctrl-/ f1"),
-    (Command::Find, "Find in transcript", "cmd-f", "ctrl-f"),
-    (
-        Command::Replace,
-        "Find and Replace",
-        "cmd-shift-f cmd-alt-f",
-        "ctrl-shift-f ctrl-h",
-    ),
-    (Command::Next, "Next match", "cmd-g f3", "ctrl-g f3"),
-    (
-        Command::Previous,
-        "Previous match",
-        "cmd-shift-g shift-f3",
-        "ctrl-shift-g shift-f3",
-    ),
-    (Command::Settings, "Settings", "cmd-,", "ctrl-,"),
-    (
-        Command::Review,
-        "Review Queue",
-        "cmd-shift-r",
-        "ctrl-shift-r",
-    ),
-    (
-        Command::Follow,
-        "Toggle Follow live",
-        "cmd-shift-l",
-        "ctrl-shift-l",
-    ),
-    (
-        Command::Jump,
-        "Jump to playback position",
-        "cmd-shift-j",
-        "ctrl-shift-j",
-    ),
-    (
-        Command::Assistant,
-        "Toggle Assistant",
-        "cmd-shift-a",
-        "ctrl-shift-a",
-    ),
-    (
-        Command::Select,
-        "Start Multi-Select",
-        "cmd-shift-m",
-        "ctrl-shift-m",
-    ),
-];
+shortcuts! {
+    "Workspace" {
+        Help: "Keyboard shortcuts", "cmd-/ f1", "shift-/ ctrl-/ f1";
+        Find: "Find in transcript", "cmd-f", "ctrl-f";
+        Replace: "Find and Replace", "cmd-shift-f alt-cmd-f", "ctrl-shift-f ctrl-h";
+        Next: "Next match", "cmd-g f3", "ctrl-g f3";
+        Previous: "Previous match", "cmd-shift-g shift-f3", "ctrl-shift-g shift-f3";
+        Settings: "Settings", "cmd-,", "ctrl-,";
+        Review: "Review Queue", "cmd-shift-r", "ctrl-shift-r";
+        Follow: "Toggle Follow live", "cmd-shift-l", "ctrl-shift-l";
+        Jump: "Jump to playback position", "cmd-shift-j", "ctrl-shift-j";
+        Assistant: "Toggle Assistant", "cmd-shift-a", "ctrl-shift-a";
+        Select: "Start Multi-Select", "cmd-shift-m", "ctrl-shift-m";
+    }
+    "Navigation" {
+        PageUp: "Scroll up a page", "pageup", "pageup";
+        PageDown: "Scroll down a page", "pagedown", "pagedown";
+        First: "First entry", "home cmd-up cmd-home", "home ctrl-home";
+        Last: "Last entry", "end cmd-down cmd-end", "end ctrl-end";
+    }
+    "Playback" {
+        Play: "Play / pause", "space", "space";
+        Backward: "Skip back", "left", "left";
+        Forward: "Skip forward", "right", "right";
+        StepBack: "Previous entry", "shift-left shift-up", "shift-left shift-up";
+        StepForward: "Next entry", "shift-right shift-down", "shift-right shift-down";
+        Slower: "Slow down", "[", "[";
+        Faster: "Speed up", "]", "]";
+        Normal: "Normal speed", "=", "=";
+    }
+}
 
 fn chords(mac: &'static str, other: &'static str) -> &'static str {
     if cfg!(target_os = "macos") {
@@ -78,28 +71,157 @@ fn chords(mac: &'static str, other: &'static str) -> &'static str {
     }
 }
 
-pub(crate) fn bind_shortcuts(app: &mut gpui::App) {
-    for &(command, _, mac, other) in COMMANDS {
-        app.bind_keys(
-            chords(mac, other)
-                .split_whitespace()
-                .map(|key| gpui::KeyBinding::new(key, Invoke(command), Some("PowerWordQuill"))),
-        );
+impl Binding {
+    fn defaults(&self) -> &'static str {
+        chords(self.mac, self.other)
+    }
+
+    fn assigned<'a>(&self, settings: &'a Settings) -> &'a str {
+        settings
+            .hotkeys
+            .get(self.id)
+            .map(String::as_str)
+            .unwrap_or_else(|| self.defaults())
+    }
+
+    fn display(&self, settings: &Settings) -> String {
+        self.assigned(settings)
+            .split_whitespace()
+            .map(key_label)
+            .collect::<Vec<_>>()
+            .join(" / ")
+    }
+
+    fn set(&self, draft: &mut Settings, key: Option<&str>) -> Result<(), String> {
+        let proposed = key.unwrap_or_else(|| self.defaults());
+        for chord in proposed.split_whitespace() {
+            if let Some(used) = COMMANDS.iter().find(|b| {
+                b.id != self.id && b.assigned(draft).split_whitespace().any(|k| k == chord)
+            }) {
+                return Err(format!(
+                    "{} · {} · {}",
+                    "Already assigned",
+                    key_label(chord),
+                    used.title
+                ));
+            }
+        }
+        if proposed == self.defaults() {
+            draft.hotkeys.remove(self.id);
+        } else {
+            draft.hotkeys.insert(self.id.into(), proposed.into());
+        }
+        Ok(())
     }
 }
 
 fn key_label(chord: &str) -> String {
-    chord
-        .split('-')
-        .map(|piece| match piece {
-            "cmd" => "Cmd".into(),
-            "ctrl" => "Ctrl".into(),
-            "shift" => "Shift".into(),
-            "alt" => "Option".into(),
-            other => other.to_uppercase(),
-        })
-        .collect::<Vec<String>>()
-        .join("+")
+    let mut parts = Vec::new();
+    let mut key = chord;
+    while let Some((modifier, rest)) = key.split_once('-') {
+        if modifier.is_empty() {
+            break;
+        }
+        parts.push(
+            match modifier {
+                "cmd" => "Cmd",
+                "ctrl" => "Ctrl",
+                "shift" => "Shift",
+                "alt" => chords("Option", "Alt"),
+                "win" => "Win",
+                "super" => "Super",
+                _ => "Fn",
+            }
+            .to_string(),
+        );
+        key = rest;
+    }
+    parts.push(match key {
+        "left" => "←".into(),
+        "right" => "→".into(),
+        "up" => "↑".into(),
+        "down" => "↓".into(),
+        "space" => "Space".into(),
+        "pageup" => "Page Up".into(),
+        "pagedown" => "Page Down".into(),
+        "home" => "Home".into(),
+        "end" => "End".into(),
+        _ => key.to_uppercase(),
+    });
+    parts.join("+")
+}
+
+const OS: OperatingSystem = if cfg!(target_os = "macos") {
+    OperatingSystem::Mac
+} else if cfg!(windows) {
+    OperatingSystem::Windows
+} else {
+    OperatingSystem::Linux
+};
+
+fn normalize(key: &Keystroke) -> String {
+    // Layouts may report Shift+/ as '?' with or without the Shift flag.
+    if key.key == "?" && !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt {
+        return "shift-/".into();
+    }
+    if key.modifiers.function && matches!(key.key.as_str(), "pageup" | "pagedown" | "home" | "end")
+    {
+        let mut key = key.clone();
+        key.modifiers.function = false;
+        return key.unparse(OS);
+    }
+    key.unparse(OS)
+}
+
+fn resolve(settings: &Settings, chord: &str) -> Option<&'static Binding> {
+    COMMANDS.iter().find(|binding| {
+        binding
+            .assigned(settings)
+            .split_whitespace()
+            .any(|s| s == chord)
+    })
+}
+
+fn reserved(key: &Keystroke, chord: &str) -> bool {
+    matches!(
+        key.key.as_str(),
+        "" | "tab" | "enter" | "escape" | "backspace" | "delete"
+    ) || key.key.contains(char::is_whitespace)
+        || matches!(
+            chord,
+            "cmd-q"
+                | "cmd-w"
+                | "alt-f4"
+                | "cmd-a"
+                | "cmd-c"
+                | "cmd-x"
+                | "cmd-v"
+                | "cmd-z"
+                | "cmd-shift-z"
+                | "ctrl-a"
+                | "ctrl-c"
+                | "ctrl-x"
+                | "ctrl-v"
+                | "ctrl-z"
+                | "ctrl-shift-z"
+                | "ctrl-y"
+        )
+}
+
+#[derive(Default)]
+pub(super) struct Recorder {
+    active: Option<usize>,
+    error: Option<(usize, String)>,
+}
+
+impl Recorder {
+    fn apply(&mut self, index: usize, draft: &mut Settings, result: Result<Option<&str>, String>) {
+        self.active = None;
+        self.error = result
+            .and_then(|key| COMMANDS[index].set(draft, key))
+            .err()
+            .map(|error| (index, error));
+    }
 }
 
 pub(super) struct Guide {
@@ -169,43 +291,21 @@ impl Desktop {
                 rows.push((group, title.to_owned(), keys.to_owned()));
             }
         };
-        for &(command, title, mac, other) in COMMANDS {
-            let mut keys = chords(mac, other)
-                .split_whitespace()
-                .map(key_label)
-                .collect::<Vec<_>>()
-                .join("   /   ");
-            if !cfg!(target_os = "macos") && command == Command::Help {
-                keys.insert_str(0, "Shift+/   /   ");
+        for binding in COMMANDS {
+            let duration = match binding.command {
+                Command::Backward => Some(self.settings.playback_backward),
+                Command::Forward => Some(self.settings.playback_forward),
+                _ => None,
+            };
+            let mut title = binding.title.to_owned();
+            if let Some(seconds) = duration {
+                title.push_str(&format!(" · {seconds}s"));
             }
-            add("Workspace", title, &keys);
+            add(binding.group, &title, &binding.display(&self.settings));
         }
-        add(
-            "Navigation",
-            "Scroll a page",
-            chords("Page Up / Down   ·   Fn+↑ / ↓", "Page Up / Page Down"),
-        );
-        add(
-            "Navigation",
-            "First / last entry",
-            chords(
-                "Home / End   ·   Cmd+↑ / ↓",
-                "Home / End   ·   Ctrl+Home / End",
-            ),
-        );
         add("Navigation", "Next / previous control", "Tab / Shift+Tab");
         add("Navigation", "Close, cancel or clear search", "Esc");
         add("Navigation", "Back from a reference", "Backspace");
-        add("Playback", "Play / pause", "Space");
-        add(
-            "Playback",
-            &format!(
-                "Back {}s / forward {}s",
-                self.settings.playback_backward, self.settings.playback_forward
-            ),
-            "← / →",
-        );
-        add("Playback", "Previous / next entry", "Shift+← / →");
         add(
             "Editing",
             "Save transcript edit",
@@ -309,18 +409,223 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(super) fn invoke(&mut self, action: &Invoke, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.is_some() {
-            return;
+    pub(super) fn cancel_recording_key(&mut self, cx: &mut Context<Self>) {
+        if let Some(Dialog::Settings { recorder, .. }) = &mut self.dialog {
+            *recorder = Recorder::default();
+            cx.notify();
         }
-        match action.0 {
-            Command::Help => self.show_shortcuts(window, cx),
-            Command::Next | Command::Previous
-                if matches!(self.dialog, Some(Dialog::Replace(_))) =>
-            {
-                self.step_replacement(action.0 == Command::Previous, cx)
+    }
+
+    pub(super) fn record_hotkey(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let Some(Dialog::Settings {
+            page: SettingsPage::Hotkeys,
+            recorder,
+            draft,
+            ..
+        }) = &mut self.dialog
+        else {
+            return false;
+        };
+        let Some(index) = recorder.active else {
+            return false;
+        };
+        let key = &event.keystroke;
+        if event.is_held || key.is_modifier_key() {
+            return true;
+        }
+        if key.key == "escape" {
+            *recorder = Recorder::default();
+        } else {
+            let chord = normalize(key);
+            let result = if reserved(key, &chord) {
+                Err("Reserved shortcut".to_owned())
+            } else {
+                Ok(Some(chord.as_str()))
+            };
+            recorder.apply(index, draft, result);
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn hotkey_settings(
+        &self,
+        draft: &Settings,
+        recorder: &Recorder,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut form = div().flex().flex_col().gap_2().child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .child(
+                    label(
+                        "Choose a shortcut, then press the new keys. Esc cancels. Save to apply.",
+                    )
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_normal(),
+                )
+                .child(
+                    button("hotkeys-reset", "Reset all")
+                        .flex_none()
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            if let Some(Dialog::Settings {
+                                draft, recorder, ..
+                            }) = &mut v.dialog
+                            {
+                                draft.hotkeys.clear();
+                                *recorder = Recorder::default();
+                                cx.notify();
+                            }
+                        })),
+                ),
+        );
+        let mut groups = COMMANDS.iter().enumerate().peekable();
+        while let Some(&(_, first)) = groups.peek() {
+            let mut group = setting_group(first.group);
+            while let Some((index, binding)) = groups.next_if(|(_, b)| b.group == first.group) {
+                let recording = recorder.active == Some(index);
+                let keys = if recording {
+                    "Press a key…".to_owned()
+                } else {
+                    binding.display(draft)
+                };
+                let title = binding.title;
+                let row = div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().child(title))
+                    .child(
+                        button(("hotkey", index), keys.clone())
+                            .aria_label(format!("{title} · {keys}"))
+                            .aria_toggled(recording.into())
+                            .when(recording, |b| {
+                                b.text_color(color(ACCENT)).bg(color(SELECTED))
+                            })
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                if let Some(Dialog::Settings { recorder, .. }) = &mut v.dialog {
+                                    recorder.active = (!recording).then_some(index);
+                                    recorder.error = None;
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .when(draft.hotkeys.contains_key(binding.id), |row| {
+                        row.child(
+                            button(("reset-hotkey", index), "Reset")
+                                .aria_label(format!("{} · {title}", "Reset"))
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    if let Some(Dialog::Settings {
+                                        draft, recorder, ..
+                                    }) = &mut v.dialog
+                                    {
+                                        recorder.apply(index, draft, Ok(None));
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                    });
+                group = group.child(row);
+                if let Some((i, error)) = &recorder.error
+                    && index == *i
+                {
+                    group = group.child(
+                        label(error.clone())
+                            .id("shortcut-warning")
+                            .role(Role::Alert)
+                            .text_color(color(DANGER))
+                            .whitespace_normal(),
+                    );
+                }
             }
-            _ if self.dialog.is_some() || self.review_queue.is_some() => return,
+            form = form.child(group);
+        }
+        form
+    }
+
+    pub(super) fn handle_shortcut(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.menu.is_some() {
+            return false;
+        }
+        let k = &event.keystroke;
+        let chord = normalize(k);
+        let contexts = window.context_stack();
+        let in_input = contexts.iter().any(|c| c.contains("Input"));
+        // Selection range commands are deliberately independent of playback
+        // preferences, and take priority whenever Multi-Select is active.
+        if !in_input
+            && self.dialog.is_none()
+            && self.review_queue.is_none()
+            && self.selection.active()
+        {
+            match chord.as_str() {
+                "shift-left" | "shift-up" => {
+                    self.extend_selection(-1, cx);
+                    return true;
+                }
+                "shift-right" | "shift-down" => {
+                    self.extend_selection(1, cx);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        let Some(binding) = resolve(&self.settings, &chord) else {
+            return false;
+        };
+        let command = binding.command;
+        let m = k.modifiers;
+        if in_input
+            && (binding.group != "Workspace"
+                || (!m.control && !m.platform && !matches!(k.key.as_str(), "f1" | "f3")))
+        {
+            return false;
+        }
+        if chord == "space"
+            && !self.focus.is_focused(window)
+            && !self.review_scope.start.is_focused(window)
+            && window.focused(cx).is_some()
+            && !contexts.iter().any(|c| c.contains("PlaybackSlider"))
+        {
+            return false;
+        }
+        if !m.modified()
+            && matches!(
+                k.key.as_str(),
+                "left" | "right" | "up" | "down" | "home" | "end"
+            )
+            && self.gain_focus.iter().any(|h| h.is_focused(window))
+        {
+            return false;
+        }
+        if event.is_held && (binding.group == "Workspace" || command == Command::Play) {
+            return true;
+        }
+        if command == Command::Help {
+            self.show_shortcuts(window, cx);
+            return true;
+        }
+        if matches!(command, Command::Next | Command::Previous)
+            && matches!(self.dialog, Some(Dialog::Replace(_)))
+        {
+            self.step_replacement(command == Command::Previous, cx);
+            return true;
+        }
+        if self.dialog.is_some() || (binding.group == "Workspace" && self.review_queue.is_some()) {
+            return false;
+        }
+        match command {
+            Command::Help => unreachable!(),
             Command::Find => {
                 self.page = Page::Transcript;
                 self.search
@@ -328,17 +633,61 @@ impl Desktop {
             }
             Command::Settings => self.open_settings(cx),
             Command::Assistant => self.toggle_assistant(window, cx),
-            _ if self.page != Page::Transcript => return,
-            Command::Next | Command::Previous => self.step_find(action.0 == Command::Previous, cx),
+            _ if self.page != Page::Transcript => return false,
+            Command::Next | Command::Previous => self.step_find(command == Command::Previous, cx),
             Command::Replace => self.open_replace(window, cx),
             Command::Jump => self.jump_to_playback(cx),
             Command::Follow => self.toggle_follow(cx),
             Command::Review => self.open_review_queue(cx),
             Command::Select => self.start_selection(None, window, cx),
+            Command::PageUp | Command::PageDown | Command::First | Command::Last => {
+                let list = if self.review_queue.is_some() {
+                    &self.review_scroll
+                } else {
+                    &self.transcript_scroll
+                };
+                match command {
+                    Command::First => list.scroll_to(gpui::ListOffset {
+                        item_ix: 0,
+                        offset_in_item: px(0.),
+                    }),
+                    Command::Last => list.scroll_to_end(),
+                    _ => {
+                        let step = (list.viewport_bounds().size.height - px(32.)).max(px(1.));
+                        list.scroll_by(if command == Command::PageUp {
+                            -step
+                        } else {
+                            step
+                        });
+                    }
+                }
+                if self.review_queue.is_none() {
+                    self.follow_live = false;
+                    self.jump_target = None;
+                    self.timeline.follow_pending = false;
+                }
+            }
+            _ if self.playback.is_none() && self.review_queue.is_none() => return false,
+            Command::Play => self.toggle_playback(cx),
+            Command::Backward | Command::Forward => {
+                if let Some(audio) = &self.playback {
+                    let delta = if command == Command::Backward {
+                        -(self.settings.playback_backward as f64)
+                    } else {
+                        self.settings.playback_forward as f64
+                    };
+                    self.seek_playback_at(audio.waypoint() + delta, cx);
+                }
+            }
+            Command::StepBack => self.step_playback(-1, cx),
+            Command::StepForward => self.step_playback(1, cx),
+            Command::Slower => self.change_speed(-1, cx),
+            Command::Faster => self.change_speed(1, cx),
+            Command::Normal => self.change_speed(0, cx),
         }
         cx.notify();
+        true
     }
-
     pub(super) fn step_find(&mut self, previous: bool, cx: &mut Context<Self>) {
         if self.search.read(cx).as_str().trim().is_empty() {
             return;
@@ -362,88 +711,89 @@ impl Desktop {
         self.jump_target = self.find_result;
         cx.notify();
     }
-
-    pub(super) fn navigate_list(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let key = event.keystroke.key.as_str();
-        let m = event.keystroke.modifiers;
-        if m.alt || self.menu.is_some() {
-            return false;
-        }
-        let question = !cfg!(target_os = "macos")
-            && !m.control
-            && !m.platform
-            && ((m.shift && key == "/") || key == "?");
-        if !question && !matches!(key, "home" | "end" | "pageup" | "pagedown" | "up" | "down") {
-            return false;
-        }
-        if window.context_stack().iter().any(|k| k.contains("Input")) {
-            return false;
-        }
-        if question {
-            if !event.is_held {
-                self.show_shortcuts(window, cx);
-            }
-            return true;
-        }
-        if self.dialog.is_some() || m.shift || self.page != Page::Transcript {
-            return false;
-        }
-        let primary = if cfg!(target_os = "macos") {
-            m.platform && !m.control
-        } else {
-            m.control && !m.platform
-        };
-        let unmodified = !m.platform && !m.control;
-        let list = if self.review_queue.is_some() {
-            &self.review_scroll
-        } else {
-            &self.transcript_scroll
-        };
-        match key {
-            "home" if unmodified || primary => list.scroll_to(gpui::ListOffset {
-                item_ix: 0,
-                offset_in_item: px(0.),
-            }),
-            "end" if unmodified || primary => list.scroll_to_end(),
-            "up" if cfg!(target_os = "macos") && primary => list.scroll_to(gpui::ListOffset {
-                item_ix: 0,
-                offset_in_item: px(0.),
-            }),
-            "down" if cfg!(target_os = "macos") && primary => list.scroll_to_end(),
-            "pageup" | "pagedown" if unmodified => {
-                let step = (list.viewport_bounds().size.height - px(32.)).max(px(1.));
-                list.scroll_by(if key == "pageup" { -step } else { step });
-            }
-            _ => return false,
-        }
-        if self.review_queue.is_none() {
-            self.follow_live = false;
-            self.jump_target = None;
-            self.timeline.follow_pending = false;
-        }
-        cx.notify();
-        true
-    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn desktop_chords_parse_and_do_not_collide() {
-        for mac in [true, false] {
+        for os in [
+            OperatingSystem::Mac,
+            OperatingSystem::Linux,
+            OperatingSystem::Windows,
+        ] {
             let mut seen = BTreeSet::new();
-            for &(_, _, a, b) in COMMANDS {
-                for chord in (if mac { a } else { b }).split_whitespace() {
+            for b in COMMANDS {
+                for chord in (if os == OperatingSystem::Mac {
+                    b.mac
+                } else {
+                    b.other
+                })
+                .split_whitespace()
+                {
+                    let key = gpui::Keystroke::parse(chord).unwrap();
+                    assert_eq!(key.unparse(os), chord);
+                    assert!(!reserved(&key, chord));
                     assert!(seen.insert(chord));
-                    gpui::Keystroke::parse(chord).unwrap();
                 }
             }
         }
+    }
+
+    #[test]
+    fn edits_are_drafted_and_saved_without_old_aliases() {
+        let active: Settings = serde_json::from_str("{}").unwrap();
+        let mut draft = active.clone();
+        let binding = resolve(&draft, "f1").unwrap();
+        binding.set(&mut draft, Some("f8")).unwrap();
+        assert!(resolve(&active, "f8").is_none());
+        assert_eq!(resolve(&active, "f1").unwrap().command, Command::Help);
+        let mut saved: Settings =
+            serde_json::from_value(serde_json::to_value(&draft).unwrap()).unwrap();
+        for old in binding.defaults().split_whitespace() {
+            assert!(resolve(&saved, old).is_none());
+        }
+        assert_eq!(resolve(&saved, "f8").unwrap().command, Command::Help);
+        assert_eq!(binding.display(&saved), "F8");
+        binding.set(&mut saved, None).unwrap();
+        assert!(saved.hotkeys.is_empty());
+        assert!(resolve(&saved, "f8").is_none());
+    }
+
+    #[test]
+    fn duplicate_bindings_and_conflicting_resets_keep_previous_keys() {
+        let mut draft = Settings::default();
+        let slow = resolve(&draft, "[").unwrap();
+        let fast = resolve(&draft, "]").unwrap();
+        assert!(slow.set(&mut draft, Some("f1")).is_err());
+        assert!(draft.hotkeys.is_empty());
+        slow.set(&mut draft, Some("f6")).unwrap();
+        fast.set(&mut draft, Some("[")).unwrap();
+        assert!(slow.set(&mut draft, None).is_err());
+        assert_eq!(resolve(&draft, "f6").unwrap().command, Command::Slower);
+        assert_eq!(resolve(&draft, "[").unwrap().command, Command::Faster);
+        assert_eq!(resolve(&draft, "=").unwrap().command, Command::Normal);
+    }
+
+    #[test]
+    fn preserves_text_and_navigation_controls() {
+        for key in [
+            "tab",
+            "shift-tab",
+            "enter",
+            "shift-enter",
+            "escape",
+            "cmd-v",
+            "ctrl-c",
+            "backspace",
+            "alt-f4",
+        ] {
+            let parsed = Keystroke::parse(key).unwrap();
+            assert!(reserved(&parsed, &normalize(&parsed)));
+        }
+        assert_eq!(normalize(&Keystroke::parse("?").unwrap()), "shift-/");
+        assert_eq!(normalize(&Keystroke::parse("fn-pageup").unwrap()), "pageup");
+        assert_eq!(key_label("ctrl--"), "Ctrl+-");
     }
 }

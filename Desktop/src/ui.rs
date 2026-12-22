@@ -16,10 +16,9 @@ mod playback;
 mod references;
 mod replace;
 mod revisions;
-mod shortcuts;
-pub(crate) use shortcuts::bind_shortcuts;
 mod selection;
 mod settings;
+mod shortcuts;
 use settings::{
     PathTarget, SettingsPage, action_button, option_switch, setting_group, setting_row,
 };
@@ -153,6 +152,7 @@ enum Dialog {
     },
     Settings {
         page: SettingsPage,
+        recorder: shortcuts::Recorder,
         root: Field,
         model: Field,
         ignored: Field,
@@ -1267,6 +1267,7 @@ impl Desktop {
         self.assistant.key_status = None;
         self.dialog = Some(Dialog::Settings {
             page,
+            recorder: Default::default(),
             root: field(self.settings.root.to_string_lossy(), cx),
             model: field(self.settings.model.to_string_lossy(), cx),
             ignored: field("", cx),
@@ -4237,20 +4238,16 @@ impl Render for Desktop {
             }))
             .track_focus(&self.focus)
             .key_context("PowerWordQuill")
-            .capture_action(cx.listener(|view, action: &shortcuts::Invoke, window, cx| {
-                cx.stop_propagation();
-                if !view.emptying_bin {
-                    view.invoke(action, window, cx);
-                }
-            }))
             .on_action(cx.listener(|view, _: &super::NextControl, window, cx| {
+                view.cancel_recording_key(cx);
                 view.move_focus(false, window, cx)
             }))
             .on_action(cx.listener(|view, _: &super::PreviousControl, window, cx| {
+                view.cancel_recording_key(cx);
                 view.move_focus(true, window, cx)
             }))
             .capture_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                if view.emptying_bin {
+                if view.emptying_bin || view.record_hotkey(event, cx) {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;
@@ -4258,7 +4255,8 @@ impl Render for Desktop {
                 if view.picker_key(event, window, cx) {
                     return;
                 }
-                if view.navigate_list(event, window, cx) || view.submit_question(event, window, cx)
+                if view.handle_shortcut(event, window, cx)
+                    || view.submit_question(event, window, cx)
                 {
                     window.prevent_default();
                     cx.stop_propagation();
@@ -4302,72 +4300,6 @@ impl Render for Desktop {
                     cx.notify();
                     return;
                 }
-                if view.dialog.is_some()
-                    || view.menu.is_some()
-                    || (view.playback.is_none()
-                        && view.review_queue.is_none()
-                        && !view.selection.active())
-                    || view
-                        .review_queue
-                        .as_ref()
-                        .and_then(|q| q.review_prompt.as_ref())
-                        .is_some_and(|prompt| prompt.read(cx).focus_handle(cx).is_focused(window))
-                    || view.search.read(cx).focus_handle(cx).is_focused(window)
-                    || view.actor.read(cx).focus_handle(cx).is_focused(window)
-                    || view
-                        .assistant
-                        .prompt
-                        .read(cx)
-                        .focus_handle(cx)
-                        .is_focused(window)
-                {
-                    return;
-                }
-                let modifiers = event.keystroke.modifiers;
-                if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
-                    return;
-                }
-                match (event.keystroke.key.as_str(), modifiers.shift) {
-                    ("space", false) => {
-                        // GPUI activates the focused button on Space key-up.
-                        if !view.focus.is_focused(window)
-                            && !view.review_scope.start.is_focused(window)
-                            && window.focused(cx).is_some()
-                        {
-                            return;
-                        }
-                        if !event.is_held && view.playback.is_some() {
-                            view.toggle_playback(cx);
-                        }
-                    }
-                    ("left", false) | ("right", false) => {
-                        if view
-                            .gain_focus
-                            .iter()
-                            .any(|handle| handle.is_focused(window))
-                        {
-                            return;
-                        }
-                        if let Some(audio) = &view.playback {
-                            let delta = if event.keystroke.key == "left" {
-                                -(view.settings.playback_backward as f64)
-                            } else {
-                                view.settings.playback_forward as f64
-                            };
-                            view.seek_playback_at(audio.waypoint() + delta, cx);
-                        }
-                    }
-                    ("left" | "up", true) if view.selection.active() => {
-                        view.extend_selection(-1, cx)
-                    }
-                    ("right" | "down", true) if view.selection.active() => {
-                        view.extend_selection(1, cx)
-                    }
-                    ("left" | "up", true) => view.step_playback(-1, cx),
-                    ("right" | "down", true) => view.step_playback(1, cx),
-                    _ => return,
-                }
-                cx.stop_propagation();
             }))
             .relative()
             .size_full()
