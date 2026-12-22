@@ -2,6 +2,7 @@ mod actors;
 mod assistant;
 mod banner;
 use banner::Banner;
+mod bin;
 mod chapters;
 mod devices;
 mod foundry;
@@ -117,7 +118,7 @@ enum Dialog {
         id: Uuid,
         versions: Vec<call_notes_backend::revisions::Version>,
     },
-    EmptyBin,
+    EmptyBin(bin::Confirmation),
     BinSession {
         campaign: Uuid,
         session: Uuid,
@@ -295,6 +296,7 @@ pub struct Desktop {
     error: Option<String>,
     notice: Option<(String, Instant)>,
     dismissed_device: Option<String>,
+    emptying_bin: bool,
     closing: bool,
     merging: bool,
     rewhispering: Option<Uuid>,
@@ -523,6 +525,7 @@ impl Desktop {
             error,
             notice: None,
             dismissed_device: None,
+            emptying_bin: false,
             closing: false,
             merging: false,
             rewhispering: None,
@@ -562,6 +565,7 @@ impl Desktop {
             && self.feeds.is_empty()
             && !self.chapters.busy()
             && !self.merging
+            && !self.emptying_bin
             && !self.importing_zip
             && self.rewhispering.is_none()
         {
@@ -583,6 +587,7 @@ impl Desktop {
                             && view.feeds.is_empty()
                             && !view.chapters.busy()
                             && !view.merging
+                            && !view.emptying_bin
                             && !view.importing_zip
                             && view.rewhispering.is_none()
                     })
@@ -779,7 +784,9 @@ impl Desktop {
                 let _ = this.update(cx, |view, cx| {
                     match message {
                         visual::Message::Campaign(id)
-                            if Some(id) != view.active && view.live.is_none() =>
+                            if Some(id) != view.active
+                                && view.live.is_none()
+                                && !view.emptying_bin =>
                         {
                             view.select_campaign(id, cx)
                         }
@@ -1533,42 +1540,6 @@ impl Desktop {
         self.result(result, cx);
         self.menu = None;
         self.reload(cx);
-    }
-
-    fn empty_bin(&mut self, confirmed: bool, cx: &mut Context<Self>) {
-        if self.live.is_some()
-            || !self.feeds.is_empty()
-            || self.merging
-            || self.rewhispering.is_some()
-            || self.assistant.busy
-            || self.chapters.busy()
-        {
-            self.error = Some("Wait for recording and pending changes to finish first.".into());
-            cx.notify();
-            return;
-        }
-        let Some(library) = self.library() else {
-            return;
-        };
-        self.error = None;
-        if !confirmed {
-            self.dialog = Some(Dialog::EmptyBin);
-            cx.notify();
-            return;
-        }
-        self.pause_playback();
-        self.playback = None;
-        if self
-            .result(archive::empty_bin(&library.folder), cx)
-            .is_some()
-        {
-            self.dialog = None;
-            self.invalidate_passages();
-            self.assistant.refresh();
-            self.poll_suggestions(cx);
-        }
-        self.reload(cx);
-        self.select_recording(cx);
     }
 
     fn bin_entry(&mut self, id: Uuid, binned: bool, cx: &mut Context<Self>) {
@@ -3780,17 +3751,15 @@ impl Desktop {
                 "Move session to Bin?".into(),
                 div().whitespace_normal().child(format!(
                     "“{name}” and its recordings will move to the Bin. The JSONL file will be withdrawn. You can restore the session from the Bin."
-                )),
+                )).when(self.active.is_some_and(|id|self.settings.whisper_vaults.contains_key(&id)), |form| {
+                    form.child(label("Obsidian notes stay in place. Choose whether to keep, archive or delete them when emptying the Bin.").mt_2().whitespace_normal())
+                }),
                 Some(button("confirm-bin-session", "Move to Bin")
                     .on_click(cx.listener(|v, _, _, cx| v.confirm_bin_session(cx)))),
             ),
-            Dialog::EmptyBin => (
+            Dialog::EmptyBin(plan) => (
                 "Empty this campaign’s bin?".into(),
-                div().whitespace_normal().child(concat!(
-                    "This permanently deletes binned sessions, their JSONL files and unshared recordings, ",
-                    "and removes deleted entries from retained transcripts. Published lines and shared ",
-                    "recordings for retained sessions remain. This cannot be undone."
-                )),
+                self.bin_form(plan,cx),
                 Some(button("confirm-empty","Permanently empty bin").on_click(cx.listener(|v,_,_,cx|v.empty_bin(true,cx))))
             ),
             Dialog::Foundry {url, copied, excluded, ..} => (
@@ -4238,7 +4207,9 @@ impl Render for Desktop {
             .key_context("PowerWordQuill")
             .capture_action(cx.listener(|view, action: &shortcuts::Invoke, window, cx| {
                 cx.stop_propagation();
-                view.invoke(action, window, cx);
+                if !view.emptying_bin {
+                    view.invoke(action, window, cx);
+                }
             }))
             .on_action(cx.listener(|view, _: &super::NextControl, window, cx| {
                 view.move_focus(false, window, cx)
@@ -4247,6 +4218,11 @@ impl Render for Desktop {
                 view.move_focus(true, window, cx)
             }))
             .capture_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                if view.emptying_bin {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if view.picker_key(event, window, cx) {
                     return;
                 }
@@ -4535,6 +4511,19 @@ impl Render for Desktop {
             .when_some(self.render_dialog(cx), |window, modal| window.child(modal))
             .when_some(self.render_picker(cx), |window, picker| {
                 window.child(picker)
+            })
+            .when(self.emptying_bin, |root| {
+                root.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .bg(gpui::rgba(0x000000aa))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(card().p_4().child("Emptying Bin…")),
+                )
             })
             .children(titlebar::resize_grips(window))
     }
