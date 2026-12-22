@@ -64,12 +64,25 @@ jobs:
     name: Build ${{ matrix.target }}
     needs: preflight
     if: needs.preflight.outputs.build == 'true'
-    runs-on: macos-26
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        target: [macos-arm64, linux-amd64, linux-arm64, windows-amd64, windows-arm64]
+        include:
+          - target: macos-arm64
+            runner: macos-26
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: windows-amd64
+            runner: windows-2025
+          - target: windows-arm64
+            runner: windows-11-arm
     env:
       BUILD_JOBS: '3'
       CARGO_BUILD_JOBS: '3'
@@ -80,37 +93,31 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Prepare the Apple Silicon build host
-        run: bash .github/scripts/prepare-mac.sh "$TARGET"
+      - name: Prepare native compiler and platform dependencies
+        run: bash .github/scripts/prepare-runner.sh "$TARGET"
       - name: Identify compiler, SDK and target directories
         id: plan
         run: |
           bash .github/scripts/cache-plan.sh "$TARGET" >> "$GITHUB_OUTPUT"
-          {
-            rustc -vV
-            xcodebuild -version
-            xcrun --sdk macosx --show-sdk-build-version
-            clang --version
-            cmake --version
-            if [[ "$TARGET" == linux-* ]]; then glslc --version; fi
-          } | tee "$RUNNER_TEMP/toolchain.txt"
-          echo "tools=$(shasum -a 256 "$RUNNER_TEMP/toolchain.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          source scripts/downloads.sh
+          tools=$(bash .github/scripts/toolchain-id.sh)
+          printf '%s\n' "$tools"
+          digest=$(printf '%s\n' "$tools" | "${sha256[@]}")
+          echo "tools=${digest%% *}" >> "$GITHUB_OUTPUT"
           echo "gpui=$(git rev-parse HEAD:vendor/gpui)" >> "$GITHUB_OUTPUT"
       - name: Cache the pinned Whisper source and model
         id: whisper
         if: inputs.clean_build != true
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: pwq-model-v1-${{ hashFiles('scripts/whisper-source.sh') }}
-          path: |
-            .build/whisper-*.tar.gz
-            .build/ggml-small.en-q5_1.bin
+          key: pwq-model-v2-${{ runner.os }}-${{ hashFiles('scripts/whisper-source.sh', 'scripts/build-windows.ps1') }}
+          path: ${{ steps.plan.outputs.model }}
       - name: Cache native libraries and toolchain downloads
         id: native
         if: inputs.clean_build != true
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: pwq-native-v1-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ hashFiles('scripts/**', 'Native/CallWhisper.*', 'Native/CMakeLists.txt', 'Native/split-shaders.py') }}
+          key: pwq-native-v2-${{ matrix.runner }}-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ hashFiles('scripts/**', 'Native/CallWhisper.*', 'Native/CMakeLists.txt', 'Native/split-shaders.py') }}
           path: ${{ steps.plan.outputs.native }}
       - name: Cache Cargo registry and compiled dependencies
         id: rust
@@ -118,7 +125,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ${{ steps.plan.outputs.workspaces }}
-          shared-key: pwq-v1-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('scripts/**') }}
+          shared-key: pwq-v2-${{ matrix.runner }}-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('scripts/**') }}
           cache-bin: false
           save-if: ${{ github.ref_type != 'tag' }}
       # Register after rust-cache so this post-step saves incremental work
@@ -143,20 +150,28 @@ jobs:
           cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop
           cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
           cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
+      - name: Test the native PipeWire frame reader
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p .build
           rustc --edition 2024 --test Linux/Desktop/pipewire-frames.rs -o .build/test-frames
           .build/test-frames
-      - name: Build the release archive
+      - name: Build the Unix release archive
+        if: runner.os != 'Windows'
         env:
           PWQ_NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit }}
         run: ./scripts/build.sh "$TARGET"
-      - name: Verify the archive and SHA-256 before upload
-        working-directory: dist
+      - name: Build the native Windows MSVC archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PWQ_NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit }}
+          AWS_LC_SYS_PREBUILT_NASM: '1'
+        run: ./scripts/build-windows.ps1 -Arch ($env:TARGET -replace '^windows-', '')
+      - name: Verify and launch the packaged executable without opening the UI
         run: |
-          extension=zip
-          if [[ "$TARGET" == linux-* ]]; then extension=tar.gz; fi
-          archive="power-word-quill-$TARGET.$extension"
-          shasum -a 256 "$archive" | cmp - "$archive.sha256"
-          cat "$archive.sha256" >> "$GITHUB_STEP_SUMMARY"
+          bash Tests/Build/check.sh dist "$TARGET"
+          cat dist/power-word-quill-"$TARGET".*.sha256 >> "$GITHUB_STEP_SUMMARY"
       - name: Report cache hits
         if: always() && steps.plan.outcome == 'success' && inputs.clean_build != true
         env:
@@ -179,20 +194,23 @@ jobs:
           retention-days: 7
 
   verify:
-    name: Verify all five packages
+    name: Verify all five uploaded checksums
     needs: build
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pwq-*
           path: dist
           merge-multiple: true
-      - run: bash Tests/Build/check.sh
+      - name: Require an intact archive and digest for each target
+        working-directory: dist
+        run: |
+          for target in macos-arm64.zip linux-{amd64,arm64}.tar.gz windows-{amd64,arm64}.zip; do
+            file="power-word-quill-$target"
+            sha256sum "$file" | cmp - "$file.sha256"
+          done
 
   publish:
     name: Publish verified tag

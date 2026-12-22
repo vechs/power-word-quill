@@ -1,57 +1,76 @@
 #!/bin/bash
-# Check just the distributable archives, including a freshly extracted Mac app.
+# With a target, run the freshly unpacked executable on its native runner.
+# Without a target, inspect all five archives on a Mac without launching the UI.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 dist=${1:-dist}
-version=$(python3 scripts/release-version.py)
+target=${2:-all}
+python=python3
+if [[ $target == windows-* ]]; then python=python; fi
+version=$("$python" scripts/release-version.py | tr -d '\r')
+model_hash=bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30
 mkdir -p .build
-scratch=$(mktemp -d "$PWD/.build/check-package.XXXXXX")
+scratch=$(mktemp -d .build/check-package.XXXXXX)
 trap 'rm -rf "$scratch"' EXIT
 check_digest() {
     # Only hash the expected archive, even when validating downloaded artifacts.
-    local name=$1
-    (cd "$dist" && shasum -a 256 "$name" | cmp - "$name.sha256")
+    "$python" - "$dist" "$1" <<'PYTHON'
+import hashlib
+from pathlib import Path
+import sys
+
+archive = Path(sys.argv[1]) / sys.argv[2]
+digest = hashlib.sha256()
+with archive.open("rb") as data:
+    for block in iter(lambda: data.read(1024 * 1024), b""):
+        digest.update(block)
+if archive.with_name(archive.name + ".sha256").read_bytes() != f"{digest.hexdigest()}  {archive.name}\n".encode():
+    raise SystemExit(f"Wrong checksum for {archive.name}")
+PYTHON
 }
-check_digest power-word-quill-macos-arm64.zip
-/usr/bin/ditto -x -k "$dist/power-word-quill-macos-arm64.zip" "$scratch"
-app="$scratch/Power Word Quill.app"
-codesign --verify --deep --strict "$app"
-test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
-test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = "Power Word Quill"
-test "$(plutil -extract CFBundleName raw "$app/Contents/Info.plist")" = "Power Word Quill"
-test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = PowerWordQuill
-test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.powerwordquill
-codesign -dv "$app" 2>&1 | grep -x 'Identifier=local.powerwordquill'
-test ! -e "$app/Contents/MacOS/call-notes-media"
-test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
-helper="$app/Contents/MacOS/power-word-quill-media"
-codesign -dv "$helper" 2>&1 | grep -x 'Identifier=local.powerwordquill.media'
-# The GPUI host owns both the system picker and the selected stream. The
-# microphone and OCR helper must have no independent screen capture path.
-app_symbols=$(/usr/bin/nm -u "$app/Contents/MacOS/PowerWordQuill")
-grep -F 'OBJC_CLASS_$_SCContentSharingPicker' <<< "$app_symbols"
-grep -Fx '_OBJC_CLASS_$_SCStream' <<< "$app_symbols"
-helper_symbols=$(/usr/bin/nm -u "$helper")
-if grep -E 'SCContentSharingPicker|SCShareableContent|SCStream|CG(Preflight|Request)ScreenCaptureAccess' <<< "$helper_symbols"; then
-    echo "Unexpected independent screen access in media helper" >&2
-    exit 1
-fi
-# Only inspect the status protocol. Never request grants during a build check.
-"$helper" permissions | python3 -c '
-import json, sys
-access = json.load(sys.stdin)
-if set(access) != {"microphone"} or not all(isinstance(v, bool) for v in access.values()):
-    raise SystemExit("Invalid microphone permission response")
-'
-cmp Desktop/assets/PowerWordQuill.icns "$app/Contents/Resources/PowerWordQuill.icns"
-for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/power-word-quill-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
-    [[ $(lipo -archs "$binary") == arm64 ]] || { echo "Expected only arm64 in $binary" >&2; exit 1; }
-done
-"$app/Contents/MacOS/ffmpeg" -version >/dev/null
-# Playback seeks into a file and streams decoded samples through stdout. A
-# file-only FFmpeg passes version checks and can encode recordings, but cannot play them.
-python3 - "$app/Contents/MacOS/ffmpeg" <<'PYTHON'
+
+check_macos() {
+    local app helper app_symbols helper_symbols binary
+    check_digest power-word-quill-macos-arm64.zip
+    /usr/bin/ditto -x -k "$dist/power-word-quill-macos-arm64.zip" "$scratch"
+    app="$scratch/Power Word Quill.app"
+    codesign --verify --deep --strict "$app"
+    test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+    test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = "Power Word Quill"
+    test "$(plutil -extract CFBundleName raw "$app/Contents/Info.plist")" = "Power Word Quill"
+    test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = PowerWordQuill
+    test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.powerwordquill
+    codesign -dv "$app" 2>&1 | grep -x 'Identifier=local.powerwordquill'
+    test ! -e "$app/Contents/MacOS/call-notes-media"
+    test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
+    helper="$app/Contents/MacOS/power-word-quill-media"
+    codesign -dv "$helper" 2>&1 | grep -x 'Identifier=local.powerwordquill.media'
+    # The GPUI host owns both the system picker and the selected stream. The
+    # microphone and OCR helper must have no independent screen capture path.
+    app_symbols=$(/usr/bin/nm -u "$app/Contents/MacOS/PowerWordQuill")
+    grep -F "OBJC_CLASS_\$_SCContentSharingPicker" <<< "$app_symbols"
+    grep -Fx "_OBJC_CLASS_\$_SCStream" <<< "$app_symbols"
+    helper_symbols=$(/usr/bin/nm -u "$helper")
+    if grep -E 'SCContentSharingPicker|SCShareableContent|SCStream|CG(Preflight|Request)ScreenCaptureAccess' <<< "$helper_symbols"; then
+        echo "Unexpected independent screen access in media helper" >&2
+        exit 1
+    fi
+    # Only inspect the status protocol. Never request grants during a build check.
+    "$helper" permissions | python3 -c '
+    import json, sys
+    access = json.load(sys.stdin)
+    if set(access) != {"microphone"} or not all(isinstance(v, bool) for v in access.values()):
+        raise SystemExit("Invalid microphone permission response")
+    '
+    cmp Desktop/assets/PowerWordQuill.icns "$app/Contents/Resources/PowerWordQuill.icns"
+    for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/power-word-quill-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
+        [[ $(lipo -archs "$binary") == arm64 ]] || { echo "Expected only arm64 in $binary" >&2; exit 1; }
+    done
+    "$app/Contents/MacOS/ffmpeg" -version >/dev/null
+    # Playback seeks into a file and streams decoded samples through stdout. A
+    # file-only FFmpeg passes version checks and can encode recordings, but cannot play them.
+    python3 - "$app/Contents/MacOS/ffmpeg" <<'PYTHON'
 import math
 from pathlib import Path
 import struct
@@ -72,9 +91,9 @@ with tempfile.TemporaryDirectory() as temp:
         if len(audio) != 16000 or not any(audio):
             raise SystemExit(f"Invalid {extension} playback after seek")
 PYTHON
-
-model="$app/Contents/Resources/ggml-small.en-q5_1.bin"
-echo "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30  $model" | shasum -a 256 -c -
+    echo "$model_hash  $app/Contents/Resources/ggml-small.en-q5_1.bin" | shasum -a 256 -c -
+    executable="$app/Contents/MacOS/PowerWordQuill"
+}
 
 check_linux() {
     local arch=$1 name=power-word-quill-linux-$1 pkg
@@ -129,19 +148,21 @@ PYTHON
     done
     cmp Desktop/assets/power-word-quill.svg "$pkg/power-word-quill.svg"
     cmp Desktop/assets/local.callnotes.discord.desktop "$pkg/local.callnotes.discord.desktop"
-    cmp "$model" "$pkg/models/ggml-small.en-q5_1.bin"
+    echo "$model_hash  $pkg/models/ggml-small.en-q5_1.bin" | shasum -a 256 -c -
+    executable="$pkg/power-word-quill"
 }
 
 check_windows() {
     local arch=$1 name=power-word-quill-windows-$1
     check_digest "$name.zip"
-    python3 - "$name" "$arch" "$model" "$dist" "$version" <<'PYTHON'
+    "$python" - "$name" "$arch" "$model_hash" "$dist" "$version" "$scratch" "$target" <<'PYTHON'
+import hashlib
 from pathlib import Path
 from struct import unpack_from
 import sys
 from zipfile import ZipFile
 
-name, arch, model, dist, version = sys.argv[1:]
+name, arch, model_hash, dist, version, scratch, target = sys.argv[1:]
 with ZipFile(Path(dist) / f"{name}.zip") as archive:
     assert archive.testzip() is None, name
     assert archive.read(f"{name}/VERSION").decode().strip() == version, name
@@ -156,14 +177,49 @@ with ZipFile(Path(dist) / f"{name}.zip") as archive:
         pe = unpack_from("<I", data, 0x3c)[0]
         assert data[pe:pe+4] == b"PE\0\0", path
         assert unpack_from("<H", data, pe+4)[0] == {"amd64": 0x8664, "arm64": 0xaa64}[arch], path
-    for license in ["rust-packages", "Whisper", "LLVM", "GPUI"]:
+        if target != "all":
+            archive.extract(path, scratch)
+    licenses = ["rust-packages", "Whisper", "GPUI"]
+    if f"{name}/BUILD_TARGET" in archive.namelist():
+        cpu = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
+        assert archive.read(f"{name}/BUILD_TARGET").decode().strip() == f"{cpu}-pc-windows-msvc"
+    else:
+        # Local LLVM-MinGW cross-builds ship the toolchain's license.
+        assert target == "all", "Native CI requires an MSVC build"
+        licenses.append("LLVM")
+    for license in licenses:
         assert archive.read(f"{name}/licenses/{license}.txt"), license
-    assert archive.read(f"{name}/models/{Path(model).name}") == Path(model).read_bytes(), name
+    model = archive.read(f"{name}/models/ggml-small.en-q5_1.bin")
+    assert hashlib.sha256(model).hexdigest() == model_hash, name
 PYTHON
+    executable="$scratch/$name/power-word-quill.exe"
 }
 
-for arch in amd64 arm64; do
-    check_linux "$arch"
-    check_windows "$arch"
-done
-echo "All five release packages passed."
+case "$target" in
+    all)
+        check_macos
+        for arch in amd64 arm64; do
+            check_linux "$arch"
+            check_windows "$arch"
+        done
+        echo "All five release packages passed."
+        exit 0 ;;
+    macos-arm64) check_macos ;;
+    linux-amd64|linux-arm64) check_linux "${target#linux-}" ;;
+    windows-amd64|windows-arm64) check_windows "${target#windows-}" ;;
+    *) echo "Unknown package target $target" >&2; exit 2 ;;
+esac
+
+# Redirect stdout explicitly for the Windows GUI executable. No display,
+# Discord, audio devices, credentials or user data are required.
+"$python" - "$executable" "$version" <<'PYTHON'
+from pathlib import Path
+import subprocess
+import sys
+
+binary = Path(sys.argv[1]).resolve()
+version = subprocess.check_output([str(binary), "--version"], cwd=binary.parent, timeout=30)
+if version.decode().strip() != f"Power Word Quill {sys.argv[2]}":
+    raise SystemExit(f"Unexpected version response from {binary.name}: {version!r}")
+print(version.decode().strip())
+PYTHON

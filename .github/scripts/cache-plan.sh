@@ -33,15 +33,24 @@ END
 PLAN
         ;;
     windows-amd64|windows-arm64)
-        base=".build/windows-cross/${1#windows-}"
+        base=".build/$1"
         cat <<PLAN
 workspaces=Desktop -> ../$base/rust
 native<<END
-.build/windows-cross/downloads
-$base/native/libCallWhisper.dll
-$base/native/libCallWhisper.dll.a
+$base/native/Release/CallWhisper.dll
+$base/native/Release/CallWhisper.lib
+END
+model<<END
+$base/whisper.tar.gz
+$base/ggml-small.en-q5_1.bin
 END
 PLAN
-        ;;
+        exit 0 ;;
     *) echo "Unknown CI target: $1" >&2; exit 2 ;;
 esac
+cat <<'PLAN'
+model<<END
+.build/whisper-*.tar.gz
+.build/ggml-small.en-q5_1.bin
+END
+PLAN
