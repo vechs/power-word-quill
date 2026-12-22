@@ -47,6 +47,8 @@
           wayland libxkbcommon fontconfig freetype vulkan-loader libglvnd
           pipewire dbus libx11
         ];
+        # The nixpkgs Cargo hook requires aws-lc-sys to find AWS-LC via pkg-config.
+        desktopInputs = libs ++ [ whisper pkgs.aws-lc ];
         tools = with pkgs; [ pipewire ffmpeg tesseract poppler-utils ];
         drivers = "/run/opengl-driver/lib:" + lib.makeLibraryPath libs;
         app = rust.buildRustPackage {
@@ -64,7 +66,7 @@
           };
           nativeBuildInputs = with pkgs; [ pkg-config cmake makeWrapper ];
           dontUseCmakeConfigure = true;
-          buildInputs = libs ++ [ whisper ];
+          buildInputs = desktopInputs;
           CALL_NOTES_WHISPER_LIB_DIR = "${whisper}/lib";
           buildFeatures = [ "live-whisper" ];
           checkFeatures = [ "live-whisper" ];
@@ -86,7 +88,8 @@
         package = app;
         app = { type = "app"; meta.description = "Power Word Quill desktop for Wayland"; program = "${app}/bin/power-word-quill"; };
         shell = pkgs.mkShell {
-          packages = tools ++ libs ++ [ toolchain whisper pkgs.pkg-config pkgs.cmake ];
+          packages = tools ++ [ toolchain pkgs.pkg-config pkgs.cmake ];
+          buildInputs = desktopInputs;
           LD_LIBRARY_PATH = "${drivers}:${whisper}/lib";
           XKB_CONFIG_ROOT = "${pkgs.xkeyboard-config}/share/X11/xkb";
           XLOCALEDIR = "${pkgs.libx11}/share/X11/locale";
