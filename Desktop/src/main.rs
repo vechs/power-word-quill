@@ -142,6 +142,7 @@ fn icons() -> Icons {
         };
     }
     let mut assets: std::collections::HashMap<_,_> = [
+        outline!("broadcast.svg", r#"<circle cx="12" cy="12" r="2.7" fill="black" stroke="none"/><path stroke-width="2.2" d="M7.5 7.5a6.4 6.4 0 0 0 0 9m9-9a6.4 6.4 0 0 1 0 9M4.4 4.4a10.8 10.8 0 0 0 0 15.2m15.2-15.2a10.8 10.8 0 0 1 0 15.2"/>"#),
         outline!("chevron-down.svg", r#"<path d="m4 8 8 8 8-8"/>"#),
         outline!("chevron-right.svg", r#"<path d="m8 4 8 8-8 8"/>"#),
         outline!(

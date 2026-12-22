@@ -412,45 +412,57 @@ impl Desktop {
         } else {
             tr("Switch to light mode")
         };
-        div()
-            .id("theme-switch")
-            .role(Role::Button)
-            .aria_label(target)
-            .focusable()
-            .tab_stop(true)
-            .cursor_pointer()
-            .ml_1()
-            .w(px(40.))
-            .p(px(2.))
-            .flex()
-            .when(light, |track| track.justify_end())
-            .rounded_full()
-            .bg(color(BORDER))
-            .border_1()
-            .border_color(color(MUTED))
-            .hover(|style| style.border_color(color(ACCENT)))
-            .focus_visible(|style| style.border_color(color(ACCENT)))
-            .child(
-                div()
-                    .size(px(18.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(color(ACCENT))
-                    .child(
-                        gpui::svg()
-                            .path(if light { "sun.svg" } else { "moon.svg" })
-                            .size(px(13.))
-                            .text_color(color(BACKGROUND)),
-                    ),
-            )
-            .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(target.into())).into())
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.settings.colour_theme = selected.name.into();
-                view.settings.light_mode = !light;
-                view.result(view.settings.save(), cx);
-                cx.notify();
-            }))
+        icon_switch(
+            "theme-switch",
+            target,
+            light,
+            Some(if light { "sun.svg" } else { "moon.svg" }),
+        )
+        .ml_1()
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.settings.colour_theme = selected.name.into();
+            view.settings.light_mode = !light;
+            view.result(view.settings.save(), cx);
+            cx.notify();
+        }))
     }
+}
+
+pub(super) fn icon_switch(
+    id: &'static str,
+    title: &'static str,
+    enabled: bool,
+    icon: Option<&'static str>,
+) -> Stateful<Div> {
+    let title = tr(title);
+    div()
+        .id(id)
+        .role(Role::Switch)
+        .aria_label(title)
+        .aria_toggled(enabled.into())
+        .focusable()
+        .tab_stop(true)
+        .cursor_pointer()
+        .flex_none()
+        .w(px(40.))
+        .p(px(2.))
+        .flex()
+        .when(enabled, |track| track.justify_end())
+        .rounded_full()
+        .bg(color(BORDER))
+        .border_1()
+        .border_color(color(MUTED))
+        .hover(|s| s.border_color(color(ACCENT)))
+        .focus_visible(|s| s.border_color(color(ACCENT)))
+        .child(
+            div()
+                .size(px(18.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(color(if icon.is_some() { ACCENT } else { MUTED }))
+                .when_some(icon, |knob, icon| knob.child(glyph(icon, 14., BACKGROUND))),
+        )
+        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.into())).into())
 }

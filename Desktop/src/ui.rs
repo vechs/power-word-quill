@@ -2705,19 +2705,50 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_1()
+                            .child(
+                                tool_button("preferences", "settings.svg", tr("Settings"))
+                                    .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
+                            )
+                            .child({
+                                // Reserve a fixed place even before the first campaign exists.
+                                let active = self.current_campaign().map(|campaign| campaign.id);
+                                let help = if active.is_some() {
+                                    tr("Edit campaign")
+                                } else {
+                                    tr("Create or choose a campaign first.")
+                                };
+                                control("edit-campaign")
+                                    .flex_none()
+                                    .size(px(26.))
+                                    .p_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .aria_label(tr("Edit campaign"))
+                                    .aria_disabled(active.is_none())
+                                    .tab_stop(active.is_some())
+                                    .child(glyph(
+                                        "edit.svg",
+                                        18.,
+                                        if active.is_some() { ACCENT } else { MUTED },
+                                    ))
+                                    .tooltip(move |_, cx| {
+                                        cx.new(|_| ReferenceTooltip(help.into())).into()
+                                    })
+                                    .when(active.is_none(), |button| {
+                                        button.cursor_default().opacity(0.65)
+                                    })
+                                    .when_some(active, |button, id| {
+                                        button.on_click(cx.listener(move |v, _, window, cx| {
+                                            v.campaign_dialog(Some(id), window, cx)
+                                        }))
+                                    })
+                            })
                             .child(self.picker(
                                 Menu::Campaigns,
                                 picker_button("campaign", campaign.to_owned()).max_w(px(220.)),
                                 cx,
                             ))
-                            .when_some(self.active, |row, id| {
-                                row.child(
-                                    tool_button("edit-campaign", "edit.svg", tr("Edit campaign"))
-                                        .on_click(cx.listener(move |v, _, window, cx| {
-                                            v.campaign_dialog(Some(id), window, cx)
-                                        })),
-                                )
-                            })
                             .child(self.theme_toggle(cx))
                             .when(locked, shield),
                     )
@@ -2727,10 +2758,6 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                tool_button("preferences", "settings.svg", tr("Settings"))
-                                    .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
-                            )
                             .when(self.live.is_none(), |row| {
                                 let action = tr("Capture");
                                 #[cfg(target_os = "macos")]
@@ -2893,30 +2920,15 @@ impl Desktop {
                             })),
                     )
                     .child(
-                        control("follow-live")
-                            .role(Role::Switch)
-                            .aria_label(tr("Follow live"))
-                            .aria_toggled(self.follow_live.into())
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .bg(color(BACKGROUND))
-                            .child(tr("Follow live"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .w(px(29.))
-                                    .p(px(2.))
-                                    .rounded_full()
-                                    .bg(color(BORDER))
-                                    .when(self.follow_live, |s| s.justify_end().bg(color(ACCENT)))
-                                    .child(
-                                        div().size(px(13.)).rounded_full().bg(color(BACKGROUND)),
-                                    ),
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.toggle_follow(cx);
-                            })),
+                        icon_switch(
+                            "follow-live",
+                            "Follow live",
+                            self.follow_live,
+                            self.follow_live.then_some("broadcast.svg"),
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.toggle_follow(cx);
+                        })),
                     )
                     .child(self.picker(
                         Menu::TranscriptActions,
