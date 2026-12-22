@@ -1,23 +1,23 @@
 # Power Word Quill
 
-Power Word Quill is a local, searchable record of Discord calls. The preview uses one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The earlier Swift app remains available for comparison.
+Power Word Quill is a local, searchable record of Discord calls. Version 0.5.0 uses one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The native Mac media and capture helpers still use Swift.
 
-| Preview target | Window rendering | Capture and speaker detection |
+| Desktop target | Window rendering | Capture and speaker detection |
 | --- | --- | --- |
 | macOS 15+, Apple Silicon | Metal | ScreenCaptureKit, AVFoundation and Vision |
 | Linux amd64 and arm64, Wayland | Vulkan preferred, EGL fallback | Desktop portal, PipeWire and Tesseract |
 | Windows 11 amd64 and arm64, experimental | Direct3D 11 | Discord window capture, WASAPI process loopback and Tesseract |
 
-Both Windows architectures support a Mac-hosted LLVM-MinGW build and a separate MSVC build on Windows. Test Discord capture and playback on a physical Windows computer before relying on them for a call. Graphics rendering and Whisper acceleration are separate settings. See [building](#build-from-source), [Linux runtime packages](#linux-wayland-desktop) and [NixOS](#nixos).
+Both Windows architectures support LLVM-MinGW builds from macOS or Linux and a separate MSVC build on Windows. Test Discord capture and playback on a physical Windows computer before relying on them for a call. Graphics rendering and Whisper acceleration are separate settings. See [building](#build), [Linux runtime packages](#linux-wayland-desktop) and [NixOS](#nixos).
 
-**Trying the preview safely.** GPUI reads campaigns from the normal transcript root. Close other copies before writing to the same campaign. The Mac preview uses separate settings from the Swift app. To test with an empty library and skip legacy migration, set `CALL_NOTES_PREVIEW_HOME` to a new directory before launching the executable. Import a ZIP there to try an existing campaign without changing the original.
+**Trying a new build safely.** GPUI reads campaigns from the normal transcript root. Close other copies before writing to the same campaign. The Mac desktop keeps its settings separate from the retired SwiftUI app. To test with an empty library and skip legacy migration, set `CALL_NOTES_PREVIEW_HOME` to a new directory before launching the executable. Import a ZIP there to try an existing campaign without changing the original.
 
 ## Use the app
 
 1. Open **Power Word Quill.app** on macOS or run **power-word-quill** on Linux or Windows. On Mac, allow the microphone when prompted. Launching the app leaves both the microphone and screen streams closed.
 2. Join your Discord call, tell participants before recording, choose or create a campaign and click **Capture**. On macOS 15.2 or later, choose a single Discord window or the Discord app in the system picker. The preview reads speaking indicators without recording audio. On Wayland, pick a window or display through the desktop portal. On Windows the preview finds the largest restored Discord desktop window automatically. Keep the roster or voice tiles visible in that window. A minimized window may stop providing frames. On Windows, a hardware-accelerated Discord window may return blank frames.
 3. Choose **Start transcript** once the source is ready. The app waits for a microphone buffer and, on Mac, confirmation that the Discord audio stream started before it saves a session. Silence is fine. **Settings → Audio** offers input and playback devices, recording format, skip intervals, Whisper acceleration and a model file picker. Discord keeps its own output routing. The arrow next to Capture also offers microphone-only recording, which works without screen access.
-4. The header opens the assistant on the left. With it closed, the right-hand panel shows **References**, **Highlights**, **Actors** or **Chapters** alongside the transcript. Manual speaker marking is available in the Classic Mac build.
+4. The header opens the assistant on the left. With it closed, the right-hand panel shows **References**, **Highlights**, **Actors** or **Chapters** alongside the transcript.
 5. Search by words, speaker name, or reference. Hover over a reference chip for an excerpt. Click it to read the section. Use the session picker to review older calls.
 
 **Pause** takes a break without ending the session. Power Word Quill omits the break from both the recording and the transcript. **Resume** continues the same recording. Transcript clocks reflect the time of day, and playback skips the break. A phrase captured just before pausing may still finish transcribing.
@@ -36,7 +36,7 @@ In **References**, import a text-based PDF, DOCX or Markdown document into the a
 
 ### Appearance and window controls
 
-In the 2.0 desktop, open **Settings → Theme**. Choose **Light** or **Dark** and a colour card to preview the whole window. **Save changes** remembers both choices on this device. **Cancel** restores the previous appearance. The sun or moon switch beside the campaign changes modes immediately within the same theme.
+Open **Settings → Theme**. Choose **Light** or **Dark** and a colour card to preview the whole window. **Save changes** remembers both choices on this device. **Cancel** restores the previous appearance. The sun or moon switch beside the campaign changes modes immediately within the same theme.
 
 Choose **Custom** beside **Solarized** and **Everforest** to edit **Background**, **Text**, **D20** and **Quill**. Enter six HEX digits with or without a leading `#` (for example, `#91DFBA`). Each complete colour updates the preview. **Light** and **Dark** each have four independent values. **Reset** restores just the displayed mode. Saving checks both modes and takes you to any invalid field.
 
@@ -312,68 +312,65 @@ From the arrow beside **Capture**, choose **Transcribe microphone only**. Speak 
 
 The status bar reports **Voice detected**, **Quiet** or **Waiting**. If the input stays quiet, check the active microphone and input level under **System Settings → Sound → Input**. Check the selected input in Power Word Quill Settings if a reconnected microphone remains quiet.
 
-## Build from source
+## Release archives
 
-### Choose an app architecture
+Use the ZIP or tarball for your operating system and CPU. The five packages share the GPUI interface. Windows support remains experimental. Each archive includes the English Whisper model and a matching `.sha256` file is provided separately. On macOS or Linux, keep the two downloads together and run `shasum -a 256 -c <archive>.sha256`. In Windows PowerShell use `Get-FileHash <archive>.zip -Algorithm SHA256` and compare the result with the checksum file. Extract the entire archive.
 
-From a native arm64 shell on an Apple Silicon Mac, use the following commands at the repository root. The default is `macos-arm64`. The Mac can cross-build Linux and Windows archives for amd64 (x86-64) and arm64 (AArch64). Intel Macs are unsupported. The PowerShell alternative runs on a Windows host.
+- **macOS arm64** includes FFmpeg. Automated builds are ad hoc signed and have no Apple notarization. See [Mac signing](#mac-signing) for local development builds and permissions.
+- **Linux amd64 and arm64** require a Wayland desktop and the [Linux runtime dependencies](#linux-wayland-desktop).
+- **Windows amd64 and arm64** require the [Windows runtime tools](#windows-preview).
 
-| Command | Output under `dist/` | Whisper |
+### Windows preview
+
+Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Install FFmpeg, Tesseract with English data and Poppler’s `pdftotext` on PATH. MSVC builds also need the matching Visual C++ runtime. Allow desktop microphone access. Discord audio stays scoped to its process tree even if capture fails.
+
+### GitHub Actions
+
+**Actions → Desktop release → Run workflow** builds all five archives and their checksums for the selected revision without publishing. Download each workflow artifact and extract its outer wrapper to get the original archive and checksum. The [Apple Silicon runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) use the same cross-build scripts as a local Mac. The verification job checks all five archives together.
+
+Only a pushed numeric release tag matching the app version, such as `0.5.0`, can publish a GitHub Release. A normal branch push leaves releases alone. The release job runs after tests, builds and archive verification pass. It uses the existing tag and refuses to replace an existing release. This workflow does not publish the Foundry connector or relay.
+
+## Build
+
+Run these Bash commands at the repository root. Use a path without spaces on macOS and Linux. The first build downloads the pinned dependencies and English Whisper model. Optimized archives and SHA-256 checksums go to `dist/`.
+
+| Host | `./scripts/build.sh` | `./scripts/build.sh all` |
 | --- | --- | --- |
-| `./scripts/build.sh macos-arm64` | `macos-arm64/Power Word Quill.app` | Metal or CPU |
-| `./scripts/build.sh linux-amd64` | `power-word-quill-linux-amd64.tar.gz` and checksum | Vulkan or CPU |
-| `./scripts/build.sh linux-arm64` | `power-word-quill-linux-arm64.tar.gz` and checksum | Vulkan or CPU |
-| `./scripts/build.sh windows-amd64` | `power-word-quill-windows-amd64.zip` and checksum | CPU |
-| `./scripts/build.sh windows-arm64` | `power-word-quill-windows-arm64.zip` and checksum | CPU |
-| `./scripts/build.sh all` | All five GPUI targets above | As above |
-| `./scripts/build.sh macos-swift` | `Power Word Quill Classic.app` with the original Swift interface | Metal or CPU |
-| `./scripts/build-windows.ps1` | `power-word-quill-windows-amd64/power-word-quill.exe`, adapter and English model | CPU |
-| `./scripts/build-windows.ps1 -Arch arm64` | `power-word-quill-windows-arm64/power-word-quill.exe`, adapter and English model | CPU |
+| Apple Silicon Mac | macOS arm64 | All five targets |
+| Linux or WSL 2 | Linux for the current CPU | Linux and Windows, both CPUs |
+| Windows 11 with Git Bash or MSYS2 MinGW64 | Windows for the shell’s CPU | Windows, both CPUs |
 
-### Prepare the Mac
+For one specific package use `./scripts/build.sh <target>` with `macos-arm64`, `linux-amd64`, `linux-arm64`, `windows-amd64` or `windows-arm64`. For example, `./scripts/build.sh windows-amd64` builds the x64 Windows ZIP from any host above.
 
-Install Xcode or Command Line Tools with a macOS 15.2 SDK or newer. Use a checkout path without spaces for the Mac FFmpeg build. The GPUI frontend uses Rust. Apple’s Swift compiler builds the in-process ScreenCaptureKit picker and stream adapter, plus the bundled helper for AVFoundation, Vision and PDFKit.
+Use Rust 1.100.0 with Cargo and Python 3. With rustup, run `rustup toolchain install 1.100.0` and `rustup override set 1.100.0` in this checkout. The Mac Nix shells supply Rust and Python directly.
 
-On Apple Silicon with Nix flakes enabled, run these commands from the repository root. The shell uses Rust 1.100.0 from [GPUI's toolchain file](vendor/gpui/rust-toolchain.toml) and supplies Cargo, rustfmt, Clippy, rust-analyzer, Rust sources, Python 3, CMake, pkg-config and FFmpeg for playback tests. It keeps Apple's Clang, Swift compiler and SDK in use. No rustup override is required.
+**macOS** requires Xcode or Command Line Tools with Swift and the macOS 15.2+ SDK for capture, media and signing. With Homebrew, run `brew install cmake pkg-config ninja shaderc`. Alternatively, use Nix directly.
 
 ```sh
-nix develop .
-cargo test --locked --manifest-path Desktop/Cargo.toml
-./scripts/build.sh macos-arm64
-exit
-```
-
-For Linux and Windows builds from the Mac, the separate cross shell adds Ninja, Shaderc and the four Rust target libraries. Substitute an individual target for `all` to build just that distribution.
-
-```sh
+nix develop . --command ./scripts/build.sh macos-arm64
 nix develop .#cross --command ./scripts/build.sh all
 ```
 
-The packaged `nix build .` and `nix run .` targets are for [Linux](#nixos). Alternatively, on a Mac with Homebrew, Python 3 and rustup, run the following.
+**Linux or WSL 2** uses a glibc distribution and downloads Zig and LLVM-MinGW as needed. In WSL, clone under your Linux home directory. On Debian 13, install these build tools. [NixOS](#nixos) also supports `nix build .`.
 
 ```sh
-brew install cmake pkg-config ninja shaderc
-rustup toolchain install 1.100.0
-rustup override set 1.100.0
+sudo apt-get update
+sudo apt-get install build-essential binutils pkg-config cmake ninja-build glslc curl ca-certificates git python3 xz-utils zip unzip perl
+./scripts/build.sh
+```
+
+**Windows** uses PowerShell, CMake, `python` on PATH, Visual Studio C++ Build Tools for the target CPUs and the Windows SDK with `rc.exe` and `fxc.exe`. Git Bash and MSYS2 load MSVC automatically. For both targets run the following, or use Developer PowerShell directly with `./scripts/build-windows.ps1 -Arch amd64` or `-Arch arm64`.
+
+```sh
+rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 ./scripts/build.sh all
-bash Tests/Build/check.sh
 ```
 
-The first build downloads dependencies, whisper.cpp and its English model. Cargo uses the checked-in lockfile. Source archives, the model and cached downloads are verified against pinned checksums. With Rust 1.100.0 the script can download the matching Linux or Windows GNU standard library privately if missing. Set `BUILD_JOBS` to limit parallel compilation.
+Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash Tests/Build/check.sh` to verify the archives.
 
-All GPUI distribution scripts use Cargo's release profile with optimization level 3, ThinLTO and one code generation unit per crate. On macOS the build uses Metal for the UI, builds Whisper with Metal and Accelerate, and enables whole-module optimization for the Swift media helper. The native build targets the Apple Silicon baseline so the package also runs on earlier M-series Macs. Use a release build for performance comparisons.
+## Mac signing
 
-FFmpeg source and notices are inside the app under `Contents/Resources/FFmpeg`. The release check verifies signatures, architectures, the four archive checksums, packaged helpers and model consistency. On macOS it checks that the main executable owns the picker and stream, that the helper has no screen capture path, and that its microphone check works without requesting access. It also encodes, seeks and decodes a short synthetic signal in all seven recording formats through the Mac app's FFmpeg.
-
-```sh
-open "dist/macos-arm64/Power Word Quill.app"
-# Or launch an isolated preview
-CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/macos-arm64/Power Word Quill.app/Contents/MacOS/PowerWordQuill"
-```
-
-### Mac signing
-
-The GPUI app uses the bundle identifier `local.powerwordquill`. The optional Classic app uses `local.powerwordquill.classic`. The GPUI build has a dedicated path at `dist/macos-arm64/Power Word Quill.app` because macOS can associate an earlier preview's path with its retired identity. After upgrading, open the app from the new folder and approve its microphone permission if prompted. Keep one installed copy so macOS can find the correct app for **Quit & Reopen**. Archive old builds as ZIP files. Even a renamed folder can still contain a macOS app bundle.
+The GPUI app uses the bundle identifier `local.powerwordquill`. The GPUI build has a dedicated path at `dist/macos-arm64/Power Word Quill.app` because macOS can associate an earlier preview's path with its retired identity. After upgrading, open the app from the new folder and approve its microphone permission if prompted. Keep one installed copy so macOS can find the correct app for **Quit & Reopen**. Archive old builds as ZIP files. Even a renamed folder can still contain a macOS app bundle.
 
 macOS uses the app's [code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) to recognize permission grants across builds. With ad hoc signing that identity can change each time the binary changes, even in the same folder.
 
@@ -389,33 +386,22 @@ Quit the app before replacing a local build. After an ad hoc rebuild, macOS may 
 
 With no development identity, a fresh build falls back to ad hoc signing with a warning. An invalid explicit fingerprint stops the build. To deliberately use ad hoc signing, set `PWQ_SIGN_IDENTITY=-`.
 
-### Windows preview
-
-**From an Apple Silicon Mac**, run `./scripts/build.sh windows-amd64` or `./scripts/build.sh windows-arm64`. Each target downloads the pinned LLVM-MinGW tools and upstream D3D11 shaders matching the vendored GPUI source. It builds a Windows executable and Whisper DLL, checks their imports and exports and packages a ZIP. QEMU is only needed for emulation. Extract the whole ZIP before launching the app.
-
-**From Windows 11**, install Visual Studio C++ Build Tools for the target architecture, a Windows SDK including `fxc.exe` for GPUI's D3D11 shaders, CMake and Rust 1.100.0. Open Developer PowerShell with the matching target tools. For x64, install the `x86_64-pc-windows-msvc` Rust target and run `./scripts/build-windows.ps1 -Arch amd64`. For ARM64, install `aarch64-pc-windows-msvc` and run `./scripts/build-windows.ps1 -Arch arm64`. Install the matching Visual C++ runtime on the destination.
-
-For either build, keep `CallWhisper.dll` and the `models` directory beside the executable. Install FFmpeg, Tesseract with English data and Poppler's `pdftotext` on the destination. The three commands must be on PATH. Allow microphone access for desktop apps. Discord audio is scoped to its process tree. Failed process capture never falls back to system-wide audio.
+Launch with `open "dist/macos-arm64/Power Word Quill.app"`. For an isolated library, run `CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/macos-arm64/Power Word Quill.app/Contents/MacOS/PowerWordQuill"`. FFmpeg source and notices are under `Contents/Resources/FFmpeg`.
 
 ## Verify the microphone pipeline with recorded speech
 
-After building the Swift fallback with `./scripts/build.sh macos-swift`, run this regression check from the source folder. It exercises the capture buffer formats, quiet-speech detection, and Whisper using fixture audio. Add `--metal` to the last command to run Whisper on the GPU.
+After building `macos-arm64`, run these checks in the same shell. They use recorded speech, the Swift audio normalizer, the desktop's Rust speech gate and the packaged Whisper adapter. They require no microphone access or Discord call.
 
 ```sh
-swiftc -O -swift-version 6 -module-cache-path .build/swift \
-  -import-objc-header Native/CallNotesBridge.h -L .build/rust/release -lcall_notes_backend \
-  -L .build/native -lCallWhisper -framework Security -framework CoreFoundation \
-  -Xlinker -rpath -Xlinker "$PWD/.build/native" \
-  Sources/Audio.swift Sources/AudioNormalizer.swift Tests/Microphone/main.swift -o .build/test-microphone
-.build/test-microphone
+bash Tests/Microphone/check.sh
+bash Tests/Microphone/check.sh --metal
 ```
-
 
 ## Portability
 
 The default backend build uses the platform Documents directory and requires neither Apple frameworks nor a Whisper installation. The macOS release links whisper.cpp with Metal.
 
-Run the backend and shared desktop checks from the repository root with Rust 1.100.0. On macOS you can use the development shell described [above](#prepare-the-mac).
+Run the backend and shared desktop checks from the repository root with Rust 1.100.0. On macOS you can use the development shell described [above](#build).
 
 ```sh
 cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
