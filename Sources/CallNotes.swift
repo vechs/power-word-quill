@@ -4,8 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
-struct CallNotesApp: App {
-    @NSApplicationDelegateAdaptor(CallNotesDelegate.self) private var delegate
+struct PowerWordQuillApp: App {
+    @NSApplicationDelegateAdaptor(PowerWordQuillDelegate.self) private var delegate
 
     var body: some Scene {
         Window("Power Word Quill", id: "transcript") {
@@ -22,10 +22,28 @@ struct CallNotesApp: App {
 }
 
 @MainActor
-final class CallNotesDelegate: NSObject, NSApplicationDelegate {
-    let call = CallSession()
-    let assistant = Assistant()
+final class PowerWordQuillDelegate: NSObject, NSApplicationDelegate {
+    let call: CallSession
+    let assistant: Assistant
     private var quitting = false
+
+    override init() {
+        // Classic has a new defaults domain. Import the original preferences
+        // only on first run, before the session and assistant read them.
+        let defaults = UserDefaults.standard
+        if let id = Bundle.main.bundleIdentifier, id == "local.powerwordquill.classic",
+           !defaults.bool(forKey: "importedClassicPreferences") {
+            let old = defaults.persistentDomain(forName: "local.callnotes.discord") ?? [:]
+            let current = defaults.persistentDomain(forName: id) ?? [:]
+            for (key, value) in old where current[key] == nil {
+                defaults.set(value, forKey: key)
+            }
+            defaults.set(true, forKey: "importedClassicPreferences")
+        }
+        call = CallSession()
+        assistant = Assistant()
+        super.init()
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         if let dark = UserDefaults.standard.object(forKey: "darkAppearance") as? Bool {

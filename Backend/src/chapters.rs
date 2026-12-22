@@ -340,6 +340,42 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn existing_vault_keeps_its_embeds_and_references() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("Game/.callnotes");
+        let vault = root.path().join("Vault");
+        let previous = vault.join(crate::obsidian::LEGACY.folder);
+        let refs = previous.join("References");
+        archive::directory(&folder)?;
+        archive::directory(&refs)?;
+        fs::write(refs.join("Travel.md"), "# Travel\nA long journey.")?;
+        crate::obsidian::initialize(&vault)?;
+        crate::vault_refs::Inventory::scan(Some(&vault))?.sync(&folder, |_| unreachable!())?;
+        assert_eq!(
+            crate::references::Library::load(&folder)?.documents.len(),
+            1
+        );
+        let session = Uuid::new_v4();
+        archive::prepare_package(&folder, session)?;
+        let publish = |number: usize| {
+            request(json!({"action":"live","folder":folder,
+            "session":session,"vault":vault,"campaign":"Game","number":number,
+            "start":3.0,"date":"2026-12-03"}))
+        };
+        let file = previous.join("Sessions/Session 001 - 2026-12-03.md");
+        assert_eq!(publish(1)?["exported"], json!(file));
+        assert!(fs::read_to_string(&file)?.starts_with("---\ncall_notes_session:"));
+        let player = vault.join("Player Notes/Sessions/Session 001 - 2026-12-03.md");
+        let edited = fs::read_to_string(&player)? + "\nKeep my notes.";
+        assert!(edited.contains("![[Call Notes/Sessions/Session 001"));
+        fs::write(&player, &edited)?;
+        assert_eq!(publish(2)?["exported"], json!(file));
+        assert_eq!(fs::read_to_string(&player)?, edited);
+        assert!(!vault.join(crate::obsidian::CURRENT.folder).exists());
+        Ok(())
+    }
+
+    #[test]
     fn vault_links_and_safe_refresh_after_edits() -> StorageResult<()> {
         let root = tempfile::tempdir()?;
         let folder = root.path().join("Game/.callnotes");
@@ -355,9 +391,9 @@ mod tests {
         let file = PathBuf::from(request(cmd("live"))?["exported"].as_str().unwrap());
         let page = vault.join("Player Notes/Sessions/Session 001 - 2026-12-03.md");
         let original = fs::read_to_string(&page)?;
-        assert!(
-            original.contains("![[Call Notes/Sessions/Session 001 - 2026-12-03#Session summary]]")
-        );
+        assert!(original.starts_with("---\npower_word_quill_session:"));
+        assert!(original
+            .contains("![[Power Word Quill/Sessions/Session 001 - 2026-12-03#Session summary]]"));
         assert!(fs::read_to_string(&file)?
             .contains("[[Player Notes/Sessions/Session 001 - 2026-12-03|Open player notes]]"));
         assert!(original.contains("\n---\n\n## Player notes"));
@@ -395,7 +431,7 @@ mod tests {
         assert_eq!(generated["exported"], json!(file));
         assert_eq!(
             file,
-            vault.join("Call Notes/Sessions/Session 001 - 2026-12-03.md")
+            vault.join("Power Word Quill/Sessions/Session 001 - 2026-12-03.md")
         );
         let note = fs::read_to_string(&file)?;
         for text in [
@@ -422,7 +458,7 @@ mod tests {
         collision["session"] = json!(other);
         assert!(request(collision).is_err());
         assert_eq!(fs::read_to_string(&page)?, edited);
-        fs::write(&page, edited.replace("call-notes:begin", "missing"))?;
+        fs::write(&page, edited.replace("power-word-quill:begin", "missing"))?;
         request(cmd("live"))?;
         assert!(fs::read_to_string(&page)?.contains("missing"));
         fs::write(&page, &edited)?;

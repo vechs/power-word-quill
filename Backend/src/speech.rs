@@ -219,7 +219,7 @@ pub unsafe extern "C" fn call_notes_packet_free(packet: *mut SpeechPacket) {
 }
 
 /// # Safety
-/// A non-null pointer must have been returned by a Call Notes Rust audio function.
+/// A non-null pointer must have been returned by a Power Word Quill Rust audio function.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn call_notes_audio_text_free(text: *mut c_char) {
     if !text.is_null() {

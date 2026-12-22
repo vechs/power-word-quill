@@ -102,7 +102,7 @@ let next = TranscriptSession.vaultPosition(second, in: listed)!
 let live = TranscriptSession.vaultPosition(UUID(), in: listed, starting: late.addingTimeInterval(30))!
 check(earliest.number == 1 && next.number == 2 && live.number == 3 && earliest.date.count == 10,
       "Live and saved notes reverse the full picker, including merge priority")
-let spells = vault.appendingPathComponent("Call Notes/References/Spells.md")
+let spells = vault.appendingPathComponent("Power Word Quill/References/Spells.md")
 try "# Shadow Step\nStep from one shadow into another.".write(to: spells, atomically: true, encoding: .utf8)
 let synced = try ReferenceLibrary.syncVault(vault.path, folder: archive.folder, previous: nil)!
 let docs = try ReferenceLibrary.load(from: archive.folder).documents
@@ -111,7 +111,7 @@ check(try ReferenceLibrary.syncVault(vault.path, folder: archive.folder, previou
 let vaultTarget = ChapterBook.Destination(vault: vault.path, campaign: "Adventure", position: next)
 let created = try ChapterBook.request(.live, folder: archive.folder, session: second, destination: vaultTarget)
 let filename = "Session 002 - \(next.date).md"
-check(created.exported?.hasSuffix("/Call Notes/Sessions/" + filename) == true, "Create notes before the first line")
+check(created.exported?.hasSuffix("/Power Word Quill/Sessions/" + filename) == true, "Create notes before the first line")
 let player = vault.appendingPathComponent("Player Notes/Sessions/" + filename)
 let custom = try String(contentsOf: player, encoding: .utf8) + "**My clue**"
 try custom.write(to: player, atomically: true, encoding: .utf8)

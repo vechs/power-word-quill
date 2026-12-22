@@ -75,7 +75,14 @@ impl Vocabulary {
                 }
                 let file = entry.path();
                 if kind.is_dir() {
-                    if file != path.join("Call Notes") {
+                    if folder != path
+                        || ![
+                            crate::obsidian::CURRENT.folder,
+                            crate::obsidian::LEGACY.folder,
+                        ]
+                        .iter()
+                        .any(|name| file == path.join(name))
+                    {
                         pending.push(file);
                     }
                 } else if kind.is_file()

@@ -114,7 +114,7 @@ impl Capture {
         Ok(())
     }
 
-    /// Keep the source open until Call Notes stops it or the compositor revokes it.
+    /// Keep the source open until Power Word Quill stops it or the compositor revokes it.
     pub async fn hold_until_closed(
         self,
         stop: impl Future<Output = ()>,
