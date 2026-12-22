@@ -1836,6 +1836,53 @@ mod tests {
     }
 
     #[test]
+    fn live_feed_resumes_partial_writes_for_two_readers_and_rejects_conflicts() -> StorageResult<()>
+    {
+        use std::io::{Read, Write};
+        let root = tempfile::tempdir()?;
+        let library = Library {
+            folder: root.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let entry = line(session);
+        let path = library.feed_path(session);
+        let mut writer = Feed::open(&library, session)?;
+        writer.speech(&entry, 0.)?;
+        writer.publish_due(f64::INFINITY)?;
+        let first = fs::read(&path)?;
+        let mut readers = [fs::File::open(&path)?, fs::File::open(&path)?];
+        for reader in &mut readers {
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes)?;
+            assert_eq!(bytes, first);
+        }
+        writer.correct(entry.id, json!({"text":"A partial correction"}))?;
+        let correction = encoded(&writer.entries.last().unwrap().record)?;
+        drop(writer);
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&path)?
+            .write_all(&correction[..8])?;
+        Feed::open(&library, session)?.publish_due(f64::INFINITY)?;
+        for reader in &mut readers {
+            let mut appended = Vec::new();
+            reader.read_to_end(&mut appended)?;
+            assert_eq!(appended, correction);
+        }
+        for conflict in [b"{\"seq\":7}\n".as_slice(), b"{\"unknown\":"] {
+            let bytes = [first.as_slice(), conflict].concat();
+            fs::write(&path, &bytes)?;
+            assert!(
+                Feed::open(&library, session)?
+                    .publish_due(f64::INFINITY)
+                    .is_err()
+            );
+            assert_eq!(fs::read(&path)?, bytes);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn live_cache_refreshes_after_edits_and_preserves_pause_offsets() -> StorageResult<()> {
         let data = tempfile::tempdir()?;
         let library = Library {

@@ -121,18 +121,6 @@ pub struct Whisper {
 }
 
 impl Whisper {
-    /// Legacy automatic GPU or CPU selection used by the macOS interface.
-    pub fn open(path: &CStr, use_gpu: bool) -> Option<Self> {
-        Self::open_with(
-            path,
-            if use_gpu {
-                Acceleration::Auto
-            } else {
-                Acceleration::Cpu
-            },
-        )
-    }
-
     /// Automatic selection tries suitable GPUs before CPU. An explicit GPU
     /// selection only tries devices provided by that backend.
     pub fn open_with(path: &CStr, preferred: Acceleration) -> Option<Self> {
@@ -288,72 +276,6 @@ impl Whisper {
 impl Drop for Whisper {
     fn drop(&mut self) {
         unsafe { whisper_free(self.context.as_ptr()) };
-    }
-}
-
-/// # Safety
-/// Path must be a valid NUL-terminated string for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_whisper_open(
-    path: *const c_char,
-    use_gpu: bool,
-) -> *mut Whisper {
-    if path.is_null() {
-        return std::ptr::null_mut();
-    }
-    Whisper::open(unsafe { CStr::from_ptr(path) }, use_gpu)
-        .map_or(std::ptr::null_mut(), |context| {
-            Box::into_raw(Box::new(context))
-        })
-}
-
-/// # Safety
-/// Context must be live and exclusive. The path must be a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_whisper_vault(
-    context: *mut Whisper,
-    path: *const c_char,
-) -> i32 {
-    let Some(context) = (unsafe { context.as_mut() }) else {
-        return -1;
-    };
-    if path.is_null() {
-        return -1;
-    }
-    let Ok(path) = unsafe { CStr::from_ptr(path) }.to_str() else {
-        return -1;
-    };
-    context
-        .set_vault(std::path::Path::new(path))
-        .map(|n| n as i32)
-        .unwrap_or(-1)
-}
-
-/// # Safety
-/// Context must be live and exclusive, and audio must contain count readable samples.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_whisper_decode(
-    context: *mut Whisper,
-    audio: *const f32,
-    count: usize,
-) -> *mut c_char {
-    let Some(context) = (unsafe { context.as_mut() }) else {
-        return std::ptr::null_mut();
-    };
-    if audio.is_null() || count == 0 || count > i32::MAX as usize {
-        return std::ptr::null_mut();
-    }
-    context
-        .decode(unsafe { std::slice::from_raw_parts(audio, count) })
-        .map_or(std::ptr::null_mut(), CString::into_raw)
-}
-
-/// # Safety
-/// A non-null context must be live and owned by the caller.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_whisper_close(context: *mut Whisper) {
-    if !context.is_null() {
-        drop(unsafe { Box::from_raw(context) });
     }
 }
 

@@ -6,13 +6,6 @@ import CoreGraphics
 import PDFKit
 import Vision
 
-enum AppError: LocalizedError {
-    case message(String)
-    var errorDescription: String? {
-        switch self { case let .message(text): return text }
-    }
-}
-
 private func fail(_ error: Error) -> Never {
     FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
     exit(1)

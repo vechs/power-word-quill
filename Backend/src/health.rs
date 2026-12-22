@@ -2,10 +2,7 @@
 //! Events are advisory only, never inserted into the speech feed.
 use crate::{archive, StorageResult};
 use serde::{Deserialize, Serialize};
-use std::{
-    ffi::{c_char, CString},
-    path::Path,
-};
+use std::path::Path;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Incident {
@@ -74,39 +71,6 @@ impl Monitor {
             }
         }
         None
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn call_notes_health_new() -> *mut Monitor {
-    Box::into_raw(Box::default())
-}
-
-/// # Safety
-/// Monitor must be exclusively owned and live for this call. The returned
-/// optional JSON string is freed by call_notes_audio_text_free.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_health_tick(
-    monitor: *mut Monitor,
-    at: f64,
-    mic: bool,
-    frames: bool,
-    speaking: bool,
-    discord: bool,
-) -> *mut c_char {
-    unsafe { monitor.as_mut() }
-        .and_then(|state| state.observe(at, mic, frames, speaking, discord))
-        .and_then(|event| serde_json::to_vec(&event).ok())
-        .and_then(|bytes| CString::new(bytes).ok())
-        .map_or(std::ptr::null_mut(), CString::into_raw)
-}
-
-/// # Safety
-/// A non-null pointer must be returned by call_notes_health_new and freed once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn call_notes_health_free(monitor: *mut Monitor) {
-    if !monitor.is_null() {
-        drop(unsafe { Box::from_raw(monitor) });
     }
 }
 

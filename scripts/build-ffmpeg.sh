@@ -32,8 +32,6 @@ fetch "$ogg_archive" "https://downloads.xiph.org/releases/ogg/$ogg_archive" \
 fetch "$vorbis_archive" "https://downloads.xiph.org/releases/vorbis/$vorbis_archive" \
     b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b
 
-if [[ "$app" == --sources-only ]]; then exit 0; fi
-
 if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
       $(cat "$build/config.sha256") != "$config_hash" ]]; then
     export MACOSX_DEPLOYMENT_TARGET=15.0
