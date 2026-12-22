@@ -6,38 +6,84 @@ root=$PWD
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-# Use the real script with a synthetic multi-commit push. A docs-only tip
-# must not obscure a lockfile change earlier in the push.
+# Test real lightweight and annotated tags with offline GitHub responses.
 (
-    cd "$scratch"
+    mkdir "$scratch/release"
+    cd "$scratch/release"
     export GIT_CONFIG_GLOBAL=/dev/null
     git init -q
     git config user.email ci@example.invalid
     git config user.name CI
-    mkdir -p Desktop
-    echo old > Desktop/Cargo.lock
-    git add Desktop/Cargo.lock
+    mkdir scripts bin
+    echo 'print("0.5.1")' > scripts/release-version.py
+    git add scripts
     git commit -qm initial
-    base=$(git rev-parse HEAD)
-    echo new > Desktop/Cargo.lock
-    git commit -qam lockfile
-    changed=$(git rev-parse HEAD)
-    touch README.md
-    git add README.md
-    git commit -qm docs
-    export GITHUB_SHA
-    GITHUB_SHA=$(git rev-parse HEAD)
-    check_scope() {
+    git tag 0.5.1
+    git commit -q --allow-empty -m release
+    export GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main
+    export GITHUB_REPOSITORY=fixture/repo PR_NUMBER=2 GITHUB_REF_NAME=0.5.1
+    export PR_HEAD GITHUB_SHA
+    PR_HEAD=$(git rev-parse HEAD)
+    GITHUB_SHA=$(git rev-parse HEAD~1)
+    cat > bin/gh <<'STUB'
+#!/bin/bash
+set -eu
+[[ $1 == api ]]
+case "$2" in
+    */pulls/2) echo "${CURRENT:-open main $GITHUB_REPOSITORY $PR_HEAD}" ;;
+    --paginate) [[ $3 == */releases\?* ]]; echo "${PUBLISHED:-}" ;;
+    */workflows/desktop-release.yml/runs\?event=pull_request\&head_sha="$PR_HEAD") echo "$RUNS" ;;
+    */runs/43/jobs\?filter=latest)
+        printf '{"jobs":[{"steps":[{"name":"Waiting for release tag","conclusion":"%s"}]}]}\n' "$MARKER" ;;
+    */runs/43) echo "$STATUS" ;;
+    --method) [[ $3 == POST && $4 == repos/fixture/repo/actions/runs/43/rerun ]]; echo rerun ;;
+    *) exit 1 ;;
+esac
+STUB
+    chmod +x bin/gh
+    expect_output() {
         local actual
-        actual=$(GITHUB_EVENT_NAME="$1" GITHUB_REF="$2" BEFORE="$3" bash "$root/.github/scripts/build-scope.sh")
-        [[ "$actual" == "build=$4" ]] || { echo "Unexpected scope for $*: $actual" >&2; exit 1; }
+        actual=$(PATH="$PWD/bin:$PATH" bash "$root/.github/scripts/$1.sh")
+        [[ "$actual" == "$2" ]] || { echo "Unexpected $1 output '$actual', expected '$2'" >&2; exit 1; }
     }
-    check_scope push refs/heads/main "$base" true
-    check_scope push refs/heads/main "$changed" false
-    check_scope push refs/heads/main 0000000000000000000000000000000000000000 true
-    check_scope workflow_dispatch refs/heads/main '' true
-    check_scope pull_request refs/pull/1/merge '' true
-    check_scope push refs/tags/0.5.0 "$changed" true
+    # A tag on another commit or a different version on this commit cannot qualify.
+    git tag 0.5.0
+    expect_output build-scope waiting=true
+    git tag -d 0.5.1 >/dev/null
+    expect_output build-scope waiting=true
+    git tag 0.5.1
+    expect_output build-scope "$(printf 'version=0.5.1\ntag_object=%s' "$PR_HEAD")"
+    git tag -fa 0.5.1 -m release >/dev/null
+    expect_output build-scope "$(printf 'version=0.5.1\ntag_object=%s' "$(git rev-parse refs/tags/0.5.1)")"
+    GITHUB_EVENT_NAME=push expect_output build-scope ''
+    GITHUB_EVENT_NAME=workflow_dispatch expect_output build-scope ''
+    GITHUB_BASE_REF=develop expect_output build-scope ''
+    CURRENT="closed main fixture/repo $PR_HEAD" expect_output build-scope ''
+    CURRENT="open main fixture/fork $PR_HEAD" expect_output build-scope ''
+    CURRENT="open main fixture/repo $GITHUB_SHA" expect_output build-scope ''
+    PUBLISHED=0.5.1 expect_output build-scope ''
+
+    # A late tag wakes exactly the latest PR run that explicitly waited for it.
+    export STATUS=success MARKER=success RUNS
+    RUNS=$(cat <<JSON
+{"workflow_runs":[
+  {"id":44,"head_sha":"$GITHUB_SHA","pull_requests":[{"number":2,"base":{"ref":"main"},"head":{"sha":"$PR_HEAD"}}]},
+  {"id":43,"head_sha":"$PR_HEAD","pull_requests":[{"number":2,"base":{"ref":"main"},"head":{"sha":"$PR_HEAD"}}]},
+  {"id":42,"head_sha":"$PR_HEAD","pull_requests":[{"number":2,"base":{"ref":"main"},"head":{"sha":"$PR_HEAD"}}]}
+]}
+JSON
+)
+    expect_output recheck-release-pr rerun
+    GITHUB_REF_NAME=0.5.0 expect_output recheck-release-pr ''
+    CURRENT="open develop fixture/repo $PR_HEAD" expect_output recheck-release-pr ''
+    CURRENT="open main fixture/repo $GITHUB_SHA" expect_output recheck-release-pr ''
+    CURRENT="closed main fixture/repo $PR_HEAD" expect_output recheck-release-pr ''
+    RUNS='{"workflow_runs":[]}' expect_output recheck-release-pr ''
+    MARKER=skipped expect_output recheck-release-pr ''
+    STATUS=in_progress MARKER=skipped expect_output recheck-release-pr ''
+    STATUS=queued expect_output recheck-release-pr ''
+    STATUS=cancelled expect_output recheck-release-pr ''
+    STATUS=failure expect_output recheck-release-pr ''
 )
 
 # Exercise the actual bootstrap offline, including an x64 Git Bash on ARM
