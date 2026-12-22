@@ -1,0 +1,140 @@
+{
+  description = "Power Word Quill for Wayland";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.rust-overlay = {
+    url = "github:oxalica/rust-overlay";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { self, nixpkgs, rust-overlay }:
+    let
+      systems = [ "x86_64-linux" "aarch64-linux" ];
+      perSystem = system: let
+        pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
+        inherit (pkgs) lib;
+        toolchain = pkgs.rust-bin.stable."1.100.0".default;
+        rust = pkgs.makeRustPlatform { cargo = toolchain; rustc = toolchain; };
+        whisperSource = pkgs.fetchurl {
+          url = "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6";
+          name = "whisper.cpp-1.9.6.tar.gz";
+          sha256 = "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445";
+        };
+        model = pkgs.fetchurl {
+          url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin";
+          sha256 = "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30";
+        };
+        whisper = pkgs.stdenv.mkDerivation {
+          pname = "call-notes-whisper";
+          version = "1.9.6";
+          src = ./Native;
+          nativeBuildInputs = with pkgs; [ cmake ninja shaderc ];
+          buildInputs = with pkgs; [ vulkan-headers vulkan-loader spirv-headers ];
+          postUnpack = ''
+            mkdir whisper-src
+            tar -xzf ${whisperSource} --strip-components=1 -C whisper-src
+            cmakeFlagsArray+=("-DWHISPER_SOURCE=$PWD/whisper-src")
+          '';
+          cmakeFlags = [ "-DGGML_VULKAN=ON" "-DGGML_OPENMP=OFF" "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON" ];
+          installPhase = ''
+            install -Dm755 libCallWhisper.so "$out/lib/libCallWhisper.so"
+          '';
+        };
+        libs = with pkgs; [
+          wayland libxkbcommon fontconfig freetype vulkan-loader libglvnd
+          pipewire dbus libx11
+        ];
+        tools = with pkgs; [ pipewire ffmpeg tesseract poppler-utils ];
+        drivers = "/run/opengl-driver/lib:" + lib.makeLibraryPath libs;
+        app = rust.buildRustPackage {
+          pname = "power-word-quill";
+          version = "2.0.0-alpha.1";
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [ ./Desktop ./Backend ./Linux ./vendor/gpui ];
+          };
+          cargoRoot = "Desktop";
+          buildAndTestSubdir = "Desktop";
+          cargoLock = {
+            lockFile = ./Desktop/Cargo.lock;
+            outputHashes."zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
+          };
+          nativeBuildInputs = with pkgs; [ pkg-config cmake makeWrapper ];
+          dontUseCmakeConfigure = true;
+          buildInputs = libs ++ [ whisper ];
+          CALL_NOTES_WHISPER_LIB_DIR = "${whisper}/lib";
+          buildFeatures = [ "live-whisper" ];
+          checkFeatures = [ "live-whisper" ];
+          postInstall = ''
+            install -Dm644 Desktop/assets/power-word-quill.svg "$out/share/icons/hicolor/scalable/apps/power-word-quill.svg"
+            install -Dm644 Desktop/assets/local.callnotes.discord.desktop "$out/share/applications/local.callnotes.discord.desktop"
+            bash Linux/Desktop/build-frames.sh "$TMPDIR/frames"
+            install -Dm755 "$TMPDIR/frames/call-notes-pipewire-frames" "$out/bin/tools/call-notes-pipewire-frames"
+            wrapProgram "$out/bin/power-word-quill" \
+              --prefix PATH : "${lib.makeBinPath tools}" \
+              --prefix LD_LIBRARY_PATH : "${drivers}:${whisper}/lib" \
+              --set-default XKB_CONFIG_ROOT "${pkgs.xkeyboard-config}/share/X11/xkb" \
+              --set-default XLOCALEDIR "${pkgs.libx11}/share/X11/locale" \
+              --set-default CALL_NOTES_MODEL "${model}"
+          '';
+          meta.mainProgram = "power-word-quill";
+        };
+      in {
+        package = app;
+        app = { type = "app"; meta.description = "Power Word Quill desktop for Wayland"; program = "${app}/bin/power-word-quill"; };
+        shell = pkgs.mkShell {
+          packages = tools ++ libs ++ [ toolchain whisper pkgs.pkg-config pkgs.cmake pkgs.shaderc ];
+          LD_LIBRARY_PATH = "${drivers}:${whisper}/lib";
+          XKB_CONFIG_ROOT = "${pkgs.xkeyboard-config}/share/X11/xkb";
+          XLOCALEDIR = "${pkgs.libx11}/share/X11/locale";
+          CALL_NOTES_WHISPER_LIB_DIR = "${whisper}/lib";
+          CALL_NOTES_MODEL = "${model}";
+        };
+      };
+      builds = nixpkgs.lib.genAttrs systems perSystem;
+      defaults = attr: builtins.mapAttrs (_: build: { default = build.${attr}; }) builds;
+      # Consume the caller's own Stylix module. Plain nix run and standalone
+      # installations have no dependency on Stylix or a particular theme.
+      module = homeManager: { config, lib, pkgs, ... }:
+        let
+          cfg = config.programs.power-word-quill;
+          base = builds.${pkgs.stdenv.hostPlatform.system}.package;
+          colors = config.lib.stylix.colors;
+          palette = builtins.toJSON {
+            inherit (colors) base00 base05 base08 base0D base0E;
+          };
+          themed = pkgs.symlinkJoin {
+            name = "power-word-quill-stylix";
+            paths = [ base ];
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+            postBuild = ''
+              wrapProgram "$out/bin/power-word-quill" \
+                --set POWER_WORD_QUILL_BASE16 ${lib.escapeShellArg palette}
+            '';
+            meta.mainProgram = "power-word-quill";
+          };
+          packages = if homeManager then [ "home" "packages" ] else [ "environment" "systemPackages" ];
+        in {
+          options.programs.power-word-quill = {
+            enable = lib.mkEnableOption "Power Word Quill";
+            useStylix = lib.mkOption {
+              type = lib.types.bool;
+              default = config.stylix.enable or false;
+              defaultText = lib.literalExpression "config.stylix.enable or false";
+              description = "Make the active Stylix Base16 palette available in Settings → Theme.";
+            };
+          };
+          config = lib.mkIf cfg.enable (lib.setAttrByPath packages [
+            (if cfg.useStylix then
+              if config.stylix.enable or false then themed
+              else throw "Enable Stylix or disable programs.power-word-quill.useStylix."
+            else base)
+          ]);
+        };
+    in {
+      nixosModules.default = module false;
+      homeManagerModules.default = module true;
+      packages = defaults "package";
+      apps = defaults "app";
+      devShells = defaults "shell";
+    };
+}
