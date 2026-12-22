@@ -1,8 +1,10 @@
 .build/
-/Linux/target/
+/Backend/target/
 /Desktop/target/
+/Linux/target/
 /result
 dist/
 .DS_Store
+__pycache__/
 
 /FoundryVTT/
