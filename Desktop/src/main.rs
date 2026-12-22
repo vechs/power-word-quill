@@ -22,6 +22,11 @@ use tokio::runtime::Runtime;
 actions!(call_notes, [NextControl, PreviousControl]);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Package checks must exercise the native loader before UI or capture startup.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
+        println!("Power Word Quill {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     #[cfg(windows)]
     if std::env::args().nth(1).as_deref() == Some("--media") {
         return windows_media::run();

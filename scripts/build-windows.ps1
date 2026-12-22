@@ -42,17 +42,45 @@ Get-CheckedFile 'ggml-small.en-q5_1.bin' 'https://huggingface.co/ggerganov/whisp
 & $tar -xzf "$work/whisper.tar.gz" -C $work
 if ($LASTEXITCODE) { throw 'Cannot unpack whisper.cpp' }
 $source = Join-Path $work 'whisper.cpp-1.9.6'
-cmake -S Native -B "$work/native" -A $cmakeArch "-DWHISPER_SOURCE=$source" -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
-if ($LASTEXITCODE) { throw 'Cannot configure Whisper' }
-cmake --build "$work/native" --config Release --target CallWhisper
-if ($LASTEXITCODE) { throw 'Cannot build Whisper' }
+$native = Join-Path $work 'native/Release'
+$dll = Join-Path $native 'CallWhisper.dll'
+$lib = Join-Path $native 'CallWhisper.lib'
+if ($env:PWQ_NATIVE_CACHE_HIT -ne 'true' -or
+    !(Test-Path -PathType Leaf $dll) -or !(Test-Path -PathType Leaf $lib) -or
+    !(Get-Item $dll).Length -or !(Get-Item $lib).Length) {
+    # ggml rejects MSVC's cl.exe on ARM when GGML_NATIVE is off. Use the
+    # Visual Studio ClangCL toolset to keep the DLL portable across ARM CPUs.
+    $toolset = @()
+    if ($Arch -eq 'arm64') { $toolset = @('-T', 'ClangCL') }
+    cmake -S Native -B "$work/native" -A $cmakeArch @toolset "-DWHISPER_SOURCE=$source" -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
+    if ($LASTEXITCODE) { throw 'Cannot configure Whisper' }
+    cmake --build "$work/native" --config Release --target CallWhisper
+    if ($LASTEXITCODE) { throw 'Cannot build Whisper' }
+}
+$exports = & dumpbin.exe /nologo /exports $dll
+if ($LASTEXITCODE) { throw 'Cannot inspect Whisper exports' }
+foreach ($symbol in (Get-Content Native/CallWhisper.def | Select-Object -Skip 2)) {
+    $symbol = $symbol.Trim()
+    if ($symbol -and !($exports -cmatch "\s$symbol(\s|$)")) { throw "Missing Whisper export $symbol" }
+}
 $env:POWER_WORD_QUILL_WINDOWS_RESOURCE = "$work/quill.res"
 Push-Location Desktop/assets
 try {
     rc.exe /nologo /fo $env:POWER_WORD_QUILL_WINDOWS_RESOURCE windows.rc
     if ($LASTEXITCODE) { throw 'Cannot compile the application icon and version information' }
 } finally { Pop-Location }
-$env:CALL_NOTES_WHISPER_LIB_DIR = "$work/native/Release"
+$env:CALL_NOTES_WHISPER_LIB_DIR = $native
+# Some ARM64 SDKs only ship the x64 shader compiler. Its D3D11 bytecode is
+# independent of the CPU that runs fxc. Prefer the native SDK tool when present.
+if (!$env:GPUI_FXC_PATH -and $env:WindowsSdkVerBinPath) {
+    foreach ($cpu in @($vcArch, 'x64')) {
+        $fxc = Join-Path $env:WindowsSdkVerBinPath "$cpu/fxc.exe"
+        if (Test-Path -PathType Leaf $fxc) {
+            $env:GPUI_FXC_PATH = $fxc
+            break
+        }
+    }
+}
 cargo build --locked --manifest-path Desktop/Cargo.toml --features live-whisper --release --target $rustTarget --target-dir "$work/rust"
 if ($LASTEXITCODE) { throw 'Cannot build the desktop' }
 # Never package stale notices or files from an already extracted installation.
@@ -62,12 +90,15 @@ $zip = "$name.zip"
 try {
     New-Item -ItemType Directory -Force -Path "$pkg/models", "$pkg/licenses" | Out-Null
     Copy-Item "$work/rust/$rustTarget/release/power-word-quill.exe" $pkg
-    Copy-Item "$work/native/Release/CallWhisper.dll" $pkg
+    Copy-Item $dll $pkg
+    $imports = & dumpbin.exe /nologo /dependents "$pkg/power-word-quill.exe"
+    if ($LASTEXITCODE -or !($imports -match '^\s*CallWhisper\.dll\s*$')) { throw 'Missing Whisper DLL dependency' }
     Copy-Item "$work/ggml-small.en-q5_1.bin" "$pkg/models"
     Copy-Item "$source/LICENSE" "$pkg/licenses/Whisper.txt"
     Copy-Item 'vendor/gpui/LICENSE-APACHE' "$pkg/licenses/GPUI.txt"
     Copy-Item 'README.md' $pkg
     Set-Content -Encoding ascii "$pkg/VERSION" $version
+    Set-Content -Encoding ascii "$pkg/BUILD_TARGET" $rustTarget
     python scripts/package-rust-licenses.py "$pkg/licenses" $rustTarget
     if ($LASTEXITCODE) { throw 'Could not collect Rust notices.' }
     & $tar -a -cf "$stage/$zip" -C $stage $name

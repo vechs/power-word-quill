@@ -330,7 +330,19 @@ Every push to `main` checks version consistency, Rust formatting and build routi
 
 Pull requests and **Actions → Desktop release → Run workflow** build all five archives without publishing. To prime the shared caches manually, run the workflow on `main`. Select **Clean build** to bypass cache reads and writes for one run. Each target reports exact cache hits in its job summary. The first build after a toolchain change can still take the full build time.
 
-CI caches the checked Whisper downloads, native libraries, cross-toolchain archives and compiled Cargo dependencies. Incremental compilation is enabled only for tests. Release builds keep their optimisations. The macOS job runs the recorded microphone fixture and Rust tests before packaging. Each [Apple Silicon runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) checks its archive against the matching `.sha256` file before uploading both as one workflow artifact. Extract the artifact to get the original files. The verification job checks all five archives together.
+Each build runs on a [GitHub-hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) matching the target OS and CPU.
+
+| Target | Runner | Native checks |
+| --- | --- | --- |
+| macOS ARM64 | `macos-26` | Rust suites, recorded microphone, code signatures, FFmpeg playback |
+| Linux AMD64 | `ubuntu-24.04` | PipeWire frame reader, ELF architecture and dependencies |
+| Linux ARM64 | `ubuntu-24.04-arm` | PipeWire frame reader, ELF architecture and dependencies |
+| Windows AMD64 | `windows-2025` | MSVC executable, version resources and Whisper DLL interface |
+| Windows ARM64 | `windows-11-arm` | MSVC executable, version resources and Whisper DLL interface |
+
+Each runner verifies its archive and starts the unpacked app with `--version` before uploading the archive and its `.sha256` file. This checks the native loader without opening a window or requesting capture permissions. A separate Ubuntu job downloads all five artifacts and verifies their checksums together.
+
+CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
 
 Only a pushed numeric release tag matching the app version, such as `0.5.1`, can publish a GitHub Release. A normal branch push leaves releases alone. The release job runs after tests, builds and archive verification pass. It uses the existing tag and refuses to replace an existing release. This workflow does not publish the Foundry connector or relay.
 
@@ -363,7 +375,7 @@ sudo apt-get install build-essential binutils pkg-config cmake ninja-build glslc
 ./scripts/build.sh
 ```
 
-**Windows** uses PowerShell, CMake, `python` on PATH, Visual Studio C++ Build Tools for the target CPUs and the Windows SDK with `rc.exe` and `fxc.exe`. Git Bash and MSYS2 load MSVC automatically. For both targets run the following, or use Developer PowerShell directly with `./scripts/build-windows.ps1 -Arch amd64` or `-Arch arm64`.
+**Windows** uses PowerShell, CMake, `python` on PATH, Visual Studio C++ Build Tools for the target CPUs and the Windows SDK with `rc.exe` and `fxc.exe`. For ARM64, install the Visual Studio C++ Clang tools and MSBuild support for LLVM (ClangCL) to build the portable Whisper DLL. Git Bash and MSYS2 load MSVC automatically. For both targets run the following, or use Developer PowerShell directly with `./scripts/build-windows.ps1 -Arch amd64` or `-Arch arm64`.
 
 ```sh
 rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
