@@ -44,9 +44,10 @@ cp "$CARGO_TARGET_DIR/$RUST_TARGET/release/power-word-quill" "$PKG/"
 cp Linux/Desktop/pipewire-frames.{c,rs} Linux/Desktop/build-frames.sh "$PKG/sources/"
 cp vendor/gpui/LICENSE-APACHE "$PKG/licenses/GPUI.txt"
 cp README.md Linux/Desktop/README.txt "$PKG/"
+printf '%s\n' "$PWQ_VERSION" > "$PKG/VERSION"
 cp Desktop/assets/{power-word-quill.svg,local.callnotes.discord.desktop} "$PKG/"
 
-COPYFILE_DISABLE=1 /usr/bin/tar -cf - -C "$stage" "$package_name" | gzip -3 > "$stage/$package_name.tar.gz"
-(cd "$stage" && shasum -a 256 "$package_name.tar.gz" > "$package_name.tar.gz.sha256")
+COPYFILE_DISABLE=1 tar -cf - -C "$stage" "$package_name" | gzip -3 > "$stage/$package_name.tar.gz"
+(cd "$stage" && "${sha256[@]}" "$package_name.tar.gz" > "$package_name.tar.gz.sha256")
 mv "$stage/$package_name.tar.gz" "$stage/$package_name.tar.gz.sha256" dist/
 echo "Built $PWD/dist/$package_name.tar.gz and its SHA-256 checksum"
