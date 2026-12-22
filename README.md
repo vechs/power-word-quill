@@ -127,6 +127,8 @@ Open **Keyboard shortcuts** and type part of a command or key name to filter the
 
 Use **Tab** and **Shift+Tab** to move between controls. In a dialog these keys stay inside the dialog. Enter or Space activates a focused button.
 
+**Messages** appear in a banner in the workspace, Review Queue or current dialog. Select **×** on the right to dismiss a message without closing the dialog or discarding your edits. Success notices also clear automatically after about eight seconds. Dismissing a warning leaves the underlying problem unchanged. For example, an edited generated note remains protected from overwrites.
+
 Open a dropdown with a click, Enter, Space or an up/down arrow. You can also type directly on a focused dropdown. In an actor dropdown, type any part of a name to hide non-matches. Names beginning with the search text appear first. The filter stays active while the dropdown is open. Use **Backspace** to shorten it. Other dropdowns jump to a name when you type its first letters within 800 ms of each other. Press **Enter** to apply the highlighted option. Selecting an actor in the transcript returns focus to the workspace, so **Space** resumes or pauses playback. **Escape** cancels. Use arrows, Home, End or Page Up/Down for longer menus. In Sessions, Right and Left move between a finished session and its Bin action.
 
 ## Highlights and playback

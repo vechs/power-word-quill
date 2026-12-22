@@ -123,7 +123,7 @@ impl Desktop {
         };
         self.error = None;
         if changes.is_empty() {
-            form.status = "No text would change.".into();
+            self.inform("No text would change.", cx);
             return;
         }
         if all && !form.confirming {
@@ -151,12 +151,10 @@ impl Desktop {
         self.scan_replacements(next, cx);
         if let Err(error) = result {
             self.error = Some(error.to_string());
-        } else if let Some(Dialog::Replace(form)) = &mut self.dialog {
-            form.status = if all {
-                format!("Updated {} entries.", changes.len())
-            } else {
-                "Replaced one occurrence.".into()
-            };
+        } else if all {
+            self.inform(format!("Updated {} entries.", changes.len()), cx);
+        } else {
+            self.inform("Replaced one occurrence.", cx);
         }
     }
 
