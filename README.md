@@ -14,15 +14,17 @@ Both Windows architectures support a Mac-hosted LLVM-MinGW build and a separate 
 
 ## Use the app
 
-1. Open **Power Word Quill.app** on macOS or run **power-word-quill** on Linux or Windows. On Mac, allow **Microphone** and **Screen & System Audio Recording** when prompted at launch. Checking permissions leaves the microphone and screen streams closed.
-2. Join your Discord call, tell participants before recording, choose or create a campaign and click **Capture**. On Wayland the desktop portal asks for permission when you pick a window or display. On Mac and Windows the preview finds the largest restored Discord desktop window automatically. Keep the roster or voice tiles visible in that window. A minimized window may stop providing frames. On Windows, a hardware-accelerated Discord window may return blank frames.
+1. Open **Power Word Quill.app** on macOS or run **power-word-quill** on Linux or Windows. On Mac, allow the microphone when prompted. Launching the app leaves both the microphone and screen streams closed.
+2. Join your Discord call, tell participants before recording, choose or create a campaign and click **Capture**. On macOS 15.2 or later, choose a single Discord window or the Discord app in the system picker. The preview reads speaking indicators without recording audio. On Wayland, pick a window or display through the desktop portal. On Windows the preview finds the largest restored Discord desktop window automatically. Keep the roster or voice tiles visible in that window. A minimized window may stop providing frames. On Windows, a hardware-accelerated Discord window may return blank frames.
 3. Choose **Start transcript** once the source is ready. The app waits for a microphone buffer and, on Mac, confirmation that the Discord audio stream started before it saves a session. Silence is fine. **Settings → Audio** offers input and playback devices, recording format, skip intervals, Whisper acceleration and a model file picker. Discord keeps its own output routing. The arrow next to Capture also offers microphone-only recording, which works without screen access.
-4. The header opens the assistant on the left. With it closed, the right-hand panel shows **References**, **Highlights**, **Actors** or **Chapters** alongside the transcript. The earlier Swift build still offers the macOS system picker and manual speaker marking. Those controls haven't moved to the GPUI preview yet.
+4. The header opens the assistant on the left. With it closed, the right-hand panel shows **References**, **Highlights**, **Actors** or **Chapters** alongside the transcript. Manual speaker marking is available in the Classic Mac build.
 5. Search by words, speaker name, or reference. Hover over a reference chip for an excerpt. Click it to read the section. Use the session picker to review older calls.
 
 **Pause** takes a break without ending the session. Power Word Quill omits the break from both the recording and the transcript. **Resume** continues the same recording. Transcript clocks reflect the time of day, and playback skips the break. A phrase captured just before pausing may still finish transcribing.
 
-**Mac permissions.** If access is missing, use the buttons above the transcript to open **System Settings → Privacy & Security** and enable Power Word Quill. Returning to the app checks the grants again. You can also click **Recheck**. If macOS requests a relaunch, quit and reopen the app before recording. For permissions that stop working after a rebuild, see [Mac signing](#mac-signing).
+**Mac sharing.** On macOS 15.2 or later, the picker grants access to your selection. Power Word Quill does not request system-wide screen access or offer an entire display. A covered window can still provide speaker activity. Cancelling creates no session. **Start transcript** enables Discord audio on the same stream. Stopping transcription returns to the silent preview. To end the preview, open the arrow beside **Start transcript** and choose **Stop sharing**. The next share opens the picker again.
+
+On macOS 15.0 and 15.1, use **Find Discord**. This older path needs **Screen & System Audio Recording** permission to locate a restored Discord window. Microphone-only transcription works on all supported macOS versions without a share. If microphone permission is missing, open **System Settings → Privacy & Security → Microphone**, allow Power Word Quill and return to the app or click **Recheck**.
 
 If a selected device disappears, follow the device prompt to choose another one or reconnect it. Power Word Quill tries to open the microphone again and checks for audio buffers. On macOS, check **System Settings → Privacy & Security → Microphone** if permission is unavailable. Microphone recovery leaves Discord capture running.
 
@@ -36,9 +38,9 @@ In **References**, import a text-based PDF, DOCX or Markdown document into the a
 
 In the 2.0 desktop, open **Settings → Theme**. Choose **Light** or **Dark** and a colour card to preview the whole window. **Save changes** remembers both choices on this device. **Cancel** restores the previous appearance. The sun or moon switch beside the campaign changes modes immediately within the same theme.
 
-The eleven original themes are **Original Gold** (the default), **Moonmint**, **Gilded Grove**, **Frost Rune**, **Starweaver**, **Phoenix Down**, **Verdant Seal**, **Royal Script**, **Dragonblood**, **Deepwater** and **Iron Gall**. There are also light and dark variations inspired by [Catppuccin](https://catppuccin.com/palette/), [Dracula](https://draculatheme.com/spec), [Gruvbox](https://github.com/morhetz/gruvbox), [Tokyo Night](https://github.com/folke/tokyonight.nvim), [Solarized](https://ethanschoonover.com/solarized/) and [Everforest](https://github.com/sainnhe/everforest). Small text and controls use contrast-adjusted colours. The launcher keeps the gold icon. The raven appears inside the Assistant panel.
+The eleven original themes are **Original Gold** (the default), **Moonmint**, **Gilded Grove**, **Frost Rune**, **Starweaver**, **Phoenix Down**, **Verdant Seal**, **Royal Script**, **Dragonblood**, **Deepwater** and **Iron Gall**. There are also light and dark variations inspired by [Catppuccin](https://catppuccin.com/palette/), [Dracula](https://draculatheme.com/spec), [Gruvbox](https://github.com/morhetz/gruvbox), [Tokyo Night](https://github.com/folke/tokyonight.nvim), [Solarized](https://ethanschoonover.com/solarized/) and [Everforest](https://github.com/sainnhe/everforest). Small text and controls use contrast-adjusted colours. The launcher keeps the gold icon. The 48 px Raven appears inside the Assistant panel.
 
-The toolbar doubles as the title bar. Drag the quill, title or space beside it to move the window. macOS keeps its native traffic lights and your configured double-click action. Windows has minimize, maximize or restore, and close controls on the right. On Wayland, the app requests client-side decorations, follows the desktop's button layout when available and leaves tiled edges to the compositor. Right-click the title on Windows or Wayland for the system menu where supported.
+The toolbar doubles as the title bar. Drag the quill, title or space beside it to move the window. macOS keeps its native traffic lights in a separate draggable strip above the logo and app name. Double-clicking the strip uses your system preference. Windows has minimize, maximize or restore, and close controls on the right. On Wayland, the app requests client-side decorations, follows the desktop's button layout when available and leaves tiled edges to the compositor. Right-click the title on Windows or Wayland for the system menu where supported.
 
 ### Recording health and Obsidian hints
 
@@ -56,11 +58,11 @@ With a member list, automatic detection only assigns names from that list. Add g
 
 In **Settings → General → Transcript folder**, use **Choose folder…** or enter an absolute path. **Save changes** moves the campaign folders. Cancel leaves them in place. The default on macOS is `~/Documents/Transcripts`, using the platform's Documents directory in the Rust backend. The app stores each campaign under its own folder. Public JSONL files are directly inside the campaign folder. Recordings and private archive data are in its `.callnotes` subfolder.
 
-Existing Call Notes transcripts, recordings, binned entries, highlights and actors are copied into **Imported sessions**. The dash in the server field leaves automatic matching off. Set your own server in Campaign Settings to enable it. Existing campaigns keep their names and settings. The legacy source folders are retained as a migration backup. Discord window frames are processed in memory. The built app can transcribe offline.
+Legacy transcripts, recordings, binned entries, highlights and actors are copied into **Imported sessions**. The dash in the server field leaves automatic matching off. Set your own server in Campaign Settings to enable it. Existing campaigns keep their names and settings. The legacy source folders are retained as a migration backup. Discord window frames are processed in memory. The built app can transcribe offline.
 
 ## Foundry VTT 14
 
-Foundry is optional. You can record Discord without it. The [companion project](https://github.com/vechs/call-notes-connector#readme) includes **PW: Quill (Connector)** for Foundry and **PW: Quill (Relay)** for the server. Older packages may still display Call Notes. The module ID, pairing data and relay protocol are unchanged. The GM connects the roster, each player shares eligible events from their own browser, and the Power Word Quill user decides when to record those events.
+Foundry is optional. You can record Discord without it. The [companion project](https://github.com/vechs/call-notes-connector#readme) includes **PW: Quill (Connector)** for Foundry and **PW: Quill (Relay)** for the server. The module ID, pairing data and relay protocol are unchanged. The GM connects the roster, each player shares eligible events from their own browser, and the Power Word Quill user decides when to record those events.
 
 ### Pair once
 
@@ -144,10 +146,10 @@ Open **Revision History** on the resulting entry and choose **Undo** to bring th
 
 ### Obsidian campaign vault
 
-Saving a blank vault in **Campaign Settings → Obsidian Vault** creates these folders. Obsidian’s own hidden settings can already be present. An existing vault with other content skips the template. Recording still creates the two session directories as needed.
+Saving a blank vault in **Campaign Settings → Obsidian Vault** creates these folders. Obsidian’s own hidden settings can already be present. An existing vault with other content skips the template. Recording still creates the two session directories as needed. Existing vaults with the earlier folder name keep using their original paths, tags and embeds. There is no need to move or rename notes.
 
 ```text
-Call Notes/
+Power Word Quill/
   Sessions/
   Transcripts/
   Highlights/
@@ -173,15 +175,15 @@ Attachments/
 **Write in Player Notes.** Starting a recording creates two linked files before the first transcript entry. For example, a campaign’s first session on December 3 would create both of these files.
 
 - `Player Notes/Sessions/Session 001 - 2026-12-03.md` is yours. It starts with YAML frontmatter, the embedded summary, a link to the full transcript, a horizontal rule and a **Player notes** heading. Power Word Quill never rewrites an existing player file. You can add your own properties and keep typing while the summary refreshes.
-- `Call Notes/Sessions/Session 001 - 2026-12-03.md` is managed by Power Word Quill. It contains the summary, NPCs, lore, quests, chapters, transcript, cited references and a link back to the player note. Its frontmatter includes the session UUID, campaign, alias, UTC start, actors, speakers and tag. Timestamps link to the supporting transcript blocks. Keep your own edits on the player page. Power Word Quill refuses to replace unrelated files or a manually changed generated page.
+- `Power Word Quill/Sessions/Session 001 - 2026-12-03.md` is managed by Power Word Quill. It contains the summary, NPCs, lore, quests, chapters, transcript, cited references and a link back to the player note. Its frontmatter includes the session UUID, campaign, alias, UTC start, actors, speakers and tag. Timestamps link to the supporting transcript blocks. Keep your own edits on the player page. Power Word Quill refuses to replace unrelated files or a manually changed generated page.
 
-In Obsidian’s Reading view or Live Preview, the player page uses a [native note embed](https://help.obsidian.md/embeds) such as `![[Call Notes/Sessions/Session 001 - 2026-12-03#Session summary]]`. Invisible HTML comments delimit the embed in the Markdown source. The next top-level heading keeps the transcript out of the embed. No plugin is required. Even if an editor saves an older copy of the player file, that copy contains only a link to the latest summary.
+In Obsidian’s Reading view or Live Preview, the player page uses a [native note embed](https://help.obsidian.md/embeds) such as `![[Power Word Quill/Sessions/Session 001 - 2026-12-03#Session summary]]`. Invisible HTML comments delimit the embed in the Markdown source. The next top-level heading keeps the transcript out of the embed. No plugin is required. Even if an editor saves an older copy of the player file, that copy contains only a link to the latest summary.
 
 During capture the generated page refreshes about once a minute using offline excerpts. Recording never starts an LLM. After recording drains, Power Word Quill refreshes the page with the final dialogue and matches related vault notes by unambiguous names and aliases. Generating new notes from **Chapters**, including with local Ollama, also updates the linked page. To publish an older session or retry a failed write, generate current notes and use **Export to Obsidian** on macOS or **Publish to Obsidian** on Linux. If Power Word Quill reports a conflict, preserve your edits by moving the conflicting generated file aside before retrying.
 
 The filename uses the session’s local start date and reverse position in the full campaign picker at first publication, starting at `001`. This number is independent of JSONL sequences. Later imports, merges and renames leave published filenames and links in place. Binning does not delete vault pages. **Transcript actions → Export to Obsidian** remains a separate standalone Markdown export.
 
-**Sync references.** Put Markdown (`.md` or `.markdown`), PDF or DOCX files anywhere under `Call Notes/References/`. The active campaign checks for changes about every five seconds. Each readable file becomes a separate document in **References**. PDF extraction uses PDFKit on macOS and Poppler’s `pdftotext` on Linux. Updating a file at the same path retains its display name and active status. Removing a file or disconnecting the vault removes its linked copy from the active library. Manual imports are independent. Source files are never changed. Extracted documents behave like other references, including in ZIP transfers and the context available to enabled assistant tools. The vault path stays on this device.
+**Sync references.** Put Markdown (`.md` or `.markdown`), PDF or DOCX files anywhere under `Power Word Quill/References/`. The active campaign checks for changes about every five seconds. Each readable file becomes a separate document in **References**. PDF extraction uses PDFKit on macOS and Poppler’s `pdftotext` on Linux. Updating a file at the same path retains its display name and active status. Removing a file or disconnecting the vault removes its linked copy from the active library. Manual imports are independent. Source files are never changed. Extracted documents behave like other references, including in ZIP transfers and the context available to enabled assistant tools. The vault path stays on this device.
 
 ### Optional local model
 
@@ -261,7 +263,7 @@ New ZIPs include per-session Markdown and JSONL, original recordings and a versi
 
 **Before sharing**, remember that even a single-session ZIP includes the campaign roster, actor groups, full extracted reference text (including inactive documents), session notes, recordings and published JSONL history. Hidden or permanently removed entries can still appear in that history or audio. API keys, assistant conversations, device preferences and unrelated sessions are excluded.
 
-Older Call Notes ZIPs can restore speech, edits and available audio from their JSONL and recording files. They lack the index. Power Word Quill uses the ZIP modification time as the session start and infers speakers and actors from the feed. Original dates, hidden-entry status, highlights, campaign settings and some merged playback mappings cannot be recovered reliably. Re-export from the original computer for a complete transfer.
+Older ZIPs can restore speech, edits and available audio from their JSONL and recording files. They lack the index. Power Word Quill uses the ZIP modification time as the session start and infers speakers and actors from the feed. Original dates, hidden-entry status, highlights, campaign settings and some merged playback mappings cannot be recovered reliably. Re-export from the original computer for a complete transfer.
 
 ## Test the microphone by yourself
 
@@ -277,7 +279,7 @@ From a native arm64 shell on an Apple Silicon Mac, use the following commands at
 
 | Command | Output under `dist/` | Whisper |
 | --- | --- | --- |
-| `./scripts/build.sh macos-arm64` | `Power Word Quill.app` | Metal or CPU |
+| `./scripts/build.sh macos-arm64` | `macos-arm64/Power Word Quill.app` | Metal or CPU |
 | `./scripts/build.sh linux-amd64` | `power-word-quill-linux-amd64.tar.gz` and checksum | Vulkan or CPU |
 | `./scripts/build.sh linux-arm64` | `power-word-quill-linux-arm64.tar.gz` and checksum | Vulkan or CPU |
 | `./scripts/build.sh windows-amd64` | `power-word-quill-windows-amd64.zip` and checksum | CPU |
@@ -289,7 +291,7 @@ From a native arm64 shell on an Apple Silicon Mac, use the following commands at
 
 ### Prepare the Mac
 
-Install Xcode or Command Line Tools with a macOS 15 SDK or newer. Use a checkout path without spaces for the Mac FFmpeg build. The GPUI frontend uses Rust. The bundled media helper still uses Apple's Swift compiler for AVFoundation, ScreenCaptureKit, Vision and PDFKit.
+Install Xcode or Command Line Tools with a macOS 15.2 SDK or newer. Use a checkout path without spaces for the Mac FFmpeg build. The GPUI frontend uses Rust. Apple’s Swift compiler builds the in-process ScreenCaptureKit picker and stream adapter, plus the bundled helper for AVFoundation, Vision and PDFKit.
 
 On Apple Silicon with Nix flakes enabled, run these commands from the repository root. The shell uses Rust 1.100.0 from [GPUI's toolchain file](vendor/gpui/rust-toolchain.toml) and supplies Cargo, rustfmt, Clippy, rust-analyzer, Rust sources, Python 3, CMake, pkg-config and FFmpeg for playback tests. It keeps Apple's Clang, Swift compiler and SDK in use. No rustup override is required.
 
@@ -320,15 +322,17 @@ The first build downloads dependencies, whisper.cpp and its English model. Cargo
 
 All GPUI distribution scripts use Cargo's release profile with optimization level 3, ThinLTO and one code generation unit per crate. On macOS the build uses Metal for the UI, builds Whisper with Metal and Accelerate, and enables whole-module optimization for the Swift media helper. The native build targets the Apple Silicon baseline so the package also runs on earlier M-series Macs. Use a release build for performance comparisons.
 
-FFmpeg source and notices are inside the app under `Contents/Resources/FFmpeg`. The release check verifies signatures, architectures, the four archive checksums, packaged helpers and model consistency. It also encodes, seeks and decodes a short synthetic signal in all seven recording formats through the Mac app's FFmpeg.
+FFmpeg source and notices are inside the app under `Contents/Resources/FFmpeg`. The release check verifies signatures, architectures, the four archive checksums, packaged helpers and model consistency. On macOS it checks that the main executable owns the picker and stream, that the helper has no screen capture path, and that its microphone check works without requesting access. It also encodes, seeks and decodes a short synthetic signal in all seven recording formats through the Mac app's FFmpeg.
 
 ```sh
-open "dist/Power Word Quill.app"
+open "dist/macos-arm64/Power Word Quill.app"
 # Or launch an isolated preview
-CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/Power Word Quill.app/Contents/MacOS/PowerWordQuill"
+CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/macos-arm64/Power Word Quill.app/Contents/MacOS/PowerWordQuill"
 ```
 
 ### Mac signing
+
+The GPUI app uses the bundle identifier `local.powerwordquill`. The optional Classic app uses `local.powerwordquill.classic`. The GPUI build has a dedicated path at `dist/macos-arm64/Power Word Quill.app` because macOS can associate an earlier preview's path with its retired identity. After upgrading, open the app from the new folder and approve its microphone permission if prompted. Keep one installed copy so macOS can find the correct app for **Quit & Reopen**. Archive old builds as ZIP files. Even a renamed folder can still contain a macOS app bundle.
 
 macOS uses the app's [code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) to recognize permission grants across builds. With ad hoc signing that identity can change each time the binary changes, even in the same folder.
 
@@ -340,7 +344,7 @@ export PWQ_SIGN_IDENTITY="REPLACE_WITH_CERTIFICATE_FINGERPRINT"
 ./scripts/build.sh macos-arm64
 ```
 
-Reopen the built app from Finder and approve the new identity once. If macOS still shows a stale grant from an older ad hoc build, remove only that app's entry from **Screen & System Audio Recording** and reopen it. The app never resets privacy settings.
+Quit the app before replacing a local build. After an ad hoc rebuild, macOS may ask again for microphone access. On macOS 15.2 or later, use **Capture** to authorize a fresh selection. There is no need to remove or re-add a screen privacy entry. The app never resets privacy settings.
 
 With no development identity, a fresh build falls back to ad hoc signing with a warning. An invalid explicit fingerprint stops the build. To deliberately use ad hoc signing, set `PWQ_SIGN_IDENTITY=-`.
 

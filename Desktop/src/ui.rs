@@ -19,7 +19,7 @@ use settings::{
 };
 mod timeline;
 mod titlebar;
-pub(crate) use titlebar::CENTER_Y as TITLEBAR_CENTER_Y;
+pub(crate) use titlebar::TRAFFIC_LIGHT_Y;
 mod vault;
 use crate::platform::{Capture, CaptureSource};
 use crate::{
@@ -722,11 +722,6 @@ impl Desktop {
     }
 
     fn share(&mut self, source: CaptureSource, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
-        if !self.permissions.allows(false) {
-            self.recheck_permissions(cx);
-            return;
-        }
         if !matches!(self.capture, CaptureState::Ready)
             || !self.sources.contains(&source)
             || self.live.is_some()
@@ -744,15 +739,17 @@ impl Desktop {
         let activity = self.activity.clone();
         let configuration = self.vision_configuration.clone();
         let session = self.runtime.spawn(async move {
-            let capture = Capture::start(source).await?;
-            let _visual = visual::Monitor::start(&capture, activity, configuration, updates);
+            let mut capture = Capture::start(source).await?;
+            #[cfg(target_os = "macos")]
+            let source = capture.selected;
+            let _visual = visual::Monitor::start(&mut capture, activity, configuration, updates);
             capture
                 .hold_until_closed(
                     async {
                         let _ = stopped.await;
                     },
                     || {
-                        let _ = ready.send(());
+                        let _ = ready.send(source);
                     },
                 )
                 .await
@@ -775,7 +772,7 @@ impl Desktop {
         })
         .detach();
         self.capture_task = Some(cx.spawn(async move |this, cx| {
-            if opened.await.is_ok() {
+            if let Ok(source) = opened.await {
                 let _ = this.update(cx, |view, cx| {
                     view.capture = CaptureState::Sharing(source);
                     cx.notify();
@@ -790,8 +787,6 @@ impl Desktop {
                 view.capture = CaptureState::Ready;
                 if let Err(error) = result {
                     if !error.to_lowercase().contains("cancel") {
-                        #[cfg(target_os = "macos")]
-                        view.recheck_permissions(cx);
                         view.error = Some(error);
                     }
                 }
@@ -810,7 +805,7 @@ impl Desktop {
 
     fn start_recording(&mut self, microphone_only: bool, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if !self.permissions.allows(microphone_only) {
+        if !self.permissions.allows_microphone() {
             self.recheck_permissions(cx);
             return;
         }
@@ -834,6 +829,11 @@ impl Desktop {
             settings: self.settings.clone(),
             activity: self.activity.clone(),
             microphone_only,
+            #[cfg(target_os = "macos")]
+            discord_share: match self.capture {
+                CaptureState::Sharing(source) if !microphone_only => source.id(),
+                _ => None,
+            },
             vault: self
                 .active
                 .and_then(|id| self.settings.whisper_vaults.get(&id))
@@ -2402,9 +2402,6 @@ impl Desktop {
 
     fn header(&self, window: &Window, cx: &Context<Self>) -> Div {
         let layout = titlebar::buttons(window, cx);
-        // In full screen AppKit reveals the traffic lights over the content
-        // when the pointer reaches the menu bar. Keep their space reserved.
-        let traffic_lights = cfg!(target_os = "macos");
         let locked = self.dialog.is_some() || self.review_queue.is_some();
         let shield = |region: Div| {
             region
@@ -2419,20 +2416,26 @@ impl Desktop {
             .flex_none()
             .flex()
             .flex_col()
-            .when(traffic_lights, |bar| bar.pl(px(88.)))
-            .when(
-                !traffic_lights && layout.left.iter().all(Option::is_none),
-                |bar| bar.pl_4(),
-            )
-            .when(layout.right.iter().all(Option::is_none), |bar| bar.pr_4())
             .border_b_1()
             .border_color(color(BORDER))
+            .when(cfg!(target_os = "macos"), |bar| {
+                bar.child(titlebar::drag_region(
+                    div()
+                        .flex_none()
+                        .w_full()
+                        .h(px(titlebar::MAC_CAPTION_HEIGHT)),
+                    window,
+                ))
+            })
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap_3()
-                    .h(px(titlebar::HEIGHT))
+                    .h(px(titlebar::ROW_HEIGHT))
+                    .when(layout.left.iter().all(Option::is_none), |row| row.pl_4())
+                    .when(layout.right.iter().all(Option::is_none), |row| row.pr_4())
                     .children(self.caption_controls(layout.left, window, cx))
                     .child(
                         div()
@@ -2463,7 +2466,7 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(theme::brand_mark(41.))
+                            .child(theme::brand_mark(titlebar::MARK_SIZE))
                             .child(
                                 div()
                                     .flex_1()
@@ -2531,6 +2534,14 @@ impl Desktop {
                                     .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
                             )
                             .when(self.live.is_none(), |row| {
+                                let action = "Capture";
+                                #[cfg(target_os = "macos")]
+                                let action =
+                                    if self.sources.first() == Some(&CaptureSource::FindDiscord) {
+                                        CaptureSource::FindDiscord.label()
+                                    } else {
+                                        action
+                                    };
                                 let start = control("start")
                                     .flex()
                                     .items_center()
@@ -2538,8 +2549,12 @@ impl Desktop {
                                     .child(glyph("record.svg", 14., BACKGROUND))
                                     .child(if matches!(self.capture, CaptureState::Sharing(_)) {
                                         "Start transcript"
+                                    } else if matches!(self.capture, CaptureState::Choosing) {
+                                        "Choosing…"
+                                    } else if matches!(self.capture, CaptureState::Stopping) {
+                                        "Stopping…"
                                     } else {
-                                        "Capture"
+                                        action
                                     })
                                     .rounded_r_none()
                                     .bg(color(ACCENT))
@@ -2554,7 +2569,7 @@ impl Desktop {
                                             if let Some(source) = v.sources.first().copied() {
                                                 v.share(source, cx);
                                             }
-                                        } else {
+                                        } else if matches!(v.capture, CaptureState::Sharing(_)) {
                                             v.start_recording(false, cx);
                                         }
                                     }))
