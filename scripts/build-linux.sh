@@ -2,40 +2,49 @@
 set -euo pipefail
 source scripts/downloads.sh
 
-export WORK="$PWD/.build/linux-amd64"
-export DOWNLOADS="$WORK/downloads" FFMPEG_ARCHIVES="$PWD/.build/ffmpeg-sources"
+export ARCH=${1:-amd64}
+case "$ARCH" in
+    amd64) export MACHINE=x86_64 ;;
+    arm64) export MACHINE=aarch64 ;;
+    *) echo "Unsupported Linux architecture $ARCH" >&2; exit 2 ;;
+esac
+export RUST_TARGET="$MACHINE-unknown-linux-gnu"
+export WORK="$PWD/.build/linux-$ARCH"
+export DOWNLOADS="$PWD/.build/linux-downloads"
 mkdir -p "$WORK"
 # Start with an empty package every time. Keep compiled objects and downloads
 # separate so an obsolete library or model cannot leak into the release.
-readonly package_name=call-notes-linux-amd64
+readonly package_name=power-word-quill-linux-$ARCH
 stage=$(mktemp -d "$WORK/stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 export PKG="$stage/$package_name"
-mkdir -p "$PKG"/{lib,tools,models,licenses,resources,sources,share}
+mkdir -p "$PKG"/{lib,tools,models,licenses,sources}
 unset MACOSX_DEPLOYMENT_TARGET SDKROOT
-bash scripts/build-ffmpeg.sh --sources-only
 source scripts/linux/toolchain.sh
 
-for component in sdk graphics whisper media; do
-    echo "Building linux-amd64: $component"
+for component in sdk whisper; do
+    echo "Building linux-$ARCH: $component"
     bash "scripts/linux/$component.sh"
 done
 
-export CC_x86_64_unknown_linux_gnu="$CC" CXX_x86_64_unknown_linux_gnu="$CXX"
-export AR_x86_64_unknown_linux_gnu="$AR" RANLIB_x86_64_unknown_linux_gnu="$RANLIB"
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$CC"
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--sysroot $RUST_SYSROOT -C strip=symbols"
+key=${RUST_TARGET//-/_}
+cargo_key=$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')
+export "CC_$key=$CC" "CXX_$key=$CXX" "AR_$key=$AR" "RANLIB_$key=$RANLIB"
+export "CARGO_TARGET_${cargo_key}_LINKER=$CC"
+export "CARGO_TARGET_${cargo_key}_RUSTFLAGS=--sysroot $RUST_SYSROOT -C strip=symbols -L native=$WORK/dynamic-libs -C link-arg=-Wl,--allow-shlib-undefined -C link-arg=-Wl,-rpath=\$ORIGIN/lib"
 export CARGO_TARGET_DIR="$WORK/desktop-target"
 export CALL_NOTES_WHISPER_LIB_DIR="$WORK/whisper"
 unset CC CXX AR RANLIB
-bash Linux/Desktop/build-portable-amd64.sh "$WORK/link-libs"
-cp "$CARGO_TARGET_DIR/$RUST_TARGET/release/call-notes-desktop" "$PKG/"
-"$CARGO" metadata --locked --manifest-path Linux/Desktop/Cargo.toml --features live-whisper \
+export "PKG_CONFIG_ALLOW_CROSS_$key=1" "PKG_CONFIG_LIBDIR_$key=$WORK/dynamic-libs" "PKG_CONFIG_PATH_$key="
+"$CARGO" build --release --locked --manifest-path Desktop/Cargo.toml --features live-whisper --target "$RUST_TARGET"
+cp "$CARGO_TARGET_DIR/$RUST_TARGET/release/power-word-quill" "$PKG/"
+"$CARGO" metadata --locked --manifest-path Desktop/Cargo.toml --features live-whisper \
     --filter-platform "$RUST_TARGET" --format-version 1 |
     python3 scripts/package-rust-licenses.py "$PKG/licenses"
 cp Linux/Desktop/pipewire-frames.{c,rs} Linux/Desktop/build-frames.sh "$PKG/sources/"
-cp README.md Linux/Desktop/README.txt Linux/Desktop/run-nixos.sh "$PKG/"
-chmod +x "$PKG/run-nixos.sh"
+cp vendor/gpui/LICENSE-APACHE "$PKG/licenses/GPUI.txt"
+cp README.md Linux/Desktop/README.txt "$PKG/"
+cp Desktop/assets/{power-word-quill.svg,local.callnotes.discord.desktop} "$PKG/"
 
 COPYFILE_DISABLE=1 /usr/bin/tar -cf - -C "$stage" "$package_name" | gzip -3 > "$stage/$package_name.tar.gz"
 (cd "$stage" && shasum -a 256 "$package_name.tar.gz" > "$package_name.tar.gz.sha256")

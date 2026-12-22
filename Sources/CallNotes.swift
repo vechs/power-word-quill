@@ -8,7 +8,7 @@ struct CallNotesApp: App {
     @NSApplicationDelegateAdaptor(CallNotesDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("Call Notes", id: "transcript") {
+        Window("Power Word Quill", id: "transcript") {
             WorkspaceView(call: delegate.call)
                 .environmentObject(delegate.assistant)
                 .frame(minWidth: 940, minHeight: 580)
@@ -380,7 +380,7 @@ struct WorkspaceView: View {
                 .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Call Notes").font(.system(size: 26, weight: .semibold))
+                Text("Power Word Quill").font(.system(size: 26, weight: .semibold))
                 Text(stateLabel).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 16)
@@ -515,9 +515,9 @@ struct WorkspaceView: View {
     private var microphoneHelp: String {
         if let error = call.micError { return error }
         switch call.micStatus {
-        case .noBuffers: return "Retrying your microphone. You can change the input in Call Notes → Settings → Audio."
-        case .voice: return "Speech is reaching Call Notes. Pause for Whisper to finish the phrase."
-        case .quiet: return "Call Notes is receiving audio. Speak normally and check the input level in System Settings → Sound → Input."
+        case .noBuffers: return "Retrying your microphone. You can change the input in Power Word Quill → Settings → Audio."
+        case .voice: return "Speech is reaching Power Word Quill. Pause for Whisper to finish the phrase."
+        case .quiet: return "Power Word Quill is receiving audio. Speak normally and check the input level in System Settings → Sound → Input."
         default: return call.micStatus.rawValue
         }
     }

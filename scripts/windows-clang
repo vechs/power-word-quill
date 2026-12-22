@@ -1,0 +1,13 @@
+#!/bin/bash
+# Rust's GNU target requests GCC runtimes. Substitute static LLVM equivalents
+# so the package can run without a MinGW installation.
+set -eu
+args=()
+for arg in "$@"; do
+    case "$arg" in
+        -lgcc) args+=("$("$CALL_NOTES_CLANG" --print-libgcc-file-name)") ;;
+        -lgcc_eh) args+=("$("$CALL_NOTES_CLANG" -print-file-name=libunwind.a)") ;;
+        *) args+=("$arg") ;;
+    esac
+done
+exec "$CALL_NOTES_CLANG" -static "${args[@]}"

@@ -8,16 +8,11 @@ if command -v "$CARGO" >/dev/null; then
     cargo_bin=$(dirname "$(command -v "$CARGO")")
     export PATH="$cargo_bin:$PATH"
 fi
-has_bison3() {
-    bison --version 2>/dev/null | grep -Eq 'GNU Bison.* ([3-9]|[1-9][0-9]+)\.'
-}
 tools=("$CMAKE" "$CARGO" rustc python3 pkg-config clang make)
-if [[ "$target" != linux-amd64 ]]; then tools+=(swiftc codesign); fi
-if [[ "$target" != macos-arm64 ]]; then
-    tools+=(meson ninja glslc bison)
-    if ! has_bison3 && [[ -x /opt/homebrew/opt/bison/bin/bison ]]; then
-        export PATH="/opt/homebrew/opt/bison/bin:$PATH"
-    fi
+if [[ "$target" == macos-* || "$target" == all ]]; then tools+=(swiftc codesign); fi
+if [[ "$target" == windows-* || "$target" == all ]]; then tools+=(ninja zip unzip); fi
+if [[ "$target" == linux-* || "$target" == all ]]; then
+    tools+=(ninja glslc)
 fi
 
 # On nix-darwin, use binary substitutes for missing build utilities without
@@ -25,11 +20,9 @@ fi
 if command -v nix >/dev/null; then
     packages=()
     for tool in "${tools[@]}"; do
-        if [[ "$tool" == bison ]] && ! has_bison3; then
-            packages+=(nixpkgs#bison)
-        elif ! command -v "$tool" >/dev/null; then
+        if ! command -v "$tool" >/dev/null; then
             case "$tool" in
-                cmake|pkg-config|meson|ninja) packages+=("nixpkgs#$tool") ;;
+                cmake|pkg-config|ninja) packages+=("nixpkgs#$tool") ;;
                 glslc) packages+=(nixpkgs#shaderc) ;;
             esac
         fi
@@ -47,11 +40,7 @@ for tool in "${tools[@]}"; do
         exit 1
     fi
 done
-if [[ "$target" != macos-arm64 ]] && ! has_bison3; then
-    echo "Linux builds require GNU Bison 3 or newer first in PATH." >&2
-    exit 1
-fi
-if [[ "$target" != macos-arm64 ]] && ! rustc --version | awk -F '[ .]' '$2 > 1 || $3 >= 95 { ok=1 } END { exit !ok }'; then
-    echo "Linux builds require Rust 1.95 or newer." >&2
+if [[ "$target" != macos-swift ]] && ! rustc --version | awk -F '[ .]' '$2 > 1 || $3 >= 100 { ok=1 } END { exit !ok }'; then
+    echo "GPUI builds require Rust 1.100 or newer." >&2
     exit 1
 fi

@@ -599,7 +599,7 @@ final class CallSession: ObservableObject {
         refreshing = true
         defer { refreshing = false }
         if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
-            warning = "Allow Call Notes in Privacy & Security → Screen & System Audio Recording, then quit and reopen it."
+            warning = "Allow Power Word Quill in Privacy & Security → Screen & System Audio Recording, then quit and reopen it."
             return
         }
         do {
@@ -640,7 +640,7 @@ final class CallSession: ObservableObject {
         warning = nil
         state = .starting
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            warning = "Allow Call Notes in Privacy & Security → Microphone, then try starting again."
+            warning = "Allow Power Word Quill in Privacy & Security → Microphone, then try starting again."
             state = .idle
             return
         }

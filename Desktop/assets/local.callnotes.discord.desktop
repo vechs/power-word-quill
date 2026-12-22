@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Power Word Quill
+Comment=Transcribe and revisit Discord sessions
+Exec=power-word-quill
+Icon=power-word-quill
+Categories=AudioVideo;Audio;Utility;
+Terminal=false
+StartupWMClass=local.callnotes.discord
