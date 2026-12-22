@@ -5,20 +5,20 @@ mod bin_cleanup;
 pub mod campaigns;
 pub mod chapters;
 pub mod foundry;
-pub mod obsidian;
-pub mod vault_refs;
+pub mod health;
 pub mod intelligence;
+pub mod obsidian;
 pub mod references;
 pub mod replace;
 pub mod review;
 pub mod revisions;
 pub mod rewhisper;
 pub mod speech;
-pub mod health;
+pub mod transfer;
 pub mod vault;
+pub mod vault_refs;
 #[cfg(feature = "whisper")]
 pub mod whisper;
-pub mod transfer;
 pub mod zip_export;
 
 use std::io;

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d "$PWD/.build-hosts.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/scripts" "$scratch/bin"
-cp scripts/build.sh "$scratch/scripts/"
+cp scripts/build.sh scripts/whisper-source.sh "$scratch/scripts/"
 cd "$scratch"
 export PATH="$scratch/bin:$PATH"
 cat >bin/uname <<'STUB'
@@ -31,8 +31,12 @@ touch scripts/host-tools.sh
 echo 'print("0.5.0")' >scripts/release-version.py
 printf 'fetch(){ :; }\nunpack(){ :; }\n' >scripts/downloads.sh
 echo 'echo macos-arm64' >scripts/build-macos.sh
-echo 'echo linux-"$1"' >scripts/build-linux.sh
-echo 'echo cross-"$1"' >scripts/build-windows-cross.sh
+cat >scripts/build-linux.sh <<'STUB'
+echo linux-"$1"
+STUB
+cat >scripts/build-windows-cross.sh <<'STUB'
+echo cross-"$1"
+STUB
 
 check() {
     export OS_NAME="$1" CPU_NAME="$2"

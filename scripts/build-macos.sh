@@ -36,13 +36,7 @@ if [[ "$identity" == - ]]; then
     echo "Ad hoc signing. macOS may forget permissions after rebuilds. See README.md for Apple Development signing." >&2
 fi
 
-"$CMAKE" -S Native -B "$build/native" -DWHISPER_SOURCE="$upstream" \
-    -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -mcpu=apple-m1" \
-    -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -mcpu=apple-m1" \
-    -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
-"$CMAKE" --build "$build/native" --parallel "${BUILD_JOBS:-8}"
-
+bash scripts/build-mac-whisper.sh
 export CALL_NOTES_WHISPER_LIB_DIR="$build/native"
 MACOSX_DEPLOYMENT_TARGET=15.0 "$CARGO" build --release --locked --features live-whisper \
     --manifest-path Desktop/Cargo.toml --target-dir "$build/gpui-mac"
