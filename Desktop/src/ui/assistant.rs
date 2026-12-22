@@ -432,13 +432,13 @@ impl Desktop {
                 .unwrap_or_default();
             let key = key.trim();
             if key.is_empty() || key.contains(char::is_whitespace) || key.len() > 4096 {
-                self.assistant.key_status =
-                    Some("Copy a valid single-line API key before saving.".into());
+                self.error = Some("Copy a valid single-line API key before saving.".into());
                 cx.notify();
                 return;
             }
             key.to_owned()
         };
+        self.error = None;
         self.assistant.key_status = Some("Waiting for the keyring…".into());
         cx.notify();
         let url = format!("call-notes://ai/{provider}");
@@ -453,11 +453,12 @@ impl Desktop {
                 if !matches!(&v.dialog,Some(Dialog::Settings {draft,..}) if draft.assistant_provider == provider) {
                     return;
                 }
-                v.assistant.key_status = Some(match result {
-                    Ok(_) if clear => format!("{provider} key removed."),
-                    Ok(_) => format!("{provider} key saved. Clear the key from your clipboard."),
-                    Err(e) => e,
-                });
+                v.assistant.key_status = None;
+                match result {
+                    Ok(_) if clear => v.inform(format!("{provider} key removed."), cx),
+                    Ok(_) => v.inform(format!("{provider} key saved. Clear the key from your clipboard."), cx),
+                    Err(e) => v.error = Some(e),
+                }
                 cx.notify();
             });
         })

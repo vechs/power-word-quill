@@ -1,5 +1,7 @@
 mod actors;
 mod assistant;
+mod banner;
+use banner::Banner;
 mod chapters;
 mod devices;
 mod foundry;
@@ -291,6 +293,8 @@ pub struct Desktop {
     playback: Option<Playback>,
     status: String,
     error: Option<String>,
+    notice: Option<(String, Instant)>,
+    dismissed_device: Option<String>,
     closing: bool,
     merging: bool,
     rewhispering: Option<Uuid>,
@@ -517,6 +521,8 @@ impl Desktop {
             playback: None,
             status: "Ready".into(),
             error,
+            notice: None,
+            dismissed_device: None,
             closing: false,
             merging: false,
             rewhispering: None,
@@ -529,6 +535,7 @@ impl Desktop {
                         .await;
                     if this
                         .update(cx, |view, cx| {
+                            view.expire_notice(cx);
                             view.drain_foundry(cx);
                             view.publish_feeds(cx);
                             view.update_playback(cx);
@@ -1012,11 +1019,10 @@ impl Desktop {
                     cx.notify();
                     return;
                 }
-                self.status = if self.error.is_some() {
-                    "Recording ended".into()
-                } else {
-                    "Recording saved".into()
-                };
+                self.status = "Ready".into();
+                if self.error.is_none() {
+                    self.inform("Recording saved", cx);
+                }
                 self.reload(cx);
                 if self.session == Some(id)
                     && !self
@@ -1938,8 +1944,8 @@ impl Desktop {
                                     ),
                             )
                         })
-                        .when_some(self.error.clone(), |panel, error| {
-                            panel.child(label(error).text_color(color(DANGER)))
+                        .when(self.dialog.is_none(), |panel| {
+                            panel.children(self.message_banner(cx))
                         })
                         .child(
                             div()
@@ -2199,7 +2205,7 @@ impl Desktop {
                             .is_some_and(|data| !data.binned.contains(&id))
                     })
                 else {
-                    view.status = "Entry changed while Rewhisper was running.".into();
+                    view.error = Some("Entry changed while Rewhisper was running.".into());
                     return;
                 };
                 match result {
@@ -2220,11 +2226,11 @@ impl Desktop {
                         }
                         if let Some(saved) = saved {
                             if view.result(saved, cx).is_some() {
-                                view.status = "Transcription updated.".into();
+                                view.inform("Transcription updated.", cx);
                                 view.reload(cx);
                             }
                         } else if result.text.is_some() {
-                            view.status = "Rewhisper matched this entry.".into();
+                            view.inform("Rewhisper matched this entry.", cx);
                         }
                     }
                     Err(error) => view.error = Some(format!("Rewhisper failed. {error}")),
@@ -2288,18 +2294,20 @@ impl Desktop {
                         view.search.update(cx, |text, cx| text.emplace("", cx));
                         view.page = Page::Transcript;
                         view.select_campaign(id, cx);
-                        view.status = if imported.legacy {
+                        view.status = "Ready".into();
+                        let message = if imported.legacy {
                             "Older ZIP restored. Dates use the ZIP modification time. Highlights and hidden-entry status were unavailable.".into()
                         } else if imported.sessions == 1 {
                             "Imported one session into a new campaign.".into()
                         } else {
                             format!("Imported {} sessions into a new campaign.", imported.sessions)
                         };
+                        view.inform(message, cx);
                     }
                     Ok(None) => {}
                     Err(error) => {
                         view.error = Some(format!("Could not import the ZIP. {error}"));
-                        view.status = "Import failed".into();
+                        view.status = "Ready".into();
                     }
                 }
                 cx.notify();
@@ -2372,8 +2380,10 @@ impl Desktop {
                 .map_err(|error| error.to_string())
                 .and_then(|result| result);
             let _ = this.update(cx, |view, cx| {
-                view.status = "Export finished".into();
-                view.error = result.err();
+                match result {
+                    Ok(()) => view.inform("Export finished", cx),
+                    Err(error) => view.error = Some(error),
+                }
                 cx.notify();
             });
         })
@@ -2517,7 +2527,8 @@ impl Desktop {
                 view.merging = false;
                 match result {
                     Ok(id) => {
-                        view.status = "Merge finished".into();
+                        view.status = "Ready".into();
+                        view.inform("Merge finished", cx);
                         if view.active == campaign {
                             view.session = Some(id);
                             view.page = Page::Transcript;
@@ -2527,7 +2538,7 @@ impl Desktop {
                     }
                     Err(error) => {
                         view.error = Some(error);
-                        view.status = "Merge stopped".into();
+                        view.status = "Ready".into();
                     }
                 }
                 cx.notify();
@@ -4111,9 +4122,7 @@ impl Desktop {
                                 .overflow_y_scroll()
                                 .child(form),
                         )
-                        .when_some(self.error.clone(), |dialog, error| {
-                            dialog.child(label(error).text_color(color(DANGER)))
-                        })
+                        .children(self.message_banner(cx))
                         .child(
                             div()
                                 .flex()
@@ -4176,6 +4185,10 @@ impl Render for Desktop {
         );
         self.sync_timeline(cx);
         let content = self.content(self.page, cx);
+        let warning = self.device_prompt();
+        if self.dismissed_device != warning {
+            self.dismissed_device = None;
+        }
         #[cfg(target_os = "macos")]
         let permission_notice = self.permission_notice(cx);
         #[cfg(not(target_os = "macos"))]
@@ -4373,28 +4386,24 @@ impl Render for Desktop {
                             .min_w_0()
                             .child(self.toolbar(cx))
                             .children(permission_notice)
-                            .when_some(self.device_prompt(), |view, warning| {
-                                view.child(
-                                    div()
-                                        .px_6()
-                                        .py_2()
-                                        .flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .child(
-                                            label(warning)
-                                                .whitespace_normal()
-                                                .flex_1()
-                                                .text_color(color(DANGER)),
-                                        )
+                            .when_some(
+                                warning.filter(|_| self.dismissed_device.is_none()),
+                                |view, warning| {
+                                    view.child(
+                                        Banner::render("dismiss-device", warning, true, cx, |v| {
+                                            v.dismissed_device = v.device_prompt();
+                                        })
+                                        .mx_3()
+                                        .my_1()
                                         .child(
                                             button("change-device", "Change audio device")
-                                                .on_click(
-                                                    cx.listener(|v, _, _, cx| v.open_settings(cx)),
-                                                ),
+                                                .on_click(cx.listener(|v, _, _, cx| {
+                                                    v.settings_at(SettingsPage::Audio, cx)
+                                                })),
                                         ),
-                                )
-                            })
+                                    )
+                                },
+                            )
                             .children(
                                 (self.page == Page::Transcript)
                                     .then(|| self.recording_controls(false, cx))
@@ -4439,21 +4448,19 @@ impl Render for Desktop {
                                     )
                                 },
                             )
-                            .when_some(self.error.as_ref(), |view, error| {
-                                view.child(
-                                    div()
-                                        .px_6()
-                                        .py_2()
-                                        .text_sm()
-                                        .text_color(color(DANGER))
-                                        .child(error.clone()),
-                                )
-                            })
+                            .when(
+                                self.dialog.is_none() && self.review_queue.is_none(),
+                                |view| {
+                                    view.when_some(self.message_banner(cx), |view, banner| {
+                                        view.child(banner.mx_3().my_1())
+                                    })
+                                },
+                            )
                             .child(content)
                             .when_some(
                                 self.live
                                     .as_ref()
-                                    .and_then(|live| live.foundry.diagnostic()),
+                                    .and_then(|live| live.foundry.diagnostic(cx)),
                                 |view, message| view.child(message),
                             )
                             .child(

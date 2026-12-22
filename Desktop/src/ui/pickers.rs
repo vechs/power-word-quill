@@ -667,7 +667,7 @@ impl Desktop {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                 library.feed_path(id).to_string_lossy().into_owned(),
                             ));
-                            v.status = "JSONL path copied".into();
+                            v.inform("JSONL path copied", cx);
                         }
                     }));
                 }

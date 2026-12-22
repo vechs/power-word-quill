@@ -156,7 +156,7 @@ impl Desktop {
                                 view.error = Some(warning.clone());
                             }
                             if let Some(path) = snapshot.exported.as_ref().filter(|_| !is_live) {
-                                view.status = format!("Saved to {path}");
+                                view.inform(format!("Saved to {path}"), cx);
                             }
                             if view.session == Some(id) {
                                 view.chapters.snapshot = Some((scope, snapshot));
