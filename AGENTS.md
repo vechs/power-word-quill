@@ -197,6 +197,8 @@ rustc --edition 2024 --test Linux/Desktop/pipewire-frames.rs -o .build/test-fram
 cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
 ```
 
+**Nix on Apple Silicon.** The root flake imports `develop.nix` and reads the Rust version and components from `vendor/gpui/rust-toolchain.toml`. Check `nix develop . --command rustc -V` and build the Mac release inside that shell. Keep the four Linux and Windows Rust targets, Ninja and Shaderc in `nix develop .#cross`. Preserve the host Apple Clang, Swift and SDK. GPUI still requires the Swift media helper for a complete Mac app.
+
 **macOS** uses an arm64 shell, Swift 6, stable Rust, Python 3 for packaging crate notices, CMake and pkg-config. The default script ad hoc signs and verifies `dist/Power Word Quill.app`. Set `CALL_NOTES_PREVIEW_HOME` to a temporary directory for smoke tests. Build `macos-swift` separately for `dist/Power Word Quill Classic.app` and Swift integration fixtures. Keep the macOS 15 target explicit for the app and native libraries and let Rust use its host defaults for compiler plugins. After building, use the README microphone fixture with CPU or `--metal`. For the Swift integration checks, set `suite` to `Feed`, `Merge` or `Speakers`. The temporary workspace copy gives the test its own entry point.
 
 ```sh

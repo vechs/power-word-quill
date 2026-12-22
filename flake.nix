@@ -1,5 +1,5 @@
 {
-  description = "Power Word Quill for Wayland";
+  description = "Power Word Quill development shells and Wayland packages";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   inputs.rust-overlay = {
     url = "github:oxalica/rust-overlay";
@@ -8,11 +8,15 @@
 
   outputs = { self, nixpkgs, rust-overlay }:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" ];
+      pkgsFor = system: import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
+      gpuiToolchain = (builtins.fromTOML (builtins.readFile ./vendor/gpui/rust-toolchain.toml)).toolchain;
+      linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
       perSystem = system: let
-        pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
+        pkgs = pkgsFor system;
         inherit (pkgs) lib;
-        toolchain = pkgs.rust-bin.stable."1.100.0".default;
+        toolchain = pkgs.rust-bin.stable.${gpuiToolchain.channel}.minimal.override {
+          extensions = gpuiToolchain.components;
+        };
         rust = pkgs.makeRustPlatform { cargo = toolchain; rustc = toolchain; };
         whisperSource = pkgs.fetchurl {
           url = "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6";
@@ -82,7 +86,7 @@
         package = app;
         app = { type = "app"; meta.description = "Power Word Quill desktop for Wayland"; program = "${app}/bin/power-word-quill"; };
         shell = pkgs.mkShell {
-          packages = tools ++ libs ++ [ toolchain whisper pkgs.pkg-config pkgs.cmake pkgs.shaderc ];
+          packages = tools ++ libs ++ [ toolchain whisper pkgs.pkg-config pkgs.cmake ];
           LD_LIBRARY_PATH = "${drivers}:${whisper}/lib";
           XKB_CONFIG_ROOT = "${pkgs.xkeyboard-config}/share/X11/xkb";
           XLOCALEDIR = "${pkgs.libx11}/share/X11/locale";
@@ -90,7 +94,7 @@
           CALL_NOTES_MODEL = "${model}";
         };
       };
-      builds = nixpkgs.lib.genAttrs systems perSystem;
+      builds = nixpkgs.lib.genAttrs linuxSystems perSystem;
       defaults = attr: builtins.mapAttrs (_: build: { default = build.${attr}; }) builds;
       # Consume the caller's own Stylix module. Plain nix run and standalone
       # installations have no dependency on Stylix or a particular theme.
@@ -135,6 +139,11 @@
       homeManagerModules.default = module true;
       packages = defaults "package";
       apps = defaults "app";
-      devShells = defaults "shell";
+      devShells = defaults "shell" // {
+        aarch64-darwin = import ./develop.nix {
+          pkgs = pkgsFor "aarch64-darwin";
+          inherit gpuiToolchain;
+        };
+      };
     };
 }
