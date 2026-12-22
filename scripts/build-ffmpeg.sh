@@ -83,7 +83,6 @@ fi
 resources="$app/Contents/Resources/FFmpeg"
 mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$build/$ffmpeg/ffmpeg" "$app/Contents/MacOS/ffmpeg"
-codesign --force --sign - "$app/Contents/MacOS/ffmpeg"
 cp "$archives/"{"$ffmpeg_archive","$lame_archive","$ogg_archive","$vorbis_archive"} "$resources/"
 cp scripts/build-ffmpeg.sh scripts/downloads.sh "$resources/"
 cp "$build/$ffmpeg/COPYING.LGPLv2.1" "$resources/FFmpeg-LGPL-2.1.txt"

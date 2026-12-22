@@ -6,8 +6,10 @@ cd "$(dirname "$0")/../.."
 app="dist/Power Word Quill.app"
 codesign --verify --deep --strict "$app"
 test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = "Power Word Quill"
+test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.callnotes.gpui
 test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
 helper="$app/Contents/MacOS/call-notes-media"
+codesign -dv "$helper" 2>&1 | grep -x 'Identifier=local.callnotes.gpui.media'
 # Only inspect the status protocol. Never request grants during a build check.
 "$helper" permissions | python3 -c '
 import json, sys

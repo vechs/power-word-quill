@@ -22,7 +22,7 @@ Both Windows architectures support a Mac-hosted LLVM-MinGW build and a separate 
 
 **Pause** takes a break without ending the session. Power Word Quill omits the break from both the recording and the transcript. **Resume** continues the same recording. Transcript clocks reflect the time of day, and playback skips the break. A phrase captured just before pausing may still finish transcribing.
 
-**Mac permissions.** If access is missing, use the buttons above the transcript to open **System Settings → Privacy & Security** and enable Power Word Quill. Returning to the app checks the grants again. You can also click **Recheck**. If macOS requests a relaunch, quit and reopen the app before recording.
+**Mac permissions.** If access is missing, use the buttons above the transcript to open **System Settings → Privacy & Security** and enable Power Word Quill. Returning to the app checks the grants again. You can also click **Recheck**. If macOS requests a relaunch, quit and reopen the app before recording. For permissions that stop working after a rebuild, see [Mac signing](#mac-signing).
 
 If a selected device disappears, follow the device prompt to choose another one or reconnect it. Power Word Quill tries to open the microphone again and checks for audio buffers. On macOS, check **System Settings → Privacy & Security → Microphone** if permission is unavailable. Microphone recovery leaves Discord capture running.
 
@@ -320,13 +320,29 @@ The first build downloads dependencies, whisper.cpp and its English model. Cargo
 
 All GPUI distribution scripts use Cargo's release profile with optimization level 3, ThinLTO and one code generation unit per crate. On macOS the build uses Metal for the UI, builds Whisper with Metal and Accelerate, and enables whole-module optimization for the Swift media helper. The native build targets the Apple Silicon baseline so the package also runs on earlier M-series Macs. Use a release build for performance comparisons.
 
-The Mac builds are ad hoc signed. FFmpeg source and notices are inside the app under `Contents/Resources/FFmpeg`. The release check verifies signatures, architectures, the four archive checksums, packaged helpers and model consistency. It also encodes, seeks and decodes a short synthetic signal in all seven recording formats through the Mac app's FFmpeg.
+FFmpeg source and notices are inside the app under `Contents/Resources/FFmpeg`. The release check verifies signatures, architectures, the four archive checksums, packaged helpers and model consistency. It also encodes, seeks and decodes a short synthetic signal in all seven recording formats through the Mac app's FFmpeg.
 
 ```sh
 open "dist/Power Word Quill.app"
 # Or launch an isolated preview
 CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/Power Word Quill.app/Contents/MacOS/PowerWordQuill"
 ```
+
+### Mac signing
+
+macOS uses the app's [code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) to recognize permission grants across builds. With ad hoc signing that identity can change each time the binary changes, even in the same folder.
+
+For local development, create an **Apple Development** certificate once in **Xcode → Settings → Apple Accounts → Manage Certificates → +**. The build automatically uses a single valid Apple Development identity to sign the app and its nested code. If several are available, select one consistently by the 40-character fingerprint printed by the first command below.
+
+```sh
+security find-identity -v -p codesigning
+export PWQ_SIGN_IDENTITY="REPLACE_WITH_CERTIFICATE_FINGERPRINT"
+./scripts/build.sh macos-arm64
+```
+
+Reopen the built app from Finder and approve the new identity once. If macOS still shows a stale grant from an older ad hoc build, remove only that app's entry from **Screen & System Audio Recording** and reopen it. The app never resets privacy settings.
+
+With no development identity, a fresh build falls back to ad hoc signing with a warning. An invalid explicit fingerprint stops the build. To deliberately use ad hoc signing, set `PWQ_SIGN_IDENTITY=-`.
 
 ### Windows preview
 
