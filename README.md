@@ -66,23 +66,23 @@ Legacy transcripts, recordings, binned entries, highlights and actors are copied
 
 ## Foundry VTT 14
 
-Foundry is optional. You can record Discord without it. The [companion project](https://github.com/vechs/call-notes-connector#readme) includes **PW: Quill (Connector)** for Foundry and **PW: Quill (Relay)** for the server. The module ID, pairing data and relay protocol are unchanged. The GM connects the roster, each player shares eligible events from their own browser, and the Power Word Quill user decides when to record those events.
+Foundry is optional. You can record Discord without it. The [companion project](https://github.com/vechs/power-word-quill-connector#readme) includes **PW: Quill (Connector)** for Foundry and **PW: Quill (Relay)** for the server. The module ID is `power-word-quill-connector`. The GM connects the roster, each player shares eligible events from their own browser, and the Power Word Quill user decides when to record those events.
 
 ### Pair once
 
-These steps describe module v0.2.3. In v0.2.2 the pairing button is labelled **Connect**. Check the installed version in Foundry Setup. The stable link always serves the latest published release.
+These steps describe module v0.2.4. Check the installed version in Foundry Setup. The stable link always serves the latest published release.
 
-1. **Host.** Run one relay per Foundry instance. Set the exact browser origin and give each world its own GM key in `relay/config.yaml`. The [Compose setup for Caddy](https://github.com/vechs/call-notes-connector#run-with-compose-and-existing-caddy) uses `ghcr.io/vechs/call-notes-relay` on Linux AMD64 or ARM64, mounts the config read-only and publishes a loopback port. Set `foundry_url` to an address reachable from the relay. The default `http://localhost:30000` works only when Foundry shares its network namespace. The relay checks reachability when the GM connects. Events arrive over WebSockets.
-2. **GM.** In Foundry Setup, choose **Add-on Modules → Install Module** and paste the [stable manifest URL](https://github.com/vechs/call-notes-connector/releases/latest/download/module.json). Enable **PW: Quill (Connector)** in the world. In **Configure Settings → PW: Quill (Connector) → Configure relay**, enter the public HTTPS relay URL and that world's GM key. Choose **Save and connect**.
+1. **Host.** Run one relay per Foundry instance. Set the exact browser origin and give each world its own GM key in `relay/config.yaml`. The [Compose setup for Caddy](https://github.com/vechs/power-word-quill-connector#run-with-compose-and-existing-caddy) uses `ghcr.io/vechs/call-notes-relay` on Linux AMD64 or ARM64, mounts the config read-only and publishes a loopback port. Set `foundry_url` to an address reachable from the relay. The default `http://localhost:30000` works only when Foundry shares its network namespace. The relay checks reachability when the GM connects. Events arrive over WebSockets.
+2. **GM.** In Foundry Setup, choose **Add-on Modules → Install Module** and paste the [stable manifest URL](https://github.com/vechs/power-word-quill-connector/releases/latest/download/module.json). Enable **PW: Quill (Connector)** in the world. In **Configure Settings → PW: Quill (Connector) → Configure relay**, enter the public HTTPS relay URL and that world's GM key. Choose **Save and connect**.
 3. **Player.** In Power Word Quill, click **Register FoundryVTT** just below the vault in Campaign settings. After registration this button reads **Edit FoundryVTT**. Enter the same trusted HTTPS base URL without `/v1/events`, copy the generated player token and save the campaign. In your Foundry account, open **Configure relay**, verify the address, paste the player token and choose **Save and connect**. No GM approval is needed.
 
 ### Record a session
 
 With connector **v0.2.3** or later, the active GM and registered players reconnect when they enter the world in the same browser profile. Either can join first. Keep both Foundry sessions open. **Connected · waiting for the recorder** means the player is ready.
 
-Start the transcript and select **Connect Foundry** in Power Word Quill for each session. **Disconnect Foundry** leaves voice capture running. Pausing skips tabletop events during the break. Temporary interruptions show a reason and a retry delay. Choose **Cancel Foundry retry** to stop attempts, or **Retry Foundry** after resolving a blocking error. The relay has no history to replay after a pause or disconnection. See the [connection diagnostics](https://github.com/vechs/call-notes-connector#connection-status-and-authentication-limits).
+Start the transcript and select **Connect Foundry** in Power Word Quill for each session. **Disconnect Foundry** leaves voice capture running. Pausing skips tabletop events during the break. Temporary interruptions show a reason and a retry delay. Choose **Cancel Foundry retry** to stop attempts, or **Retry Foundry** after resolving a blocking error. The relay has no history to replay after a pause or disconnection. See the [connection diagnostics](https://github.com/vechs/power-word-quill-connector#connection-status-and-authentication-limits).
 
-**Upgrades.** The module, relay and desktop must support protocol 1. Foundry’s update button follows the stable manifest for published releases. Starting with v0.2.3, the module migrates saved `call-notes-connector` connections in the same profile. If upgrading from the older `call-notes` module ID, disable the old copy and pair once under the new name.
+**Upgrades.** Version 0.2.4 changes the Foundry module ID. If upgrading from 0.2.3 or earlier, disable the previous module in each world and install the new connector using the stable manifest above. Enable it, pair the GM and players once in each browser profile, and check event filters. Existing campaign tokens and relay protocol 1 remain compatible. Subsequent updates use Foundry’s update button.
 
 ### Control what gets recorded
 
