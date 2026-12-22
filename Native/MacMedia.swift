@@ -2,6 +2,7 @@
 // metadata goes to stdout. Rust owns the session, timing and speech gates.
 import AVFoundation
 import CoreAudio
+import CoreGraphics
 import PDFKit
 import ScreenCaptureKit
 import Vision
@@ -18,6 +19,23 @@ private func fail(_ error: Error) -> Never {
     exit(1)
 }
 
+// Ask from the same bundled executable that performs capture. Never create a
+// capture session or enumerate windows just to ask for privacy permissions.
+private func permissions(request: Bool) async throws {
+    if request && AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+        _ = await AVCaptureDevice.requestAccess(for: .audio)
+    }
+    var screen = CGPreflightScreenCaptureAccess()
+    if request && !screen {
+        screen = CGRequestScreenCaptureAccess()
+    }
+    let access = [
+        "microphone": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+        "screen": screen
+    ]
+    FileHandle.standardOutput.write(try JSONEncoder().encode(access))
+}
+
 private final class Reader: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, SCStreamOutput, SCStreamDelegate {
     private var converter = AudioNormalizer()
     let queue = DispatchQueue(label: "CallNotes.media")
@@ -26,7 +44,7 @@ private final class Reader: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
     var width = 0, height = 0
 
     func microphone(_ uid: String) async throws {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw AppError.message("Allow Microphone access for Power Word Quill in System Settings.")
         }
         guard let device = uid.isEmpty ? AVCaptureDevice.default(for: .audio) : AVCaptureDevice(uniqueID: uid) else {
@@ -45,6 +63,9 @@ private final class Reader: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
     }
 
     func discord(_ action: String, _ args: [String]) async throws {
+        guard CGPreflightScreenCaptureAccess() else {
+            throw AppError.message("Allow Screen & System Audio Recording for Power Word Quill in System Settings.")
+        }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let candidates = content.windows.filter {
             guard let bundle = $0.owningApplication?.bundleIdentifier.lowercased() else { return false }
@@ -135,6 +156,9 @@ struct MacMedia {
             let target = args.dropFirst(2).first ?? ""
             let reader = Reader()
             switch action {
+            case "permissions", "request-permissions":
+                try await permissions(request: action == "request-permissions")
+                return
             case "devices":
                 let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified)
                 var inputs = [String:String](), outputs = [String:String]()
@@ -159,6 +183,11 @@ struct MacMedia {
             case "check", "frames", "discord":
                 try await reader.discord(action, args)
                 if action == "check" { return }
+                if action == "discord" && target == "--notify-ready" {
+                    // Discord may be silent. A successful SCStream start is
+                    // sufficient. Keep this acknowledgement out of the PCM.
+                    FileHandle.standardError.write(Data("stream-ready\n".utf8))
+                }
             default: throw AppError.message("Unknown media operation.")
             }
             // Close capture if the desktop disappears, even when the device has stalled.

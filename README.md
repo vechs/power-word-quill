@@ -14,13 +14,15 @@ Both Windows architectures support a Mac-hosted LLVM-MinGW build and a separate 
 
 ## Use the app
 
-1. Join your Discord call and tell participants before recording. Open **Power Word Quill.app** on macOS or run **power-word-quill** on Linux or Windows.
-2. Choose or create a campaign and click **Capture**. On Linux, choose a Discord window or a display via the desktop portal. On Mac and Windows the preview finds the largest restored Discord desktop window automatically. Keep the roster or voice tiles visible in that window. A minimized window may stop providing frames. On Windows, a hardware-accelerated Discord window may return blank frames. On macOS allow **Screen & System Audio Recording** in System Settings.
-3. Allow microphone access. Choose **Start transcript** once the source is ready. **Settings → Audio** offers input and playback devices, recording format, skip intervals, Whisper acceleration and a model file picker. Discord keeps its own output routing. The arrow next to Capture also offers microphone-only recording.
+1. Open **Power Word Quill.app** on macOS or run **power-word-quill** on Linux or Windows. On Mac, allow **Microphone** and **Screen & System Audio Recording** when prompted at launch. Checking permissions leaves the microphone and screen streams closed.
+2. Join your Discord call, tell participants before recording, choose or create a campaign and click **Capture**. On Wayland the desktop portal asks for permission when you pick a window or display. On Mac and Windows the preview finds the largest restored Discord desktop window automatically. Keep the roster or voice tiles visible in that window. A minimized window may stop providing frames. On Windows, a hardware-accelerated Discord window may return blank frames.
+3. Choose **Start transcript** once the source is ready. The app waits for a microphone buffer and, on Mac, confirmation that the Discord audio stream started before it saves a session. Silence is fine. **Settings → Audio** offers input and playback devices, recording format, skip intervals, Whisper acceleration and a model file picker. Discord keeps its own output routing. The arrow next to Capture also offers microphone-only recording, which works without screen access.
 4. The header opens the assistant on the left. With it closed, the right-hand panel shows **References**, **Highlights**, **Actors** or **Chapters** alongside the transcript. The earlier Swift build still offers the macOS system picker and manual speaker marking. Those controls haven't moved to the GPUI preview yet.
 5. Search by words, speaker name, or reference. Hover over a reference chip for an excerpt. Click it to read the section. Use the session picker to review older calls.
 
 **Pause** takes a break without ending the session. Power Word Quill omits the break from both the recording and the transcript. **Resume** continues the same recording. Transcript clocks reflect the time of day, and playback skips the break. A phrase captured just before pausing may still finish transcribing.
+
+**Mac permissions.** If access is missing, use the buttons above the transcript to open **System Settings → Privacy & Security** and enable Power Word Quill. Returning to the app checks the grants again. You can also click **Recheck**. If macOS requests a relaunch, quit and reopen the app before recording.
 
 If a selected device disappears, follow the device prompt to choose another one or reconnect it. Power Word Quill tries to open the microphone again and checks for audio buffers. On macOS, check **System Settings → Privacy & Security → Microphone** if permission is unavailable. Microphone recovery leaves Discord capture running.
 

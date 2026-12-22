@@ -104,7 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let opening = app.open_window(options, move |window, cx| {
                 window.set_window_title("Power Word Quill");
-                let desktop = cx.new(|cx| ui::Desktop::new(handle, cx));
+                let desktop = cx.new(|cx| ui::Desktop::new(handle, window, cx));
                 window.focus(&desktop.read(cx).focus_handle(cx), cx);
                 let weak = desktop.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
