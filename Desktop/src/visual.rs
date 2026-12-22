@@ -325,6 +325,42 @@ fn differs_by_one(a: &str, b: &str) -> bool {
     at == short.len()
 }
 
+fn roster_name(recognized: &str, members: &[&str]) -> String {
+    let read = normalized(recognized);
+    let hit = members
+        .iter()
+        .find(|member| {
+            let name = normalized(member);
+            !name.is_empty() && read == name
+        })
+        .or_else(|| {
+            members
+                .iter()
+                .filter(|member| {
+                    let name = normalized(member);
+                    name.len() > 4 && read.starts_with(&name)
+                })
+                .max_by_key(|member| normalized(member).len())
+        })
+        .or_else(|| {
+            let mut near = members
+                .iter()
+                .filter(|member| read.len() >= 5 && differs_by_one(&normalized(member), &read));
+            let first = near.next()?;
+            near.next().is_none().then_some(first)
+        });
+    hit.map_or_else(
+        || {
+            if members.is_empty() {
+                recognized.trim().into()
+            } else {
+                String::new()
+            }
+        },
+        |name| (*name).into(),
+    )
+}
+
 struct Detector {
     configuration: Configuration,
     routed: Option<Uuid>,
@@ -400,39 +436,7 @@ impl Detector {
                 name.clone()
             } else {
                 let recognized = read_region(pixels, rect, "7", 2, true)?;
-                let read = normalized(&recognized);
-                let hit = members
-                    .iter()
-                    .find(|member| {
-                        let name = normalized(member);
-                        !name.is_empty() && read == name
-                    })
-                    .or_else(|| {
-                        members
-                            .iter()
-                            .filter(|member| {
-                                let name = normalized(member);
-                                name.len() > 4 && read.starts_with(&name)
-                            })
-                            .max_by_key(|member| normalized(member).len())
-                    })
-                    .or_else(|| {
-                        let mut near = members.iter().filter(|member| {
-                            read.len() >= 5 && differs_by_one(&normalized(member), &read)
-                        });
-                        let first = near.next()?;
-                        near.next().is_none().then_some(first)
-                    });
-                let result = hit.map_or_else(
-                    || {
-                        if members.is_empty() {
-                            recognized.trim().into()
-                        } else {
-                            String::new()
-                        }
-                    },
-                    |name| (*name).into(),
-                );
+                let result = roster_name(&recognized, &members);
                 if self.names.len() >= 80 {
                     self.names.remove(0);
                 }
@@ -467,6 +471,48 @@ impl Detector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roster_rejects_unknown_and_ambiguous_names_and_recognizes_ignored_labels() {
+        let members = ["Avery", "Ivory", "Drake Rivers", "Red's Music Player"];
+        assert_eq!(roster_name("EATE", &members), "");
+        assert_eq!(roster_name("Avey", &members), "");
+        assert_eq!(roster_name("Avory", &members), "");
+        assert_eq!(roster_name("Drake Rivrs", &members), "Drake Rivers");
+        assert_eq!(
+            roster_name("red’s music player", &members),
+            "Red's Music Player"
+        );
+        assert_eq!(roster_name(" Avery ", &[]), "Avery");
+    }
+
+    #[test]
+    fn tile_targets_its_lower_label_and_solid_online_dots_are_skipped() {
+        let mut frame = vec![0; WIDTH * HEIGHT * 3];
+        let mut paint = |x: usize, y: usize| {
+            let offset = (y * WIDTH + x) * 3;
+            frame[offset..offset + 3].copy_from_slice(&[65, 165, 95]);
+        };
+        for y in 0..120 {
+            for x in 0..200 {
+                if !(3..197).contains(&x) || !(3..117).contains(&y) {
+                    paint(50 + x, 75 + y);
+                }
+            }
+        }
+        for y in 0..22 {
+            for x in 0..22 {
+                if (x as i32 - 11).pow(2) + (y as i32 - 11).pow(2) <= 100 {
+                    paint(300 + x, 300 + y);
+                }
+            }
+        }
+        let boxes = indicators(&frame);
+        assert_eq!(boxes.len(), 1);
+        let label = boxes[0];
+        assert!(label.x >= 50 && label.x + label.w <= 250);
+        assert!(label.y > 135 && label.y + label.h <= 195);
+    }
 
     #[test]
     fn green_avatar_ring_targets_the_name_on_its_right() {

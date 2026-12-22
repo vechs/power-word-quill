@@ -41,6 +41,11 @@ pub struct Activity {
 }
 
 impl Activity {
+    fn suppress_remote(&self, settings: &Settings) -> bool {
+        self.names.is_empty()
+            && (self.ignored_active || (settings.skip_unidentified && !settings.ignored.is_empty()))
+    }
+
     fn recent(&self) -> bool {
         self.observed
             .is_some_and(|time| time.elapsed() < Duration::from_millis(1250))
@@ -1145,7 +1150,7 @@ fn record(
                 let _ = events.send(Event::MicrophoneError(None));
                 mic_error = false;
             }
-            if rms >= call_notes_backend::speech::call_notes_speech_threshold(true) {
+            if rms >= call_notes_backend::speech::threshold(true) {
                 mic_voice_until = Instant::now() + Duration::from_millis(310);
             }
             let voice = Instant::now() < mic_voice_until;
@@ -1154,14 +1159,10 @@ fn record(
                 let _ = events.send(Event::Microphone(voice));
             }
         }
-        if !source.mic() && rms >= call_notes_backend::speech::call_notes_speech_threshold(false) {
+        if !source.mic() && rms >= call_notes_backend::speech::threshold(false) {
             remote_voice_until = block.instant + Duration::from_millis(800);
         }
-        if !source.mic()
-            && activity.names.is_empty()
-            && (activity.ignored_active
-                || (plan.settings.skip_unidentified && !plan.settings.ignored.is_empty()))
-        {
+        if !source.mic() && activity.suppress_remote(&plan.settings) {
             rms = 0.;
         }
         let packet = gates[index].ingest(
@@ -1206,6 +1207,70 @@ fn record(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn ignored_only_audio_is_suppressed_but_an_overlapping_human_is_kept() {
+        let mut settings = Settings {
+            ignored: vec!["Red's Music Player".into()],
+            skip_unidentified: true,
+            ..Default::default()
+        };
+        let mut activity = Activity::default();
+        assert!(activity.suppress_remote(&settings));
+        settings.skip_unidentified = false;
+        assert!(!activity.suppress_remote(&settings));
+        activity.ignored_active = true;
+        assert!(activity.suppress_remote(&settings));
+        activity.names.insert("Avery".into());
+        assert!(!activity.suppress_remote(&settings));
+        activity.observed = Some(Instant::now() - Duration::from_secs(2));
+        assert!(!activity.recent());
+    }
+
+    #[cfg(all(target_os = "macos", feature = "live-whisper"))]
+    #[test]
+    #[ignore = "Requires the recorded fixture prepared by Tests/Microphone/check.sh"]
+    fn recorded_microphone_pipeline() -> StorageResult<()> {
+        use call_notes_backend::whisper::{Acceleration, Whisper};
+        let input = std::fs::read(std::env::var("PWQ_FIXTURE_PCM")?)?;
+        assert!(!input.is_empty() && input.len() % 4 == 0);
+        let pcm: Vec<_> = input
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect();
+        let mut gate = SpeechGate::default();
+        let mut phrases = Vec::new();
+        for (index, block) in pcm.chunks(CHUNK).enumerate() {
+            let rms = (block.iter().map(|x| x * x).sum::<f32>() / block.len() as f32).sqrt();
+            let time = (index * CHUNK) as f64 / RATE;
+            phrases.extend(gate.ingest(block, time, true, &Default::default(), rms, false));
+        }
+        phrases.extend(gate.finish(true));
+        assert!(!phrases.is_empty());
+        let backend = match std::env::var("PWQ_FIXTURE_BACKEND")?.as_str() {
+            "metal" => Acceleration::Metal,
+            "cpu" => Acceleration::Cpu,
+            _ => return Err(io::Error::other("Expected cpu or metal").into()),
+        };
+        let model = std::ffi::CString::new(std::env::var("PWQ_FIXTURE_MODEL")?)?;
+        let mut whisper = Whisper::open_with(&model, backend).expect("Load the fixture model");
+        assert_eq!(whisper.acceleration(), backend);
+        let mut transcript = String::new();
+        for phrase in phrases {
+            assert_eq!(phrase.metadata.speaker, "Nettle");
+            let decoded = whisper
+                .decode(&phrase.samples)
+                .expect("Decode recorded speech");
+            transcript.push_str(&decoded.to_string_lossy().to_lowercase());
+            transcript.push(' ');
+        }
+        assert!(transcript.contains("my fellow americans"), "{transcript}");
+        assert!(
+            transcript.contains("what your country can do for you"),
+            "{transcript}"
+        );
+        Ok(())
+    }
 
     #[test]
     fn start_requires_each_requested_source_and_honours_cancel_and_timeout() {

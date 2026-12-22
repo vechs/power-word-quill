@@ -7,7 +7,6 @@ pub mod chapters;
 pub mod foundry;
 pub mod obsidian;
 pub mod vault_refs;
-mod ffi;
 pub mod intelligence;
 pub mod references;
 pub mod replace;
