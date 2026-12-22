@@ -31,7 +31,7 @@
           pname = "call-notes-whisper";
           version = "1.9.6";
           src = ./Native;
-          nativeBuildInputs = with pkgs; [ cmake ninja shaderc ];
+          nativeBuildInputs = with pkgs; [ cmake ninja shaderc python3 ];
           buildInputs = with pkgs; [ vulkan-headers vulkan-loader spirv-headers ];
           postUnpack = ''
             mkdir whisper-src
@@ -51,7 +51,7 @@
         drivers = "/run/opengl-driver/lib:" + lib.makeLibraryPath libs;
         app = rust.buildRustPackage {
           pname = "power-word-quill";
-          version = "2.0.0-alpha.1";
+          version = (builtins.fromTOML (builtins.readFile ./Desktop/Cargo.toml)).package.version;
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [ ./Desktop ./Backend ./Linux ./vendor/gpui ];

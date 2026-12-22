@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 
@@ -31,4 +32,12 @@ def collect(metadata, destination):
 
 
 if __name__ == "__main__":
-    collect(json.load(sys.stdin), Path(sys.argv[1]))
+    if len(sys.argv) == 3:
+        # Bypass legacy Windows PowerShell's non-UTF-8 pipeline encoding.
+        metadata = json.loads(subprocess.check_output([
+            "cargo", "metadata", "--locked", "--manifest-path", "Desktop/Cargo.toml",
+            "--features", "live-whisper", "--filter-platform", sys.argv[2], "--format-version", "1",
+        ]))
+    else:
+        metadata = json.load(sys.stdin)
+    collect(metadata, Path(sys.argv[1]))
