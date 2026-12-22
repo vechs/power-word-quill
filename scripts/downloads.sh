@@ -1,5 +1,11 @@
-# Shared by the macOS-hosted build scripts. Never use a cached archive without
+# Shared by macOS and Linux builds. Never use a cached archive without
 # checking it against the same digest as a fresh download.
+if command -v sha256sum >/dev/null; then
+    sha256=(sha256sum)
+else
+    sha256=(shasum -a 256)
+fi
+
 fetch() {
     local name=$1 url=$2 sha=$3 file="$DOWNLOADS/$1" part
     mkdir -p "$DOWNLOADS"
@@ -7,14 +13,14 @@ fetch() {
         part=$(mktemp "$file.partial.XXXXXX")
         echo "Fetching $name" >&2
         if ! curl -fsSL --retry 4 -o "$part" "$url" ||
-           ! printf '%s  %s\n' "$sha" "$part" | shasum -a 256 -c -; then
+           ! printf '%s  %s\n' "$sha" "$part" | "${sha256[@]}" -c -; then
             rm -f "$part"
             echo "Download or SHA-256 verification failed for $url" >&2
             return 1
         fi
         mv "$part" "$file"
     else
-        printf '%s  %s\n' "$sha" "$file" | shasum -a 256 -c - || {
+        printf '%s  %s\n' "$sha" "$file" | "${sha256[@]}" -c - || {
             echo "Remove the damaged cache file $file and retry." >&2
             return 1
         }
@@ -37,7 +43,11 @@ unpack_deb() {
     if [[ ! -d "$dest" ]]; then
         mkdir -p "$(dirname "$dest")"
         temp=$(mktemp -d "$dest.partial.XXXXXX")
-        /usr/bin/tar -xOf "$archive" data.tar.xz | /usr/bin/tar -xf - -C "$temp"
+        if [[ "$BUILD_HOST" == linux-* ]]; then
+            ar p "$archive" data.tar.xz | tar -xJf - -C "$temp"
+        else
+            /usr/bin/tar -xOf "$archive" data.tar.xz | /usr/bin/tar -xf - -C "$temp"
+        fi
         mv "$temp" "$dest"
     fi
 }

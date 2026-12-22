@@ -1,18 +1,36 @@
-# Run in Developer PowerShell with the matching MSVC target tools and Windows SDK.
+# Native Windows path for Developer PowerShell and scripts/build.sh under Git Bash.
 param([ValidateSet('amd64','arm64')][string] $Arch = 'amd64')
 $ErrorActionPreference = 'Stop'
-Set-Location (Split-Path -Parent $PSScriptRoot)
-$root = (Get-Location).Path
+if ($env:BUILD_JOBS) {
+    if ($env:BUILD_JOBS -notmatch '^[1-9][0-9]*$') { throw 'BUILD_JOBS must be a positive integer.' }
+    $env:CMAKE_BUILD_PARALLEL_LEVEL = $env:BUILD_JOBS
+    if (!$env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = $env:BUILD_JOBS }
+}
+$root = Split-Path -Parent $PSScriptRoot
+$vcArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'x64' }
+if ($env:VSCMD_ARG_TGT_ARCH -ne $vcArch) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (!(Test-Path $vswhere)) { throw 'Install Visual Studio C++ Build Tools with a Windows SDK.' }
+    $component = if ($Arch -eq 'arm64') { 'ARM64' } else { 'x86.x64' }
+    $vs = & $vswhere -latest -products '*' -requires "Microsoft.VisualStudio.Component.VC.Tools.$component" -property installationPath
+    if (!$vs) { throw "Install the Visual Studio C++ tools for $Arch." }
+    & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch $Arch -SkipAutomaticLocation
+}
+Set-Location -LiteralPath $root
+$version = python scripts/release-version.py
+if ($LASTEXITCODE) { throw 'Check the release version metadata.' }
 $rustTarget = if ($Arch -eq 'arm64') { 'aarch64-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
 $cmakeArch = if ($Arch -eq 'arm64') { 'ARM64' } else { 'x64' }
 $work = Join-Path $root ".build/windows-$Arch"
-$dest = Join-Path $root "dist/power-word-quill-windows-$Arch"
-New-Item -ItemType Directory -Force -Path $work, "$dest/models", "$dest/licenses" | Out-Null
+$name = "power-word-quill-windows-$Arch"
+$dest = Join-Path $root "dist/$name"
+$tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+New-Item -ItemType Directory -Force -Path $work, "$root/dist" | Out-Null
 
 function Get-CheckedFile([string] $Name, [string] $Url, [string] $Sha256) {
     $file = Join-Path $work $Name
     if (!(Test-Path $file)) {
-        Invoke-WebRequest -Uri $Url -OutFile "$file.part"
+        Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile "$file.part"
         if ((Get-FileHash "$file.part" -Algorithm SHA256).Hash -ne $Sha256) { throw "Invalid download for $Name" }
         Move-Item "$file.part" $file
     }
@@ -21,12 +39,12 @@ function Get-CheckedFile([string] $Name, [string] $Url, [string] $Sha256) {
 
 Get-CheckedFile 'whisper.tar.gz' 'https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6' '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445'
 Get-CheckedFile 'ggml-small.en-q5_1.bin' 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin' 'bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30'
-tar.exe -xzf "$work/whisper.tar.gz" -C $work
+& $tar -xzf "$work/whisper.tar.gz" -C $work
 if ($LASTEXITCODE) { throw 'Cannot unpack whisper.cpp' }
 $source = Join-Path $work 'whisper.cpp-1.9.6'
 cmake -S Native -B "$work/native" -A $cmakeArch "-DWHISPER_SOURCE=$source" -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
 if ($LASTEXITCODE) { throw 'Cannot configure Whisper' }
-cmake --build "$work/native" --config Release --target CallWhisper --parallel
+cmake --build "$work/native" --config Release --target CallWhisper
 if ($LASTEXITCODE) { throw 'Cannot build Whisper' }
 $env:POWER_WORD_QUILL_WINDOWS_RESOURCE = "$work/quill.res"
 Push-Location Desktop/assets
@@ -37,12 +55,30 @@ try {
 $env:CALL_NOTES_WHISPER_LIB_DIR = "$work/native/Release"
 cargo build --locked --manifest-path Desktop/Cargo.toml --features live-whisper --release --target $rustTarget --target-dir "$work/rust"
 if ($LASTEXITCODE) { throw 'Cannot build the desktop' }
-Copy-Item "$work/rust/$rustTarget/release/power-word-quill.exe" $dest
-Copy-Item "$work/native/Release/CallWhisper.dll" $dest
-Copy-Item "$work/ggml-small.en-q5_1.bin" "$dest/models"
-Copy-Item "$source/LICENSE" "$dest/licenses/Whisper.txt"
-Copy-Item 'vendor/gpui/LICENSE-APACHE' "$dest/licenses/GPUI.txt"
-Copy-Item 'README.md' $dest
+# Never package stale notices or files from an already extracted installation.
+$stage = Join-Path $work ([guid]::NewGuid().ToString())
+$pkg = Join-Path $stage $name
+$zip = "$name.zip"
+try {
+    New-Item -ItemType Directory -Force -Path "$pkg/models", "$pkg/licenses" | Out-Null
+    Copy-Item "$work/rust/$rustTarget/release/power-word-quill.exe" $pkg
+    Copy-Item "$work/native/Release/CallWhisper.dll" $pkg
+    Copy-Item "$work/ggml-small.en-q5_1.bin" "$pkg/models"
+    Copy-Item "$source/LICENSE" "$pkg/licenses/Whisper.txt"
+    Copy-Item 'vendor/gpui/LICENSE-APACHE' "$pkg/licenses/GPUI.txt"
+    Copy-Item 'README.md' $pkg
+    Set-Content -Encoding ascii "$pkg/VERSION" $version
+    python scripts/package-rust-licenses.py "$pkg/licenses" $rustTarget
+    if ($LASTEXITCODE) { throw 'Could not collect Rust notices.' }
+    & $tar -a -cf "$stage/$zip" -C $stage $name
+    if ($LASTEXITCODE) { throw 'Could not package the Windows build.' }
+    $digest = (Get-FileHash "$stage/$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+    Move-Item -Force "$stage/$zip" "$root/dist/$zip"
+    [IO.File]::WriteAllText("$root/dist/$zip.sha256", "$digest  $zip`n", [Text.Encoding]::ASCII)
+    Copy-Item -Recurse -Force $pkg "$root/dist"
+} finally {
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+}
 foreach ($program in 'ffmpeg.exe', 'tesseract.exe', 'pdftotext.exe') {
     if (!(Get-Command $program -ErrorAction SilentlyContinue)) { Write-Warning "Add $program to PATH before use." }
 }
