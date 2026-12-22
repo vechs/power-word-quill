@@ -111,7 +111,7 @@ int capture_node(uint32_t node, void *state) {
         perror("Connect to the portal PipeWire remote");
         return 1;
     }
-    capture.stream = pw_stream_new(core, "Call Notes speaking indicators", pw_properties_new(
+    capture.stream = pw_stream_new(core, "Power Word Quill speaking indicators", pw_properties_new(
         PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", NULL));
     if (!capture.stream) return 1;
     pw_stream_add_listener(capture.stream, &(struct spa_hook){0}, &events, &capture);

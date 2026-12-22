@@ -7,7 +7,8 @@ struct DiscordCaptureSource {
     let routingWindow: SCWindow?
 
     static func isDiscord(_ bundleID: String?) -> Bool {
-        bundleID?.lowercased().hasPrefix("com.hnc.discord") == true
+        guard let id = bundleID?.lowercased() else { return false }
+        return ["com.hnc.discord", "com.hnc.discordptb", "com.hnc.discordcanary"].contains(id)
     }
 
     static func isCallWindow(_ window: SCWindow) -> Bool {
@@ -17,7 +18,7 @@ struct DiscordCaptureSource {
 
     @available(macOS 15.2, *)
     @MainActor
-    static func resolve(_ selection: SCContentFilter) async throws -> Self {
+    static func resolve(_ selection: SCContentFilter, pickerOnly: Bool = false) async throws -> Self {
         switch selection.style {
         case .window:
             guard selection.includedWindows.count == 1, let window = selection.includedWindows.first,
@@ -31,12 +32,12 @@ struct DiscordCaptureSource {
                 throw AppError.message("Choose the Discord app in the macOS picker.")
             }
             var windows = selection.includedWindows
-            if windows.isEmpty, CGPreflightScreenCaptureAccess(),
+            if !pickerOnly, windows.isEmpty, CGPreflightScreenCaptureAccess(),
                let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) {
                 windows = content.windows.filter { $0.owningApplication?.processID == application.processID }
             }
             return Self(filter: selection, label: "Discord app", routingWindow: largestCallWindow(windows))
-        case .display:
+        case .display where !pickerOnly:
             guard selection.includedDisplays.count == 1, let display = selection.includedDisplays.first else {
                 throw AppError.message("Choose the display that shows Discord.")
             }
@@ -55,7 +56,8 @@ struct DiscordCaptureSource {
             filter.includeMenuBar = false
             return Self(filter: filter, label: "Discord on selected display", routingWindow: window)
         default:
-            throw AppError.message("Choose a Discord window, the Discord app, or its display.")
+            throw AppError.message(pickerOnly ? "Choose a Discord window or application." :
+                "Choose a Discord window, the Discord app, or its display.")
         }
     }
 
@@ -74,12 +76,13 @@ final class DiscordSourcePicker: NSObject, SCContentSharingPickerObserver {
 
     private var result: CheckedContinuation<Selection?, Error>?
 
-    func choose() async throws -> SCContentFilter? {
+    func choose(allowDisplay: Bool = true) async throws -> SCContentFilter? {
         guard result == nil else { return nil }
         let selection: Selection? = try await withCheckedThrowingContinuation { continuation in
             result = continuation
             var config = SCContentSharingPickerConfiguration()
-            config.allowedPickerModes = [.singleWindow, .singleApplication, .singleDisplay]
+            config.allowedPickerModes = [.singleWindow, .singleApplication]
+            if allowDisplay { config.allowedPickerModes.insert(.singleDisplay) }
             config.allowsChangingSelectedContent = false
             config.excludedBundleIDs = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
                 .filter { !DiscordCaptureSource.isDiscord($0) }
@@ -91,6 +94,10 @@ final class DiscordSourcePicker: NSObject, SCContentSharingPickerObserver {
             picker.present()
         }
         return selection?.filter
+    }
+
+    func cancel() {
+        finish(.success(nil))
     }
 
     nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {

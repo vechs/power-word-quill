@@ -1,4 +1,4 @@
-//! One-way import from the active campaign's Call Notes/References tree.
+//! One-way import from the active campaign's managed References tree.
 //! Keep local source identities out of portable archives and never write to the vault.
 use crate::{
     invalid,
@@ -45,7 +45,7 @@ impl Inventory {
             ));
         }
         let mut root = vault.to_owned();
-        for part in ["Call Notes", "References"] {
+        for part in [crate::obsidian::layout(vault)?.folder, "References"] {
             root.push(part);
             if root.is_symlink() {
                 return Err(invalid(
@@ -219,7 +219,7 @@ mod tests {
         let vault = root.path().join("Vault");
         archive::directory(&vault.join(".obsidian"))?;
         obsidian::initialize(&vault)?;
-        let refs = vault.join("Call Notes/References");
+        let refs = vault.join("Power Word Quill/References");
         let sub = refs.join("Rules");
         archive::directory(&sub)?;
         let path = sub.join("Trade.md");

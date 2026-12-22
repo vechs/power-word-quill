@@ -109,7 +109,7 @@ struct NewCampaignSheet: View {
                         Text("\(count) names in the last scan").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Text("Saving a blank vault creates campaign folders. Recording writes linked notes in Call Notes/Sessions and Player Notes/Sessions. Call Notes/References syncs to References. Whisper can use note names as hints.")
+                Text("Saving a blank vault creates campaign folders. Recording writes linked notes in Power Word Quill/Sessions and Player Notes/Sessions. Power Word Quill/References syncs to References. Whisper can use note names as hints.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .fileImporter(isPresented: $choosingVault, allowedContentTypes: [.folder]) { result in

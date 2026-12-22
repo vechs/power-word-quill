@@ -75,7 +75,7 @@ final class RecordingPlayback: ObservableObject {
         }
         loading = true
         let converted = FileManager.default.temporaryDirectory
-            .appendingPathComponent("CallNotes-" + UUID().uuidString + ".wav")
+            .appendingPathComponent("PowerWordQuill-" + UUID().uuidString + ".wav")
         Task {
             do {
                 try await Task.detached(priority: .utility) {

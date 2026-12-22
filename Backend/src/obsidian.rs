@@ -12,6 +12,33 @@ use std::{
 };
 use uuid::Uuid;
 
+// Old player pages embed the generated folder by its exact path. Keep using
+// that layout in existing vaults without moving or rewriting anyone's notes.
+pub(crate) struct Layout {
+    pub folder: &'static str,
+    namespace: &'static str,
+    session_key: &'static str,
+}
+
+pub(crate) const CURRENT: Layout = Layout {
+    folder: "Power Word Quill",
+    namespace: "power-word-quill",
+    session_key: "power_word_quill_session",
+};
+pub(crate) const LEGACY: Layout = Layout {
+    folder: "Call Notes",
+    namespace: "call-notes",
+    session_key: "call_notes_session",
+};
+
+pub(crate) fn layout(vault: &Path) -> StorageResult<Layout> {
+    let old = vault.join(LEGACY.folder);
+    if !vault.join(CURRENT.folder).try_exists()? && (old.is_symlink() || old.try_exists()?) {
+        return Ok(LEGACY);
+    }
+    Ok(CURRENT)
+}
+
 fn literal(text: &str) -> String {
     let mut out = String::new();
     for ch in text.trim().chars() {
@@ -124,6 +151,7 @@ fn timestamp(row: &Value) -> String {
 }
 
 fn note(
+    layout: &Layout,
     related_vault: Option<&Path>,
     folder: &Path,
     campaign: &str,
@@ -154,9 +182,10 @@ fn note(
             times.insert(id, timestamp(row));
         }
     }
-    let mut out = format!("---\ncall_notes_session: \"{session}\"\ncampaign: {}\naliases: {}\nstarted: {}\nactors: {}\nspeakers: {}\ntags: [call-notes/session]\n---\n\n# Session summary\n\n**{}**\n\n",
+    let mut out = format!("---\n{}: \"{session}\"\ncampaign: {}\naliases: {}\nstarted: {}\nactors: {}\nspeakers: {}\ntags: [{}/session]\n---\n\n# Session summary\n\n**{}**\n\n",
+        layout.session_key,
         serde_json::to_string(campaign)?, serde_json::to_string(&[name])?, time.to_rfc3339(),
-        serde_json::to_string(&actors)?, serde_json::to_string(&speakers)?, literal(name)
+        serde_json::to_string(&actors)?, serde_json::to_string(&speakers)?, layout.namespace, literal(name)
     );
     writeln!(
         out,
@@ -293,26 +322,26 @@ fn note(
     Ok(out)
 }
 
-fn footer(body: &str) -> String {
+fn footer(namespace: &str, body: &str) -> String {
     let hash: String = digest(&SHA256, body.as_bytes())
         .as_ref()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    format!("<!-- call-notes-generated {hash} -->\n")
+    format!("<!-- {namespace}-generated {hash} -->\n")
 }
 
 const FOLDERS: &[&str] = &[
-    "Call Notes/Sessions",
-    "Call Notes/Transcripts",
-    "Call Notes/Highlights",
-    "Call Notes/References",
-    "Call Notes/Generated/NPCs",
-    "Call Notes/Generated/Locations",
-    "Call Notes/Generated/Factions",
-    "Call Notes/Generated/Quests",
-    "Call Notes/Generated/Lore",
-    "Call Notes/Pending Changes",
+    "Power Word Quill/Sessions",
+    "Power Word Quill/Transcripts",
+    "Power Word Quill/Highlights",
+    "Power Word Quill/References",
+    "Power Word Quill/Generated/NPCs",
+    "Power Word Quill/Generated/Locations",
+    "Power Word Quill/Generated/Factions",
+    "Power Word Quill/Generated/Quests",
+    "Power Word Quill/Generated/Lore",
+    "Power Word Quill/Pending Changes",
     "Player Notes/Sessions",
     "System/Items",
     "System/Creatures",
@@ -408,23 +437,28 @@ pub(crate) fn publish(
     let time = DateTime::<Utc>::from_timestamp((start + 978307200.) as i64, 0)
         .ok_or_else(|| invalid("Invalid session start."))?;
     let dir = directory(vault, "Player Notes/Sessions")?;
-    let transcripts = directory(vault, "Call Notes/Sessions")?;
+    let layout = layout(vault)?;
+    let namespace = layout.namespace;
+    let session_key = layout.session_key;
+    let prefix = format!("---\n{session_key}: \"{session}\"\n");
+    let transcripts = directory(vault, &format!("{}/Sessions", layout.folder))?;
     let title = session_title(
         &transcripts,
         format!("Session {number:03} - {date}"),
-        session,
+        &prefix,
     )?;
-    let source = format!("Call Notes/Sessions/{title}");
+    let source = format!("{}/Sessions/{title}", layout.folder);
     let path = transcripts.join(format!("{title}.md"));
     let target = dir.join(format!("{title}.md"));
     let block = format!(
-        "<!-- call-notes:begin summary -->\n\n![[{source}#Session summary]]\n\n<!-- call-notes:end summary -->"
+        "<!-- {namespace}:begin summary -->\n\n![[{source}#Session summary]]\n\n<!-- {namespace}:end summary -->"
     );
     let player = format!(
-        "---\ncall_notes_session: \"{session}\"\ncampaign: {}\nstarted: {}\ntags: [call-notes/player-notes]\n---\n\n# {title}\n\n{block}\n\n[[{source}#Transcript|Open full transcript]]\n\n---\n\n## Player notes\n\n",
+        "{prefix}campaign: {}\nstarted: {}\ntags: [{namespace}/player-notes]\n---\n\n# {title}\n\n{block}\n\n[[{source}#Transcript|Open full transcript]]\n\n---\n\n## Player notes\n\n",
         serde_json::to_string(campaign)?,time.to_rfc3339()
     );
     let mut body = note(
+        &layout,
         (!live).then_some(vault),
         folder,
         campaign,
@@ -437,7 +471,7 @@ pub(crate) fn publish(
         body,
         "\n[[Player Notes/Sessions/{title}|Open player notes]]\n"
     )?;
-    body.push_str(&footer(&body));
+    body.push_str(&footer(namespace, &body));
     // Only one writer may validate and replace a generated file at a time.
     static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = WRITER
@@ -449,8 +483,7 @@ pub(crate) fn publish(
     }
     if exists && !path.try_exists()? {
         let current = fs::read_to_string(&target)?.replace("\r\n", "\n");
-        if !current.contains(&block)
-            || !current.contains(&format!("call_notes_session: \"{session}\""))
+        if !current.contains(&block) || !current.contains(&format!("{session_key}: \"{session}\""))
         {
             return Err(invalid(format!(
                 "The session note is unrelated or its summary embed changed. Left it untouched at {}",
@@ -463,11 +496,10 @@ pub(crate) fn publish(
             return Err(invalid("Expected a regular transcript file."));
         }
         let old = fs::read_to_string(&path)?;
-        let prefix = format!("---\ncall_notes_session: \"{session}\"\n");
         if !old.starts_with(&prefix)
             || !old
-                .rsplit_once("<!-- call-notes-generated ")
-                .is_some_and(|(content, _)| old.ends_with(&footer(content)))
+                .rsplit_once(&format!("<!-- {namespace}-generated "))
+                .is_some_and(|(content, _)| old.ends_with(&footer(namespace, content)))
         {
             return Err(invalid(format!(
                 "The generated transcript was edited. Move it aside before publishing again. {}",
@@ -505,9 +537,8 @@ pub(crate) fn publish(
 
 // A merge or import can change the picker rank. Keep a published pair and
 // its backlinks stable. Only inspect the generated page's fixed UUID header.
-fn session_title(dir: &Path, title: String, session: Uuid) -> StorageResult<String> {
+fn session_title(dir: &Path, title: String, prefix: &str) -> StorageResult<String> {
     use std::io::Read;
-    let prefix = format!("---\ncall_notes_session: \"{session}\"\n");
     let identifies = |path: &Path| -> StorageResult<bool> {
         let mut bytes = Vec::new();
         fs::File::open(path)?
@@ -543,7 +574,7 @@ fn empty_vault_template_is_idempotent_and_skips_existing_notes() -> StorageResul
     let populated = tempfile::tempdir()?;
     fs::write(populated.path().join("Notes.md"), "original")?;
     initialize(populated.path())?;
-    assert!(!populated.path().join("Call Notes").exists());
+    assert!(!populated.path().join(CURRENT.folder).exists());
     assert_eq!(
         fs::read_to_string(populated.path().join("Notes.md"))?,
         "original"
