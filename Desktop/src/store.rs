@@ -13,6 +13,8 @@ use std::{
 };
 use uuid::Uuid;
 
+pub const DEFAULT_MCP_PORT: u16 = 8080;
+
 const SWIFT_EPOCH: f64 = 978_307_200.0;
 
 pub fn now() -> f64 {
@@ -74,6 +76,7 @@ pub struct Settings {
     pub sol_review_cents: u64,
     pub sol_monthly_cents: u64,
     pub mcp_port: u16,
+    pub mcp_enabled: bool,
     pub shift_submits: bool,
     pub ignored: Vec<String>,
     pub last_campaign: Option<Uuid>,
@@ -110,7 +113,8 @@ impl Default for Settings {
             assistant_tool_limit: call_notes_backend::assistant::DEFAULT_TOOL_LIMIT,
             sol_review_cents: 0,
             sol_monthly_cents: 0,
-            mcp_port: 0,
+            mcp_port: DEFAULT_MCP_PORT,
+            mcp_enabled: false,
             shift_submits: false,
             ignored: Vec::new(),
             last_campaign: None,
@@ -153,8 +157,35 @@ impl Settings {
         }
     }
 
+    fn decode(value: Value) -> StorageResult<Self> {
+        if value.is_null() {
+            return Ok(Self::default());
+        }
+        // Older versions used the port as the on/off switch. Only an explicitly
+        // saved nonzero port should opt a legacy installation into listening.
+        let legacy_enabled = value.get("mcpEnabled").is_none()
+            && value["mcpPort"].as_u64().is_some_and(|port| port != 0);
+        let mut settings: Self = serde_json::from_value(value)?;
+        settings.mcp_enabled |= legacy_enabled;
+        settings.set_mcp_port(settings.mcp_port);
+        Ok(settings)
+    }
+
+    pub fn set_mcp_port(&mut self, port: u16) {
+        self.mcp_port = if port == 0 {
+            self.mcp_enabled = false;
+            DEFAULT_MCP_PORT
+        } else {
+            port
+        };
+    }
+
+    pub fn listener_port(&self) -> u16 {
+        if self.mcp_enabled { self.mcp_port } else { 0 }
+    }
+
     pub fn load() -> StorageResult<Self> {
-        let mut settings: Self = read(&Self::path()?)?.unwrap_or_default();
+        let mut settings = Self::decode(archive::read_json(&Self::path()?)?)?;
         settings.playback_forward = settings.playback_forward.max(1);
         settings.playback_backward = settings.playback_backward.max(1);
         if settings.model.as_os_str().is_empty() || !settings.model.is_file() {
@@ -662,6 +693,80 @@ impl Library {
         feed.publish_due(now())
     }
 
+    // Re-read before the first write. Hidden rows, duplicate merge origins,
+    // Foundry events and stale previews cannot be written through Replace.
+    pub fn replace_dialogue(
+        &self,
+        scope: Option<Uuid>,
+        changes: &[call_notes_backend::replace::Change],
+    ) -> StorageResult<()> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let data = self.load(false)?;
+        let visible: BTreeMap<_, _> = data
+            .display_rows(scope)
+            .filter(|line| line.foundry.is_none() && !data.binned.contains(&line.id))
+            .map(|line| ((line.session, line.id), line))
+            .collect();
+        let mut batches = BTreeMap::<Uuid, Vec<_>>::new();
+        for change in changes {
+            let line = visible
+                .get(&(change.session, change.id))
+                .filter(|line| line.text == change.before)
+                .ok_or_else(|| {
+                    io::Error::other(
+                        "The transcript changed. Reopen Find and Replace before continuing.",
+                    )
+                })?;
+            batches
+                .entry(change.session)
+                .or_default()
+                .push((*line, &change.after));
+        }
+        // Check every feed before appending, and use the ordinary revision
+        // group format for per-session undo of Replace All.
+        let mut writes = Vec::new();
+        for (session, batch) in batches {
+            let feed = Feed::open(self, session)?;
+            feed.read_cursor()?;
+            writes.push((feed, batch));
+        }
+        for (mut feed, batch) in writes {
+            let group = (batch.len() > 1).then(Uuid::new_v4);
+            for (line, after) in batch {
+                if !feed.contains(line.id) {
+                    feed.speech(line, now())?;
+                }
+                feed.correct_group(
+                    line.id,
+                    json!({"text":after,"edit_source":"Find and Replace"}),
+                    group,
+                )?;
+            }
+            feed.publish_due(now())?;
+        }
+        Ok(())
+    }
+
+    pub fn resolve_local_review(
+        &self,
+        line: &Line,
+        suggestion: &call_notes_backend::review::Suggestion,
+        accept: bool,
+    ) -> StorageResult<()> {
+        let mut entry = line.review_entry();
+        let replacement = suggestion.verify(&self.folder, &entry)?;
+        if accept {
+            self.correct(
+                line,
+                json!({"text":replacement, "edit_source":"Local review"}),
+            )?;
+            entry.text = replacement.to_owned();
+        }
+        call_notes_backend::review::mark(&self.folder, &entry)
+    }
+
     pub fn correct(&self, line: &Line, changes: Value) -> StorageResult<()> {
         if changes.as_object().is_none_or(|fields| fields.is_empty()) {
             return Ok(());
@@ -1123,6 +1228,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mcp_default_and_migration_do_not_start_a_disabled_listener() -> StorageResult<()> {
+        for old in [Value::Null, json!({}), json!({"mcpPort":0})] {
+            let settings = Settings::decode(old)?;
+            assert_eq!(settings.mcp_port, 8080);
+            assert_eq!(settings.listener_port(), 0);
+        }
+        let mut settings = Settings::decode(json!({"mcpPort":8765}))?;
+        assert_eq!(settings.listener_port(), 8765);
+        settings.mcp_enabled = false;
+        let mut restored = Settings::decode(serde_json::to_value(settings)?)?;
+        assert_eq!(restored.mcp_port, 8765);
+        assert_eq!(restored.listener_port(), 0);
+        restored.mcp_enabled = true;
+        restored.set_mcp_port(0);
+        assert_eq!(restored.listener_port(), 0);
+        assert_eq!(restored.mcp_port, 8080);
+        Ok(())
+    }
+
+    #[test]
     fn new_vault_session_uses_reverse_picker_order_before_first_line() {
         let start = now();
         let item = |time, merged_name| Session {
@@ -1195,6 +1320,119 @@ mod tests {
             origin_line_id: None,
             absorbed_ids: Vec::new(),
         }
+    }
+
+    #[test]
+    fn replace_validates_scope_and_supports_batch_undo() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let mut a = line(session);
+        a.text = "A spell and a spell.".into();
+        let mut b = line(session);
+        b.text = "Spell.".into();
+        b.time += 2.;
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&a, 0.)?;
+        feed.speech(&b, 0.)?;
+        feed.publish_due(now())?;
+        let path = library.feed_path(session);
+        let before = fs::read(&path)?;
+        let matches = call_notes_backend::replace::Matches::scan(
+            [&a, &b]
+                .into_iter()
+                .map(|row| (row.session, row.id, row.text.as_str())),
+            "spell",
+            false,
+        )?;
+        let changes = matches.changes(None, "rune")?;
+        assert!(
+            library
+                .replace_dialogue(Some(Uuid::new_v4()), &changes)
+                .is_err()
+        );
+        library.set_line_bin(&b, true)?;
+        assert!(library.replace_dialogue(None, &changes).is_err());
+        library.set_line_bin(&b, false)?;
+        assert_eq!(fs::read(&path)?, before);
+        library.replace_dialogue(Some(session), &changes)?;
+        let edited = fs::read(&path)?;
+        assert!(edited.starts_with(&before));
+        assert_eq!(edited.iter().filter(|&&b| b == b'\n').count(), 4);
+        assert!(library.replace_dialogue(Some(session), &changes).is_err());
+        let lines = library.load(false)?.lines;
+        assert_eq!(lines[0].text, "A rune and a rune.");
+        assert_eq!(lines[1].text, "rune.");
+        let batch = call_notes_backend::revisions::history(&library.folder, session, a.id)?
+            .last()
+            .unwrap()
+            .batch
+            .unwrap();
+        library.undo_group(session, batch, false)?;
+        let restored = library.load(false)?.lines;
+        assert_eq!(restored[0].text, a.text);
+        assert_eq!(restored[1].text, b.text);
+        Ok(())
+    }
+
+    #[test]
+    fn local_review_accepts_one_text_correction_or_keeps_the_original_feed() -> StorageResult<()> {
+        use call_notes_backend::{references, review};
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        for accept in [true, false] {
+            let session = Uuid::new_v4();
+            let mut row = line(session);
+            row.text = "Ask Cameros.".into();
+            let mut feed = Feed::open(&library, session)?;
+            feed.speech(&row, 0.)?;
+            feed.publish_due(now())?;
+            let scan = |row: &Line| {
+                review::scan(
+                    &library.folder,
+                    &[row.review_entry()],
+                    &["Cameron".into()],
+                    &[],
+                    &references::Library::new(vec![]),
+                )
+            };
+            let findings = scan(&row)?;
+            let suggestion = findings[0].suggestion.as_ref().unwrap();
+            let path = library.feed_path(session);
+            let before = fs::read(&path)?;
+            library.set_line_bin(&row, true)?;
+            assert!(
+                library
+                    .resolve_local_review(&row, suggestion, accept)
+                    .is_err()
+            );
+            library.set_line_bin(&row, false)?;
+            library.resolve_local_review(&row, suggestion, accept)?;
+            let after = fs::read(&path)?;
+            if accept {
+                assert!(after.starts_with(&before));
+                let correction: Value = serde_json::from_slice(&after[before.len()..])?;
+                assert_eq!(
+                    correction,
+                    json!({"type":"correction","ref":1,"seq":2,
+                    "text":"Ask Cameron.","edit_source":"Local review"})
+                );
+                assert!(
+                    library
+                        .resolve_local_review(&row, suggestion, true)
+                        .is_err()
+                );
+                row.text = "Ask Cameron.".into();
+            } else {
+                assert_eq!(after, before);
+            }
+            assert!(scan(&row)?.is_empty());
+        }
+        Ok(())
     }
 
     #[test]

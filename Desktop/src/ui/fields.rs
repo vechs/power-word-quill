@@ -2,7 +2,11 @@
 //! values can be prepared before their first frame, including from async tasks.
 use super::*;
 use gpui::{App, EventEmitter, IntoElement, RenderOnce};
-use gpui_base::input::{InputEvent, InputState, TextareaState};
+use gpui_base::input::{Enter, InputEvent, InputState, TextareaState};
+
+pub(super) fn submits_edit(action: &Enter, shift_submits: bool) -> bool {
+    !action.secondary && action.shift == shift_submits
+}
 
 pub(super) type Field = Entity<FieldState>;
 pub(super) struct TextChanged;
@@ -72,14 +76,6 @@ impl FieldState {
         };
         e.update(cx, |state, cx| state.selected_text_range(true, window, cx))
             .map(|s| s.range)
-    }
-
-    pub(super) fn newline(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Editor::Multi(e)) = &self.editor {
-            e.update(cx, |state, cx| {
-                state.replace_text_in_range(None, "\n", window, cx)
-            });
-        }
     }
 
     fn mount(
@@ -204,4 +200,29 @@ pub(super) fn input(
         .line_height(px(18.))
         .w_full()
         .child(field_view(state, hint, false, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_configured_primary_enter_submits() {
+        for shift_submits in [false, true] {
+            for shift in [false, true] {
+                let enter = Enter {
+                    shift,
+                    secondary: false,
+                };
+                assert_eq!(submits_edit(&enter, shift_submits), shift == shift_submits);
+                assert!(!submits_edit(
+                    &Enter {
+                        shift,
+                        secondary: true
+                    },
+                    shift_submits
+                ));
+            }
+        }
+    }
 }

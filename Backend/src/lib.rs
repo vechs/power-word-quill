@@ -10,6 +10,7 @@ pub mod vault_refs;
 mod ffi;
 pub mod intelligence;
 pub mod references;
+pub mod replace;
 pub mod review;
 pub mod revisions;
 pub mod rewhisper;
