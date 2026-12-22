@@ -1,6 +1,6 @@
 # Power Word Quill
 
-Power Word Quill is a local, searchable record of Discord calls. Version 0.5.0 uses one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The native Mac media and capture helpers still use Swift.
+Power Word Quill is a local, searchable record of Discord calls. Version 0.5.1 uses one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The native Mac media and capture helpers still use Swift.
 
 | Desktop target | Window rendering | Capture and speaker detection |
 | --- | --- | --- |
@@ -332,7 +332,7 @@ Pull requests and **Actions → Desktop release → Run workflow** build all fiv
 
 CI caches the checked Whisper downloads, native libraries, cross-toolchain archives and compiled Cargo dependencies. Incremental compilation is enabled only for tests. Release builds keep their optimisations. The macOS job runs the recorded microphone fixture and Rust tests before packaging. Each [Apple Silicon runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) checks its archive against the matching `.sha256` file before uploading both as one workflow artifact. Extract the artifact to get the original files. The verification job checks all five archives together.
 
-Only a pushed numeric release tag matching the app version, such as `0.5.0`, can publish a GitHub Release. A normal branch push leaves releases alone. The release job runs after tests, builds and archive verification pass. It uses the existing tag and refuses to replace an existing release. This workflow does not publish the Foundry connector or relay.
+Only a pushed numeric release tag matching the app version, such as `0.5.1`, can publish a GitHub Release. A normal branch push leaves releases alone. The release job runs after tests, builds and archive verification pass. It uses the existing tag and refuses to replace an existing release. This workflow does not publish the Foundry connector or relay.
 
 ## Build
 
