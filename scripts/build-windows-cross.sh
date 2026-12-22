@@ -66,13 +66,15 @@ triple="$machine-w64-mingw32"
 export "CC_$key=$triple-clang" "CXX_$key=$triple-clang++"
 export "AR_$key=llvm-ar" "RC_$key=$base/$llvm/bin/llvm-rc"
 export CALL_NOTES_WHISPER_LIB_DIR="$work/native"
-"$CMAKE" -S Native -B "$work/native" -G Ninja \
-    -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR="$machine" \
-    -DCMAKE_C_COMPILER="$triple-clang" -DCMAKE_CXX_COMPILER="$triple-clang++" \
-    -DCMAKE_RC_COMPILER="$triple-windres" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_SHARED_LINKER_FLAGS=-static -DWHISPER_SOURCE="$WHISPER_SOURCE" \
-    -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
-"$CMAKE" --build "$work/native" --target CallWhisper --parallel "$BUILD_JOBS"
+if [[ ${PWQ_NATIVE_CACHE_HIT:-} != true || ! -s "$work/native/libCallWhisper.dll" || ! -s "$work/native/libCallWhisper.dll.a" ]]; then
+    "$CMAKE" -S Native -B "$work/native" -G Ninja \
+        -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR="$machine" \
+        -DCMAKE_C_COMPILER="$triple-clang" -DCMAKE_CXX_COMPILER="$triple-clang++" \
+        -DCMAKE_RC_COMPILER="$triple-windres" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SHARED_LINKER_FLAGS=-static -DWHISPER_SOURCE="$WHISPER_SOURCE" \
+        -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
+    "$CMAKE" --build "$work/native" --target CallWhisper --parallel "$BUILD_JOBS"
+fi
 
 linker="$work/windows-clang"
 export CALL_NOTES_CLANG="$triple-clang"

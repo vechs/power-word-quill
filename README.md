@@ -326,9 +326,11 @@ Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Inst
 
 ### GitHub Actions
 
-Every push to `main` runs a quick check of the desktop version and build script’s target selection. The same checks run before the five build jobs on pull requests, manual runs and version tags.
+Every push to `main` checks version consistency, Rust formatting and build routing. Changes to dependencies, native code, GPUI, build scripts or the workflow also run all five builds to warm the caches that pull requests and release tags can use. New commits on a pull request cancel its superseded run.
 
-Pull requests and **Actions → Desktop release → Run workflow** build all five archives without publishing. Each [Apple Silicon runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) checks its archive against the matching `.sha256` file before uploading both as one workflow artifact. Extract the artifact to get the original files. The verification job checks all five archives together.
+Pull requests and **Actions → Desktop release → Run workflow** build all five archives without publishing. To prime the shared caches manually, run the workflow on `main`. Select **Clean build** to bypass cache reads and writes for one run. Each target reports exact cache hits in its job summary. The first build after a toolchain change can still take the full build time.
+
+CI caches the checked Whisper downloads, native libraries, cross-toolchain archives and compiled Cargo dependencies. Incremental compilation is enabled only for tests. Release builds keep their optimisations. The macOS job runs the recorded microphone fixture and Rust tests before packaging. Each [Apple Silicon runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) checks its archive against the matching `.sha256` file before uploading both as one workflow artifact. Extract the artifact to get the original files. The verification job checks all five archives together.
 
 Only a pushed numeric release tag matching the app version, such as `0.5.0`, can publish a GitHub Release. A normal branch push leaves releases alone. The release job runs after tests, builds and archive verification pass. It uses the existing tag and refuses to replace an existing release. This workflow does not publish the Foundry connector or relay.
 

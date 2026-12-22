@@ -3,6 +3,11 @@ name: Desktop release
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      clean_build:
+        description: Clean build without reading or writing Actions caches
+        type: boolean
+        default: false
   push:
     branches: [main]
     tags:
@@ -13,21 +18,31 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: '0'
+  CARGO_NET_RETRY: '5'
   CARGO_PROFILE_TEST_DEBUG: '0'
+  RUST_BACKTRACE: '1'
 
 concurrency:
   group: desktop-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   preflight:
-    name: Check desktop version and build routing
+    name: Check desktop version, build routing and Rust formatting
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '0' || '1' }}
+      - name: Determine build scope
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/scripts/build-scope.sh >> "$GITHUB_OUTPUT"
       - name: Check the release version
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
@@ -36,11 +51,19 @@ jobs:
             python3 scripts/release-version.py
           fi
       - run: bash Tests/Build/hosts.sh
+      - run: bash Tests/Build/ci.sh
+      - name: Check formatting with GPUI's pinned Rust version
+        run: |
+          version=$(awk -F '"' '/^channel =/ {print $2}' vendor/gpui/rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal --component rustfmt --no-self-update
+          for crate in Backend Desktop Linux; do
+            cargo +"$version" fmt --manifest-path "$crate/Cargo.toml" -- --check
+          done
 
   build:
     name: Build ${{ matrix.target }}
     needs: preflight
-    if: github.event_name != 'push' || github.ref_type == 'tag'
+    if: needs.preflight.outputs.build == 'true'
     runs-on: macos-26
     timeout-minutes: 120
     strategy:
@@ -49,6 +72,7 @@ jobs:
         target: [macos-arm64, linux-amd64, linux-arm64, windows-amd64, windows-arm64]
     env:
       BUILD_JOBS: '3'
+      CARGO_BUILD_JOBS: '3'
       PWQ_SIGN_IDENTITY: '-'
       HOMEBREW_NO_AUTO_UPDATE: '1'
       TARGET: ${{ matrix.target }}
@@ -58,7 +82,72 @@ jobs:
           persist-credentials: false
       - name: Prepare the Apple Silicon build host
         run: bash .github/scripts/prepare-mac.sh "$TARGET"
+      - name: Identify compiler, SDK and target directories
+        id: plan
+        run: |
+          bash .github/scripts/cache-plan.sh "$TARGET" >> "$GITHUB_OUTPUT"
+          {
+            rustc -vV
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-build-version
+            clang --version
+            cmake --version
+            if [[ "$TARGET" == linux-* ]]; then glslc --version; fi
+          } | tee "$RUNNER_TEMP/toolchain.txt"
+          echo "tools=$(shasum -a 256 "$RUNNER_TEMP/toolchain.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "gpui=$(git rev-parse HEAD:vendor/gpui)" >> "$GITHUB_OUTPUT"
+      - name: Cache the pinned Whisper source and model
+        id: whisper
+        if: inputs.clean_build != true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: pwq-model-v1-${{ hashFiles('scripts/whisper-source.sh') }}
+          path: |
+            .build/whisper-*.tar.gz
+            .build/ggml-small.en-q5_1.bin
+      - name: Cache native libraries and toolchain downloads
+        id: native
+        if: inputs.clean_build != true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: pwq-native-v1-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ hashFiles('scripts/**', 'Native/CallWhisper.*', 'Native/CMakeLists.txt', 'Native/split-shaders.py') }}
+          path: ${{ steps.plan.outputs.native }}
+      - name: Cache Cargo registry and compiled dependencies
+        id: rust
+        if: inputs.clean_build != true
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ steps.plan.outputs.workspaces }}
+          shared-key: pwq-v1-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('scripts/**') }}
+          cache-bin: false
+          save-if: ${{ github.ref_type != 'tag' }}
+      # Register after rust-cache so this post-step saves incremental work
+      # before rust-cache prunes it from its dependency-only snapshot.
+      - name: Cache incremental test compilation
+        id: incremental
+        if: matrix.target == 'macos-arm64' && inputs.clean_build != true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: pwq-tests-v1-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('Backend/Cargo.lock', 'Desktop/Cargo.lock') }}
+          path: |
+            .build/gpui-desktop/debug/incremental
+            .build/rust/debug/incremental
+      - name: Test the recorded microphone and Rust suites before packaging
+        if: matrix.target == 'macos-arm64'
+        env:
+          PWQ_NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit }}
+        run: |
+          export CARGO_INCREMENTAL=1
+          bash scripts/build-mac-whisper.sh
+          bash Tests/Microphone/check.sh
+          cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop
+          cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
+          cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
+          rustc --edition 2024 --test Linux/Desktop/pipewire-frames.rs -o .build/test-frames
+          .build/test-frames
       - name: Build the release archive
+        env:
+          PWQ_NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit }}
         run: ./scripts/build.sh "$TARGET"
       - name: Verify the archive and SHA-256 before upload
         working-directory: dist
@@ -67,11 +156,20 @@ jobs:
           if [[ "$TARGET" == linux-* ]]; then extension=tar.gz; fi
           archive="power-word-quill-$TARGET.$extension"
           shasum -a 256 "$archive" | cmp - "$archive.sha256"
-      - name: Run the recorded microphone fixture
-        if: matrix.target == 'macos-arm64'
+          cat "$archive.sha256" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report cache hits
+        if: always() && steps.plan.outcome == 'success' && inputs.clean_build != true
         env:
-          CARGO_BUILD_JOBS: '3'
-        run: bash Tests/Microphone/check.sh
+          MODEL: ${{ steps.whisper.outputs.cache-hit }}
+          NATIVE: ${{ steps.native.outputs.cache-hit }}
+          RUST: ${{ steps.rust.outputs.cache-hit }}
+          TESTS: ${{ steps.incremental.outputs.cache-hit }}
+        run: |
+          {
+            echo "### $TARGET exact cache hits"
+            echo "Whisper ${MODEL:-false} · native ${NATIVE:-false} · Cargo ${RUST:-false}"
+            if [[ "$TARGET" == macos-arm64 ]]; then echo " · incremental tests ${TESTS:-false}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pwq-${{ matrix.target }}
@@ -81,7 +179,7 @@ jobs:
           retention-days: 7
 
   verify:
-    name: Verify all five packages and run regression tests
+    name: Verify all five packages
     needs: build
     runs-on: macos-26
     timeout-minutes: 60
@@ -95,19 +193,6 @@ jobs:
           path: dist
           merge-multiple: true
       - run: bash Tests/Build/check.sh
-      - name: Prepare tests
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: bash .github/scripts/prepare-mac.sh verify
-      - name: Run the Rust suites
-        env:
-          CARGO_BUILD_JOBS: '3'
-        run: |
-          cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
-          cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
-          cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop
-          rustc --edition 2024 --test Linux/Desktop/pipewire-frames.rs -o .build/test-frames
-          .build/test-frames
 
   publish:
     name: Publish verified tag
