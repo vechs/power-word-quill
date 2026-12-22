@@ -1,6 +1,6 @@
 # Power Word Quill
 
-Power Word Quill is a local, searchable record of Discord calls. Version 0.5.1 uses one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The native Mac media and capture helpers still use Swift.
+Power Word Quill is a local, searchable record of Discord calls. Version 0.5.2 uses one Rust desktop for Apple Silicon macOS, Linux Wayland and Windows 11. It uses [upstream GPUI](vendor/README.md) and GPUI Kit with the existing Rust backend and campaign archives. The native Mac media and capture helpers still use Swift.
 
 | Desktop target | Window rendering | Capture and speaker detection |
 | --- | --- | --- |
@@ -326,7 +326,7 @@ Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Inst
 
 ### GitHub Actions
 
-**Desktop release** builds once per target for a pull request from this repository into `main` when its **head commit** carries the exact app version tag, for example `0.5.1`. Both lightweight and annotated tags work. Untagged PRs only run an eligibility check. Ordinary branch pushes and merges start no builds.
+**Desktop release** builds once per target for a pull request from this repository into `main` when its **head commit** carries the exact app version tag, for example `0.5.2`. Both lightweight and annotated tags work. Untagged PRs only run an eligibility check. Ordinary branch pushes and merges start no builds.
 
 Push the tag before opening the PR or add it to an existing PR. In the latter case, **Match release tag to PR** requests a rerun only if the PR check was waiting for that tag. This helper never builds the app. A new PR commit cancels the superseded run and needs a matching tag of its own. To retry a cancelled run, use **Re-run all jobs** on the PR's **Desktop release** run.
 
