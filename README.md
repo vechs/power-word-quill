@@ -442,6 +442,8 @@ If a library cannot load, check `ldd ./power-word-quill` and `ldd ./tools/call-n
 
 Use the source checkout on x86-64 or AArch64 NixOS with flakes enabled. The pinned [flake](flake.nix) builds a native package and wraps the application with its library paths, model and tools. It includes the frame helper and makes the host GPU drivers at `/run/opengl-driver/lib` available to GPUI and Whisper.
 
+The flake supplies AWS-LC for both `nix build` and `nix develop`. No system-wide AWS-LC installation or `OPENSSL_DIR` setting is needed.
+
 ```sh
 nix run .
 # Or build once and launch from the result
