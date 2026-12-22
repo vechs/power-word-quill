@@ -326,9 +326,9 @@ Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Inst
 
 ### GitHub Actions
 
-Every push to `main` checks version consistency, Rust formatting and build routing. Changes to dependencies, native code, GPUI, build scripts or the workflow also run all five builds to warm the caches that pull requests and release tags can use. New commits on a pull request cancel its superseded run.
+**Desktop release** builds once per target for a pull request from this repository into `main` when its **head commit** carries the exact app version tag, for example `0.5.1`. Both lightweight and annotated tags work. Untagged PRs only run an eligibility check. Ordinary branch pushes and merges start no builds.
 
-Pull requests and **Actions → Desktop release → Run workflow** build all five archives without publishing. To prime the shared caches manually, run the workflow on `main`. Select **Clean build** to bypass cache reads and writes for one run. Each target reports exact cache hits in its job summary. The first build after a toolchain change can still take the full build time.
+Push the tag before opening the PR or add it to an existing PR. In the latter case, **Match release tag to PR** requests a rerun only if the PR check was waiting for that tag. This helper never builds the app. A new PR commit cancels the superseded run and needs a matching tag of its own. To retry a cancelled run, use **Re-run all jobs** on the PR's **Desktop release** run.
 
 Each build runs on a [GitHub-hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) matching the target OS and CPU.
 
@@ -342,9 +342,9 @@ Each build runs on a [GitHub-hosted runner](https://docs.github.com/en/actions/r
 
 Each runner verifies its archive and starts the unpacked app with `--version` before uploading the archive and its `.sha256` file. This checks the native loader without opening a window or requesting capture permissions. A separate Ubuntu job downloads all five artifacts and verifies their checksums together.
 
-CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
+CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Each target reports cache hits. To bypass cache reads and writes, set the Actions repository variable `PWQ_CLEAN_BUILD` to `true` before rerunning the PR checks and remove it afterwards. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
 
-Only a pushed numeric release tag matching the app version, such as `0.5.1`, can publish a GitHub Release. A normal branch push leaves releases alone. The release job runs after tests, builds and archive verification pass. It uses the existing tag and refuses to replace an existing release. This workflow does not publish the Foundry connector or relay.
+**Tagging a PR authorizes publication before merge.** After tests and all five checksum checks pass, the publish job rechecks the PR head, base branch and tag before creating a GitHub Release with the five archives and five SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
 
 ## Build
 
