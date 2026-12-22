@@ -1,4 +1,4 @@
-pub use crate::bin_cleanup::empty_bin;
+pub use crate::bin_cleanup::{binned_sessions, empty_bin, empty_bin_with_notes};
 use crate::{exists, invalid, StorageResult};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};

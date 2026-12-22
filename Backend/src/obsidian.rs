@@ -12,6 +12,13 @@ use std::{
 };
 use uuid::Uuid;
 
+mod cleanup;
+pub(crate) use cleanup::with_note_cleanup;
+pub use cleanup::NoteAction;
+
+// Serialize paired publication and Bin cleanup, including note discovery.
+static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 // Old player pages embed the generated folder by its exact path. Keep using
 // that layout in existing vaults without moving or rewriting anyone's notes.
 pub(crate) struct Layout {
@@ -472,11 +479,16 @@ pub(crate) fn publish(
         "\n[[Player Notes/Sessions/{title}|Open player notes]]\n"
     )?;
     body.push_str(&footer(namespace, &body));
-    // Only one writer may validate and replace a generated file at a time.
-    static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = WRITER
         .lock()
         .map_err(|_| invalid("Unable to update vault."))?;
+    if !archive::package(folder, session).is_dir()
+        && !folder
+            .join(format!("{}.jsonl", session.to_string().to_uppercase()))
+            .is_file()
+    {
+        return Err(invalid("The session is no longer available to publish."));
+    }
     let exists = target.try_exists()?;
     if target.is_symlink() || (exists && !target.is_file()) || path.is_symlink() {
         return Err(invalid("Choose a regular note destination."));

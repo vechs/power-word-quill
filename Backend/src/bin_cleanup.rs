@@ -1,9 +1,13 @@
 //! Irreversible removal is intentionally separate from ordinary bin/restore.
 //! Kept sessions still need their immutable journal as the basis for future
 //! JSONL appends and manual anchors. Apply exclusions *after* replay.
-use crate::{actors, archive::*, invalid, StorageResult};
+use crate::{actors, archive::*, invalid, obsidian, StorageResult};
 use serde_json::json;
-use std::{collections::HashSet, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    fs,
+    path::{Path, PathBuf},
+};
 use uuid::Uuid;
 
 pub(crate) fn ids(path: &Path) -> StorageResult<HashSet<Uuid>> {
@@ -19,7 +23,7 @@ fn ordinary(path: &Path) -> StorageResult<()> {
     Ok(())
 }
 
-pub fn empty_bin(folder: &Path) -> StorageResult<()> {
+fn targets(folder: &Path) -> StorageResult<Vec<(Uuid, PathBuf)>> {
     if folder.file_name().and_then(|n| n.to_str()) != Some(".callnotes") {
         return Err(invalid(
             "Choose a campaign archive before emptying the Bin.",
@@ -31,7 +35,6 @@ pub fn empty_bin(folder: &Path) -> StorageResult<()> {
         ordinary(dir)?;
     }
     let mut targets = Vec::new();
-    let mut sessions = HashSet::new();
     if bin.try_exists()? {
         for entry in fs::read_dir(&bin)? {
             let path = entry?.path();
@@ -55,10 +58,41 @@ pub fn empty_bin(folder: &Path) -> StorageResult<()> {
             {
                 return Err(invalid("A session is present in both history and the Bin."));
             }
-            sessions.insert(id);
             targets.push((id, path));
         }
     }
+    Ok(targets)
+}
+
+pub fn binned_sessions(folder: &Path) -> StorageResult<BTreeSet<Uuid>> {
+    Ok(targets(folder)?.into_iter().map(|(id, _)| id).collect())
+}
+
+pub fn empty_bin(folder: &Path) -> StorageResult<()> {
+    purge(folder, targets(folder)?)
+}
+
+/// Confirm the exact set of whole sessions again before touching either store.
+/// Entry-only deletions have no corresponding vault action.
+pub fn empty_bin_with_notes(
+    folder: &Path,
+    vault: Option<&Path>,
+    choices: &BTreeMap<Uuid, obsidian::NoteAction>,
+) -> StorageResult<usize> {
+    let targets = targets(folder)?;
+    let ids: BTreeSet<_> = targets.iter().map(|(id, _)| *id).collect();
+    if !ids.iter().eq(choices.keys()) {
+        return Err(invalid(
+            "The Bin changed. Reopen Empty Bin to review the sessions.",
+        ));
+    }
+    obsidian::with_note_cleanup(vault, choices, || purge(folder, targets))
+}
+
+fn purge(folder: &Path, targets: Vec<(Uuid, PathBuf)>) -> StorageResult<()> {
+    let bin = folder.join("Bin");
+    let shared = folder.join("SharedAudio");
+    let sessions = targets.iter().map(|(id, _)| *id).collect();
     let mut deleted = HashSet::new();
     for dir in list_packages(folder)? {
         ordinary(&dir)?;
