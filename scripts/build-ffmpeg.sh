@@ -3,7 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 app=$1
-build="$PWD/.build/ffmpeg"
+config_hash=$(shasum -a 256 scripts/build-ffmpeg.sh | awk '{print $1}')
+# Never reuse objects from older configure flags (including protocol lists).
+build="$PWD/.build/ffmpeg/${config_hash:0:16}"
 archives="$PWD/.build/ffmpeg-sources"
 prefix="$build/dependencies"
 jobs=${BUILD_JOBS:-8}
@@ -32,7 +34,6 @@ fetch "$vorbis_archive" "https://downloads.xiph.org/releases/vorbis/$vorbis_arch
 
 if [[ "$app" == --sources-only ]]; then exit 0; fi
 
-config_hash=$(shasum -a 256 scripts/build-ffmpeg.sh | awk '{print $1}')
 if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
       $(cat "$build/config.sha256") != "$config_hash" ]]; then
     export MACOSX_DEPLOYMENT_TARGET=15.0
@@ -44,7 +45,7 @@ if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
 
     (
         cd "$build/$lame"
-        ./configure --prefix="$prefix" --disable-shared --enable-static --disable-frontend --disable-decoder
+        CFLAGS="-O3 -mcpu=apple-m1" ./configure --prefix="$prefix" --disable-shared --enable-static --disable-frontend --disable-decoder
         make -j "$jobs"
         make install
     )
@@ -53,6 +54,7 @@ if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
         library_build="$build/$library-build"
         "$cmake" -S "$build/$library" -B "$library_build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -mcpu=apple-m1" \
             -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_SHARED_LIBS=OFF
         "$cmake" --build "$library_build" --parallel "$jobs"
         "$cmake" --install "$library_build"
@@ -60,11 +62,12 @@ if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
 
     (
         cd "$build/$ffmpeg"
-        ./configure --arch=arm64 --cc=clang --disable-autodetect --disable-everything \
+        ./configure --arch=arm64 --cpu=apple-m1 --cc=clang --disable-autodetect --disable-everything \
             --disable-network --disable-doc --disable-debug --disable-shared --enable-static \
             --disable-ffprobe --disable-ffplay --disable-avdevice --disable-swscale \
-            --pkg-config-flags=--static --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" \
-            --enable-libmp3lame --enable-libvorbis --enable-protocol=file \
+            --enable-optimizations --enable-lto=thin --pkg-config-flags=--static \
+            --extra-cflags="-O3 -mcpu=apple-m1 -I$prefix/include" --extra-ldflags="-L$prefix/lib" \
+            --enable-libmp3lame --enable-libvorbis --enable-protocol=file,pipe \
             --enable-demuxer=aac,aiff,flac,mov,mp3,ogg,pcm_s16le,wav \
             --enable-muxer=adts,aiff,flac,ipod,mp3,ogg,pcm_s16le,wav \
             --enable-decoder=aac,alac,flac,mp3,opus,vorbis,pcm_s16be,pcm_s16le \
@@ -74,6 +77,8 @@ if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
     )
     printf '%s\n' "$config_hash" > "$build/config.sha256"
 fi
+
+"$build/$ffmpeg/ffmpeg" -hide_banner -protocols | grep -Eq '^[[:space:]]+pipe$'
 
 resources="$app/Contents/Resources/FFmpeg"
 mkdir -p "$app/Contents/MacOS" "$resources"

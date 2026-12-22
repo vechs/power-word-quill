@@ -67,7 +67,7 @@ enum TranscriptZIP {
         let notes = TranscriptSession.list(lines: lines, recordings: recordings).map { session in
             let note = ObsidianExport(lines: grouped[session.id] ?? [], references: references, highlights: highlights)
             let date = session.start.formatted(date: .abbreviated, time: .standard)
-            return Note(id: session.id, markdown: note?.markdown ?? "# Call Notes transcript\n\n**Session started** \(date)\n")
+            return Note(id: session.id, markdown: note?.markdown ?? "# Power Word Quill transcript\n\n**Session started** \(date)\n")
         }
         let request = Export(destination: destination.path, folder: folder.path, campaign: campaign, notes: notes)
         let accessed = destination.startAccessingSecurityScopedResource()

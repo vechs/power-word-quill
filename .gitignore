@@ -1,6 +1,7 @@
 .build/
 /Linux/target/
-/Linux/Desktop/target/
+/Desktop/target/
+/result
 dist/
 .DS_Store
 

@@ -241,7 +241,7 @@ final class TranscriptFeed {
             // Rust and Foundation can encode UUID case, escaping and key order differently.
             if line.elementsEqual(expected.dropLast()) { continue }
             guard try Self.matches(Data(line), expected: expected) else {
-                throw AppError.message("The JSONL feed differs from Call Notes history.")
+                throw AppError.message("The JSONL feed differs from Power Word Quill history.")
             }
         }
         let suffix = Data(existing.dropFirst(end))

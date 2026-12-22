@@ -5,14 +5,14 @@ spirv=SPIRV-Headers-1.4.341.0
 fetch "$spirv.tar.gz" https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/refs/tags/vulkan-sdk-1.4.341.0 \
     cab0a654c4917e16367483296b44cdb1d614e3120c721beafcd37e3a8580486c
 unpack "$spirv.tar.gz" "$WORK/$spirv"
-cross=(-G Ninja -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64
+cross=(-G Ninja -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR="$MACHINE"
     -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_AR="$AR" -DCMAKE_RANLIB="$RANLIB")
 unset CC CXX AR RANLIB
 "$CMAKE" -S "$WORK/$spirv" -B "$WORK/spirv-build" "${cross[@]}" -DCMAKE_INSTALL_PREFIX="$WORK/spirv" \
     -DSPIRV_HEADERS_ENABLE_TESTS=OFF
 "$CMAKE" --install "$WORK/spirv-build"
 # Keep the link path stable across staging directories.
-cp -p "$PKG/lib/libvulkan.so.1" "$WORK/libvulkan.so.1"
+ln -sf "$WORK/dynamic-libs/libvulkan.so" "$WORK/libvulkan.so.1"
 "$CMAKE" -S Native -B "$WORK/whisper" "${cross[@]}" \
     -DCMAKE_BUILD_TYPE=Release -DWHISPER_SOURCE="$WHISPER_SOURCE" \
     -DCMAKE_PREFIX_PATH="$WORK/spirv" -DCMAKE_CXX_FLAGS="-isystem $WORK/spirv/include" \

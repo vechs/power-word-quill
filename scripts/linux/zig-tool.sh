@@ -15,14 +15,30 @@ case "$tool" in
         if (( $# == 1 )); then
             case "$1" in
                 -v|--version|-dumpmachine|-dumpversion|-print-target-triple|-print-search-dirs|-print-prog-name=*)
-                    exec "$ZIG" "$tool" -target x86_64-linux-gnu "$1" ;;
+                    exec "$ZIG" "$tool" -target "$MACHINE-linux-gnu" "$1" ;;
             esac
         fi
         args=()
+        fix_a53=false
         for arg; do
-            # cc-rs supplies its own triple without the glibc version.
-            case "$arg" in --target=*) ;; *) args+=("$arg") ;; esac
+            case "$arg" in
+                --target=*) ;; # cc-rs supplies a triple without the glibc version.
+                -Wl,--fix-cortex-a53-843419) fix_a53=true ;;
+                *) args+=("$arg") ;;
+            esac
         done
-        exec "$ZIG" "$tool" -target x86_64-linux-gnu.2.28 "${args[@]}" ;;
+        if "$fix_a53"; then
+            # Rust requests this CPU erratum fix for Linux arm64. Zig 0.15's
+            # driver rejects the flag but its bundled LLD supports it. Reuse
+            # Zig's exact CRT and libc selection for these two final links.
+            trace=$("$ZIG" "$tool" -target "$MACHINE-linux-gnu.2.28" -### "${args[@]}" 2>&1) || {
+                echo "$trace" >&2
+                exit 1
+            }
+            invocation=$(printf '%s\n' "$trace" | grep '^ld.lld ' | tail -1)
+            read -r -a linker_args <<< "$invocation"
+            exec "$ZIG" "${linker_args[@]}" --fix-cortex-a53-843419
+        fi
+        exec "$ZIG" "$tool" -target "$MACHINE-linux-gnu.2.28" "${args[@]}" ;;
     *) echo "Unknown cross tool: $tool" >&2; exit 2 ;;
 esac

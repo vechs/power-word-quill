@@ -1,0 +1,294 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod media;
+mod merge;
+mod platform;
+mod reference_files;
+mod store;
+mod ui;
+mod visual;
+#[cfg(windows)]
+mod windows_media;
+
+use gpui::{
+    App, Bounds, Focusable, KeyBinding, QuitMode, WindowBounds, WindowOptions, actions, prelude::*,
+    px, size,
+};
+
+use tokio::runtime::Runtime;
+
+actions!(
+    call_notes,
+    [
+        NextControl,
+        PreviousControl,
+        EditorEnter,
+        EditorShiftEnter,
+        FocusSearch,
+        OpenSettings
+    ]
+);
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--media") {
+        return windows_media::run();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .iter()
+            .all(|key| std::env::var_os(key).is_none_or(|value| value.is_empty()))
+        {
+            return Err(std::io::Error::other(
+                "Open Power Word Quill inside a Wayland desktop session.",
+            )
+            .into());
+        }
+        if !wayland_sys::client::is_lib_available() {
+            return Err(std::io::Error::other(
+                "Could not load libwayland-client.so.0. Install the Wayland runtime. On NixOS use nix run ."
+            ).into());
+        }
+    }
+    let runtime = Runtime::new()?;
+    let handle = runtime.handle().clone();
+    #[cfg(target_os = "linux")]
+    let application = gpui_platform::linux(gpui::WindowingModes::WAYLAND);
+    #[cfg(not(target_os = "linux"))]
+    let application = gpui_platform::application();
+    application
+        .with_assets(icons())
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |app: &mut App| {
+            gpui_base::init(app);
+            app.bind_keys([
+                KeyBinding::new(
+                    if cfg!(target_os = "macos") {
+                        "cmd-f"
+                    } else {
+                        "ctrl-f"
+                    },
+                    FocusSearch,
+                    Some("CallNotes"),
+                ),
+                KeyBinding::new(
+                    if cfg!(target_os = "macos") {
+                        "cmd-,"
+                    } else {
+                        "ctrl-,"
+                    },
+                    OpenSettings,
+                    Some("CallNotes"),
+                ),
+                KeyBinding::new("tab", NextControl, Some("CallNotes")),
+                KeyBinding::new("shift-tab", PreviousControl, Some("CallNotes")),
+                KeyBinding::new("enter", EditorEnter, Some("TranscriptEdit")),
+                KeyBinding::new("shift-enter", EditorShiftEnter, Some("TranscriptEdit")),
+            ]);
+            let bounds = Bounds::centered(None, size(px(1360.), px(850.)), app);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(1040.), px(620.))),
+                app_id: Some("local.callnotes.discord".into()),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("Power Word Quill".into()),
+                    appears_transparent: true,
+                    traffic_light_position: cfg!(target_os = "macos")
+                        .then(|| gpui::point(px(16.), px(ui::TITLEBAR_CENTER_Y - 7.))),
+                }),
+                app_owns_titlebar_drag: cfg!(target_os = "macos"),
+                #[cfg(target_os = "linux")]
+                window_decorations: Some(gpui::WindowDecorations::Client),
+                ..Default::default()
+            };
+            let opening = app.open_window(options, move |window, cx| {
+                window.set_window_title("Power Word Quill");
+                let desktop = cx.new(|cx| ui::Desktop::new(handle, cx));
+                window.focus(&desktop.read(cx).focus_handle(cx), cx);
+                let weak = desktop.downgrade();
+                window.on_window_should_close(cx, move |window, cx| {
+                    weak.update(cx, |desktop, cx| desktop.request_close(window, cx))
+                        .unwrap_or(true)
+                });
+                cx.new(|cx| gpui_base::Root::new(desktop, window, cx))
+            });
+            app.spawn(async move |cx| {
+                if let Err(error) = opening.await {
+                    eprintln!("Could not open Power Word Quill. {error}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            app.activate(true);
+        });
+    Ok(())
+}
+
+struct Icons(std::collections::HashMap<&'static str, &'static [u8]>);
+
+impl gpui::AssetSource for Icons {
+    fn load(&self, path: &str) -> gpui::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        Ok(self.0.get(path).copied().map(std::borrow::Cow::Borrowed))
+    }
+    fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
+        Ok(self
+            .0
+            .keys()
+            .filter(|s| s.starts_with(path))
+            .map(|s| (*s).into())
+            .collect())
+    }
+}
+
+fn icons() -> Icons {
+    macro_rules! outline {
+        ($name:literal, $shapes:literal) => {
+            (
+                $name,
+                concat!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">"#,
+                    $shapes,
+                    "</svg>"
+                ),
+            )
+        };
+    }
+    let mut assets: std::collections::HashMap<_,_> = [
+        outline!("chevron-down.svg", r#"<path d="m4 8 8 8 8-8"/>"#),
+        outline!("chevron-right.svg", r#"<path d="m8 4 8 8-8 8"/>"#),
+        outline!(
+            "refresh.svg",
+            r#"<path d="M20 4v6h-6M20 10a8.5 8.5 0 1 0-.5 5"/>"#
+        ),
+        outline!(
+            "rewind.svg",
+            r#"<path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .5 5"/>"#
+        ),
+        outline!("next.svg", r#"<path d="M19 4v16M5 4v16l11-8z"/>"#),
+        outline!("previous.svg", r#"<path d="M5 4v16M19 4v16L8 12z"/>"#),
+        outline!(
+            "pause.svg",
+            r#"<circle cx="12" cy="12" r="9"/><path stroke-width="2.6" d="M10 9v6m4-6v6"/>"#
+        ),
+        outline!(
+            "volume.svg",
+            r#"<path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14"/>"#
+        ),
+        outline!(
+            "muted.svg",
+            r#"<path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/>"#
+        ),
+        outline!(
+            "mic.svg",
+            r#"<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/>"#
+        ),
+        outline!(
+            "headphones.svg",
+            r#"<path d="M3 15v-3a9 9 0 1 1 18 0v3M3 13h4v7H6q-3 0-3-4zm18 0h-4v7h1q3 0 3-4z"/>"#
+        ),
+        outline!(
+            "ellipsis.svg",
+            r#"<circle cx="12" cy="12" r="9"/><path stroke-width="2.5" d="M8 12h.1m3.9 0h.1m3.9 0h.1"/>"#
+        ),
+        outline!(
+            "merge.svg",
+            r#"<path d="M5 21v-3c0-6 7-4 7-10V3m0 0L8 7m4-4 4 4m3 14v-3c0-4-3-4-5-6"/>"#
+        ),
+        outline!(
+            "settings.svg",
+            r#"<circle cx="12" cy="12" r="3.4"/><path d="m10 2-.6 2.4-2 .9L5 4l-2 3.5L5 9l-.1 2.4-2.4 1 .9 4 2.5-.2 1.5 1.9-.6 2.2 3.9 1.4 1.3-2 2.3-.2 1.5 1.8 3.4-2.2-.9-2.3 1.1-2.3 2.3-.5v-4l-2.3-.5-1.1-2.2 1.1-2L16 3l-1.5 1.8-2.1-.5L12 2Z"/>"#
+        ),
+        outline!(
+            "search.svg",
+            r#"<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>"#
+        ),
+        outline!("window-min.svg", r#"<path d="M4 12h16"/>"#),
+        outline!("window-max.svg", r#"<rect x="4.5" y="4.5" width="15" height="15" rx="1"/>"#),
+        outline!("window-restore.svg", r#"<rect x="4" y="8" width="12" height="12" rx="1"/><path d="M8 8V4h12v12h-4"/>"#),
+        outline!("window-close.svg", r#"<path d="M5 5l14 14m0-14L5 19"/>"#),
+        outline!(
+            "close.svg",
+            r#"<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>"#
+        ),
+        outline!(
+            "folder.svg",
+            r#"<path d="M2 19V5a1 1 0 0 1 1-1h6l2 3h10a1 1 0 0 1 1 1v3M2 19l3-9h17l-3 10H3a1 1 0 0 1-1-1Z"/>"#
+        ),
+        outline!(
+            "link.svg",
+            r#"<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>"#
+        ),
+        outline!("send.svg", r#"<path d="m3 3 18 9-18 9 3-9-3-9Zm3 9h15"/>"#),
+        outline!("back.svg", r#"<path d="M21 12H3m8-8-8 8 8 8"/>"#),
+        outline!(
+            "record.svg",
+            r#"<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="black"/>"#
+        ),
+        outline!(
+            "checklist.svg",
+            r#"<path d="m2 7 2 2 4-5m-6 12 2 2 4-5m4-6h9m-9 9h9"/>"#
+        ),
+        outline!(
+            "folder-add.svg",
+            r#"<path d="M12 19H2V5h7l2 2h10v4M2 10h13m3 4v6m-3-3h6"/>"#
+        ),
+        outline!(
+            "import.svg",
+            r#"<path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>"#
+        ),
+        outline!(
+            "add.svg",
+            r#"<circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/>"#
+        ),
+        (
+            "remove.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>"#,
+        ),
+        (
+            "play.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path fill="black" stroke="none" d="M10 7.5v9l7-4.5Z"/></svg>"#,
+        ),
+        (
+            "panel.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M5 8h1m-1 3h1m-1 3h1"/></svg>"#,
+        ),
+        ("die.svg", include_str!("../assets/die.svg")),
+        ("quill.svg", include_str!("../assets/quill.svg")),
+        outline!("check.svg", r#"<path d="m4 12 5 5L20 6"/>"#),
+        (
+            "bookmark.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>"#,
+        ),
+        (
+            "sun.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></svg>"#,
+        ),
+        (
+            "moon.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><path d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z"/></svg>"#,
+        ),
+        (
+            "history.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3 9a9 9 0 1 1 0 6m9-8v5l3 2"/></svg>"#,
+        ),
+        (
+            "edit.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H5v16h14v-7M8 16l4-1 8-8-3-3-8 8zM15 6l3 3"/></svg>"#,
+        ),
+        (
+            "bin.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"/></svg>"#,
+        ),
+        (
+            "ear.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 10V8a6 6 0 0 1 12 0c0 4-2.5 4.7-4 6.5C13 16.3 14 21 10 21c-1.5 0-2.5-1-2.5-2.5m2-8V8a3 3 0 0 1 6 0c0 1.8-1.3 2.7-2.5 3.5"/></svg>"#,
+        ),
+        (
+            "jump.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v5a4 4 0 0 0 4 4h5m-3-3 3 3-3 3"/></svg>"#,
+        ),
+    ].into_iter().map(|(path,svg)| (path,svg.as_bytes())).collect();
+    assets.insert("raven.png", include_bytes!("../assets/raven.png"));
+    Icons(assets)
+}

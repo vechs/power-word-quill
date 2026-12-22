@@ -216,7 +216,7 @@ static ACTIVE: Mutex<Option<Connection>> = Mutex::new(None);
 const VERSION: &str = "1";
 const PROTOCOL: &str = "x-call-notes-protocol";
 const MISMATCH: &str =
-    "Foundry protocol mismatch. Update Call Notes, the relay and the Foundry module together.";
+    "Foundry protocol mismatch. Update Power Word Quill, the relay and the Foundry module together.";
 const INVALID: &str = "Unexpected Foundry event. Check the module and relay versions.";
 const LOST: &str = "Foundry connection interrupted.";
 const UNAVAILABLE: &str = "Cannot reach the Foundry relay. Check the address and network.";

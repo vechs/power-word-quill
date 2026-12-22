@@ -1,14 +1,12 @@
-Call Notes for amd64 Linux
+Power Word Quill for Linux Wayland
 
-Unpack the entire archive and keep its directory structure. Run
-./call-notes-desktop in a Wayland session. On NixOS use ./run-nixos.sh
-or bash ./run-nixos.sh if Bash is already installed.
+Keep the archive together and run ./power-word-quill in a Wayland session.
+The archive includes the Whisper adapter, model and PipeWire frame reader.
+Install the dynamic libraries and command-line tools listed under Linux
+Wayland desktop in README.md. The host provides the GPU driver, Vulkan
+loader, Wayland, XKB, fonts, PipeWire and desktop portal. FFmpeg, Tesseract
+with English data and Poppler utilities are also required for full operation.
 
-The release bundles CPU and Vulkan Whisper, the English small model,
-FFmpeg and local speaker-name OCR. It targets glibc 2.28. The desktop
-supplies the GPU driver, screen-sharing portal, PipeWire, pw-record,
-pw-dump and pw-play. PDF imports use pdftotext from Poppler.
-
-See README.md for setup, microphone testing and the Linux Wayland guide.
-
-This software is based in part on the work of the FreeType Team.
+On NixOS use nix run . from the source checkout. The flake supplies the
+application dependencies. Enable your compositor's portal and PipeWire on
+the host.
