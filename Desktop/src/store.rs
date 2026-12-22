@@ -56,11 +56,34 @@ pub fn write(path: &Path, data: &impl Serialize) -> StorageResult<()> {
     archive::write_json(path, &serde_json::to_value(data)?)
 }
 
+// RGB values in the same order as the bundled palettes: paper, text, die, quill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomTheme {
+    pub dark: [u32; 4],
+    pub light: [u32; 4],
+}
+
+impl Default for CustomTheme {
+    fn default() -> Self {
+        Self {
+            dark: [0x17202b, 0xf2f3ff, 0x7de0cf, 0xeba5e8],
+            light: [0xf7fafc, 0x202536, 0x006e68, 0x853881],
+        }
+    }
+}
+
+impl CustomTheme {
+    pub fn colours(self, light: bool) -> [u32; 4] {
+        if light { self.light } else { self.dark }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub light_mode: bool,
     pub colour_theme: String,
+    pub custom_theme: CustomTheme,
     pub root: PathBuf,
     pub model: PathBuf,
     pub whisper_vaults: BTreeMap<Uuid, PathBuf>,
@@ -90,6 +113,7 @@ impl Default for Settings {
         Self {
             light_mode: false,
             colour_theme: String::new(),
+            custom_theme: CustomTheme::default(),
             root: std::env::var_os("CALL_NOTES_PREVIEW_HOME")
                 .map(|d| PathBuf::from(d).join("Transcripts"))
                 .unwrap_or_else(|| {
@@ -1226,6 +1250,20 @@ impl Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_theme_preserves_both_modes_and_loads_legacy_preferences() -> StorageResult<()> {
+        let mut settings = Settings::decode(json!({"colourTheme":"Solarized"}))?;
+        assert_eq!(settings.colour_theme, "Solarized");
+        assert_eq!(settings.custom_theme, CustomTheme::default());
+        settings.colour_theme = "Custom".into();
+        settings.custom_theme.dark[0] = 0x061524;
+        settings.custom_theme.light[3] = 0x005124;
+        let restored = Settings::decode(serde_json::to_value(&settings)?)?;
+        assert_eq!(restored.colour_theme, "Custom");
+        assert_eq!(restored.custom_theme, settings.custom_theme);
+        Ok(())
+    }
 
     #[test]
     fn mcp_default_and_migration_do_not_start_a_disabled_listener() -> StorageResult<()> {

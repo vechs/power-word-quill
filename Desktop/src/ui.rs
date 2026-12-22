@@ -160,6 +160,7 @@ enum Dialog {
         assistant_model: Field,
         mcp_port: Field,
         backward: Field,
+        custom_fields: Box<theme::ColourFields>,
         draft: Settings,
     },
     Merge {
@@ -1268,12 +1269,28 @@ impl Desktop {
             mcp_port: field(self.settings.mcp_port.to_string(), cx),
             forward: field(self.settings.playback_forward.to_string(), cx),
             backward: field(self.settings.playback_backward.to_string(), cx),
+            custom_fields: Box::new(theme::ColourFields::new(self.settings.custom_theme, cx)),
             draft: self.settings.clone(),
         });
         cx.notify();
     }
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some(Dialog::Settings {
+            custom_fields,
+            draft,
+            page,
+            ..
+        }) = &mut self.dialog
+            && draft.colour_theme == palette::CUSTOM
+            && let Some((light, _)) = custom_fields.invalid(cx)
+        {
+            *page = SettingsPage::Theme;
+            draft.light_mode = light;
+            custom_fields.show_validation = true;
+            cx.notify();
+            return;
+        }
         let Some(Dialog::Settings {
             root,
             model,
@@ -3718,6 +3735,15 @@ impl Desktop {
 
     fn render_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let dialog = self.dialog.as_ref()?;
+        let banner = match dialog {
+            Dialog::Settings {
+                page: SettingsPage::Theme,
+                custom_fields,
+                ..
+            } => custom_fields.validation_banner(cx),
+            _ => None,
+        }
+        .or_else(|| self.message_banner(cx));
         let width = match dialog {
             Dialog::Campaign { .. } => 470.,
             Dialog::NewActorGroup { .. }
@@ -4060,7 +4086,8 @@ impl Desktop {
                         .id("dialog")
                         .w(px(width))
                         .when(matches!(dialog, Dialog::Settings { .. }), |card| {
-                            card.h(px(510.))
+                            // Leave the controls in view while displaying a validation error.
+                            card.h(px(if banner.is_some() { 556. } else { 510. }))
                         })
                         .max_w_full()
                         .max_h_full()
@@ -4091,7 +4118,7 @@ impl Desktop {
                                 .overflow_y_scroll()
                                 .child(form),
                         )
-                        .children(self.message_banner(cx))
+                        .children(banner)
                         .child(
                             div()
                                 .flex()

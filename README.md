@@ -38,6 +38,10 @@ In **References**, import a text-based PDF, DOCX or Markdown document into the a
 
 In the 2.0 desktop, open **Settings → Theme**. Choose **Light** or **Dark** and a colour card to preview the whole window. **Save changes** remembers both choices on this device. **Cancel** restores the previous appearance. The sun or moon switch beside the campaign changes modes immediately within the same theme.
 
+Choose **Custom** beside **Solarized** and **Everforest** to edit **Background**, **Text**, **D20** and **Quill**. Enter six HEX digits with or without a leading `#` (for example, `#91DFBA`). Each complete colour updates the preview. **Light** and **Dark** each have four independent values. **Reset** restores just the displayed mode. Saving checks both modes and takes you to any invalid field.
+
+The app uses these colours to build a palette of 15 roles, including surfaces, borders, selection and highlights. The D20 and quill colours also supply the primary and secondary accents. The logo keeps the exact colours you choose for those two parts. The app adjusts surfaces and text for readability, so some displayed colours may differ from the values you enter.
+
 The eleven original themes are **Original Gold** (the default), **Moonmint**, **Gilded Grove**, **Frost Rune**, **Starweaver**, **Phoenix Down**, **Verdant Seal**, **Royal Script**, **Dragonblood**, **Deepwater** and **Iron Gall**. There are also light and dark variations inspired by [Catppuccin](https://catppuccin.com/palette/), [Dracula](https://draculatheme.com/spec), [Gruvbox](https://github.com/morhetz/gruvbox), [Tokyo Night](https://github.com/folke/tokyonight.nvim), [Solarized](https://ethanschoonover.com/solarized/) and [Everforest](https://github.com/sainnhe/everforest). Small text and controls use contrast-adjusted colours. The launcher keeps the gold icon. The 48 px Raven appears inside the Assistant panel.
 
 The toolbar doubles as the title bar. Drag the quill, title or space beside it to move the window. macOS keeps its native traffic lights in a separate draggable strip above the logo and app name. Double-clicking the strip uses your system preference. Windows has minimize, maximize or restore, and close controls on the right. On Wayland, the app requests client-side decorations, follows the desktop's button layout when available and leaves tiled edges to the compositor. Right-click the title on Windows or Wayland for the system menu where supported.
@@ -471,7 +475,7 @@ modules = [
 ];
 ```
 
-For Home Manager, use `quill.homeManagerModules.default` with your Home Manager Stylix configuration instead. Rebuild and restart the installed program. **Stylix** appears in **Settings → Theme** and is the initial choice if you have no saved theme. An explicit theme choice takes precedence. The app uses the supplied background, text, error and accent colours and derives a complementary light or dark mode. Set `programs.power-word-quill.useStylix = false;` to opt out. Standalone `nix run .` uses the built-in palettes.
+For Home Manager, use `quill.homeManagerModules.default` with your Home Manager Stylix configuration instead. Rebuild and restart the installed program. **Stylix** appears beside the mode controls in **Settings → Theme** and is the initial choice if you have no saved theme. An explicit theme choice takes precedence. The app uses the supplied background, text, error and accent colours and derives a complementary light or dark mode. Set `programs.power-word-quill.useStylix = false;` to opt out. Standalone `nix run .` uses the built-in palettes.
 
 ### Capture and inference probes
 

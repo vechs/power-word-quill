@@ -1,5 +1,17 @@
-//! Palette construction is done once, never in the transcript render loop.
-use std::sync::OnceLock;
+//! Cache palettes so transcript renders don't repeat the contrast calculations.
+use crate::store::CustomTheme;
+use std::{cell::Cell, sync::OnceLock};
+
+pub(super) const CUSTOM: &str = "Custom";
+
+pub(super) fn parse_hex(raw: &str) -> Option<u32> {
+    let raw = raw.trim();
+    let value = raw.strip_prefix('#').unwrap_or(raw);
+    if value.len() != 6 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(value, 16).ok()
+}
 
 // Paper, body text, die, quill. Keep the original artwork colours for the
 // mark. Small text and actions get a contrast-adjusted ink where necessary.
@@ -196,6 +208,7 @@ impl Palette {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Theme {
     pub name: &'static str,
     dark: Palette,
@@ -211,14 +224,7 @@ impl Theme {
 
     fn stylix(value: &str) -> Option<Self> {
         let data: serde_json::Value = serde_json::from_str(value).ok()?;
-        let hex = |key: &str| {
-            let raw = data.get(key)?.as_str()?;
-            let value = raw.strip_prefix('#').unwrap_or(raw);
-            if value.len() != 6 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            u32::from_str_radix(value, 16).ok()
-        };
+        let hex = |key: &str| parse_hex(data.get(key)?.as_str()?);
         let (paper, body, accent, quill) = (
             hex("base00")?,
             hex("base05")?,
@@ -244,6 +250,31 @@ impl Theme {
     }
 }
 
+// The desktop requests the active theme on every frame. Rebuild the paired
+// palettes only when a complete HEX value changes, including during preview.
+pub(super) fn custom(colours: CustomTheme) -> Theme {
+    thread_local! {
+        static CACHE: Cell<Option<(CustomTheme, Theme)>> = const { Cell::new(None) };
+    }
+    if let Some((previous, theme)) = CACHE.get()
+        && previous == colours
+    {
+        return theme;
+    }
+    let build = |light| {
+        let [paper, text, die, quill] = colours.colours(light);
+        Palette::new(Inks(paper, text, die, quill), light, None)
+    };
+    let theme = Theme {
+        name: CUSTOM,
+        dark: build(false),
+        light: build(true),
+        preferred_light: None,
+    };
+    CACHE.set(Some((colours, theme)));
+    theme
+}
+
 pub(super) fn themes() -> &'static [Theme] {
     static THEMES: OnceLock<Vec<Theme>> = OnceLock::new();
     THEMES.get_or_init(|| {
@@ -262,7 +293,10 @@ pub(super) fn themes() -> &'static [Theme] {
     })
 }
 
-pub(super) fn resolve(name: &str, light: bool) -> (&'static Theme, bool) {
+pub(super) fn resolve(name: &str, light: bool, colours: CustomTheme) -> (Theme, bool) {
+    if name == CUSTOM {
+        return (custom(colours), light);
+    }
     let theme = themes()
         .iter()
         .find(|t| t.name == name)
@@ -272,16 +306,56 @@ pub(super) fn resolve(name: &str, light: bool) -> (&'static Theme, bool) {
     } else {
         light
     };
-    (theme, light)
+    (*theme, light)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_requires_six_rgb_digits_with_an_optional_hash() {
+        assert_eq!(parse_hex("  #12aBc0  "), Some(0x12abc0));
+        assert_eq!(parse_hex("000005"), Some(5));
+        for invalid in [
+            "",
+            "#",
+            "#fff",
+            "#00000",
+            "#12345678",
+            "##abcdef",
+            "+abcdef",
+            "+12345",
+            "12 345",
+            "é1234",
+            "00G00G",
+        ] {
+            assert_eq!(parse_hex(invalid), None);
+        }
+    }
+
+    #[test]
+    fn custom_preview_updates_only_the_edited_mode_and_can_be_reverted() {
+        let original = CustomTheme::default();
+        let mut edited = original;
+        edited.dark[2] = 0x70c1fa;
+        let initial = custom(original);
+        let (preview, light) = resolve(CUSTOM, false, edited);
+        assert!(!light);
+        assert_eq!(preview.name, CUSTOM);
+        assert_eq!(preview.dark.die, 0x70c1fa);
+        assert_eq!(preview.light, initial.light);
+        assert_eq!(custom(original).dark, initial.dark);
+    }
+
     #[test]
     fn both_modes_keep_inks_readable_and_marks_distinct() {
         let mut names = std::collections::HashSet::new();
-        for theme in themes() {
+        for theme in themes()
+            .iter()
+            .copied()
+            .chain([custom(CustomTheme::default())])
+        {
             assert!(names.insert(theme.name));
             for (light, p) in [(true, theme.light), (false, theme.dark)] {
                 assert_eq!(luminance(p.paper) > luminance(p.text), light);
@@ -305,10 +379,14 @@ mod tests {
                 assert!(contrast(p.text, p.highlight) >= 4.5);
             }
         }
-        assert_eq!(BUILTINS.len(), 17);
-        assert_eq!(resolve("Moonmint", false).0.dark.die, 0x91dfba);
-        assert_eq!(resolve("Royal Script", true).0.light.quill, 0x8240a2);
-        assert_eq!(resolve("missing", true).0.name, themes()[0].name);
+        assert_eq!(BUILTINS.len() + 1, 18); // Six complete rows with Custom.
+        let colours = CustomTheme::default();
+        assert_eq!(resolve("Moonmint", false, colours).0.dark.die, 0x91dfba);
+        assert_eq!(
+            resolve("Royal Script", true, colours).0.light.quill,
+            0x8240a2
+        );
+        assert_eq!(resolve("missing", true, colours).0.name, themes()[0].name);
     }
     #[test]
     fn stylix_reads_hex_and_supports_the_opposite_mode() {
