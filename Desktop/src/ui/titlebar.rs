@@ -6,14 +6,9 @@ use gpui::{Decorations, WindowButton, WindowButtonLayout, WindowControlArea};
 // AppKit positions native controls from the top of the window. Reserve a
 // separate drag strip even when full screen temporarily hides the buttons.
 pub(super) const HEIGHT: f32 = 86.;
-pub(super) const MAC_CAPTION_HEIGHT: f32 = 32.;
-pub(crate) const TRAFFIC_LIGHT_Y: f32 = (MAC_CAPTION_HEIGHT - 14.) / 2.;
-pub(super) const ROW_HEIGHT: f32 = if cfg!(target_os = "macos") {
-    HEIGHT - MAC_CAPTION_HEIGHT
-} else {
-    HEIGHT
-};
-pub(super) const TOP_PADDING: f32 = if cfg!(target_os = "macos") { 0. } else { 20. };
+pub(super) const CAPTION_HEIGHT: f32 = 32.;
+pub(crate) const TRAFFIC_LIGHT_Y: f32 = (CAPTION_HEIGHT - 14.) / 2.;
+pub(super) const ROW_HEIGHT: f32 = HEIGHT - CAPTION_HEIGHT;
 pub(super) const MARK_SIZE: f32 = 41.;
 
 const STANDARD: WindowButtonLayout = WindowButtonLayout {
@@ -101,12 +96,16 @@ impl Desktop {
                 .self_stretch()
                 .children(buttons.into_iter().flatten().map(|button| {
                     let (area, description, icon) = match button {
-                        Minimize => (WindowControlArea::Min, "Minimize", "window-min.svg"),
+                        Minimize => (WindowControlArea::Min, tr("Minimize"), "window-min.svg"),
                         Maximize if maximized => {
-                            (WindowControlArea::Max, "Restore", "window-restore.svg")
+                            (WindowControlArea::Max, tr("Restore"), "window-restore.svg")
                         }
-                        Maximize => (WindowControlArea::Max, "Maximize", "window-max.svg"),
-                        Close => (WindowControlArea::Close, "Close window", "window-close.svg"),
+                        Maximize => (WindowControlArea::Max, tr("Maximize"), "window-max.svg"),
+                        Close => (
+                            WindowControlArea::Close,
+                            tr("Close window"),
+                            "window-close.svg",
+                        ),
                     };
                     div()
                         .id(button.id())
@@ -121,7 +120,6 @@ impl Desktop {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .pt(px(TOP_PADDING))
                         .w(px(46.))
                         .hover(move |s| {
                             s.bg(color(if button == Close { DANGER } else { SELECTED }))
@@ -244,14 +242,13 @@ pub(super) fn resize_grips(window: &Window) -> Option<Div> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(target_os = "macos")]
     #[test]
     fn native_controls_fit_above_the_mark_without_growing_the_header() {
         let native_bottom = TRAFFIC_LIGHT_Y + 14.;
-        let mark_top = MAC_CAPTION_HEIGHT + (ROW_HEIGHT - MARK_SIZE) / 2.;
-        assert!(native_bottom <= MAC_CAPTION_HEIGHT);
+        let mark_top = CAPTION_HEIGHT + (ROW_HEIGHT - MARK_SIZE) / 2.;
+        assert!(native_bottom <= CAPTION_HEIGHT);
         assert!(mark_top - native_bottom >= 12.);
-        assert_eq!(MAC_CAPTION_HEIGHT + ROW_HEIGHT, HEIGHT);
+        assert_eq!(CAPTION_HEIGHT + ROW_HEIGHT, HEIGHT);
     }
 
     #[test]

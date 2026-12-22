@@ -53,9 +53,10 @@ impl Registration {
             previous.secret == config.secret
                 && previous.url.trim_end_matches('/') != config.url.trim_end_matches('/')
         }) {
-            return Err(
-                io::Error::other("Generate a new token before changing the relay URL.").into(),
-            );
+            return Err(io::Error::other(tr(
+                "Generate a new token before changing the relay URL.",
+            ))
+            .into());
         }
         request(json!({"action":"validate","config":config}))?;
         Ok(())
@@ -79,24 +80,24 @@ impl Registration {
                     "foundry-settings",
                     "link.svg",
                     if self.registered() {
-                        "Edit FoundryVTT"
+                        tr("Edit FoundryVTT")
                     } else {
-                        "Register FoundryVTT"
+                        tr("Register FoundryVTT")
                     },
                 )
                 .on_click(cx.listener(|v, _, window, cx| v.foundry_dialog(window, cx))),
             )
             .when(self.registered(), |row| {
-                row.child(label("Registered").text_color(color(ACCENT)).flex_1())
+                row.child(label(tr("Registered")).text_color(color(ACCENT)).flex_1())
                     .child(
-                        button("foundry-remove", "Remove")
+                        button("foundry-remove", tr("Remove"))
                             .text_color(color(DANGER))
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(Dialog::Campaign { foundry, .. }) = &mut view.dialog {
                                     foundry.current = None;
                                     foundry.changed = true;
                                     view.error = Some(
-                                        "Clear the player token in Foundry to revoke access."
+                                        tr("Clear the player token in Foundry to revoke access.")
                                             .into(),
                                     );
                                 }
@@ -118,9 +119,9 @@ impl Desktop {
         if let Some(Dialog::Foundry { parent, .. }) = &self.dialog
             && matches!(&**parent, Dialog::Campaign { foundry, .. } if foundry.registered())
         {
-            "Edit FoundryVTT"
+            tr("Edit FoundryVTT")
         } else {
-            "Register FoundryVTT"
+            tr("Register FoundryVTT")
         }
     }
 
@@ -166,9 +167,9 @@ impl Desktop {
         let copy = button(
             "copy-foundry",
             if copied {
-                "Token copied"
+                tr("Token copied")
             } else {
-                "Copy player token"
+                tr("Copy player token")
             },
         )
         .on_click(cx.listener(|v, _, _, cx| {
@@ -178,8 +179,8 @@ impl Desktop {
             }
             cx.notify();
         }));
-        let rotate =
-            button("rotate-foundry", "Generate new token").on_click(cx.listener(|v, _, _, cx| {
+        let rotate = button("rotate-foundry", tr("Generate new token")).on_click(cx.listener(
+            |v, _, _, cx| {
                 if let Some(next) = v.result(generate(), cx) {
                     if let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog {
                         *secret = next;
@@ -187,19 +188,21 @@ impl Desktop {
                     }
                 }
                 cx.notify();
-            }));
+            },
+        ));
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(label("FoundryVTT relay URL"))
+            .child(label(tr("FoundryVTT relay URL")))
             .child(input("foundry-url",url,"https://relay.example.org"))
-            .child(label("Use a trusted relay. Copy this campaign’s player token to the PW: Quill (Connector) module settings in Foundry. Keep it private.").whitespace_normal())
+            .child(label(tr("Use a trusted relay. Copy this campaign’s player token to the PW: Quill (Connector) module settings in Foundry. Keep it private.")).whitespace_normal())
             .child(div().flex().items_center().gap_2().child(copy).child(rotate))
-            .child(label("To revoke a token, replace or remove it in Foundry too.").whitespace_normal())
-            .child(label("Events to record"))
+            .child(label(tr("To revoke a token, replace or remove it in Foundry too.")).whitespace_normal())
+            .child(label(tr("Events to record")))
             .child(div().flex().flex_wrap().gap_2().children(CATEGORIES.iter().map(|&(key, name)| {
                 let enabled = !excluded.contains(key);
+                let name=tr(name);
                 let caption = format!("{}  {name}", if enabled { "☑" } else { "☐" });
                 button(SharedString::from(format!("foundry-filter-{key}")), caption)
                     .w(px(168.))
@@ -211,8 +214,8 @@ impl Desktop {
                         cx.notify();
                     }))
             })))
-            .child(label("Only events shared by your Foundry module can be recorded. Encounters include start, end, rounds and visible player turns.").whitespace_normal())
-            .child(label("Save the campaign to apply changes. Choose Connect Foundry while recording. A GM must be online.").whitespace_normal())
+            .child(label(tr("Only events shared by your Foundry module can be recorded. Encounters include start, end, rounds and visible player turns.")).whitespace_normal())
+            .child(label(tr("Save the campaign to apply changes. Choose Connect Foundry while recording. A GM must be online.")).whitespace_normal())
     }
 
     // Cancel or Escape returns to the unsaved campaign instead of losing the roster.
@@ -389,12 +392,12 @@ impl Desktop {
         }
         let disconnect = live.foundry.active();
         let label = match live.foundry.state {
-            State::Connecting => "Connecting Foundry · Cancel",
-            State::Reconnecting => "Cancel Foundry retry",
-            State::Connected if live.control.paused => "Foundry paused · Disconnect",
-            State::Connected => "Disconnect Foundry",
-            State::Error => "Retry Foundry",
-            State::Disconnected => "Connect Foundry",
+            State::Connecting => tr("Connecting Foundry · Cancel"),
+            State::Reconnecting => tr("Cancel Foundry retry"),
+            State::Connected if live.control.paused => tr("Foundry paused · Disconnect"),
+            State::Connected => tr("Disconnect Foundry"),
+            State::Error => tr("Retry Foundry"),
+            State::Disconnected => tr("Connect Foundry"),
         };
         Some(
             button("connect-foundry", label)
@@ -417,7 +420,8 @@ impl Desktop {
                             }
                             Err(error) => {
                                 live.foundry.state = State::Error;
-                                live.foundry.reason = Some(format!("Foundry · {error}"));
+                                live.foundry.reason =
+                                    Some(crate::i18n::tr_format!("Foundry · {error}", [error]));
                             }
                         }
                     }
@@ -440,7 +444,7 @@ impl Desktop {
                 live.disconnect_foundry();
                 live.foundry.dismissed = false;
                 live.foundry.state = State::Error;
-                live.foundry.reason = Some(format!("Foundry · {error}"));
+                live.foundry.reason = Some(crate::i18n::tr_format!("Foundry · {error}", [error]));
                 cx.notify();
                 return;
             }
@@ -467,20 +471,20 @@ impl Desktop {
     pub(super) fn foundry_card(&self, line: &Line, event: &Event, cx: &Context<Self>) -> Div {
         let id = line.id;
         let kind = match event.kind.as_str() {
-            "hero_point" => "Hero Point reroll",
-            "chat" => "Chat",
-            "roll" => "Dice roll",
-            "attack" => "Attack",
-            "damage" => "Damage",
-            "spell" => "Spell",
-            "check" => "Check",
-            "save" => "Save",
-            "initiative" => "Initiative",
-            "healing" => "Healing",
-            "encounter_start" | "encounter_end" => "Encounter",
-            "round" => "Round",
-            "turn" => "Turn",
-            _ => "Action",
+            "hero_point" => tr("Hero Point reroll"),
+            "chat" => tr("Chat"),
+            "roll" => tr("Dice roll"),
+            "attack" => tr("Attack"),
+            "damage" => tr("Damage"),
+            "spell" => tr("Spell"),
+            "check" => tr("Check"),
+            "save" => tr("Save (roll)"),
+            "initiative" => tr("Initiative"),
+            "healing" => tr("Healing"),
+            "encounter_start" | "encounter_end" => tr("Encounter"),
+            "round" => tr("Round"),
+            "turn" => tr("Turn"),
+            _ => tr("Action"),
         };
         let marker = matches!(
             event.kind.as_str(),
@@ -509,8 +513,9 @@ impl Desktop {
                             .text_sm()
                             .text_color(color(if marker { ENCOUNTER } else { FOUNDRY }))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(format!(
+                            .child(crate::i18n::tr_format!(
                                 "{} FoundryVTT · {kind}",
+                                [kind],
                                 if marker { "⚑" } else { "◆" }
                             )),
                     )
@@ -522,7 +527,7 @@ impl Desktop {
                     .when(!self.selection.active(), |row| {
                         row.child(
                             button(SharedString::from(format!("play-foundry-{id}")), "▶")
-                                .aria_label("Play recording at this event")
+                                .aria_label(tr("Play recording at this event"))
                                 .on_click(cx.listener(move |v, _, _, cx| {
                                     if let Some(line) = v.line(id).cloned() {
                                         v.play_line(line, false, cx);
@@ -533,7 +538,7 @@ impl Desktop {
                             icon_button(
                                 SharedString::from(format!("bin-foundry-{id}")),
                                 "bin.svg",
-                                "Bin Foundry event",
+                                tr("Bin Foundry event"),
                             )
                             .on_click(cx.listener(move |v, _, _, cx| v.bin_entry(id, true, cx))),
                         )

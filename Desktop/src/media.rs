@@ -123,7 +123,12 @@ pub fn run_ffmpeg(
         .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
         .args(args)
         .output()
-        .map_err(|error| io::Error::other(format!("FFmpeg could not start. {error}")))?;
+        .map_err(|error| {
+            io::Error::other(crate::i18n::tr_format!(
+                "FFmpeg could not start. {error}",
+                [error]
+            ))
+        })?;
     if !result.status.success() {
         return Err(
             io::Error::other(String::from_utf8_lossy(&result.stderr).trim().to_owned()).into(),
@@ -158,7 +163,10 @@ pub fn rewhisper(clip: Clip, settings: Settings) -> StorageResult<Review> {
 
 #[cfg(not(feature = "live-whisper"))]
 pub fn rewhisper(_: Clip, _: Settings) -> StorageResult<Review> {
-    Err(io::Error::other("This build does not include the Whisper decoder.").into())
+    Err(io::Error::other(crate::i18n::tr(
+        "This build does not include the Whisper decoder.",
+    ))
+    .into())
 }
 
 pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageResult<()> {
@@ -169,11 +177,11 @@ pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageRes
         "wav" => "pcm_s16le",
         "ogg" => "libvorbis",
         "flac" => "flac",
-        _ => return Err(io::Error::other("Unknown recording codec").into()),
+        _ => return Err(io::Error::other(crate::i18n::tr("Unknown recording codec")).into()),
     };
     let parent = output
         .parent()
-        .ok_or_else(|| io::Error::other("Missing audio output directory"))?;
+        .ok_or_else(|| io::Error::other(crate::i18n::tr("Missing audio output directory")))?;
     let staging = tempfile::tempdir_in(parent)?;
     let temporary = staging.path().join(format!("recording.{codec}"));
     let mut args: Vec<&std::ffi::OsStr> = Vec::new();
@@ -325,27 +333,27 @@ impl Player {
             return Ok(false);
         };
         if !status.success() {
-            return Err(io::Error::other(
+            return Err(io::Error::other(crate::i18n::tr(
                 "Could not play audio. Reconnect the output or choose another in Settings.",
-            ));
+            )));
         }
         if let Some(decoder) = &mut self.decoder {
             let Some(status) = decoder.try_wait()? else {
                 return Ok(false);
             };
             if !status.success() {
-                return Err(io::Error::other("FFmpeg could not decode this recording."));
+                return Err(io::Error::other(crate::i18n::tr(
+                    "FFmpeg could not decode this recording.",
+                )));
             }
         }
         if let Some(producer) = &self.producer {
             if !producer.is_finished() {
                 return Ok(false);
             }
-            self.producer
-                .take()
-                .unwrap()
-                .join()
-                .map_err(|_| io::Error::other("Audio playback stopped unexpectedly."))??;
+            self.producer.take().unwrap().join().map_err(|_| {
+                io::Error::other(crate::i18n::tr("Audio playback stopped unexpectedly."))
+            })??;
         }
         Ok(true)
     }
@@ -491,7 +499,9 @@ pub fn recording_duration(file: &Path) -> StorageResult<f64> {
             Some(fields.next()?.ok()? * 3600. + fields.next()?.ok()? * 60. + fields.next()?.ok()?)
         })
         .filter(|time| time.is_finite() && *time > 0.);
-    duration.ok_or_else(|| io::Error::other("Could not read the recording duration.").into())
+    duration.ok_or_else(|| {
+        io::Error::other(crate::i18n::tr("Could not read the recording duration.")).into()
+    })
 }
 
 enum Control {
@@ -608,7 +618,8 @@ fn open_discord(
     pcm: mpsc::Sender<Block>,
     ready: Option<mpsc::Sender<Source>>,
 ) -> io::Result<crate::mac_capture::AudioTap> {
-    let stream = stream.ok_or_else(|| io::Error::other("Choose Discord before recording."))?;
+    let stream = stream
+        .ok_or_else(|| io::Error::other(crate::i18n::tr("Choose Discord before recording.")))?;
     crate::mac_capture::AudioTap::open(
         stream,
         move || {
@@ -636,7 +647,9 @@ impl AudioInput {
         #[cfg(target_os = "macos")]
         let command = {
             if !source.mic() {
-                return Err(io::Error::other("Choose Discord in the macOS picker."));
+                return Err(io::Error::other(crate::i18n::tr(
+                    "Choose Discord in the macOS picker.",
+                )));
             }
             let mut helper = command("power-word-quill-media");
             helper.args(["mic", target.unwrap_or_default()]);
@@ -685,8 +698,9 @@ impl AudioInput {
         mut ready: Option<mpsc::Sender<Source>>,
     ) -> io::Result<Self> {
         let mut child = command.stdout(Stdio::piped()).spawn().map_err(|error| {
-            io::Error::other(format!(
+            io::Error::other(crate::i18n::tr_format!(
                 "Could not start {} capture. {error}",
+                [error],
                 source.name()
             ))
         })?;
@@ -736,9 +750,13 @@ fn wait_for_inputs(
     while !stopping.load(Ordering::Acquire) {
         if let Some(source) = ended() {
             return Err(io::Error::other(if source.mic() {
-                "Microphone did not start. Check microphone access and the selected input."
+                crate::i18n::tr(
+                    "Microphone did not start. Check microphone access and the selected input.",
+                )
             } else {
-                "Discord audio did not start. Stop sharing and choose the Discord window again."
+                crate::i18n::tr(
+                    "Discord audio did not start. Stop sharing and choose the Discord window again.",
+                )
             }));
         }
         if !need_mic && !need_discord {
@@ -748,8 +766,9 @@ fn wait_for_inputs(
             let source = if need_mic { "Microphone" } else { "Discord" };
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                format!(
-                    "{source} audio did not start within 10 seconds. Check recording permissions and devices."
+                crate::i18n::tr_format!(
+                    "{source} audio did not start within 10 seconds. Check recording permissions and devices.",
+                    [source]
                 ),
             ));
         }
@@ -758,9 +777,9 @@ fn wait_for_inputs(
             Ok(Source::Discord) => need_discord = false,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(io::Error::other(
+                return Err(io::Error::other(crate::i18n::tr(
                     "Audio capture ended during setup. Check recording permissions and devices.",
-                ));
+                )));
             }
         }
     }
@@ -830,7 +849,9 @@ impl Devices {
 fn pipewire_nodes() -> StorageResult<Vec<Value>> {
     let output = Command::new(tool("pw-dump")).output()?;
     if !output.status.success() {
-        return Err(io::Error::other("PipeWire could not list audio streams").into());
+        return Err(
+            io::Error::other(crate::i18n::tr("PipeWire could not list audio streams")).into(),
+        );
     }
     Ok(serde_json::from_slice(&output.stdout)?)
 }
@@ -905,13 +926,14 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
         };
         let metadata = match vault {
             Some(path) => match whisper.set_vault(&path) {
-                Ok(count) => format!(" · {count} vault names"),
-                Err(_) => " · Vault unavailable, continuing without hints".into(),
+                Ok(count) => crate::i18n::tr_format!(" · {count} vault names", [count]),
+                Err(_) => crate::i18n::tr(" · Vault unavailable, continuing without hints").into(),
             },
             None => String::new(),
         };
-        let _ = events.send(Event::Status(format!(
+        let _ = events.send(Event::Status(crate::i18n::tr_format!(
             "Whisper · {}{metadata}",
+            [metadata],
             whisper.acceleration().label()
         )));
         let _ = ready_tx.send(true);
@@ -924,7 +946,9 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
             };
             let Some(text) = whisper.decode(&packet.samples) else {
                 skipped("Whisper decode failed");
-                let _ = events.send(Event::Status("Whisper could not decode a segment".into()));
+                let _ = events.send(Event::Status(
+                    crate::i18n::tr("Whisper could not decode a segment").into(),
+                ));
                 continue;
             };
             let text = text.to_string_lossy().into_owned();
@@ -968,14 +992,17 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
     });
     if !ready_rx.recv().unwrap_or(false) {
         let _ = worker.join();
-        return Err(io::Error::other(format!("Whisper could not open this model with {}. Select Auto or CPU in Settings, or check the model.", selection.label())).into());
+        return Err(io::Error::other(crate::i18n::tr_format!("Whisper could not open this model with {}. Select Auto or CPU in Settings, or check the model.", [], selection.label())).into());
     }
     Ok((tx, worker))
 }
 
 #[cfg(not(feature = "live-whisper"))]
 fn decoder(_: &Plan, _: &UnboundedSender<Event>) -> StorageResult<Decoder> {
-    Err(io::Error::other("Build the desktop with the live-whisper feature to transcribe.").into())
+    Err(io::Error::other(crate::i18n::tr(
+        "Build the desktop with the live-whisper feature to transcribe.",
+    ))
+    .into())
 }
 
 #[cfg(any(test, feature = "live-whisper"))]
@@ -990,7 +1017,9 @@ fn record(
     commands: mpsc::Receiver<Control>,
 ) -> StorageResult<()> {
     if !plan.settings.model.is_file() {
-        return Err(io::Error::other("Choose a Whisper model in Settings.").into());
+        return Err(
+            io::Error::other(crate::i18n::tr("Choose a Whisper model in Settings.")).into(),
+        );
     }
     // Model loading precedes capture. Use a separate clock for the capture
     // timeline so model initialization never becomes silence in a recording.
@@ -1076,7 +1105,10 @@ fn record(
                     format!("{} · Whisper backlog", source.name()),
                 )));
                 let _ = events.send(Event::Status(
-                    "Whisper is behind live audio. The recording is still being saved.".into(),
+                    crate::i18n::tr(
+                        "Whisper is behind live audio. The recording is still being saved.",
+                    )
+                    .into(),
                 ));
             }
         }
@@ -1137,7 +1169,7 @@ fn record(
                 gates[0] = SpeechGate::default();
                 next_frame[0] = None;
                 let _ = events.send(Event::MicrophoneError(Some(
-                    "No microphone samples. Retrying…".into(),
+                    crate::i18n::tr("No microphone samples. Retrying…").into(),
                 )));
                 mic_error = true;
             }
@@ -1148,8 +1180,10 @@ fn record(
                 {
                     Ok(input) => mic = Some(input),
                     Err(error) => {
-                        let _ =
-                            events.send(Event::MicrophoneError(Some(format!("{error} Retrying…"))));
+                        let _ = events.send(Event::MicrophoneError(Some(crate::i18n::tr_format!(
+                            "{error} Retrying…",
+                            [error]
+                        ))));
                         mic_error = true;
                     }
                 }
@@ -1176,10 +1210,12 @@ fn record(
                 let status = match target {
                     Ok(Some(input)) => {
                         discord = Some(input);
-                        "Discord audio connected".into()
+                        crate::i18n::tr("Discord audio connected").into()
                     }
-                    Ok(None) => "Waiting for a Discord playback stream".into(),
-                    Err(error) => format!("Discord audio unavailable. {error}"),
+                    Ok(None) => crate::i18n::tr("Waiting for a Discord playback stream").into(),
+                    Err(error) => {
+                        crate::i18n::tr_format!("Discord audio unavailable. {error}", [error])
+                    }
                 };
                 if remote_error.as_ref() != Some(&status) {
                     let _ = events.send(Event::Status(status.clone()));
@@ -1189,7 +1225,7 @@ fn record(
             if let Err(error) = recorder.flush(anchor.elapsed().as_secs_f64() - paused) {
                 let _ = events.send(Event::Incident(Incident::new(
                     anchor.elapsed().as_secs_f64() - paused,
-                    "Recording could not be saved",
+                    crate::i18n::tr("Recording could not be saved"),
                 )));
                 fatal = Some(error);
                 break;

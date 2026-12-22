@@ -10,6 +10,7 @@ call_notes_backend = { path = "../Backend" }
 
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "6"
+fastrand = "2"
 gpui = { path = "../vendor/gpui/crates/gpui", default-features = false }
 gpui_platform = { path = "../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
 gpui-base = "=1.1.0"
@@ -23,7 +24,11 @@ uuid = { version = "1", features = ["serde", "v4"] }
 [features]
 live-whisper = ["call_notes_backend/whisper"]
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWorkspace", "NSAccessibility"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings"] }
 call-notes-wayland = { path = "../Linux" }
 wayland-sys = { version = "0.31.11", default-features = false, features = ["client", "dlopen"] }
 

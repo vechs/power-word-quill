@@ -139,7 +139,10 @@ impl Desktop {
             return;
         }
         if let Err(error) = panel.configure_listener(self.settings.listener_port()) {
-            self.error = Some(format!("MCP server unavailable. {error}"));
+            self.error = Some(crate::i18n::tr_format!(
+                "MCP server unavailable. {error}",
+                [error]
+            ));
         }
     }
 
@@ -151,7 +154,7 @@ impl Desktop {
         let start = self.assistant.listener.is_none();
         if start {
             if self.assistant.folder.is_none() {
-                self.error = Some("Select a campaign before starting the MCP server.".into());
+                self.error = Some(tr("Select a campaign before starting the MCP server.").into());
                 cx.notify();
                 return;
             }
@@ -161,7 +164,8 @@ impl Desktop {
                 .trim()
                 .parse::<std::num::NonZeroU16>()
             else {
-                self.error = Some("Choose a port between 1 and 65535 to start the server.".into());
+                self.error =
+                    Some(tr("Choose a port between 1 and 65535 to start the server.").into());
                 cx.notify();
                 return;
             };
@@ -171,7 +175,10 @@ impl Desktop {
         self.error = None;
         cx.notify();
         if let Err(error) = self.assistant.configure_listener(settings.listener_port()) {
-            self.error = Some(format!("MCP server unavailable. {error}"));
+            self.error = Some(crate::i18n::tr_format!(
+                "MCP server unavailable. {error}",
+                [error]
+            ));
             return;
         }
         // Start/stop is immediate. Save only these fields, leaving unrelated
@@ -179,7 +186,10 @@ impl Desktop {
         if let Err(error) = settings.save() {
             let _ = self.assistant.configure_listener(0);
             settings.mcp_enabled = false;
-            self.error = Some(format!("Server off. Could not save MCP settings. {error}"));
+            self.error = Some(crate::i18n::tr_format!(
+                "Server off. Could not save MCP settings. {error}",
+                [error]
+            ));
         }
         if let Some(Dialog::Settings { draft, .. }) = &mut self.dialog {
             draft.mcp_enabled = settings.mcp_enabled;
@@ -241,7 +251,8 @@ impl Desktop {
                 });
             let Some(line) = valid else {
                 self.error = Some(
-                    "This entry changed or was deleted. Discard the outdated suggestion.".into(),
+                    tr("This entry changed or was deleted. Discard the outdated suggestion.")
+                        .into(),
                 );
                 cx.notify();
                 return;
@@ -286,7 +297,7 @@ impl Desktop {
         let Some(input) = self.review_input(cx) else {
             return;
         };
-        self.assistant.review_plan = Some((input.clone(), "Estimating locally…".into(), 0));
+        self.assistant.review_plan = Some((input.clone(), tr("Estimating locally…").into(), 0));
         cx.notify();
         let copy = input.clone();
         let work = self
@@ -303,7 +314,7 @@ impl Desktop {
                         plan["answer"].as_str().unwrap_or_default().to_owned(),
                         plan["entries"].as_u64().unwrap_or(0),
                     ),
-                    Err(e) => (e, 0),
+                    Err(e) => (i18n::diagnostic(&e), 0),
                 };
                 v.assistant.review_plan = Some((input, text, entries));
                 cx.notify();
@@ -317,7 +328,7 @@ impl Desktop {
             return;
         }
         let Some(folder) = self.assistant.folder.clone() else {
-            self.error = Some("Select a campaign first.".into());
+            self.error = Some(tr("Select a campaign first.").into());
             cx.notify();
             return;
         };
@@ -374,9 +385,11 @@ impl Desktop {
                             input["key"] = json!(String::from_utf8_lossy(&secret));
                         }
                         Ok(None) => {
-                            return Err("Save an API key for this provider in Settings.".into());
+                            return Err(tr("Save an API key for this provider in Settings.").into());
                         }
-                        Err(_) => return Err("Unlock your desktop keyring and try again.".into()),
+                        Err(_) => {
+                            return Err(tr("Unlock your desktop keyring and try again.").into());
+                        }
                     }
                 }
                 runtime
@@ -400,10 +413,10 @@ impl Desktop {
                                 .collect();
                             value["answer"]
                                 .as_str()
-                                .unwrap_or("No response.")
+                                .unwrap_or(tr("No response."))
                                 .to_owned()
                         }
-                        Err(error) => error,
+                        Err(error) => i18n::diagnostic(&error),
                     };
                     view.assistant.result = Some(field(text, cx));
                     view.assistant.refresh();
@@ -432,14 +445,14 @@ impl Desktop {
                 .unwrap_or_default();
             let key = key.trim();
             if key.is_empty() || key.contains(char::is_whitespace) || key.len() > 4096 {
-                self.error = Some("Copy a valid single-line API key before saving.".into());
+                self.error = Some(tr("Copy a valid single-line API key before saving.").into());
                 cx.notify();
                 return;
             }
             key.to_owned()
         };
         self.error = None;
-        self.assistant.key_status = Some("Waiting for the keyring…".into());
+        self.assistant.key_status = Some(tr("Waiting for the keyring…").into());
         cx.notify();
         let url = format!("call-notes://ai/{provider}");
         let job = if clear {
@@ -448,15 +461,15 @@ impl Desktop {
             cx.write_credentials(&url, &provider, key.as_bytes())
         };
         cx.spawn(async move |this, cx| {
-            let result = job.await.map_err(|_| String::from("Unlock your desktop keyring and try again."));
+            let result = job.await.map_err(|_| String::from(tr("Unlock your desktop keyring and try again.")));
             let _ = this.update(cx, |v, cx| {
                 if !matches!(&v.dialog,Some(Dialog::Settings {draft,..}) if draft.assistant_provider == provider) {
                     return;
                 }
                 v.assistant.key_status = None;
                 match result {
-                    Ok(_) if clear => v.inform(format!("{provider} key removed."), cx),
-                    Ok(_) => v.inform(format!("{provider} key saved. Clear the key from your clipboard."), cx),
+                    Ok(_) if clear => v.inform(crate::i18n::tr_format!("{provider} key removed.", [provider]), cx),
+                    Ok(_) => v.inform(crate::i18n::tr_format!("{provider} key saved. Clear the key from your clipboard.", [provider]), cx),
                     Err(e) => v.error = Some(e),
                 }
                 cx.notify();
@@ -477,43 +490,43 @@ impl Desktop {
             .unwrap_or(&PROVIDERS[0]);
         let local = draft.assistant_provider == "ollama";
         let keyring = if cfg!(target_os = "macos") {
-            "Keychain"
+            tr("Keychain")
         } else if cfg!(windows) {
-            "Credential Manager"
+            tr("Credential Manager")
         } else {
-            "the desktop keyring"
+            tr("the desktop keyring")
         };
-        let provider_group = setting_group("Provider and model")
+        let provider_group = setting_group(tr("Provider and model"))
             .child(setting_row(
-                "Provider",
+                tr("Provider"),
                 self.picker(Menu::Provider, picker_button("ai-provider", *provider).w_full().justify_between(), cx),
             ))
             .child(setting_row(
-                "Model ID",
+                tr("Model ID"),
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(input("custom-model", model, "Model ID").min_w_0().flex_1())
-                    .child(self.picker(Menu::AssistantModel, picker_button("ai-model", "Models").flex_none(), cx)),
+                    .child(input("custom-model", model, tr("Model ID")).min_w_0().flex_1())
+                    .child(self.picker(Menu::AssistantModel, picker_button("ai-model", tr("Models")).flex_none(), cx)),
             ))
             .when(local, |g| {
-                g.child(label("Start Ollama with this model installed. Local inference shares memory and GPU resources with Whisper.").whitespace_normal())
+                g.child(label(tr("Start Ollama with this model installed. Local inference shares memory and GPU resources with Whisper.")).whitespace_normal())
             })
             .when(!local, |g| {
                 g.child(setting_row(
-                    "API key",
+                    tr("API key"),
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
                         .child(
-                            button("ai-key-save", "Store key from clipboard")
+                            button("ai-key-save", tr("Store key from clipboard"))
                                 .text_color(color(ACCENT))
                                 .on_click(cx.listener(|v, _, _, cx| v.save_key(false, cx))),
                         )
                         .child(
-                            button("ai-key-clear", "Forget key")
+                            button("ai-key-clear", tr("Forget key"))
                                 .text_color(color(DANGER))
                                 .on_click(cx.listener(|v, _, _, cx| v.save_key(true, cx))),
                         ),
@@ -523,16 +536,16 @@ impl Desktop {
                         self.assistant
                             .key_status
                             .clone()
-                            .unwrap_or_else(|| format!("Key changes take effect immediately in {keyring}.")),
+                            .unwrap_or_else(|| crate::i18n::tr_format!("Key changes take effect immediately in {keyring}.", [keyring])),
                     )
                     .whitespace_normal(),
                 )
             });
-        let context = setting_group("Context and tools")
+        let context = setting_group(tr("Context and tools"))
             .child(
                 option_switch(
                     "ai-history",
-                    "Include other sessions in this campaign",
+                    tr("Include other sessions in this campaign"),
                     draft.assistant_history,
                 )
                 .on_click(cx.listener(|v, _, _, cx| {
@@ -545,7 +558,7 @@ impl Desktop {
             .child(
                 option_switch(
                     "ai-refs",
-                    "Include active references",
+                    tr("Include active references"),
                     draft.assistant_references,
                 )
                 .on_click(cx.listener(|v, _, _, cx| {
@@ -558,9 +571,9 @@ impl Desktop {
             .child(self.stepper(Limit::Tools, draft, cx))
             .child(
                 label(if local {
-                    "Set the limit to zero for one request."
+                    tr("Set the limit to zero for one request.")
                 } else {
-                    "Each follow-up can cost extra. Set the limit to zero for one request."
+                    tr("Each follow-up can cost extra. Set the limit to zero for one request.")
                 })
                 .whitespace_normal(),
             );
@@ -573,29 +586,29 @@ impl Desktop {
     }
 
     pub(super) fn budget_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
-        setting_group("GPT-6.2 Sol review budgets")
-            .child(label("Set estimated spending limits for the Review Queue on this device. Ask and other models are excluded.").whitespace_normal())
+        setting_group(tr("GPT-6.2 Sol review budgets"))
+            .child(label(tr("Set estimated spending limits for the Review Queue on this device. Ask and other models are excluded.")).whitespace_normal())
             .child(self.stepper(Limit::Review, draft, cx))
             .child(self.stepper(Limit::Monthly, draft, cx))
-            .child(label("Set a limit to zero for unlimited spending. Estimates can differ from your provider’s bill.").whitespace_normal())
+            .child(label(tr("Set a limit to zero for unlimited spending. Estimates can differ from your provider’s bill.")).whitespace_normal())
     }
 
     fn stepper(&self, limit: Limit, draft: &Settings, cx: &Context<Self>) -> Div {
         let budget = |cents| {
             if cents == 0 {
-                "Unlimited".into()
+                tr("Unlimited").into()
             } else {
                 format!("US${:.2}", cents as f64 / 100.)
             }
         };
         let (title, value) = match limit {
             Limit::Tools => (
-                "Tool calls per question",
+                tr("Tool calls per question"),
                 draft.assistant_tool_limit.to_string(),
             ),
-            Limit::Review => ("Per review", budget(draft.sol_review_cents)),
+            Limit::Review => (tr("Per review"), budget(draft.sol_review_cents)),
             Limit::Monthly => (
-                "Per campaign per UTC month",
+                tr("Per campaign per UTC month"),
                 budget(draft.sol_monthly_cents),
             ),
         };
@@ -613,9 +626,9 @@ impl Desktop {
                             SharedString::from(format!("{title}-{delta}")),
                             icon,
                             if delta > 0 {
-                                "Increase limit"
+                                tr("Increase limit")
                             } else {
-                                "Decrease limit"
+                                tr("Decrease limit")
                             },
                         )
                         .on_click(cx.listener(move |v, _, _, cx| {
@@ -650,22 +663,22 @@ impl Desktop {
     pub(super) fn mcp_settings(&self, port: &Field, cx: &Context<Self>) -> Div {
         let running = self.assistant.listener.is_some();
         let available = self.assistant.folder.is_some();
-        setting_group("Local MCP server")
+        setting_group(tr("Local MCP server"))
             .child(
-                label("Streamable HTTP on this computer only. Clients with the bearer token can read this campaign and suggest edits. The built-in Assistant works with the server off.")
+                label(tr("Streamable HTTP on this computer only. Clients with the bearer token can read this campaign and suggest edits. The built-in Assistant works with the server off."))
                     .whitespace_normal(),
             )
-            .child(setting_row("Loopback port", input("mcp-port", port, "8080")))
+            .child(setting_row(tr("Loopback port"), input("mcp-port", port, "8080")))
             .child(div().flex().items_center().gap_2()
-                .child(label(if running { "Running" } else { "Server off" }).flex_1())
-                .child(button("mcp-toggle", if running { "Stop server" } else { "Start server" })
+                .child(label(if running { tr("Running") } else { tr("Server off") }).flex_1())
+                .child(button("mcp-toggle", if running { tr("Stop server") } else { tr("Start server") })
                     .bg(color(ACCENT)).text_color(color(BACKGROUND))
                     .when(!running && !available, |b| b.opacity(0.5).cursor_default())
                     .when(running || available, |b| b.on_click(cx.listener(|v, _, _, cx| v.toggle_mcp(cx))))))
             .child(label(if available {
-                "Start and Stop apply immediately. Save changes to update the port. Port 0 disables the server."
+                tr("Start and Stop apply immediately. Save changes to update the port. Port 0 disables the server.")
             } else {
-                "Choose a campaign to enable the server."
+                tr("Choose a campaign to enable the server.")
             }).whitespace_normal())
             .when_some(self.assistant.listener.as_ref(), |panel, listener| {
                 panel.child(
@@ -674,7 +687,7 @@ impl Desktop {
                         .items_center()
                         .justify_between()
                         .child(label(listener.url.clone()).text_color(color(ACCENT)))
-                        .child(button("mcp-copy", "Copy bearer token").on_click(cx.listener(|v, _, _, cx| {
+                        .child(button("mcp-copy", tr("Copy bearer token")).on_click(cx.listener(|v, _, _, cx| {
                             if let Some(listener) = &v.assistant.listener {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(listener.token.clone()));
                             }
@@ -685,19 +698,30 @@ impl Desktop {
 
     fn assistant_activity(&self, id: &'static str, cx: &Context<Self>) -> Option<Div> {
         let Some(progress) = self.assistant.progress.as_ref() else {
-            return self.assistant.busy.then(|| label("Working…"));
+            return self.assistant.busy.then(|| label(tr("Working…")));
         };
         let (status, stop) = match progress.tool_limit {
             Some(limit) => (
                 progress.tools.last().map_or_else(
-                    || "Waiting for provider…".into(),
-                    |name| format!("Tool {}/{limit} · {name}", progress.completed),
+                    || tr("Waiting for provider…").into(),
+                    |name| {
+                        crate::i18n::tr_format!(
+                            "Tool {}/{limit} · {name}",
+                            [limit, name],
+                            progress.completed
+                        )
+                    },
                 ),
-                "Stop after this request",
+                tr("Stop after this request"),
             ),
             None => (
-                format!("Reviewed {} of {}", progress.completed, progress.total),
-                "Stop after this batch",
+                crate::i18n::tr_format!(
+                    "Reviewed {} of {}",
+                    [],
+                    progress.completed,
+                    progress.total
+                ),
+                tr("Stop after this batch"),
             ),
         };
         Some(
@@ -712,7 +736,7 @@ impl Desktop {
                     button(
                         id,
                         if progress.stopped {
-                            "Stopping…"
+                            tr("Stopping…")
                         } else {
                             stop
                         },
@@ -738,9 +762,9 @@ impl Desktop {
         button(
             "ai-review",
             if queue.session.is_some() {
-                "Review session"
+                tr("Review session")
             } else {
-                "Review all sessions"
+                tr("Review all sessions")
             },
         )
         .when(!enabled, |button| {
@@ -764,12 +788,12 @@ impl Desktop {
     ) -> Option<Div> {
         if let Some(prompt) = &queue.review_prompt {
             let history = if queue.session.is_some() && self.settings.assistant_history {
-                ", matching history from other sessions"
+                tr(", matching history from other sessions")
             } else {
                 ""
             };
             let references = if self.settings.assistant_references {
-                ", matching active references"
+                tr(", matching active references")
             } else {
                 ""
             };
@@ -781,12 +805,13 @@ impl Desktop {
             });
             let local = self.settings.assistant_provider == "ollama";
             let cost = if local {
-                "This runs locally and may use significant resources."
+                tr("This runs locally and may use significant resources.")
             } else {
-                "This can use multiple paid requests."
+                tr("This can use multiple paid requests.")
             };
-            let disclosure = format!(
+            let disclosure = crate::i18n::tr_format!(
                 "Send {} queued entries and campaign context{history}{references} to {} · {}? {cost} Review suggestions in the Assistant before applying them.",
+                [history, references, cost],
                 queue.findings.len(),
                 self.settings.assistant_provider,
                 self.settings.assistant_model
@@ -807,9 +832,9 @@ impl Desktop {
                                 button(
                                     "review-force",
                                     if self.assistant.force_review {
-                                        "✓ Rerun unchanged"
+                                        tr("✓ Rerun unchanged")
                                     } else {
-                                        "Rerun unchanged"
+                                        tr("Rerun unchanged")
                                     },
                                 )
                                 .on_click(cx.listener(
@@ -822,7 +847,7 @@ impl Desktop {
                             .child(
                                 label(
                                     plan.map_or(
-                                        "Recalculate after editing instructions.",
+                                        tr("Recalculate after editing instructions."),
                                         |(_, text, _)| text.as_str(),
                                     )
                                     .to_owned(),
@@ -839,9 +864,9 @@ impl Desktop {
                             .child(div().flex_1().child(input(
                                 "review-instructions",
                                 prompt,
-                                "Optional review instructions",
+                                tr("Optional review instructions"),
                             )))
-                            .child(button("cancel-review", "Cancel").on_click(cx.listener(
+                            .child(button("cancel-review", tr("Cancel")).on_click(cx.listener(
                                 |v, _, window, cx| {
                                     if let Some(q) = &mut v.review_queue {
                                         q.review_prompt = None;
@@ -851,7 +876,7 @@ impl Desktop {
                                 },
                             )))
                             .child(
-                                button("review-estimate", "Estimate")
+                                button("review-estimate", tr("Estimate"))
                                     .on_click(cx.listener(|v, _, _, cx| v.estimate_review(cx))),
                             )
                             .when(plan.is_some_and(|(_, _, count)| *count > 0), |row| {
@@ -859,9 +884,9 @@ impl Desktop {
                                     button(
                                         "confirm-review",
                                         if local {
-                                            "Confirm local review"
+                                            tr("Confirm local review")
                                         } else {
-                                            "Confirm paid review"
+                                            tr("Confirm paid review")
                                         },
                                     )
                                     .on_click(cx.listener(
@@ -893,7 +918,7 @@ impl Desktop {
                         .whitespace_normal(),
                 )
                 .child(
-                    button("view-assistant", "View in Assistant").on_click(cx.listener(
+                    button("view-assistant", tr("View in Assistant")).on_click(cx.listener(
                         |v, _, _, cx| {
                             v.assistant.open = true;
                             v.close_review(cx);
@@ -937,26 +962,27 @@ impl Desktop {
         let provider = PROVIDERS
             .iter()
             .find(|(id, _, _)| *id == self.settings.assistant_provider)
-            .map_or("Provider", |(_, title, _)| *title);
+            .map_or(tr("Provider"), |(_, title, _)| *title);
         let scope = match self.session {
-            None => "all sessions",
+            None => tr("all sessions"),
             Some(_) if self.settings.assistant_history => {
-                "this session and related campaign history"
+                tr("this session and related campaign history")
             }
-            Some(_) => "this session",
+            Some(_) => tr("this session"),
         };
         let refs = if self.settings.assistant_references {
-            " and active references"
+            tr(" and active references")
         } else {
             ""
         };
         let cost = if self.settings.assistant_provider == "ollama" {
-            "Runs locally."
+            tr("Runs locally.")
         } else {
-            "API charges may apply."
+            tr("API charges may apply.")
         };
-        let disclosure = format!(
+        let disclosure = crate::i18n::tr_format!(
             "Ask shares the roster, cast and excerpts from {scope}{refs} with {provider}. Up to {} tool calls. {cost}",
+            [scope, refs, provider, cost],
             self.settings.assistant_tool_limit
         );
         let can_ask = panel.folder.is_some()
@@ -972,15 +998,16 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(gpui::img("raven.png").size(px(48.)).flex_none())
-                    .child(heading("Assistant").ml_1().flex_1())
+                    .child(self.magic.raven())
+                    .child(self.section_title(tr("Assistant")).ml_1().flex_1())
                     .child(
-                        tool_button("ai-settings", "settings.svg", "Assistant settings").on_click(
-                            cx.listener(|v, _, _, cx| v.settings_at(SettingsPage::Assistant, cx)),
-                        ),
+                        tool_button("ai-settings", "settings.svg", tr("Assistant settings"))
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.settings_at(SettingsPage::Assistant, cx)
+                            })),
                     )
                     .child(
-                        tool_button("hide-assistant", "close.svg", "Close assistant").on_click(
+                        tool_button("hide-assistant", "close.svg", tr("Close assistant")).on_click(
                             cx.listener(|v, _, window, cx| {
                                 v.assistant.open = false;
                                 window.focus(&v.focus, cx);
@@ -1010,9 +1037,9 @@ impl Desktop {
                             .items_center()
                             .justify_between()
                             .child(label(if cfg!(target_os = "macos") {
-                                "⌘ Enter to ask"
+                                tr("⌘ Enter to ask")
                             } else {
-                                "Ctrl+Enter to ask"
+                                tr("Ctrl+Enter to ask")
                             }))
                             .child(
                                 control("ai-ask")
@@ -1022,7 +1049,7 @@ impl Desktop {
                                     .bg(color(ACCENT))
                                     .text_color(color(BACKGROUND))
                                     .child(glyph("send.svg", 14., BACKGROUND))
-                                    .child("Ask")
+                                    .child(tr("Ask"))
                                     .when(!can_ask, |b| {
                                         b.opacity(0.45).cursor_default().tab_stop(false)
                                     })
@@ -1048,9 +1075,9 @@ impl Desktop {
                 |body| {
                     body.child(
                     label(if panel.folder.is_some() {
-                        "Ask about a character, a past decision or a passage in your references."
+                        tr("Ask about a character, a past decision or a passage in your references.")
                     } else {
-                        "Choose a campaign to ask a question."
+                        tr("Choose a campaign to ask a question.")
                     })
                     .whitespace_normal(),
                 )
@@ -1081,7 +1108,7 @@ impl Desktop {
                             12.,
                             ACCENT,
                         ))
-                        .child(format!("Tool calls · {}", tools.len()))
+                        .child(crate::i18n::tr_format!("Tool calls · {}", [], tools.len()))
                         .aria_expanded(panel.show_tools)
                         .on_click(cx.listener(|v, _, _, cx| {
                             v.assistant.show_tools = !v.assistant.show_tools;
@@ -1097,7 +1124,7 @@ impl Desktop {
                     div()
                         .flex_none()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(format!("Suggested edits · {}", panel.suggestions.len())),
+                        .child(crate::i18n::tr_format!("Suggested edits · {}", [], panel.suggestions.len())),
                 )
                 .children(panel.suggestions.iter().map(|item| {
                     let line = self.transcript.as_ref().and_then(|data| {
@@ -1155,12 +1182,12 @@ impl Desktop {
                 )
             })
             .child(
-                label(format!("Before · {}", item.before))
+                label(crate::i18n::tr_format!("Before · {}", [], item.before))
                     .whitespace_normal()
                     .text_color(color(DANGER)),
             )
             .child(
-                label(format!("After · {}", item.after))
+                label(crate::i18n::tr_format!("After · {}", [], item.after))
                     .whitespace_normal()
                     .text_color(color(ACCENT)),
             )
@@ -1170,12 +1197,12 @@ impl Desktop {
                     .flex()
                     .gap_2()
                     .when(valid, |row| {
-                        row.child(button("ai-accept", "✓ Accept").on_click(
+                        row.child(button("ai-accept", tr("✓ Accept")).on_click(
                             cx.listener(move |v, _, _, cx| v.resolve_suggestion(id, true, cx)),
                         ))
                     })
-                    .when(!valid, |row| row.child(label("Out of date")))
-                    .child(button("ai-reject", "✗ Reject").on_click(
+                    .when(!valid, |row| row.child(label(tr("Out of date"))))
+                    .child(button("ai-reject", tr("✗ Reject")).on_click(
                         cx.listener(move |v, _, _, cx| v.resolve_suggestion(id, false, cx)),
                     )),
             )

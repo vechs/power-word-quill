@@ -17,13 +17,13 @@ pub(super) enum SettingsPage {
 impl SettingsPage {
     fn title(self) -> &'static str {
         match self {
-            Self::General => "General",
-            Self::Theme => "Theme",
-            Self::Hotkeys => "Hotkeys",
-            Self::Audio => "Audio",
+            Self::General => tr("General"),
+            Self::Theme => tr("Theme"),
+            Self::Hotkeys => tr("Hotkeys"),
+            Self::Audio => tr("Audio"),
             Self::Discord => "Discord",
-            Self::Assistant => "Assistant",
-            Self::Budgets => "Budgets",
+            Self::Assistant => tr("Assistant"),
+            Self::Budgets => tr("Budgets"),
             Self::Mcp => "MCP",
         }
     }
@@ -56,9 +56,9 @@ impl PathTarget {
             multiple: false,
             prompt: Some(
                 if self == Self::Model {
-                    "Choose model"
+                    tr("Choose model")
                 } else {
-                    "Choose folder"
+                    tr("Choose folder")
                 }
                 .into(),
             ),
@@ -125,6 +125,8 @@ pub(super) fn option_switch(id: &'static str, title: &'static str, enabled: bool
         .justify_between()
         .items_center()
         .gap_2()
+        .role(Role::Switch)
+        .aria_label(title)
         .aria_toggled(enabled.into())
         .child(title)
         .child(
@@ -192,12 +194,16 @@ impl Desktop {
                             field.update(cx, |f, cx| f.emplace(path, cx));
                             view.error = None;
                         } else {
-                            view.error = Some("Choose a path with a valid Unicode name.".into());
+                            view.error =
+                                Some(tr("Choose a path with a valid Unicode name.").into());
                         }
                     }
                     Ok(None) => return,
                     Err(error) => {
-                        view.error = Some(format!("Could not open the system picker. {error}"))
+                        view.error = Some(crate::i18n::tr_format!(
+                            "Could not open the system picker. {error}",
+                            [error]
+                        ))
                     }
                 }
                 cx.notify();
@@ -208,9 +214,21 @@ impl Desktop {
 
     pub(super) fn path_row(&self, target: PathTarget, value: &Field, cx: &Context<Self>) -> Div {
         let (id, hint, title) = match target {
-            PathTarget::Transcripts => ("transcript-path", "Transcripts folder", "Choose folder…"),
-            PathTarget::Vault => ("vault-path", "Optional vault folder", "Choose folder…"),
-            PathTarget::Model => ("model-path", "Bundled Whisper model", "Choose file…"),
+            PathTarget::Transcripts => (
+                "transcript-path",
+                tr("Transcripts folder"),
+                tr("Choose folder…"),
+            ),
+            PathTarget::Vault => (
+                "vault-path",
+                tr("Optional vault folder"),
+                tr("Choose folder…"),
+            ),
+            PathTarget::Model => (
+                "model-path",
+                tr("Bundled Whisper model"),
+                tr("Choose file…"),
+            ),
         };
         let clear = value.clone();
         let browse = if target == PathTarget::Model {
@@ -240,9 +258,9 @@ impl Desktop {
                         "clear-path",
                         "close.svg",
                         if target == PathTarget::Vault {
-                            "Disconnect vault on save"
+                            tr("Disconnect vault on save")
                         } else {
-                            "Use the bundled model"
+                            tr("Use the bundled model")
                         },
                     )
                     .on_click(cx.listener(move |_, _, _, cx| {
@@ -258,46 +276,90 @@ impl Desktop {
             return None;
         };
         Some(
-            div()
-                .flex()
-                .flex_none()
-                .p_1()
-                .gap_1()
-                .rounded_lg()
-                .bg(color(BACKGROUND))
-                .children(
-                    [
-                        SettingsPage::General,
-                        SettingsPage::Theme,
-                        SettingsPage::Hotkeys,
-                        SettingsPage::Audio,
-                        SettingsPage::Discord,
-                        SettingsPage::Assistant,
-                        SettingsPage::Budgets,
-                        SettingsPage::Mcp,
-                    ]
-                    .into_iter()
-                    .map(|tab| {
-                        button(tab.title(), tab.title())
-                            .px_1()
-                            .flex_1()
-                            .text_center()
-                            .text_color(color(MUTED))
-                            .bg(color(BACKGROUND))
-                            .aria_selected(tab == *page)
-                            .when(tab == *page, |b| {
-                                b.bg(color(BORDER)).text_color(color(TEXT))
-                            })
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                if let Some(Dialog::Settings { page, .. }) = &mut v.dialog {
-                                    *page = tab;
-                                    v.cancel_recording_key(cx);
-                                    cx.notify();
-                                }
-                            }))
-                    }),
-                ),
+            div().flex_none().child(
+                div()
+                    .id("settings-tabs")
+                    .role(Role::TabList)
+                    .flex()
+                    .flex_wrap()
+                    .flex_none()
+                    .p_1()
+                    .gap_1()
+                    .rounded_lg()
+                    .bg(color(BACKGROUND))
+                    .children(
+                        [
+                            SettingsPage::General,
+                            SettingsPage::Theme,
+                            SettingsPage::Hotkeys,
+                            SettingsPage::Audio,
+                            SettingsPage::Discord,
+                            SettingsPage::Assistant,
+                            SettingsPage::Budgets,
+                            SettingsPage::Mcp,
+                        ]
+                        .into_iter()
+                        .map(|tab| {
+                            button(tab.id(), tab.title())
+                                .role(Role::Tab)
+                                .px_2()
+                                .flex_auto()
+                                .text_center()
+                                .text_color(color(MUTED))
+                                .bg(color(BACKGROUND))
+                                .aria_selected(tab == *page)
+                                .when(tab == *page, |b| {
+                                    b.bg(color(BORDER)).text_color(color(TEXT))
+                                })
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    if let Some(Dialog::Settings { page, .. }) = &mut v.dialog {
+                                        *page = tab;
+                                        v.cancel_recording_key(cx);
+                                        cx.notify();
+                                    }
+                                }))
+                        }),
+                    ),
+            ),
         )
+    }
+
+    fn accessibility_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
+        type Toggle = fn(&mut Settings) -> &mut bool;
+        let options: [(&str, &str, bool, Toggle); 4] = [
+            ("contrast", tr("High contrast"), draft.high_contrast, |s| {
+                &mut s.high_contrast
+            }),
+            (
+                "large-dialogue",
+                tr("Larger transcript text"),
+                draft.large_dialogue,
+                |s| &mut s.large_dialogue,
+            ),
+            (
+                "keep-notices",
+                tr("Keep notices visible"),
+                draft.keep_notices,
+                |s| &mut s.keep_notices,
+            ),
+            (
+                "reduce-motion",
+                tr("Reduce motion"),
+                draft.reduce_motion,
+                |s| &mut s.reduce_motion,
+            ),
+        ];
+        setting_group(tr("Accessibility")).children(options.into_iter().map(
+            |(id, label, enabled, toggle)| {
+                option_switch(id, label, enabled).on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                        let value = toggle(draft);
+                        *value = !*value;
+                        cx.notify();
+                    }
+                }))
+            },
+        ))
     }
 
     pub(super) fn settings_form(&self, cx: &Context<Self>) -> Div {
@@ -322,30 +384,36 @@ impl Desktop {
             SettingsPage::Hotkeys => self.hotkey_settings(draft, recorder, cx),
             SettingsPage::Theme => self.theme_settings(draft, custom_fields, cx),
             SettingsPage::General => form
+                .child(setting_row(tr("Language"),self.picker(
+                    Menu::Language,
+                    picker_button("language", i18n::name(&draft.language)).w_full().justify_between(),
+                    cx,
+                )))
+                .child(self.accessibility_settings(draft,cx))
                 .child(
-                    setting_group("Transcript folder")
+                    setting_group(tr("Transcript folder"))
                         .child(self.path_row(PathTarget::Transcripts, root, cx))
-                        .child(label("Saving a new location moves your campaign folders there.").whitespace_normal()),
+                        .child(label(tr("Saving a new location moves your campaign folders there.")).whitespace_normal()),
                 )
                 .child(
-                    setting_group("Campaigns")
-                        .when(self.campaigns.is_empty(), |g| g.child(label("Create a campaign from the Campaigns menu.")))
+                    setting_group(tr("Campaigns"))
+                        .when(self.campaigns.is_empty(), |g| g.child(label(tr("Create a campaign from the Campaigns menu."))))
                         .when(!self.campaigns.is_empty(), |g| {
                             g.child(setting_row(
-                                "Campaign settings",
+                                tr("Campaign settings"),
                                 self.picker(
                                     Menu::EditCampaign,
-                                    picker_button("edit-any-campaign", "Edit campaign…").w_full().justify_between(),
+                                    picker_button("edit-any-campaign", tr("Edit campaign…")).w_full().justify_between(),
                                     cx,
                                 ),
                             ))
                         })
-                        .child(label("Manage Discord members, the Obsidian vault and FoundryVTT for each campaign.").whitespace_normal()),
+                        .child(label(tr("Manage Discord members, the Obsidian vault and FoundryVTT for each campaign.")).whitespace_normal()),
                 )
                 .child(
-                    setting_group("Editing")
+                    setting_group(tr("Editing"))
                         .child(setting_row(
-                            "Submit edits with",
+                            tr("Submit edits with"),
                             self.picker(
                                 Menu::SubmitKey,
                                 picker_button("submit-key", if draft.shift_submits { "Shift+Enter" } else { "Enter" })
@@ -355,14 +423,14 @@ impl Desktop {
                             ),
                         ))
                         .child(label(if draft.shift_submits {
-                            "Enter adds a new line."
+                            tr("Enter adds a new line.")
                         } else {
-                            "Shift+Enter adds a new line."
+                            tr("Shift+Enter adds a new line.")
                         })),
                 ),
             SettingsPage::Audio => form
                 .child(
-                    setting_group("Audio devices")
+                    setting_group(tr("Audio devices"))
                         .child(self.device_picker(true, draft, cx))
                         .child(self.device_picker(false, draft, cx))
                         .when_some(self.device_prompt().filter(|_|self.dismissed_device.is_none()), |g, error| {
@@ -371,57 +439,57 @@ impl Desktop {
                             }))
                         })
                         .child(setting_row(
-                            "Recording format",
+                            tr("Recording format"),
                             self.picker(
                                 Menu::Codec,
                                 picker_button("audio-codec", draft.codec.to_uppercase()).w_full().justify_between(),
                                 cx,
                             ),
                         ))
-                        .child(label("Output controls Power Word Quill playback. Existing recordings keep their format.").whitespace_normal()),
+                        .child(label(tr("Output controls Power Word Quill playback. Existing recordings keep their format.")).whitespace_normal()),
                 )
                 .child(
-                    setting_group("Playback").child(
+                    setting_group(tr("Playback")).child(
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child("Skip back")
+                            .child(tr("Skip back"))
                             .child(input("playback-backward", backward, "10").w(px(58.)))
-                            .child(label("seconds"))
+                            .child(label("s"))
                             .child(div().flex_1())
-                            .child("Skip forward")
+                            .child(tr("Skip forward"))
                             .child(input("playback-forward", forward, "30").w(px(58.)))
-                            .child(label("seconds")),
+                            .child(label("s")),
                     ),
                 )
                 .child(
                     setting_group("Whisper")
                         .child(setting_row(
-                            "Acceleration",
+                            tr("Acceleration"),
                             self.picker(
                                 Menu::Acceleration,
-                                picker_button("whisper-backend", draft.acceleration.clone()).w_full().justify_between(),
+                                picker_button("whisper-backend", tr(&draft.acceleration).to_owned()).w_full().justify_between(),
                                 cx,
                             ),
                         ))
                         .child(self.path_row(PathTarget::Model, model, cx)),
                 ),
             SettingsPage::Discord => form.child(
-                setting_group("Ignored Discord speakers")
-                    .child(label("Use the exact Discord display name. Ignored voices remain audible in the recording.").whitespace_normal())
+                setting_group(tr("Ignored Discord speakers"))
+                    .child(label(tr("Use the exact Discord display name. Ignored voices remain audible in the recording.")).whitespace_normal())
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(input("ignored-name", ignored, "Discord display name").flex_1().min_w_0())
-                            .child(tool_button("add-ignored", "add.svg", "Ignore speaker").on_click(cx.listener(|v, _, _, cx| v.add_ignored(cx)))),
+                            .child(input("ignored-name", ignored, tr("Discord display name")).flex_1().min_w_0())
+                            .child(tool_button("add-ignored", "add.svg", tr("Ignore speaker")).on_click(cx.listener(|v, _, _, cx| v.add_ignored(cx)))),
                     )
-                    .when(draft.ignored.is_empty(), |g| g.child(label("No ignored speakers")))
+                    .when(draft.ignored.is_empty(), |g| g.child(label(tr("No ignored speakers"))))
                     .children(draft.ignored.iter().enumerate().map(|(index, name)| {
                         div().flex().items_center().justify_between().child(name.clone()).child(
-                            tool_button(("remove-ignored", index), "remove.svg", "Stop ignoring this speaker").on_click(cx.listener(move |v, _, _, cx| {
+                            tool_button(("remove-ignored", index), "remove.svg", tr("Stop ignoring this speaker")).on_click(cx.listener(move |v, _, _, cx| {
                                 if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog
                                     && index < draft.ignored.len()
                                 {
@@ -432,7 +500,7 @@ impl Desktop {
                         )
                     }))
                     .child(
-                        option_switch("skip-unidentified", "Skip unidentified Discord audio", draft.skip_unidentified).on_click(cx.listener(
+                        option_switch("skip-unidentified", tr("Skip unidentified Discord audio"), draft.skip_unidentified).on_click(cx.listener(
                             |v, _, _, cx| {
                                 if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
                                     draft.skip_unidentified = !draft.skip_unidentified;
@@ -441,7 +509,7 @@ impl Desktop {
                             },
                         )),
                     )
-                    .child(label("Applies while the ignore list has names.").whitespace_normal()),
+                    .child(label(tr("Applies while the ignore list has names.")).whitespace_normal()),
             ),
             SettingsPage::Assistant => self.assistant_settings(draft, assistant_model, cx),
             SettingsPage::Budgets => self.budget_settings(draft, cx),

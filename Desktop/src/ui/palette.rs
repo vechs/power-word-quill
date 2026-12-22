@@ -159,6 +159,55 @@ fn contrast(a: u32, b: u32) -> f32 {
 }
 
 impl Palette {
+    pub(super) fn high_contrast(light: bool) -> Self {
+        // Keep selected rows discernible without relying on accent hue alone.
+        let mut p = if light {
+            Self::new(
+                Inks(0xffffff, 0x000000, 0x002689, 0x590070),
+                true,
+                Some(0x800000),
+            )
+        } else {
+            Self::new(
+                Inks(0x000000, 0xffffff, 0xffea4b, 0x83ffff),
+                false,
+                Some(0xffadad),
+            )
+        };
+        p.muted = p.text;
+        p.foundry = p.secondary;
+        p.encounter = p.accent;
+        p
+    }
+
+    pub(super) fn disco(self, phase: f32, light: bool) -> Self {
+        let rainbow = |offset: f32| {
+            let channel = |shift: f32| {
+                let wave = ((phase + offset + shift) * std::f32::consts::TAU).cos();
+                if light {
+                    (95. + 95. * wave) as u32
+                } else {
+                    (182. + 73. * wave) as u32
+                }
+            };
+            channel(0.) << 16 | channel(-1. / 3.) << 8 | channel(1. / 3.)
+        };
+        Self::new(
+            Inks(self.paper, self.text, rainbow(0.), rainbow(0.25)),
+            light,
+            Some(self.danger),
+        )
+    }
+
+    pub(super) fn arcade(light: bool) -> Self {
+        let inks = if light {
+            Inks(0xfff3cd, 0x251a51, 0x7322ac, 0xac143f)
+        } else {
+            Inks(0x141335, 0xfff6df, 0x5df7e9, 0xffcf54)
+        };
+        Self::new(inks, light, None)
+    }
+
     fn new(Inks(paper, body, die, quill): Inks, light: bool, warning: Option<u32>) -> Self {
         let (ink, page) = if light { (0, 0xffffff) } else { (0xffffff, 0) };
         // A user-provided Base16 palette may be low contrast. Keep all surfaces
@@ -312,6 +361,26 @@ pub(super) fn resolve(name: &str, light: bool, colours: CustomTheme) -> (Theme, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_contrast_controls_and_labels_reach_seven_to_one() {
+        for light in [true, false] {
+            let p = Palette::high_contrast(light);
+            for surface in [p.paper, p.sidebar, p.panel, p.selected, p.border] {
+                for ink in [
+                    p.text,
+                    p.muted,
+                    p.accent,
+                    p.secondary,
+                    p.danger,
+                    p.foundry,
+                    p.encounter,
+                ] {
+                    assert!(contrast(ink, surface) >= 7., "{ink:x} against {surface:x}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn hex_requires_six_rgb_digits_with_an_optional_hash() {

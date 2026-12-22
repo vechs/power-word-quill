@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod i18n;
 #[cfg(target_os = "macos")]
 mod mac_capture;
 mod media;
@@ -59,6 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |app: &mut App| {
             gpui_base::init(app);
+            ui::init_motion(app);
             app.bind_keys([
                 KeyBinding::new("tab", NextControl, Some("PowerWordQuill")),
                 KeyBinding::new("shift-tab", PreviousControl, Some("PowerWordQuill")),
@@ -239,6 +241,9 @@ fn icons() -> Icons {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M5 8h1m-1 3h1m-1 3h1"/></svg>"#,
         ),
         ("die.svg", include_str!("../assets/die.svg")),
+        outline!("crack.svg", r#"<path stroke-width="1.3" d="M14 0 10 4l3 1-2 2M10 24l2-5-2-1 2-2"/>"#),
+        ("shades.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path d="M6 19 35 17 35 19 30 20Q29 26 23 26Q19 26 18 21L16 21Q15 26 10 25Q7 24 7 21L6 21Z"/></svg>"#),
+        ("d20.svg", include_str!("../assets/d20.svg")),
         ("quill.svg", include_str!("../assets/quill.svg")),
         outline!("check.svg", r#"<path d="m4 12 5 5L20 6"/>"#),
         (

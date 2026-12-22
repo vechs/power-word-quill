@@ -67,9 +67,9 @@ impl Desktop {
         button(
             SharedString::from(format!("active-{id}")),
             if document.active {
-                "ACTIVE"
+                tr("ACTIVE")
             } else {
-                "INACTIVE"
+                tr("INACTIVE")
             },
         )
         .flex_none()
@@ -78,7 +78,11 @@ impl Desktop {
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(color(if document.active { ACCENT } else { MUTED }))
         .aria_toggled(document.active.into())
-        .aria_label(format!("Include {} in suggestions", document.title))
+        .aria_label(crate::i18n::tr_format!(
+            "Include {} in suggestions",
+            [],
+            document.title
+        ))
         .on_click(cx.listener(move |v, _, _, cx| {
             if v.importing_references {
                 return;
@@ -112,7 +116,7 @@ impl Desktop {
                         tool_button(
                             "back-references",
                             "back.svg",
-                            "Back to references (Backspace)",
+                            tr("Back to references (Backspace)"),
                         )
                         .on_click(cx.listener(|v, _, window, cx| {
                             v.reference_reader.article = None;
@@ -121,9 +125,9 @@ impl Desktop {
                         })),
                     )
                 })
-                .child(heading("References").flex_1())
+                .child(self.section_title(tr("References")).flex_1())
                 .child(
-                    tool_button("import-reference", "import.svg", "Import documents")
+                    tool_button("import-reference", "import.svg", tr("Import documents"))
                         .on_click(cx.listener(|v, _, _, cx| v.import_references(cx))),
                 ),
         );
@@ -163,13 +167,13 @@ impl Desktop {
                                 )
                             })
                             .when_some(section.page, |card, p| {
-                                card.child(label(format!("PDF page {p}")))
+                                card.child(label(crate::i18n::tr_format!("PDF page {p}", [p])))
                             }),
                     ),
             );
         }
         if self.references.documents.is_empty() {
-            return panel.child(label("Import a PDF, DOCX or Markdown document."));
+            return panel.child(label(tr("Import a PDF, DOCX or Markdown document.")));
         }
         let query = self.search.read(cx).as_str().trim().to_lowercase();
         panel.child(
@@ -223,9 +227,9 @@ impl Desktop {
                                     "chevron-right.svg"
                                 },
                                 if expanded {
-                                    "Collapse document"
+                                    tr("Collapse document")
                                 } else {
-                                    "Expand document"
+                                    tr("Expand document")
                                 },
                             )
                             .aria_expanded(expanded)
@@ -245,7 +249,7 @@ impl Desktop {
                                 .px_1()
                                 .whitespace_normal()
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .aria_label(format!("Rename {title}"))
+                                .aria_label(crate::i18n::tr_format!("Rename {title}", [title]))
                                 .on_click(cx.listener(move |v, event: &ClickEvent, window, cx| {
                                     if (event.click_count() == 2 || event.is_keyboard())
                                         && !v.importing_references

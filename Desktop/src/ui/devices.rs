@@ -73,12 +73,12 @@ impl Desktop {
                 (
                     self.settings.input_device.as_ref(),
                     &devices.inputs,
-                    "Microphone",
+                    tr("Microphone"),
                 ),
                 (
                     self.settings.output_device.as_ref(),
                     &devices.outputs,
-                    "Playback output",
+                    tr("Playback output"),
                 ),
             ]
             .into_iter()
@@ -89,8 +89,9 @@ impl Desktop {
             })
             .collect::<Vec<_>>();
             if !missing.is_empty() {
-                return Some(format!(
+                return Some(crate::i18n::tr_format!(
                     "{} unavailable. Reconnect or select another device.",
+                    [],
                     missing.join(" and ")
                 ));
             }
@@ -98,30 +99,30 @@ impl Desktop {
         self.mic_error.clone().or_else(|| {
             self.device_error
                 .as_ref()
-                .map(|e| format!("Cannot monitor audio devices. {e}"))
+                .map(|e| crate::i18n::tr_format!("Cannot monitor audio devices. {e}", [e]))
         })
     }
 
     pub(super) fn device_picker(&self, input: bool, draft: &Settings, cx: &Context<Self>) -> Div {
         let (title, menu, selected, devices) = if input {
             (
-                "Microphone input",
+                tr("Microphone input"),
                 Menu::InputDevice,
                 &draft.input_device,
                 self.devices.as_ref().map(|d| &d.inputs),
             )
         } else {
             (
-                "Playback output",
+                tr("Playback output"),
                 Menu::OutputDevice,
                 &draft.output_device,
                 self.devices.as_ref().map(|d| &d.outputs),
             )
         };
-        let current = selected.as_ref().map_or("System default", |target| {
+        let current = selected.as_ref().map_or(tr("System default"), |target| {
             devices
                 .and_then(|list| list.get(target))
-                .map_or("Unavailable", String::as_str)
+                .map_or(tr("Unavailable"), String::as_str)
         });
         setting_row(
             title,

@@ -91,7 +91,7 @@ pub struct CaptureSource;
 #[cfg(windows)]
 impl CaptureSource {
     pub fn label(self) -> &'static str {
-        "Discord window"
+        crate::i18n::tr("Discord window")
     }
 }
 
@@ -111,8 +111,9 @@ impl Capture {
         if !result.status.success() {
             let detail = String::from_utf8_lossy(&result.stderr);
             let message = if detail.trim().is_empty() {
-                format!(
+                crate::i18n::tr_format!(
                     "Discord window capture could not start ({}).",
+                    [],
                     result.status
                 )
             } else {

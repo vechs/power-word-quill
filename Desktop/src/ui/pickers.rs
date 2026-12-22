@@ -398,7 +398,7 @@ impl Desktop {
                 )
                 .when(choice.bin_session.is_some(), |row| {
                     row.child(
-                        tool_button(("choice-bin", index), "bin.svg", "Bin session")
+                        tool_button(("choice-bin", index), "bin.svg", tr("Bin session"))
                             .tab_stop(false)
                             .when(active && picker.cursor.bin, |b| {
                                 b.bg(color(BORDER)).aria_active_descendant()
@@ -443,17 +443,17 @@ impl Desktop {
             }))
             .when_some(picker.cursor.actor_filter.as_ref(), |list, filter| {
                 let text = if filter.query.is_empty() {
-                    "Type to filter actors…".to_owned()
+                    tr("Type to filter actors…").to_owned()
                 } else {
-                    format!("Filter · {}", filter.query)
+                    crate::i18n::tr_format!("Filter · {}", [], filter.query)
                 };
                 list.child(label(text).px_2().py_1().truncate())
             })
             .when(count == 0, |list| {
                 let message = if picker.cursor.actor_filter.is_some() {
-                    "No matching actors"
+                    tr("No matching actors")
                 } else {
-                    "Add channel members in Campaign Settings."
+                    tr("Add channel members in Campaign Settings.")
                 };
                 list.child(label(message).p_2().whitespace_normal())
             })
@@ -476,9 +476,9 @@ impl Desktop {
             })
             .when(picker.menu == Menu::TranscriptActions, |list| {
                 list.child(
-                    label(concat!(
-                        "ZIP includes members, actors, full references, audio and JSONL history, ",
-                        "including hidden entries."
+                    label(format!("{}{}",
+                        tr("ZIP includes members, actors, full references, audio and JSONL history, "),
+                        tr("including hidden entries.")
                     ))
                     .px_2()
                     .py_1()
@@ -562,7 +562,7 @@ impl Desktop {
                     let label = if menu == Menu::Codec {
                         value.to_uppercase()
                     } else {
-                        value.to_owned()
+                        tr(value).to_owned()
                     };
                     choices.push(
                         Choice::new(label, move |v, _, cx| {
@@ -590,7 +590,7 @@ impl Desktop {
                         .current(self.active == Some(id)),
                     );
                 }
-                let mut new = Choice::new("New Campaign", |v, window, cx| {
+                let mut new = Choice::new(tr("New Campaign"), |v, window, cx| {
                     v.campaign_dialog(None, window, cx)
                 });
                 new.separator = true;
@@ -598,7 +598,7 @@ impl Desktop {
             }
             Menu::Sessions => {
                 choices.push(
-                    Choice::new("All sessions", |v, _, cx| v.pick_session(None, cx))
+                    Choice::new(tr("All sessions"), |v, _, cx| v.pick_session(None, cx))
                         .current(self.session.is_none()),
                 );
                 for session in self.transcript.iter().flat_map(|data| &data.sessions) {
@@ -616,13 +616,13 @@ impl Desktop {
             Menu::Sources => {
                 if self.live.is_none() && matches!(self.capture, CaptureState::Ready) {
                     for &source in &self.sources {
-                        choices.push(Choice::new(source.label(), move |v, _, cx| {
+                        choices.push(Choice::new(tr(source.label()), move |v, _, cx| {
                             v.share(source, cx)
                         }));
                     }
                 }
                 if matches!(self.capture, CaptureState::Sharing(_)) {
-                    choices.push(Choice::new("Stop sharing", |v, _, _| {
+                    choices.push(Choice::new(tr("Stop sharing"), |v, _, _| {
                         if let Some(stop) = v.stop_capture.take() {
                             v.capture = CaptureState::Stopping;
                             let _ = stop.send(());
@@ -630,7 +630,7 @@ impl Desktop {
                     }));
                 }
                 #[cfg(not(target_os = "macos"))]
-                choices.push(Choice::new("Refresh sharing sources", |v, _, cx| {
+                choices.push(Choice::new(tr("Refresh sharing sources"), |v, _, cx| {
                     v.refresh_sources(cx)
                 }));
                 if self.live.is_none()
@@ -639,43 +639,46 @@ impl Desktop {
                         CaptureState::Choosing | CaptureState::Stopping
                     )
                 {
-                    choices.push(Choice::new("Transcribe microphone only", |v, _, cx| {
+                    choices.push(Choice::new(tr("Transcribe microphone only"), |v, _, cx| {
                         v.start_recording(true, cx)
                     }));
                 }
             }
             Menu::TranscriptActions => {
-                choices.push(Choice::new("Keyboard shortcuts…", |v, window, cx| {
+                choices.push(Choice::new(tr("Keyboard shortcuts…"), |v, window, cx| {
                     v.show_shortcuts(window, cx)
                 }));
                 if self.page == Page::Transcript && self.active.is_some() {
-                    choices.push(Choice::new("Find and Replace…", |v, window, cx| {
+                    choices.push(Choice::new(tr("Find and Replace…"), |v, window, cx| {
                         v.open_replace(window, cx)
                     }));
                 }
                 if self.page == Page::Transcript && !self.selection.active() {
-                    choices.push(Choice::new("Multi-Select", |v, window, cx| {
+                    choices.push(Choice::new(tr("Multi-Select"), |v, window, cx| {
                         v.start_selection(None, window, cx)
                     }));
                 }
                 if let Some(id) = self.session {
-                    choices.push(Choice::new("Recording health…", move |v, _, cx| {
+                    choices.push(Choice::new(tr("Recording health…"), move |v, _, cx| {
                         v.open_health(id, cx)
                     }));
-                    choices.push(Choice::new("Copy JSONL path", move |v, _, cx| {
+                    choices.push(Choice::new(tr("Copy JSONL path"), move |v, _, cx| {
                         if let Some(library) = v.library() {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                 library.feed_path(id).to_string_lossy().into_owned(),
                             ));
-                            v.inform("JSONL path copied", cx);
+                            v.inform(tr("JSONL path copied"), cx);
                         }
                     }));
                 }
-                choices.push(Choice::new("Export to Obsidian Markdown", |v, _, cx| {
-                    v.export(false, cx)
+                choices.push(Choice::new(
+                    tr("Export to Obsidian Markdown"),
+                    |v, _, cx| v.export(false, cx),
+                ));
+                choices.push(Choice::new(tr("Export to ZIP"), |v, _, cx| {
+                    v.export(true, cx)
                 }));
-                choices.push(Choice::new("Export to ZIP", |v, _, cx| v.export(true, cx)));
-                choices.push(Choice::new("Import from ZIP…", |v, _, cx| {
+                choices.push(Choice::new(tr("Import from ZIP…"), |v, _, cx| {
                     v.import_zip(cx)
                 }));
             }
@@ -691,7 +694,7 @@ impl Desktop {
                         let title = group.cloned().unwrap_or_default();
                         choices.push(
                             Choice::new(
-                                group.map_or("Ungrouped", String::as_str),
+                                group.map_or(tr("Ungrouped"), String::as_str),
                                 move |v, _, cx| v.actor_action("assign", &actor, &title, cx),
                             )
                             .current(current == group),
@@ -737,7 +740,7 @@ impl Desktop {
                 {
                     let menu = menu.clone();
                     let current = actor.as_ref() == selected;
-                    let title = actor.clone().unwrap_or_else(|| "No actor".into());
+                    let title = actor.clone().unwrap_or_else(|| tr("No actor").into());
                     choices.push(
                         Choice::new(title, move |v, _, cx| match menu {
                             Menu::Actor(id) => v.change_turn(id, true, actor, cx),
@@ -749,6 +752,22 @@ impl Desktop {
                             }
                         })
                         .current(current),
+                    );
+                }
+            }
+            Menu::Language => {
+                let Some(Dialog::Settings { draft, .. }) = &self.dialog else {
+                    return choices;
+                };
+                for &(code, name, _) in i18n::LANGUAGES {
+                    choices.push(
+                        Choice::new(name, move |v, _, cx| {
+                            if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                                draft.language = code.into();
+                                cx.notify();
+                            }
+                        })
+                        .current(i18n::name(&draft.language) == name),
                     );
                 }
             }
@@ -811,7 +830,7 @@ impl Desktop {
                             self.devices.as_ref().map(|d| &d.outputs),
                         )
                     };
-                    let options = std::iter::once((None, "System default")).chain(
+                    let options = std::iter::once((None, tr("System default"))).chain(
                         devices
                             .into_iter()
                             .flatten()

@@ -34,6 +34,14 @@ The sidebar contains **References**, **Highlights**, **Actors** and **Chapters**
 
 In **References**, import a text-based PDF, DOCX or Markdown document into the active campaign. Expand each document to browse its headings and subsections. The transcript links to matching headings, numbered citations, and quoted definitions. Click a heading or a transcript citation to read the article in the References sidebar. Use the back arrow or press **Backspace** to return to the expanded list. Backspace still edits the search field while it has focus. Double-click the document name to rename it. At the right of the document, click **ACTIVE** to switch it to **INACTIVE** and exclude it from matching, review and assistant retrieval. Click again to restore it. You can still read the document while it is off.
 
+### Language and accessibility
+
+In **Settings → General**, choose English, Deutsch, Français, Español, 简体中文, 日本語 or 한국어 and save. The language changes interface labels, tooltips and common messages locally. Campaign content, imported reference excerpts and recordings keep their original language. Speech recognition still expects English. The bundled model is `small.en` and the decoder requests English even with a custom model.
+
+Use **Accessibility** in the same tab for high contrast in light or dark mode, larger dialogue in transcripts and Review Queue, reduced motion, and notices that stay visible until dismissed or replaced. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
+
+The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [Desktop/locales](Desktop/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked --manifest-path Desktop/Cargo.toml i18n` and rebuild to see changes.
+
 ### Appearance and window controls
 
 Open **Settings → Theme**. Choose **Light** or **Dark** and a colour card to preview the whole window. **Save changes** remembers both choices on this device. **Cancel** restores the previous appearance. The sun or moon switch beside the campaign changes modes immediately within the same theme.
@@ -44,7 +52,7 @@ The app uses these colours to build a palette of 15 roles, including surfaces, b
 
 The eleven original themes are **Original Gold** (the default), **Moonmint**, **Gilded Grove**, **Frost Rune**, **Starweaver**, **Phoenix Down**, **Verdant Seal**, **Royal Script**, **Dragonblood**, **Deepwater** and **Iron Gall**. There are also light and dark variations inspired by [Catppuccin](https://catppuccin.com/palette/), [Dracula](https://draculatheme.com/spec), [Gruvbox](https://github.com/morhetz/gruvbox), [Tokyo Night](https://github.com/folke/tokyonight.nvim), [Solarized](https://ethanschoonover.com/solarized/) and [Everforest](https://github.com/sainnhe/everforest). Small text and controls use contrast-adjusted colours. The launcher keeps the gold icon. The 48 px Raven appears inside the Assistant panel.
 
-The toolbar doubles as the title bar. Drag the quill, title or space beside it to move the window. macOS keeps its native traffic lights in a separate draggable strip above the logo and app name. Double-clicking the strip uses your system preference. Windows has minimize, maximize or restore, and close controls on the right. On Wayland, the app requests client-side decorations, follows the desktop's button layout when available and leaves tiled edges to the compositor. Right-click the title on Windows or Wayland for the system menu where supported.
+Drag the top strip beside the window controls to move the window. Double-clicking that strip uses your desktop’s window behaviour. The toolbar beneath it stays interactive. macOS keeps its native traffic lights. Windows has minimize, maximize or restore, and close controls on the right. On Wayland, the app requests client-side decorations, follows the desktop's button layout when available and leaves tiled edges to the compositor. Right-click the top strip on Windows or Wayland for the system menu where supported.
 
 ### Recording health and Obsidian hints
 
@@ -135,7 +143,7 @@ Open **Keyboard shortcuts** and type part of a command or key name to filter the
 
 Use **Tab** and **Shift+Tab** to move between controls. In a dialog these keys stay inside the dialog. Enter or Space activates a focused button.
 
-**Messages** appear in a banner in the workspace, Review Queue or current dialog. Select **×** on the right to dismiss a message without closing the dialog or discarding your edits. Success notices also clear automatically after about eight seconds. Dismissing a warning leaves the underlying problem unchanged. For example, an edited generated note remains protected from overwrites.
+**Messages** appear in a banner in the workspace, Review Queue or current dialog. Select **×** on the right to dismiss a message without closing the dialog or discarding your edits. Success notices clear automatically after about eight seconds unless **Keep notices visible** is on. Dismissing a warning leaves the underlying problem unchanged. For example, an edited generated note remains protected from overwrites.
 
 Open a dropdown with a click, Enter, Space or an up/down arrow. You can also type directly on a focused dropdown. In an actor dropdown, type any part of a name to hide non-matches. Names beginning with the search text appear first. The filter stays active while the dropdown is open. Use **Backspace** to shorten it. Other dropdowns jump to a name when you type its first letters within 800 ms of each other. Press **Enter** to apply the highlighted option. Selecting an actor in the transcript returns focus to the workspace, so **Space** resumes or pauses playback. **Escape** cancels. Use arrows, Home, End or Page Up/Down for longer menus. In Sessions, Right and Left move between a finished session and its Bin action.
 

@@ -33,10 +33,18 @@ fn pdf_pages(path: &Path) -> StorageResult<Vec<String>> {
         .arg("-")
         .output()
         .map_err(|error| {
-            io::Error::other(format!("PDF import needs pdftotext from Poppler. {error}"))
+            io::Error::other(crate::i18n::tr_format!(
+                "PDF import needs pdftotext from Poppler. {error}",
+                [error]
+            ))
         })?;
     if !result.status.success() {
-        return Err(io::Error::other(format!("Could not read {}.", path.display())).into());
+        return Err(io::Error::other(crate::i18n::tr_format!(
+            "Could not read {}.",
+            [],
+            path.display()
+        ))
+        .into());
     }
     Ok(String::from_utf8_lossy(&result.stdout)
         .split('\u{c}')

@@ -22,6 +22,7 @@ pub(super) struct FieldState {
     focus: FocusHandle,
     editor: Option<Editor>,
     subscription: Option<Subscription>,
+    hint: &'static str,
     pending: bool,
 }
 
@@ -31,6 +32,7 @@ pub(super) fn field(value: impl Into<String>, cx: &mut Context<Desktop>) -> Fiel
         focus: cx.focus_handle(),
         editor: None,
         subscription: None,
+        hint: "",
         pending: false,
     })
 }
@@ -84,6 +86,18 @@ impl FieldState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.hint != view.hint {
+            self.hint = view.hint;
+            match &self.editor {
+                Some(Editor::Single(e)) => {
+                    e.update(cx, |s, cx| s.set_placeholder(view.hint, window, cx))
+                }
+                Some(Editor::Multi(e)) => {
+                    e.update(cx, |s, cx| s.set_placeholder(view.hint, window, cx))
+                }
+                None => (),
+            }
+        }
         if self.editor.is_none() {
             let focused = self.focus.is_focused(window);
             let editor = if view.multiline {
@@ -177,7 +191,7 @@ pub(super) fn field_view(
 pub(super) fn assistant_prompt(state: &Field) -> FieldView {
     FieldView {
         rows: (2, 6),
-        ..field_view(state, "Ask about this campaign…", true, false)
+        ..field_view(state, tr("Ask about this campaign…"), true, false)
     }
 }
 

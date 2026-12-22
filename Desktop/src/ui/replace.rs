@@ -26,8 +26,8 @@ impl Desktop {
             .transcript
             .as_ref()
             .and_then(|data| data.sessions.iter().find(|s| Some(s.id) == self.session))
-            .map_or_else(|| "All sessions".into(), |s| s.label());
-        let scope = format!("{} · {name} · Dialogue only", campaign.name);
+            .map_or_else(|| tr("All sessions").into(), |s| s.label());
+        let scope = crate::i18n::tr_format!("{} · {name} · Dialogue only", [name], campaign.name);
         let campaign = campaign.id;
         let find = field(self.search.read(cx).as_str().to_owned(), cx);
         let replacement = field("", cx);
@@ -109,7 +109,8 @@ impl Desktop {
             || self.merging
             || self.importing_zip
         {
-            self.error = Some("Campaign or session unavailable. Reopen Find and Replace.".into());
+            self.error =
+                Some(tr("Campaign or session unavailable. Reopen Find and Replace.").into());
             return;
         }
         let replacement = form.replacement.read(cx).as_str();
@@ -123,13 +124,14 @@ impl Desktop {
         };
         self.error = None;
         if changes.is_empty() {
-            self.inform("No text would change.", cx);
+            self.inform(tr("No text would change."), cx);
             return;
         }
         if all && !form.confirming {
             form.confirming = true;
-            form.status = format!(
+            form.status = crate::i18n::tr_format!(
                 "Change {} entries in this scope? A correction will be published for each.",
+                [],
                 changes.len()
             );
             return;
@@ -152,9 +154,12 @@ impl Desktop {
         if let Err(error) = result {
             self.error = Some(error.to_string());
         } else if all {
-            self.inform(format!("Updated {} entries.", changes.len()), cx);
+            self.inform(
+                crate::i18n::tr_format!("Updated {} entries.", [], changes.len()),
+                cx,
+            );
         } else {
-            self.inform("Replaced one occurrence.", cx);
+            self.inform(tr("Replaced one occurrence."), cx);
         }
     }
 
@@ -167,8 +172,8 @@ impl Desktop {
             .gap_2()
             .child(label(form.scope.clone()).whitespace_normal());
         for (title, id, field) in [
-            ("Find", "replace-find", &form.find),
-            ("Replace with", "replace-with", &form.replacement),
+            (tr("Find"), "replace-find", &form.find),
+            (tr("Replace with"), "replace-with", &form.replacement),
         ] {
             panel = panel.child(setting_row(
                 title,
@@ -186,8 +191,8 @@ impl Desktop {
                 .items_center()
                 .gap_2()
                 .child(
-                    option_switch("match-case", "Match case", form.case_sensitive)
-                        .w(px(120.))
+                    option_switch("match-case", tr("Match case"), form.case_sensitive)
+                        .w(px(212.))
                         .on_click(cx.listener(|v, _, _, cx| {
                             if let Some(Dialog::Replace(form)) = &mut v.dialog {
                                 form.case_sensitive = !form.case_sensitive;
@@ -197,20 +202,21 @@ impl Desktop {
                 )
                 .child(div().flex_1())
                 .child(label(if count > 0 {
-                    format!(
+                    crate::i18n::tr_format!(
                         "{} of {count} · {} entries",
+                        [count],
                         form.index + 1,
                         form.matches.entries()
                     )
                 } else {
-                    "No matches".into()
+                    tr("No matches").into()
                 }))
                 .child(
-                    tool_button("replace-prev", "previous.svg", "Previous match")
+                    tool_button("replace-prev", "previous.svg", tr("Previous match"))
                         .on_click(cx.listener(|v, _, _, cx| v.step_replacement(true, cx))),
                 )
                 .child(
-                    tool_button("replace-next", "next.svg", "Next match")
+                    tool_button("replace-next", "next.svg", tr("Next match"))
                         .on_click(cx.listener(|v, _, _, cx| v.step_replacement(false, cx))),
                 ),
         );
@@ -239,13 +245,16 @@ impl Desktop {
                     .bg(color(BACKGROUND))
                     .rounded_md()
                     .p_2()
-                    .child(label(format!("Before · {matched}")).text_color(color(MUTED)))
+                    .child(
+                        label(crate::i18n::tr_format!("Before · {matched}", [matched]))
+                            .text_color(color(MUTED)),
+                    )
                     .child(
                         div()
                             .whitespace_normal()
                             .child(format!("{prefix}{matched}{suffix}")),
                     )
-                    .child(label("After").text_color(color(ACCENT)))
+                    .child(label(tr("After")).text_color(color(ACCENT)))
                     .child(div().whitespace_normal().child(after)),
             );
             panel = panel.child(
@@ -254,16 +263,16 @@ impl Desktop {
                     .gap_2()
                     .justify_end()
                     .child(
-                        button("replace-one", "Replace")
+                        button("replace-one", tr("Replace"))
                             .on_click(cx.listener(|v, _, _, cx| v.apply_replace(false, cx))),
                     )
                     .child(
                         button(
                             "replace-all",
                             if form.confirming {
-                                "Confirm Replace All"
+                                tr("Confirm Replace All")
                             } else {
-                                "Replace All…"
+                                tr("Replace All…")
                             },
                         )
                         .text_color(color(if form.confirming { DANGER } else { ACCENT }))
@@ -273,7 +282,7 @@ impl Desktop {
         }
         panel.child(
             label(if form.status.is_empty() {
-                "Enter finds the next match. Shift+Enter finds the previous one.".into()
+                tr("Enter finds the next match. Shift+Enter finds the previous one.").into()
             } else {
                 form.status.clone()
             })

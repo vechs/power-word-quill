@@ -220,17 +220,25 @@ impl Desktop {
                 .gap_2()
                 .flex_wrap()
                 .child(
-                    label(format!("Multi-Select  ·  {}", self.selection.ids.len()))
-                        .text_color(color(ACCENT)),
+                    label(crate::i18n::tr_format!(
+                        "Multi-Select  ·  {}",
+                        [],
+                        self.selection.ids.len()
+                    ))
+                    .text_color(color(ACCENT)),
                 )
                 .child(self.picker(
                     Menu::BatchSpeaker,
-                    picker_button("batch-speaker", "Speaker"),
+                    picker_button("batch-speaker", tr("Speaker")),
                     cx,
                 ))
-                .child(self.picker(Menu::BatchActor, picker_button("batch-actor", "Actor"), cx))
+                .child(self.picker(
+                    Menu::BatchActor,
+                    picker_button("batch-actor", tr("Actor")),
+                    cx,
+                ))
                 .child(
-                    button("batch-merge", "Merge")
+                    button("batch-merge", tr("Merge"))
                         .when(self.selection.ids.len() < 2, |b| {
                             b.opacity(0.45).cursor_default().tab_stop(false)
                         })
@@ -239,11 +247,11 @@ impl Desktop {
                         }),
                 )
                 .child(
-                    icon_button("batch-bin", "bin.svg", "Bin selected entries")
+                    icon_button("batch-bin", "bin.svg", tr("Bin selected entries"))
                         .on_click(cx.listener(|v, _, _, cx| v.apply_selection(None, None, cx))),
                 )
                 .child(
-                    button("batch-done", "Done").on_click(cx.listener(|v, _, _, cx| {
+                    button("batch-done", tr("Done")).on_click(cx.listener(|v, _, _, cx| {
                         v.selection = Default::default();
                         v.menu = None;
                         cx.notify();

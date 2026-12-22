@@ -2,6 +2,7 @@
 //! registry. Only overrides are persisted. No process-global bindings survive
 //! a reset, and GPUI Kit retains its own editing and focus commands.
 use super::*;
+use crate::i18n::tr;
 use gpui::{Keystroke, OperatingSystem};
 
 struct Binding {
@@ -100,9 +101,9 @@ impl Binding {
             }) {
                 return Err(format!(
                     "{} · {} · {}",
-                    "Already assigned",
+                    tr("Already assigned"),
                     key_label(chord),
-                    used.title
+                    tr(used.title)
                 ));
             }
         }
@@ -141,11 +142,11 @@ fn key_label(chord: &str) -> String {
         "right" => "→".into(),
         "up" => "↑".into(),
         "down" => "↓".into(),
-        "space" => "Space".into(),
-        "pageup" => "Page Up".into(),
-        "pagedown" => "Page Down".into(),
-        "home" => "Home".into(),
-        "end" => "End".into(),
+        "space" => tr("Space").into(),
+        "pageup" => tr("Page Up").into(),
+        "pagedown" => tr("Page Down").into(),
+        "home" => tr("Home").into(),
+        "end" => tr("End").into(),
         _ => key.to_uppercase(),
     });
     parts.join("+")
@@ -280,10 +281,12 @@ impl Desktop {
         let panel = div().flex().flex_col().gap_1().child(input(
             "shortcut-query",
             &guide.filter,
-            "Search commands or keys…",
+            tr("Search commands or keys…"),
         ));
         let mut rows = Vec::new();
         let mut add = |group: &'static str, title: &str, keys: &str| {
+            let group = tr(group);
+            let title = tr(title);
             if format!("{group} {title} {keys}")
                 .to_lowercase()
                 .contains(&query)
@@ -297,7 +300,7 @@ impl Desktop {
                 Command::Forward => Some(self.settings.playback_forward),
                 _ => None,
             };
-            let mut title = binding.title.to_owned();
+            let mut title = tr(binding.title).to_owned();
             if let Some(seconds) = duration {
                 title.push_str(&format!(" · {seconds}s"));
             }
@@ -346,16 +349,16 @@ impl Desktop {
         add(
             "Dropdowns",
             "Filter actors / shorten filter",
-            "Type / Backspace",
+            tr("Type / Backspace"),
         );
         add(
             "Dropdowns",
             "Navigate",
-            "↑ / ↓   ·   Home / End   ·   Page Up / Down",
+            tr("↑ / ↓   ·   Home / End   ·   Page Up / Down"),
         );
-        add("Dropdowns", "Session / move to Bin", "← / → then Enter");
+        add("Dropdowns", "Session / move to Bin", tr("← / → then Enter"));
         if rows.is_empty() {
-            return panel.child(label("No matching shortcuts."));
+            return panel.child(label(tr("No matching shortcuts.")));
         }
         let mut section = "";
         let mut list = div()
@@ -438,7 +441,7 @@ impl Desktop {
         } else {
             let chord = normalize(key);
             let result = if reserved(key, &chord) {
-                Err("Reserved shortcut".to_owned())
+                Err(tr("Reserved shortcut").to_owned())
             } else {
                 Ok(Some(chord.as_str()))
             };
@@ -461,15 +464,15 @@ impl Desktop {
                 .items_center()
                 .gap_2()
                 .child(
-                    label(
+                    label(tr(
                         "Choose a shortcut, then press the new keys. Esc cancels. Save to apply.",
-                    )
+                    ))
                     .flex_1()
                     .min_w_0()
                     .whitespace_normal(),
                 )
                 .child(
-                    button("hotkeys-reset", "Reset all")
+                    button("hotkeys-reset", tr("Reset all"))
                         .flex_none()
                         .on_click(cx.listener(|v, _, _, cx| {
                             if let Some(Dialog::Settings {
@@ -485,15 +488,15 @@ impl Desktop {
         );
         let mut groups = COMMANDS.iter().enumerate().peekable();
         while let Some(&(_, first)) = groups.peek() {
-            let mut group = setting_group(first.group);
+            let mut group = setting_group(tr(first.group));
             while let Some((index, binding)) = groups.next_if(|(_, b)| b.group == first.group) {
                 let recording = recorder.active == Some(index);
                 let keys = if recording {
-                    "Press a key…".to_owned()
+                    tr("Press a key…").to_owned()
                 } else {
                     binding.display(draft)
                 };
-                let title = binding.title;
+                let title = tr(binding.title);
                 let row = div()
                     .flex()
                     .flex_none()
@@ -517,8 +520,8 @@ impl Desktop {
                     )
                     .when(draft.hotkeys.contains_key(binding.id), |row| {
                         row.child(
-                            button(("reset-hotkey", index), "Reset")
-                                .aria_label(format!("{} · {title}", "Reset"))
+                            button(("reset-hotkey", index), tr("Reset"))
+                                .aria_label(format!("{} · {title}", tr("Reset")))
                                 .on_click(cx.listener(move |v, _, _, cx| {
                                     if let Some(Dialog::Settings {
                                         draft, recorder, ..

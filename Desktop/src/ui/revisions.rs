@@ -16,7 +16,7 @@ impl Desktop {
         let Some(&anchor) = rows.first() else { return };
         if rows.len() < 2 || rows.iter().any(|line| !line.shares_panel(anchor)) {
             self.error =
-                Some("Choose consecutive entries from one session, speaker and actor.".into());
+                Some(tr("Choose consecutive entries from one session, speaker and actor.").into());
             cx.notify();
             return;
         }
@@ -92,12 +92,12 @@ impl Desktop {
 
     pub(super) fn history_form(&self, versions: &[Version], cx: &Context<Self>) -> Div {
         let Some(current) = versions.last() else {
-            return label("No recorded revisions for this entry.");
+            return label(tr("No recorded revisions for this entry."));
         };
         let mut form = div().flex().flex_col().gap_3().child(
-            label(
+            label(tr(
                 "Restore appends a correction and keeps previous versions and recording positions.",
-            )
+            ))
             .whitespace_normal(),
         );
         if let Some(group) = current.batch {
@@ -106,9 +106,9 @@ impl Desktop {
                 button(
                     "undo-group",
                     if redo {
-                        "Redo group in session"
+                        tr("Redo group in session")
                     } else {
-                        "Undo group in session"
+                        tr("Undo group in session")
                     },
                 )
                 .on_click(cx.listener(move |v, _, _, cx| v.undo_revision_group(group, redo, cx))),
@@ -122,7 +122,7 @@ impl Desktop {
                 "Undo"
             };
             form = form.child(
-                button("undo-revision", action)
+                button("undo-revision", tr(action))
                     .on_click(cx.listener(move |v, _, _, cx| v.restore_revision(seq, action, cx))),
             );
         }
@@ -134,7 +134,7 @@ impl Desktop {
                 .map_or(String::new(), |a| format!(" · {a}"));
             let header = format!(
                 "#{seq} · {} · {} · {}{actor}",
-                version.source,
+                i18n::revision_label(&version.source),
                 store::clock(version.time),
                 version.speaker
             );
@@ -151,7 +151,7 @@ impl Desktop {
                         .items_center()
                         .child(label(header).flex_1().whitespace_normal())
                         .when(seq == current.seq, |v| {
-                            v.child(label("Current").text_color(color(ACCENT)))
+                            v.child(label(tr("Current")).text_color(color(ACCENT)))
                         })
                         .when(
                             version.text != current.text
@@ -162,7 +162,7 @@ impl Desktop {
                                 v.child(
                                     button(
                                         SharedString::from(format!("restore-version-{seq}")),
-                                        "Restore",
+                                        tr("Restore"),
                                     )
                                     .on_click(cx.listener(
                                         move |v, _, _, cx| v.restore_revision(seq, "Restore", cx),

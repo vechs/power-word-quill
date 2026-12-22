@@ -7,6 +7,8 @@ mod chapters;
 mod devices;
 mod foundry;
 mod health;
+mod magic;
+pub(crate) use magic::init_motion;
 mod navigation;
 mod palette;
 #[cfg(target_os = "macos")]
@@ -26,6 +28,7 @@ mod timeline;
 mod titlebar;
 pub(crate) use titlebar::TRAFFIC_LIGHT_Y;
 mod vault;
+use crate::i18n::{self, tr};
 use crate::platform::{Capture, CaptureSource};
 use crate::{
     media::{self, Activity, Recording},
@@ -78,6 +81,7 @@ enum Page {
 
 #[derive(Clone, PartialEq, Eq)]
 enum Menu {
+    Language,
     Campaigns,
     EditCampaign,
     Codec,
@@ -237,6 +241,7 @@ enum CaptureState {
 pub struct Desktop {
     runtime: Handle,
     focus: FocusHandle,
+    magic: magic::Magic,
     dialog_scope: navigation::FocusScope,
     review_scope: navigation::FocusScope,
     focus_layer: (bool, bool),
@@ -408,7 +413,7 @@ fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> 
         .child(label.into())
 }
 
-fn heading(title: impl Into<SharedString>) -> Div {
+fn heading_style() -> Div {
     div()
         .font_family(if cfg!(target_os = "linux") {
             "DejaVu Serif"
@@ -418,7 +423,16 @@ fn heading(title: impl Into<SharedString>) -> Div {
         .text_size(px(19.))
         .line_height(px(23.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(title.into())
+}
+
+fn heading(title: impl Into<SharedString>) -> Div {
+    heading_style().child(
+        div()
+            .id("panel-heading")
+            .role(Role::Heading)
+            .aria_level(2)
+            .child(title.into()),
+    )
 }
 
 fn label(text: impl Into<SharedString>) -> Div {
@@ -457,6 +471,8 @@ impl Desktop {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error.to_string())),
         };
+        i18n::select(&settings.language);
+        magic::configure_motion(settings.reduce_motion, cx);
         let search = field("", cx);
         let actor = field("", cx);
         let search_subscription = cx.subscribe(&search, |view, _, _: &TextChanged, cx| {
@@ -467,6 +483,7 @@ impl Desktop {
         let mut this = Self {
             runtime,
             focus: cx.focus_handle(),
+            magic: Default::default(),
             dialog_scope: navigation::FocusScope::new(cx),
             review_scope: navigation::FocusScope::new(cx),
             focus_layer: (false, false),
@@ -559,6 +576,11 @@ impl Desktop {
                 }
             }),
         };
+        cx.observe_window_activation(_window, |view, _, cx| {
+            view.magic.reset_input();
+            cx.notify();
+        })
+        .detach();
         this.load_campaigns(cx);
         this.refresh_sources(cx);
         #[cfg(target_os = "macos")]
@@ -843,7 +865,7 @@ impl Desktop {
             return;
         }
         let Some(library) = self.library() else {
-            self.error = Some("Create or choose a campaign first.".into());
+            self.error = Some(tr("Create or choose a campaign first.").into());
             cx.notify();
             return;
         };
@@ -887,7 +909,7 @@ impl Desktop {
             stopping: false,
         });
         self.error = None;
-        self.status = "Loading Whisper…".into();
+        self.status = tr("Loading Whisper…").into();
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 let _ = this.update(cx, |view, cx| view.handle_recording(id, event, cx));
@@ -902,7 +924,7 @@ impl Desktop {
             live.disconnect_foundry();
             live.stopping = true;
             live.control.stop();
-            self.status = "Saving recording…".into();
+            self.status = tr("Saving recording…").into();
             cx.notify();
         }
     }
@@ -930,7 +952,7 @@ impl Desktop {
                 let registered = match foundry::Registration::load(&live.library.folder) {
                     Ok(registration) => registration.registered(),
                     Err(error) => {
-                        self.error = Some(format!("Foundry · {error}"));
+                        self.error = Some(crate::i18n::tr_format!("Foundry · {error}", [error]));
                         false
                     }
                 };
@@ -954,7 +976,10 @@ impl Desktop {
                 self.health_count += 1;
                 let package = archive::package(&live.library.folder, id);
                 if let Err(error) = event.save(&package) {
-                    self.error = Some(format!("Could not save recording health. {error}"));
+                    self.error = Some(crate::i18n::tr_format!(
+                        "Could not save recording health. {error}",
+                        [error]
+                    ));
                 }
                 if let Some(Dialog::Health {
                     id: shown,
@@ -1034,7 +1059,7 @@ impl Desktop {
                 }
                 self.status = "Ready".into();
                 if self.error.is_none() {
-                    self.inform("Recording saved", cx);
+                    self.inform(tr("Recording saved"), cx);
                 }
                 self.reload(cx);
                 if self.session == Some(id)
@@ -1155,7 +1180,7 @@ impl Desktop {
     fn save_campaign(&mut self, cx: &mut Context<Self>) {
         if self.rewhispering.is_some() {
             self.error =
-                Some("Wait for Rewhisper to finish before saving campaign settings.".into());
+                Some(tr("Wait for Rewhisper to finish before saving campaign settings.").into());
             cx.notify();
             return;
         }
@@ -1240,8 +1265,9 @@ impl Desktop {
                     *existing = Some(campaign.id);
                 }
                 self.load_campaigns(cx);
-                self.error = Some(format!(
-                    "Campaign saved. Could not save Foundry settings. {error}"
+                self.error = Some(crate::i18n::tr_format!(
+                    "Campaign saved. Could not save Foundry settings. {error}",
+                    [error]
                 ));
                 cx.notify();
                 return;
@@ -1333,27 +1359,28 @@ impl Desktop {
                     .ok()
                     .filter(|value| *value > 0)
                     .ok_or_else(|| {
-                        io::Error::other("Playback skip must be a positive number of seconds.")
+                        io::Error::other(tr("Playback skip must be a positive number of seconds."))
                     })
             };
             settings.assistant_model = assistant_model.read(cx).as_str().trim().to_owned();
             settings.set_mcp_port(mcp_port.read(cx).as_str().trim().parse().map_err(|_| {
-                io::Error::other("Use an MCP port between 1 and 65535, or 0 to disable.")
+                io::Error::other(tr("Use an MCP port between 1 and 65535, or 0 to disable."))
             })?);
             settings.playback_forward = parse_seconds(forward)?;
             settings.playback_backward = parse_seconds(backward)?;
             if !root.is_absolute() {
-                return Err(io::Error::other("Use an absolute transcripts path.").into());
+                return Err(io::Error::other(tr("Use an absolute transcripts path.")).into());
             }
             if !model.as_os_str().is_empty() && !model.is_file() {
-                return Err(
-                    io::Error::other("The selected Whisper model file does not exist.").into(),
-                );
+                return Err(io::Error::other(tr(
+                    "The selected Whisper model file does not exist.",
+                ))
+                .into());
             }
             if root != self.settings.root {
                 if self.assistant.busy || self.chapters.busy() {
                     return Err(io::Error::other(
-                        "Wait for the assistant and chapter processing to finish before moving the transcript folder.",
+                        tr("Wait for the assistant and chapter processing to finish before moving the transcript folder."),
                     )
                     .into());
                 }
@@ -1364,7 +1391,7 @@ impl Desktop {
                     || self.importing_references
                     || self.rewhispering.is_some()
                 {
-                    return Err(io::Error::other("Wait for recording and JSONL publishing to finish before moving the transcript folder.").into());
+                    return Err(io::Error::other(tr("Wait for recording and JSONL publishing to finish before moving the transcript folder.")).into());
                 }
                 if self.settings.root.exists() {
                     campaigns::relocate(&self.settings.root, &root)?;
@@ -1390,6 +1417,13 @@ impl Desktop {
                     self.mic_voice = None;
                 }
             }
+            if self.settings.large_dialogue != settings.large_dialogue
+                || self.settings.language != settings.language
+            {
+                self.invalidate_passages();
+            }
+            i18n::select(&settings.language);
+            magic::configure_motion(settings.reduce_motion, cx);
             self.settings = settings;
             if resume {
                 self.toggle_playback(cx);
@@ -1466,7 +1500,7 @@ impl Desktop {
         };
         let content = text.read(cx).as_str().trim();
         if content.is_empty() {
-            self.error = Some("Enter the revised transcription.".into());
+            self.error = Some(tr("Enter the revised transcription.").into());
             cx.notify();
             return;
         }
@@ -1613,7 +1647,8 @@ impl Desktop {
         if current {
             self.bin_session(session, true, cx);
         } else {
-            self.error = Some("The campaign or session changed. Choose the session again.".into());
+            self.error =
+                Some(tr("The campaign or session changed. Choose the session again.").into());
         }
     }
 
@@ -1626,7 +1661,7 @@ impl Desktop {
         }
         if let Some(library) = self.library() {
             if self.chapters.pending(&library, id) {
-                self.error = Some("Wait for session notes to finish first.".into());
+                self.error = Some(tr("Wait for session notes to finish first.").into());
                 cx.notify();
                 return;
             }
@@ -1768,7 +1803,8 @@ impl Desktop {
             .display_rows(queue.session)
             .find(|line| line.id == id && line.foundry.is_none() && !data.binned.contains(&id))
         else {
-            self.error = Some("This entry is no longer visible. Refresh the Review Queue.".into());
+            self.error =
+                Some(tr("This entry is no longer visible. Refresh the Review Queue.").into());
             cx.notify();
             return;
         };
@@ -1818,6 +1854,8 @@ impl Desktop {
         Some(
             div()
                 .id("review-backdrop")
+                .role(Role::Dialog)
+                .aria_label(tr("Review Queue"))
                 .track_focus(&self.review_scope.start)
                 .tab_group()
                 .absolute()
@@ -1846,10 +1884,14 @@ impl Desktop {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(heading("Review Queue").flex_1())
-                                .child(label(format!("{} flagged entries", queue.findings.len())))
+                                .child(heading(tr("Review Queue")).flex_1())
+                                .child(label(crate::i18n::tr_format!(
+                                    "{} flagged entries",
+                                    [],
+                                    queue.findings.len()
+                                )))
                                 .child(
-                                    tool_button("refresh-review", "refresh.svg", "Refresh")
+                                    tool_button("refresh-review", "refresh.svg", tr("Refresh"))
                                         .on_click(
                                             cx.listener(|view, _, _, cx| {
                                                 view.open_review_queue(cx)
@@ -1858,7 +1900,7 @@ impl Desktop {
                                 )
                                 .child(self.queue_review_button(queue, cx))
                                 .child(
-                                    button("close-review", "Close").on_click(
+                                    button("close-review", tr("Close")).on_click(
                                         cx.listener(|view, _, _, cx| view.close_review(cx)),
                                     ),
                                 ),
@@ -1875,7 +1917,7 @@ impl Desktop {
                                         tool_button(
                                             "review-previous",
                                             "previous.svg",
-                                            "Previous entry",
+                                            tr("Previous entry"),
                                         )
                                         .on_click(
                                             cx.listener(|view, _, window, cx| {
@@ -1892,7 +1934,7 @@ impl Desktop {
                                             .child(glyph("rewind.svg", 14., ACCENT))
                                             .child(format!("−{}s", self.settings.playback_backward))
                                             .tooltip(|_, cx| {
-                                                cx.new(|_| ReferenceTooltip("Skip back".into()))
+                                                cx.new(|_| ReferenceTooltip(tr("Skip back").into()))
                                                     .into()
                                             })
                                             .on_click(cx.listener(|view, _, window, cx| {
@@ -1915,8 +1957,10 @@ impl Desktop {
                                             .child(glyph("refresh.svg", 14., ACCENT))
                                             .child(format!("+{}s", self.settings.playback_forward))
                                             .tooltip(|_, cx| {
-                                                cx.new(|_| ReferenceTooltip("Skip forward".into()))
-                                                    .into()
+                                                cx.new(|_| {
+                                                    ReferenceTooltip(tr("Skip forward").into())
+                                                })
+                                                .into()
                                             })
                                             .on_click(cx.listener(|view, _, window, cx| {
                                                 window.focus(&view.focus, cx);
@@ -1930,7 +1974,7 @@ impl Desktop {
                                             })),
                                     )
                                     .child(
-                                        tool_button("review-next", "next.svg", "Next entry")
+                                        tool_button("review-next", "next.svg", tr("Next entry"))
                                             .on_click(cx.listener(|view, _, window, cx| {
                                                 window.focus(&view.focus, cx);
                                                 view.step_playback(1, cx)
@@ -1950,10 +1994,10 @@ impl Desktop {
                                 .flex_col()
                                 .gap_2()
                                 .when(queue.loading, |list| {
-                                    list.child(label("Checking transcript context…"))
+                                    list.child(label(tr("Checking transcript context…")))
                                 })
                                 .when(!queue.loading && queue.findings.is_empty(), |list| {
-                                    list.child(label("No entries flagged for review."))
+                                    list.child(label(tr("No entries flagged for review.")))
                                 })
                                 .when(!queue.loading && !queue.findings.is_empty(), |panel| {
                                     panel.child(
@@ -2005,7 +2049,7 @@ impl Desktop {
                                     tool_button(
                                         SharedString::from(format!("review-play-{id}")),
                                         "play.svg",
-                                        "Play entry",
+                                        tr("Play entry"),
                                     )
                                     .on_click(cx.listener(
                                         move |view, _, window, cx| {
@@ -2039,7 +2083,7 @@ impl Desktop {
                                     tool_button(
                                         SharedString::from(format!("review-edit-{id}")),
                                         "edit.svg",
-                                        "Edit entry",
+                                        tr("Edit entry"),
                                     )
                                     .on_click(cx.listener(
                                         move |view, _, window, cx| {
@@ -2049,29 +2093,43 @@ impl Desktop {
                                     )),
                                 ),
                         )
-                        .child(div().whitespace_normal().child(line.text.clone()))
+                        .child(
+                            div()
+                                .when(self.settings.large_dialogue, |row| {
+                                    row.text_size(px(19.)).line_height(px(27.))
+                                })
+                                .whitespace_normal()
+                                .child(line.text.clone()),
+                        )
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_1()
                                 .child(
-                                    label(finding.reasons.join(" · "))
-                                        .whitespace_normal()
-                                        .flex_1(),
+                                    label(
+                                        finding
+                                            .reasons
+                                            .iter()
+                                            .map(|s| i18n::review_reason(s))
+                                            .collect::<Vec<_>>()
+                                            .join(" · "),
+                                    )
+                                    .whitespace_normal()
+                                    .flex_1(),
                                 )
                                 .when(finding.suggestion.is_some(), |mut actions| {
                                     for (accept, icon, title, tint) in [
                                         (
                                             true,
                                             "check.svg",
-                                            "Apply suggestion and mark reviewed",
+                                            tr("Apply suggestion and mark reviewed"),
                                             ACCENT,
                                         ),
                                         (
                                             false,
                                             "close.svg",
-                                            "Keep original and mark reviewed",
+                                            tr("Keep original and mark reviewed"),
                                             DANGER,
                                         ),
                                     ] {
@@ -2143,7 +2201,7 @@ impl Desktop {
             .cloned();
         let audio = library.audio_location(&line, false).and_then(|audio| {
             audio.ok_or_else(|| {
-                io::Error::other("No audio recording is available for this entry.").into()
+                io::Error::other(tr("No audio recording is available for this entry.")).into()
             })
         });
         let Some((recording, offset)) = self.result(audio, cx) else {
@@ -2169,7 +2227,7 @@ impl Desktop {
         let runtime = self.runtime.clone();
         let settings = self.settings.clone();
         self.rewhispering = Some(id);
-        self.status = "Rewhispering…".into();
+        self.status = tr("Rewhispering…").into();
         self.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -2199,7 +2257,7 @@ impl Desktop {
                             .is_some_and(|data| !data.binned.contains(&id))
                     })
                 else {
-                    view.error = Some("Entry changed while Rewhisper was running.".into());
+                    view.error = Some(tr("Entry changed while Rewhisper was running.").into());
                     return;
                 };
                 match result {
@@ -2220,14 +2278,19 @@ impl Desktop {
                         }
                         if let Some(saved) = saved {
                             if view.result(saved, cx).is_some() {
-                                view.inform("Transcription updated.", cx);
+                                view.inform(tr("Transcription updated."), cx);
                                 view.reload(cx);
                             }
                         } else if result.text.is_some() {
-                            view.inform("Rewhisper matched this entry.", cx);
+                            view.inform(tr("Rewhisper matched this entry."), cx);
                         }
                     }
-                    Err(error) => view.error = Some(format!("Rewhisper failed. {error}")),
+                    Err(error) => {
+                        view.error = Some(crate::i18n::tr_format!(
+                            "Rewhisper failed. {error}",
+                            [error]
+                        ))
+                    }
                 }
             });
         })
@@ -2245,7 +2308,8 @@ impl Desktop {
             || self.assistant.busy
             || self.chapters.busy()
         {
-            self.error = Some("Finish recording and pending tasks before importing a ZIP.".into());
+            self.error =
+                Some(tr("Finish recording and pending tasks before importing a ZIP.").into());
             cx.notify();
             return;
         }
@@ -2253,7 +2317,7 @@ impl Desktop {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import ZIP as a new campaign".into()),
+            prompt: Some(tr("Import ZIP as a new campaign").into()),
         });
         let root = self.settings.root.clone();
         let runtime = self.runtime.clone();
@@ -2267,7 +2331,7 @@ impl Desktop {
                 Ok(Some(mut paths)) if !paths.is_empty() => {
                     let path = paths.remove(0);
                     let _ = this.update(cx, |view, cx| {
-                        view.status = "Importing ZIP…".into();
+                        view.status = tr("Importing ZIP…").into();
                         cx.notify();
                     });
                     runtime.spawn_blocking(move || {
@@ -2290,17 +2354,17 @@ impl Desktop {
                         view.select_campaign(id, cx);
                         view.status = "Ready".into();
                         let message = if imported.legacy {
-                            "Older ZIP restored. Dates use the ZIP modification time. Highlights and hidden-entry status were unavailable.".into()
+                            tr("Older ZIP restored. Dates use the ZIP modification time. Highlights and hidden-entry status were unavailable.").into()
                         } else if imported.sessions == 1 {
-                            "Imported one session into a new campaign.".into()
+                            tr("Imported one session into a new campaign.").into()
                         } else {
-                            format!("Imported {} sessions into a new campaign.", imported.sessions)
+                            crate::i18n::tr_format!("Imported {} sessions into a new campaign.", [], imported.sessions)
                         };
                         view.inform(message, cx);
                     }
                     Ok(None) => {}
                     Err(error) => {
-                        view.error = Some(format!("Could not import the ZIP. {error}"));
+                        view.error = Some(crate::i18n::tr_format!("Could not import the ZIP. {error}", [error]));
                         view.status = "Ready".into();
                     }
                 }
@@ -2313,7 +2377,7 @@ impl Desktop {
         if zip
             && (self.live.is_some() || !self.feeds.is_empty() || self.merging || self.importing_zip)
         {
-            self.error = Some("Finish recording and saving before exporting a ZIP.".into());
+            self.error = Some(tr("Finish recording and saving before exporting a ZIP.").into());
             self.menu = None;
             cx.notify();
             return;
@@ -2375,7 +2439,7 @@ impl Desktop {
                 .and_then(|result| result);
             let _ = this.update(cx, |view, cx| {
                 match result {
-                    Ok(()) => view.inform("Export finished", cx),
+                    Ok(()) => view.inform(tr("Export finished"), cx),
                     Err(error) => view.error = Some(error),
                 }
                 cx.notify();
@@ -2389,7 +2453,7 @@ impl Desktop {
             return;
         }
         let Some(library) = self.library() else {
-            self.error = Some("Choose a campaign before importing references.".into());
+            self.error = Some(tr("Choose a campaign before importing references.").into());
             cx.notify();
             return;
         };
@@ -2399,7 +2463,7 @@ impl Desktop {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Import PDF, DOCX or Markdown".into()),
+            prompt: Some(tr("Import PDF, DOCX or Markdown").into()),
         });
         let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
@@ -2497,7 +2561,7 @@ impl Desktop {
         };
         let name = name.read(cx).as_str().trim().to_owned();
         if name.is_empty() || ids.len() < 2 {
-            self.error = Some("Enter a session name and choose at least two sessions.".into());
+            self.error = Some(tr("Enter a session name and choose at least two sessions.").into());
             cx.notify();
             return;
         }
@@ -2507,7 +2571,7 @@ impl Desktop {
         let campaign = self.active;
         self.dialog = None;
         self.merging = true;
-        self.status = "Merging sessions…".into();
+        self.status = tr("Merging sessions…").into();
         cx.notify();
         let job = self.runtime.spawn_blocking(move || {
             merge::sessions(library, name, ids, audio, codec).map_err(|error| error.to_string())
@@ -2522,7 +2586,7 @@ impl Desktop {
                 match result {
                     Ok(id) => {
                         view.status = "Ready".into();
-                        view.inform("Merge finished", cx);
+                        view.inform(tr("Merge finished"), cx);
                         if view.active == campaign {
                             view.session = Some(id);
                             view.page = Page::Transcript;
@@ -2552,22 +2616,22 @@ impl Desktop {
         let campaign = self
             .current_campaign()
             .map(|campaign| campaign.name.as_str())
-            .unwrap_or("Campaigns");
+            .unwrap_or(tr("Campaigns"));
         div()
             .flex_none()
             .flex()
             .flex_col()
             .border_b_1()
             .border_color(color(BORDER))
-            .when(cfg!(target_os = "macos"), |bar| {
-                bar.child(titlebar::drag_region(
-                    div()
-                        .flex_none()
-                        .w_full()
-                        .h(px(titlebar::MAC_CAPTION_HEIGHT)),
-                    window,
-                ))
-            })
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .h(px(titlebar::CAPTION_HEIGHT))
+                    .children(self.caption_controls(layout.left, window, cx))
+                    .child(titlebar::drag_region(div().flex_1().h_full(), window))
+                    .children(self.caption_controls(layout.right, window, cx)),
+            )
             .child(
                 div()
                     .flex_none()
@@ -2575,16 +2639,13 @@ impl Desktop {
                     .items_center()
                     .gap_3()
                     .h(px(titlebar::ROW_HEIGHT))
-                    .when(layout.left.iter().all(Option::is_none), |row| row.pl_4())
-                    .when(layout.right.iter().all(Option::is_none), |row| row.pr_4())
-                    .children(self.caption_controls(layout.left, window, cx))
+                    .px_4()
                     .child(
                         div()
                             .relative()
-                            .mt(px(titlebar::TOP_PADDING))
                             .flex_none()
                             .child(
-                                tool_button("show-assistant", "panel.svg", "Toggle assistant")
+                                tool_button("show-assistant", "panel.svg", tr("Toggle assistant"))
                                     .aria_toggled(self.assistant.open.into())
                                     .on_click(cx.listener(|v, _, window, cx| {
                                         v.toggle_assistant(window, cx);
@@ -2592,16 +2653,15 @@ impl Desktop {
                             )
                             .when(locked, shield),
                     )
-                    .child(titlebar::drag_region(
+                    .child(
                         div()
                             .flex_1()
                             .min_w(px(66.))
                             .self_stretch()
-                            .pt(px(titlebar::TOP_PADDING))
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(theme::brand_mark(titlebar::MARK_SIZE))
+                            .child(self.emblem(cx))
                             .child(
                                 div()
                                     .flex_1()
@@ -2609,35 +2669,39 @@ impl Desktop {
                                     .flex()
                                     .flex_col()
                                     .child(
-                                        heading("Power Word Quill")
+                                        self.section_title("Power Word Quill")
                                             .text_size(px(22.))
                                             .line_height(px(26.))
                                             .truncate(),
                                     )
                                     .child(
                                         label(match self.live.as_ref() {
-                                            Some(live) if live.stopping => "Finishing recording…",
-                                            Some(live) if !live.started => "Preparing recording…",
-                                            Some(live) if live.control.paused => "Recording paused",
-                                            Some(_) => "Transcribing locally",
+                                            Some(live) if live.stopping => {
+                                                tr("Finishing recording…")
+                                            }
+                                            Some(live) if !live.started => {
+                                                tr("Preparing recording…")
+                                            }
+                                            Some(live) if live.control.paused => {
+                                                tr("Recording paused")
+                                            }
+                                            Some(_) => tr("Transcribing locally"),
                                             None if matches!(
                                                 self.capture,
                                                 CaptureState::Sharing(_)
                                             ) =>
                                             {
-                                                "Ready to transcribe"
+                                                tr("Ready to transcribe")
                                             }
-                                            None => "Local Discord transcription",
+                                            None => tr("Local Discord transcription"),
                                         })
                                         .truncate(),
                                     ),
                             ),
-                        window,
-                    ))
+                    )
                     .child(
                         div()
                             .relative()
-                            .mt(px(titlebar::TOP_PADDING))
                             .flex()
                             .items_center()
                             .gap_1()
@@ -2648,7 +2712,7 @@ impl Desktop {
                             ))
                             .when_some(self.active, |row, id| {
                                 row.child(
-                                    tool_button("edit-campaign", "edit.svg", "Edit campaign")
+                                    tool_button("edit-campaign", "edit.svg", tr("Edit campaign"))
                                         .on_click(cx.listener(move |v, _, window, cx| {
                                             v.campaign_dialog(Some(id), window, cx)
                                         })),
@@ -2660,16 +2724,15 @@ impl Desktop {
                     .child(
                         div()
                             .relative()
-                            .mt(px(titlebar::TOP_PADDING))
                             .flex()
                             .items_center()
                             .gap_2()
                             .child(
-                                tool_button("preferences", "settings.svg", "Settings")
+                                tool_button("preferences", "settings.svg", tr("Settings"))
                                     .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
                             )
                             .when(self.live.is_none(), |row| {
-                                let action = "Capture";
+                                let action = tr("Capture");
                                 #[cfg(target_os = "macos")]
                                 let action =
                                     if self.sources.first() == Some(&CaptureSource::FindDiscord) {
@@ -2682,15 +2745,17 @@ impl Desktop {
                                     .items_center()
                                     .gap_1()
                                     .child(glyph("record.svg", 14., BACKGROUND))
-                                    .child(if matches!(self.capture, CaptureState::Sharing(_)) {
-                                        "Start transcript"
-                                    } else if matches!(self.capture, CaptureState::Choosing) {
-                                        "Choosing…"
-                                    } else if matches!(self.capture, CaptureState::Stopping) {
-                                        "Stopping…"
-                                    } else {
-                                        action
-                                    })
+                                    .child(self.magic.lettering(
+                                        if matches!(self.capture, CaptureState::Sharing(_)) {
+                                            tr("Start transcript")
+                                        } else if matches!(self.capture, CaptureState::Choosing) {
+                                            tr("Choosing…")
+                                        } else if matches!(self.capture, CaptureState::Stopping) {
+                                            tr("Stopping…")
+                                        } else {
+                                            action
+                                        },
+                                    ))
                                     .rounded_r_none()
                                     .bg(color(ACCENT))
                                     .text_color(color(BACKGROUND));
@@ -2719,7 +2784,7 @@ impl Desktop {
                                             .ml(px(-6.))
                                             .rounded_l_none()
                                             .bg(color(ACCENT))
-                                            .aria_label("Capture options")
+                                            .aria_label(tr("Capture options"))
                                             .child(glyph("chevron-down.svg", 14., BACKGROUND)),
                                         cx,
                                     ),
@@ -2736,9 +2801,9 @@ impl Desktop {
                                                 "pause.svg"
                                             },
                                             if live.control.paused {
-                                                "Resume"
+                                                tr("Resume")
                                             } else {
-                                                "Pause"
+                                                tr("Pause")
                                             },
                                         )
                                         .on_click(
@@ -2758,11 +2823,11 @@ impl Desktop {
                                     button(
                                         "stop",
                                         if live.stopping {
-                                            "Finishing…"
+                                            tr("Finishing…")
                                         } else if !live.started {
-                                            "Cancel"
+                                            tr("Cancel")
                                         } else {
-                                            "Stop recording"
+                                            tr("Stop recording")
                                         },
                                     )
                                     .text_color(color(DANGER))
@@ -2770,8 +2835,7 @@ impl Desktop {
                                 )
                             })
                             .when(locked, shield),
-                    )
-                    .children(self.caption_controls(layout.right, window, cx)),
+                    ),
             )
     }
 
@@ -2787,9 +2851,9 @@ impl Desktop {
             .map(|s| s.label())
             .unwrap_or_else(|| {
                 if self.live.is_some() {
-                    "Live session".into()
+                    tr("Live session").into()
                 } else {
-                    "All sessions".into()
+                    tr("All sessions").into()
                 }
             });
         let in_bin = self.page == Page::Bin;
@@ -2808,7 +2872,7 @@ impl Desktop {
                     .items_center()
                     .gap_2()
                     .child(
-                        heading(if in_bin { "Bin" } else { "Transcript" })
+                        self.section_title(if in_bin { tr("Bin") } else { tr("Transcript") })
                             .flex_1()
                             .text_size(px(25.))
                             .line_height(px(30.))
@@ -2822,7 +2886,7 @@ impl Desktop {
                             .bg(color(BACKGROUND))
                             .text_color(color(ACCENT))
                             .child(glyph("checklist.svg", 15., ACCENT))
-                            .child("Review Queue")
+                            .child(self.magic.lettering(tr("Review Queue")))
                             .on_click(cx.listener(|view, _, window, cx| {
                                 window.focus(&view.focus, cx);
                                 view.open_review_queue(cx);
@@ -2831,13 +2895,13 @@ impl Desktop {
                     .child(
                         control("follow-live")
                             .role(Role::Switch)
-                            .aria_label("Follow live")
+                            .aria_label(tr("Follow live"))
                             .aria_toggled(self.follow_live.into())
                             .flex()
                             .items_center()
                             .gap_2()
                             .bg(color(BACKGROUND))
-                            .child("Follow live")
+                            .child(tr("Follow live"))
                             .child(
                                 div()
                                     .flex()
@@ -2856,7 +2920,11 @@ impl Desktop {
                     )
                     .child(self.picker(
                         Menu::TranscriptActions,
-                        tool_button("transcript-actions", "ellipsis.svg", "Transcript actions"),
+                        tool_button(
+                            "transcript-actions",
+                            "ellipsis.svg",
+                            tr("Transcript actions"),
+                        ),
                         cx,
                     ))
                     .child(
@@ -2864,9 +2932,9 @@ impl Desktop {
                             "toggle-bin",
                             if in_bin { "back.svg" } else { "bin.svg" },
                             if in_bin {
-                                "Back to transcript"
+                                tr("Back to transcript")
                             } else {
-                                "Open transcript Bin"
+                                tr("Open transcript Bin")
                             },
                         )
                         .on_click(cx.listener(|v, _, _, cx| {
@@ -2900,7 +2968,7 @@ impl Desktop {
                                 input(
                                     "search",
                                     &self.search,
-                                    "Search dialogue, speakers or references",
+                                    tr("Search dialogue, speakers or references"),
                                 )
                                 .capture_action(cx.listener(
                                     |v, action: &gpui_base::input::Enter, _, cx| {
@@ -2928,17 +2996,19 @@ impl Desktop {
                                     });
                                     let count = self.timeline.rows.len();
                                     row.child(label(current.map_or_else(
-                                        || format!("{count} results"),
+                                        || crate::i18n::tr_format!("{count} results", [count]),
                                         |i| format!("{} / {count}", i + 1),
                                     )))
                                     .child(
-                                        tool_button("find-prev", "previous.svg", "Previous match")
-                                            .on_click(
-                                                cx.listener(|v, _, _, cx| v.step_find(true, cx)),
-                                            ),
+                                        tool_button(
+                                            "find-prev",
+                                            "previous.svg",
+                                            tr("Previous match"),
+                                        )
+                                        .on_click(cx.listener(|v, _, _, cx| v.step_find(true, cx))),
                                     )
                                     .child(
-                                        tool_button("find-next", "next.svg", "Next match")
+                                        tool_button("find-next", "next.svg", tr("Next match"))
                                             .on_click(
                                                 cx.listener(|v, _, _, cx| v.step_find(false, cx)),
                                             ),
@@ -2947,7 +3017,7 @@ impl Desktop {
                             )
                             .when(!self.search.read(cx).as_str().is_empty(), |row| {
                                 row.child(
-                                    tool_button("clear-search", "close.svg", "Clear search")
+                                    tool_button("clear-search", "close.svg", tr("Clear search"))
                                         .on_click(cx.listener(|view, _, window, cx| {
                                             view.search
                                                 .update(cx, |field, cx| field.emplace("", cx));
@@ -2964,8 +3034,8 @@ impl Desktop {
                     ))
                     .when_some(self.session, |bar, id| {
                         bar.child(
-                            tool_button("rename-session", "edit.svg", "Rename session").on_click(
-                                cx.listener(move |view, _, window, cx| {
+                            tool_button("rename-session", "edit.svg", tr("Rename session"))
+                                .on_click(cx.listener(move |view, _, window, cx| {
                                     if view.importing_zip || view.merging {
                                         return;
                                     }
@@ -2988,12 +3058,11 @@ impl Desktop {
                                     view.menu = None;
                                     view.dialog = Some(Dialog::RenameSession { id, name });
                                     cx.notify();
-                                }),
-                            ),
+                                })),
                         )
                     })
                     .child(
-                        tool_button("merge", "merge.svg", "Merge sessions")
+                        tool_button("merge", "merge.svg", tr("Merge sessions"))
                             .on_click(cx.listener(|v, _, _, cx| v.merge_dialog(cx))),
                     ),
             )
@@ -3001,10 +3070,10 @@ impl Desktop {
 
     fn inspector_panel(&self, content: Stateful<Div>, cx: &Context<Self>) -> Div {
         let tabs = [
-            (Page::Reference, "References"),
-            (Page::Highlights, "Highlights"),
-            (Page::Actors, "Actors"),
-            (Page::Chapters, "Chapters"),
+            (Page::Reference, tr("References")),
+            (Page::Highlights, tr("Highlights")),
+            (Page::Actors, tr("Actors")),
+            (Page::Chapters, tr("Chapters")),
         ];
         div()
             .flex()
@@ -3016,6 +3085,8 @@ impl Desktop {
             .border_color(color(BORDER))
             .child(
                 div()
+                    .id("inspector-tabs")
+                    .role(Role::TabList)
                     .m_4()
                     .mb_0()
                     .flex()
@@ -3023,7 +3094,10 @@ impl Desktop {
                     .rounded_lg()
                     .bg(color(BACKGROUND))
                     .children(tabs.into_iter().map(|(page, title)| {
-                        button(title, title)
+                        control(("inspector", page as usize))
+                            .role(Role::Tab)
+                            .aria_selected(self.inspector == page)
+                            .child(self.magic.lettering(title))
                             .flex_1()
                             .px_0()
                             .text_center()
@@ -3166,11 +3240,11 @@ impl Desktop {
         let selected_text = text.clone();
         let rewhisper_enabled = self.live.is_none() && !self.merging && self.rewhispering.is_none();
         let rewhisper_label = if self.rewhispering == Some(id) {
-            "Rewhispering…"
+            tr("Rewhispering…")
         } else {
-            "Rewhisper this entry from its recording"
+            tr("Rewhisper this entry from its recording")
         };
-        let actor_label = line.actor.clone().unwrap_or_else(|| "Actor".into());
+        let actor_label = line.actor.clone().unwrap_or_else(|| tr("Actor").into());
         let time = store::clock(line.time);
         div()
             .flex()
@@ -3200,7 +3274,11 @@ impl Desktop {
                             ))
                             .child(
                                 control(SharedString::from(format!("play-{id}")))
-                                    .aria_label(format!("Play {} at {time}", line.source))
+                                    .aria_label(crate::i18n::tr_format!(
+                                        "Play {} at {time}",
+                                        [time],
+                                        tr(&line.source)
+                                    ))
                                     .px_1()
                                     .flex()
                                     .items_center()
@@ -3229,7 +3307,7 @@ impl Desktop {
                                 tool_button(
                                     SharedString::from(format!("marker-{id}")),
                                     "bookmark.svg",
-                                    "Start a chapter or scene here",
+                                    tr("Start a chapter or scene here"),
                                 )
                                 .on_click(cx.listener(
                                     move |v, _, window, cx| v.edit_marker(id, None, window, cx),
@@ -3249,7 +3327,7 @@ impl Desktop {
                                         actor_label,
                                     )
                                     .max_w(px(215.))
-                                    .aria_label("Change actor for this and subsequent entries"),
+                                    .aria_label(tr("Change actor for this and subsequent entries")),
                                     cx,
                                 ),
                             )
@@ -3257,7 +3335,7 @@ impl Desktop {
                                 tool_button(
                                     SharedString::from(format!("edit-{id}")),
                                     "edit.svg",
-                                    "Edit transcript entry",
+                                    tr("Edit transcript entry"),
                                 )
                                 .on_click(cx.listener(
                                     move |view, _, window, cx| view.open_edit(id, window, cx),
@@ -3289,7 +3367,7 @@ impl Desktop {
                                 tool_button(
                                     SharedString::from(format!("history-{id}")),
                                     "history.svg",
-                                    "Revision history and undo",
+                                    tr("Revision history and undo"),
                                 )
                                 .on_click(
                                     cx.listener(move |view, _, _, cx| {
@@ -3301,7 +3379,7 @@ impl Desktop {
                                 tool_button(
                                     SharedString::from(format!("bin-{id}")),
                                     "bin.svg",
-                                    "Bin transcript entry",
+                                    tr("Bin transcript entry"),
                                 )
                                 .on_click(
                                     cx.listener(move |view, _, _, cx| view.bin_entry(id, true, cx)),
@@ -3313,8 +3391,16 @@ impl Desktop {
                 div()
                     .id(SharedString::from(format!("passage-{id}")))
                     .child(field_view(&selected_text, "", true, true))
-                    .text_size(px(14.))
-                    .line_height(px(19.))
+                    .text_size(px(if self.settings.large_dialogue {
+                        19.
+                    } else {
+                        14.
+                    }))
+                    .line_height(px(if self.settings.large_dialogue {
+                        27.
+                    } else {
+                        19.
+                    }))
                     .w_full()
                     .min_h(px(19.))
                     // The speaker, actor and action controls must never arm the hold timer.
@@ -3340,18 +3426,20 @@ impl Desktop {
                     .as_ref()
                     .is_some_and(|(line, _)| *line == id),
                 |row| {
-                    row.child(button("save-highlight", "Highlight selection").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            if let (Some((_, range)), Some(line), Some(library)) = (
-                                view.highlight_menu.take(),
-                                view.line(id).cloned(),
-                                view.library(),
-                            ) {
-                                view.result(library.add_highlight(&line, range), cx);
-                                view.reload(cx);
-                            }
-                        }),
-                    ))
+                    row.child(
+                        button("save-highlight", tr("Highlight selection")).on_click(cx.listener(
+                            move |view, _, _, cx| {
+                                if let (Some((_, range)), Some(line), Some(library)) = (
+                                    view.highlight_menu.take(),
+                                    view.line(id).cloned(),
+                                    view.library(),
+                                ) {
+                                    view.result(library.add_highlight(&line, range), cx);
+                                    view.reload(cx);
+                                }
+                            },
+                        )),
+                    )
                 },
             )
             .when(!reference_links.is_empty(), |row| {
@@ -3394,10 +3482,11 @@ impl Desktop {
                     .justify_center()
                     .gap_3()
                     .child(theme::brand_mark(76.))
-                    .child(heading("Start a transcript"))
-                    .child(label("Create a campaign for your Discord server."))
+                    .child(self.section_title(tr("Start a transcript")))
+                    .child(label(tr("Create a campaign for your Discord server.")))
                     .child(
-                        button("first-campaign", "New Campaign")
+                        control("first-campaign")
+                            .child(self.magic.lettering(tr("New Campaign")))
                             .mt_2()
                             .bg(color(ACCENT))
                             .text_color(color(BACKGROUND))
@@ -3410,11 +3499,11 @@ impl Desktop {
             return div()
                 .p_8()
                 .child(label(if self.live.is_some() {
-                    "Listening for speech…"
+                    tr("Listening for speech…")
                 } else if !self.search.read(cx).as_str().trim().is_empty() {
-                    "No matching transcript entries."
+                    tr("No matching transcript entries.")
                 } else {
-                    "No transcript entries in this session."
+                    tr("No transcript entries in this session.")
                 }))
                 .into_any_element();
         }
@@ -3484,41 +3573,56 @@ impl Desktop {
                     "{}  ·  {}  ·  {}",
                     store::clock(line.time),
                     line.speaker,
-                    line.actor.as_deref().unwrap_or("No actor")
+                    line.actor.as_deref().unwrap_or(tr("No actor"))
                 )))
-                .child(div().whitespace_normal().child(line.text.clone()))
+                .child(
+                    div()
+                        .when(self.settings.large_dialogue, |row| {
+                            row.text_size(px(19.)).line_height(px(27.))
+                        })
+                        .whitespace_normal()
+                        .child(line.text.clone()),
+                )
         } else {
             self.transcript_row(line, cx)
         };
         rows.push(
-            div()
-                .when(multi && speech, |row| {
-                    row.capture_any_mouse_down(cx.listener(move |view, event, window, cx| {
-                        view.selection_press(id, event, window, cx)
-                    }))
-                })
-                .flex_none()
-                .bg(color(PANEL))
-                .border_x_1()
-                .when(first || multi, |row| row.border_t_1())
-                .border_color(color(BORDER))
-                .when(
-                    self.selection.contains(id) || self.find_result == Some(id),
-                    |row| {
-                        row.bg(color(SELECTED))
-                            .border_2()
-                            .border_color(color(ACCENT))
-                    },
-                )
-                .when(first && (index != 0 || date), |row| row.mt_1())
-                .when(!speech, |row| {
-                    row.rounded_t_lg().border_color(color(FOUNDRY))
-                })
-                .when(first && !multi && speech, |row| {
-                    row.rounded_t_lg().child(self.speaker_header(line, cx))
-                })
-                .when(last, |row| row.rounded_b_lg().border_b_1())
-                .child(body),
+            div().child(
+                div()
+                    .id(("transcript-item", index))
+                    .role(Role::ListItem)
+                    .aria_position_in_set(index + 1)
+                    .aria_size_of_set(self.timeline.rows.len())
+                    .aria_label(format!("{} · {}", line.speaker, store::clock(line.time)))
+                    .when(multi && speech, |row| {
+                        row.aria_selected(self.selection.contains(id))
+                            .capture_any_mouse_down(cx.listener(move |view, event, window, cx| {
+                                view.selection_press(id, event, window, cx)
+                            }))
+                    })
+                    .flex_none()
+                    .bg(color(PANEL))
+                    .border_x_1()
+                    .when(first || multi, |row| row.border_t_1())
+                    .border_color(color(BORDER))
+                    .when(
+                        self.selection.contains(id) || self.find_result == Some(id),
+                        |row| {
+                            row.bg(color(SELECTED))
+                                .border_2()
+                                .border_color(color(ACCENT))
+                        },
+                    )
+                    .when(first && (index != 0 || date), |row| row.mt_1())
+                    .when(!speech, |row| {
+                        row.rounded_t_lg().border_color(color(FOUNDRY))
+                    })
+                    .when(first && !multi && speech, |row| {
+                        row.rounded_t_lg().child(self.speaker_header(line, cx))
+                    })
+                    .when(last, |row| row.rounded_b_lg().border_b_1())
+                    .child(body),
+            ),
         );
         if !multi && index + 1 < self.timeline.rows.len() {
             rows.push(
@@ -3547,7 +3651,7 @@ impl Desktop {
                         div()
                             .id(SharedString::from(format!("manual-{side}-{}", line.id)))
                             .role(Role::Button)
-                            .aria_label("Add Manual Entry")
+                            .aria_label(tr("Add Manual Entry"))
                             .focusable()
                             .tab_stop(true)
                             .cursor_pointer()
@@ -3619,7 +3723,11 @@ impl Desktop {
                 return scroll.flex().flex_col().child(self.transcript_list(cx));
             }
             Page::Highlights => {
-                let mut panel = div().flex().flex_col().gap_2().child(heading("Highlights"));
+                let mut panel = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(self.section_title(tr("Highlights")));
                 if let Some(data) = &self.transcript {
                     for (session, highlight) in &data.highlights {
                         let Some(line) = data.lines.iter().find(|line| {
@@ -3651,7 +3759,7 @@ impl Desktop {
                                                 tool_button(
                                                     SharedString::from(id.to_string()),
                                                     "remove.svg",
-                                                    "Remove highlight",
+                                                    tr("Remove highlight"),
                                                 )
                                                 .on_click(cx.listener(move |view, _, _, cx| {
                                                     if let Some(library) = view.library() {
@@ -3686,7 +3794,7 @@ impl Desktop {
                             .p_3()
                             .child(session.label())
                             .child(
-                                button(SharedString::from(id.to_string()), "Restore session")
+                                button(SharedString::from(id.to_string()), tr("Restore session"))
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.bin_session(id, false, cx)
                                     })),
@@ -3710,7 +3818,7 @@ impl Desktop {
                             .p_3()
                             .child(line.text.clone())
                             .child(
-                                button(SharedString::from(id.to_string()), "Restore entry")
+                                button(SharedString::from(id.to_string()), tr("Restore entry"))
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.bin_entry(id, false, cx)
                                     })),
@@ -3725,9 +3833,9 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(heading("Bin"))
+                            .child(self.section_title(tr("Bin")))
                             .child(
-                                button("empty-bin", "Empty")
+                                button("empty-bin", tr("Empty"))
                                     .text_color(color(DANGER))
                                     .on_click(cx.listener(|v, _, _, cx| v.empty_bin(false, cx))),
                             ),
@@ -3756,48 +3864,48 @@ impl Desktop {
             | Dialog::RenameSession { .. }
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
-            Dialog::Settings { .. } | Dialog::Foundry { .. } => 580.,
+            Dialog::Settings { .. } => 720.,
+            Dialog::Foundry { .. } => 580.,
             _ => 520.,
         };
         let (heading, form, action): (String, _, _) = match dialog {
-            Dialog::Shortcuts(guide) => ("Keyboard shortcuts".into(), self.shortcut_guide(guide,cx), None),
-            Dialog::Replace(form) => ("Find and Replace".into(), self.replace_form(form,cx), None),
+            Dialog::Shortcuts(guide) => (tr("Keyboard shortcuts").into(), self.shortcut_guide(guide,cx), None),
+            Dialog::Replace(form) => (tr("Find and Replace").into(), self.replace_form(form,cx), None),
             Dialog::Marker { line, title, scene, marker, .. } => (
-                if marker.is_some() { "Edit marker" } else { "New marker" }.into(),
+                if marker.is_some() { tr("Edit marker") } else { tr("New marker") }.into(),
                 self.marker_form(*line, title, *scene, cx),
-                Some(button("save-marker", "Save").on_click(cx.listener(|v,_,_,cx| v.save_marker(cx)))),
+                Some(button("save-marker", tr("Save")).on_click(cx.listener(|v,_,_,cx| v.save_marker(cx)))),
             ),
             Dialog::Health { id, incidents } => (
-                "Recording health".into(), self.health_report(*id, incidents, cx), None,
+                tr("Recording health").into(), self.health_report(*id, incidents, cx), None,
             ),
             Dialog::History { versions, .. } => (
-                "Revision History".into(),self.history_form(versions,cx),None
+                tr("Revision History").into(),self.history_form(versions,cx),None
             ),
             Dialog::NewActorGroup { name } => (
-                "New actor group".into(),
-                div().child(input("group-name", name, "Group name")),
-                Some(button("create-actor-group", "Create group")
+                tr("New actor group").into(),
+                div().child(input("group-name", name, tr("Group name"))),
+                Some(button("create-actor-group", tr("Create group"))
                     .on_click(cx.listener(|v, _, _, cx| v.submit_actor_group(cx)))),
             ),
             Dialog::BinSession { name, .. } => (
-                "Move session to Bin?".into(),
-                div().whitespace_normal().child(format!(
-                    "“{name}” and its recordings will move to the Bin. The JSONL file will be withdrawn. You can restore the session from the Bin."
+                tr("Move session to Bin?").into(),
+                div().whitespace_normal().child(crate::i18n::tr_format!("“{name}” and its recordings will move to the Bin. The JSONL file will be withdrawn. You can restore the session from the Bin.", [name]
                 )).when(self.active.is_some_and(|id|self.settings.whisper_vaults.contains_key(&id)), |form| {
-                    form.child(label("Obsidian notes stay in place. Choose whether to keep, archive or delete them when emptying the Bin.").mt_2().whitespace_normal())
+                    form.child(label(tr("Obsidian notes stay in place. Choose whether to keep, archive or delete them when emptying the Bin.")).mt_2().whitespace_normal())
                 }),
-                Some(button("confirm-bin-session", "Move to Bin")
+                Some(button("confirm-bin-session", tr("Move to Bin"))
                     .on_click(cx.listener(|v, _, _, cx| v.confirm_bin_session(cx)))),
             ),
             Dialog::EmptyBin(plan) => (
-                "Empty this campaign’s bin?".into(),
+                tr("Empty this campaign’s bin?").into(),
                 self.bin_form(plan,cx),
-                Some(button("confirm-empty","Permanently empty bin").on_click(cx.listener(|v,_,_,cx|v.empty_bin(true,cx))))
+                Some(button("confirm-empty",tr("Permanently empty bin")).on_click(cx.listener(|v,_,_,cx|v.empty_bin(true,cx))))
             ),
             Dialog::Foundry {url, copied, excluded, ..} => (
                 self.foundry_heading().into(),
                 self.foundry_form(url, *copied, excluded, cx),
-                Some(button("apply-foundry", "Use registration").on_click(cx.listener(|v, _, _, cx| {
+                Some(button("apply-foundry", tr("Use registration")).on_click(cx.listener(|v, _, _, cx| {
                     v.finish_foundry_dialog(true, cx);
                 }))),
             ),
@@ -3816,8 +3924,8 @@ impl Desktop {
                     .flex_col()
                     .gap_2()
                     .children([
-                        ("campaign-name", "Campaign name", name),
-                        ("server-name", "Discord server name", server),
+                        ("campaign-name", tr("Campaign name"), name),
+                        ("server-name", tr("Discord server name"), server),
                     ].into_iter().map(|(id, title, field)| {
                         div()
                             .flex()
@@ -3826,11 +3934,11 @@ impl Desktop {
                             .child(div().w(px(140.)).flex_none().child(title))
                             .child(input(id, field, title).flex_1().min_w_0())
                     }))
-                    .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child("Obsidian Vault"))
+                    .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Obsidian Vault")))
                     .child(self.path_row(PathTarget::Vault, vault, cx))
-                    .child(label("Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.").whitespace_normal())
+                    .child(label(tr("Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.")).whitespace_normal())
                     .child(foundry.configure(cx))
-                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Channel members"))
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Channel members")))
                     .when(!members.is_empty(), |form| form.child(
                         div()
                             .id("campaign-members")
@@ -3851,17 +3959,17 @@ impl Desktop {
                                         input(
                                             SharedString::from(format!("default-actor-{index}")),
                                             actor,
-                                            "Default Actor",
+                                            tr("Default Actor"),
                                         )
                                         .flex_1()
                                         .min_w_0()
-                                        .aria_label(format!("Default Actor for {member}")),
+                                        .aria_label(crate::i18n::tr_format!("Default Actor for {member}", [member])),
                                     )
                                     .child(
                                         tool_button(
                                             SharedString::from(format!("remove-member-{index}")),
                                             "remove.svg",
-                                            "Remove channel member",
+                                            tr("Remove channel member"),
                                         )
                                             .on_click(cx.listener(move |v, _, _, cx| {
                                                 if let Some(Dialog::Campaign { members, .. }) =
@@ -3879,9 +3987,9 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(input("new-member", member, "Display name in Discord").flex_1().min_w_0())
+                            .child(input("new-member", member, tr("Display name in Discord")).flex_1().min_w_0())
                             .child(
-                                tool_button("add-member", "add.svg", "Add channel member")
+                                tool_button("add-member", "add.svg", tr("Add channel member"))
                                     .on_click(cx.listener(|v, _, _, cx| {
                                         if let Some(Dialog::Campaign {
                                             member, members, ..
@@ -3904,13 +4012,13 @@ impl Desktop {
                     );
                 (
                     if existing.is_some() {
-                        "Campaign settings".into()
+                        tr("Campaign settings").into()
                     } else {
-                        "New Campaign".into()
+                        tr("New Campaign").into()
                     },
                     form,
                     Some(
-                        button("save-campaign", "Save campaign")
+                        button("save-campaign", tr("Save campaign"))
                             .on_click(cx.listener(|v, _, _, cx| v.save_campaign(cx))),
                     ),
                 )
@@ -3933,12 +4041,12 @@ impl Desktop {
                             .gap_2()
                             .child(self.picker(
                                 Menu::EditSpeaker,
-                                picker_button("edit-speaker", format!("Speaker · {speaker}")).max_w(px(230.)),
+                                picker_button("edit-speaker", crate::i18n::tr_format!("Speaker · {speaker}", [speaker])).max_w(px(230.)),
                                 cx,
                             ))
                             .child(self.picker(
                                 Menu::EditActor,
-                                picker_button("edit-actor", format!("Actor · {}", actor.as_deref().unwrap_or("None"))).max_w(px(230.)),
+                                picker_button("edit-actor", crate::i18n::tr_format!("Actor · {}", [], actor.as_deref().unwrap_or(tr("None")))).max_w(px(230.)),
                                 cx,
                             )),
                     )
@@ -3967,15 +4075,15 @@ impl Desktop {
                             .whitespace_normal(),
                     )
                     .child(label(if self.settings.shift_submits {
-                        "Shift+Enter submits · Enter adds a newline"
+                        tr("Shift+Enter submits · Enter adds a newline")
                     } else {
-                        "Enter submits · Shift+Enter adds a newline"
+                        tr("Enter submits · Shift+Enter adds a newline")
                     }));
                 (
                     if recovered_offset.is_some() {
-                        "Review recovered speech"
+                        tr("Review recovered speech")
                     } else {
-                        "Edit transcript entry"
+                        tr("Edit transcript entry")
                     }
                     .into(),
                     form,
@@ -3983,9 +4091,9 @@ impl Desktop {
                         button(
                             "submit-edit",
                             if recovered_offset.is_some() {
-                                "Add Entry"
+                                tr("Add Entry")
                             } else {
-                                "Done"
+                                tr("Done")
                             },
                         )
                         .on_click(cx.listener(|v, _, _, cx| v.submit_edit(cx))),
@@ -3993,9 +4101,9 @@ impl Desktop {
                 )
             }
             Dialog::Settings { .. } => (
-                "Settings".into(),
+                tr("Settings").into(),
                 self.settings_form(cx),
-                Some(button("save-settings", "Save changes")
+                Some(button("save-settings", tr("Save changes"))
                     .on_click(cx.listener(|v, _, _, cx| v.save_settings(cx)))),
             ),
             Dialog::Merge { name, ids, audio } => {
@@ -4003,8 +4111,8 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(label("Session name"))
-                    .child(input("merge-name", name, "Name for the merged session"))
+                    .child(label(tr("Session name")))
+                    .child(input("merge-name", name, tr("Name for the merged session")))
                     .children(self.transcript.iter().flat_map(|data| &data.sessions).map(
                         |session| {
                             let id = session.id;
@@ -4032,9 +4140,9 @@ impl Desktop {
                         button(
                             "merge-audio",
                             if *audio {
-                                "☑  Merge audio recordings"
+                                tr("☑  Merge audio recordings")
                             } else {
-                                "☐  Merge audio recordings"
+                                tr("☐  Merge audio recordings")
                             },
                         )
                         .on_click(cx.listener(|v, _, _, cx| {
@@ -4045,29 +4153,29 @@ impl Desktop {
                         })),
                     );
                 (
-                    "Merge sessions".into(),
+                    tr("Merge sessions").into(),
                     form,
                     Some(
-                        button("commit-merge", "Merge")
+                        button("commit-merge", tr("Merge"))
                             .on_click(cx.listener(|v, _, _, cx| v.merge_selected(cx))),
                     ),
                 )
             }
             Dialog::RenameSession { name, .. } => (
-                "Rename session".into(),
+                tr("Rename session").into(),
                 div()
-                    .child(input("session-title", name, "Session name"))
-                    .child(label("Leave empty to restore the original label.")),
+                    .child(input("session-title", name, tr("Session name")))
+                    .child(label(tr("Leave empty to restore the original label."))),
                 Some(
-                    button("save-session-name", "Save")
+                    button("save-session-name", tr("Save"))
                         .on_click(cx.listener(|view, _, _, cx| view.rename_session(cx))),
                 ),
             ),
             Dialog::RenameReference { title, .. } => (
-                "Rename reference".into(),
-                div().child(input("reference-title", title, "Document name")),
+                tr("Rename reference").into(),
+                div().child(input("reference-title", title, tr("Document name"))),
                 Some(
-                    button("save-reference-name", "Save")
+                    button("save-reference-name", tr("Save"))
                         .on_click(cx.listener(|view, _, _, cx| view.rename_reference(cx))),
                 ),
             ),
@@ -4090,6 +4198,8 @@ impl Desktop {
                 .child(
                     card()
                         .id("dialog")
+                        .role(Role::Dialog)
+                        .aria_label(heading.clone())
                         .w(px(width))
                         .when(matches!(dialog, Dialog::Settings { .. }), |card| {
                             // Leave the controls in view while displaying a validation error.
@@ -4134,7 +4244,11 @@ impl Desktop {
                                 .child(
                                     button(
                                         "close-dialog",
-                                        if action.is_some() { "Cancel" } else { "Close" },
+                                        if action.is_some() {
+                                            tr("Cancel")
+                                        } else {
+                                            tr("Close")
+                                        },
                                     )
                                     .on_click(cx.listener(
                                         |v, _, window, cx| {
@@ -4178,11 +4292,13 @@ impl Focusable for Desktop {
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_focus(window, cx);
+        self.magic.frame(window, cx);
         theme::sync(
             match &self.dialog {
                 Some(Dialog::Settings { draft, .. }) => draft,
                 _ => &self.settings,
             },
+            &self.magic,
             cx,
         );
         self.sync_timeline(cx);
@@ -4197,14 +4313,17 @@ impl Render for Desktop {
         let permission_notice: Option<Div> = None;
         let inspector = (!self.assistant.open).then(|| self.content(self.inspector, cx));
         let sharing = match self.capture {
-            CaptureState::Sharing(source) => format!("Sharing {}", source.label().to_lowercase()),
-            CaptureState::Choosing => "Choose a source in the system picker".into(),
-            CaptureState::Stopping => "Ending share…".into(),
-            CaptureState::Ready => "Screen sharing off".into(),
+            CaptureState::Sharing(source) => {
+                crate::i18n::tr_format!("Sharing {}", [], tr(source.label()).to_lowercase())
+            }
+            CaptureState::Choosing => tr("Choose a source in the system picker").into(),
+            CaptureState::Stopping => tr("Ending share…").into(),
+            CaptureState::Ready => tr("Screen sharing off").into(),
         };
         div()
             .id("app")
             .capture_any_mouse_down(cx.listener(|v, _, _, _| {
+                v.magic.reset_input();
                 v.hold = None;
                 v.gain_drag = None;
             }))
@@ -4222,6 +4341,7 @@ impl Render for Desktop {
                 }
             }))
             .on_mouse_move(cx.listener(|v, event: &gpui::MouseMoveEvent, _, cx| {
+                v.magic.pointer(event.position, cx);
                 if event.pressed_button == Some(MouseButton::Left) {
                     v.set_gain(event.position.x, cx);
                 } else {
@@ -4247,7 +4367,10 @@ impl Render for Desktop {
                 view.move_focus(true, window, cx)
             }))
             .capture_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                if view.emptying_bin || view.record_hotkey(event, cx) {
+                if view.emptying_bin
+                    || view.record_hotkey(event, cx)
+                    || view.magic_key(event, window, cx)
+                {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;
@@ -4336,7 +4459,7 @@ impl Render for Desktop {
                                         .mx_3()
                                         .my_1()
                                         .child(
-                                            button("change-device", "Change audio device")
+                                            button("change-device", tr("Change audio device"))
                                                 .on_click(cx.listener(|v, _, _, cx| {
                                                     v.settings_at(SettingsPage::Audio, cx)
                                                 })),
@@ -4360,7 +4483,7 @@ impl Render for Desktop {
                                         div().px_6().py_2().child(
                                             button(
                                                 "review-recovered-speech",
-                                                "Review recovered speech",
+                                                tr("Review recovered speech"),
                                             )
                                             .on_click(
                                                 cx.listener(|view, _, window, cx| {
@@ -4423,9 +4546,9 @@ impl Render for Desktop {
                                                 |live| live.control.paused && !live.stopping
                                             )
                                         {
-                                            "Paused"
+                                            tr("Paused")
                                         } else {
-                                            &self.status
+                                            tr(&self.status)
                                         }
                                     )))
                                     .when_some(self.foundry_button(cx), |row, button| {
@@ -4438,8 +4561,9 @@ impl Render for Desktop {
                                             status.child(
                                                 button(
                                                     "live-health",
-                                                    format!(
+                                                    crate::i18n::tr_format!(
                                                         "Capture alerts · {}",
+                                                        [],
                                                         self.health_count
                                                     ),
                                                 )
@@ -4452,16 +4576,17 @@ impl Render for Desktop {
                                     )
                                     .when(self.live.is_some(), |status| {
                                         status.child(label(match self.mic_voice {
-                                            None => "Microphone · Waiting",
-                                            Some(true) => "Microphone · Voice detected",
-                                            Some(false) => "Microphone · Quiet",
+                                            None => tr("Microphone · Waiting"),
+                                            Some(true) => tr("Microphone · Voice detected"),
+                                            Some(false) => tr("Microphone · Quiet"),
                                         }))
                                     })
                                     .child(label(if self.active_names.is_empty() {
-                                        "Discord activity · Quiet".into()
+                                        tr("Discord activity · Quiet").into()
                                     } else {
-                                        format!(
+                                        crate::i18n::tr_format!(
                                             "Discord activity · {}",
+                                            [],
                                             self.active_names.join(", ")
                                         )
                                     })),
@@ -4471,6 +4596,7 @@ impl Render for Desktop {
                         row.child(self.inspector_panel(panel, cx))
                     }),
             )
+            .children(self.magic.overlay(window))
             .when_some(self.render_review(cx), |window, modal| window.child(modal))
             .when_some(self.render_dialog(cx), |window, modal| window.child(modal))
             .when_some(self.render_picker(cx), |window, picker| {
@@ -4486,7 +4612,7 @@ impl Render for Desktop {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(card().p_4().child("Emptying Bin…")),
+                        .child(card().p_4().child(tr("Emptying Bin…"))),
                 )
             })
             .children(titlebar::resize_grips(window))

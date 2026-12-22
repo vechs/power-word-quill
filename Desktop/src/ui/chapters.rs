@@ -117,16 +117,17 @@ impl Desktop {
             if action == "generate" && input["model"].is_null() {
                 job.summarize_after = true;
             } else if action != "load" {
-                self.error = Some("Wait for this session’s chapter operation to finish.".into());
+                self.error =
+                    Some(tr("Wait for this session’s chapter operation to finish.").into());
             }
             cx.notify();
             return;
         }
         let message = match action {
-            "load" => "Loading chapters…",
-            "generate" => "Preparing session notes…",
-            "export" | "live" => "Writing to Obsidian…",
-            _ => "Saving markers…",
+            "load" => tr("Loading chapters…"),
+            "generate" => tr("Preparing session notes…"),
+            "export" | "live" => tr("Writing to Obsidian…"),
+            _ => tr("Saving markers…"),
         };
         input["folder"] = json!(scope.0);
         input["session"] = json!(id);
@@ -156,7 +157,7 @@ impl Desktop {
                                 view.error = Some(warning.clone());
                             }
                             if let Some(path) = snapshot.exported.as_ref().filter(|_| !is_live) {
-                                view.inform(format!("Saved to {path}"), cx);
+                                view.inform(crate::i18n::tr_format!("Saved to {path}", [path]), cx);
                             }
                             if view.session == Some(id) {
                                 view.chapters.snapshot = Some((scope, snapshot));
@@ -222,7 +223,7 @@ impl Desktop {
             })
             .child(
                 div().flex().gap_2().children(
-                    [("Chapter", false), ("Scene", true)]
+                    [(tr("Chapter"), false), (tr("Scene"), true)]
                         .into_iter()
                         .map(|(name, value)| {
                             button(name, name)
@@ -238,7 +239,7 @@ impl Desktop {
                         }),
                 ),
             )
-            .child(input("marker-title", title, "Title"))
+            .child(input("marker-title", title, tr("Title")))
     }
 
     pub(super) fn save_marker(&mut self, cx: &mut Context<Self>) {
@@ -255,7 +256,7 @@ impl Desktop {
         let session = *session;
         let title = title.read(cx).as_str().trim();
         if title.is_empty() || title.chars().count() > 160 || title.chars().any(char::is_control) {
-            self.error = Some("Enter a title of up to 160 characters on one line.".into());
+            self.error = Some(tr("Enter a title of up to 160 characters on one line.").into());
             cx.notify();
             return;
         }
@@ -263,7 +264,7 @@ impl Desktop {
             .library()
             .is_some_and(|library| self.chapters.pending(&library, session))
         {
-            self.error = Some("Wait for session notes to finish loading and try again.".into());
+            self.error = Some(tr("Wait for session notes to finish loading and try again.").into());
             cx.notify();
             return;
         }
@@ -280,10 +281,10 @@ impl Desktop {
         let time = self
             .line(id)
             .map(|row| store::clock(row.time))
-            .unwrap_or_else(|| "Unavailable".into());
+            .unwrap_or_else(|| tr("Unavailable").into());
         button(SharedString::from(key), time)
             .text_color(color(ACCENT))
-            .aria_label("Jump to transcript entry")
+            .aria_label(tr("Jump to transcript entry"))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if view
                     .transcript
@@ -315,7 +316,7 @@ impl Desktop {
             .items_center()
             .when(scene, |row| row.ml_5())
             .child(self.source_button(format!("jump-marker-{id}"), line, cx))
-            .child(label(if scene { "Scene" } else { "Chapter" }))
+            .child(label(if scene { tr("Scene") } else { tr("Chapter") }))
             .child(
                 div()
                     .flex_1()
@@ -327,7 +328,7 @@ impl Desktop {
                     icon_button(
                         SharedString::from(format!("edit-marker-{id}")),
                         "edit.svg",
-                        "Edit marker",
+                        tr("Edit marker"),
                     )
                     .on_click(cx.listener(move |v, _, window, cx| {
                         v.edit_marker(line, Some(id), window, cx)
@@ -337,7 +338,7 @@ impl Desktop {
                     icon_button(
                         SharedString::from(format!("remove-marker-{id}")),
                         "bin.svg",
-                        "Remove marker",
+                        tr("Remove marker"),
                     )
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.chapter_request(session, json!({"action":"remove","id":id}), cx)
@@ -347,16 +348,20 @@ impl Desktop {
     }
 
     pub(super) fn chapters_page(&self, cx: &Context<Self>) -> Div {
-        let panel = div().flex().flex_col().gap_3().child(heading("Chapters"));
+        let panel = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.section_title(tr("Chapters")));
         let (Some(session), Some(library), Some(campaign), Some(data)) = (
             self.session,
             self.library(),
             self.current_campaign(),
             &self.transcript,
         ) else {
-            return panel.child(label(
+            return panel.child(label(tr(
                 "Choose one session to see its chapters and session notes.",
-            ));
+            )));
         };
         let scope = (library.folder, session);
         let busy = self.chapters.jobs.get(&scope);
@@ -369,7 +374,7 @@ impl Desktop {
         else {
             return panel.when(busy.is_none(), |p| {
                 p.child(
-                    button("reload-chapters", "Load chapters")
+                    button("reload-chapters", tr("Load chapters"))
                         .on_click(cx.listener(|v, _, _, cx| v.load_chapters(cx))),
                 )
             });
@@ -381,21 +386,21 @@ impl Desktop {
             .find(|row| row.session == session && !data.binned.contains(&row.id))
             .map(|row| row.id);
         let panel = panel
-            .child(label("Use the bookmark beside a transcript timestamp to start a chapter or scene there.").whitespace_normal())
+            .child(label(tr("Use the bookmark beside a transcript timestamp to start a chapter or scene there.")).whitespace_normal())
             .when_some(latest.filter(|_| busy.is_none()), |panel, id| {
                 panel.child(
-                    button("latest-marker", "Add at latest entry")
+                    button("latest-marker", tr("Add at latest entry"))
                         .on_click(cx.listener(move |v, _, window, cx| v.edit_marker(id, None, window, cx)))
                 )
             })
             .children(snapshot.markers.iter().map(|marker| self.marker_row(marker, session, busy.is_none(), cx)))
-            .child(div().mt_3().text_lg().child("Session notes"));
+            .child(div().mt_3().text_lg().child(tr("Session notes")));
         if self.live.as_ref().is_some_and(|live| live.id == session) {
             return panel.child(label(
                 if self.settings.whisper_vaults.contains_key(&campaign.id) {
-                    "Open Player Notes/Sessions in Obsidian. Offline excerpts refresh every minute during recording."
+                    tr("Open Player Notes/Sessions in Obsidian. Offline excerpts refresh every minute during recording.")
                 } else {
-                    "An offline summary will be prepared when recording ends."
+                    tr("An offline summary will be prepared when recording ends.")
                 },
             ));
         }
@@ -409,20 +414,24 @@ impl Desktop {
         let mut panel = panel
             .when(snapshot.stale, |p| {
                 p.child(
-                    label("Generate up-to-date notes for this transcript before sharing them.")
-                        .text_color(color(DANGER))
-                        .whitespace_normal(),
+                    label(tr(
+                        "Generate up-to-date notes for this transcript before sharing them.",
+                    ))
+                    .text_color(color(DANGER))
+                    .whitespace_normal(),
                 )
             })
             .when(!snapshot.stale, |p| {
                 p.child(label(match &snapshot.model {
-                    Some(model) => format!("Generated with Ollama · {model}"),
-                    None => "Offline extracts · select a timestamp to check its source".into(),
+                    Some(model) => {
+                        crate::i18n::tr_format!("Generated with Ollama · {model}", [model])
+                    }
+                    None => tr("Offline extracts · select a timestamp to check its source").into(),
                 }))
             })
             .when(vault.is_none(), |p| {
                 p.child(
-                    button("choose-vault", "Choose vault in Campaign Settings").on_click(
+                    button("choose-vault", tr("Choose vault in Campaign Settings")).on_click(
                         cx.listener(move |v, _, window, cx| {
                             v.campaign_dialog(Some(campaign_id), window, cx)
                         }),
@@ -435,27 +444,33 @@ impl Desktop {
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .child(
-                            button("offline-notes", "Generate offline").on_click(cx.listener(
-                                move |v, _, _, cx| {
-                                    v.chapter_request(session, json!({"action":"generate"}), cx)
-                                },
-                            )),
-                        )
+                        .child(button("offline-notes", tr("Generate offline")).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.chapter_request(session, json!({"action":"generate"}), cx)
+                            }),
+                        ))
                         .when(self.live.is_none(), |row| {
                             row.child(
-                                button("ollama-notes", format!("Generate with Ollama · {model}"))
-                                    .on_click(cx.listener(move |v, _, _, cx| {
+                                button(
+                                    "ollama-notes",
+                                    crate::i18n::tr_format!(
+                                        "Generate with Ollama · {model}",
+                                        [model]
+                                    ),
+                                )
+                                .on_click(cx.listener(
+                                    move |v, _, _, cx| {
                                         v.chapter_request(
                                             session,
                                             json!({"action":"generate","model":model}),
                                             cx,
                                         )
-                                    })),
+                                    },
+                                )),
                             )
                         })
                         .when_some(vault.filter(|_| !snapshot.stale), |row, _| {
-                            row.child(button("vault-notes", "Publish to Obsidian").on_click(
+                            row.child(button("vault-notes", tr("Publish to Obsidian")).on_click(
                                 cx.listener(move |v, _, _, cx| {
                                     v.chapter_request(session, json!({"action":"export"}), cx)
                                 }),
@@ -466,10 +481,10 @@ impl Desktop {
         if !snapshot.stale {
             let report = &snapshot.report;
             for (title, items) in [
-                ("Summary", &report.summary),
-                ("NPCs", &report.npcs),
-                ("Lore", &report.lore),
-                ("Quests", &report.quests),
+                (tr("Summary"), &report.summary),
+                (tr("NPCs"), &report.npcs),
+                (tr("Lore"), &report.lore),
+                (tr("Quests"), &report.quests),
             ] {
                 if items.is_empty() {
                     continue;

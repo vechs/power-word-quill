@@ -19,9 +19,10 @@ pub fn sessions(
     codec: String,
 ) -> StorageResult<Uuid> {
     if selected.len() < 2 || name.trim().is_empty() {
-        return Err(
-            io::Error::other("Name a merged session and select at least two sessions.").into(),
-        );
+        return Err(io::Error::other(crate::i18n::tr(
+            "Name a merged session and select at least two sessions.",
+        ))
+        .into());
     }
     let Transcript {
         lines,
@@ -35,9 +36,10 @@ pub fn sessions(
         .filter(|session| selected.contains(&session.id))
         .collect();
     if sessions.len() != selected.len() {
-        return Err(
-            io::Error::other("One or more selected sessions moved or were removed.").into(),
-        );
+        return Err(io::Error::other(crate::i18n::tr(
+            "One or more selected sessions moved or were removed.",
+        ))
+        .into());
     }
     let start = sessions
         .iter()

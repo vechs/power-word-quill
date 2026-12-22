@@ -1,0 +1,202 @@
+//! Localise UI copy at the point of use. Never translate arbitrary values
+//! such as a speaker called "Save", paths, feed fields or model input.
+use std::{
+    collections::HashMap,
+    fmt::Display,
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+type Catalog = HashMap<String, String>;
+pub const LANGUAGES: &[(&str, &str, &str)] = &[
+    ("en", "English", include_str!("../locales/en.json")),
+    ("de", "Deutsch", include_str!("../locales/de.json")),
+    ("fr", "Français", include_str!("../locales/fr.json")),
+    ("es", "Español", include_str!("../locales/es.json")),
+    ("zh-CN", "简体中文", include_str!("../locales/zh-CN.json")),
+    ("ja", "日本語", include_str!("../locales/ja.json")),
+    ("ko", "한국어", include_str!("../locales/ko.json")),
+];
+
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static CATALOGS: [OnceLock<Catalog>; LANGUAGES.len()] =
+    [const { OnceLock::new() }; LANGUAGES.len()];
+
+fn index(code: &str) -> usize {
+    LANGUAGES
+        .iter()
+        .position(|(id, ..)| *id == code)
+        .unwrap_or(0)
+}
+
+pub fn name(code: &str) -> &'static str {
+    LANGUAGES[index(code)].1
+}
+
+pub fn select(code: &str) {
+    CURRENT.store(index(code), Ordering::Relaxed);
+}
+
+pub fn language() -> &'static str {
+    LANGUAGES[CURRENT.load(Ordering::Relaxed)].0
+}
+
+fn translate(i: usize, source: &str) -> &str {
+    let lookup = |i: usize| {
+        CATALOGS[i]
+            .get_or_init(|| serde_json::from_str(LANGUAGES[i].2).unwrap_or_default())
+            .get(source)
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
+    };
+    lookup(i).or_else(|| lookup(0)).unwrap_or(source)
+}
+
+pub fn tr(source: &str) -> &str {
+    translate(CURRENT.load(Ordering::Relaxed), source)
+}
+
+// Treat interpolation values as opaque. A value containing braces cannot
+// introduce another placeholder. Named values can move within the sentence.
+fn interpolate(
+    mut text: &str,
+    named: &[(&str, &dyn Display)],
+    args: &[&dyn Display],
+) -> Option<String> {
+    use std::fmt::Write;
+    let mut result = String::with_capacity(text.len());
+    let mut args = args.iter();
+    while let Some((prefix, after)) = text.split_once('{') {
+        let (key, rest) = after.split_once('}')?;
+        let value = if key.is_empty() {
+            *args.next()?
+        } else {
+            named.iter().find(|(name, _)| *name == key)?.1
+        };
+        result.push_str(prefix);
+        write!(result, "{value}").ok()?;
+        text = rest;
+    }
+    result.push_str(text);
+    args.next().is_none().then_some(result)
+}
+
+pub fn render(source: &str, named: &[(&str, &dyn Display)], args: &[&dyn Display]) -> String {
+    interpolate(tr(source), named, args)
+        .or_else(|| interpolate(source, named, args))
+        .unwrap_or_else(|| source.to_owned())
+}
+
+macro_rules! tr_format {
+    ($source:literal, [$($name:ident),*] $(, $arg:expr)* $(,)?) => {
+        $crate::i18n::render($source, &[$((stringify!($name), &$name)),*], &[$(&$arg),*])
+    };
+}
+pub(crate) use tr_format;
+
+// Backend messages have an English wire representation. Localise only
+// recognised diagnostics, preserving the path, HTTP status or system text.
+pub fn diagnostic(text: &str) -> String {
+    if let Some(path) = text.strip_prefix(
+        "The generated transcript was edited. Move it aside before publishing again. ",
+    ) {
+        return tr_format!(
+            "The generated transcript was edited. Move it aside before publishing again. {}",
+            [],
+            path
+        );
+    }
+    if let Some(reason) = text.strip_prefix("Discord audio configuration failed. ") {
+        return tr_format!("Discord audio configuration failed. {}", [], reason);
+    }
+    if let Some(code) = text
+        .strip_prefix("Provider returned HTTP ")
+        .and_then(|s| s.strip_suffix(". Check the model, API key and quota."))
+    {
+        return tr_format!(
+            "Provider returned HTTP {code}. Check the model, API key and quota.",
+            [code]
+        );
+    }
+    tr(text).to_owned()
+}
+
+pub fn review_reason(reason: &str) -> String {
+    if let Some((original, spelling)) = reason
+        .strip_prefix("Possible campaign term: “")
+        .and_then(|s| s.strip_suffix('”'))
+        .and_then(|s| s.split_once("” → “"))
+    {
+        return tr_format!(
+            "Possible campaign term: “{original}” → “{spelling}”",
+            [original, spelling]
+        );
+    }
+    tr(reason).to_owned()
+}
+
+pub fn revision_label(source: &str) -> String {
+    match source.split_once(" #") {
+        Some((action @ ("Undo" | "Redo" | "Restore"), seq)) => format!("{} #{seq}", tr(action)),
+        _ => tr(source).to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_are_not_reinterpreted() {
+        assert_eq!(
+            interpolate(
+                "{speaker}: {} {}",
+                &[("speaker", &"{}")],
+                &[&"{speaker}", &5]
+            )
+            .as_deref(),
+            Some("{}: {speaker} 5")
+        );
+        assert_eq!(translate(index("unknown"), "Settings"), "Settings");
+        assert_eq!(translate(index("fr"), "missing message"), "missing message");
+    }
+
+    #[test]
+    fn diagnostics_preserve_dynamic_values() {
+        let term = "Possible campaign term: “{speaker}” → “Save”";
+        assert_eq!(review_reason(term), term);
+        assert_eq!(revision_label("Undo #102"), "Undo #102");
+        let path =
+            "The generated transcript was edited. Move it aside before publishing again. /{a}/b";
+        assert_eq!(diagnostic(path), path);
+        assert_eq!(translate(index("de"), "Settings"), "Einstellungen");
+        assert_eq!(translate(index("fr"), "Settings"), "Paramètres");
+    }
+
+    #[test]
+    fn bundled_translations_match_the_english_catalog() {
+        let english: Catalog = serde_json::from_str(LANGUAGES[0].2).unwrap();
+        let placeholders = |text: &str| {
+            let mut names: Vec<_> = text
+                .split('{')
+                .skip(1)
+                .map(|v| v.split_once('}').unwrap().0.to_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        for &(code, _, json) in LANGUAGES {
+            let catalog: Catalog = serde_json::from_str(json).unwrap();
+            for (key, source) in &english {
+                let value = catalog
+                    .get(key)
+                    .unwrap_or_else(|| panic!("{code}: missing {key}"));
+                assert!(!value.trim().is_empty(), "{code}: {key}");
+                assert_eq!(placeholders(source), placeholders(value), "{code}: {key}");
+            }
+            assert_eq!(catalog.len(), english.len(), "{code}");
+        }
+    }
+}

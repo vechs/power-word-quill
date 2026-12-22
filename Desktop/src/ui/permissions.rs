@@ -23,8 +23,9 @@ impl Access {
 fn query(startup: bool) -> Result<Grants, String> {
     let startup = startup && std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_none();
     // Never run a PATH lookup for a helper that can request access at launch.
-    let helper = media::packaged_file("power-word-quill-media")
-        .ok_or("Missing macOS media helper. Open the built Power Word Quill.app.")?;
+    let helper = media::packaged_file("power-word-quill-media").ok_or(tr(
+        "Missing macOS media helper. Open the built Power Word Quill.app.",
+    ))?;
     let result = Command::new(helper)
         .arg(if startup {
             "request-microphone"
@@ -32,12 +33,12 @@ fn query(startup: bool) -> Result<Grants, String> {
             "permissions"
         })
         .output()
-        .map_err(|e| format!("Cannot check recording permissions. {e}"))?;
+        .map_err(|e| crate::i18n::tr_format!("Cannot check recording permissions. {e}", [e]))?;
     if !result.status.success() {
-        return Err("The macOS media helper could not check recording permissions.".into());
+        return Err(tr("The macOS media helper could not check recording permissions.").into());
     }
     serde_json::from_slice(&result.stdout)
-        .map_err(|_| "Invalid microphone response. Rebuild the macOS app.".into())
+        .map_err(|_| tr("Invalid microphone response. Rebuild the macOS app.").into())
 }
 
 impl Desktop {
@@ -63,7 +64,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = worker
                 .await
-                .unwrap_or_else(|_| Err("Microphone check interrupted.".into()));
+                .unwrap_or_else(|_| Err(tr("Microphone check interrupted.").into()));
             let _ = this.update(cx, |view, cx| {
                 view.permissions = match result {
                     Ok(grants) => Access::Checked(grants),
@@ -90,10 +91,10 @@ impl Desktop {
         let row = if let Access::Failed(error) = &self.permissions {
             row.child(label(error.clone()))
         } else {
-            row.child(label(
+            row.child(label(tr(
                 "Allow microphone access for Power Word Quill to start transcription.",
-            ))
-            .child(button("mic-access", "Microphone").on_click(|_, _, cx| {
+            )))
+            .child(button("mic-access", tr("Microphone")).on_click(|_, _, cx| {
                 cx.open_url(
                     "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
                 )
@@ -101,7 +102,7 @@ impl Desktop {
         };
         Some(
             row.child(
-                button("check-access", "Recheck")
+                button("check-access", tr("Recheck"))
                     .on_click(cx.listener(|v, _, _, cx| v.recheck_permissions(cx))),
             ),
         )

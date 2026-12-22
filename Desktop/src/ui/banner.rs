@@ -12,6 +12,7 @@ impl Banner {
         cx: &Context<Desktop>,
         dismiss: impl Fn(&mut Desktop) + 'static,
     ) -> Div {
+        let text = i18n::diagnostic(&text);
         let tint = if warning { DANGER } else { ACCENT };
         div()
             .relative()
@@ -28,7 +29,10 @@ impl Banner {
             .border_1()
             .border_color(color(tint))
             .child(
-                label(text)
+                label(text.clone())
+                    .id(SharedString::from(format!("banner-{id}")))
+                    .role(if warning { Role::Alert } else { Role::Status })
+                    .aria_label(text)
                     .text_color(color(TEXT))
                     .min_w_0()
                     .flex_1()
@@ -44,7 +48,7 @@ impl Banner {
                     .flex()
                     .items_center()
                     .child(
-                        tool_button(id, "window-close.svg", "Dismiss message").on_click(
+                        tool_button(id, "window-close.svg", tr("Dismiss message")).on_click(
                             cx.listener(move |view, _, window, cx| {
                                 cx.stop_propagation();
                                 dismiss(view);
@@ -71,10 +75,11 @@ impl Desktop {
     }
 
     pub(super) fn expire_notice(&mut self, cx: &mut Context<Self>) {
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(8))
+        if !self.settings.keep_notices
+            && self
+                .notice
+                .as_ref()
+                .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(8))
         {
             self.notice = None;
             cx.notify();

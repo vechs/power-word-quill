@@ -68,14 +68,20 @@ impl Desktop {
                             view.vault_scan.token = Some(token);
                         }
                         if let Some(issue) = warnings.first() {
-                            view.error = Some(format!("Vault reference · {issue}"));
+                            view.error = Some(crate::i18n::tr_format!(
+                                "Vault reference · {issue}",
+                                [issue]
+                            ));
                         }
                         cx.notify();
                     }
                     Ok(None) => view.vault_scan.last_error = None,
                     Err(error) => {
                         if view.vault_scan.last_error.as_ref() != Some(&error) {
-                            view.error = Some(format!("Vault references · {error}"));
+                            view.error = Some(crate::i18n::tr_format!(
+                                "Vault references · {error}",
+                                [error]
+                            ));
                             view.vault_scan.last_error = Some(error);
                             cx.notify();
                         }

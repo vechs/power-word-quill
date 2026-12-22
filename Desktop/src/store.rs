@@ -40,7 +40,15 @@ pub fn day(time: f64) -> chrono::NaiveDate {
 }
 
 pub fn day_label(time: f64) -> String {
-    local(time).format("%A, %e %B %Y").to_string()
+    local(time)
+        .format(match crate::i18n::language() {
+            "de" => "%d.%m.%Y",
+            "fr" | "es" => "%d/%m/%Y",
+            "ja" | "zh-CN" => "%Y年%m月%d日",
+            "ko" => "%Y년 %m월 %d일",
+            _ => "%A, %e %B %Y",
+        })
+        .to_string()
 }
 
 pub fn read<T: DeserializeOwned>(path: &Path) -> StorageResult<Option<T>> {
@@ -82,6 +90,11 @@ impl CustomTheme {
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub light_mode: bool,
+    pub language: String,
+    pub high_contrast: bool,
+    pub large_dialogue: bool,
+    pub keep_notices: bool,
+    pub reduce_motion: bool,
     pub colour_theme: String,
     pub custom_theme: CustomTheme,
     pub root: PathBuf,
@@ -113,6 +126,11 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             light_mode: false,
+            language: "en".into(),
+            high_contrast: false,
+            large_dialogue: false,
+            keep_notices: false,
+            reduce_motion: false,
             colour_theme: String::new(),
             custom_theme: CustomTheme::default(),
             root: std::env::var_os("CALL_NOTES_PREVIEW_HOME")
@@ -165,9 +183,9 @@ impl Settings {
         let path = PathBuf::from(value);
         if campaign.and_then(|id| self.whisper_vaults.get(&id)) != Some(&path) {
             if !path.is_absolute() || !path.is_dir() {
-                return Err(io::Error::other(
+                return Err(io::Error::other(crate::i18n::tr(
                     "Choose an absolute vault folder or clear the field.",
-                )
+                ))
                 .into());
             }
             return Ok(Some(path.canonicalize()?));
@@ -240,7 +258,7 @@ impl Settings {
             return Ok(PathBuf::from(root).join("settings.json"));
         }
         Ok(dirs::config_dir()
-            .ok_or_else(|| io::Error::other("No configuration folder"))?
+            .ok_or_else(|| io::Error::other(crate::i18n::tr("No configuration folder")))?
             .join("call-notes/settings.json"))
     }
 }
@@ -375,7 +393,15 @@ impl Session {
         self.custom_name
             .clone()
             .or_else(|| self.merged_name.clone())
-            .unwrap_or_else(|| local(self.start).format("%e %b %Y · %H:%M:%S").to_string())
+            .unwrap_or_else(|| {
+                local(self.start)
+                    .format(if crate::i18n::language() == "en" {
+                        "%e %b %Y · %H:%M:%S"
+                    } else {
+                        "%Y-%m-%d · %H:%M:%S"
+                    })
+                    .to_string()
+            })
     }
 }
 
@@ -666,9 +692,11 @@ impl Library {
 
     pub fn add_highlight(&self, line: &Line, range: std::ops::Range<usize>) -> StorageResult<()> {
         let utf16: Vec<_> = line.text.encode_utf16().collect();
-        let selection = utf16
-            .get(range.clone())
-            .ok_or_else(|| io::Error::other("The transcript entry changed before highlighting"))?;
+        let selection = utf16.get(range.clone()).ok_or_else(|| {
+            io::Error::other(crate::i18n::tr(
+                "The transcript entry changed before highlighting",
+            ))
+        })?;
         let quote = String::from_utf16(selection)?;
         if quote.trim().is_empty() {
             return Ok(());
@@ -694,16 +722,21 @@ impl Library {
 
     pub fn merge_entries(&self, lines: &[&Line]) -> StorageResult<()> {
         if lines.iter().any(|line| line.foundry.is_some()) {
-            return Err(io::Error::other("Foundry events cannot be merged with speech.").into());
+            return Err(io::Error::other(crate::i18n::tr(
+                "Foundry events cannot be merged with speech.",
+            ))
+            .into());
         }
         let anchor = lines
             .first()
-            .ok_or_else(|| io::Error::other("Select two or more entries."))?;
+            .ok_or_else(|| io::Error::other(crate::i18n::tr("Select two or more entries.")))?;
         let session = anchor.session;
         let mut feed = Feed::open(self, session)?;
         for line in lines {
             if line.session != session {
-                return Err(io::Error::other("Select entries in one session.").into());
+                return Err(
+                    io::Error::other(crate::i18n::tr("Select entries in one session.")).into(),
+                );
             }
             if !feed.contains(line.id) {
                 feed.speech(line, now())?;
@@ -741,9 +774,9 @@ impl Library {
                 .get(&(change.session, change.id))
                 .filter(|line| line.text == change.before)
                 .ok_or_else(|| {
-                    io::Error::other(
+                    io::Error::other(crate::i18n::tr(
                         "The transcript changed. Reopen Find and Replace before continuing.",
-                    )
+                    ))
                 })?;
             batches
                 .entry(change.session)
@@ -811,7 +844,9 @@ impl Library {
             return Ok(());
         }
         if lines.iter().any(|line| line.foundry.is_some()) {
-            return Err(io::Error::other("Foundry events cannot be edited.").into());
+            return Err(
+                io::Error::other(crate::i18n::tr("Foundry events cannot be edited.")).into(),
+            );
         }
         let mut feed = Feed::open(self, session)?;
         let group = (lines.len() > 1).then(Uuid::new_v4);
@@ -1109,10 +1144,11 @@ impl Feed {
     }
 
     pub fn insert(&mut self, line: &Line, anchor: Uuid, publish_at: f64) -> StorageResult<()> {
-        let anchor_seq = self
-            .references
-            .get(&anchor)
-            .ok_or_else(|| io::Error::other("The preceding entry is missing from the feed"))?;
+        let anchor_seq = self.references.get(&anchor).ok_or_else(|| {
+            io::Error::other(crate::i18n::tr(
+                "The preceding entry is missing from the feed",
+            ))
+        })?;
         let (after, after_type) = self
             .manual_ids
             .get(&anchor)
@@ -1167,12 +1203,13 @@ impl Feed {
         mut changes: Value,
         edit_group: Option<Uuid>,
     ) -> StorageResult<()> {
-        let reference = self
-            .references
-            .get(&line_id)
-            .ok_or_else(|| io::Error::other("Original speech record is missing"))?;
+        let reference = self.references.get(&line_id).ok_or_else(|| {
+            io::Error::other(crate::i18n::tr("Original speech record is missing"))
+        })?;
         if self.entries[*reference - 1].record["type"] == "foundry" {
-            return Err(io::Error::other("Foundry events cannot be corrected.").into());
+            return Err(
+                io::Error::other(crate::i18n::tr("Foundry events cannot be corrected.")).into(),
+            );
         }
         changes["seq"] = json!(self.entries.len() + 1);
         changes["ref"] = json!(reference);
@@ -1201,19 +1238,24 @@ impl Feed {
         let mut chunks = bytes.split_inclusive(|byte| *byte == b'\n');
         let mut seen = 0;
         for chunk in chunks.by_ref() {
-            let entry = self
-                .entries
-                .get(seen)
-                .ok_or_else(|| io::Error::other("JSONL contains unexpected records"))?;
+            let entry = self.entries.get(seen).ok_or_else(|| {
+                io::Error::other(crate::i18n::tr("JSONL contains unexpected records"))
+            })?;
             if chunk.ends_with(b"\n") {
                 if serde_json::from_slice::<Value>(chunk)? != entry.record {
-                    return Err(io::Error::other("JSONL differs from the session journal").into());
+                    return Err(io::Error::other(crate::i18n::tr(
+                        "JSONL differs from the session journal",
+                    ))
+                    .into());
                 }
                 seen += 1;
             } else if encoded(&entry.record)?.starts_with(chunk) {
                 return Ok((seen, chunk.len()));
             } else {
-                return Err(io::Error::other("JSONL contains an unexpected partial record").into());
+                return Err(io::Error::other(crate::i18n::tr(
+                    "JSONL contains an unexpected partial record",
+                ))
+                .into());
             }
         }
         Ok((seen, 0))

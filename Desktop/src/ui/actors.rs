@@ -91,15 +91,18 @@ impl Desktop {
     ) -> Stateful<Div> {
         let expanded = !self.collapsed_actor_sections.contains(&section);
         let (id, title) = match &section {
-            ActorSection::Current => ("actor-current".into(), "Current Actors"),
+            ActorSection::Current => ("actor-current".into(), tr("Current Actors")),
             ActorSection::Group(group) => (format!("actor-group-heading-{group}"), group.as_str()),
-            ActorSection::Ungrouped => ("actor-ungrouped".into(), "Ungrouped"),
+            ActorSection::Ungrouped => ("actor-ungrouped".into(), tr("Ungrouped")),
         };
         div()
             .id(SharedString::from(id))
             .role(Role::Button)
             .aria_expanded(expanded)
-            .aria_label(format!("{title}, {count} actors"))
+            .aria_label(crate::i18n::tr_format!(
+                "{title}, {count} actors",
+                [title, count]
+            ))
             .focusable()
             .tab_stop(true)
             .cursor_pointer()
@@ -121,7 +124,7 @@ impl Desktop {
                 ACCENT,
             ))
             .child(if section == ActorSection::Current {
-                heading("Current Actors")
+                self.section_title(tr("Current Actors"))
             } else {
                 div()
                     .min_w_0()
@@ -141,7 +144,7 @@ impl Desktop {
 
     pub(super) fn actors_page(&self, cx: &Context<Self>) -> Div {
         let Some(cast) = &self.cast else {
-            return label("Select a campaign to manage actors.");
+            return label(tr("Select a campaign to manage actors."));
         };
         let mut panel = div()
             .flex_none()
@@ -155,10 +158,10 @@ impl Desktop {
         {
             panel = panel
                 .when(self.session.is_none(), |row| {
-                    row.child(label("Select a session to manage its current actors."))
+                    row.child(label(tr("Select a session to manage its current actors.")))
                 })
                 .when(self.session.is_some() && cast.current.is_empty(), |row| {
-                    row.child(label("Add an actor or import one from the catalogue."))
+                    row.child(label(tr("Add an actor or import one from the catalogue.")))
                 })
                 .children(cast.current.iter().map(|actor| {
                     let name = actor.clone();
@@ -178,7 +181,7 @@ impl Desktop {
                             tool_button(
                                 SharedString::from(format!("dismiss-{name}")),
                                 "remove.svg",
-                                "Remove from session",
+                                tr("Remove from session"),
                             )
                             .on_click(cx.listener(
                                 move |v, _, _, cx| v.actor_action("dismiss", &name, "", cx),
@@ -186,32 +189,33 @@ impl Desktop {
                         )
                 }));
         }
-        panel =
-            panel
-                .child(div().h(px(1.)).bg(color(BORDER)).my_2())
-                .child(heading("All Actors").mb_1())
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().flex_1().min_w_0().child(input(
-                            "actor-name",
-                            &self.actor,
-                            "Actor name",
-                        )))
-                        .child(tool_button("add-actor", "add.svg", "Add actor").on_click(
-                            cx.listener(|v, _, _, cx| {
+        panel = panel
+            .child(div().h(px(1.)).bg(color(BORDER)).my_2())
+            .child(self.section_title(tr("All Actors")).mb_1())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(input(
+                        "actor-name",
+                        &self.actor,
+                        tr("Actor name"),
+                    )))
+                    .child(
+                        tool_button("add-actor", "add.svg", tr("Add actor")).on_click(cx.listener(
+                            |v, _, _, cx| {
                                 let name = v.actor.read(cx).as_str().to_owned();
                                 v.actor_action("add", &name, "", cx);
-                            }),
-                        ))
-                        .child(
-                            tool_button("add-group", "folder-add.svg", "New actor group").on_click(
-                                cx.listener(|v, _, window, cx| v.new_actor_group(window, cx)),
-                            ),
+                            },
+                        )),
+                    )
+                    .child(
+                        tool_button("add-group", "folder-add.svg", tr("New actor group")).on_click(
+                            cx.listener(|v, _, window, cx| v.new_actor_group(window, cx)),
                         ),
-                );
+                    ),
+            );
         for (section, members) in catalogue(cast) {
             let collapsed = self.collapsed_actor_sections.contains(&section);
             panel = panel.child(self.actor_heading(section, members.len(), cx));
@@ -239,7 +243,7 @@ impl Desktop {
                                 tool_button(
                                     SharedString::from(format!("import-actor-{name}")),
                                     "import.svg",
-                                    "Import into current actors",
+                                    tr("Import into current actors"),
                                 )
                                 .on_click(cx.listener(
                                     move |v, _, _, cx| v.actor_action("import", &actor, "", cx),
@@ -250,7 +254,7 @@ impl Desktop {
                             Menu::ActorGroup(name.clone()),
                             picker_button(
                                 SharedString::from(format!("actor-group-{name}")),
-                                "Group",
+                                tr("Group"),
                             ),
                             cx,
                         ))
@@ -258,7 +262,7 @@ impl Desktop {
                             tool_button(
                                 SharedString::from(format!("actor-remove-{name}")),
                                 "remove.svg",
-                                "Remove from campaign",
+                                tr("Remove from campaign"),
                             )
                             .on_click(cx.listener(
                                 move |v, _, _, cx| v.actor_action("remove", &removed, "", cx),

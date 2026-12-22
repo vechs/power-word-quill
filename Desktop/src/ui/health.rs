@@ -32,7 +32,7 @@ impl Desktop {
             self.seek_recording(offset - 1.);
             self.toggle_playback(cx);
         } else {
-            self.error = Some("No recording available for this session.".into());
+            self.error = Some(tr("No recording available for this session.").into());
             cx.notify();
         }
     }
@@ -44,9 +44,9 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Div {
         let live = self.live.as_ref().is_some_and(|l| l.id == id);
-        let guidance = label(
+        let guidance = label(tr(
             "Possible gaps include noise mistaken for speech. Play a saved recording just before a marker to check it.",
-        );
+        ));
         let markers = incidents.iter().enumerate().map(|(index, issue)| {
             let at = issue.offset;
             let time = format!("{:02}:{:02}", at as u64 / 60, at as u64 % 60);
@@ -65,7 +65,7 @@ impl Desktop {
             row.child(
                 div()
                     .flex_1()
-                    .child(issue.reason.clone())
+                    .child(tr(&issue.reason).to_owned())
                     .whitespace_normal(),
             )
         });
@@ -75,7 +75,7 @@ impl Desktop {
             .gap_2()
             .child(guidance.whitespace_normal())
             .when(incidents.is_empty(), |form| {
-                form.child(label("No incidents recorded for this session."))
+                form.child(label(tr("No incidents recorded for this session.")))
             })
             .children(markers)
     }

@@ -7,7 +7,7 @@ impl Desktop {
             .as_ref()
             .is_some_and(|live| live.id == line.session)
         {
-            self.error = Some("This recording is still being saved.".into());
+            self.error = Some(tr("This recording is still being saved.").into());
             cx.notify();
             return;
         }
@@ -16,9 +16,10 @@ impl Desktop {
         };
         let result = (|| {
             let Some((path, offset)) = library.audio_location(&line, in_bin)? else {
-                return Err(
-                    io::Error::other("No audio recording is available for this entry.").into(),
-                );
+                return Err(io::Error::other(tr(
+                    "No audio recording is available for this entry.",
+                ))
+                .into());
             };
             Ok((path, offset))
         })();
@@ -226,8 +227,9 @@ impl Desktop {
                     .as_ref()
                     .is_some_and(|target| !d.outputs.contains_key(target))
             }) {
-                self.error =
-                    Some("Selected output unavailable. Choose another output in Settings.".into());
+                self.error = Some(
+                    tr("Selected output unavailable. Choose another output in Settings.").into(),
+                );
                 cx.notify();
                 return;
             }
@@ -337,12 +339,12 @@ impl Desktop {
         let levels = *self.mixer.lock().unwrap_or_else(|e| e.into_inner());
         let gain = levels.gain[index];
         let muted = levels.muted[index];
-        let name = ["Mic", "Discord"][index];
+        let name = [tr("Mic"), "Discord"][index];
         let help = match (index, muted) {
-            (0, false) => "Mute Mic",
-            (0, true) => "Unmute Mic",
-            (_, false) => "Mute Discord",
-            (_, true) => "Unmute Discord",
+            (0, false) => tr("Mute Mic"),
+            (0, true) => tr("Unmute Mic"),
+            (_, false) => tr("Mute Discord"),
+            (_, true) => tr("Unmute Discord"),
         };
         let bounds = Rc::new(Cell::new(gpui::Bounds::default()));
         div()
@@ -376,7 +378,7 @@ impl Desktop {
                     bounds.clone(),
                 )
                 .when(enabled, |track| track.track_focus(&self.gain_focus[index]))
-                .aria_label(format!("{name} volume"))
+                .aria_label(crate::i18n::tr_format!("{name} volume", [name]))
                 .aria_min_numeric_value(0.)
                 .aria_max_numeric_value(100.)
                 .aria_numeric_value(f64::from(gain))
@@ -407,7 +409,7 @@ impl Desktop {
             )
             .child(
                 label(if muted {
-                    "Muted".into()
+                    tr("Muted").into()
                 } else {
                     format!("{gain}%")
                 })
@@ -426,9 +428,9 @@ impl Desktop {
         let bounds = Rc::new(Cell::new(gpui::Bounds::default()));
         let enabled = self.review_queue.is_some() == review && self.dialog.is_none();
         let (icon, title) = if self.player.is_some() {
-            ("pause.svg", "Pause recording")
+            ("pause.svg", tr("Pause recording"))
         } else {
-            ("play.svg", "Play recording")
+            ("play.svg", tr("Play recording"))
         };
         let rate = format!("{}×", self.playback_speed.multiplier());
         let speed_controls = div()
@@ -438,9 +440,9 @@ impl Desktop {
             .gap(px(1.))
             .children(
                 [
-                    (-1, "−", "Slower"),
-                    (0, rate.as_str(), "Reset playback speed"),
-                    (1, "+", "Faster"),
+                    (-1, "−", tr("Slower")),
+                    (0, rate.as_str(), tr("Reset playback speed")),
+                    (1, "+", tr("Faster")),
                 ]
                 .into_iter()
                 .map(|(delta, label, help)| {
@@ -470,9 +472,9 @@ impl Desktop {
             )
             .child(
                 label(if playback.separated {
-                    "Recording"
+                    tr("Recording")
                 } else {
-                    "Mixed recording"
+                    tr("Mixed recording")
                 })
                 .flex_none(),
             )
@@ -488,7 +490,7 @@ impl Desktop {
                     .focusable()
                     .key_context("PlaybackSlider")
                     .tab_stop(enabled)
-                    .aria_label("Recording position")
+                    .aria_label(tr("Recording position"))
                     .aria_min_numeric_value(0.)
                     .aria_max_numeric_value(playback.duration)
                     .aria_numeric_value(position)
@@ -510,7 +512,7 @@ impl Desktop {
                 .child(label(clock(playback.duration)).flex_none())
             })
             .child(
-                tool_button("jump-playback", "jump.svg", "Jump to playback position")
+                tool_button("jump-playback", "jump.svg", tr("Jump to playback position"))
                     .tab_stop(enabled)
                     .on_click(cx.listener(|view, _, _, cx| view.jump_to_playback(cx))),
             )

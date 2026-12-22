@@ -1,0 +1,489 @@
+use super::*;
+use gpui::{Pixels, Point};
+use std::collections::VecDeque;
+
+mod art;
+mod die;
+mod lettering;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spell {
+    Disco,
+    Roll,
+    Fireball,
+    Wild,
+    Arcade,
+    Runes,
+    Quill,
+}
+
+const KONAMI: &str = "↑↑↓↓←→←→ba";
+const SPELLS: &[(&str, Spell)] = &[
+    ("disco", Spell::Disco),
+    ("roll", Spell::Roll),
+    ("fireball", Spell::Fireball),
+    ("wildmagic", Spell::Wild),
+    (KONAMI, Spell::Arcade),
+    ("runes", Spell::Runes),
+];
+
+#[derive(Default)]
+struct Sequence {
+    prefix: String,
+    last: Option<Instant>,
+}
+
+impl Sequence {
+    // Keep only a matching prefix. Arrow codes are distinct from typed letters.
+    fn advance(&mut self, key: &str, now: Instant) -> (Option<Spell>, bool) {
+        if self
+            .last
+            .replace(now)
+            .is_none_or(|at| now.duration_since(at) > Duration::from_millis(1250))
+        {
+            self.prefix.clear();
+        }
+        let symbol = match key {
+            "up" => '↑',
+            "down" => '↓',
+            "left" => '←',
+            "right" => '→',
+            _ if key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic() => {
+                key.as_bytes()[0].to_ascii_lowercase() as char
+            }
+            _ => {
+                self.prefix.clear();
+                return (None, false);
+            }
+        };
+        self.prefix.push(symbol);
+        while !SPELLS
+            .iter()
+            .any(|(word, _)| word.starts_with(&self.prefix))
+        {
+            self.prefix.remove(0);
+        }
+        if let Some((_, spell)) = SPELLS.iter().find(|(word, _)| *word == self.prefix) {
+            self.prefix.clear();
+            return (Some(*spell), true);
+        }
+        // Only reserve seek keys after the four-key lead-in.
+        (
+            None,
+            self.prefix.starts_with("↑↑↓↓") && matches!(symbol, '←' | '→'),
+        )
+    }
+}
+
+#[derive(Default)]
+struct Streak {
+    ones: u8,
+    count: u8,
+    last: Option<Instant>,
+}
+
+impl Streak {
+    fn roll(&mut self, face: u8, now: Instant) -> bool {
+        self.ones = if face == 1 {
+            self.ones.saturating_add(1)
+        } else {
+            0
+        };
+        if self
+            .last
+            .replace(now)
+            .is_none_or(|at| now.duration_since(at) > Duration::from_secs(4))
+        {
+            self.count = 0;
+        }
+        self.count += 1;
+        if self.count == 5 {
+            self.count = 0;
+            return true;
+        }
+        false
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Magic {
+    sequence: Sequence,
+    taps: u8,
+    last_tap: Option<Instant>,
+    streak: Streak,
+    active: Option<Spell>,
+    started: Option<Instant>,
+    elapsed: f32,
+    face: u8,
+    stolen: bool,
+    reduced: bool,
+    ink: VecDeque<(Point<Pixels>, Instant)>,
+    timer: Option<Task<()>>,
+}
+
+impl Magic {
+    fn tap(&mut self, now: Instant) -> bool {
+        if self
+            .last_tap
+            .replace(now)
+            .is_none_or(|at| now.duration_since(at) > Duration::from_millis(500))
+        {
+            self.taps = 0;
+        }
+        self.taps += 1;
+        self.taps == 7 || self.active == Some(Spell::Quill)
+    }
+
+    fn clear(&mut self) {
+        self.active = None;
+        self.started = None;
+        self.elapsed = 0.;
+        self.timer = None;
+        self.ink.clear();
+        self.taps = 0;
+        self.sequence.prefix.clear();
+    }
+
+    fn cast(&mut self, mut spell: Spell, now: Instant) {
+        let previous = self.active;
+        self.clear();
+        if spell == Spell::Wild {
+            let mut choices = [
+                Spell::Disco,
+                Spell::Roll,
+                Spell::Fireball,
+                Spell::Arcade,
+                Spell::Runes,
+                Spell::Quill,
+            ];
+            fastrand::shuffle(&mut choices);
+            spell = if previous == Some(choices[0]) {
+                choices[1]
+            } else {
+                choices[0]
+            };
+        } else if previous == Some(spell) && !matches!(spell, Spell::Roll | Spell::Fireball) {
+            return;
+        }
+        if spell == Spell::Roll {
+            self.face = fastrand::u8(1..=20);
+            self.stolen = self.streak.roll(self.face, now);
+        }
+        self.active = Some(spell);
+        self.started = Some(now);
+    }
+
+    pub(super) fn reset_input(&mut self) {
+        self.sequence.prefix.clear();
+    }
+
+    pub(super) fn pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Desktop>) {
+        if self.active == Some(Spell::Quill) {
+            if !self.reduced {
+                if self.ink.len() >= 48 {
+                    self.ink.pop_front();
+                }
+                self.ink.push_back((position, Instant::now()));
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn frame(&mut self, window: &Window, cx: &Context<Desktop>) {
+        let Some(start) = self.started else { return };
+        self.elapsed = start.elapsed().as_secs_f32();
+        self.reduced = cx.reduce_motion();
+        let duration = match self.active {
+            Some(Spell::Fireball) => 3.5,
+            Some(Spell::Roll) if self.stolen => 5.0,
+            Some(Spell::Roll) => 3.5,
+            _ => f32::INFINITY,
+        };
+        if self.elapsed >= duration {
+            self.clear();
+            return;
+        }
+        while self
+            .ink
+            .front()
+            .is_some_and(|(_, t)| t.elapsed().as_millis() > 420)
+        {
+            self.ink.pop_front();
+        }
+        if self.timer.is_some() {
+            return;
+        }
+        let moving_until = match self.active {
+            Some(Spell::Roll) if !self.stolen => match self.face {
+                1 => 1.22,
+                20 => 2.7,
+                _ => 0.72,
+            },
+            _ => duration,
+        };
+        let delay = match self.active {
+            Some(Spell::Disco) if !self.reduced && window.is_window_active() => 0.05,
+            Some(Spell::Quill) if !self.ink.is_empty() => 0.033,
+            _ if !duration.is_finite() => return,
+            _ if self.reduced || self.elapsed >= moving_until => duration - self.elapsed,
+            _ => 0.033,
+        };
+        self.timer = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs_f32(delay))
+                .await;
+            let _ = view.update(cx, |v, cx| {
+                v.magic.timer = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn palette(&self, base: palette::Palette, light: bool) -> palette::Palette {
+        match self.active {
+            Some(Spell::Disco) => base.disco(
+                if self.reduced {
+                    0.
+                } else {
+                    self.elapsed * 0.14
+                },
+                light,
+            ),
+            Some(Spell::Arcade) => palette::Palette::arcade(light),
+            _ => base,
+        }
+    }
+}
+
+impl Desktop {
+    pub(super) fn magic_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = &event.keystroke;
+        let modal = self.menu.is_some()
+            || self.dialog.is_some()
+            || self.review_queue.is_some()
+            || self.highlight_menu.is_some()
+            || self.selection.active();
+        if !modal
+            && key.key == "escape"
+            && self.magic.active.is_some()
+            && !window.context_stack().iter().any(|k| k.contains("Input"))
+        {
+            self.magic.clear();
+            cx.notify();
+            return true;
+        }
+        let m = key.modifiers;
+        let shifted_letter =
+            m.shift && key.key.len() == 1 && key.key.as_bytes()[0].is_ascii_alphabetic();
+        if modal
+            || !self.focus.is_focused(window)
+            || event.is_held
+            || m.control
+            || m.platform
+            || m.function
+            || m.alt
+            || (m.shift && !shifted_letter)
+        {
+            self.magic.reset_input();
+            return false;
+        }
+        let now = Instant::now();
+        let (spell, consumed) = self.magic.sequence.advance(&key.key, now);
+        if let Some(spell) = spell {
+            self.magic.cast(spell, now);
+            cx.notify();
+        }
+        consumed
+    }
+
+    pub(super) fn emblem(&self, cx: &Context<Self>) -> Stateful<Div> {
+        self.magic.logo().id("emblem").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|v, _, window, cx| {
+                cx.stop_propagation();
+                if v.dialog.is_none() && v.review_queue.is_none() && v.menu.is_none() {
+                    window.focus(&v.focus, cx);
+                    let now = Instant::now();
+                    if v.magic.tap(now) {
+                        v.magic.cast(Spell::Quill, now);
+                        cx.notify();
+                    }
+                }
+            }),
+        )
+    }
+}
+
+// Keep the native preference even when a user toggles the local override.
+thread_local! {
+    static SYSTEM_MOTION_REDUCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+pub(super) fn configure_motion(reduce: bool, cx: &mut gpui::App) {
+    cx.set_reduce_motion(reduce || SYSTEM_MOTION_REDUCED.get());
+}
+
+// The platform preference is read at launch. GPUI also honours it for its
+// own transitions, and tests can set the same flag without a desktop session.
+pub(crate) fn init_motion(cx: &mut gpui::App) {
+    #[cfg(target_os = "macos")]
+    cx.set_reduce_motion(
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),
+    );
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+        };
+        let mut enabled = 1i32;
+        // SPI_GETCLIENTAREAANIMATION writes a Win32 BOOL to pvParam.
+        if unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                Some(std::ptr::addr_of_mut!(enabled).cast()),
+                Default::default(),
+            )
+        }
+        .is_ok()
+        {
+            cx.set_reduce_motion(enabled == 0);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    cx.spawn(async move |cx| {
+        use ashpd::desktop::settings::{ReducedMotion, Settings};
+        if let Ok(portal) = Settings::new().await
+            && matches!(
+                portal.reduced_motion().await,
+                Ok(ReducedMotion::ReducedMotion)
+            )
+        {
+            cx.update(|cx| {
+                SYSTEM_MOTION_REDUCED.set(true);
+                cx.set_reduce_motion(true);
+            });
+        }
+    })
+    .detach();
+    SYSTEM_MOTION_REDUCED.set(cx.reduce_motion());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrow_sequence_requires_real_arrows_and_protects_playback() {
+        let now = Instant::now();
+        let mut seq = Sequence::default();
+        for wrong in ["konami code", "uuddlrlrba", "↑↑↓↓←→←→ba", "^^!!<><>ba"] {
+            for c in wrong.chars() {
+                assert_eq!(seq.advance(&c.to_string(), now), (None, false));
+            }
+        }
+        for key in [
+            "left", "right", "up", "up", "down", "left", "up", "up", "down", "down",
+        ] {
+            assert_eq!(seq.advance(key, now), (None, false));
+        }
+        for key in ["left", "right", "left", "right"] {
+            assert_eq!(seq.advance(key, now), (None, true));
+        }
+        assert_eq!(seq.advance("B", now), (None, false));
+        assert_eq!(seq.advance("A", now), (Some(Spell::Arcade), true));
+        assert_eq!(seq.advance("left", now), (None, false));
+    }
+
+    #[test]
+    fn input_cannot_span_a_focus_change_or_timeout() {
+        let mut state = Magic::default();
+        let now = Instant::now();
+        for key in ["d", "i", "s"] {
+            state.sequence.advance(key, now);
+        }
+        state.reset_input();
+        for key in ["c", "o", "r", "o"] {
+            assert_eq!(state.sequence.advance(key, now).0, None);
+        }
+        for _ in 0..2 {
+            assert_eq!(
+                state.sequence.advance("l", now + Duration::from_secs(2)).0,
+                None
+            );
+        }
+        for &(word, spell) in SPELLS {
+            if spell == Spell::Arcade {
+                continue;
+            }
+            let mut seq = Sequence::default();
+            let result = word
+                .chars()
+                .filter_map(|key| seq.advance(&key.to_string(), now).0)
+                .collect::<Vec<_>>();
+            assert_eq!(result, [spell]);
+        }
+    }
+
+    #[test]
+    fn repeated_rolls_count_goblins_and_natural_ones_separately() {
+        let now = Instant::now();
+        let mut streak = Streak::default();
+        for face in [1, 1, 1] {
+            assert!(!streak.roll(face, now));
+        }
+        assert_eq!(streak.ones, 3);
+        assert!(!streak.roll(20, now));
+        assert_eq!(streak.ones, 0);
+        assert!(streak.roll(7, now));
+        for _ in 0..4 {
+            assert!(!streak.roll(2, now));
+        }
+        assert!(!streak.roll(7, now + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn seven_rapid_clicks_detach_and_one_returns_the_quill() {
+        let mut magic = Magic::default();
+        let now = Instant::now();
+        for _ in 0..6 {
+            assert!(!magic.tap(now));
+        }
+        let later = now + Duration::from_secs(1);
+        for _ in 0..6 {
+            assert!(!magic.tap(later));
+        }
+        assert!(magic.tap(later));
+        magic.cast(Spell::Quill, later);
+        assert_eq!(magic.active, Some(Spell::Quill));
+        assert!(magic.tap(later));
+        magic.cast(Spell::Quill, later);
+        assert_eq!(magic.active, None);
+    }
+
+    #[test]
+    fn temporary_colours_restore_the_exact_original_palette() {
+        let mut magic = Magic::default();
+        for light in [true, false] {
+            for spell in [Spell::Disco, Spell::Arcade] {
+                let base = palette::themes()[0].palette(light);
+                magic.cast(spell, Instant::now());
+                let start = magic.palette(base, light);
+                assert_ne!(start, base);
+                magic.elapsed = 2.;
+                if spell == Spell::Disco {
+                    assert_ne!(magic.palette(base, light), start);
+                    magic.reduced = true;
+                    assert_eq!(magic.palette(base, light), start);
+                    magic.reduced = false;
+                }
+                magic.cast(spell, Instant::now());
+                assert_eq!(magic.palette(base, light), base);
+            }
+        }
+    }
+}

@@ -685,28 +685,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "power-word-quill"
-version = "0.5.2"
-dependencies = [
- "call-notes-wayland",
- "call_notes_backend",
- "chrono",
- "dirs",
- "gpui",
- "gpui-base",
- "gpui_platform",
- "libc",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
- "wayland-sys",
- "windows",
- "windows-core",
-]
-
-[[package]]
 name = "call-notes-wayland"
 version = "0.1.0"
 dependencies = [
@@ -4150,6 +4128,31 @@ dependencies = [
  "serde_core",
  "writeable",
  "zerovec",
+]
+
+[[package]]
+name = "power-word-quill"
+version = "0.5.2"
+dependencies = [
+ "ashpd 0.14.3",
+ "call-notes-wayland",
+ "call_notes_backend",
+ "chrono",
+ "dirs",
+ "fastrand",
+ "gpui",
+ "gpui-base",
+ "gpui_platform",
+ "libc",
+ "objc2-app-kit 0.3.2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "wayland-sys",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

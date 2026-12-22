@@ -34,10 +34,10 @@ pub enum CaptureSource {
 impl CaptureSource {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Picker => "Choose Discord window or app…",
-            Self::FindDiscord => "Find Discord",
-            Self::Window(_) => "Discord window",
-            Self::Application(_) => "Discord app",
+            Self::Picker => crate::i18n::tr("Choose Discord window or app…"),
+            Self::FindDiscord => crate::i18n::tr("Find Discord"),
+            Self::Window(_) => crate::i18n::tr("Discord window"),
+            Self::Application(_) => crate::i18n::tr("Discord app"),
         }
     }
 
@@ -120,7 +120,7 @@ impl Share {
             }
             6 | 7 => {
                 let error = if event == 6 {
-                    "Discord sharing cancelled.".into()
+                    crate::i18n::tr("Discord sharing cancelled.").into()
                 } else {
                     String::from_utf8_lossy(data).into_owned()
                 };
@@ -166,9 +166,9 @@ impl Capture {
         {
             let mut slot = ACTIVE
                 .lock()
-                .map_err(|_| io::Error::other("Discord capture unavailable"))?;
+                .map_err(|_| io::Error::other(crate::i18n::tr("Discord capture unavailable")))?;
             if slot.is_some() {
-                return Err("Already sharing Discord.".into());
+                return Err(crate::i18n::tr("Already sharing Discord.").into());
             }
             *slot = Some(Share {
                 id,
@@ -231,11 +231,13 @@ impl AudioTap {
     ) -> io::Result<Self> {
         let mut slot = ACTIVE
             .lock()
-            .map_err(|_| io::Error::other("Discord audio unavailable"))?;
+            .map_err(|_| io::Error::other(crate::i18n::tr("Discord audio unavailable")))?;
         let share = slot
             .as_mut()
             .filter(|s| s.id == stream && s.opening.is_none() && s.audio.is_none())
-            .ok_or_else(|| io::Error::other("Choose Discord again before recording."))?;
+            .ok_or_else(|| {
+                io::Error::other(crate::i18n::tr("Choose Discord again before recording."))
+            })?;
         let id = GENERATION.fetch_add(1, Ordering::Relaxed);
         share.audio = Some(Subscription {
             id,

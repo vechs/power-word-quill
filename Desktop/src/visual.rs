@@ -46,8 +46,9 @@ impl Monitor {
             let mut child = match command.stdout(Stdio::piped()).spawn() {
                 Ok(child) => child,
                 Err(error) => {
-                    let _ = events.send(Message::Status(format!(
-                        "Could not start the speaker detection video reader. {error}"
+                    let _ = events.send(Message::Status(crate::i18n::tr_format!(
+                        "Could not start the speaker detection video reader. {error}",
+                        [error]
                     )));
                     return Self(None);
                 }
@@ -93,8 +94,9 @@ impl Monitor {
                         }
                     }
                     Err(error) => {
-                        let _ = events.send(Message::Status(format!(
-                            "Speaker detection is unavailable. {error}"
+                        let _ = events.send(Message::Status(crate::i18n::tr_format!(
+                            "Speaker detection is unavailable. {error}",
+                            [error]
                         )));
                         break;
                     }
@@ -102,7 +104,8 @@ impl Monitor {
             }
             if !saw_frame {
                 let _ = events.send(Message::Status(
-                    "Speaker detection did not receive Discord video frames.".into(),
+                    crate::i18n::tr("Speaker detection did not receive Discord video frames.")
+                        .into(),
                 ));
             }
             if let Ok(mut published) = activity.lock() {

@@ -21,7 +21,7 @@ impl Desktop {
             || self.assistant.busy
             || self.chapters.busy()
         {
-            self.error = Some("Wait for recording and pending changes to finish first.".into());
+            self.error = Some(tr("Wait for recording and pending changes to finish first.").into());
             cx.notify();
             return;
         }
@@ -47,7 +47,7 @@ impl Desktop {
         };
         if plan.campaign != campaign || plan.folder != library.folder || plan.vault != vault {
             self.dialog = None;
-            self.error = Some("The campaign or vault changed. Review the Bin again.".into());
+            self.error = Some(tr("The campaign or vault changed. Review the Bin again.").into());
             cx.notify();
             return;
         }
@@ -79,11 +79,13 @@ impl Desktop {
                         if requested {
                             view.inform(
                                 match count {
-                                    0 => {
-                                        "Bin emptied. No matching Obsidian notes were found.".into()
-                                    }
-                                    1 => "Bin emptied. Updated one Obsidian note.".into(),
-                                    n => format!("Bin emptied. Updated {n} Obsidian notes."),
+                                    0 => tr("Bin emptied. No matching Obsidian notes were found.")
+                                        .into(),
+                                    1 => tr("Bin emptied. Updated one Obsidian note.").into(),
+                                    n => crate::i18n::tr_format!(
+                                        "Bin emptied. Updated {n} Obsidian notes.",
+                                        [n]
+                                    ),
                                 },
                                 cx,
                             );
@@ -101,14 +103,14 @@ impl Desktop {
 
     pub(super) fn bin_form(&self, plan: &Confirmation, cx: &Context<Self>) -> Div {
         let mut form = div().flex().flex_col().gap_2().whitespace_normal().child(
-            "This permanently removes binned sessions, their JSONL files and unshared recordings. Individually binned entries are removed from the app. Retained sessions keep their published history and shared audio. This cannot be undone."
+            tr("This permanently removes binned sessions, their JSONL files and unshared recordings. Individually binned entries are removed from the app. Retained sessions keep their published history and shared audio. This cannot be undone.")
         );
         if plan.vault.is_none() || plan.choices.is_empty() {
             return form;
         }
         form = form
-            .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child("Obsidian session notes"))
-            .child(label("Each choice applies to the generated note and the player note. Keep leaves them in place. Archive moves them to Archived/ in the vault.").whitespace_normal());
+            .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Obsidian session notes")))
+            .child(label(tr("Each choice applies to the generated note and the player note. Keep leaves them in place. Archive moves them to Archived/ in the vault.")).whitespace_normal());
         for (&id, &selected) in &plan.choices {
             let title = self
                 .bin
@@ -124,9 +126,9 @@ impl Desktop {
                 .items_center()
                 .child(div().min_w_0().flex_1().child(title));
             for (choice, name) in [
-                (NoteAction::Keep, "Keep"),
-                (NoteAction::Archive, "Archive"),
-                (NoteAction::Delete, "Delete"),
+                (NoteAction::Keep, tr("Keep")),
+                (NoteAction::Archive, tr("Archive")),
+                (NoteAction::Delete, tr("Delete")),
             ] {
                 row = row.child(
                     button(SharedString::from(format!("vault-{id}-{name}")), name)
@@ -156,7 +158,7 @@ impl Desktop {
         }
         form.when(plan.choices.values().any(|a| *a == NoteAction::Delete), |panel| {
             panel.child(
-                label("Delete permanently removes both notes, including anything you wrote in Player Notes.")
+                label(tr("Delete permanently removes both notes, including anything you wrote in Player Notes."))
                     .whitespace_normal().text_color(color(DANGER))
             )
         })

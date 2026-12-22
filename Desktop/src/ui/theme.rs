@@ -3,13 +3,18 @@ use super::*;
 use crate::store::CustomTheme;
 
 // Tooltip and text field views render on this window's GPUI thread too.
-thread_local! { static ACTIVE: Cell<Palette> = Cell::new(themes()[0].palette(false)); }
+thread_local! {
+    static ACTIVE: Cell<Palette> = Cell::new(themes()[0].palette(false));
+    static BASE: Cell<Option<Palette>> = const { Cell::new(None) };
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Tint(fn(Palette) -> u32);
 pub(super) const BACKGROUND: Tint = Tint(|p| p.paper);
 pub(super) const PANEL: Tint = Tint(|p| p.panel);
 pub(super) const SIDEBAR: Tint = Tint(|p| p.sidebar);
+pub(super) const DIE: Tint = Tint(|p| p.die);
+pub(super) const QUILL: Tint = Tint(|p| p.quill);
 pub(super) const TEXT: Tint = Tint(|p| p.text);
 pub(super) const BORDER: Tint = Tint(|p| p.border);
 pub(super) const MUTED: Tint = Tint(|p| p.muted);
@@ -25,35 +30,49 @@ pub(super) fn color(tint: Tint) -> gpui::Rgba {
     rgb(tint.0(ACTIVE.get()))
 }
 
-pub(super) fn sync(settings: &Settings, cx: &mut gpui::App) {
+pub(super) fn sync(settings: &Settings, magic: &magic::Magic, cx: &mut gpui::App) {
     let (choice, light) = resolve(
         &settings.colour_theme,
         settings.light_mode,
         settings.custom_theme,
     );
-    let palette = choice.palette(light);
-    let previous = ACTIVE.replace(palette);
+    // Animate our accents without invalidating GPUI Kit or updating native
+    // window appearance every frame.
+    let palette = if settings.high_contrast {
+        Palette::high_contrast(light)
+    } else {
+        choice.palette(light)
+    };
+    let previous = BASE.replace(Some(palette));
+    ACTIVE.set(if settings.high_contrast {
+        palette
+    } else {
+        magic.palette(palette, light)
+    });
     let appearance = if light {
         gpui_base::ThemeAppearance::Light
     } else {
         gpui_base::ThemeAppearance::Dark
     };
     let current = gpui_base::Theme::global(cx);
-    if previous == palette
+    if previous == Some(palette)
         && current.appearance == appearance
-        && current.tokens.colors.background == color(BACKGROUND).into()
-        && current.tokens.colors.primary == color(ACCENT).into()
+        && current.tokens.colors.background == rgb(palette.paper).into()
+        && current.tokens.colors.primary == rgb(palette.accent).into()
     {
         return;
     }
-    cx.set_window_appearance(Some(if light {
-        gpui::WindowAppearance::Light
-    } else {
-        gpui::WindowAppearance::Dark
-    }));
+    if previous.is_none() || current.appearance != appearance {
+        cx.set_window_appearance(Some(if light {
+            gpui::WindowAppearance::Light
+        } else {
+            gpui::WindowAppearance::Dark
+        }));
+    }
     let theme = gpui_base::Theme::global_mut(cx);
     theme.appearance = appearance;
     let colors = &mut theme.tokens.colors;
+    let color = |tint: Tint| rgb(tint.0(palette));
     colors.background = color(BACKGROUND).into();
     colors.foreground = color(TEXT).into();
     colors.surface = color(PANEL).into();
@@ -150,7 +169,7 @@ impl ColourFields {
         for light in [false, true] {
             for (name, field) in LABELS.iter().zip(&self.fields[light as usize]) {
                 if parse_hex(field.read(cx).as_str()).is_none() {
-                    return Some((light, name));
+                    return Some((light, tr(name)));
                 }
             }
         }
@@ -162,10 +181,13 @@ impl ColourFields {
             return None;
         }
         let (light, name) = self.invalid(cx)?;
-        let mode = if light { "Light" } else { "Dark" };
+        let mode = if light { tr("Light") } else { tr("Dark") };
         Some(Banner::render(
             "dismiss-hex",
-            format!("{mode} mode · Enter a six-digit HEX colour for {name}, such as #91DFBA."),
+            crate::i18n::tr_format!(
+                "{mode} mode · Enter a six-digit HEX colour for {name}, such as #91DFBA.",
+                [mode, name]
+            ),
             true,
             cx,
             |view| {
@@ -184,6 +206,7 @@ impl ColourFields {
             .gap_2()
             .flex_none()
             .children(LABELS.into_iter().zip(row).map(|(name, field)| {
+                let name = tr(name);
                 let value = parse_hex(field.read(cx).as_str());
                 div()
                     .min_w_0()
@@ -207,7 +230,7 @@ impl ColourFields {
                     )
                     .child(
                         input(("custom-colour", field.entity_id()), field, "#RRGGBB")
-                            .aria_label(format!("{name} HEX colour"))
+                            .aria_label(crate::i18n::tr_format!("{name} HEX colour", [name]))
                             .when(value.is_none(), |input| input.border_color(color(DANGER))),
                     )
             }))
@@ -244,7 +267,7 @@ impl Desktop {
             .bg(rgb(p.paper))
             .text_color(rgb(p.text))
             .aria_selected(selected)
-            .aria_label(name)
+            .aria_label(tr(name))
             .when(selected, |card| card.border_2().border_color(rgb(p.accent)))
             .hover(|card| card.border_color(rgb(p.secondary)))
             .focus_visible(|card| card.border_2().border_color(rgb(p.secondary)))
@@ -254,7 +277,7 @@ impl Desktop {
                     .when(!system, |d| d.flex_1())
                     .min_w_0()
                     .truncate()
-                    .child(name),
+                    .child(tr(name)),
             )
             .when(selected, |card| {
                 card.child(
@@ -298,19 +321,19 @@ impl Desktop {
                     .flex_1()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(if is_custom {
-                        "Custom · #RRGGBB"
+                        tr("Custom · #RRGGBB")
                     } else {
-                        "Colour theme"
+                        tr("Colour theme")
                     }),
             )
             .when(is_custom, |header| {
                 let reset = if light {
-                    "Reset light colours"
+                    tr("Reset light colours")
                 } else {
-                    "Reset dark colours"
+                    tr("Reset dark colours")
                 };
                 header.child(
-                    button("reset-colours", "Reset")
+                    button("reset-colours", tr("Reset"))
                         .aria_label(reset)
                         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(reset.into())).into())
                         .on_click(cx.listener(move |v, _, _, cx| {
@@ -329,28 +352,30 @@ impl Desktop {
                 bar.child(self.theme_card(*theme, active.name == theme.name, light, cx))
             })
             .children(
-                [(false, "Dark", "moon.svg"), (true, "Light", "sun.svg")].map(
-                    |(mode, title, icon)| {
-                        let current = mode == light;
-                        control(title)
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .aria_selected(current)
-                            .when(current, |b| {
-                                b.bg(color(ACCENT)).text_color(color(BACKGROUND))
-                            })
-                            .child(glyph(icon, 14., if current { BACKGROUND } else { TEXT }))
-                            .child(title)
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
-                                    draft.colour_theme = active.name.into();
-                                    draft.light_mode = mode;
-                                    cx.notify();
-                                }
-                            }))
-                    },
-                ),
+                [
+                    (false, tr("Dark"), "moon.svg"),
+                    (true, tr("Light"), "sun.svg"),
+                ]
+                .map(|(mode, title, icon)| {
+                    let current = mode == light;
+                    control(title)
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .aria_selected(current)
+                        .when(current, |b| {
+                            b.bg(color(ACCENT)).text_color(color(BACKGROUND))
+                        })
+                        .child(glyph(icon, 14., if current { BACKGROUND } else { TEXT }))
+                        .child(title)
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                                draft.colour_theme = active.name.into();
+                                draft.light_mode = mode;
+                                cx.notify();
+                            }
+                        }))
+                }),
             );
         // One three-column grid shares column boundaries across every row.
         // The optional Stylix control stays in the header on NixOS.
@@ -383,9 +408,9 @@ impl Desktop {
             self.settings.custom_theme,
         );
         let target = if light {
-            "Switch to dark mode"
+            tr("Switch to dark mode")
         } else {
-            "Switch to light mode"
+            tr("Switch to light mode")
         };
         div()
             .id("theme-switch")

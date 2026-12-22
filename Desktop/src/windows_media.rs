@@ -85,7 +85,7 @@ fn discord() -> Result<Discord> {
         EnumWindows(Some(visit), LPARAM(std::ptr::from_mut(&mut best) as isize))?;
     }
     if best.pid == 0 {
-        return Err("Open and restore the Discord desktop window.".into());
+        return Err(crate::i18n::tr("Open and restore the Discord desktop window.").into());
     }
     Ok(best)
 }
@@ -99,7 +99,7 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
             let mut pid = 0;
             GetWindowThreadProcessId(source.window, Some(&mut pid));
             if pid != source.pid {
-                return Err("Discord closed.".into());
+                return Err(crate::i18n::tr("Discord closed.").into());
             }
             let mut rect = RECT::default();
             GetClientRect(source.window, &mut rect)?;
@@ -138,7 +138,7 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
             }
             let _ = DeleteObject(bitmap.into());
             if !printed {
-                return Err("Discord window capture failed.".into());
+                return Err(crate::i18n::tr("Discord window capture failed.").into());
             }
         }
         output.write_all(&frame)?;
@@ -191,7 +191,9 @@ fn loopback(pid: u32) -> Result<IAudioClient> {
         let mut object = None;
         operation.GetActivateResult(&mut status, &mut object)?;
         status.ok()?;
-        Ok(object.ok_or("Cannot capture Discord audio.")?.cast()?)
+        Ok(object
+            .ok_or(crate::i18n::tr("Cannot capture Discord audio."))?
+            .cast()?)
     }
 }
 
@@ -334,6 +336,6 @@ pub fn run() -> Result<()> {
         "devices" | "mic" | "discord" | "play" => {
             audio(action, args.get(1).map(String::as_str).unwrap_or(""))
         }
-        _ => Err("Unknown media operation.".into()),
+        _ => Err(crate::i18n::tr("Unknown media operation.").into()),
     }
 }
