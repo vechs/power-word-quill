@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod mac_capture;
 mod media;
 mod merge;
 mod platform;
@@ -90,12 +92,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(1040.), px(620.))),
-                app_id: Some("local.callnotes.discord".into()),
+                // Keep the Wayland app ID paired with its installed desktop file.
+                app_id: Some(
+                    if cfg!(target_os = "linux") {
+                        "local.callnotes.discord"
+                    } else {
+                        "local.powerwordquill"
+                    }
+                    .into(),
+                ),
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some("Power Word Quill".into()),
                     appears_transparent: true,
                     traffic_light_position: cfg!(target_os = "macos")
-                        .then(|| gpui::point(px(16.), px(ui::TITLEBAR_CENTER_Y - 7.))),
+                        .then(|| gpui::point(px(16.), px(ui::TRAFFIC_LIGHT_Y))),
                 }),
                 app_owns_titlebar_drag: cfg!(target_os = "macos"),
                 #[cfg(target_os = "linux")]

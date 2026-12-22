@@ -3,11 +3,18 @@
 use super::*;
 use gpui::{Decorations, WindowButton, WindowButtonLayout, WindowControlArea};
 
-// Keep extra space above the logo without shrinking the window's drag or
-// caption hit targets. Native and drawn controls share the same centre line.
-pub(super) const TOP_PADDING: f32 = 20.;
-pub(super) const HEIGHT: f32 = 66. + TOP_PADDING;
-pub(crate) const CENTER_Y: f32 = (HEIGHT + TOP_PADDING) / 2.;
+// AppKit positions native controls from the top of the window. Reserve a
+// separate drag strip even when full screen temporarily hides the buttons.
+pub(super) const HEIGHT: f32 = 86.;
+pub(super) const MAC_CAPTION_HEIGHT: f32 = 32.;
+pub(crate) const TRAFFIC_LIGHT_Y: f32 = (MAC_CAPTION_HEIGHT - 14.) / 2.;
+pub(super) const ROW_HEIGHT: f32 = if cfg!(target_os = "macos") {
+    HEIGHT - MAC_CAPTION_HEIGHT
+} else {
+    HEIGHT
+};
+pub(super) const TOP_PADDING: f32 = if cfg!(target_os = "macos") { 0. } else { 20. };
+pub(super) const MARK_SIZE: f32 = 41.;
 
 const STANDARD: WindowButtonLayout = WindowButtonLayout {
     left: [None; 3],
@@ -237,6 +244,16 @@ pub(super) fn resize_grips(window: &Window) -> Option<Div> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_controls_fit_above_the_mark_without_growing_the_header() {
+        let native_bottom = TRAFFIC_LIGHT_Y + 14.;
+        let mark_top = MAC_CAPTION_HEIGHT + (ROW_HEIGHT - MARK_SIZE) / 2.;
+        assert!(native_bottom <= MAC_CAPTION_HEIGHT);
+        assert!(mark_top - native_bottom >= 12.);
+        assert_eq!(MAC_CAPTION_HEIGHT + ROW_HEIGHT, HEIGHT);
+    }
+
     #[test]
     fn keep_desktop_order_and_skip_unavailable_commands() {
         use WindowButton::*;

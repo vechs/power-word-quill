@@ -3,22 +3,36 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-app="dist/Power Word Quill.app"
+app="dist/macos-arm64/Power Word Quill.app"
 codesign --verify --deep --strict "$app"
 test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = "Power Word Quill"
-test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.callnotes.gpui
+test "$(plutil -extract CFBundleName raw "$app/Contents/Info.plist")" = "Power Word Quill"
+test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = PowerWordQuill
+test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.powerwordquill
+codesign -dv "$app" 2>&1 | grep -x 'Identifier=local.powerwordquill'
+test ! -e "$app/Contents/MacOS/call-notes-media"
 test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
-helper="$app/Contents/MacOS/call-notes-media"
-codesign -dv "$helper" 2>&1 | grep -x 'Identifier=local.callnotes.gpui.media'
+helper="$app/Contents/MacOS/power-word-quill-media"
+codesign -dv "$helper" 2>&1 | grep -x 'Identifier=local.powerwordquill.media'
+# The GPUI host owns both the system picker and the selected stream. The
+# microphone and OCR helper must have no independent screen capture path.
+app_symbols=$(/usr/bin/nm -u "$app/Contents/MacOS/PowerWordQuill")
+grep -F 'OBJC_CLASS_$_SCContentSharingPicker' <<< "$app_symbols"
+grep -Fx '_OBJC_CLASS_$_SCStream' <<< "$app_symbols"
+helper_symbols=$(/usr/bin/nm -u "$helper")
+if grep -E 'SCContentSharingPicker|SCShareableContent|SCStream|CG(Preflight|Request)ScreenCaptureAccess' <<< "$helper_symbols"; then
+    echo "Unexpected independent screen access in media helper" >&2
+    exit 1
+fi
 # Only inspect the status protocol. Never request grants during a build check.
 "$helper" permissions | python3 -c '
 import json, sys
 access = json.load(sys.stdin)
-if set(access) != {"microphone", "screen"} or not all(isinstance(v, bool) for v in access.values()):
-    raise SystemExit("Invalid microphone or screen permission response")
+if set(access) != {"microphone"} or not all(isinstance(v, bool) for v in access.values()):
+    raise SystemExit("Invalid microphone permission response")
 '
 cmp Desktop/assets/PowerWordQuill.icns "$app/Contents/Resources/PowerWordQuill.icns"
-for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/call-notes-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
+for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/power-word-quill-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
     [[ $(lipo -archs "$binary") == arm64 ]] || { echo "Expected only arm64 in $binary" >&2; exit 1; }
 done
 "$app/Contents/MacOS/ffmpeg" -version >/dev/null

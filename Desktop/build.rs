@@ -1,4 +1,7 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        mac_capture();
+    }
     println!("cargo:rerun-if-env-changed=POWER_WORD_QUILL_WINDOWS_RESOURCE");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         if let Ok(resource) = std::env::var("POWER_WORD_QUILL_WINDOWS_RESOURCE") {
@@ -19,4 +22,54 @@ fn main() {
             println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
         }
     }
+}
+
+// Link the picker into the process that owns the window and the stream.
+// Picker grants cannot be reconstructed in a separately launched helper.
+fn mac_capture() {
+    use std::{env, path::PathBuf, process::Command};
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let sources = [
+        "../Native/MacCapture.swift",
+        "../Sources/AudioNormalizer.swift",
+        "../Sources/DiscordCaptureSource.swift",
+    ];
+    for source in sources {
+        println!("cargo:rerun-if-changed={source}");
+    }
+    let status = Command::new("swiftc")
+        .args([
+            "-parse-as-library",
+            "-O",
+            "-whole-module-optimization",
+            "-static",
+            "-emit-library",
+            "-target",
+            "arm64-apple-macosx15.0",
+            "-module-name",
+            "QuillCapture",
+            "-module-cache-path",
+        ])
+        .arg(out.join("swift-modules"))
+        .args(sources)
+        .arg("-o")
+        .arg(out.join("libQuillCapture.a"))
+        .status()
+        .expect("Apple Swift compiler required for the macOS capture picker");
+    assert!(status.success(), "Could not build the macOS picker");
+    let swift = Command::new("xcrun")
+        .args(["--find", "swiftc"])
+        .output()
+        .unwrap();
+    let tool = PathBuf::from(std::str::from_utf8(&swift.stdout).unwrap().trim());
+    let runtime = tool
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("lib/swift/macosx");
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-search=native={}", runtime.display());
+    println!("cargo:rustc-link-search=native=/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static=QuillCapture");
 }

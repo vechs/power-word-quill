@@ -7,7 +7,8 @@ build="$PWD/.build"
 upstream="$WHISPER_SOURCE"
 model="$WHISPER_MODEL"
 
-app="$PWD/dist/Power Word Quill.app"
+# Keep a stable path distinct from the preview's retired bundle identity.
+app="$PWD/dist/macos-arm64/Power Word Quill.app"
 if [[ "${1:-}" == macos-swift ]]; then
     app="$PWD/dist/Power Word Quill Classic.app"
 fi
@@ -70,18 +71,19 @@ if [[ ! -f "$app/Contents/Resources/ggml-small.en-q5_1.bin" ]] ||
     ! cmp -s "$model" "$app/Contents/Resources/ggml-small.en-q5_1.bin"; then
     cp "$model" "$app/Contents/Resources/"
 fi
-rm -f -- "$app/Contents/Resources/Codex.pdf"
+rm -f -- "$app/Contents/Resources/Codex.pdf" "$app/Contents/MacOS/call-notes-media"
 
 if [[ "$features" == live-whisper ]]; then
-    plutil -replace CFBundleIdentifier -string local.callnotes.gpui "$app/Contents/Info.plist"
-    plutil -replace CFBundleDisplayName -string "Power Word Quill" "$app/Contents/Info.plist"
     plutil -replace CFBundleShortVersionString -string "2.0.0" "$app/Contents/Info.plist"
     cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
     cp "$build/gpui-mac/release/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
     swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
-        Native/MacMedia.swift Sources/AudioNormalizer.swift -o "$app/Contents/MacOS/call-notes-media"
-    codesign --force --sign "$identity" --identifier local.callnotes.gpui.media "$app/Contents/MacOS/call-notes-media"
+        Native/MacMedia.swift Sources/AudioNormalizer.swift -o "$app/Contents/MacOS/power-word-quill-media"
+    codesign --force --sign "$identity" --identifier local.powerwordquill.media "$app/Contents/MacOS/power-word-quill-media"
 else
+    plutil -replace CFBundleIdentifier -string local.powerwordquill.classic "$app/Contents/Info.plist"
+    plutil -replace CFBundleName -string "Power Word Quill Classic" "$app/Contents/Info.plist"
+    plutil -replace CFBundleDisplayName -string "Power Word Quill Classic" "$app/Contents/Info.plist"
     swiftc -O -whole-module-optimization -module-cache-path "$build/swift" -swift-version 6 -target arm64-apple-macosx15.0 \
         -import-objc-header Native/CallNotesBridge.h -L "$build/rust/release" -lcall_notes_backend \
         -L "$build/native" -lCallWhisper -framework Security -framework CoreFoundation \

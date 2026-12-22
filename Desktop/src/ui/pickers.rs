@@ -602,10 +602,12 @@ impl Desktop {
                 }
             }
             Menu::Sources => {
-                for &source in &self.sources {
-                    choices.push(Choice::new(source.label(), move |v, _, cx| {
-                        v.share(source, cx)
-                    }));
+                if self.live.is_none() && matches!(self.capture, CaptureState::Ready) {
+                    for &source in &self.sources {
+                        choices.push(Choice::new(source.label(), move |v, _, cx| {
+                            v.share(source, cx)
+                        }));
+                    }
                 }
                 if matches!(self.capture, CaptureState::Sharing(_)) {
                     choices.push(Choice::new("Stop sharing", |v, _, _| {
@@ -615,10 +617,16 @@ impl Desktop {
                         }
                     }));
                 }
+                #[cfg(not(target_os = "macos"))]
                 choices.push(Choice::new("Refresh sharing sources", |v, _, cx| {
                     v.refresh_sources(cx)
                 }));
-                if self.live.is_none() {
+                if self.live.is_none()
+                    && !matches!(
+                        self.capture,
+                        CaptureState::Choosing | CaptureState::Stopping
+                    )
+                {
                     choices.push(Choice::new("Transcribe microphone only", |v, _, cx| {
                         v.start_recording(true, cx)
                     }));
