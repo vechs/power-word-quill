@@ -1,6 +1,7 @@
 name: Desktop release
 
 on:
+  pull_request:
   workflow_dispatch:
   push:
     tags:
@@ -46,6 +47,13 @@ jobs:
         run: bash .github/scripts/prepare-mac.sh "$TARGET"
       - name: Build the release archive
         run: ./scripts/build.sh "$TARGET"
+      - name: Verify the archive and SHA-256 before upload
+        working-directory: dist
+        run: |
+          extension=zip
+          if [[ "$TARGET" == linux-* ]]; then extension=tar.gz; fi
+          archive="power-word-quill-$TARGET.$extension"
+          shasum -a 256 "$archive" | cmp - "$archive.sha256"
       - name: Run the recorded microphone fixture
         if: matrix.target == 'macos-arm64'
         env:
