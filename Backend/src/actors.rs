@@ -15,6 +15,33 @@ pub struct State {
     pub actors: Vec<String>,
     pub groups: BTreeMap<String, Vec<String>>,
     pub current: Vec<String>,
+    // The desktop needs each row's own cast in All sessions. Reuse the
+    // already loaded file without expanding the public state or assistant input.
+    #[serde(skip)]
+    pub stages: BTreeMap<Uuid, Vec<String>>,
+}
+
+impl State {
+    pub fn shared_actors(&self, sessions: impl IntoIterator<Item = Uuid>) -> Vec<String> {
+        let mut sessions = sessions.into_iter();
+        let Some(first) = sessions.next().and_then(|id| self.stages.get(&id)) else {
+            return Vec::new();
+        };
+        let mut choices = first.clone();
+        for id in sessions {
+            let Some(cast) = self.stages.get(&id) else {
+                return Vec::new();
+            };
+            let names: std::collections::HashSet<_> = cast.iter().collect();
+            choices.retain(|actor| names.contains(actor));
+            if choices.is_empty() {
+                break;
+            }
+        }
+        choices.sort_by_cached_key(|name| name.to_lowercase());
+        choices.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        choices
+    }
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> StorageResult<T> {
@@ -138,9 +165,31 @@ pub fn state(
         actors,
         groups: cast.groups,
         current: session
-            .and_then(|id| cast.stages.remove(&id))
+            .and_then(|id| cast.stages.get(&id).cloned())
             .unwrap_or_default(),
+        stages: cast.stages,
     })
+}
+
+#[test]
+fn picker_uses_only_the_target_sessions_and_keeps_other_casts_private() -> StorageResult<()> {
+    let d = tempfile::tempdir()?;
+    let (a, b, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let act = |session, action, name| state(d.path(), session, None, action, name, "");
+    act(None, "add", "Test")?;
+    act(Some(a), "add", "Mira")?;
+    act(Some(a), "add", "Bryn")?;
+    act(Some(b), "import", "Bryn")?;
+    let all = act(None, "", "")?;
+    assert_eq!(all.shared_actors([a]), ["Bryn", "Mira"]);
+    assert_eq!(all.shared_actors([b, a]), ["Bryn"]);
+    assert!(all.shared_actors([a, other]).is_empty());
+    assert!(all.shared_actors([]).is_empty());
+    assert!(serde_json::to_value(&all)?.get("stages").is_none());
+    let changed = act(Some(b), "dismiss", "Bryn")?;
+    assert!(changed.shared_actors([a, b]).is_empty());
+    assert_eq!(changed.shared_actors([a]), ["Bryn", "Mira"]);
+    Ok(())
 }
 
 #[test]
