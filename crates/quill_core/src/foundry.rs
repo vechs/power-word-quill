@@ -214,6 +214,7 @@ impl Drop for Connection {
 
 static ACTIVE: Mutex<Option<Connection>> = Mutex::new(None);
 const VERSION: &str = "1";
+// The deployed v1 relay requires this header on both sides of the upgrade.
 const PROTOCOL: &str = "x-call-notes-protocol";
 const MISMATCH: &str =
     "Foundry protocol mismatch. Update Power Word Quill, the relay and the Foundry module together.";

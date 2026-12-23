@@ -79,7 +79,7 @@ fn bad_archives_leave_no_campaign_or_partial_files() -> StorageResult<()> {
     ] {
         fixture(&path, &[(&a, valid), (name, body)])?;
         assert!(import(&root, &path).is_err());
-        assert_eq!(campaigns::load(&root)?, [original.clone()]);
+        assert_eq!(campaigns::load(&root)?, std::slice::from_ref(&original));
         assert_eq!(fs::read_dir(&root)?.count(), 1);
         assert!(!dir.path().join("outside").exists());
     }

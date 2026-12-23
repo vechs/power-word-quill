@@ -40,5 +40,5 @@ native="$PWD/.build/whisper-probe-$profile/adapter"
 
 sep=$'\x1f'
 export CARGO_ENCODED_RUSTFLAGS="-L${sep}native=$native${sep}-l${sep}dylib=CallWhisper${sep}-C${sep}link-arg=-Wl,-rpath,$native"
-"$cargo" run --release --locked -p call_notes_backend --features whisper \
+"$cargo" run --release --locked -p quill_core --features whisper \
     --example whisper-probe --target-dir "$native/rust" -- "$@"

@@ -2,7 +2,7 @@ use crate::{
     media,
     store::{self, Feed, Library, MergeMetadata, Transcript},
 };
-use call_notes_backend::{StorageResult, archive};
+use quill_core::{StorageResult, archive};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -115,10 +115,7 @@ pub fn sessions(
             &codec,
             true,
         )?;
-        call_notes_backend::recording::merge_tracks(
-            &package.join(format!("recording.{codec}")),
-            &parts,
-        )?;
+        quill_core::recording::merge_tracks(&package.join(format!("recording.{codec}")), &parts)?;
         store::write(&package.join("recording-start.json"), &start)?;
         store::write(&package.join("recording-format.json"), &codec)?;
     }
@@ -159,7 +156,7 @@ pub fn sessions(
         },
     )?;
     feed.publish_due(store::now())?;
-    call_notes_backend::chapters::inherit(
+    quill_core::chapters::inherit(
         &library.folder,
         &selected.iter().copied().collect::<Vec<_>>(),
         &output.folder,

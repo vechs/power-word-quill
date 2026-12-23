@@ -1,5 +1,5 @@
 use super::*;
-use call_notes_backend::health::Incident;
+use quill_core::health::Incident;
 
 impl Desktop {
     pub(super) fn open_health(&mut self, id: Uuid, cx: &mut Context<Self>) {

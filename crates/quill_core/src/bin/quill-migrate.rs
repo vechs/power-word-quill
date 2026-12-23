@@ -1,4 +1,4 @@
-use call_notes_backend::campaigns::{self, Campaign};
+use quill_core::campaigns::{self, Campaign};
 use std::path::PathBuf;
 
 fn run() -> Result<Vec<Campaign>, Box<dyn std::error::Error>> {
@@ -7,7 +7,7 @@ fn run() -> Result<Vec<Campaign>, Box<dyn std::error::Error>> {
         .map(PathBuf::from)
         .collect::<Vec<_>>()
         .try_into()
-        .map_err(|_| "Usage: call-notes-migrate TRANSCRIPT_ROOT LEGACY_ARCHIVE LEGACY_FEEDS")?;
+        .map_err(|_| "Usage: quill-migrate TRANSCRIPT_ROOT LEGACY_ARCHIVE LEGACY_FEEDS")?;
     campaigns::migrate_legacy(&root, &archive, &feeds)?;
     campaigns::load(&root)
 }

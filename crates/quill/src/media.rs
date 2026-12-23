@@ -1,5 +1,5 @@
 use crate::store::{self, Library, Line, Settings};
-use call_notes_backend::{
+use quill_core::{
     StorageResult,
     health::{Incident, Monitor},
     recording::Recorder,
@@ -73,7 +73,7 @@ pub enum Event {
     Microphone(bool),
     MicrophoneError(Option<String>),
     #[cfg_attr(not(feature = "live-whisper"), allow(dead_code))]
-    Text(Line, Option<String>),
+    Text(Box<Line>, Option<String>),
     Finished(Option<String>),
 }
 
@@ -138,9 +138,9 @@ pub fn run_ffmpeg(
 }
 
 #[cfg(feature = "live-whisper")]
-fn whisper_acceleration(settings: &Settings) -> call_notes_backend::whisper::Acceleration {
-    use call_notes_backend::whisper::Acceleration;
-    match settings.acceleration.as_str() {
+fn whisper_acceleration(acceleration: &str) -> quill_core::whisper::Acceleration {
+    use quill_core::whisper::Acceleration;
+    match acceleration {
         "CPU" => Acceleration::Cpu,
         "Metal" => Acceleration::Metal,
         "Vulkan" => Acceleration::Vulkan,
@@ -151,18 +151,18 @@ fn whisper_acceleration(settings: &Settings) -> call_notes_backend::whisper::Acc
 }
 
 #[cfg(feature = "live-whisper")]
-pub fn rewhisper(clip: Clip, settings: Settings) -> StorageResult<Review> {
-    call_notes_backend::rewhisper::review(
+pub fn rewhisper(clip: Clip, model: &Path, acceleration: &str) -> StorageResult<Review> {
+    quill_core::rewhisper::review(
         || command("ffmpeg"),
-        &settings.model,
-        whisper_acceleration(&settings),
+        model,
+        whisper_acceleration(acceleration),
         clip,
         true,
     )
 }
 
 #[cfg(not(feature = "live-whisper"))]
-pub fn rewhisper(_: Clip, _: Settings) -> StorageResult<Review> {
+pub fn rewhisper(_: Clip, _: &Path, _: &str) -> StorageResult<Review> {
     Err(io::Error::other(crate::i18n::tr(
         "This build does not include the Whisper decoder.",
     ))
@@ -257,7 +257,7 @@ impl Speed {
 }
 
 pub fn track_duration(file: &Path) -> Option<f64> {
-    call_notes_backend::recording::open_tracks(file)
+    quill_core::recording::open_tracks(file)
         .ok()
         .flatten()
         .map(|(_, bytes)| bytes as f64 / 32_000.)
@@ -304,10 +304,12 @@ fn render_tracks(
             }
         });
         for (a, b) in mic[..size]
-            .chunks_exact_mut(2)
-            .zip(remote[..size].chunks_exact(2))
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(remote[..size].as_chunks::<2>().0)
         {
-            let sample = |v: &[u8]| i32::from(i16::from_le_bytes([v[0], v[1]]));
+            let sample = |&v: &[u8; 2]| i32::from(i16::from_le_bytes(v));
             let value = (sample(a) * local + sample(b) * discord) / 100;
             a.copy_from_slice(
                 &(value.clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes(),
@@ -398,7 +400,7 @@ pub fn play(
         player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
         player
     };
-    play_into(file, offset, mixer, speed, &mut player)
+    play_into(file, offset, mixer, speed, &mut player, Stdio::inherit())
 }
 
 fn play_into(
@@ -407,10 +409,9 @@ fn play_into(
     mixer: Mixer,
     speed: Speed,
     player: &mut Command,
+    decoder_stderr: Stdio,
 ) -> StorageResult<Player> {
-    let mut split = call_notes_backend::recording::open_tracks(file)
-        .ok()
-        .flatten();
+    let mut split = quill_core::recording::open_tracks(file).ok().flatten();
     if let Some((tracks, bytes)) = &mut split {
         use std::io::{Seek, SeekFrom};
         let start = ((offset * RATE).round() as u64).min(*bytes / 2) * 2;
@@ -424,7 +425,9 @@ fn play_into(
     let mut decoder = None;
     if split.is_none() || speed != Speed::default() {
         let mut decode = command("ffmpeg");
-        decode.args(["-nostdin", "-loglevel", "error"]);
+        decode
+            .stderr(decoder_stderr)
+            .args(["-nostdin", "-loglevel", "error"]);
         if split.is_some() {
             decode.stdin(Stdio::piped()).args([
                 "-probesize",
@@ -576,8 +579,8 @@ struct Block {
     samples: [f32; CHUNK],
 }
 
-fn sample_from_pcm(bytes: &[u8]) -> f32 {
-    let value = f32::from_le_bytes(bytes.try_into().expect("four PCM bytes"));
+fn sample_from_pcm(bytes: &[u8; 4]) -> f32 {
+    let value = f32::from_le_bytes(*bytes);
     if value.is_finite() {
         value.clamp(-1., 1.)
     } else {
@@ -592,7 +595,7 @@ fn discord_blocks(sender: mpsc::Sender<Block>) -> impl FnMut(&[u8]) + Send {
     let mut samples = [0.; CHUNK];
     let mut cursor = 0;
     move |bytes| {
-        for sample in bytes.chunks_exact(4) {
+        for sample in bytes.as_chunks::<4>().0 {
             samples[cursor] = sample_from_pcm(sample);
             cursor += 1;
             if cursor == CHUNK {
@@ -713,7 +716,7 @@ impl AudioInput {
                     let _ = notify.send(source);
                 }
                 let mut samples = [0.; CHUNK];
-                for (sample, bytes) in samples.iter_mut().zip(pcm.chunks_exact(4)) {
+                for (sample, bytes) in samples.iter_mut().zip(pcm.as_chunks::<4>().0) {
                     *sample = sample_from_pcm(bytes);
                 }
                 if sender
@@ -908,9 +911,9 @@ type Decoder = (mpsc::SyncSender<DecodeJob>, JoinHandle<()>);
 
 #[cfg(feature = "live-whisper")]
 fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decoder> {
-    use call_notes_backend::whisper::Whisper;
+    use quill_core::whisper::Whisper;
     let model = std::ffi::CString::new(plan.settings.model.as_os_str().as_encoded_bytes())?;
-    let selection = whisper_acceleration(&plan.settings);
+    let selection = whisper_acceleration(&plan.settings.acceleration);
     let (tx, rx) = mpsc::sync_channel::<DecodeJob>(16);
     let (ready_tx, ready_rx) = mpsc::sync_channel(0);
     let events = events.clone();
@@ -987,7 +990,7 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
                 origin_line_id: None,
                 absorbed_ids: Vec::new(),
             };
-            let _ = events.send(Event::Text(line, winner));
+            let _ = events.send(Event::Text(Box::new(line), winner));
         }
     });
     if !ready_rx.recv().unwrap_or(false) {
@@ -1066,7 +1069,7 @@ fn record(
         return Ok(());
     }
     let package = plan.library.package(plan.id)?;
-    call_notes_backend::archive::append(&plan.library.feed_path(plan.id), b"", false)?;
+    quill_core::archive::append(&plan.library.feed_path(plan.id), b"", false)?;
     let codec = plan.settings.codec.as_str();
     let base_codec = if codec == "aiff" { "aiff" } else { "wav" };
     let audio = package.join(format!("recording.{base_codec}"));
@@ -1286,7 +1289,7 @@ fn record(
                 let _ = events.send(Event::MicrophoneError(None));
                 mic_error = false;
             }
-            if rms >= call_notes_backend::speech::threshold(true) {
+            if rms >= quill_core::speech::threshold(true) {
                 mic_voice_until = Instant::now() + Duration::from_millis(310);
             }
             let voice = Instant::now() < mic_voice_until;
@@ -1295,7 +1298,7 @@ fn record(
                 let _ = events.send(Event::Microphone(voice));
             }
         }
-        if !source.mic() && rms >= call_notes_backend::speech::threshold(false) {
+        if !source.mic() && rms >= quill_core::speech::threshold(false) {
             remote_voice_until = block.instant + Duration::from_millis(800);
         }
         if !source.mic() && activity.suppress_remote(&plan.settings) {
@@ -1367,12 +1370,15 @@ mod tests {
     #[test]
     #[ignore = "Requires the recorded fixture prepared by tests/microphone/check.sh"]
     fn recorded_microphone_pipeline() -> StorageResult<()> {
-        use call_notes_backend::whisper::{Acceleration, Whisper};
+        use quill_core::whisper::{Acceleration, Whisper};
         let input = std::fs::read(std::env::var("PWQ_FIXTURE_PCM")?)?;
         assert!(!input.is_empty() && input.len() % 4 == 0);
         let pcm: Vec<_> = input
-            .chunks_exact(4)
-            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
             .collect();
         let mut gate = SpeechGate::default();
         let mut phrases = Vec::new();
@@ -1449,7 +1455,7 @@ mod tests {
             "-c",
             "dd if=/dev/zero bs=1280 count=1 2>/dev/null; exec /bin/sleep 10",
         ]);
-        let _mic = AudioInput::spawn(mic, Source::Microphone, pcm.clone(), Some(notify.clone()))?;
+        let _mic = AudioInput::spawn(mic, Source::Microphone, pcm, Some(notify.clone()))?;
         notify.send(Source::Discord).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         assert!(wait_for_inputs(
@@ -1503,10 +1509,16 @@ mod tests {
         ] {
             let mut output = Vec::new();
             let mixer = Arc::new(Mutex::new(Levels { gain, muted }));
-            let (mut files, bytes) = call_notes_backend::recording::open_tracks(&path)?.unwrap();
+            let (mut files, bytes) = quill_core::recording::open_tracks(&path)?.unwrap();
             render_tracks(&mut files, bytes, &mixer, Speed::default(), &mut output)?;
             assert_eq!(output.len(), 3202);
-            assert!(output.chunks_exact(2).all(|s| s == expected.to_le_bytes()));
+            assert!(
+                output
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .all(|&s| s == expected.to_le_bytes())
+            );
         }
         assert_eq!(std::fs::read(path)?, mix);
         Ok(())
@@ -1526,6 +1538,7 @@ mod tests {
             mixer,
             speed,
             Command::new("cat").stdout(Stdio::piped()),
+            Stdio::inherit(),
         )?;
         let mut bytes = Vec::new();
         player
@@ -1534,12 +1547,18 @@ mod tests {
             .take()
             .unwrap()
             .read_to_end(&mut bytes)?;
+        wait_for_playback(&mut player)?;
+        Ok(bytes)
+    }
+
+    #[cfg(unix)]
+    fn wait_for_playback(player: &mut Player) -> StorageResult<()> {
         let limit = Instant::now() + Duration::from_secs(5);
         while !player.finished()? {
             assert!(Instant::now() < limit, "Playback did not finish");
             thread::sleep(Duration::from_millis(1));
         }
-        Ok(bytes)
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -1572,7 +1591,7 @@ mod tests {
         let mut recorder = Recorder::new(path.clone(), 0.)?;
         recorder.ingest(&[0.50; 1600], true, 0.);
         recorder.finish()?;
-        for track in call_notes_backend::recording::track_paths(&path) {
+        for track in quill_core::recording::track_paths(&path) {
             std::fs::remove_file(track)?;
         }
         assert!(track_duration(&path).is_none());
@@ -1581,7 +1600,17 @@ mod tests {
         assert_eq!(output.len(), 1600);
         assert!(output.iter().any(|&byte| byte != 0));
         std::fs::write(&path, b"corrupt")?;
-        let error = playback_bytes(&path, 0., Mixer::default(), Speed::default()).unwrap_err();
+        // Only the deliberately corrupt fixture should hide FFmpeg's expected
+        // diagnostic. The player must still surface the nonzero decoder exit.
+        let mut player = play_into(
+            &path,
+            0.,
+            Mixer::default(),
+            Speed::default(),
+            Command::new("cat").stdout(Stdio::null()),
+            Stdio::null(),
+        )?;
+        let error = wait_for_playback(&mut player).unwrap_err();
         assert!(error.to_string().contains("could not decode"));
         Ok(())
     }
@@ -1631,8 +1660,11 @@ mod tests {
             // A 0.5 s seek leaves exactly two seconds of 400 Hz audio.
             let bytes = playback_bytes(&path, 0.5, Mixer::default(), speed)?;
             let samples: Vec<_> = bytes
-                .chunks_exact(2)
-                .map(|s| i16::from_le_bytes([s[0], s[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .copied()
+                .map(i16::from_le_bytes)
                 .collect();
             let seconds = samples.len() as f64 / RATE;
             let crossings = samples.windows(2).filter(|s| s[0] <= 0 && s[1] > 0).count();
@@ -1643,7 +1675,7 @@ mod tests {
             );
             assert!((crossings as f64 / seconds - 400.).abs() < 10.);
             if speed.multiplier() > 1. {
-                for track in call_notes_backend::recording::track_paths(&path) {
+                for track in quill_core::recording::track_paths(&path) {
                     std::fs::remove_file(track)?;
                 }
             }

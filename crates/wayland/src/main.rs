@@ -1,4 +1,4 @@
-use call_notes_wayland::{Capture, CaptureSource};
+use quill_wayland::{Capture, CaptureSource};
 use std::{error::Error, io};
 
 #[tokio::main(flavor = "current_thread")]
@@ -9,10 +9,9 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         (Some("--window"), None) => Some(CaptureSource::DiscordWindow),
         (Some("--display"), None) => Some(CaptureSource::Display),
         _ => {
-            return Err(io::Error::other(
-                "Usage: call-notes-wayland [--list | --window | --display]",
-            )
-            .into());
+            return Err(
+                io::Error::other("Usage: quill-wayland [--list | --window | --display]").into(),
+            );
         }
     };
     if std::env::var_os("WAYLAND_DISPLAY").is_none_or(|display| display.is_empty()) {

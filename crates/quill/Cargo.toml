@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-call_notes_backend = { path = "../quill_core" }
+quill_core = { path = "../quill_core" }
 
 chrono = { workspace = true, features = ["clock"] }
 dirs.workspace = true
@@ -25,14 +25,14 @@ tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 uuid.workspace = true
 
 [features]
-live-whisper = ["call_notes_backend/whisper"]
+live-whisper = ["quill_core/whisper"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWorkspace", "NSAccessibility"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings"] }
-call-notes-wayland = { path = "../wayland" }
+quill-wayland = { path = "../wayland" }
 wayland-sys = { version = "0.31.11", default-features = false, features = ["client", "dlopen"] }
 
 [target.'cfg(windows)'.dependencies]

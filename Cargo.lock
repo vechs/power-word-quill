@@ -685,35 +685,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "call-notes-wayland"
-version = "0.1.0"
-dependencies = [
- "ashpd 0.13.13",
- "futures-lite",
- "tokio",
-]
-
-[[package]]
-name = "call_notes_backend"
-version = "0.5.2"
-dependencies = [
- "chrono",
- "dirs",
- "regex",
- "ring",
- "roxmltree",
- "rustls",
- "serde",
- "serde_json",
- "tempfile",
- "tiny_http",
- "tungstenite",
- "ureq",
- "uuid",
- "zip",
-]
-
-[[package]]
 name = "calloop"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4136,8 +4107,6 @@ name = "power-word-quill"
 version = "0.5.2"
 dependencies = [
  "ashpd 0.14.3",
- "call-notes-wayland",
- "call_notes_backend",
  "chrono",
  "dirs",
  "fastrand",
@@ -4146,6 +4115,8 @@ dependencies = [
  "gpui_platform",
  "libc",
  "objc2-app-kit 0.3.2",
+ "quill-wayland",
+ "quill_core",
  "serde",
  "serde_json",
  "tempfile",
@@ -4248,6 +4219,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "quill-wayland"
+version = "0.1.0"
+dependencies = [
+ "ashpd 0.13.13",
+ "futures-lite",
+ "tokio",
+]
+
+[[package]]
+name = "quill_core"
+version = "0.5.2"
+dependencies = [
+ "chrono",
+ "dirs",
+ "regex",
+ "ring",
+ "roxmltree",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny_http",
+ "tungstenite",
+ "ureq",
+ "uuid",
+ "zip",
 ]
 
 [[package]]

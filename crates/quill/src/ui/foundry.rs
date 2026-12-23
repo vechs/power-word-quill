@@ -1,7 +1,7 @@
 //! Campaign editor draft and explicit, recording-scoped Foundry connection.
 //! The shared backend owns credentials on disk, TLS and event validation.
 use super::*;
-use call_notes_backend::foundry::{Event, request};
+use quill_core::foundry::{Event, request};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -181,11 +181,11 @@ impl Desktop {
         }));
         let rotate = button("rotate-foundry", tr("Generate new token")).on_click(cx.listener(
             |v, _, _, cx| {
-                if let Some(next) = v.result(generate(), cx) {
-                    if let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog {
-                        *secret = next;
-                        *copied = false;
-                    }
+                if let Some(next) = v.result(generate(), cx)
+                    && let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog
+                {
+                    *secret = next;
+                    *copied = false;
                 }
                 cx.notify();
             },
@@ -208,9 +208,8 @@ impl Desktop {
                     .w(px(168.))
                     .when(enabled, |button| button.text_color(color(ACCENT)).bg(color(SELECTED)))
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(Dialog::Foundry { excluded, .. }) = &mut view.dialog {
-                            if !excluded.remove(key) { excluded.insert(key.to_owned()); }
-                        }
+                        if let Some(Dialog::Foundry { excluded, .. }) = &mut view.dialog
+                            && !excluded.remove(key) { excluded.insert(key.to_owned()); }
                         cx.notify();
                     }))
             })))
@@ -464,7 +463,7 @@ impl Desktop {
             .filter_map(|event| live.foundry.line(id, event))
             .collect();
         for line in lines {
-            self.handle_recording(id, media::Event::Text(line, None), cx);
+            self.handle_recording(id, media::Event::Text(Box::new(line), None), cx);
         }
     }
 
@@ -529,9 +528,7 @@ impl Desktop {
                             button(SharedString::from(format!("play-foundry-{id}")), "▶")
                                 .aria_label(tr("Play recording at this event"))
                                 .on_click(cx.listener(move |v, _, _, cx| {
-                                    if let Some(line) = v.line(id).cloned() {
-                                        v.play_line(line, false, cx);
-                                    }
+                                    v.play_line(id, cx);
                                 })),
                         )
                         .child(
@@ -642,7 +639,7 @@ mod tests {
 
     #[test]
     fn foundry_event_stays_read_only_through_merge_and_zip() -> StorageResult<()> {
-        use call_notes_backend::transfer;
+        use quill_core::transfer;
         let dir = tempfile::tempdir()?;
         let campaign = campaigns::create(dir.path(), "Adventure".into(), "Table".into())?;
         let library = Library {

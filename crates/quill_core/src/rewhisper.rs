@@ -193,8 +193,10 @@ fn read_samples(
         )));
     }
     Ok(std::fs::read(pcm)?
-        .chunks_exact(2)
-        .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32_768.)
         .collect())
 }
 

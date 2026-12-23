@@ -1,5 +1,5 @@
 [package]
-name = "call_notes_backend"
+name = "quill_core"
 version.workspace = true
 edition = "2021"
 rust-version.workspace = true

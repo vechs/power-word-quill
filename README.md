@@ -382,6 +382,8 @@ After tests and all five checksum checks pass, the publish job verifies that the
 | [adapters/whisper](adapters/whisper) | Shared C++ bridge to whisper.cpp and its CMake project |
 | [tests](tests) | Build, microphone and Foundry integration checks |
 
+The desktop package is `power-word-quill`. Its portable library is `quill_core`, which also provides the `quill-migrate` utility for legacy archives. The `quill-wayland` probe and the `quill-pipewire-frames` helper run separately from the desktop. Existing settings, campaign catalogues, keyring entries, ZIP archives and relay connections keep their original identifiers for compatibility.
+
 The three crates share a [Cargo workspace](Cargo.toml) and one [lockfile](Cargo.lock). The desktop and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](crates/quill/src/windows_media.rs). The pinned [GPUI source](vendor/README.md) remains a separate workspace with its own upstream lockfile.
 
 ## Build
@@ -455,7 +457,7 @@ bash tests/microphone/check.sh --metal
 
 The default backend build uses the platform Documents directory and requires neither Apple frameworks nor a Whisper installation. The macOS release links whisper.cpp with Metal.
 
-Run checks from the repository root. On macOS and Linux, include the Wayland probe with `--workspace`. On Windows omit `--workspace` to check the desktop and core only. Use `cargo test --locked -p call_notes_backend` to test the core on its own.
+Run checks from the repository root. On macOS and Linux, include the Wayland probe with `--workspace`. On Windows omit `--workspace` to check the desktop and core only. Use `cargo test --locked -p quill_core` to test the core on its own.
 
 ```sh
 cargo fmt --all -- --check
@@ -492,7 +494,7 @@ cd power-word-quill-linux-amd64
 ./power-word-quill
 ```
 
-If a library cannot load, check `ldd ./power-word-quill` and `ldd ./tools/call-notes-pipewire-frames`. Some libraries, including Wayland, load on demand. Confirm that `WAYLAND_DISPLAY` is set, `pw-dump` works and your desktop's portal offers screen sharing. Development builds without the native frame reader can use GStreamer's `gst-launch-1.0`, PipeWire plugin and base video plugins.
+If a library cannot load, check `ldd ./power-word-quill` and `ldd ./tools/quill-pipewire-frames`. Some libraries, including Wayland, load on demand. Confirm that `WAYLAND_DISPLAY` is set, `pw-dump` works and your desktop's portal offers screen sharing. Development builds without the native frame reader can use GStreamer's `gst-launch-1.0`, PipeWire plugin and base video plugins.
 
 ### NixOS
 
@@ -538,9 +540,9 @@ For Home Manager, use `quill.homeManagerModules.default` with your Home Manager 
 Run the screen picker probe from the Wayland session with Cargo. It checks that the portal can open a PipeWire video stream and then closes the session.
 
 ```sh
-cargo run --locked -p call-notes-wayland -- --list
-cargo run --locked -p call-notes-wayland -- --window
-cargo run --locked -p call-notes-wayland -- --display
+cargo run --locked -p quill-wayland -- --list
+cargo run --locked -p quill-wayland -- --window
+cargo run --locked -p quill-wayland -- --display
 ```
 
 On Linux, the Whisper probe builds with Vulkan by default. It requires Cargo, CMake, a C/C++ toolchain and the Vulkan development tools, including `glslc`. Set `CALL_NOTES_WHISPER_BUILD=cpu` for a CPU-only build. A CUDA build for the GTX 1080 Ti requires a Pascal-compatible CUDA 12 toolchain with `CUDAARCHS=61`. A ROCm build for the RX 9070 XT requires a compatible HIP toolchain for `gfx1201`. Intel integrated graphics use the Vulkan build with the Mesa Intel driver when supported by the installed stack.
@@ -554,6 +556,6 @@ CALL_NOTES_WHISPER_BUILD=rocm bash scripts/probe-whisper.sh --list
 To try automatic selection during inference, use the same build profile and supply a Whisper model and mono 16 kHz `f32le` audio. The probe reports the selected backend alongside the transcript.
 
 ```sh
-ffmpeg -i sample.wav -ac 1 -ar 16000 -f f32le /tmp/call-notes-probe.f32le
-bash scripts/probe-whisper.sh auto /path/to/model.bin /tmp/call-notes-probe.f32le
+ffmpeg -i sample.wav -ac 1 -ar 16000 -f f32le /tmp/quill-probe.f32le
+bash scripts/probe-whisper.sh auto /path/to/model.bin /tmp/quill-probe.f32le
 ```

@@ -35,13 +35,11 @@ impl Desktop {
                                     }
                                     if let (Some(live), Some(target), Some(previous)) =
                                         (&v.live, &v.settings.input_device, &v.devices)
+                                        && !previous.inputs.contains_key(target)
+                                        && devices.inputs.contains_key(target)
                                     {
-                                        if !previous.inputs.contains_key(target)
-                                            && devices.inputs.contains_key(target)
-                                        {
-                                            // Reopen by stable node name, then require actual PCM buffers.
-                                            live.control.microphone(Some(target.clone()));
-                                        }
+                                        // Reopen by stable node name, then require actual PCM buffers.
+                                        live.control.microphone(Some(target.clone()));
                                     }
                                     v.devices = Some(devices);
                                     v.device_error = None;

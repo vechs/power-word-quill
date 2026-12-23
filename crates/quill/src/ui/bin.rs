@@ -1,5 +1,5 @@
 use super::*;
-use call_notes_backend::obsidian::NoteAction;
+use quill_core::obsidian::NoteAction;
 
 pub(super) struct Confirmation {
     campaign: Uuid,

@@ -10,20 +10,18 @@ use std::{future::Future, process::Command};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[cfg(target_os = "linux")]
-pub use call_notes_wayland::CaptureSource;
+pub use quill_wayland::CaptureSource;
 #[cfg(target_os = "linux")]
-pub struct Capture(call_notes_wayland::Capture);
+pub struct Capture(quill_wayland::Capture);
 
 #[cfg(target_os = "linux")]
 impl Capture {
     pub async fn available_sources() -> Result<Vec<CaptureSource>> {
-        call_notes_wayland::Capture::available_sources().await
+        quill_wayland::Capture::available_sources().await
     }
 
     pub async fn start(source: CaptureSource) -> Result<Self> {
-        Ok(Self(
-            call_notes_wayland::Capture::start(source, None).await?,
-        ))
+        Ok(Self(quill_wayland::Capture::start(source, None).await?))
     }
 
     pub async fn hold_until_closed(
@@ -40,9 +38,9 @@ impl Capture {
             os::{fd::AsRawFd, unix::process::CommandExt},
         };
         let node = self.0.stream.pipe_wire_node_id();
-        let native = media::tool("call-notes-pipewire-frames");
+        let native = media::tool("quill-pipewire-frames");
         let mut command = if native.is_absolute() {
-            let mut native = media::command("call-notes-pipewire-frames");
+            let mut native = media::command("quill-pipewire-frames");
             native.arg(node.to_string());
             native
         } else {

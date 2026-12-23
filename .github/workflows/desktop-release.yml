@@ -132,7 +132,7 @@ jobs:
           bash scripts/build-mac-whisper.sh
           bash tests/microphone/check.sh
           cargo test --locked --workspace --target-dir .build/gpui-desktop
-          cargo test --locked -p call_notes_backend --target-dir .build/gpui-desktop streamable_http_auth_scope_and_lifecycle -- --ignored
+          cargo test --locked -p quill_core --target-dir .build/gpui-desktop streamable_http_auth_scope_and_lifecycle -- --ignored
       - name: Test the native PipeWire frame reader
         if: runner.os == 'Linux'
         run: |

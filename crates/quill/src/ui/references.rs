@@ -1,5 +1,5 @@
 use super::*;
-use call_notes_backend::references::Document;
+use quill_core::references::Document;
 
 #[derive(Default)]
 pub(super) struct Reader {

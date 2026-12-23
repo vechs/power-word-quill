@@ -23,6 +23,7 @@ case "$tool" in
         for arg; do
             case "$arg" in
                 --target=*) ;; # cc-rs supplies a triple without the glibc version.
+                -Wl,-O1) ;; # Zig 0.15 ignores rustc's deprecated linker flag and warns.
                 -Wl,--fix-cortex-a53-843419) fix_a53=true ;;
                 *) args+=("$arg") ;;
             esac

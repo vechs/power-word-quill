@@ -101,7 +101,7 @@ check_linux() {
     /usr/bin/tar -xzf "$dist/$name.tar.gz" -C "$scratch"
     pkg="$scratch/$name"
     test "$(cat "$pkg/VERSION")" = "$version"
-    for binary in "$pkg/power-word-quill" "$pkg/tools/call-notes-pipewire-frames" "$pkg/lib/libCallWhisper.so"; do
+    for binary in "$pkg/power-word-quill" "$pkg/tools/quill-pipewire-frames" "$pkg/lib/libCallWhisper.so"; do
         if [[ ! -x "$binary" ]]; then
             echo "Missing or incorrect Linux binary $binary" >&2
             exit 1
@@ -109,7 +109,7 @@ check_linux() {
     done
     # Only the application adapter and frame reader ship with the Linux executable.
     test "$(ls -A "$pkg/lib")" = libCallWhisper.so
-    test "$(ls -A "$pkg/tools")" = call-notes-pipewire-frames
+    test "$(ls -A "$pkg/tools")" = quill-pipewire-frames
     # Inspect ELF64 .dynamic on the Mac without needing a Linux loader or a
     # particular Homebrew installation of readelf.
     python3 - "$pkg" "$arch" <<'PYTHON'
@@ -133,7 +133,7 @@ def needed(path):
 root = Path(sys.argv[1])
 for name, required in {
     "power-word-quill": {"libCallWhisper.so", "libxkbcommon.so.0"},
-    "tools/call-notes-pipewire-frames": {"libpipewire-0.3.so.0"},
+    "tools/quill-pipewire-frames": {"libpipewire-0.3.so.0"},
     "lib/libCallWhisper.so": {"libvulkan.so.1"},
 }.items():
     missing = required - needed(root/name)

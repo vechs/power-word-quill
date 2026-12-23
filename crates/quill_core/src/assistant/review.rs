@@ -67,7 +67,7 @@ impl Sessions {
     }
 }
 
-fn proposals(folder: &Path, chunk: &[Row], first: usize, answer: &str) -> StorageResult<usize> {
+fn proposals(folder: &Path, chunk: &[&Row], first: usize, answer: &str) -> StorageResult<usize> {
     let answer = answer
         .trim()
         .trim_start_matches("```json")
@@ -142,11 +142,7 @@ Return an empty suggestions array when uncertain."#
         .enumerate()
         .map(|(i, row)| (row.id, i))
         .collect();
-    let mut selected: Vec<_> = queue
-        .iter()
-        .filter(|row| receipts.pending(row))
-        .cloned()
-        .collect();
+    let mut selected: Vec<_> = queue.iter().filter(|row| receipts.pending(row)).collect();
     if input["confirmedEntries"]
         .as_u64()
         .is_some_and(|n| selected.len() as u64 > n)
@@ -192,7 +188,7 @@ Return an empty suggestions array when uncertain."#
         };
         if current.as_ref().is_some_and(|now| *now != saved) {
             let remaining = selected.split_off(reviewed);
-            selected.extend(remaining.into_iter().filter(&unchanged));
+            selected.extend(remaining.into_iter().filter(|row| unchanged(row)));
             if reviewed == selected.len() {
                 break;
             }

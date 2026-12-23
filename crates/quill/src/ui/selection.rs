@@ -29,18 +29,18 @@ impl Selection {
         if !self.active() {
             return;
         }
-        if range {
-            if let (Some(start), Some(end)) = (
+        if range
+            && let (Some(start), Some(end)) = (
                 visible.iter().position(|v| Some(*v) == self.anchor),
                 visible.iter().position(|v| *v == id),
-            ) {
-                if !toggle {
-                    self.ids.clear();
-                }
-                self.ids.extend(&visible[start.min(end)..=start.max(end)]);
-                self.cursor = Some(id);
-                return;
+            )
+        {
+            if !toggle {
+                self.ids.clear();
             }
+            self.ids.extend(&visible[start.min(end)..=start.max(end)]);
+            self.cursor = Some(id);
+            return;
         }
         if !toggle {
             self.ids.clear();

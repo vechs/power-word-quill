@@ -252,7 +252,7 @@ static PENDING: LazyLock<Mutex<HashMap<PathBuf, Vec<Suggestion>>>> =
 
 fn propose(
     folder: &Path,
-    rows: &[Row],
+    rows: &[impl std::borrow::Borrow<Row>],
     changes: &Value,
     require_before: bool,
 ) -> StorageResult<usize> {
@@ -266,7 +266,11 @@ fn propose(
         let Some(line) = archive::line_id(change, "line") else {
             continue;
         };
-        let Some(row) = rows.iter().find(|r| r.id == line && r.foundry.is_none()) else {
+        let Some(row) = rows
+            .iter()
+            .map(|r| r.borrow())
+            .find(|r| r.id == line && r.foundry.is_none())
+        else {
             continue;
         };
         if require_before && change["before"].as_str() != Some(&row.text) {
@@ -388,26 +392,33 @@ fn ask(
     if review {
         // Only the confirmed queue can supply targets. Missing or empty IDs
         // must never silently widen a paid review to the entire session.
-        let ids: Vec<Uuid> = serde_json::from_value(input["reviewIds"].clone())
+        let ids: Vec<Uuid> = Vec::deserialize(&input["reviewIds"])
             .map_err(|_| invalid("Start a paid review from the Review Queue."))?;
         if !related.is_empty() {
             let origins: HashSet<_> = selected.iter().map(|r| r.origin.unwrap_or(r.id)).collect();
             related.retain(|r| !origins.contains(&r.origin.unwrap_or(r.id)));
         }
-        let timeline = foundry::Timeline::new(&selected);
-        let mut by_id: HashMap<_, _> = selected
-            .iter()
-            .filter(|r| r.foundry.is_none())
-            .map(|r| (r.id, r))
-            .collect();
+        // Keep the public events alive for context while moving speech into
+        // queue order. Removing each ID also deduplicates the request.
+        let events: Vec<_> = selected.extract_if(.., |r| r.foundry.is_some()).collect();
+        let timeline = foundry::Timeline::new(&events);
+        let mut by_id: HashMap<_, _> = ids.iter().map(|&id| (id, None)).collect();
+        for row in selected {
+            if let Some(slot) = by_id.get_mut(&row.id) {
+                *slot = Some(row);
+            }
+        }
         let targets = ids
             .into_iter()
-            .filter_map(|id| by_id.remove(&id))
-            .map(|r| Row {
-                nearby: timeline.context(r),
-                ..r.clone()
+            .filter_map(|id| by_id.remove(&id).flatten())
+            .map(|mut row| {
+                row.nearby = timeline.context(&row);
+                row
             })
             .collect();
+        // Release temporary lookup storage before waiting on a provider.
+        drop(by_id);
+        drop(events);
         return review::run(
             folder,
             input,

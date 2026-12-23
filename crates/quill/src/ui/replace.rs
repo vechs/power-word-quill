@@ -1,7 +1,7 @@
 //! Find filters the timeline. Replace has an independent preview of editable
 //! dialogue in the selected session(s), unaffected by the timeline filter.
 use super::*;
-use call_notes_backend::replace::Matches;
+use quill_core::replace::Matches;
 
 pub(super) struct Form {
     campaign: Uuid,

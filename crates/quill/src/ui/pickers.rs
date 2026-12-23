@@ -1,11 +1,11 @@
 //! One window-level menu for every picker. Opening a list never reflows the transcript
 //! or a dialog. Build choices only on open, not once per visible transcript entry.
 use super::*;
-use call_notes_backend::assistant::PROVIDERS;
 use gpui::{
     Anchor, Bounds, Pixels, ScrollStrategy, UniformListScrollHandle, anchored, canvas, point,
     uniform_list,
 };
+use quill_core::assistant::PROVIDERS;
 
 const ROW_HEIGHT: f32 = 26.;
 const VISIBLE_ROWS: usize = 10;

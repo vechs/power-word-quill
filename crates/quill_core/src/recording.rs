@@ -324,8 +324,10 @@ mod tests {
             let mut audio = vec![];
             tracks[n].read_to_end(&mut audio).unwrap();
             audio
-                .chunks_exact(2)
-                .map(|s| i16::from_le_bytes([s[0], s[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&sample| i16::from_le_bytes(sample))
                 .collect::<Vec<_>>()
         };
         let mic = read_track(0);

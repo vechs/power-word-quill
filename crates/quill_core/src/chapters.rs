@@ -275,11 +275,13 @@ pub fn request(input: Value) -> StorageResult<Value> {
         }
         match obsidian::publish(
             &vault,
-            campaign,
-            folder,
-            session,
-            &rows,
-            &notes,
+            obsidian::SessionNote {
+                campaign,
+                folder,
+                session,
+                rows: &rows,
+                notes: &notes,
+            },
             cmd.number
                 .ok_or_else(|| invalid("Missing session number."))?,
             cmd.date

@@ -16,7 +16,7 @@ class Desktop(test_server.Session):
         publisher = await self.connect(await self.ticket("player", "a", test_server.ONE))
         self.assertTrue((await publisher.receive_json(timeout=2))["ready"])
         process = await asyncio.create_subprocess_exec(
-            "cargo", "test", "--locked", "-p", "call_notes_backend",
+            "cargo", "test", "--locked", "-p", "quill_core",
             "--target-dir", ".build/gpui-desktop", "foundry::tests::relay_tls", "--", "--ignored",
             cwd=ROOT, env=dict(os.environ, CN_TEST_PORT=str(self.client.server.port),
                               CN_TEST_CERT=str(self.cert)))

@@ -1,12 +1,10 @@
 use super::*;
 
 impl Desktop {
-    pub(super) fn play_line(&mut self, line: Line, in_bin: bool, cx: &mut Context<Self>) {
-        if self
-            .live
-            .as_ref()
-            .is_some_and(|live| live.id == line.session)
-        {
+    pub(super) fn play_line(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        let Some(line) = self.line(id) else { return };
+        let session = line.session;
+        if self.live.as_ref().is_some_and(|live| live.id == session) {
             self.error = Some(tr("This recording is still being saved.").into());
             cx.notify();
             return;
@@ -15,7 +13,7 @@ impl Desktop {
             return;
         };
         let result = (|| {
-            let Some((path, offset)) = library.audio_location(&line, in_bin)? else {
+            let Some((path, offset)) = library.audio_location(line, false)? else {
                 return Err(io::Error::other(tr(
                     "No audio recording is available for this entry.",
                 ))
@@ -25,7 +23,7 @@ impl Desktop {
         })();
         if let Some((path, offset)) = self.result(result, cx) {
             self.pause_playback();
-            self.set_recording(line.session, path, cx);
+            self.set_recording(session, path, cx);
             self.seek_recording(offset);
             self.toggle_playback(cx);
         }
@@ -140,10 +138,10 @@ impl Desktop {
                 return;
             };
             let target = index as i32 + direction;
-            if target >= 0 {
-                if let Some(item) = queue.findings.get(target as usize) {
-                    self.select_review(item.id, self.player.is_some(), cx);
-                }
+            if target >= 0
+                && let Some(item) = queue.findings.get(target as usize)
+            {
+                self.select_review(item.id, self.player.is_some(), cx);
             }
             return;
         }
@@ -153,45 +151,49 @@ impl Desktop {
             return;
         };
         let position = playback.waypoint();
-        let mut locate = library.audio_lookup(false);
+        let mut lookup = library.audio_lookup(false);
         let entries: Vec<_> = data
             .display_rows(Some(playback.session))
             .filter(|line| !data.binned.contains(&line.id))
             .filter_map(|line| {
-                locate(line)
+                lookup
+                    .locate(line)
                     .ok()
                     .flatten()
-                    .map(|(path, offset)| (line, path, offset))
+                    .map(|(path, offset)| (line, path == playback.path, offset))
             })
             .collect();
         let current = entries
             .iter()
-            .rposition(|(_, path, offset)| *path == playback.path && *offset <= position + 0.01)
+            .rposition(|(_, same_recording, offset)| *same_recording && *offset <= position + 0.01)
             .map(|i| i as i32)
             .or_else(|| {
                 entries
                     .iter()
-                    .position(|(_, path, _)| *path == playback.path)
+                    .position(|(_, same_recording, _)| *same_recording)
                     .map(|i| i as i32 - 1)
             });
-        let Some(target) = current
+        let Some(&(line, _, _)) = current
             .map(|index| index + direction)
             .filter(|&index| index >= 0)
             .and_then(|index| entries.get(index as usize))
         else {
             return;
         };
-        let (line, path, offset) = (target.0.clone(), target.1.clone(), target.2);
+        let Ok(Some((path, offset))) = lookup.locate(line) else {
+            return;
+        };
+        let (session, id) = (line.session, line.id);
         let playing = self.player.is_some();
         self.pause_playback();
-        self.set_recording(line.session, path, cx);
+        self.set_recording(session, path.to_owned(), cx);
         self.seek_recording(offset);
         if playing {
             self.toggle_playback(cx);
         }
-        self.session = Some(line.session);
+        self.session = Some(session);
         self.load_cast(None, cx);
-        self.jump_to_entry(line.id, cx);
+        self.jump_to_entry(id, cx);
     }
 
     pub(super) fn change_speed(&mut self, delta: i32, cx: &mut Context<Self>) {
@@ -241,10 +243,10 @@ impl Desktop {
                 self.playback_speed,
             );
             self.player = self.result(result, cx);
-            if self.player.is_some() {
-                if let Some(playback) = &mut self.playback {
-                    playback.started = Some((Instant::now(), self.playback_speed));
-                }
+            if self.player.is_some()
+                && let Some(playback) = &mut self.playback
+            {
+                playback.started = Some((Instant::now(), self.playback_speed));
             }
         }
         cx.notify();
@@ -274,7 +276,7 @@ impl Desktop {
             return;
         };
         let position = audio.waypoint();
-        let mut locate = library.audio_lookup(false);
+        let mut lookup = library.audio_lookup(false);
         let queued: BTreeMap<_, _> = self
             .review_queue
             .iter()
@@ -289,7 +291,7 @@ impl Desktop {
             .display_rows(Some(audio.session))
             .filter(|line| !data.binned.contains(&line.id))
         {
-            if let Ok(Some((path, offset))) = locate(line) {
+            if let Ok(Some((path, offset))) = lookup.locate(line) {
                 if path != audio.path {
                     continue;
                 }

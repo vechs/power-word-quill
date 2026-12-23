@@ -72,7 +72,7 @@ impl Checkpoint {
         self.pending.contains_key(&row.id)
     }
 
-    pub fn commit(&mut self, chunk: &[Row]) -> StorageResult<()> {
+    pub fn commit(&mut self, chunk: &[&Row]) -> StorageResult<()> {
         for row in chunk {
             if let Some(digest) = self.pending.remove(&row.id) {
                 self.saved.insert(row.id, digest);

@@ -38,7 +38,7 @@ struct Marker {
 #[derive(Deserialize)]
 struct Snapshot {
     markers: Vec<Marker>,
-    report: call_notes_backend::intelligence::Report,
+    report: quill_core::intelligence::Report,
     stale: bool,
     model: Option<String>,
     exported: Option<String>,
@@ -88,23 +88,21 @@ impl Desktop {
         if matches!(
             input["action"].as_str(),
             Some("live" | "generate" | "export")
-        ) {
-            if let Some(campaign) = self.current_campaign() {
-                if let Some(vault) = self.settings.whisper_vaults.get(&campaign.id) {
-                    let items = self
-                        .transcript
-                        .as_ref()
-                        .map_or(&[][..], |data| data.sessions.as_slice());
-                    if let Some((number, start)) =
-                        store::Session::vault_position(items, id, input["start"].as_f64())
-                    {
-                        input["vault"] = json!(vault);
-                        input["campaign"] = json!(campaign.name);
-                        input["number"] = json!(number);
-                        input["date"] = json!(store::day(start).to_string());
-                        input["start"] = json!(start);
-                    }
-                }
+        ) && let Some(campaign) = self.current_campaign()
+            && let Some(vault) = self.settings.whisper_vaults.get(&campaign.id)
+        {
+            let items = self
+                .transcript
+                .as_ref()
+                .map_or(&[][..], |data| data.sessions.as_slice());
+            if let Some((number, start)) =
+                store::Session::vault_position(items, id, input["start"].as_f64())
+            {
+                input["vault"] = json!(vault);
+                input["campaign"] = json!(campaign.name);
+                input["number"] = json!(number);
+                input["date"] = json!(store::day(start).to_string());
+                input["start"] = json!(start);
             }
         }
         if input["action"] == "live" && input["vault"].is_null() {
@@ -140,7 +138,7 @@ impl Desktop {
         );
         cx.notify();
         let task = self.runtime.spawn_blocking(move || {
-            let data = call_notes_backend::chapters::request(input).map_err(|e| e.to_string())?;
+            let data = quill_core::chapters::request(input).map_err(|e| e.to_string())?;
             serde_json::from_value::<Snapshot>(data).map_err(|e| e.to_string())
         });
         cx.spawn(async move |this, cx| {
@@ -534,9 +532,9 @@ mod tests {
         let request = |mut input: Value| -> StorageResult<Snapshot> {
             input["folder"] = json!(folder);
             input["session"] = json!(session);
-            Ok(serde_json::from_value(
-                call_notes_backend::chapters::request(input)?,
-            )?)
+            Ok(serde_json::from_value(quill_core::chapters::request(
+                input,
+            )?)?)
         };
         let created =
             request(json!({"action":"save","kind":"chapter","lineID":line,"title":"Docks"}))?;

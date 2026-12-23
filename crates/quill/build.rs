@@ -3,11 +3,11 @@ fn main() {
         mac_capture();
     }
     println!("cargo:rerun-if-env-changed=POWER_WORD_QUILL_WINDOWS_RESOURCE");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        if let Ok(resource) = std::env::var("POWER_WORD_QUILL_WINDOWS_RESOURCE") {
-            println!("cargo:rerun-if-changed={resource}");
-            println!("cargo:rustc-link-arg={resource}");
-        }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && let Ok(resource) = std::env::var("POWER_WORD_QUILL_WINDOWS_RESOURCE")
+    {
+        println!("cargo:rerun-if-changed={resource}");
+        println!("cargo:rustc-link-arg={resource}");
     }
     println!("cargo:rerun-if-env-changed=CALL_NOTES_WHISPER_LIB_DIR");
     if std::env::var_os("CARGO_FEATURE_LIVE_WHISPER").is_some() {

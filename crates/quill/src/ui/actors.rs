@@ -1,5 +1,5 @@
 use super::*;
-use call_notes_backend::actors::state;
+use quill_core::actors::state;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ActorSection {
@@ -10,7 +10,7 @@ pub(super) enum ActorSection {
 
 // Filtering is a presentation rule. The underlying group stays intact so
 // dismissing an actor immediately returns them to their catalogue section.
-fn catalogue(cast: &call_notes_backend::actors::State) -> Vec<(ActorSection, Vec<&String>)> {
+fn catalogue(cast: &quill_core::actors::State) -> Vec<(ActorSection, Vec<&String>)> {
     let current: BTreeSet<_> = cast.current.iter().collect();
     let grouped: BTreeSet<_> = cast.groups.values().flatten().collect();
     let mut sections = cast
@@ -281,13 +281,13 @@ mod tests {
 
     #[test]
     fn current_cast_filters_both_kinds_of_section_without_losing_membership() {
-        let mut cast = call_notes_backend::actors::State {
+        let mut cast = quill_core::actors::State {
             actors: vec!["A".into(), "B".into(), "C".into(), "D".into()],
             groups: BTreeMap::from([("North".into(), vec!["A".into(), "B".into()])]),
             current: vec!["A".into(), "C".into()],
             stages: BTreeMap::new(),
         };
-        let names = |state: &call_notes_backend::actors::State| {
+        let names = |state: &quill_core::actors::State| {
             catalogue(state)
                 .into_iter()
                 .map(|(_, names)| names.into_iter().cloned().collect::<Vec<_>>())

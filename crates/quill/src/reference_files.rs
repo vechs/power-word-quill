@@ -1,5 +1,5 @@
 use crate::media;
-use call_notes_backend::{
+use quill_core::{
     StorageResult,
     references::{Document, Library},
 };
@@ -57,7 +57,7 @@ pub fn refresh(
     vault: Option<&Path>,
     previous: Option<&str>,
 ) -> StorageResult<Option<(String, Vec<String>)>> {
-    let scan = call_notes_backend::vault_refs::Inventory::scan(vault)?;
+    let scan = quill_core::vault_refs::Inventory::scan(vault)?;
     let token = scan.token();
     if previous == Some(token.as_str()) {
         return Ok(None);

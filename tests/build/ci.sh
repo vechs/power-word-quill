@@ -81,7 +81,7 @@ STUB
     echo 'FILEVERSION 1,2,3,0' >> platform/windows/windows.rc
     if python3 scripts/release-version.py --stamp 1.2.4 >/dev/null 2>&1; then exit 1; fi
     grep -Fxq 'version = "1.23.456"' Cargo.toml
-    for name in power-word-quill call_notes_backend; do
+    for name in power-word-quill quill_core; do
         grep -Fx -A1 "name = \"$name\"" Cargo.lock | grep -Fxq 'version = "1.23.456"'
     done
 )

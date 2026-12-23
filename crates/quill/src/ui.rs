@@ -36,17 +36,17 @@ use crate::{
     store::{self, Feed, Library, Line, Settings, Transcript},
     visual,
 };
-use call_notes_backend::references::{Citation, Library as ReferenceLibrary};
-use call_notes_backend::review::{self, Finding};
-use call_notes_backend::rewhisper::{CONTEXT_SECONDS, Clip, ContextLine, GapDraft};
-use call_notes_backend::{
-    StorageResult, archive,
-    campaigns::{self, Campaign},
-};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Entity, EntityInputHandler, FocusHandle, Focusable,
     KeyDownEvent, MouseButton, MouseDownEvent, PathPromptOptions, Render, Role, SharedString,
     Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
+};
+use quill_core::references::{Citation, Library as ReferenceLibrary};
+use quill_core::review::{self, Finding};
+use quill_core::rewhisper::{CONTEXT_SECONDS, Clip, ContextLine, GapDraft};
+use quill_core::{
+    StorageResult, archive,
+    campaigns::{self, Campaign},
 };
 mod fields;
 use fields::{Field, TextChanged, field, field_view, input};
@@ -115,11 +115,11 @@ enum Dialog {
     },
     Health {
         id: Uuid,
-        incidents: Vec<call_notes_backend::health::Incident>,
+        incidents: Vec<quill_core::health::Incident>,
     },
     History {
         id: Uuid,
-        versions: Vec<call_notes_backend::revisions::Version>,
+        versions: Vec<quill_core::revisions::Version>,
     },
     EmptyBin(bin::Confirmation),
     BinSession {
@@ -165,7 +165,7 @@ enum Dialog {
         mcp_port: Field,
         backward: Field,
         custom_fields: Box<theme::ColourFields>,
-        draft: Settings,
+        draft: Box<Settings>,
     },
     Merge {
         name: Field,
@@ -272,7 +272,7 @@ pub struct Desktop {
     review_queue: Option<ReviewQueue>,
     review_scroll: gpui::ListState,
     actor: Field,
-    cast: Option<call_notes_backend::actors::State>,
+    cast: Option<quill_core::actors::State>,
     collapsed_actor_sections: BTreeSet<actors::ActorSection>,
     passages: BTreeMap<Uuid, (Field, Vec<Citation>)>,
     highlight_menu: Option<(Uuid, std::ops::Range<usize>)>,
@@ -840,10 +840,10 @@ impl Desktop {
             let _ = this.update(cx, |view, cx| {
                 view.stop_capture = None;
                 view.capture = CaptureState::Ready;
-                if let Err(error) = result {
-                    if !error.to_lowercase().contains("cancel") {
-                        view.error = Some(error);
-                    }
+                if let Err(error) = result
+                    && !error.to_lowercase().contains("cancel")
+                {
+                    view.error = Some(error);
                 }
                 if let Ok(mut activity) = view.activity.lock() {
                     *activity = Activity::default();
@@ -985,11 +985,10 @@ impl Desktop {
                     id: shown,
                     incidents,
                 }) = &mut self.dialog
+                    && *shown == id
                 {
-                    if *shown == id {
-                        let position = incidents.partition_point(|i| i.offset <= event.offset);
-                        incidents.insert(position, event);
-                    }
+                    let position = incidents.partition_point(|i| i.offset <= event.offset);
+                    incidents.insert(position, event);
                 }
             }
             media::Event::SpeakerActivity(names) => self.active_names = names,
@@ -1023,7 +1022,7 @@ impl Desktop {
                     if !self
                         .transcript
                         .as_mut()
-                        .is_some_and(|data| data.append_live(line))
+                        .is_some_and(|data| data.append_live(*line))
                     {
                         self.reload(cx);
                     }
@@ -1208,12 +1207,12 @@ impl Desktop {
                 return;
             }
         };
-        if let Some(path) = vault.as_deref().filter(|p| p.is_dir()) {
-            if let Err(error) = call_notes_backend::obsidian::initialize(path) {
-                self.error = Some(error.to_string());
-                cx.notify();
-                return;
-            }
+        if let Some(path) = vault.as_deref().filter(|p| p.is_dir())
+            && let Err(error) = quill_core::obsidian::initialize(path)
+        {
+            self.error = Some(error.to_string());
+            cx.notify();
+            return;
         }
         let mut names: Vec<_> = members.iter().map(|(name, _)| name.clone()).collect();
         let default_actors: BTreeMap<_, _> = members
@@ -1228,28 +1227,21 @@ impl Desktop {
         {
             names.push(remaining.to_owned());
         }
-        let update = |id| {
-            campaigns::update_roster(
-                &self.settings.root,
-                id,
-                name.clone(),
-                server.clone(),
-                names.clone(),
-                Some(default_actors.clone()),
-            )
+        let has_members = !names.is_empty();
+        let root = &self.settings.root;
+        let update = |id, name, server| {
+            campaigns::update_roster(root, id, name, server, names, Some(default_actors))
         };
         let result = if let Some(id) = existing {
-            update(*id)
+            update(*id, name, server)
         } else {
-            campaigns::create(&self.settings.root, name.clone(), server.clone()).and_then(
-                |created| {
-                    if names.is_empty() {
-                        Ok(created)
-                    } else {
-                        update(created.id)
-                    }
-                },
-            )
+            campaigns::create(root, name, server).and_then(|created| {
+                if has_members {
+                    update(created.id, created.name, created.server_name)
+                } else {
+                    Ok(created)
+                }
+            })
         };
         let select_created = existing.is_none();
         let result = result.map(|campaign| {
@@ -1302,7 +1294,7 @@ impl Desktop {
             forward: field(self.settings.playback_forward.to_string(), cx),
             backward: field(self.settings.playback_backward.to_string(), cx),
             custom_fields: Box::new(theme::ColourFields::new(self.settings.custom_theme, cx)),
-            draft: self.settings.clone(),
+            draft: Box::new(self.settings.clone()),
         });
         cx.notify();
     }
@@ -1337,7 +1329,7 @@ impl Desktop {
         else {
             return;
         };
-        let mut settings = draft.clone();
+        let mut settings = Settings::clone(draft);
         let root = PathBuf::from(root.read(cx).as_str().trim());
         let model = PathBuf::from(model.read(cx).as_str().trim());
         let ignored = ignored.read(cx).as_str().trim();
@@ -1410,12 +1402,12 @@ impl Desktop {
             if resume {
                 self.pause_playback();
             }
-            if self.settings.input_device != settings.input_device {
-                if let Some(live) = &self.live {
-                    live.control.microphone(settings.input_device.clone());
-                    self.mic_error = None;
-                    self.mic_voice = None;
-                }
+            if self.settings.input_device != settings.input_device
+                && let Some(live) = &self.live
+            {
+                live.control.microphone(settings.input_device.clone());
+                self.mic_error = None;
+                self.mic_voice = None;
             }
             if self.settings.large_dialogue != settings.large_dialogue
                 || self.settings.language != settings.language
@@ -1464,21 +1456,23 @@ impl Desktop {
     }
 
     fn open_edit(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(line) = self.line(id).cloned() else {
+        let Some(line) = self.line(id) else {
             return;
         };
         if line.foundry.is_some() {
             return;
         }
-        let text = field(line.text, cx);
+        let text = field(line.text.as_str(), cx);
+        let speaker = line.speaker.clone();
+        let actor = line.actor.clone();
         window.focus(&text.read(cx).focus_handle(cx), cx);
         self.menu = None;
         self.highlight_menu = None;
         self.dialog = Some(Dialog::Edit {
             id,
             text,
-            speaker: line.speaker,
-            actor: line.actor,
+            speaker,
+            actor,
             recovered_offset: None,
         });
         cx.notify();
@@ -1495,7 +1489,7 @@ impl Desktop {
         else {
             return;
         };
-        let (Some(line), Some(library)) = (self.line(*id).cloned(), self.library()) else {
+        let (Some(line), Some(library)) = (self.line(*id), self.library()) else {
             return;
         };
         let content = text.read(cx).as_str().trim();
@@ -1528,7 +1522,8 @@ impl Desktop {
         if *actor != line.actor {
             patch["actor"] = json!(actor);
         }
-        if self.result(library.correct(&line, patch), cx).is_some() {
+        let id = line.id;
+        if self.result(library.correct(line, patch), cx).is_some() {
             self.dialog = None;
             self.menu = None;
             self.error = None;
@@ -1536,13 +1531,12 @@ impl Desktop {
             if self
                 .review_queue
                 .as_ref()
-                .is_some_and(|queue| queue.findings.iter().any(|item| item.id == line.id))
+                .is_some_and(|queue| queue.findings.iter().any(|item| item.id == id))
+                && let Some(updated) = self.line(id)
             {
-                if let Some(updated) = self.line(line.id) {
-                    let result = review::mark(&library.folder, &updated.review_entry());
-                    if self.result(result, cx).is_some() {
-                        self.finish_review(line.id, cx);
-                    }
+                let result = review::mark(&library.folder, &updated.review_entry());
+                if self.result(result, cx).is_some() {
+                    self.finish_review(id, cx);
                 }
             }
         }
@@ -1600,8 +1594,8 @@ impl Desktop {
     }
 
     fn bin_entry(&mut self, id: Uuid, binned: bool, cx: &mut Context<Self>) {
-        if let (Some(line), Some(library)) = (self.line(id).cloned(), self.library()) {
-            self.result(library.set_line_bin(&line, binned), cx);
+        if let (Some(line), Some(library)) = (self.line(id), self.library()) {
+            self.result(library.set_line_bin(line, binned), cx);
             self.reload(cx);
         }
     }
@@ -1764,22 +1758,20 @@ impl Desktop {
         self.pause_playback();
         self.page = Page::Transcript;
         self.jump_to_entry(id, cx);
-        if let (Some(line), Some(library)) = (self.line(id).cloned(), self.library()) {
-            if !self
+        if let (Some(line), Some(library)) = (self.line(id), self.library())
+            && !self
                 .live
                 .as_ref()
                 .is_some_and(|live| live.id == line.session)
-            {
-                if let Ok(Some((path, offset))) = library.audio_location(&line, false) {
-                    self.set_recording(line.session, path, cx);
-                    self.seek_recording(offset);
-                    if autoplay {
-                        self.toggle_playback(cx);
-                    }
-                    cx.notify();
-                    return;
-                }
+            && let Ok(Some((path, offset))) = library.audio_location(line, false)
+        {
+            self.set_recording(line.session, path, cx);
+            self.seek_recording(offset);
+            if autoplay {
+                self.toggle_playback(cx);
             }
+            cx.notify();
+            return;
         }
         self.playback = None;
         cx.notify();
@@ -2172,7 +2164,7 @@ impl Desktop {
             return;
         }
         let (Some(line), Some(library), Some(transcript)) =
-            (self.line(id).cloned(), self.library(), &self.transcript)
+            (self.line(id), self.library(), &self.transcript)
         else {
             return;
         };
@@ -2197,35 +2189,39 @@ impl Desktop {
         let next = transcript
             .lines
             .iter()
-            .find(|other| other.session == line.session && other.time > line.time)
-            .cloned();
-        let audio = library.audio_location(&line, false).and_then(|audio| {
+            .find(|other| other.session == line.session && other.time > line.time);
+        let audio = library.audio_location(line, false).and_then(|audio| {
             audio.ok_or_else(|| {
                 io::Error::other(tr("No audio recording is available for this entry.")).into()
             })
         });
-        let Some((recording, offset)) = self.result(audio, cx) else {
+        let clip = audio.map(|(recording, offset)| {
+            let seconds_to_next = next.and_then(|other| {
+                let wall = other.time - line.time;
+                if line.duration_ms.unwrap_or(0) == 0 {
+                    return Some(wall);
+                }
+                let (next_path, next_offset) =
+                    library.audio_location(other, false).ok().flatten()?;
+                let delta = next_offset - offset;
+                (next_path == recording && (delta - wall).abs() < 0.25).then_some(delta)
+            });
+            Clip {
+                microphone: Some(line.source.eq_ignore_ascii_case("microphone")),
+                recording,
+                offset,
+                duration_ms: line.duration_ms,
+                seconds_to_next,
+                context,
+            }
+        });
+        let original_text = line.text.clone();
+        let Some(clip) = self.result(clip, cx) else {
             return;
         };
-        let seconds_to_next = next.and_then(|other| {
-            let wall = other.time - line.time;
-            if line.duration_ms.unwrap_or(0) == 0 {
-                return Some(wall);
-            }
-            let (next_path, next_offset) = library.audio_location(&other, false).ok().flatten()?;
-            let delta = next_offset - offset;
-            (next_path == recording && (delta - wall).abs() < 0.25).then_some(delta)
-        });
-        let clip = Clip {
-            microphone: Some(line.source.eq_ignore_ascii_case("microphone")),
-            recording,
-            offset,
-            duration_ms: line.duration_ms,
-            seconds_to_next,
-            context,
-        };
         let runtime = self.runtime.clone();
-        let settings = self.settings.clone();
+        let model = self.settings.model.clone();
+        let acceleration = self.settings.acceleration.clone();
         self.rewhispering = Some(id);
         self.status = tr("Rewhispering…").into();
         self.error = None;
@@ -2233,7 +2229,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = runtime
                 .spawn_blocking(move || {
-                    media::rewhisper(clip, settings).map_err(|error| error.to_string())
+                    media::rewhisper(clip, &model, &acceleration).map_err(|error| error.to_string())
                 })
                 .await
                 .map_err(|error| error.to_string())
@@ -2250,7 +2246,7 @@ impl Desktop {
                 }
                 let Some(current) = view
                     .line(id)
-                    .filter(|current| current.text == line.text)
+                    .filter(|current| current.text == original_text)
                     .filter(|_| {
                         view.transcript
                             .as_ref()
@@ -2262,11 +2258,10 @@ impl Desktop {
                 };
                 match result {
                     Ok(result) => {
-                        let current_text = current.text.clone();
                         let saved = result
                             .text
                             .as_deref()
-                            .filter(|text| *text != current_text)
+                            .filter(|text| *text != current.text)
                             .map(|text| {
                                 library.correct(
                                     current,
@@ -2335,7 +2330,7 @@ impl Desktop {
                         cx.notify();
                     });
                     runtime.spawn_blocking(move || {
-                        call_notes_backend::transfer::import(&root, &path)
+                        quill_core::transfer::import(&root, &path)
                             .map(Some).map_err(|error| error.to_string())
                     }).await.map_err(|error| error.to_string()).and_then(|r| r)
                 }
@@ -3309,10 +3304,8 @@ impl Desktop {
                                             .text_color(color(SECONDARY)),
                                     )
                                     .on_click(cx.listener(move |view, _, window, cx| {
-                                        if let Some(playable) = view.line(id).cloned() {
-                                            window.focus(&view.focus, cx);
-                                            view.play_line(playable, false, cx)
-                                        }
+                                        window.focus(&view.focus, cx);
+                                        view.play_line(id, cx);
                                     })),
                             )
                             .child(
@@ -3441,12 +3434,10 @@ impl Desktop {
                     row.child(
                         button("save-highlight", tr("Highlight selection")).on_click(cx.listener(
                             move |view, _, _, cx| {
-                                if let (Some((_, range)), Some(line), Some(library)) = (
-                                    view.highlight_menu.take(),
-                                    view.line(id).cloned(),
-                                    view.library(),
-                                ) {
-                                    view.result(library.add_highlight(&line, range), cx);
+                                if let (Some((_, range)), Some(line), Some(library)) =
+                                    (view.highlight_menu.take(), view.line(id), view.library())
+                                {
+                                    view.result(library.add_highlight(line, range), cx);
                                     view.reload(cx);
                                 }
                             },
@@ -4138,11 +4129,10 @@ impl Desktop {
                             )
                             .on_click(cx.listener(
                                 move |v, _, _, cx| {
-                                    if let Some(Dialog::Merge { ids, .. }) = &mut v.dialog {
-                                        if !ids.remove(&id) {
+                                    if let Some(Dialog::Merge { ids, .. }) = &mut v.dialog
+                                        && !ids.remove(&id) {
                                             ids.insert(id);
                                         }
-                                    }
                                     cx.notify();
                                 },
                             ))
@@ -4359,13 +4349,12 @@ impl Render for Desktop {
                 } else {
                     v.gain_drag = None;
                 }
-                if let Some((origin, _)) = &v.hold {
-                    if event.pressed_button != Some(MouseButton::Left)
+                if let Some((origin, _)) = &v.hold
+                    && (event.pressed_button != Some(MouseButton::Left)
                         || (event.position.x - origin.x).abs() > px(5.)
-                        || (event.position.y - origin.y).abs() > px(5.)
-                    {
-                        v.hold = None;
-                    }
+                        || (event.position.y - origin.y).abs() > px(5.))
+                {
+                    v.hold = None;
                 }
             }))
             .track_focus(&self.focus)
@@ -4433,7 +4422,6 @@ impl Render for Desktop {
                     view.close_dialog(window, cx);
                     view.highlight_menu = None;
                     cx.notify();
-                    return;
                 }
             }))
             .relative()

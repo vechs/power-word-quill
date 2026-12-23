@@ -13,4 +13,4 @@ rustflags=()
 if [[ -n "${RUST_SYSROOT:-}" ]]; then rustflags+=(--sysroot "$RUST_SYSROOT"); fi
 rustc "${rustflags[@]}" --edition=2024 --target "$target" -C opt-level=3 -C panic=abort -C strip=symbols \
     -C linker="$cc" -C link-arg="$out/spa.o" -C link-args="${libs[*]}" \
-    pipewire-frames.rs -o "$out/call-notes-pipewire-frames"
+    pipewire-frames.rs -o "$out/quill-pipewire-frames"

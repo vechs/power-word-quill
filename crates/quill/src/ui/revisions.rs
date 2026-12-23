@@ -1,5 +1,5 @@
 use super::*;
-use call_notes_backend::revisions::{self, Version};
+use quill_core::revisions::{self, Version};
 
 impl Desktop {
     pub(super) fn merge_selection(&mut self, cx: &mut Context<Self>) {

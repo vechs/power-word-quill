@@ -239,7 +239,7 @@ impl Library {
         }
         document.sections = with_clauses(document.sections);
         // Persist the generated document ID so citation links stay stable across reloads.
-        Self::save(folder, &[document.clone()])?;
+        Self::save(folder, std::slice::from_ref(&document))?;
         Ok(Self::new(vec![document]))
     }
 

@@ -1,8 +1,8 @@
-use call_notes_backend::{
+use chrono::{DateTime, Local};
+use quill_core::{
     StorageResult, archive, campaigns,
     transfer::{self, Export, Note},
 };
-use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
@@ -149,11 +149,11 @@ impl Default for Settings {
             .into(),
             input_device: None,
             output_device: None,
-            assistant_provider: call_notes_backend::assistant::PROVIDERS[0].0.into(),
-            assistant_model: call_notes_backend::assistant::PROVIDERS[0].2[0].into(),
+            assistant_provider: quill_core::assistant::PROVIDERS[0].0.into(),
+            assistant_model: quill_core::assistant::PROVIDERS[0].2[0].into(),
             assistant_history: false,
             assistant_references: true,
-            assistant_tool_limit: call_notes_backend::assistant::DEFAULT_TOOL_LIMIT,
+            assistant_tool_limit: quill_core::assistant::DEFAULT_TOOL_LIMIT,
             sol_review_cents: 0,
             sol_monthly_cents: 0,
             mcp_port: DEFAULT_MCP_PORT,
@@ -273,7 +273,7 @@ pub struct Line {
     pub speaker: String,
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub foundry: Option<call_notes_backend::foundry::Event>,
+    pub foundry: Option<quill_core::foundry::Event>,
     pub text: String,
     pub duration_ms: Option<u64>,
     pub actor: Option<String>,
@@ -289,8 +289,8 @@ pub struct Line {
 }
 
 impl Line {
-    pub fn review_entry(&self) -> call_notes_backend::review::Entry {
-        call_notes_backend::review::Entry {
+    pub fn review_entry(&self) -> quill_core::review::Entry {
+        quill_core::review::Entry {
             id: self.id,
             session: self.session,
             time: self.time,
@@ -408,6 +408,50 @@ impl Session {
 #[derive(Clone)]
 pub struct Library {
     pub folder: PathBuf,
+}
+
+// One seek or jump can examine thousands of rows. Borrow the cached recording
+// path during the scan, then keep only the selected path. A new lookup sees
+// subsequent recordings, Bin moves and restorations.
+pub struct AudioLookup<'a> {
+    library: &'a Library,
+    in_bin: bool,
+    sources: BTreeMap<Uuid, Option<(PathBuf, f64)>>,
+    merged: BTreeMap<Uuid, bool>,
+}
+
+impl AudioLookup<'_> {
+    pub fn locate(&mut self, line: &Line) -> StorageResult<Option<(&Path, f64)>> {
+        use std::collections::btree_map::Entry;
+        let id = line.audio_session_id.unwrap_or(line.session);
+        if line.recording_offset.is_none() && id == line.session {
+            if let Entry::Vacant(slot) = self.merged.entry(id) {
+                let folder = &self.library.folder;
+                let package = if self.in_bin {
+                    archive::package(&folder.join("Bin"), id)
+                } else {
+                    archive::package(folder, id)
+                };
+                slot.insert(package.join("merged-session.json").try_exists()?);
+            }
+            if self.merged[&id] {
+                return Ok(None);
+            }
+        }
+        let source = match self.sources.entry(id) {
+            Entry::Occupied(slot) => slot.into_mut(),
+            Entry::Vacant(slot) => slot.insert(match self.library.recording(id, self.in_bin)? {
+                Some(recording) => Some(recording),
+                None => self.library.recording(id, !self.in_bin)?,
+            }),
+        };
+        Ok(source.as_ref().map(|(path, start)| {
+            (
+                path.as_path(),
+                line.recording_offset.unwrap_or((line.time - start).max(0.)),
+            )
+        }))
+    }
 }
 
 pub struct Transcript {
@@ -596,46 +640,18 @@ impl Library {
         line: &Line,
         in_bin: bool,
     ) -> StorageResult<Option<(PathBuf, f64)>> {
-        self.audio_lookup(in_bin)(line)
+        Ok(self
+            .audio_lookup(in_bin)
+            .locate(line)?
+            .map(|(path, offset)| (path.to_owned(), offset)))
     }
 
-    // Scope the cache to one operation. Seeking through thousands of lines
-    // must not read recording metadata from disk once per line. A subsequent
-    // operation still sees a newly saved recording, Bin move or restoration.
-    pub fn audio_lookup(
-        &self,
-        in_bin: bool,
-    ) -> impl FnMut(&Line) -> StorageResult<Option<(PathBuf, f64)>> + '_ {
-        let mut sources = BTreeMap::new();
-        let mut merged = BTreeMap::new();
-        move |line| {
-            let id = line.audio_session_id.unwrap_or(line.session);
-            if line.recording_offset.is_none() && id == line.session {
-                if let std::collections::btree_map::Entry::Vacant(slot) = merged.entry(id) {
-                    let bin = self.folder.join("Bin");
-                    let folder = if in_bin { &bin } else { &self.folder };
-                    let is_merge = archive::package(folder, id)
-                        .join("merged-session.json")
-                        .try_exists()?;
-                    slot.insert(is_merge);
-                }
-                if merged[&id] {
-                    return Ok(None);
-                }
-            }
-            if let std::collections::btree_map::Entry::Vacant(slot) = sources.entry(id) {
-                let recording = match self.recording(id, in_bin)? {
-                    Some(recording) => Some(recording),
-                    None => self.recording(id, !in_bin)?,
-                };
-                slot.insert(recording);
-            }
-            Ok(sources[&id].clone().map(|(path, start)| {
-                (
-                    path,
-                    line.recording_offset.unwrap_or((line.time - start).max(0.)),
-                )
-            }))
+    pub fn audio_lookup(&self, in_bin: bool) -> AudioLookup<'_> {
+        AudioLookup {
+            library: self,
+            in_bin,
+            sources: BTreeMap::new(),
+            merged: BTreeMap::new(),
         }
     }
 
@@ -647,7 +663,7 @@ impl Library {
         selected: Option<Uuid>,
         live: Option<Uuid>,
     ) -> StorageResult<Option<(Uuid, PathBuf)>> {
-        let mut locate = self.audio_lookup(false);
+        let mut lookup = self.audio_lookup(false);
         for session in &transcript.sessions {
             if selected.is_some_and(|id| id != session.id) || live == Some(session.id) {
                 continue;
@@ -658,9 +674,9 @@ impl Library {
             if session.merged_name.is_some() {
                 for line in transcript.display_rows(Some(session.id)) {
                     if !transcript.binned.contains(&line.id)
-                        && let Some((path, _)) = locate(line)?
+                        && let Some((path, _)) = lookup.locate(line)?
                     {
-                        return Ok(Some((session.id, path)));
+                        return Ok(Some((session.id, path.to_owned())));
                     }
                 }
             }
@@ -743,7 +759,7 @@ impl Library {
             }
         }
         let ids: Vec<_> = lines.iter().map(|line| line.id).collect();
-        let next = call_notes_backend::revisions::merge(&self.folder, session, &ids)?;
+        let next = quill_core::revisions::merge(&self.folder, session, &ids)?;
         feed.correct(
             anchor.id,
             json!({"text":next.text,"merged_refs":next.merged_refs,
@@ -757,7 +773,7 @@ impl Library {
     pub fn replace_dialogue(
         &self,
         scope: Option<Uuid>,
-        changes: &[call_notes_backend::replace::Change],
+        changes: &[quill_core::replace::Change],
     ) -> StorageResult<()> {
         if changes.is_empty() {
             return Ok(());
@@ -811,7 +827,7 @@ impl Library {
     pub fn resolve_local_review(
         &self,
         line: &Line,
-        suggestion: &call_notes_backend::review::Suggestion,
+        suggestion: &quill_core::review::Suggestion,
         accept: bool,
     ) -> StorageResult<()> {
         let mut entry = line.review_entry();
@@ -823,7 +839,7 @@ impl Library {
             )?;
             entry.text = replacement.to_owned();
         }
-        call_notes_backend::review::mark(&self.folder, &entry)
+        quill_core::review::mark(&self.folder, &entry)
     }
 
     pub fn correct(&self, line: &Line, changes: Value) -> StorageResult<()> {
@@ -860,7 +876,7 @@ impl Library {
     }
 
     pub fn undo_group(&self, session: Uuid, group: Uuid, redo: bool) -> StorageResult<()> {
-        let actions = call_notes_backend::revisions::undo_group(&self.folder, session, group)?;
+        let actions = quill_core::revisions::undo_group(&self.folder, session, group)?;
         let mut feed = Feed::open(self, session)?;
         let new_group = Uuid::new_v4();
         for action in actions {
@@ -874,17 +890,16 @@ impl Library {
     pub fn recover_feeds(&self) -> StorageResult<Vec<Uuid>> {
         let mut pending = Vec::new();
         for package in archive::list_packages(&self.folder)? {
-            if package.join("feed-journal.jsonl").is_file() {
-                if let Some(id) = package
+            if package.join("feed-journal.jsonl").is_file()
+                && let Some(id) = package
                     .file_stem()
                     .and_then(|name| name.to_str())
                     .and_then(|name| name.parse().ok())
-                {
-                    let mut feed = Feed::open(self, id)?;
-                    feed.publish_due(now())?;
-                    if feed.pending() {
-                        pending.push(id);
-                    }
+            {
+                let mut feed = Feed::open(self, id)?;
+                feed.publish_due(now())?;
+                if feed.pending() {
+                    pending.push(id);
                 }
             }
         }
@@ -897,7 +912,7 @@ impl Library {
         transcript: &Transcript,
         selected: Option<Uuid>,
         campaign: campaigns::Campaign,
-        references: &call_notes_backend::references::Library,
+        references: &quill_core::references::Library,
     ) -> StorageResult<()> {
         let mut notes = Vec::new();
         for session in transcript
@@ -928,7 +943,7 @@ pub fn markdown(
     title: &str,
     lines: &[&Line],
     highlights: &[(Uuid, Highlight)],
-    references: &call_notes_backend::references::Library,
+    references: &quill_core::references::Library,
 ) -> String {
     let mut result = format!("# {}\n\n", markdown_text(title));
     let known: BTreeMap<_, _> = lines.iter().map(|line| (line.id, *line)).collect();
@@ -1422,7 +1437,7 @@ mod tests {
         feed.publish_due(now())?;
         let path = library.feed_path(session);
         let before = fs::read(&path)?;
-        let matches = call_notes_backend::replace::Matches::scan(
+        let matches = quill_core::replace::Matches::scan(
             [&a, &b]
                 .into_iter()
                 .map(|row| (row.session, row.id, row.text.as_str())),
@@ -1447,7 +1462,7 @@ mod tests {
         let lines = library.load(false)?.lines;
         assert_eq!(lines[0].text, "A rune and a rune.");
         assert_eq!(lines[1].text, "rune.");
-        let batch = call_notes_backend::revisions::history(&library.folder, session, a.id)?
+        let batch = quill_core::revisions::history(&library.folder, session, a.id)?
             .last()
             .unwrap()
             .batch
@@ -1461,7 +1476,7 @@ mod tests {
 
     #[test]
     fn local_review_accepts_one_text_correction_or_keeps_the_original_feed() -> StorageResult<()> {
-        use call_notes_backend::{references, review};
+        use quill_core::{references, review};
         let tmp = tempfile::tempdir()?;
         let library = Library {
             folder: tmp.path().join("Game/.callnotes"),
@@ -1561,13 +1576,11 @@ mod tests {
         b.time += 1.;
         b.actor = Some("Original".into());
         let group = || -> StorageResult<Uuid> {
-            Ok(
-                call_notes_backend::revisions::history(&library.folder, id, a.id)?
-                    .last()
-                    .unwrap()
-                    .batch
-                    .unwrap(),
-            )
+            Ok(quill_core::revisions::history(&library.folder, id, a.id)?
+                .last()
+                .unwrap()
+                .batch
+                .unwrap())
         };
         library.correct_many(id, &[&a, &b], json!({"actor":"Guard"}))?;
         library.undo_group(id, group()?, false)?;
@@ -1589,7 +1602,7 @@ mod tests {
 
     #[test]
     fn merge_fragments_undo_redo_and_zip_keep_times_anchors_and_feed() -> StorageResult<()> {
-        use call_notes_backend::revisions;
+        use quill_core::revisions;
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
         let campaign = campaigns::create(root, "Trip".into(), "Council".into())?;
@@ -1687,16 +1700,14 @@ mod tests {
         let package = source.package(id)?;
         write(&package.join("recording-start.json"), &first.session_start)?;
         fs::write(package.join("recording.wav"), b"audio")?;
-        let actors = call_notes_backend::actors::state;
+        let actors = quill_core::actors::state;
         actors(&source.folder, None, None, "group", "", "Party")?;
         actors(&source.folder, Some(id), None, "add", "Mira", "Party")?;
         let document = root.join("rules.md");
         fs::write(&document, "# The gate\nOpen only on a full moon.")?;
-        let references = call_notes_backend::references::Library::append(
+        let references = quill_core::references::Library::append(
             &source.folder,
-            vec![call_notes_backend::references::Document::import(
-                &document, None,
-            )?],
+            vec![quill_core::references::Document::import(&document, None)?],
         )?;
         let path = root.join("test.zip");
         let other = line(Uuid::new_v4());
@@ -1740,7 +1751,7 @@ mod tests {
             ["Mira"]
         );
         assert_eq!(
-            call_notes_backend::references::Library::load(&imported.folder)?.documents[0].id,
+            quill_core::references::Library::load(&imported.folder)?.documents[0].id,
             references.documents[0].id
         );
         let original = fs::read(source.feed_path(id))?;
@@ -1974,6 +1985,30 @@ mod tests {
         let replayed = library.load(false)?;
         assert_eq!(replayed.lines[0].text, "First");
         assert_eq!(replayed.lines[1].actor.as_deref(), Some("Mira"));
+        Ok(())
+    }
+
+    #[test]
+    fn audio_lookup_reuses_source_metadata_only_within_one_seek() -> StorageResult<()> {
+        let data = tempfile::tempdir()?;
+        let library = Library {
+            folder: data.path().join(".callnotes"),
+        };
+        let source = Uuid::new_v4();
+        let package = library.package(source)?;
+        let path = package.join("recording.wav");
+        write(&package.join("recording-start.json"), &100.)?;
+        fs::write(&path, b"sample")?;
+        let mut lookup = library.audio_lookup(false);
+        assert_eq!(lookup.locate(&line(source))?, Some((path.as_path(), 3.25)));
+
+        // A merged row can point to the same audio with its own pause offset.
+        let mut merged = line(Uuid::new_v4());
+        merged.audio_session_id = Some(source);
+        merged.recording_offset = Some(0.75);
+        fs::remove_file(&path)?;
+        assert_eq!(lookup.locate(&merged)?, Some((path.as_path(), 0.75)));
+        assert_eq!(library.audio_location(&merged, false)?, None);
         Ok(())
     }
 

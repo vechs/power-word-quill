@@ -1,6 +1,6 @@
 use crate::media::{self, Activity};
 use crate::platform::Capture;
-use call_notes_backend::campaigns::Campaign;
+use quill_core::campaigns::Campaign;
 #[cfg(not(target_os = "macos"))]
 use std::io::Read;
 use std::{
@@ -77,11 +77,11 @@ impl Monitor {
             let mut saw_frame = false;
             while let Ok(pixels) = pending.recv() {
                 saw_frame = true;
-                if let Ok(current) = configuration.lock() {
-                    if processor.configuration != *current {
-                        processor.configuration = current.clone();
-                        processor.names.clear();
-                    }
+                if let Ok(current) = configuration.lock()
+                    && processor.configuration != *current
+                {
+                    processor.configuration = current.clone();
+                    processor.names.clear();
                 }
                 let result = processor.observe(&pixels);
                 match result {
@@ -147,7 +147,9 @@ impl Rect {
 
 fn indicators(rgb: &[u8]) -> Vec<Rect> {
     let mut mask: Vec<_> = rgb
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|p| {
             let (r, g, b) = (i16::from(p[0]), i16::from(p[1]), i16::from(p[2]));
             g > 105 && g - r > 36 && g - b > 16
@@ -398,11 +400,11 @@ impl Detector {
                     !server.is_empty() && header.contains(&server)
                 })
                 .collect();
-            if let [campaign] = matches.as_slice() {
-                if self.routed != Some(campaign.id) {
-                    self.routed = Some(campaign.id);
-                    new_campaign = self.routed;
-                }
+            if let [campaign] = matches.as_slice()
+                && self.routed != Some(campaign.id)
+            {
+                self.routed = Some(campaign.id);
+                new_campaign = self.routed;
             }
         }
         let members: Vec<&str> = self

@@ -28,7 +28,7 @@
           sha256 = "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30";
         };
         whisper = pkgs.stdenv.mkDerivation {
-          pname = "call-notes-whisper";
+          pname = "quill-whisper";
           version = "1.9.6";
           src = ./adapters/whisper;
           nativeBuildInputs = with pkgs; [ cmake ninja shaderc python3 ];
@@ -77,7 +77,7 @@
             install -Dm644 crates/quill/assets/power-word-quill.svg "$out/share/icons/hicolor/scalable/apps/power-word-quill.svg"
             install -Dm644 crates/quill/assets/local.callnotes.discord.desktop "$out/share/applications/local.callnotes.discord.desktop"
             bash platform/linux/pipewire/build-frames.sh "$TMPDIR/frames"
-            install -Dm755 "$TMPDIR/frames/call-notes-pipewire-frames" "$out/bin/tools/call-notes-pipewire-frames"
+            install -Dm755 "$TMPDIR/frames/quill-pipewire-frames" "$out/bin/tools/quill-pipewire-frames"
             wrapProgram "$out/bin/power-word-quill" \
               --prefix PATH : "${lib.makeBinPath tools}" \
               --prefix LD_LIBRARY_PATH : "${drivers}:${whisper}/lib" \

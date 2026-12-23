@@ -16,7 +16,7 @@ Version 0.5.2 shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and
 
 ## Where to work
 
-Keep the three first-party Rust packages under `crates/` in the root Cargo workspace. Maintain shared dependencies, profiles, lint levels and GPUI patches in `Cargo.toml` and commit one root `Cargo.lock`. Keep `vendor/gpui` excluded with its upstream workspace and lockfile intact. The app and core inherit the workspace version. The Wayland probe keeps its own version and is outside the default members so Windows builds can skip it. Put external OS helpers under `platform/`, shared library bridges under `adapters/` and integration fixtures under `tests/`. Keep Windows bindings with the Rust app. Run the scripts from the repository root.
+Keep the three first-party Rust packages under `crates/` in the root Cargo workspace. The portable crate is `quill_core`. Its legacy import utility is `quill-migrate`. Use `quill-wayland` for the portal probe, `quill_wayland` in Rust and `quill-pipewire-frames` for the separate native helper. Maintain shared dependencies, profiles, lint levels and GPUI patches in `Cargo.toml` and commit one root `Cargo.lock`. Keep `vendor/gpui` excluded with its upstream workspace and lockfile intact. The app and core inherit the workspace version. The Wayland probe keeps its own version and is outside the default members so Windows builds can skip it. Put external OS helpers under `platform/`, shared library bridges under `adapters/` and integration fixtures under `tests/`. Keep Windows bindings with the Rust app. Run the scripts from the repository root.
 
 | Area | Implementation |
 | --- | --- |
@@ -51,6 +51,8 @@ For feed changes check `crates/quill/src/store.rs` and the Rust archive reader. 
 - Use the local English Whisper model. Auto probes compiled backends and available drivers, preferring discrete over integrated GPUs, vendor backends over Vulkan within each class, then CPU. Both Linux packages target CPU and Vulkan. CUDA and ROCm require matching adapter builds. Keep CPU fallback and explicit backend selection diagnosable.
 
 ## Campaigns and persistence
+
+Preserve the existing settings and campaign paths, ZIP index, legacy vault markers, credential service IDs and Foundry protocol headers across branding changes. Changing these requires compatibility handling. The `ai` authority in the provider credential ID is a keyring namespace independent of the checkout path.
 
 - Keep GPUI Settings in `crates/quill/src/ui/settings.rs` with General, Theme, Hotkeys, Audio, Discord, Assistant, Budgets and MCP tabs. The transcript root and campaign vault use single-directory pickers, the optional Whisper model a single-file picker. Apply paths on save only. Reject stale picker results by field identity. Preserve the settings draft and newly saved vault mappings when returning from a nested campaign editor. Keep the labelled Register/Edit FoundryVTT button below the vault.
 
@@ -205,7 +207,7 @@ Use the `crates/quill` release profile for performance checks. Preserve optimiza
 
 Run from the repository root. Keep generated files in `.build/` and `dist/`. Preserve dependency locks, download checksums and bundled licenses. Run checks relevant to the change and report what was actually exercised.
 
-Use Rust 1.100.0 from `rust-toolchain.toml` and locked Cargo commands. Keep `clippy.toml` aligned with the workspace lint policy. `./scripts/build.sh` defaults to the shell’s native desktop. Keep `all` host-specific. Apple Silicon builds all five targets. Linux and WSL 2 on amd64 and arm64 build Linux and Windows for both architectures. Git Bash and MSYS2 on Windows use PowerShell and MSVC for both Windows targets. Run `bash tests/build/hosts.sh` to check routing separately from native compilation. The README lists host tools and the Rust target setup. Keep the build reproducible from tracked files with an empty `.build/`. Never depend on a previous release or a local tool path in that directory. When changing the build, exercise a clean checkout and a repeat build. Run `bash tests/build/check.sh` after building all five releases to verify the packaged binaries and resources. Keep project download hashes in the scripts and verify cached files too.
+Use Rust 1.100.0 from `rust-toolchain.toml` and locked Cargo commands. Keep `clippy.toml` aligned with the workspace lint policy. Check redundant clones and prefer borrowing cached rows and paths during synchronous scans. Preserve snapshots needed by asynchronous work and independently editable drafts. `./scripts/build.sh` defaults to the shell’s native desktop. Keep `all` host-specific. Apple Silicon builds all five targets. Linux and WSL 2 on amd64 and arm64 build Linux and Windows for both architectures. Git Bash and MSYS2 on Windows use PowerShell and MSVC for both Windows targets. Run `bash tests/build/hosts.sh` to check routing separately from native compilation. The README lists host tools and the Rust target setup. Keep the build reproducible from tracked files with an empty `.build/`. Never depend on a previous release or a local tool path in that directory. When changing the build, exercise a clean checkout and a repeat build. Run `bash tests/build/check.sh` after building all five releases to verify the packaged binaries and resources. Keep project download hashes in the scripts and verify cached files too.
 
 ```sh
 cargo fmt --all -- --check
@@ -215,7 +217,7 @@ cargo clippy --locked --workspace --all-targets --all-features --no-deps
 cargo test --locked --workspace --target-dir .build/gpui-desktop
 rustc --edition 2024 --test platform/linux/pipewire/pipewire-frames.rs -o .build/test-frames && .build/test-frames
 # The MCP integration test requires a temporary loopback socket.
-cargo test --locked -p call_notes_backend --target-dir .build/gpui-desktop streamable_http_auth_scope_and_lifecycle -- --ignored
+cargo test --locked -p quill_core --target-dir .build/gpui-desktop streamable_http_auth_scope_and_lifecycle -- --ignored
 ```
 
 **Nix on Apple Silicon.** The root `flake.nix` defines both Mac shells and reads the Rust version and components from `rust-toolchain.toml`. Check `nix develop . --command rustc -V` and build the Mac release inside that shell. Keep the four Linux and Windows Rust targets, Ninja and Shaderc in `nix develop .#cross`. Preserve the host Apple Clang, Swift and SDK. GPUI still requires the Swift media helper for a complete Mac app.

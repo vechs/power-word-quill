@@ -1,8 +1,14 @@
 use super::*;
 
-use call_notes_backend::assistant::{MAX_TOOL_LIMIT, PROVIDERS, request};
+use quill_core::assistant::{MAX_TOOL_LIMIT, PROVIDERS, request};
 use serde::Deserialize;
 use serde_json::Value;
+
+// Stable keyring service identifier shared with earlier releases. Changing
+// it would orphan saved keys. GPUI never opens this as a file or network URL.
+fn credential_id(provider: &str) -> String {
+    format!("call-notes://ai/{provider}")
+}
 
 #[derive(Deserialize, PartialEq, Clone)]
 struct Suggestion {
@@ -127,7 +133,7 @@ impl Desktop {
                 let _ = request(json!({"action":"stop","folder":panel.folder}));
             }
             panel.progress = None;
-            panel.folder = folder.clone();
+            panel.folder = folder;
             panel.result = None;
             panel.tools.clear();
             panel.show_tools = false;
@@ -208,15 +214,13 @@ impl Desktop {
         };
         panel.next_poll =
             Instant::now() + Duration::from_millis(if panel.busy { 400 } else { 3000 });
-        if panel.busy {
-            if let Ok(progress) = request(json!({"action":"progress","folder":folder}))
+        if panel.busy
+            && let Ok(progress) = request(json!({"action":"progress","folder":folder}))
                 .and_then(|data| Ok(serde_json::from_value::<Option<Progress>>(data)?))
-            {
-                if panel.progress != progress {
-                    panel.progress = progress;
-                    cx.notify();
-                }
-            }
+            && panel.progress != progress
+        {
+            panel.progress = progress;
+            cx.notify();
         }
         let result = request(json!({"action":"suggestions","folder":folder}))
             .and_then(|data| Ok(serde_json::from_value::<Vec<Suggestion>>(data)?));
@@ -371,12 +375,8 @@ impl Desktop {
         self.assistant.show_tools = false;
         cx.notify();
         let runtime = self.runtime.clone();
-        let key = (self.settings.assistant_provider != "ollama").then(|| {
-            cx.read_credentials(&format!(
-                "call-notes://ai/{}",
-                self.settings.assistant_provider
-            ))
-        });
+        let key = (self.settings.assistant_provider != "ollama")
+            .then(|| cx.read_credentials(&credential_id(&self.settings.assistant_provider)));
         cx.spawn(async move |this, cx| {
             let result = async {
                 if let Some(key) = key {
@@ -454,7 +454,7 @@ impl Desktop {
         self.error = None;
         self.assistant.key_status = Some(tr("Waiting for the keyring…").into());
         cx.notify();
-        let url = format!("call-notes://ai/{provider}");
+        let url = credential_id(&provider);
         let job = if clear {
             cx.delete_credentials(&url)
         } else {

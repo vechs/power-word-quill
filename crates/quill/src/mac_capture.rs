@@ -279,12 +279,14 @@ impl Drop for AudioTap {
 mod tests {
     use super::*;
 
-    fn fixture() -> (
+    type Fixture = (
         Share,
         oneshot::Receiver<Result<CaptureSource>>,
         oneshot::Receiver<Result<()>>,
         mpsc::Receiver<Vec<u8>>,
-    ) {
+    );
+
+    fn fixture() -> Fixture {
         let (opening, start) = oneshot::channel();
         let (ended, stop) = oneshot::channel();
         let (frames, rx) = mpsc::sync_channel(1);

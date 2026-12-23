@@ -23,6 +23,7 @@ uuid = { version = "1.23.1", features = ["serde", "v4"] }
 correctness = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
 dbg_macro = "warn"
+redundant_clone = "warn"
 
 # Keep GPUI Kit and the desktop on one copy of the vendored runtime.
 [patch.crates-io]

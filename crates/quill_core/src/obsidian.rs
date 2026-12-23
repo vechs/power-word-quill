@@ -157,16 +157,27 @@ fn timestamp(row: &Value) -> String {
     )
 }
 
+pub(crate) struct SessionNote<'a> {
+    pub folder: &'a Path,
+    pub campaign: &'a str,
+    pub session: Uuid,
+    pub rows: &'a [Value],
+    pub notes: &'a Notes,
+}
+
 fn note(
     layout: &Layout,
     related_vault: Option<&Path>,
-    folder: &Path,
-    campaign: &str,
-    session: Uuid,
-    rows: &[Value],
-    notes: &Notes,
+    data: &SessionNote<'_>,
     time: DateTime<Utc>,
 ) -> StorageResult<String> {
+    let &SessionNote {
+        folder,
+        campaign,
+        session,
+        rows,
+        notes,
+    } = data;
     let package = archive::package(folder, session);
     let label = archive::read_json(&package.join("session-name.json"))?;
     let merged = archive::read_json(&package.join("merged-session.json"))?;
@@ -415,16 +426,19 @@ pub fn initialize(vault: &Path) -> StorageResult<()> {
 
 pub(crate) fn publish(
     vault: &Path,
-    campaign: &str,
-    folder: &Path,
-    session: Uuid,
-    rows: &[Value],
-    notes: &Notes,
+    data: SessionNote<'_>,
     number: usize,
     date: &str,
     start: Option<f64>,
     live: bool,
 ) -> StorageResult<PathBuf> {
+    let SessionNote {
+        campaign,
+        folder,
+        session,
+        rows,
+        ..
+    } = data;
     check_root(vault)?;
     let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
         .map_err(|_| invalid("Invalid local session date."))?;
@@ -464,16 +478,7 @@ pub(crate) fn publish(
         "{prefix}campaign: {}\nstarted: {}\ntags: [{namespace}/player-notes]\n---\n\n# {title}\n\n{block}\n\n[[{source}#Transcript|Open full transcript]]\n\n---\n\n## Player notes\n\n",
         serde_json::to_string(campaign)?,time.to_rfc3339()
     );
-    let mut body = note(
-        &layout,
-        (!live).then_some(vault),
-        folder,
-        campaign,
-        session,
-        rows,
-        notes,
-        time,
-    )?;
+    let mut body = note(&layout, (!live).then_some(vault), &data, time)?;
     writeln!(
         body,
         "\n[[Player Notes/Sessions/{title}|Open player notes]]\n"

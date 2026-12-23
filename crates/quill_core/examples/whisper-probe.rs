@@ -1,4 +1,4 @@
-use call_notes_backend::whisper::{available_gpus, Acceleration, Whisper};
+use quill_core::whisper::{available_gpus, Acceleration, Whisper};
 use std::{error::Error, ffi::CString, fs, io};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -31,8 +31,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(io::Error::other("Provide nonempty 16 kHz mono audio in f32le format.").into());
     }
     let samples: Vec<_> = input
-        .chunks_exact(4)
-        .map(|sample| f32::from_le_bytes(sample.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
         .collect();
     let model = CString::new(model.as_encoded_bytes())?;
     let mut whisper = Whisper::open_with(&model, backend).ok_or_else(|| {
