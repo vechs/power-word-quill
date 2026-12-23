@@ -71,6 +71,7 @@ pub struct Plan {
 
 pub enum Event {
     Started(f64, Instant),
+    Deferred(usize, usize),
     Status(String),
     Warning(String),
     Incident(Incident),
@@ -159,23 +160,50 @@ fn whisper_acceleration(acceleration: &str) -> quill_core::whisper::Acceleration
     }
 }
 
+// Keep the native model and its deallocator on the same worker. A batch
+// creates one reviewer for the entire job, never one per entry.
+type Reviewer = Box<dyn FnMut(&Clip, bool) -> StorageResult<Review>>;
+
 #[cfg(feature = "live-whisper")]
-pub fn rewhisper(clip: &Clip, model: &Path, acceleration: &str) -> StorageResult<Review> {
-    quill_core::rewhisper::review(
-        || command("ffmpeg"),
-        model,
-        whisper_acceleration(acceleration),
-        clip,
-        true,
-    )
+pub fn open_reviewer(
+    model: &Path,
+    acceleration: &str,
+    processing: quill_core::processing::Channels,
+) -> StorageResult<Reviewer> {
+    let model = std::ffi::CString::new(model.as_os_str().as_encoded_bytes())?;
+    let selection = whisper_acceleration(acceleration);
+    let mut whisper = quill_core::whisper::Whisper::open_with(&model, selection)
+        .ok_or_else(|| io::Error::other(crate::i18n::tr_format!("Whisper could not open this model with {}. Select Auto or CPU in Settings, or check the model.", [], selection.label())))?;
+    Ok(Box::new(move |clip, gap| {
+        quill_core::rewhisper::review_with(
+            || command("ffmpeg"),
+            &mut whisper,
+            clip,
+            gap,
+            processing,
+        )
+    }))
 }
 
 #[cfg(not(feature = "live-whisper"))]
-pub fn rewhisper(_: &Clip, _: &Path, _: &str) -> StorageResult<Review> {
+pub fn open_reviewer(
+    _: &Path,
+    _: &str,
+    _: quill_core::processing::Channels,
+) -> StorageResult<Reviewer> {
     Err(io::Error::other(crate::i18n::tr(
         "This build does not include the Whisper decoder.",
     ))
     .into())
+}
+
+pub fn rewhisper(
+    clip: &Clip,
+    model: &Path,
+    acceleration: &str,
+    processing: quill_core::processing::Channels,
+) -> StorageResult<Review> {
+    open_reviewer(model, acceleration, processing)?(clip, true)
 }
 
 pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageResult<()> {
@@ -998,7 +1026,11 @@ type DecodeJob = (Source, SpeechPacket, f64, f64);
 type Decoder = (mpsc::SyncSender<DecodeJob>, JoinHandle<()>);
 
 #[cfg(feature = "live-whisper")]
-fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decoder> {
+fn decoder(
+    plan: &Plan,
+    events: &UnboundedSender<Event>,
+    deferred: Option<usize>,
+) -> StorageResult<Decoder> {
     use quill_core::whisper::Whisper;
     let model = std::ffi::CString::new(plan.settings.model.as_os_str().as_encoded_bytes())?;
     let selection = whisper_acceleration(&plan.settings.acceleration);
@@ -1006,6 +1038,7 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
     let (ready_tx, ready_rx) = mpsc::sync_channel(0);
     let events = events.clone();
     let session = plan.id;
+    let processing = plan.settings.processing;
     let vault = plan.vault.clone();
     let worker = thread::spawn(move || {
         let mut whisper = match Whisper::open_with(&model, selection) {
@@ -1028,21 +1061,24 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
             whisper.acceleration().label()
         )));
         let _ = ready_tx.send(true);
-        while let Ok((source, packet, started, paused)) = rx.recv() {
+        for (index, (source, mut packet, started, paused)) in rx.into_iter().enumerate() {
+            if let Some(total) = deferred {
+                let _ = events.send(Event::Deferred(index + 1, total));
+            }
             let skipped = |reason: &str| {
                 let _ = events.send(Event::Incident(Incident::new(
                     packet.metadata.time - paused,
                     format!("{} · {reason}", source.name()),
                 )));
             };
-            let Some(text) = whisper.decode(&packet.samples) else {
+            processing.source(source.mic()).apply(&mut packet.samples);
+            let Some((text, words)) = whisper.decode_timed(&packet.samples) else {
                 skipped("Whisper decode failed");
                 let _ = events.send(Event::Status(
                     crate::i18n::tr("Whisper could not decode a segment").into(),
                 ));
                 continue;
             };
-            let text = text.to_string_lossy().into_owned();
             if !text.chars().any(char::is_alphanumeric)
                 || matches!(text.as_str(), "[BLANK_AUDIO]" | "(silence)")
             {
@@ -1076,6 +1112,7 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
                 audio_session_id: None,
                 recording_offset: recording_offset(packet.metadata.time, paused),
                 origin_line_id: None,
+                words,
                 absorbed_ids: Vec::new(),
             };
             let _ = events.send(Event::Text {
@@ -1093,7 +1130,7 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
 }
 
 #[cfg(not(feature = "live-whisper"))]
-fn decoder(_: &Plan, _: &UnboundedSender<Event>) -> StorageResult<Decoder> {
+fn decoder(_: &Plan, _: &UnboundedSender<Event>, _: Option<usize>) -> StorageResult<Decoder> {
     Err(io::Error::other(crate::i18n::tr(
         "Build the desktop with the live-whisper feature to transcribe.",
     ))
@@ -1116,9 +1153,14 @@ fn record(
             io::Error::other(crate::i18n::tr("Choose a Whisper model in Settings.")).into(),
         );
     }
-    // Model loading precedes capture. Use a separate clock for the capture
-    // timeline so model initialization never becomes silence in a recording.
-    let (speech, decoder) = decoder(plan, events)?;
+    // Live and hybrid load before the clock starts. Deferred retains the same
+    // voice packets and attribution clock but opens no model while recording.
+    let deferred = plan.settings.transcription_mode == store::TranscriptionMode::Deferred;
+    let worker = if deferred {
+        None
+    } else {
+        Some(decoder(plan, events, None)?)
+    };
     if stopping.load(Ordering::Acquire) {
         return Ok(());
     }
@@ -1201,6 +1243,8 @@ fn record(
     let mut last_mic_voice = None;
     let mut mic_voice_until = Instant::now();
     let mut health = Monitor::default();
+    let mut echo = quill_core::processing::Echo::default();
+    let mut next_clipping = [0.; 2];
     let mut remote_voice_until = Instant::now();
     let mut mic_buffers_until = Instant::now();
     let mut backlog = backlog::Backlog::default();
@@ -1229,7 +1273,7 @@ fn record(
                 packet.metadata.speaker = "Microphone".into();
             }
             backlog.submit(
-                &speech,
+                worker.as_ref().map(|(tx, _)| tx),
                 events,
                 &package,
                 (source, packet, captured_at, paused),
@@ -1237,7 +1281,9 @@ fn record(
         }
     };
     'capture: while !stopping.load(Ordering::Acquire) {
-        if let Err(error) = backlog.drain(&speech, false) {
+        if let Some((speech, _)) = &worker
+            && let Err(error) = backlog.drain(speech, false)
+        {
             fatal = Some(error);
             break;
         }
@@ -1247,6 +1293,7 @@ fn record(
             match command {
                 Control::Pause(true, at) if pause_start.is_none() => {
                     pause_start = Some(at.max(anchor));
+                    echo = Default::default();
                     mic = None;
                     discord = None;
                     while blocks.try_recv().is_ok() {}
@@ -1386,7 +1433,7 @@ fn record(
             if Instant::now() >= disk_check {
                 disk_check = Instant::now() + Duration::from_secs(30);
                 if let Some(minutes) =
-                    space::remaining(&package, elapsed, plan.microphone_only, spatial)
+                    space::remaining(&package, elapsed, plan.microphone_only, spatial, deferred)
                 {
                     let threshold = [1, 5, 30]
                         .into_iter()
@@ -1475,6 +1522,30 @@ fn record(
             }
         }
         recorder.ingest(&block.samples, source.mic(), offset);
+        if offset >= next_clipping[index]
+            && block
+                .samples
+                .windows(3)
+                .any(|run| run.iter().all(|s| s.abs() >= 0.999))
+        {
+            let label = if source.mic() {
+                crate::i18n::tr("Microphone clipping")
+            } else {
+                crate::i18n::tr("Discord audio clipping")
+            };
+            let _ = events.send(Event::Incident(Incident::new(offset, label)));
+            next_clipping[index] = offset + 10.;
+        }
+        // Process only the gate's copy. Never filter the archival tracks.
+        if plan.settings.processing.suppress_echo && !plan.microphone_only {
+            if source.mic() {
+                if next_frame[1].is_some_and(|t| (position - t).abs() < 0.2) {
+                    echo.suppress(&mut block.samples);
+                }
+            } else {
+                echo.observe(&block.samples);
+            }
+        }
         let mut rms = (block
             .samples
             .iter()
@@ -1482,6 +1553,11 @@ fn record(
             .sum::<f32>()
             / CHUNK as f32)
             .sqrt();
+        rms = plan
+            .settings
+            .processing
+            .source(source.mic())
+            .detection_level(rms);
         if source.mic() {
             mic_seen = block.instant;
             mic_buffers_until = block.instant + Duration::from_millis(650);
@@ -1532,6 +1608,13 @@ fn record(
         );
     }
     let audio_saved = recorder.finish();
+    let (speech, decoder) = if let Some(worker) = worker {
+        worker
+    } else {
+        let total = backlog.len();
+        let _ = events.send(Event::Deferred(0, total));
+        decoder(plan, events, Some(total))?
+    };
     let drained = backlog.drain(&speech, true);
     drop(speech);
     let decoded = decoder.join();
@@ -1669,12 +1752,27 @@ mod tests {
         let mut whisper = Whisper::open_with(&model, backend).expect("Load the fixture model");
         assert_eq!(whisper.acceleration(), backend);
         let mut transcript = String::new();
-        for phrase in phrases {
+        for phrase in &phrases {
             assert_eq!(phrase.metadata.speaker, "You");
-            let decoded = whisper
-                .decode(&phrase.samples)
+            let (decoded, words) = whisper
+                .decode_timed(&phrase.samples)
                 .expect("Decode recorded speech");
-            transcript.push_str(&decoded.to_string_lossy().to_lowercase());
+            assert!(
+                decoded
+                    .split_whitespace()
+                    .eq(words.iter().map(|word| word.text.as_str()))
+            );
+            assert!(words.iter().all(|word| {
+                (0.0..=1.0).contains(&word.confidence)
+                    && word.start_ms < word.end_ms
+                    && word.end_ms <= phrase.samples.len() as u64 / 16
+            }));
+            assert!(
+                words
+                    .windows(2)
+                    .all(|pair| pair[0].end_ms <= pair[1].start_ms)
+            );
+            transcript.push_str(&decoded.to_lowercase());
             transcript.push(' ');
         }
         assert!(transcript.contains("my fellow americans"), "{transcript}");
@@ -1682,6 +1780,98 @@ mod tests {
             transcript.contains("what your country can do for you"),
             "{transcript}"
         );
+        // Replay an actual captured phrase through all three review passes
+        // using the same model. The fixture's source track must stay intact.
+        let dir = tempfile::tempdir()?;
+        let phrase = &phrases[0];
+        let mut recorder = Recorder::new(dir.path().join("recording.wav"), 0.)?;
+        recorder.ingest(&phrase.samples, true, 0.);
+        recorder.finish()?;
+        let clip = Clip {
+            speaker: "You".to_owned(),
+            microphone: Some(true),
+            recording: dir.path().join("recording.microphone.wav"),
+            offset: 0.,
+            duration_ms: Some((phrase.samples.len() / 16) as u64),
+            seconds_to_next: None,
+            context: vec![],
+        };
+        let original = std::fs::read(&clip.recording)?;
+        let mut processing = quill_core::processing::Channels::default();
+        processing.microphone.high_pass = true;
+        processing.microphone.normalize = true;
+        let review = quill_core::rewhisper::review_with(
+            || panic!("an isolated PCM track needs no FFmpeg process"),
+            &mut whisper,
+            &clip,
+            false,
+            processing,
+        )?;
+        let revised = review.text.expect("successful review");
+        assert!(!review.words.is_empty());
+        assert!(
+            revised
+                .split_whitespace()
+                .eq(review.words.iter().map(|word| word.text.as_str()))
+        );
+        assert_eq!(std::fs::read(&clip.recording)?, original);
+        drop(whisper);
+
+        // Use the real worker on the same gated packets after capture. Only
+        // the method of delivery changes, never the start of the session.
+        let plan = Plan {
+            id: Uuid::new_v4(),
+            settings: Settings {
+                model: PathBuf::from(std::env::var("PWQ_FIXTURE_MODEL")?),
+                transcription_mode: store::TranscriptionMode::Deferred,
+                acceleration: backend.label().into(),
+                ..Default::default()
+            },
+            library: Library {
+                folder: dir.path().to_owned(),
+            },
+            activity: Default::default(),
+            microphone_only: true,
+            room: None,
+            discord_share: None,
+            vault: None,
+        };
+        let (events, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut pending = backlog::Backlog::default();
+        let expected: Vec<_> = phrases.iter().map(|p| p.metadata.time).collect();
+        for phrase in phrases {
+            pending.submit(
+                None,
+                &events,
+                dir.path(),
+                (Source::Microphone, phrase, 100., 0.),
+            );
+        }
+        assert!(rx.try_recv().is_err());
+        let (tx, worker) = decoder(&plan, &events, Some(pending.len()))?;
+        pending.drain(&tx, true)?;
+        drop(tx);
+        worker.join().expect("deferred worker");
+        let mut rows = 0;
+        let mut progress = 0;
+        while let Ok(event) = rx.try_recv() {
+            match event {
+                Event::Deferred(index, total) => {
+                    assert_eq!(total, expected.len());
+                    progress = index;
+                }
+                Event::Text { line, .. } => {
+                    assert_eq!(line.time, 100. + expected[rows]);
+                    assert_eq!(line.session, plan.id);
+                    assert_eq!(line.speaker, "You");
+                    assert!(!line.words.is_empty());
+                    rows += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(rows, expected.len());
+        assert_eq!(progress, rows);
         Ok(())
     }
 

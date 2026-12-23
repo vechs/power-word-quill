@@ -1,3 +1,4 @@
+mod cuts;
 use chrono::{DateTime, Local};
 use quill_core::{
     StorageResult, archive, campaigns,
@@ -86,6 +87,15 @@ impl CustomTheme {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptionMode {
+    #[default]
+    Live,
+    Deferred,
+    Hybrid,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -102,8 +112,11 @@ pub struct Settings {
     pub custom_theme: CustomTheme,
     pub root: PathBuf,
     pub model: PathBuf,
+    pub transcription_mode: TranscriptionMode,
+    pub review_model: PathBuf,
     pub whisper_vaults: BTreeMap<Uuid, PathBuf>,
     pub acceleration: String,
+    pub processing: quill_core::processing::Channels,
     pub codec: String,
     pub input_device: Option<String>,
     pub output_device: Option<String>,
@@ -122,9 +135,18 @@ pub struct Settings {
     pub skip_unidentified: bool,
     pub playback_forward: u64,
     pub playback_backward: u64,
+    pub waveform_debounce_ms: u64,
 }
 
 impl Settings {
+    pub fn review_model(&self) -> &Path {
+        if self.review_model.as_os_str().is_empty() {
+            &self.model
+        } else {
+            &self.review_model
+        }
+    }
+
     pub fn dialogue_zoom(&self) -> u16 {
         self.transcript_zoom
             .unwrap_or(if self.large_dialogue { 135 } else { 100 })
@@ -151,8 +173,11 @@ impl Default for Settings {
                     campaigns::default_root().unwrap_or_else(|_| PathBuf::from("Transcripts"))
                 }),
             model: PathBuf::new(),
+            transcription_mode: TranscriptionMode::Live,
+            review_model: PathBuf::new(),
             whisper_vaults: BTreeMap::new(),
             acceleration: "Auto".into(),
+            processing: Default::default(),
             codec: if cfg!(target_os = "macos") {
                 "aiff"
             } else {
@@ -176,6 +201,7 @@ impl Default for Settings {
             skip_unidentified: true,
             playback_forward: 30,
             playback_backward: 10,
+            waveform_debounce_ms: 500,
         }
     }
 }
@@ -243,7 +269,12 @@ impl Settings {
         let mut settings = Self::decode(archive::read_json(&Self::path()?)?)?;
         settings.playback_forward = settings.playback_forward.max(1);
         settings.playback_backward = settings.playback_backward.max(1);
-        if settings.model.as_os_str().is_empty() || !settings.model.is_file() {
+        settings.resolve_model();
+        Ok(settings)
+    }
+
+    pub fn resolve_model(&mut self) {
+        if self.model.as_os_str().is_empty() || !self.model.is_file() {
             let relative = if cfg!(target_os = "macos") {
                 "../Resources/ggml-small.en-q5_1.bin"
             } else {
@@ -254,10 +285,9 @@ impl Settings {
                 .filter(|p| p.is_file())
                 .or_else(|| crate::media::packaged_file(relative))
             {
-                settings.model = path;
+                self.model = path;
             }
         }
-        Ok(settings)
     }
 
     pub fn save(&self) -> StorageResult<()> {
@@ -286,6 +316,8 @@ pub struct Line {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foundry: Option<quill_core::foundry::Event>,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<quill_core::timing::Word>,
     pub duration_ms: Option<u64>,
     pub actor: Option<String>,
     pub original_text: Option<String>,
@@ -932,6 +964,8 @@ impl Library {
                 json!({"text":replacement, "edit_source":"Local review"}),
             )?;
             entry.text = replacement.to_owned();
+        } else {
+            suggestion.reject_learned(&self.folder)?;
         }
         quill_core::review::mark(&self.folder, &entry)
     }
@@ -1198,6 +1232,9 @@ fn speech_record(seq: usize, line: &Line) -> Value {
     } else {
         json!({"seq":seq,"type":"speech","start_ms":start,"end_ms":end,"speaker":line.speaker,"actor":line.actor,"text":line.text})
     };
+    if !line.words.is_empty() {
+        record["words"] = json!(line.words);
+    }
     if let Some(durations) = line
         .speaker_durations_ms
         .as_ref()
@@ -1268,6 +1305,22 @@ impl Feed {
     }
 
     pub fn insert(&mut self, line: &Line, anchor: Uuid, publish_at: f64) -> StorageResult<()> {
+        let seq = self.entries.len() + 1;
+        let manual = self.next_manual;
+        self.add(self.insertion(line, anchor, publish_at, seq)?)?;
+        self.references.insert(line.id, seq);
+        self.manual_ids.insert(line.id, manual);
+        self.next_manual += 1;
+        Ok(())
+    }
+
+    fn insertion(
+        &self,
+        line: &Line,
+        anchor: Uuid,
+        publish_at: f64,
+        seq: usize,
+    ) -> StorageResult<JournalEntry> {
         let anchor_seq = self.references.get(&anchor).ok_or_else(|| {
             io::Error::other(crate::i18n::tr(
                 "The preceding entry is missing from the feed",
@@ -1277,7 +1330,6 @@ impl Feed {
             .manual_ids
             .get(&anchor)
             .map_or((*anchor_seq as u64, "seq"), |&manual| (manual, "manual"));
-        let seq = self.entries.len() + 1;
         let manual = self.next_manual;
         let mut record = json!({"seq":seq,"type":"correction","after":after,"after_type":after_type,
             "manual":manual,"speaker":line.speaker,"actor":line.actor,"text":line.text});
@@ -1287,17 +1339,16 @@ impl Feed {
         if let Some(offset) = line.recording_offset {
             record["recording_offset_ms"] = json!((offset * 1000.).round() as u64);
         }
-        self.add(JournalEntry {
+        if !line.words.is_empty() {
+            record["words"] = json!(line.words);
+        }
+        Ok(JournalEntry {
             line_id: line.id,
             line: Some(line.clone()),
             record,
             edit_group: None,
             publish_at,
-        })?;
-        self.references.insert(line.id, seq);
-        self.manual_ids.insert(line.id, manual);
-        self.next_manual += 1;
-        Ok(())
+        })
     }
 
     pub fn speech(&mut self, line: &Line, publish_at: f64) -> StorageResult<()> {
@@ -1563,8 +1614,41 @@ mod tests {
             audio_session_id: None,
             recording_offset: None,
             origin_line_id: None,
+            words: Vec::new(),
             absorbed_ids: Vec::new(),
         }
+    }
+
+    #[test]
+    fn timed_speech_reopens_partial_feeds_and_drops_stale_words() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let mut row = line(session);
+        row.text = "Hello!".into();
+        row.words.push(quill_core::timing::Word {
+            text: row.text.clone(),
+            start_ms: 50,
+            end_ms: 920,
+            confidence: 0.741_239_5,
+        });
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&row, 0.)?;
+        feed.publish_due(now())?;
+        let path = library.feed_path(session);
+        let original = fs::read(&path)?;
+        let record: Value = serde_json::from_slice(&original)?;
+        assert_eq!(record["words"][0]["start_ms"], 50);
+        fs::write(&path, &original[..original.len() - 3])?;
+        Feed::open(&library, session)?.publish_due(now())?;
+        assert_eq!(fs::read(path)?, original);
+        library.correct(&row, json!({"actor":"Captain"}))?;
+        assert_eq!(library.load(false)?.lines[0].words, row.words);
+        library.correct(&row, json!({"text":"Hello there!"}))?;
+        assert!(library.load(false)?.lines[0].words.is_empty());
+        Ok(())
     }
 
     #[test]
@@ -1676,6 +1760,54 @@ mod tests {
                 assert_eq!(after, before);
             }
             assert!(scan(&row)?.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn local_review_learned_spelling_needs_consent_and_dismissal_weakens_it() -> StorageResult<()> {
+        use quill_core::review::{self, learning};
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let folder = &library.folder;
+        let mut memory = learning::Memory::default();
+        memory.enabled = true;
+        memory.save(folder)?;
+        for _ in 0..2 {
+            learning::record_edit(folder, Uuid::new_v4(), Uuid::new_v4(), "Lock", "Lark")?;
+        }
+        for accept in [true, false] {
+            let session = Uuid::new_v4();
+            let mut row = line(session);
+            row.speaker = "You".into();
+            row.text = "Ask Lock.".into();
+            let mut feed = Feed::open(&library, session)?;
+            feed.speech(&row, 0.)?;
+            feed.publish_due(now())?;
+            let path = library.feed_path(session);
+            let before = fs::read(&path)?;
+            let findings =
+                review::scan(folder, &[row.review_entry()], &[], &[], &Default::default())?;
+            let suggestion = findings[0].suggestion.as_ref().expect("learned spelling");
+            assert_eq!(fs::read(&path)?, before);
+            library.resolve_local_review(&row, suggestion, accept)?;
+            let after = fs::read(&path)?;
+            if accept {
+                assert!(after.starts_with(&before));
+                let correction: Value = serde_json::from_slice(&after[before.len()..])?;
+                assert_eq!(
+                    correction,
+                    json!({"type":"correction","ref":1,"seq":2,
+                    "text":"Ask Lark.","edit_source":"Local review"})
+                );
+            } else {
+                assert_eq!(after, before);
+            }
+            let rules = learning::Memory::load(folder)?.rules();
+            assert_eq!(rules[0].edits, 2);
+            assert_eq!(rules[0].active, accept);
         }
         Ok(())
     }
@@ -1952,6 +2084,154 @@ mod tests {
             archive::read_complete_lines(&all.feed_path(other.session))?.len(),
             2
         );
+        Ok(())
+    }
+
+    #[test]
+    fn untimed_split_estimates_length_and_rejects_a_stale_drag() -> StorageResult<()> {
+        use quill_core::revisions;
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let mut legacy = line(id);
+        legacy.duration_ms = None;
+        legacy.text = "Same word twice".into();
+        let child = library.edit_clip(&legacy, 3.25, 3.25, 4.25, Some(6.25))?;
+        let data = library.load(false)?;
+        assert_eq!(data.lines[0].text, "Same");
+        assert_eq!(data.lines[1].text, "word twice");
+        assert_eq!(data.lines[1].id, child);
+        assert_eq!(data.lines[1].duration_ms, Some(2000));
+        let undo = revisions::restore(&library.folder, id, legacy.id, 1, 2)?;
+        assert_eq!(undo.merged_duration_ms, Some(0));
+        library.edit_clip(&data.lines[1], 4.25, 4.25, 5.75, None)?;
+        assert!(
+            library
+                .edit_clip(&data.lines[1], 4.25, 4.25, 6.0, None)
+                .is_err()
+        );
+        assert_eq!(library.load(false)?.lines[1].duration_ms, Some(1500));
+        Ok(())
+    }
+
+    #[test]
+    fn undo_split_rejoins_only_untouched_entries_and_redo_keeps_ids() -> StorageResult<()> {
+        use quill_core::revisions;
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let original = line(id);
+        let child = library.edit_clip(&original, 3.25, 3.25, 3.65, Some(4.2))?;
+        let versions = revisions::history(&library.folder, id, original.id)?;
+        let undo = revisions::restore(&library.folder, id, original.id, 1, 2)?;
+        library.correct(&original, undo.patch(&versions[1], "Undo #1"))?;
+        let joined = library.load(false)?;
+        assert_eq!(joined.lines.len(), 1);
+        assert_eq!(joined.lines[0].duration_ms, original.duration_ms);
+        assert_eq!(joined.lines[0].text, original.text);
+        let redo = revisions::restore(&library.folder, id, original.id, 2, 4)?;
+        library.correct(&original, redo.patch(&undo, "Redo #2"))?;
+        let split = library.load(false)?;
+        assert_eq!(split.lines.len(), 2);
+        assert_eq!(split.lines[0].duration_ms, Some(400));
+        assert_eq!(split.lines[1].id, child);
+        library.correct(&split.lines[1], json!({"text":"A new ending"}))?;
+        assert!(revisions::restore(&library.folder, id, original.id, 1, 5).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn waveform_splits_keep_word_ranges_nested_order_and_paused_waypoints() -> StorageResult<()> {
+        use quill_core::{revisions, timing::Word};
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let campaign = campaigns::create(root, "Demo", "Server")?;
+        let library = Library {
+            folder: root.join(&campaign.name).join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let mut first = line(id);
+        first.recording_offset = Some(1.25);
+        first.duration_ms = Some(3000);
+        first.text = "Long 🏮 night".into();
+        first.words = [("Long", 0, 2000), ("🏮", 2000, 2500), ("night", 2500, 3000)]
+            .map(|(word, start_ms, end_ms)| Word {
+                text: word.into(),
+                start_ms,
+                end_ms,
+                confidence: 0.91,
+            })
+            .to_vec();
+        let mut next = line(id);
+        next.time += 10.;
+        let mut feed = Feed::open(&library, id)?;
+        feed.speech(&first, now())?;
+        feed.speech(&next, now())?;
+        feed.publish_due(now())?;
+        let prefix = fs::read(library.feed_path(id))?;
+        library.add_highlight(&first, 0..first.text.encode_utf16().count())?;
+        assert!(
+            library
+                .edit_clip(&first, 1.25, 1.25, 4.25, Some(4.25))
+                .is_err()
+        );
+        assert_eq!(fs::read(library.feed_path(id))?, prefix);
+        let child = library.edit_clip(&first, 1.25, 1.25, 3.25, Some(4.25))?;
+        let data = library.load(false)?;
+        assert_eq!(data.lines[0].text, "Long");
+        assert_eq!(data.lines[1].id, child);
+        assert_eq!(data.lines[1].words[0].start_ms, 0);
+        assert_eq!(data.lines[1].time, 105.25);
+        assert_eq!(data.lines[1].duration_ms, Some(1000));
+        assert_eq!(data.highlights.len(), 2);
+        let nested = library.edit_clip(&data.lines[1], 3.25, 3.25, 3.75, Some(4.25))?;
+        let data = library.load(false)?;
+        assert_eq!(
+            data.lines.iter().map(|l| l.id).collect::<Vec<_>>(),
+            [first.id, child, nested, next.id]
+        );
+        assert_eq!(data.highlights.len(), 3);
+        assert_eq!(data.lines[2].text, "night");
+        assert_eq!(data.lines[2].recording_offset, Some(3.75));
+        library.edit_clip(&data.lines[2], 3.75, 3.85, 4.25, None)?;
+        let data = library.load(false)?;
+        assert_eq!(data.lines[2].duration_ms, Some(400));
+        assert_eq!(data.lines[2].words[0].end_ms, 400);
+        let versions = revisions::history(&library.folder, id, nested)?;
+        let undo = revisions::restore(&library.folder, id, nested, 6, 7)?;
+        library.correct(&data.lines[2], undo.patch(&versions[1], "Restore #6"))?;
+        assert!(fs::read(library.feed_path(id))?.starts_with(&prefix));
+        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(id))?
+            .iter()
+            .map(|l| serde_json::from_str(l))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(records[5]["after_type"], "manual");
+        assert_eq!(records[5]["after"], 1);
+        assert_eq!(records[5]["recording_offset_ms"], 3750);
+        assert_eq!(records[6]["ref"], 6);
+        let path = root.join("test.zip");
+        library.export_zip(
+            path.clone(),
+            &library.load(false)?,
+            Some(id),
+            campaign,
+            &Default::default(),
+        )?;
+        let dest = root.join("dest");
+        let result = transfer::import(&dest, &path)?;
+        let restored = Library {
+            folder: dest.join(result.campaign.name).join(".callnotes"),
+        }
+        .load(false)?;
+        assert_eq!(restored.lines.len(), 4);
+        assert_eq!(restored.lines[2].duration_ms, Some(500));
+        assert_eq!(restored.lines[2].recording_offset, Some(3.75));
+        assert_eq!(restored.lines[2].words[0].start_ms, 0);
+        assert_eq!(restored.lines[3].time, next.time);
         Ok(())
     }
 

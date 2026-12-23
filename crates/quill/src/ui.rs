@@ -1,12 +1,14 @@
 mod actors;
 mod assistant;
 mod banner;
+mod batch;
 use banner::Banner;
 mod bin;
 mod chapters;
 mod devices;
 mod foundry;
 mod health;
+mod learning;
 mod magic;
 pub(crate) use magic::init_motion;
 mod navigation;
@@ -22,6 +24,7 @@ mod room;
 mod selection;
 mod settings;
 mod shortcuts;
+mod waveform;
 use settings::{
     PathTarget, SettingsPage, action_button, option_switch, setting_group, setting_row,
 };
@@ -148,6 +151,7 @@ enum Dialog {
     Campaign {
         parent: Option<Box<Dialog>>,
         foundry: foundry::Registration,
+        learning: Option<learning::Draft>,
         existing: Option<Uuid>,
         name: Field,
         server: Field,
@@ -168,6 +172,7 @@ enum Dialog {
         recorder: shortcuts::Recorder,
         root: Field,
         model: Field,
+        review_model: Field,
         ignored: Field,
         forward: Field,
         assistant_model: Field,
@@ -201,6 +206,7 @@ enum Dialog {
 }
 
 struct ActiveRecording {
+    mode: store::TranscriptionMode,
     gm_actor: Option<actors::GmActor>,
     table_input: Option<String>,
     control: Recording,
@@ -213,6 +219,7 @@ struct ActiveRecording {
 }
 
 struct Playback {
+    wave: waveform::Waveform,
     separated: bool,
     session: Uuid,
     path: PathBuf,
@@ -331,6 +338,7 @@ pub struct Desktop {
     closing: bool,
     merging: bool,
     rewhispering: Option<Uuid>,
+    batch: batch::Batch,
     recovered_speech: Option<(Uuid, GapDraft)>,
     _search: Subscription,
     _clock: Task<()>,
@@ -593,6 +601,7 @@ impl Desktop {
             closing: false,
             merging: false,
             rewhispering: None,
+            batch: Default::default(),
             recovered_speech: None,
             _search: search_subscription,
             _clock: cx.spawn(async |this, cx| {
@@ -605,7 +614,6 @@ impl Desktop {
                             view.expire_notice(cx);
                             view.drain_foundry(cx);
                             view.publish_feeds(cx);
-                            view.update_playback(cx);
                             view.poll_suggestions(cx);
                             view.poll_vault(cx);
                             view.refresh_live_notes(cx);
@@ -730,6 +738,7 @@ impl Desktop {
                 self.highlight_view.collapsed.clear();
                 self.active = active;
             }
+            self.batch.retain_campaign(self.library().as_ref());
             self.update_vision_configuration();
             self.sync_assistant(cx);
             self.load_references(cx);
@@ -772,6 +781,7 @@ impl Desktop {
             self.cast = None;
             self.bin = None;
         }
+        self.refresh_segments();
         cx.notify();
     }
 
@@ -789,6 +799,7 @@ impl Desktop {
             self.highlight_view.collapsed.clear();
             self.active = Some(campaign);
         }
+        self.batch.retain_campaign(self.library().as_ref());
         self.session = None;
         self.menu = None;
         self.settings.last_campaign = self.active;
@@ -1012,6 +1023,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
+            mode: self.settings.transcription_mode,
             gm_actor: None,
             table_input,
             id,
@@ -1023,7 +1035,11 @@ impl Desktop {
             stopping: false,
         });
         self.error = None;
-        self.status = tr("Loading Whisper…").into();
+        self.status = if self.settings.transcription_mode == store::TranscriptionMode::Deferred {
+            tr("Deferred").into()
+        } else {
+            tr("Loading Whisper…").into()
+        };
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 let _ = this.update(cx, |view, cx| view.handle_recording(id, event, cx));
@@ -1090,6 +1106,9 @@ impl Desktop {
             }
             media::Event::Status(status) if !live.stopping => self.status = status,
             media::Event::Status(_) => {}
+            media::Event::Deferred(done, total) => {
+                self.status = format!("{} · {done}/{total}", tr("Deferred"));
+            }
             media::Event::Warning(message) => self.error = Some(message),
             media::Event::Incident(event) => {
                 self.health_count += 1;
@@ -1167,6 +1186,7 @@ impl Desktop {
             }
             media::Event::Finished(error) => {
                 let started = live.started;
+                let hybrid = live.mode == store::TranscriptionMode::Hybrid;
                 self.close_gm_picker();
                 self.drain_foundry(cx);
                 if let Some(live) = &mut self.live {
@@ -1206,6 +1226,9 @@ impl Desktop {
                     self.ensure_recording(cx);
                 }
                 self.summarize_on_stop(id, cx);
+                if hybrid && self.error.is_none() {
+                    self.rewhisper_session(id, cx);
+                }
             }
         }
         cx.notify();
@@ -1276,12 +1299,15 @@ impl Desktop {
                     .collect()
             })
             .unwrap_or_default();
-        let foundry = if let Some(campaign) = existing {
+        let (foundry, learning) = if let Some(campaign) = existing {
             let folder = self.settings.root.join(&campaign.name).join(".callnotes");
-            self.result(foundry::Registration::load(&folder), cx)
-                .unwrap_or_default()
+            (
+                self.result(foundry::Registration::load(&folder), cx)
+                    .unwrap_or_default(),
+                self.result(learning::Draft::load(&folder), cx),
+            )
         } else {
-            Default::default()
+            (Default::default(), Some(learning::Draft::default()))
         };
         window.focus(&name.read(cx).focus_handle(cx), cx);
         self.menu = None;
@@ -1293,6 +1319,7 @@ impl Desktop {
         self.dialog = Some(Dialog::Campaign {
             parent,
             foundry,
+            learning,
             existing: id,
             vault: field(
                 id.and_then(|id| self.settings.whisper_vaults.get(&id))
@@ -1318,6 +1345,7 @@ impl Desktop {
         }
         let Some(Dialog::Campaign {
             foundry,
+            learning,
             existing,
             name,
             server,
@@ -1388,7 +1416,25 @@ impl Desktop {
         let select_created = existing.is_none();
         let result = result.map(|campaign| {
             let folder = self.settings.root.join(&campaign.name).join(".callnotes");
-            let saved = foundry.save(&folder);
+            let saved = foundry
+                .save(&folder)
+                .map_err(|error| {
+                    crate::i18n::tr_format!(
+                        "Campaign saved. Could not save Foundry settings. {error}",
+                        [error]
+                    )
+                })
+                .and_then(|()| {
+                    if let Some(draft) = learning {
+                        draft.save(&folder).map_err(|error| {
+                            crate::i18n::tr_format!(
+                                "Campaign saved. Could not save learned spellings. {error}",
+                                [error]
+                            )
+                        })?;
+                    }
+                    Ok(())
+                });
             (campaign, saved)
         });
         if let Some((campaign, saved)) = self.result(result, cx) {
@@ -1399,10 +1445,7 @@ impl Desktop {
                     *existing = Some(campaign.id);
                 }
                 self.load_campaigns(cx);
-                self.error = Some(crate::i18n::tr_format!(
-                    "Campaign saved. Could not save Foundry settings. {error}",
-                    [error]
-                ));
+                self.error = Some(error);
                 cx.notify();
                 return;
             }
@@ -1450,6 +1493,7 @@ impl Desktop {
             recorder: Default::default(),
             root: field(self.settings.root.to_string_lossy(), cx),
             model: field(self.settings.model.to_string_lossy(), cx),
+            review_model: field(self.settings.review_model.to_string_lossy(), cx),
             ignored: field("", cx),
             assistant_model: field(self.settings.assistant_model.clone(), cx),
             local_ports,
@@ -1482,6 +1526,7 @@ impl Desktop {
         let Some(Dialog::Settings {
             root,
             model,
+            review_model,
             ignored,
             forward,
             assistant_model,
@@ -1497,6 +1542,7 @@ impl Desktop {
         let mut settings = Settings::clone(draft);
         let root = PathBuf::from(root.read(cx).as_str().trim());
         let model = PathBuf::from(model.read(cx).as_str().trim());
+        settings.review_model = PathBuf::from(review_model.read(cx).as_str().trim());
         let ignored = ignored.read(cx).as_str().trim();
         if !ignored.is_empty()
             && !settings
@@ -1542,7 +1588,10 @@ impl Desktop {
             if !root.is_absolute() {
                 return Err(io::Error::other(tr("Use an absolute transcripts path.")).into());
             }
-            if !model.as_os_str().is_empty() && !model.is_file() {
+            if [&model, &settings.review_model]
+                .iter()
+                .any(|p| !p.as_os_str().is_empty() && !p.is_file())
+            {
                 return Err(io::Error::other(tr(
                     "The selected Whisper model file does not exist.",
                 ))
@@ -1573,6 +1622,7 @@ impl Desktop {
             settings.root = root;
             settings.model = model;
             settings.save()?;
+            settings.resolve_model();
             Ok(settings)
         })();
         if let Some(settings) = self.result(result, cx) {
@@ -1701,7 +1751,10 @@ impl Desktop {
             patch["actor"] = json!(actor);
         }
         let id = line.id;
-        if self.result(library.correct(line, patch), cx).is_some() {
+        let result = library.correct(line, patch).map(|()| {
+            review::learning::record_edit(&library.folder, line.session, id, &line.text, content)
+        });
+        if let Some(learned) = self.result(result, cx) {
             self.dialog = None;
             self.menu = None;
             self.error = None;
@@ -1716,6 +1769,12 @@ impl Desktop {
                 if self.result(result, cx).is_some() {
                     self.finish_review(id, cx);
                 }
+            }
+            if let Err(error) = learned {
+                self.error = Some(crate::i18n::tr_format!(
+                    "Edit saved. Could not update learned spellings. {error}",
+                    [error]
+                ));
             }
         }
     }
@@ -2389,12 +2448,23 @@ impl Desktop {
         });
         let original_text = line.text.clone();
         let original_speaker = line.speaker.clone();
+        let timing = |row: &Line| {
+            (
+                row.session,
+                row.audio_session_id,
+                row.time,
+                row.recording_offset,
+                row.duration_ms,
+            )
+        };
+        let original_timing = timing(line);
         let Some(clip) = self.result(clip, cx) else {
             return;
         };
         let runtime = self.runtime.clone();
-        let model = self.settings.model.clone();
+        let model = self.settings.review_model().to_path_buf();
         let acceleration = self.settings.acceleration.clone();
+        let processing = self.settings.processing;
         self.rewhispering = Some(id);
         self.status = tr("Rewhispering…").into();
         self.error = None;
@@ -2402,7 +2472,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = runtime
                 .spawn_blocking(move || {
-                    media::rewhisper(&clip, &model, &acceleration)
+                    media::rewhisper(&clip, &model, &acceleration, processing)
                         .map_err(|error| error.to_string())
                 })
                 .await
@@ -2422,6 +2492,7 @@ impl Desktop {
                     .line(id)
                     .filter(|current| {
                         current.text == original_text && current.speaker == original_speaker
+                            && timing(current) == original_timing
                     })
                     .filter(|_| {
                         view.transcript
@@ -2441,7 +2512,7 @@ impl Desktop {
                             .map(|text| {
                                 library.correct(
                                     current,
-                                    json!({"text": text,"edit_source":"Rewhisper"}),
+                                    json!({"text": text,"edit_source":"Rewhisper","words": result.words}),
                                 )
                             });
                         if let Some(draft) = result.gap {
@@ -3374,6 +3445,7 @@ impl Desktop {
             audio_session_id: anchor.audio_session_id,
             recording_offset: anchor.recording_offset.map(|offset| offset + shift),
             origin_line_id: None,
+            words: Vec::new(),
             absorbed_ids: Vec::new(),
         };
         let result = (|| {
@@ -4095,6 +4167,7 @@ impl Desktop {
             ),
             Dialog::Campaign {
                 foundry,
+                learning,
                 existing,
                 name,
                 server,
@@ -4218,7 +4291,8 @@ impl Desktop {
                                         cx.notify();
                                     })),
                             ),
-                    );
+                    )
+                    .children(learning.as_ref().map(|draft| draft.form(cx)));
                 (
                     if existing.is_some() {
                         tr("Campaign settings").into()
@@ -4541,18 +4615,25 @@ impl Render for Desktop {
             .id("app")
             .capture_any_mouse_down(cx.listener(|v, _, _, _| {
                 v.magic.reset_input();
+                if let Some(p) = &mut v.playback {
+                    p.wave.cancel_drag();
+                }
                 v.hold = None;
                 v.gain_drag = None;
             }))
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|v, _, _, _| {
+                    if let Some(p) = &mut v.playback {
+                        p.wave.cancel_drag();
+                    }
                     v.hold = None;
                     v.gain_drag = None;
                 }),
             )
-            .capture_any_mouse_up(cx.listener(|v, event: &gpui::MouseUpEvent, _, _| {
+            .capture_any_mouse_up(cx.listener(|v, event: &gpui::MouseUpEvent, _, cx| {
                 if event.button == MouseButton::Left {
+                    v.wave_drag(event.position.x, true, cx);
                     v.hold = None;
                     v.gain_drag = None;
                 }
@@ -4561,6 +4642,7 @@ impl Render for Desktop {
                 v.magic.pointer(event.position, cx);
                 if event.pressed_button == Some(MouseButton::Left) {
                     v.set_gain(event.position.x, cx);
+                    v.wave_drag(event.position.x, false, cx);
                 } else {
                     v.gain_drag = None;
                 }
@@ -4695,6 +4777,7 @@ impl Render for Desktop {
                                     .then(|| self.recording_controls(false, cx))
                                     .flatten(),
                             )
+                            .children(self.batch_panel(cx))
                             .when(
                                 self.selection.active() && self.page == Page::Transcript,
                                 |view| view.child(self.selection_toolbar(cx)),

@@ -157,6 +157,7 @@ impl Desktop {
                             version.text != current.text
                                 || version.actor != current.actor
                                 || version.speaker != current.speaker
+                                || version.timing != current.timing
                                 || version.merged_refs != current.merged_refs,
                             |v| {
                                 v.child(

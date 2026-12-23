@@ -42,6 +42,8 @@ shortcuts! {
         Settings: "Settings", "cmd-,", "ctrl-,";
         Review: "Review Queue", "cmd-shift-r", "ctrl-shift-r";
         Follow: "Toggle Follow live", "cmd-shift-l", "ctrl-shift-l";
+        Split: "Split at playhead", "s", "s";
+        EditClip: "Edit selected clip", "e", "e";
         Jump: "Jump to playback position", "cmd-shift-j", "ctrl-shift-j";
         Assistant: "Toggle Assistant", "cmd-shift-a", "ctrl-shift-a";
         Highlight: "Highlight selection", "h", "h";
@@ -662,6 +664,9 @@ impl Desktop {
             _ if self.page != Page::Transcript => return false,
             Command::Next | Command::Previous => self.step_find(command == Command::Previous, cx),
             Command::Replace => self.open_replace(window, cx),
+            Command::Split if self.playback.is_some() => self.split_wave(cx),
+            Command::EditClip if self.playback.is_some() => self.edit_wave_entry(window, cx),
+            Command::Split | Command::EditClip => return false,
             Command::Jump => self.jump_to_playback(cx),
             Command::Follow => self.toggle_follow(cx),
             Command::Review => self.open_review_queue(cx),

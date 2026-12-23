@@ -852,6 +852,14 @@ impl Desktop {
                     }));
                 }
                 if let Some(id) = self.session {
+                    if self.page == Page::Transcript
+                        && self.live.is_none()
+                        && self.rewhispering.is_none()
+                    {
+                        choices.push(Choice::new(tr("Rewhisper session"), move |v, _, cx| {
+                            v.rewhisper_session(id, cx)
+                        }));
+                    }
                     choices.push(Choice::new(tr("Recording health…"), move |v, _, cx| {
                         v.open_health(id, cx)
                     }));

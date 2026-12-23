@@ -98,9 +98,13 @@ impl Backlog {
         Ok(())
     }
 
+    pub(super) fn len(&self) -> usize {
+        usize::from(self.head.is_some()) + self.queue.len()
+    }
+
     pub(super) fn submit(
         &mut self,
-        tx: &SyncSender<DecodeJob>,
+        tx: Option<&SyncSender<DecodeJob>>,
         events: &UnboundedSender<Event>,
         folder: &Path,
         job: DecodeJob,
@@ -108,14 +112,17 @@ impl Backlog {
         let at = job.1.metadata.time - job.3;
         let source = job.0;
         let stalled = self.head.is_some();
-        let result = self.push(job, folder).and_then(|()| self.drain(tx, false));
+        let result = self.push(job, folder).and_then(|()| match tx {
+            Some(tx) => self.drain(tx, false),
+            None => Ok(()),
+        });
         if let Err(error) = result {
             let _ = events.send(Event::Incident(Incident::new(
                 at,
                 format!("{} · {error}", source.name()),
             )));
             let _ = events.send(Event::Warning(error.to_string()));
-        } else if !stalled && self.head.is_some() {
+        } else if tx.is_some() && !stalled && self.head.is_some() {
             let _ = events.send(Event::Incident(Incident::new(
                 at,
                 format!("{} · Whisper backlog", source.name()),
@@ -134,6 +141,46 @@ impl Backlog {
 mod tests {
     use super::*;
     #[test]
+    fn deferred_waits_for_stop_and_preserves_both_sources_and_pause_clock() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (events, mut status) = tokio::sync::mpsc::unbounded_channel();
+        let mut pending = Backlog::default();
+        for n in 0..24 {
+            let source = if n % 2 == 0 {
+                Source::Microphone
+            } else {
+                Source::Discord
+            };
+            let speaker = format!("Test {n}");
+            let packet = SpeechPacket {
+                metadata: Metadata {
+                    time: n as f64 * 2.,
+                    voiced_at: n as f64 * 2. + 0.2,
+                    speaker_counts: [(speaker.clone(), 320)].into(),
+                    speaker,
+                },
+                samples: vec![n as f32; 320],
+            };
+            pending.submit(None, &events, dir.path(), (source, packet, 100., n as f64));
+        }
+        assert!(status.try_recv().is_err());
+        assert_eq!(pending.len(), 24);
+        let (tx, rx) = std::sync::mpsc::sync_channel(24);
+        pending.drain(&tx, true)?;
+        assert_eq!(pending.len(), 0);
+        assert!(pending.file.is_none());
+        for n in 0..24 {
+            let (source, packet, start, pause) = rx.try_recv().expect("deferred speech");
+            assert_eq!(source.mic(), n % 2 == 0);
+            assert_eq!(packet.samples, vec![n as f32; 320]);
+            assert_eq!(packet.metadata.voiced_at, n as f64 * 2. + 0.2);
+            assert_eq!(packet.metadata.speaker_counts[&format!("Test {n}")], 320);
+            assert_eq!((start, pause), (100., n as f64));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn overflow_replays_once_in_order_with_original_offsets() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -150,7 +197,7 @@ mod tests {
                 samples: vec![i as f32; 320],
             };
             pending.submit(
-                &tx,
+                Some(&tx),
                 &events,
                 dir.path(),
                 (Source::Discord, packet, 100., i as f64 / 2.),

@@ -367,6 +367,7 @@ impl Link {
             original_text: None,
             audio_session_id: None,
             origin_line_id: None,
+            words: Vec::new(),
             absorbed_ids: Vec::new(),
         })
     }

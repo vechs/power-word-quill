@@ -40,16 +40,21 @@ pub(super) enum PathTarget {
     Transcripts,
     Vault,
     Model,
+    ReviewModel,
 }
 
 impl PathTarget {
+    fn is_model(self) -> bool {
+        matches!(self, Self::Model | Self::ReviewModel)
+    }
+
     fn options(self) -> PathPromptOptions {
         PathPromptOptions {
-            files: self == Self::Model,
-            directories: self != Self::Model,
+            files: self.is_model(),
+            directories: !self.is_model(),
             multiple: false,
             prompt: Some(
-                if self == Self::Model {
+                if self.is_model() {
                     tr("Choose model")
                 } else {
                     tr("Choose folder")
@@ -64,6 +69,7 @@ impl PathTarget {
             (Self::Vault, Dialog::Campaign { vault, .. }) => Some(vault),
             (Self::Transcripts, Dialog::Settings { root, .. }) => Some(root),
             (Self::Model, Dialog::Settings { model, .. }) => Some(model),
+            (Self::ReviewModel, Dialog::Settings { review_model, .. }) => Some(review_model),
             _ => None,
         }
     }
@@ -218,6 +224,11 @@ impl Desktop {
                 tr("Optional vault folder"),
                 tr("Choose folder…"),
             ),
+            PathTarget::ReviewModel => (
+                "review-model-path",
+                tr("Use primary model"),
+                tr("Choose file…"),
+            ),
             PathTarget::Model => (
                 "model-path",
                 tr("Bundled Whisper model"),
@@ -225,7 +236,9 @@ impl Desktop {
             ),
         };
         let clear = value.clone();
-        let browse = if target == PathTarget::Model {
+        let browse = if target == PathTarget::ReviewModel {
+            "browse-review-model"
+        } else if target == PathTarget::Model {
             "browse-model"
         } else {
             "browse-folder"
@@ -249,10 +262,16 @@ impl Desktop {
             .when(target != PathTarget::Transcripts, |row| {
                 row.child(
                     tool_button(
-                        "clear-path",
+                        if target == PathTarget::ReviewModel {
+                            "clear-review-model"
+                        } else {
+                            "clear-path"
+                        },
                         "close.svg",
                         if target == PathTarget::Vault {
                             tr("Disconnect vault on save")
+                        } else if target == PathTarget::ReviewModel {
+                            tr("Use primary model")
                         } else {
                             tr("Use the bundled model")
                         },
@@ -385,11 +404,149 @@ impl Desktop {
             }))
     }
 
+    fn waveform_delay(&self, draft: &Settings, cx: &Context<Self>) -> Div {
+        let ms = draft.waveform_debounce_ms.clamp(100, 2000);
+        let step = |up: bool| {
+            let next = if up { ms + 100 } else { ms - 100 }.clamp(100, 2000);
+            button(("wave-delay", usize::from(up)), if up { "+" } else { "−" })
+                .aria_label(format!("{} · {next} ms", tr("Waveform scroll delay")))
+                .aria_disabled(next == ms)
+                .tab_stop(next != ms)
+                .when(next == ms, |b| b.opacity(0.45).cursor_default())
+                .when(next != ms, |b| {
+                    b.on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                            draft.waveform_debounce_ms = next;
+                            cx.notify();
+                        }
+                    }))
+                })
+        };
+        setting_row(
+            tr("Waveform scroll delay"),
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(step(false))
+                .child(label(format!("{ms} ms")).w(px(64.)).text_center())
+                .child(step(true)),
+        )
+    }
+
+    fn inference_filters(&self, draft: &Settings, mic: bool, cx: &Context<Self>) -> Div {
+        use quill_core::processing::Filters;
+        type Toggle = fn(&mut Filters) -> &mut bool;
+        let filters = draft.processing.source(mic);
+        let id = |local, remote| if mic { local } else { remote };
+        let options: [(&str, &str, bool, Toggle); 4] = [
+            (
+                id("mic-high-pass", "remote-high-pass"),
+                tr("High-pass filter (80 Hz)"),
+                filters.high_pass,
+                |f| &mut f.high_pass,
+            ),
+            (
+                id("mic-gate", "remote-gate"),
+                tr("Reduce quiet noise"),
+                filters.noise_gate,
+                |f| &mut f.noise_gate,
+            ),
+            (
+                id("mic-gain", "remote-gain"),
+                tr("Automatic gain"),
+                filters.automatic_gain,
+                |f| &mut f.automatic_gain,
+            ),
+            (
+                id("mic-normalize", "remote-normalize"),
+                tr("Normalize loudness"),
+                filters.normalize,
+                |f| &mut f.normalize,
+            ),
+        ];
+        let percent = filters.sensitivity.clamp(50, 200);
+        let adjust = |increase: bool| {
+            let value = if increase { percent + 25 } else { percent - 25 }.clamp(50, 200);
+            let enabled = percent != value;
+            button(
+                (
+                    id("mic-sensitivity", "remote-sensitivity"),
+                    usize::from(increase),
+                ),
+                if increase { "+" } else { "−" },
+            )
+            .aria_label(if increase {
+                tr("Increase sensitivity")
+            } else {
+                tr("Decrease sensitivity")
+            })
+            .aria_disabled(!enabled)
+            .tab_stop(enabled)
+            .when(!enabled, |b| b.opacity(0.45).cursor_default())
+            .when(enabled, |b| {
+                b.on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                        draft.processing.source_mut(mic).sensitivity = value;
+                        cx.notify();
+                    }
+                }))
+            })
+        };
+        setting_group(if mic {
+            tr("Microphone processing")
+        } else {
+            tr("Discord processing")
+        })
+        .child(
+            label(tr(
+                "These filters affect transcription only. Recordings stay unchanged.",
+            ))
+            .whitespace_normal(),
+        )
+        .child(setting_row(
+            tr("Speech sensitivity"),
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap_2()
+                .child(adjust(false))
+                .child(div().w(px(52.)).text_center().child(format!("{percent}%")))
+                .child(adjust(true)),
+        ))
+        .children(options.into_iter().map(|(id, label, enabled, toggle)| {
+            option_switch(id, label, enabled).on_click(cx.listener(move |v, _, _, cx| {
+                if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                    let value = toggle(draft.processing.source_mut(mic));
+                    *value = !*value;
+                    cx.notify();
+                }
+            }))
+        }))
+        .when(mic, |group| {
+            group.child(
+                option_switch(
+                    "mic-echo",
+                    tr("Suppress Discord echo"),
+                    draft.processing.suppress_echo,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(Dialog::Settings { draft, .. }) = &mut view.dialog {
+                        draft.processing.suppress_echo = !draft.processing.suppress_echo;
+                        cx.notify();
+                    }
+                })),
+            )
+        })
+    }
+
     pub(super) fn settings_form(&self, cx: &Context<Self>) -> Div {
         let Some(Dialog::Settings {
             page,
             root,
             model,
+            review_model,
             ignored,
             forward,
             backward,
@@ -502,10 +659,11 @@ impl Desktop {
                             .child(tr("Skip forward"))
                             .child(input("playback-forward", forward, "30").w(px(58.)))
                             .child(label("s")),
-                    ),
+                    ).child(self.waveform_delay(draft, cx)),
                 )
                 .child(
                     setting_group("Whisper")
+                        .child(self.mode_settings(draft,cx))
                         .child(setting_row(
                             tr("Acceleration"),
                             self.picker(
@@ -514,8 +672,12 @@ impl Desktop {
                                 cx,
                             ),
                         ))
-                        .child(self.path_row(PathTarget::Model, model, cx)),
-                ),
+                        .child(self.path_row(PathTarget::Model, model, cx))
+                        .child(label(tr("Rewhisper model")))
+                        .child(self.path_row(PathTarget::ReviewModel, review_model, cx)),
+                )
+                .child(self.inference_filters(draft, true, cx))
+                .child(self.inference_filters(draft, false, cx)),
             SettingsPage::Discord => form.child(
                 setting_group(tr("Ignored Discord speakers"))
                     .child(label(tr("Use the exact Discord display name. Ignored voices remain audible in the recording.")).whitespace_normal())
@@ -603,11 +765,12 @@ mod tests {
             PathTarget::Transcripts,
             PathTarget::Vault,
             PathTarget::Model,
+            PathTarget::ReviewModel,
         ] {
             let options = target.options();
             assert!(!options.multiple);
-            assert_eq!(options.files, target == PathTarget::Model);
-            assert_eq!(options.directories, target != PathTarget::Model);
+            assert_eq!(options.files, target.is_model());
+            assert_eq!(options.directories, !target.is_model());
         }
     }
 }

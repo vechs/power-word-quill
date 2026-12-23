@@ -253,6 +253,15 @@ impl Desktop {
                     picker_button("batch-actor", tr("Actor")),
                     cx,
                 ))
+                .when(self.live.is_none() && self.rewhispering.is_none(), |row| {
+                    row.child(
+                        tool_button("batch-ear", "ear.svg", tr("Rewhisper selection")).on_click(
+                            cx.listener(|v, _, _, cx| {
+                                v.rewhisper_selected(v.selection.ids.clone(), cx)
+                            }),
+                        ),
+                    )
+                })
                 .child(
                     button("batch-merge", tr("Merge"))
                         .when(self.selection.ids.len() < 2, |b| {

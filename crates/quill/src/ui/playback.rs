@@ -25,6 +25,9 @@ impl Desktop {
             self.pause_playback();
             self.set_recording(session, path, cx);
             self.seek_recording(offset);
+            if let Some(p) = &mut self.playback {
+                p.wave.selected = Some(id);
+            }
             self.toggle_playback(cx);
         }
     }
@@ -68,6 +71,7 @@ impl Desktop {
             .detach();
         }
         self.playback = Some(Playback {
+            wave: Default::default(),
             separated: separated.is_some(),
             session,
             path,
@@ -75,6 +79,7 @@ impl Desktop {
             position: 0.,
             started: None,
         });
+        self.load_peaks(cx);
     }
 
     pub(super) fn select_recording(&mut self, cx: &mut Context<Self>) {
@@ -121,6 +126,7 @@ impl Desktop {
 
     pub(super) fn seek_recording(&mut self, at: f64) {
         if let Some(playback) = &mut self.playback {
+            playback.wave.reset_seek();
             playback.position = at.clamp(0., playback.duration);
         }
     }
@@ -226,7 +232,11 @@ impl Desktop {
         if self.player.is_some() {
             self.pause_playback();
         } else if let Some(playback) = &mut self.playback {
-            if playback.position + 0.05 >= playback.duration {
+            if let Some((a, b)) = playback.wave.loop_bounds() {
+                if !(a..b).contains(&playback.position) {
+                    playback.position = a;
+                }
+            } else if playback.position + 0.05 >= playback.duration {
                 playback.position = 0.;
             }
             if self.devices.as_ref().is_some_and(|d| {
@@ -252,13 +262,46 @@ impl Desktop {
             if self.player.is_some()
                 && let Some(playback) = &mut self.playback
             {
-                playback.started = Some((Instant::now(), self.playback_speed));
+                let start = Instant::now();
+                playback.started = Some((start, self.playback_speed));
+                cx.spawn(async move |this, cx| {
+                    let mut delay = 40;
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(delay))
+                            .await;
+                        let Ok(Some(next)) = this.update(cx, |v, cx| {
+                            let p = v.playback.as_ref()?;
+                            if p.started?.0 != start {
+                                return None;
+                            }
+                            let next = p.wave.frame_delay();
+                            v.update_playback(cx);
+                            Some(next)
+                        }) else {
+                            break;
+                        };
+                        delay = next;
+                    }
+                })
+                .detach();
             }
         }
         cx.notify();
     }
 
     pub(super) fn update_playback(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = &self.playback
+            && let Some((a, b)) = p.wave.loop_bounds()
+            && p.waypoint() >= b
+        {
+            self.pause_playback();
+            if let Some(p) = &mut self.playback {
+                p.position = a;
+            }
+            self.toggle_playback(cx);
+            return;
+        }
         if let Some(player) = &mut self.player {
             match player.finished() {
                 Ok(false) => {}
@@ -545,7 +588,11 @@ impl Desktop {
                             .child(self.gain_control(1, enabled, cx)),
                     )
                 })
-                .child(bar),
+                .child(bar)
+                .when(
+                    !review && playback.duration.is_finite() && playback.duration > 0.,
+                    |panel| panel.child(self.waveform(playback, cx)),
+                ),
         )
     }
 }
@@ -595,7 +642,7 @@ fn slider(
         )
 }
 
-fn clock(seconds: f64) -> String {
+pub(super) fn clock(seconds: f64) -> String {
     let seconds = seconds as u64;
     if seconds >= 3600 {
         format!(
@@ -617,6 +664,7 @@ mod tests {
     fn playback_waypoint_is_in_source_seconds_across_rate_changes() {
         let start = Instant::now();
         let mut playback = Playback {
+            wave: Default::default(),
             separated: true,
             session: Uuid::nil(),
             path: PathBuf::default(),

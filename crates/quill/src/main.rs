@@ -222,6 +222,7 @@ fn icons() -> Icons {
             r#"<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>"#
         ),
         outline!("send.svg", r#"<path d="m3 3 18 9-18 9 3-9-3-9Zm3 9h15"/>"#),
+        outline!("scissors.svg", r#"<circle cx="5.5" cy="6" r="3.5"/><circle cx="5.5" cy="18" r="3.5"/><path d="m8 8 13 12M8 16 21 4"/>"#),
         outline!("back.svg", r#"<path d="M21 12H3m8-8-8 8 8 8"/>"#),
         outline!(
             "record.svg",

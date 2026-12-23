@@ -322,6 +322,38 @@ impl Desktop {
                     .whitespace_normal()
                     .child(marker.title.clone()),
             )
+            .when(
+                editable && self.live.is_none() && self.rewhispering.is_none(),
+                |row| {
+                    row.child(
+                        tool_button(
+                            SharedString::from(format!("rewhisper-marker-{id}")),
+                            "ear.svg",
+                            tr("Rewhisper section"),
+                        )
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            let Some(((folder, key), snapshot)) = &v.chapters.snapshot else {
+                                return;
+                            };
+                            if *key != session
+                                || v.library().is_none_or(|lib| lib.folder != *folder)
+                            {
+                                return;
+                            }
+                            let Some(index) =
+                                snapshot.markers.iter().position(|item| item.id == id)
+                            else {
+                                return;
+                            };
+                            let next = snapshot.markers[index + 1..]
+                                .iter()
+                                .find(|item| item.line != line && (scene || item.kind != "scene"))
+                                .map(|item| item.line);
+                            v.rewhisper_chapter(session, line, next, cx);
+                        })),
+                    )
+                },
+            )
             .when(editable, |row| {
                 row.child(
                     icon_button(
