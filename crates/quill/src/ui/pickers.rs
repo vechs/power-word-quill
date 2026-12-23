@@ -712,7 +712,7 @@ impl Desktop {
         let examples = saved.is_empty();
         let searches = if examples {
             vec![
-                "tag:ic".to_owned(),
+                "tag:ic OR tag:narration".to_owned(),
                 "has:highlight colour:yellow".to_owned(),
                 "is:unreviewed confidence:<0.65".to_owned(),
             ]

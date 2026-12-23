@@ -1,7 +1,7 @@
 //! Keep archive order separate from list positions. Meter updates and playback
 //! must not rebuild turns, search the archive, or mount an editor for every line.
 use super::*;
-use quill_core::search::{self, Index, Needs, Query};
+use quill_core::search::{self, Index, Needs, Query, SyntaxError};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub(super) struct Timeline {
     dirty: bool,
     session: Option<Uuid>,
     query: String,
-    compiled: Option<Query>,
+    compiled: Option<Result<Query, SyntaxError>>,
     metadata: Metadata,
     chapters: HashMap<Uuid, Uuid>,
     zoom: u16,
@@ -74,15 +74,25 @@ impl Timeline {
     }
 
     pub(super) fn query_status(&self) -> Option<&'static str> {
-        match self.compiled.as_ref() {
-            None if !self.query.is_empty() => Some(tr("Check search syntax")),
-            Some(query) if query.needs().is_some() => match self.metadata {
+        match self.compiled.as_ref()? {
+            Err(error) => Some(match error {
+                SyntaxError::InvalidFilter => tr("Check search syntax"),
+                SyntaxError::MissingTerm => tr("Missing search term"),
+                SyntaxError::Parenthesis => tr("Unmatched parenthesis"),
+                SyntaxError::Quote => tr("Unclosed quote"),
+                SyntaxError::NestingLimit => tr("Too many nested groups"),
+            }),
+            Ok(query) if query.needs().is_some() => match self.metadata {
                 Metadata::Loading(..) => Some(tr("Searching…")),
                 Metadata::Failed(_) => Some(tr("Search unavailable")),
                 _ => None,
             },
             _ => None,
         }
+    }
+
+    fn search_needs(&self) -> Option<Needs> {
+        self.compiled.as_ref()?.as_ref().ok()?.needs()
     }
 
     fn matches(
@@ -95,7 +105,7 @@ impl Timeline {
         if self.query.is_empty() {
             return true;
         }
-        let Some(filter) = &self.compiled else {
+        let Some(Ok(filter)) = &self.compiled else {
             return false;
         };
         let (chapter, reviewed) = if let Some(needs) = filter.needs() {
@@ -179,8 +189,8 @@ impl Timeline {
         self.by_id.clear();
         self.notes.clear();
         self.chapters.clear();
-        self.compiled = Query::parse(&self.query);
-        if self.compiled.as_ref().and_then(Query::needs).is_none() {
+        self.compiled = (!self.query.is_empty()).then(|| Query::compile(&self.query));
+        if self.search_needs().is_none() {
             self.metadata = Metadata::Idle;
         }
         self.source_len = 0;
@@ -223,7 +233,7 @@ impl Desktop {
     // Load on demand in the background. Keep the same snapshot across keystrokes
     // and live appends. Invalidation discards stale workers after a campaign switch.
     fn ensure_search_metadata(&mut self, cx: &Context<Self>) {
-        let Some(needs) = self.timeline.compiled.as_ref().and_then(Query::needs) else {
+        let Some(needs) = self.timeline.search_needs() else {
             return;
         };
         match &self.timeline.metadata {
@@ -482,6 +492,36 @@ mod tests {
         assert_eq!(timeline.rows.len(), 2);
         assert_eq!(timeline.rows[0].index, 1);
         Ok(())
+    }
+
+    #[test]
+    fn grouped_search_recovers_from_incomplete_input_and_filters_live_appends() {
+        let mut data = archive(vec![
+            sample(1, "Robin", "The harbour"),
+            sample(2, "Taylor", "The ferry"),
+            sample(3, "Robin", "The lighthouse"),
+        ]);
+        let refs = ReferenceLibrary::default();
+        let mut timeline = Timeline {
+            query: "(harbour OR ferry".into(),
+            ..Default::default()
+        };
+        timeline.rebuild(Some(&data), &refs);
+        assert!(timeline.rows.is_empty());
+        assert_eq!(timeline.query_status(), Some(tr("Unmatched parenthesis")));
+        timeline.query.push_str(") AND NOT speaker:Taylor");
+        timeline.rebuild(Some(&data), &refs);
+        assert_eq!(timeline.query_status(), None);
+        assert!(data.append_live(sample(4, "Robin", "The ferry")));
+        timeline.append(&data, &refs);
+        assert_eq!(
+            timeline
+                .rows
+                .iter()
+                .map(|row| row.index)
+                .collect::<Vec<_>>(),
+            [0, 3]
+        );
     }
 
     #[test]

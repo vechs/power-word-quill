@@ -13,6 +13,21 @@ Plain text finds a case-insensitive substring in dialogue, names, Foundry events
 | A chapter, excluding one speaker | `chapter:"The Crossing" -speaker:"Taylor"` |
 | In-character dialogue about the ferry | `tag:ic "ferry"` |
 
+## Combine conditions
+
+Use `AND` to require both conditions, `OR` to accept either, and `NOT` or `-` to exclude a condition or a whole group. Operators ignore case. Find evaluates `NOT` first, then `AND`, then `OR`. Wrap conditions in parentheses to change that order.
+
+| Find | Query |
+| --- | --- |
+| Either speaker, only while in character | `(speaker:Robin OR speaker:Taylor) AND tag:ic` |
+| Dialogue or narration without a highlight | `(tag:ic OR tag:narration) NOT has:highlight` |
+| Mentions of a ferry outside rules discussions and table talk | `"ferry" -(tag:rules OR tag:table)` |
+| Robin discussing rules or speaking out of character, plus anyone's low-confidence lines | `(speaker:Robin AND (tag:rules OR tag:ooc)) OR confidence:<0.5` |
+
+Use `harbour AND captain` to find both words anywhere in the same entry. Plain `harbour captain` searches for the continuous phrase. Quote words and punctuation that would otherwise act as operators, such as `"fish and chips"`, `"or"` or `actor:"Captain (retired)"`. This also applies to older saved searches containing those words.
+
+Find shows a syntax message while a query is incomplete. Finish both sides of each operator and close any quotes or groups before saving. Groups can nest up to 48 levels.
+
 ## Filters
 
 - **Speaker**, **actor** and **chapter** use full names, ignoring case. A chapter includes its starting entry and continues through scene changes until the next chapter in that session.

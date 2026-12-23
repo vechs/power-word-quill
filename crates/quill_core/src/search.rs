@@ -1,6 +1,8 @@
 //! Structured local transcript filters. Parsing does not touch the archive.
 //! Chapter anchors and review decisions are loaded only for queries that use them.
 
+mod parser;
+
 use crate::{archive, chapters, review, timing::Word, StorageResult};
 use chrono::NaiveDate;
 use std::{
@@ -82,77 +84,8 @@ pub struct Needs {
     reviews: bool,
 }
 
-/// Compiled predicates in a single Find expression.
-#[derive(Default)]
-pub struct Query {
-    terms: Vec<(bool, Filter)>,
-    needs: Needs,
-}
-
-debug_summary!(Query, "terms" => terms.len());
-
-impl Query {
-    /// Compile a user query. Incomplete or invalid filters never broaden a search.
-    pub fn parse(input: &str) -> Option<Self> {
-        let input = input.trim().to_lowercase();
-        let mut result = Self::default();
-        let mut token = String::new();
-        let mut quoted = false;
-        let mut literal = None;
-        let mut chars = input.chars().peekable();
-        while let Some(ch) = chars.next() {
-            match ch {
-                '"' => {
-                    if !quoted && literal.is_none() && (token.is_empty() || token == "-") {
-                        literal = Some(token == "-");
-                    }
-                    quoted = !quoted;
-                }
-                '\\' if quoted && matches!(chars.peek(), Some('"' | '\\')) => {
-                    token.push(chars.next()?)
-                }
-                _ if ch.is_whitespace() && !quoted => {
-                    result.push(&token, literal)?;
-                    token.clear();
-                    literal = None;
-                }
-                _ => token.push(ch),
-            }
-        }
-        if quoted {
-            return None;
-        }
-        result.push(&token, literal)?;
-        // Keep the historic substring behaviour for plain multiword Find.
-        if !input.contains('"')
-            && result.terms.len() > 1
-            && result
-                .terms
-                .iter()
-                .all(|term| matches!(term, (false, Filter::Text(_))))
-        {
-            result.terms = vec![(false, Filter::Text(input))];
-        }
-        result
-            .terms
-            .sort_by_key(|(_, term)| matches!(term, Filter::Text(_)));
-        Some(result)
-    }
-
-    fn push(&mut self, token: &str, literal: Option<bool>) -> Option<()> {
-        if let Some(negative) = literal {
-            let phrase = &token[usize::from(negative)..];
-            if phrase.trim().is_empty() {
-                return None;
-            }
-            self.terms.push((negative, Filter::Text(phrase.to_owned())));
-            return Some(());
-        }
-        if token.is_empty() {
-            return Some(());
-        }
-        let negative = token.starts_with('-') && token.len() > 1;
-        let text = &token[usize::from(negative)..];
+impl Filter {
+    fn parse(text: &str, needs: &mut Needs) -> Option<Self> {
         let (field, value) = text.split_once(':').unwrap_or(("", text));
         let filter = match field {
             "speaker" if !value.is_empty() => Filter::Speaker(value.into()),
@@ -175,19 +108,83 @@ impl Query {
                 u8::try_from(COLOURS.iter().position(|&c| c == value)?).ok()?,
             )),
             "is" if matches!(value, "reviewed" | "unreviewed") => {
-                self.needs.reviews = true;
+                needs.reviews = true;
                 Filter::Reviewed(value == "reviewed")
             }
             "chapter" if !value.is_empty() => {
-                self.needs.chapters = true;
+                needs.chapters = true;
                 Filter::Chapter(value.into())
             }
             "confidence" => Comparison::parse(value)?,
             "speaker" | "actor" | "has" | "is" | "chapter" => return None,
             _ => Filter::Text(text.into()),
         };
-        self.terms.push((negative, filter));
-        Some(())
+        Some(filter)
+    }
+}
+
+/// Syntax diagnostics contain no user-provided text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyntaxError {
+    /// A filter has an invalid value or malformed quoting.
+    InvalidFilter,
+    /// A group or operand is empty.
+    MissingTerm,
+    /// A group has an unmatched opening or closing parenthesis.
+    Parenthesis,
+    /// A quoted phrase has no closing quote.
+    Quote,
+    /// The query exceeds the supported group depth.
+    NestingLimit,
+}
+
+enum Expression {
+    Test(Filter),
+    All(Vec<Expression>),
+    Any(Vec<Expression>),
+    Not(Box<Expression>),
+}
+
+impl Expression {
+    fn matches(&self, test: &mut impl FnMut(&Filter) -> bool) -> bool {
+        match self {
+            Self::Test(filter) => test(filter),
+            Self::All(terms) => terms.iter().all(|term| term.matches(test)),
+            Self::Any(terms) => terms.iter().any(|term| term.matches(test)),
+            Self::Not(term) => !term.matches(test),
+        }
+    }
+}
+
+/// Compiled predicates in a single Find expression.
+pub struct Query {
+    root: Expression,
+    needs: Needs,
+}
+
+debug_summary!(Query, "needs" => needs);
+
+impl Default for Query {
+    fn default() -> Self {
+        Self {
+            root: Expression::All(Vec::new()),
+            needs: Needs::default(),
+        }
+    }
+}
+
+impl Query {
+    /// Compile a user query. Incomplete or invalid filters never broaden a search.
+    pub fn parse(input: &str) -> Option<Self> {
+        Self::compile(input).ok()
+    }
+
+    /// Compile a case-insensitive Find expression with NOT, AND and OR in decreasing precedence.
+    ///
+    /// # Errors
+    /// Returns a syntax diagnostic if any branch is invalid, even an unreachable one.
+    pub fn compile(input: &str) -> Result<Self, SyntaxError> {
+        parser::compile(input)
     }
 
     /// Non-empty only if matching needs an archive lookup.
@@ -202,31 +199,28 @@ impl Query {
         mut text: impl FnMut(&str) -> bool,
         colours: &(impl Iterator<Item = Option<u8>> + Clone),
     ) -> bool {
-        self.terms.iter().all(|(negative, filter)| {
-            let hit = match filter {
-                Filter::Text(needle) => text(needle),
-                Filter::Speaker(name) => row.speaker.to_lowercase() == *name,
-                Filter::Actor(name) => row.actor.is_some_and(|s| s.to_lowercase() == *name),
-                Filter::Chapter(name) => row.chapter == Some(name),
-                Filter::Tag(tag) => row.tag == Some(tag),
-                Filter::After(day) => row.day >= *day,
-                Filter::Before(day) => row.day < *day,
-                Filter::Highlight => colours.clone().next().is_some(),
-                Filter::Colour(colour) => colours.clone().any(|c| c == *colour),
-                Filter::Reviewed(done) => row.reviewed == Some(*done),
-                Filter::Confidence(op, limit) => {
-                    !row.words.is_empty()
-                        && op.test(
-                            (row.words
-                                .iter()
-                                .map(|w| f64::from(w.confidence))
-                                .sum::<f64>()
-                                / row.words.len() as f64) as f32,
-                            *limit,
-                        )
-                }
-            };
-            *negative != hit
+        self.root.matches(&mut |filter| match filter {
+            Filter::Text(needle) => text(needle),
+            Filter::Speaker(name) => row.speaker.to_lowercase() == *name,
+            Filter::Actor(name) => row.actor.is_some_and(|s| s.to_lowercase() == *name),
+            Filter::Chapter(name) => row.chapter == Some(name),
+            Filter::Tag(tag) => row.tag == Some(tag),
+            Filter::After(day) => row.day >= *day,
+            Filter::Before(day) => row.day < *day,
+            Filter::Highlight => colours.clone().next().is_some(),
+            Filter::Colour(colour) => colours.clone().any(|c| c == *colour),
+            Filter::Reviewed(done) => row.reviewed == Some(*done),
+            Filter::Confidence(op, limit) => {
+                !row.words.is_empty()
+                    && op.test(
+                        (row.words
+                            .iter()
+                            .map(|w| f64::from(w.confidence))
+                            .sum::<f64>()
+                            / row.words.len() as f64) as f32,
+                        *limit,
+                    )
+            }
         })
     }
 }
@@ -384,16 +378,119 @@ mod tests {
     }
 
     #[test]
+    fn boolean_precedence_and_nested_groups() {
+        for query in [
+            "speaker:Robin oR speaker:Taylor AnD tag:rules",
+            "speaker:Robin OR speaker:Taylor tag:rules",
+            "(speaker:Robin OR speaker:Taylor) tag:ic",
+            "speaker:Robin AND(tag:ic OR tag:narration)",
+            "speaker:Robin (tag:ic OR tag:narration) -(tag:rules OR is:reviewed)",
+            "(speaker:Robin AND (tag:rules OR tag:ic)) OR confidence:<0.5",
+            "nOt speaker:Taylor AND NOT(tag:rules OR NOT tag:ic)",
+            "NOT NOT tag:ic",
+            "harbour AND captain",
+            r#"(after:2026-10-01 OR before:2026-09-30) AND -"captain or lark""#,
+        ] {
+            assert!(test_match(query, "ic", &[]), "{query}");
+        }
+        for query in [
+            "(speaker:Robin OR speaker:Taylor) AND tag:rules",
+            "speaker:Taylor OR tag:ic AND NOT has:highlight",
+            "NOT speaker:Robin AND tag:rules",
+            "NOT (speaker:Taylor OR (tag:ic AND colour:yellow))",
+            "-(tag:ic OR tag:rules)",
+            "(speaker:Robin OR speaker:Taylor)(tag:rules OR tag:table)",
+        ] {
+            assert!(!test_match(query, "ic", &[]), "{query}");
+        }
+    }
+
+    #[test]
+    fn field_values_and_quoted_phrases_can_contain_syntax() {
+        let query =
+            Query::compile(r#"speaker:Or AND actor:"Captain (Red and Blue)" AND "(AND OR NOT)""#)
+                .expect("literal names");
+        let mut seen = Vec::new();
+        assert!(query.root.matches(&mut |filter| {
+            seen.push(match filter {
+                Filter::Speaker(name) => name.clone(),
+                Filter::Actor(name) => name.clone(),
+                Filter::Text(text) => text.clone(),
+                _ => return false,
+            });
+            true
+        }));
+        assert_eq!(seen, ["or", "captain (red and blue)", "(and or not)"]);
+    }
+
+    #[test]
+    fn boolean_queries_validate_all_branches_but_match_lazily() {
+        let query =
+            Query::compile(r#"speaker:Robin OR (chapter:"The Crossing" AND NOT is:reviewed)"#)
+                .expect("valid expression");
+        assert_eq!(
+            query.needs(),
+            Some(Needs {
+                chapters: true,
+                reviews: true
+            })
+        );
+        let mut calls = 0;
+        assert!(query.root.matches(&mut |_| {
+            calls += 1;
+            true
+        }));
+        assert_eq!(calls, 1);
+        for (bad, expected) in [
+            ("tag:ic OR", SyntaxError::MissingTerm),
+            ("AND tag:ic", SyntaxError::MissingTerm),
+            ("tag:ic AND OR tag:ooc", SyntaxError::MissingTerm),
+            ("tag:ic OR (tag:rules AND)", SyntaxError::MissingTerm),
+            ("()", SyntaxError::MissingTerm),
+            ("NOT", SyntaxError::MissingTerm),
+            ("-", SyntaxError::MissingTerm),
+            ("(tag:ic OR tag:ooc", SyntaxError::Parenthesis),
+            ("tag:ic)", SyntaxError::Parenthesis),
+            ("tag:ic OR tag:bad", SyntaxError::InvalidFilter),
+            ("tag:ic OR \"unterminated", SyntaxError::Quote),
+        ] {
+            assert_eq!(Query::compile(bad).expect_err(bad), expected, "{bad}");
+        }
+    }
+
+    #[test]
+    fn deeply_nested_groups_are_bounded_and_long_operator_runs_are_flat() {
+        let nested = format!("{}tag:ic{}", "(".repeat(1024), ")".repeat(1024));
+        assert_eq!(
+            Query::compile(&nested).expect_err("depth"),
+            SyntaxError::NestingLimit
+        );
+        assert!(test_match(
+            &format!("{}tag:ic", "NOT ".repeat(4096)),
+            "ic",
+            &[]
+        ));
+        assert!(test_match(
+            &format!("{}tag:ic", "tag:rules OR ".repeat(4096)),
+            "ic",
+            &[]
+        ));
+    }
+
+    #[test]
     fn quoted_operators_are_plain_text() {
         for (input, literal, negative) in [
+            (r#""AND""#, "and", false),
             (r#""-tag:ic""#, "-tag:ic", false),
             (r#"-"actor:Robin""#, "actor:robin", true),
             (r#""say \"ahoy\"""#, "say \"ahoy\"", false),
         ] {
             let query = Query::parse(input).expect("literal query");
-            assert!(
-                matches!(&query.terms[0], (neg, Filter::Text(text)) if *neg == negative && text == literal)
-            );
+            let hit = query.root.matches(&mut |filter| {
+                assert!(matches!(filter, Filter::Text(text) if text == literal));
+                true
+            });
+            assert_eq!(hit, !negative);
         }
         assert!(Query::parse(r#""""#).is_none());
     }
@@ -448,7 +545,12 @@ mod tests {
         assert!(saved(other.path())?.is_empty());
         set_saved(folder, "tag:ic", false)?;
         assert!(set_saved(folder, "tag:bad", true).is_err());
-        assert_eq!(saved(folder)?, ["tag:ooc"]);
+        let expression = "(tag:ic OR tag:narration) AND NOT is:reviewed";
+        set_saved(folder, expression, true)?;
+        assert!(set_saved(folder, "(tag:ic OR)", true).is_err());
+        let queries = saved(folder)?;
+        assert_eq!(queries, [expression, "tag:ooc"]);
+        assert!(test_match(&queries[0], "ic", &[]));
         Ok(())
     }
 }

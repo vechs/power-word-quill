@@ -18,7 +18,7 @@ The bundled Whisper model transcribes English locally. Recording, search and the
 
 ## Find the details that matter
 
-- **Who had the key?** [Combine and save filters](docs/guide/search.md) such as `speaker:"Robin" tag:ic "key"` across weeks of dialogue. Play a line, slow it down and adjust the microphone and Discord tracks independently.
+- **Who had the key?** [Combine and save filters](docs/guide/search.md) such as `(tag:ic OR tag:narration) AND "key"` across weeks of dialogue. Play a line, slow it down and adjust the microphone and Discord tracks independently.
 - **Was the guard telling the truth?** [Tag dialogue](docs/guide/editing.md#classify-dialogue) and check the [campaign knowledge base](docs/guide/knowledge.md) for the source of a claim. Track theories, conflicting accounts and confirmed facts even without a vault.
 - **What did we agree on?** Select a passage and press **H**. Add a note, choose a colour and [sort highlights](docs/images/highlights-sort.png) by session, speaker or colour.
 - **Which rule applies?** Import a PDF, DOCX or Markdown file. [Reference links](docs/images/references.png) open the relevant section beside the conversation.
