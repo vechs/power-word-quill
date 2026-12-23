@@ -1,5 +1,13 @@
 //! PipeWire supplies a borrowed plane through the C SPA adapter. All pixel
 //! processing and scheduling live here, outside the desktop process.
+
+// Compiled directly by rustc, outside the Cargo workspace.
+#![deny(
+    unsafe_code,
+    unsafe_op_in_unsafe_fn,
+    clippy::undocumented_unsafe_blocks
+)]
+
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
@@ -66,7 +74,7 @@ impl Frames {
             let row = &input[start..start + width * bytes];
             let target = ((y + top) * WIDTH + left) * 3;
             let dst = &mut self.pixels[target..target + w * 3];
-            for (pixel, &x) in dst.chunks_exact_mut(3).zip(&self.columns) {
+            for (pixel, &x) in dst.as_chunks_mut::<3>().0.iter_mut().zip(&self.columns) {
                 pixel.copy_from_slice(&[row[x + r], row[x + 1], row[x + b]]);
             }
         }
@@ -74,8 +82,10 @@ impl Frames {
     }
 }
 
-// SAFETY: the adapter owns the mapped buffer through this synchronous callback.
-// The context is exclusively borrowed on the PipeWire main loop.
+/// # Safety
+/// The C adapter calls this synchronously on the main loop with exclusive
+/// access to the frame state and a mapped input plane of at least `size` bytes.
+#[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn deliver_frame(
     state: *mut Frames,
@@ -87,6 +97,7 @@ unsafe extern "C" fn deliver_frame(
     stride: i32,
     bgr: bool,
 ) -> bool {
+    // SAFETY: capture_node borrows this state for the lifetime of its loop.
     let frames = unsafe { &mut *state };
     let now = Instant::now();
     if frames
@@ -95,6 +106,8 @@ unsafe extern "C" fn deliver_frame(
     {
         return true;
     }
+    // SAFETY: process_frame checks the plane and bounds size by the mapped
+    // region after the offset. It requeues the buffer only after this returns.
     let input = unsafe { std::slice::from_raw_parts(data, size as usize) };
     if !frames.convert(
         input,
@@ -116,6 +129,8 @@ unsafe extern "C" fn deliver_frame(
 
 #[cfg(not(test))]
 fn main() {
+    // SAFETY: Matches capture_node in pipewire-frames.c.
+    #[allow(unsafe_code)]
     unsafe extern "C" {
         fn capture_node(node: u32, state: *mut std::ffi::c_void) -> i32;
     }
@@ -129,7 +144,10 @@ fn main() {
         std::process::exit(2);
     };
     let mut frames = Frames::new();
-    std::process::exit(unsafe { capture_node(node, (&mut frames as *mut Frames).cast()) });
+    #[expect(unsafe_code)]
+    // SAFETY: The synchronous loop cannot outlive the exclusively borrowed state.
+    let status = unsafe { capture_node(node, std::ptr::from_mut(&mut frames).cast()) };
+    std::process::exit(status);
 }
 
 #[test]

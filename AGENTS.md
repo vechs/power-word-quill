@@ -16,6 +16,8 @@ Version 0.5.2 shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and
 
 ## Where to work
 
+Deny unsafe Rust by default. Put `#[allow(unsafe_code)]` directly on each audited `unsafe extern "C"` declaration or C callback. Use `#[expect(unsafe_code)]` at individual native operations, document the safety contract and keep raw pointers out of application logic. The PipeWire reader is compiled directly by rustc and needs its own lint settings. Check the native boundaries on every target. Preserve error propagation when discarding successful values and keep private content out of new debug output.
+
 Keep the three first-party Rust packages under `crates/` in the root Cargo workspace. The portable crate is `quill_core`. Its legacy import utility is `quill-migrate`. Use `quill-wayland` for the portal probe, `quill_wayland` in Rust and `quill-pipewire-frames` for the separate native helper. Maintain shared dependencies, profiles, lint levels and GPUI patches in `Cargo.toml` and commit one root `Cargo.lock`. Keep `vendor/gpui` excluded with its upstream workspace and lockfile intact. The app and core inherit the workspace version. The Wayland probe keeps its own version and is outside the default members so Windows builds can skip it. Put external OS helpers under `platform/`, shared library bridges under `adapters/` and integration fixtures under `tests/`. Keep Windows bindings with the Rust app. Run the scripts from the repository root.
 
 | Area | Implementation |
@@ -214,6 +216,7 @@ cargo fmt --all -- --check
 # On Windows omit --workspace to skip the Unix-only probe.
 cargo check --locked --workspace --all-targets
 cargo clippy --locked --workspace --all-targets --all-features --no-deps
+cargo doc --locked --workspace --all-features --no-deps
 cargo test --locked --workspace --target-dir .build/gpui-desktop
 rustc --edition 2024 --test platform/linux/pipewire/pipewire-frames.rs -o .build/test-frames && .build/test-frames
 # The MCP integration test requires a temporary loopback socket.
@@ -224,7 +227,7 @@ cargo test --locked -p quill_core --target-dir .build/gpui-desktop streamable_ht
 
 **macOS** uses an arm64 shell, a macOS 15.2+ SDK, Swift 6, Rust 1.100.0, Python 3 for packaging crate notices, CMake and pkg-config. Keep the app ID `local.powerwordquill` and helper ID `local.powerwordquill.media` distinct and stable. The bundled helper is `power-word-quill-media`. Keep the GPUI output under `dist/macos-arm64/` to avoid reusing the retired preview path. Verify Launch Services resolves the intended app after packaging. Do not leave runnable duplicate bundles in scratch or archive checks. Sign nested code before the app with the same identity. Prefer a single Apple Development identity or an explicit `PWQ_SIGN_IDENTITY` fingerprint. Warn about ad hoc builds and never reset system privacy grants. Verify `dist/macos-arm64/Power Word Quill.app` with `codesign --verify --deep --strict`. Set `CALL_NOTES_PREVIEW_HOME` to a temporary directory for smoke tests. Keep the macOS 15 target explicit for the app and native libraries and let Rust use its host defaults for compiler plugins. Run `bash tests/microphone/check.sh` and repeat with `--metal`. Keep coverage of partial feeds, overlap attribution, visual indicators and merge waypoints in the shared Rust suites.
 
-**Desktop checks.** Run the same read-only checks on every PR and push to `main`. Lint both workflows with actionlint. Run ShellCheck on the CI helpers, `bash tests/build/hosts.sh`, `bash tests/build/ci.sh` and `python3 scripts/release-version.py`. Use the pinned Rust tools from the workspace root for formatting, locked default-feature checks and all-feature Clippy on all targets. Treat correctness and suspicious lints as errors. Keep release builds and packaging out of these checks.
+**Desktop checks.** Run the same read-only checks on every PR and push to `main`. Lint both workflows with actionlint. Run ShellCheck on the CI helpers, `bash tests/build/hosts.sh`, `bash tests/build/ci.sh` and `python3 scripts/release-version.py`. Use the pinned Rust tools from the workspace root for formatting, locked default-feature checks and all-feature Clippy on all targets. Treat correctness and suspicious lints as errors. Run rustdoc to check links in first-party API documentation and check the standalone PipeWire reader with clippy-driver. Keep release builds and packaging out of these checks.
 
 **Releases.** Only a newly pushed numeric `X.Y.Z` tag on a commit reachable from `origin/main` may start the five native builds. Resolve lightweight and annotated tags to a pinned commit and skip published versions. Use `scripts/release-version.py --stamp` only in disposable checkouts to apply the tag to the workspace version, both app and core entries in the root lockfile, the Mac app version and Windows resources. Keep normal version checks read-only. Verify all five SHA-256 files and recheck main ancestry and the exact tag object before publication. Restrict release write access to the publish job. Never push a tag or release without explicit approval.
 

@@ -17,7 +17,6 @@ fastrand = "2"
 gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
 gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
 gpui-base = "=1.1.0"
-libc = "0.2"
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
@@ -31,6 +30,7 @@ live-whisper = ["quill_core/whisper"]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWorkspace", "NSAccessibility"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings"] }
 quill-wayland = { path = "../wayland" }
 wayland-sys = { version = "0.31.11", default-features = false, features = ["client", "dlopen"] }

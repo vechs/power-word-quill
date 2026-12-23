@@ -3,8 +3,8 @@
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
-    mem::{size_of, size_of_val},
-    sync::mpsc,
+    mem::size_of,
+    sync::{Arc, mpsc},
     thread::sleep,
     time::Duration,
 };
@@ -35,8 +35,10 @@ struct Discord {
 }
 
 fn discord() -> Result<Discord> {
+    #[expect(unsafe_code)]
     unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
-        // EnumWindows invokes this callback synchronously with the provided pointer.
+        // SAFETY: EnumWindows passes the exclusive Discord pointer below
+        // synchronously. The process query receives the UTF-16 buffer capacity.
         unsafe {
             let best = &mut *(data.0 as *mut Discord);
             let mut rect = RECT::default();
@@ -81,6 +83,9 @@ fn discord() -> Result<Discord> {
         }
     }
     let mut best = Discord::default();
+    #[expect(unsafe_code)]
+    // SAFETY: best lives through synchronous enumeration and only visit
+    // accesses it until EnumWindows returns.
     unsafe {
         EnumWindows(Some(visit), LPARAM(std::ptr::from_mut(&mut best) as isize))?;
     }
@@ -94,7 +99,9 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
     let mut output = io::stdout().lock();
     let mut frame = vec![0; width * height * 3];
     loop {
-        // Print only this process's window into a private DIB. No desktop blit.
+        #[expect(unsafe_code)]
+        // SAFETY: The dimension bounds keep the 32-bit bitmap size in range.
+        // Flush and deselect before reading, then release the DIB after copying.
         unsafe {
             let mut pid = 0;
             let _ = GetWindowThreadProcessId(source.window, Some(&mut pid));
@@ -122,7 +129,7 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
             let _ = GdiFlush();
             let _ = SelectObject(dc, previous);
             let _ = DeleteDC(dc);
-            if printed {
+            if printed && !bits.is_null() {
                 let src = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize);
                 let scale = (width as f32 / w as f32).min(height as f32 / h as f32);
                 let sw = ((w as f32 * scale) as usize).clamp(1, width);
@@ -137,7 +144,7 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
                 }
             }
             let _ = DeleteObject(bitmap.into());
-            if !printed {
+            if !printed || bits.is_null() {
                 return Err(crate::i18n::tr("Discord window capture failed.").into());
             }
         }
@@ -146,21 +153,40 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
     }
 }
 
-#[implement(IActivateAudioInterfaceCompletionHandler)]
-struct Activation(mpsc::Sender<()>);
-
-impl IActivateAudioInterfaceCompletionHandler_Impl for Activation_Impl {
-    fn ActivateCompleted(
-        &self,
-        _: Ref<'_, IActivateAudioInterfaceAsyncOperation>,
-    ) -> windows::core::Result<()> {
-        let _ = self.0.send(());
-        Ok(())
+#[expect(
+    unsafe_code,
+    reason = "windows-rs generates the COM callback vtable and ABI methods"
+)]
+fn activation_handler(
+    done: mpsc::Sender<()>,
+    settings: Arc<AUDIOCLIENT_ACTIVATION_PARAMS>,
+) -> IActivateAudioInterfaceCompletionHandler {
+    #[implement(IActivateAudioInterfaceCompletionHandler)]
+    struct Activation {
+        done: mpsc::Sender<()>,
+        // The API can complete after the worker stops waiting.
+        _settings: Arc<AUDIOCLIENT_ACTIVATION_PARAMS>,
     }
+
+    impl IActivateAudioInterfaceCompletionHandler_Impl for Activation_Impl {
+        fn ActivateCompleted(
+            &self,
+            _: Ref<'_, IActivateAudioInterfaceAsyncOperation>,
+        ) -> windows::core::Result<()> {
+            let _ = self.done.send(());
+            Ok(())
+        }
+    }
+
+    Activation {
+        done,
+        _settings: settings,
+    }
+    .into()
 }
 
 fn loopback(pid: u32) -> Result<IAudioClient> {
-    let mut settings = AUDIOCLIENT_ACTIVATION_PARAMS {
+    let settings = Arc::new(AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
@@ -168,17 +194,20 @@ fn loopback(pid: u32) -> Result<IAudioClient> {
                 ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
             },
         },
-    };
+    });
+    let settings_ptr = Arc::as_ptr(&settings).cast_mut();
     let (send, recv) = mpsc::channel();
-    let handler: IActivateAudioInterfaceCompletionHandler = Activation(send).into();
-    // VT_BLOB borrows settings until the async operation completes.
+    let handler = activation_handler(send, settings);
+    #[expect(unsafe_code)]
+    // SAFETY: The VT_BLOB describes the process-loopback variant with
+    // its exact size. The completion handler owns the settings across timeouts.
     unsafe {
         let mut params = PROPVARIANT::default();
         let fields = &mut *params.Anonymous.Anonymous;
         fields.vt = VT_BLOB;
         fields.Anonymous.blob = BLOB {
-            cbSize: size_of_val(&settings) as u32,
-            pBlobData: std::ptr::from_mut(&mut settings).cast(),
+            cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+            pBlobData: settings_ptr.cast(),
         };
         let operation = ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
@@ -199,6 +228,9 @@ fn loopback(pid: u32) -> Result<IAudioClient> {
 
 fn devices(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<BTreeMap<String, String>> {
     let mut devices = BTreeMap::new();
+    #[expect(unsafe_code)]
+    // SAFETY: Enumerate valid endpoint indexes and copy the returned strings
+    // before freeing COM allocations and clearing the owned property variant.
     unsafe {
         let list = enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         for index in 0..list.GetCount()? {
@@ -221,6 +253,9 @@ fn devices(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<BTreeMap
 }
 
 fn audio(action: &str, target: &str) -> Result<()> {
+    #[expect(unsafe_code)]
+    // SAFETY: run initializes COM. Both clients use 16-bit mono PCM.
+    // Access only the granted frame count between GetBuffer and ReleaseBuffer.
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -324,6 +359,9 @@ fn audio(action: &str, target: &str) -> Result<()> {
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(2).collect();
     let action = args.first().map(String::as_str).unwrap_or("");
+    #[expect(unsafe_code)]
+    // SAFETY: This is the entry point of the dedicated media child process.
+    // Initialize its main thread before any COM calls.
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
     }

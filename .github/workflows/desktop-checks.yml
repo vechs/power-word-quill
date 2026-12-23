@@ -55,3 +55,10 @@ jobs:
         run: |
           cargo check --locked --workspace --all-targets
           cargo clippy --locked --workspace --all-targets --all-features --no-deps
+          cargo doc --locked --workspace --all-features --no-deps
+      - name: Lint the standalone PipeWire reader without linking native libraries
+        run: |
+          reader=platform/linux/pipewire/pipewire-frames.rs
+          rustfmt --edition 2024 --check "$reader"
+          "$(rustc --print sysroot)/bin/clippy-driver" --edition 2024 --emit=metadata \
+            --out-dir "$CARGO_TARGET_DIR" "$reader"

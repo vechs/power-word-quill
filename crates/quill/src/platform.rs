@@ -68,8 +68,10 @@ impl Capture {
             fallback
         };
         let fd = self.0.remote.as_raw_fd();
-        // The portal-issued descriptor never goes through the shell. Only the
-        // selected node can be read through this connection.
+        #[expect(unsafe_code)]
+        // SAFETY: The monitor spawns the child while the portal owns fd.
+        // Between fork and exec only use async-signal-safe descriptor calls
+        // and capture errno on failure. Descriptor 3 is the helper's input.
         unsafe {
             let _ = command.pre_exec(move || {
                 if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {

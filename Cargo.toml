@@ -25,8 +25,11 @@ suspicious = { level = "deny", priority = -1 }
 dbg_macro = "warn"
 redundant_clone = "warn"
 unwrap_used = "deny"
+undocumented_unsafe_blocks = "deny"
 
 [workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "deny"
 unused_crate_dependencies = "warn"
 unused_results = "deny"

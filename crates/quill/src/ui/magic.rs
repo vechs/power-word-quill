@@ -340,7 +340,9 @@ pub(crate) fn init_motion(cx: &mut gpui::App) {
             SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
         };
         let mut enabled = 1i32;
-        // SPI_GETCLIENTAREAANIMATION writes a Win32 BOOL to pvParam.
+        #[expect(unsafe_code)]
+        // SAFETY: SPI_GETCLIENTAREAANIMATION writes one Win32 BOOL into
+        // this live, aligned i32 and does not retain its address.
         if unsafe {
             SystemParametersInfoW(
                 SPI_GETCLIENTAREAANIMATION,

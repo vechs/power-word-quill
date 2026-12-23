@@ -10,6 +10,9 @@ struct NativeGpu {
     integrated: bool,
 }
 
+// SAFETY: Signatures match CallWhisper.h and the bundled whisper.h.
+// NativeGpu mirrors the C adapter's call_whisper_gpu layout.
+#[allow(unsafe_code)]
 unsafe extern "C" {
     fn call_whisper_gpu_info(index: i32, gpu: *mut NativeGpu) -> bool;
     fn call_whisper_open(path: *const c_char, gpu_index: i32) -> *mut c_void;
@@ -88,13 +91,22 @@ pub struct Gpu {
 pub fn available_gpus() -> Vec<Gpu> {
     (0..i32::MAX)
         .map_while(|index| {
-            let mut info = std::mem::MaybeUninit::<NativeGpu>::uninit();
-            if !unsafe { call_whisper_gpu_info(index, info.as_mut_ptr()) } {
-                return None;
-            }
-            Some((index, unsafe { info.assume_init() }))
+            let mut info = NativeGpu {
+                backend: std::ptr::null(),
+                description: std::ptr::null(),
+                integrated: false,
+            };
+            #[expect(unsafe_code)]
+            // SAFETY: The adapter fills the borrowed struct synchronously.
+            let found = unsafe { call_whisper_gpu_info(index, &mut info) };
+            found.then_some((index, info))
         })
         .filter_map(|(index, info)| {
+            if info.backend.is_null() {
+                return None;
+            }
+            #[expect(unsafe_code)]
+            // SAFETY: The ggml registry owns this non-null, terminated string.
             let backend = match unsafe { CStr::from_ptr(info.backend) }.to_bytes() {
                 b"MTL" | b"Metal" => Acceleration::Metal,
                 b"CUDA" => Acceleration::Cuda,
@@ -102,6 +114,9 @@ pub fn available_gpus() -> Vec<Gpu> {
                 b"Vulkan" => Acceleration::Vulkan,
                 _ => return None,
             };
+            #[expect(unsafe_code)]
+            // SAFETY: Copy the registry-owned description while the device
+            // is registered. The closure only runs for non-null strings.
             let name = (!info.description.is_null())
                 .then(|| unsafe { CStr::from_ptr(info.description) }.to_string_lossy())
                 .filter(|name| !name.trim().is_empty())
@@ -140,24 +155,25 @@ impl Whisper {
     pub fn open_with(path: &CStr, preferred: Acceleration) -> Option<Self> {
         if preferred != Acceleration::Cpu {
             for gpu in candidates(available_gpus(), preferred) {
-                if let Some(context) =
-                    NonNull::new(unsafe { call_whisper_open(path.as_ptr(), gpu.index) })
-                {
-                    return Some(Self {
-                        context,
-                        acceleration: gpu.backend,
-                        vault: Default::default(),
-                        next_hint: None,
-                    });
+                if let Some(model) = Self::open_device(path, gpu.index, gpu.backend) {
+                    return Some(model);
                 }
             }
             if preferred != Acceleration::Auto {
                 return None;
             }
         }
-        NonNull::new(unsafe { call_whisper_open(path.as_ptr(), -1) }).map(|context| Self {
+        Self::open_device(path, -1, Acceleration::Cpu)
+    }
+
+    fn open_device(path: &CStr, index: i32, acceleration: Acceleration) -> Option<Self> {
+        #[expect(unsafe_code)]
+        // SAFETY: path lives through the synchronous load. A successful
+        // open transfers one context to this owner, released by Drop.
+        let context = NonNull::new(unsafe { call_whisper_open(path.as_ptr(), index) })?;
+        Some(Self {
             context,
-            acceleration: Acceleration::Cpu,
+            acceleration,
             vault: Default::default(),
             next_hint: None,
         })
@@ -204,36 +220,63 @@ impl Whisper {
         let context = self.context.as_ptr();
         let count = i32::try_from(audio.len()).ok()?;
         let prompt_count = i32::try_from(prompt.len()).ok()?;
-        // Both buffers remain borrowed during whisper_full. Copy the segment
-        // bytes before the next pass invalidates the native context's results.
-        if count == 0
-            || !unsafe {
-                call_whisper_run(
-                    context,
-                    audio.as_ptr(),
-                    count,
-                    prompt.as_ptr(),
-                    prompt_count,
-                    width,
-                    limit,
-                )
-            }
-        {
+        if count == 0 {
+            return None;
+        }
+        #[expect(unsafe_code)]
+        // SAFETY: The exclusive model and both buffers live through this
+        // synchronous call. Counts above are checked against the native ABI.
+        let succeeded = unsafe {
+            call_whisper_run(
+                context,
+                audio.as_ptr(),
+                count,
+                prompt.as_ptr(),
+                prompt_count,
+                width,
+                limit,
+            )
+        };
+        if !succeeded {
             return None;
         }
         let mut bytes = Vec::new();
-        for segment in 0..unsafe { whisper_full_n_segments(context) } {
+        for segment in 0..self.segment_count() {
+            #[expect(unsafe_code)]
+            // SAFETY: The segment belongs to the last completed decode.
             let text = unsafe { whisper_full_get_segment_text(context, segment) };
             if text.is_null() {
                 return None;
             }
+            #[expect(unsafe_code)]
+            // SAFETY: Copy the non-null C string before the next decode
+            // can invalidate the segment storage.
             bytes.extend_from_slice(unsafe { CStr::from_ptr(text) }.to_bytes());
         }
         Some(bytes)
     }
 
+    fn segment_count(&self) -> i32 {
+        #[expect(unsafe_code)]
+        // SAFETY: Only queried after a successful decode on this live context.
+        unsafe {
+            whisper_full_n_segments(self.context.as_ptr())
+        }
+    }
+
+    fn end_token(&self) -> i32 {
+        #[expect(unsafe_code)]
+        // SAFETY: The vocabulary lives as long as the owned model.
+        unsafe {
+            whisper_token_eot(self.context.as_ptr())
+        }
+    }
+
     pub(crate) fn text_context(&self) -> usize {
-        unsafe { whisper_n_text_ctx(self.context.as_ptr()) }.max(0) as usize
+        #[expect(unsafe_code)]
+        // SAFETY: The owned model remains live for this metadata query.
+        let size = unsafe { whisper_n_text_ctx(self.context.as_ptr()) };
+        size.max(0) as usize
     }
 
     pub(crate) fn tokenize(&mut self, text: &CStr) -> Vec<i32> {
@@ -245,10 +288,13 @@ impl Whisper {
         };
         let context = self.context.as_ptr();
         let mut tokens = vec![0; capacity as usize];
+        #[expect(unsafe_code)]
+        // SAFETY: text is NUL terminated and tokens has capacity writable
+        // elements. Neither pointer is retained by the tokenizer.
         let count =
             unsafe { whisper_tokenize(context, text.as_ptr(), tokens.as_mut_ptr(), capacity) };
         tokens.truncate(count.max(0) as usize);
-        let end = unsafe { whisper_token_eot(context) };
+        let end = self.end_token();
         tokens.retain(|token| *token < end);
         tokens
     }
@@ -262,12 +308,17 @@ impl Whisper {
     ) -> Option<crate::rewhisper::Pass> {
         let bytes = self.run(audio, prompt, width, limit)?;
         let context = self.context.as_ptr();
-        let end = unsafe { whisper_token_eot(context) };
+        let end = self.end_token();
         let mut total = 0.0;
         let mut tokens = 0;
-        for segment in 0..unsafe { whisper_full_n_segments(context) } {
-            for index in 0..unsafe { whisper_full_n_tokens(context, segment) } {
+        for segment in 0..self.segment_count() {
+            #[expect(unsafe_code)]
+            // SAFETY: The segment index is bounded by this decode's result.
+            let count = unsafe { whisper_full_n_tokens(context, segment) };
+            for index in 0..count {
                 let mut id = 0;
+                #[expect(unsafe_code)]
+                // SAFETY: Both indices are in range and id is a writable i32.
                 let logp = unsafe { call_whisper_token_logp(context, segment, index, &mut id) };
                 if id < end && logp.is_finite() {
                     total += f64::from(logp);
@@ -291,7 +342,11 @@ impl Whisper {
 
 impl Drop for Whisper {
     fn drop(&mut self) {
-        unsafe { whisper_free(self.context.as_ptr()) };
+        #[expect(unsafe_code)]
+        // SAFETY: This is the unique owner of a successful native open.
+        unsafe {
+            whisper_free(self.context.as_ptr())
+        };
     }
 }
 

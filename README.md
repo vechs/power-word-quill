@@ -463,8 +463,11 @@ Run checks from the repository root. On macOS and Linux, include the Wayland pro
 cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets
 cargo clippy --locked --workspace --all-targets --all-features --no-deps
+cargo doc --locked --workspace --all-features --no-deps
 cargo test --locked --workspace
 ```
+
+The documentation check validates links in the workspace APIs. The standalone PipeWire reader is built separately on Linux.
 
 The default suites skip two integration tests that open local sockets. The [contributor guide](AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 

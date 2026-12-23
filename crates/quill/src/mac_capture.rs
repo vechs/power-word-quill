@@ -14,13 +14,16 @@ use std::{
 use tokio::sync::oneshot;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-type Callback = extern "C" fn(u64, u64, i32, *const u8, usize);
+type Callback = unsafe extern "C" fn(u64, u64, i32, *const u8, usize);
 
+// SAFETY: Signatures match platform/macos/MacCapture.swift. The query
+// takes no arguments and the scalar controls validate stream IDs in Swift.
+#[allow(unsafe_code)]
 unsafe extern "C" {
-    fn pwq_has_picker() -> bool;
+    safe fn pwq_has_picker() -> bool;
     fn pwq_choose_discord(id: u64, width: usize, height: usize, callback: Callback);
-    fn pwq_stop_discord(id: u64);
-    fn pwq_discord_audio(id: u64, subscription: u64);
+    safe fn pwq_stop_discord(id: u64);
+    safe fn pwq_discord_audio(id: u64, subscription: u64);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,9 +70,20 @@ struct Share {
 static ACTIVE: Mutex<Option<Share>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
-// Matches Event in platform/macos/MacCapture.swift. Swift calls synchronously with
-// borrowed bytes. Never retain them or block the media queues waiting for OCR.
-extern "C" fn receive(id: u64, subscription: u64, event: i32, data: *const u8, count: usize) {
+/// Matches Event in platform/macos/MacCapture.swift. Swift calls synchronously with
+/// borrowed bytes. Never retain them or block the media queues waiting for OCR.
+///
+/// # Safety
+/// For nonempty events Swift must supply a readable buffer of at least
+/// `count` bytes that remains valid until this callback returns.
+#[allow(unsafe_code)]
+unsafe extern "C" fn receive(
+    id: u64,
+    subscription: u64,
+    event: i32,
+    data: *const u8,
+    count: usize,
+) {
     let Ok(mut slot) = ACTIVE.lock() else { return };
     let Some(share) = slot.as_mut().filter(|share| share.id == id) else {
         return;
@@ -150,8 +164,7 @@ pub struct Capture {
 
 impl Capture {
     pub async fn available_sources() -> Result<Vec<CaptureSource>> {
-        // SAFETY: availability query has no parameters or UI side effects.
-        Ok(vec![if unsafe { pwq_has_picker() } {
+        Ok(vec![if pwq_has_picker() {
             CaptureSource::Picker
         } else {
             CaptureSource::FindDiscord
@@ -184,8 +197,12 @@ impl Capture {
             frames: Some(rx),
             ended: finish,
         };
-        // SAFETY: the function pointer is static. Swift dispatches to the main actor.
-        unsafe { pwq_choose_discord(id, WIDTH, HEIGHT, receive) };
+        #[expect(unsafe_code)]
+        // SAFETY: Dimensions are fixed positive values fitting Swift Int.
+        // Swift retains the static callback and lends its buffers only for the call.
+        unsafe {
+            pwq_choose_discord(id, WIDTH, HEIGHT, receive)
+        };
         capture.selected = ready.await??;
         Ok(capture)
     }
@@ -216,8 +233,7 @@ impl Drop for Capture {
         {
             *slot = None;
         }
-        // SAFETY: the main actor checks the generation before stopping a stream.
-        unsafe { pwq_stop_discord(self.id) }
+        pwq_stop_discord(self.id);
     }
 }
 
@@ -244,10 +260,7 @@ impl AudioTap {
             ready: Some(Box::new(ready)),
             samples: Box::new(samples),
         });
-        // SAFETY: dispatch only. The callback cannot re-enter this thread.
-        unsafe {
-            pwq_discord_audio(stream, id);
-        }
+        pwq_discord_audio(stream, id);
         Ok(Self(id))
     }
 
@@ -267,10 +280,8 @@ impl Drop for AudioTap {
             && share.audio.as_ref().is_some_and(|a| a.id == self.0)
         {
             share.audio = None;
-            // SAFETY: 0 detaches audio while keeping this share's preview.
-            unsafe {
-                pwq_discord_audio(share.id, 0);
-            }
+            // Detach audio while keeping this share's preview.
+            pwq_discord_audio(share.id, 0);
         }
     }
 }
