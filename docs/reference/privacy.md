@@ -1,0 +1,18 @@
+# What leaves your computer?
+
+Tell everyone before a sound check or recording. Agree on whether the group wants to retain audio, use an external model or share an archive.
+
+| Action | Data involved |
+| --- | --- |
+| Capture, Whisper, speaker detection | The app processes speech and on-screen indicators locally. Captured frames are processed in memory. Recordings and campaign history remain on disk. |
+| Ignore a Discord name | Matching speech can be excluded from attribution and text. Anyone audible on the Discord track can still be heard on playback and export. |
+| Local review, chapters and excerpts | These work offline. Rewhisper runs on the saved clip. |
+| [Assistant](../assistant/overview.md) | Ask and model review share context with your chosen provider. Check the session scope, reference switch and tool limit first. A [local server](../assistant/local.md) controls its own logging and forwarding. |
+| [MCP](../assistant/mcp.md) | A trusted external client with the bearer token can access campaign-wide data and may forward it. Stop the server to revoke access. |
+| [Foundry](../foundry/events.md) | The player’s module forwards eligible events through your relay during a subscription. The desktop stores accepted events in the timeline. |
+| [Obsidian](../assistant/obsidian.md) | The vault is local to its campaign. A sync provider or plugin can copy vault content elsewhere. |
+| [ZIP](../guide/library.md) | Review included audio, roster, references, notes and historical feed before sharing. A single-session archive can contain campaign-wide information. |
+
+## Removing text is different from redacting a recording
+
+Binning an entry or correcting its text preserves published JSONL history and the shared audio. Emptying a whole session from the Bin removes its feed and unneeded files locally. Existing copies, exports, vault files and external readers can retain data. For a limited disclosure, review a Markdown export and share only the passages you intend to share.

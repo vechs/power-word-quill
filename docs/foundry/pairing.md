@@ -1,0 +1,45 @@
+# Install and pair the connector
+
+Start with the [public relay URL](relay.md) from the host, for example `https://relay.example.org`. The GM also needs that world’s secret. Each player generates their own campaign token.
+
+## Install the module
+
+```text
+https://github.com/vechs/power-word-quill-connector/releases/latest/download/module.json
+```
+
+In [Foundry Setup](https://foundryvtt.com/article/modules/) open **Add-on Modules → Install Module** and paste the [stable GitHub manifest](https://github.com/vechs/power-word-quill-connector/releases/latest/download/module.json) into **Manifest URL**. Foundry downloads the ZIP for that exact version. For subsequent updates, use Foundry’s update button. The installed manifest keeps the same update address across releases.
+
+If you installed the old `0.1` release manually, install once using the GitHub URL above to enable update checks. Use your own HTTPS relay address when pairing players. GitHub hosts the installer only.
+
+**Upgrading from v0.2.3 or earlier.** Version 0.2.4 changes the module ID, installation directory and settings namespace to `power-word-quill-connector`. Disable the previous module in each world, install the new ID using the manifest above and enable it. The GM needs to set the relay URL and key again. Players should re-enter their existing campaign tokens and check their event filters. Each browser profile needs pairing once. Existing desktop campaign registrations and relay protocol 1 remain compatible.
+
+## Connect the table
+
+1. Enable **PW: Quill (Connector)** in the world.
+2. The active GM opens **Configure Settings → PW: Quill (Connector) → Configure relay**, enters the public HTTPS relay URL and GM key and selects **Save and connect**. Leave that Foundry session open. The module automatically updates the relay as players register, leave, join or rotate tokens.
+3. Each non-GM player opens **Campaign Settings → Register FoundryVTT** in Power Word Quill, enters the same public relay URL and copies their generated token. In their Foundry account they use **Configure Settings → PW: Quill (Connector) → Configure relay** to verify the prefilled relay URL and enter the token, then **Save and connect**. No GM approval or separate relay allowlist is needed.
+4. Start a Power Word Quill transcript and select **Connect Foundry**. Keep the player's Foundry tab open. New eligible events appear while subscribed. There is no historical replay. One player publisher and one desktop subscription are allowed per registered account.
+5. To revoke registration use **Disconnect and forget** from the player’s module settings. To rotate a player key, generate a replacement in Power Word Quill and register it in Foundry. The relay closes old subscriptions. GM logout or loss of the GM socket clears only that world's registrations from relay memory until its GM reconnects.
+
+**Returning to a world.** The active GM reconnects and syncs the roster automatically. Registered players can sign in first and wait for the GM. Once connected, a player sees **Connected · waiting for the recorder** until they select **Connect Foundry** in Power Word Quill. Audio recording alone never starts the event feed.
+
+The module saves connections in hidden Foundry client settings per world, user and role. **Saved in this browser** means the key field can stay blank. A saved key only goes to the previously confirmed HTTPS address. To change addresses, supply a new key. Changing profiles, clearing site data or leaving private browsing may require pairing again.
+
+Use **trusted, separate browser profiles**. Browser storage is readable by scripts on that Foundry origin, including third-party modules and anyone with local access to the browser profile. Never use an untrusted module or shared GM browser profile. Changing a world secret requires changing the config, restarting the relay and replacing the GM browser key.
+
+## Check the connection
+
+Open **Configure relay** in the corresponding Foundry profile. These messages describe different stages of sign-in.
+
+| Status | Next step |
+| --- | --- |
+| Waiting for the active GM | The active GM must enter this world with their saved connection. A second GM stays idle while another GM is active. |
+| Connected · syncing player registrations | Keep this GM tab open. Players can pair themselves without approval. |
+| Connected · waiting for the recorder | Start the transcript and choose **Connect Foundry** in the desktop app. |
+| Connected · recorder subscribed | Send a public message with the chat filter enabled in both places to check delivery. |
+| Registration has changed | Check the campaign and re-enter its current player token. Automatic login stops when the stored token no longer matches the player verifier. |
+
+If this browser still asks for a key, check that the site address, profile, world, account and role match the original pairing. **Disconnect and forget** clears that local connection. On a player account it also removes the server-side verifier. To stop receiving events for a single recording, use **Disconnect Foundry** in Power Word Quill instead.
+
+[Troubleshoot authentication](operations.md) · [Choose which events to record](events.md)

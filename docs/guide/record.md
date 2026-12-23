@@ -1,0 +1,51 @@
+# Record a session
+
+[Create a campaign](campaigns.md) before the first recording. For a shared microphone array, follow the [in-person setup](table.md).
+
+## Make a solo test
+
+From the arrow beside **Capture**, choose **Transcribe microphone only**. Speak for a few seconds and pause. Your words should appear under **You** using the same capture and transcription path as a Discord session. Test entries are saved in history, just like a call.
+
+The status bar reports **Voice detected**, **Quiet** or **Waiting**. If the input stays quiet, check the active microphone and input level under **System Settings → Sound → Input**. Check the selected input in Power Word Quill Settings if a reconnected microphone remains quiet.
+
+## Capture Discord
+
+1. Open **Power Word Quill.app** on macOS or run **power-word-quill** on Linux or Windows. On Mac, allow the microphone when prompted. Launching the app leaves both the microphone and screen streams closed.
+2. Join your Discord call, tell participants before recording, choose or create a campaign and click **Capture**. On macOS 15.2 or later, choose a single Discord window or the Discord app in the system picker. The preview reads speaking indicators without recording audio. On Wayland, pick a window or display through the desktop portal. On Windows the preview finds the largest restored Discord desktop window automatically. Keep the roster or voice tiles visible in that window. A minimized window may stop providing frames. On Windows, a hardware-accelerated Discord window may return blank frames.
+3. Choose **Start transcript** once the source is ready. The app waits for a microphone buffer and, on Mac, confirmation that the Discord audio stream started before it saves a session. Silence is fine. **Settings → Audio** offers input and playback devices, ZIP mix format, skip intervals, Whisper acceleration and a model file picker. Discord keeps its own output routing. The arrow next to Capture also offers microphone-only recording, which works without screen access.
+4. The header opens the assistant on the left. With it closed, the right-hand panel shows **References**, **Highlights**, **Actors** or **Chapters** alongside the transcript.
+5. Search by words, speaker name, or reference. Hover over a reference chip for an excerpt. Click it to read the section. Use the session picker to review older calls.
+
+## Follow, pause and finish
+
+**Follow live** starts on. The radio icon shows that new lines will scroll into view. Switch it off to read an earlier passage while recording continues. Switch it back on to catch up.
+
+**Pause** takes a break without ending the session. Power Word Quill omits the break from both the recording and the transcript. **Resume** continues the same recording. Transcript clocks reflect the time of day, and playback skips the break. A phrase captured just before pausing may still finish transcribing.
+
+Choose **Stop recording** and allow **Finishing…** to complete. The app joins and verifies the audio tracks. Choose the saved session to [listen back](playback.md) or [review flagged entries](review.md).
+
+## Sharing and input changes
+
+**Mac sharing.** On macOS 15.2 or later, the picker grants access to your selection. Power Word Quill does not request system-wide screen access or offer an entire display. A covered window can still provide speaker activity. Cancelling creates no session. **Start transcript** enables Discord audio on the same stream. Stopping transcription returns to the silent preview. To end the preview, open the arrow beside **Start transcript** and choose **Stop sharing**. The next share opens the picker again.
+
+On macOS 15.0 and 15.1, use **Find Discord**. This older path needs **Screen & System Audio Recording** permission to locate a restored Discord window. Microphone-only transcription works on all supported macOS versions without a share. If microphone permission is missing, open **System Settings → Privacy & Security → Microphone**, allow Power Word Quill and return to the app or click **Recheck**.
+
+If a selected device disappears, follow the device prompt to choose another one or reconnect it. Power Word Quill tries to open the microphone again and checks for audio buffers. On macOS, check **System Settings → Privacy & Security → Microphone** if permission is unavailable. Microphone recovery leaves Discord capture running.
+
+During capture, watch for warnings about missing microphone buffers, stale Discord frames, visible remote activity without audio, or transcription delays and failures. Choose a session and open **Transcript actions (…) → Recording health** to inspect its markers. Once recording finishes, use a marker to listen from just before the event. A warning points to a possible gap. It cannot recover audio that never reached the recorder.
+
+## Identify speakers
+
+Discord playback can contain multiple people speaking at once. Power Word Quill measures how long each recognized speaker was active in a phrase and assigns it to the speaker with the longest duration. It uses **Discord speaker** when there is no matching ring. It labels significant microphone speech **You** when Discord is quiet. During overlapping speech, the audio inputs are still transcribed separately. Headphones help keep call playback out of the microphone.
+
+With a roster, only recognized campaign names are assigned automatically. If the wrong person wins a turn, [change the speaker](editing.md) or correct one entry with its pencil.
+
+## Ignore a Discord participant
+
+In **Settings → Discord**, enter the participant’s Discord display name and press **Enter** or click **+**. Save your changes. Names match in full, regardless of capitalization. The list persists between calls.
+
+Keep the person’s Discord display name and speaking indicator visible. Phrases attributed only to ignored speakers are skipped. When an ignored speaker overlaps with another recognized speaker, Power Word Quill keeps the other speaker's transcript from the shared Discord audio. This applies to the transcript and live JSONL feed. Ignored names are also omitted from live Discord activity. The Discord track and exported mix still include ignored speakers.
+
+**Skip unidentified Discord audio** is enabled by default while the ignore list contains names. It filters phrases that would otherwise appear as **Discord speaker**, including audio from an unidentified music bot. Keep names and speaking indicators visible for the people you want to transcribe, or turn off this setting to keep unidentified phrases.
+
+[Set up the roster](campaigns.md) · [Replay and recover recordings](playback.md) · [Diagnose capture problems](../troubleshooting.md)

@@ -1,0 +1,33 @@
+---
+hide:
+  - toc
+  - navigation
+---
+
+# Power Word Quill
+
+Record a game, find a line weeks later and play back the moment someone said it. Start with Discord, a solo microphone or a shared tabletop array. Whisper runs on your computer.
+
+[Install Power Word Quill](install.md){ .md-button .md-button--primary }
+[Tour the app](gallery.md){ .md-button }
+
+[![Transcript and highlights. Replay a line from the ferry crossing and compare it with notes in the sidebar.](images/transcript.png)](images/transcript.png)
+
+## What are you doing today?
+
+| I want to… | Start here |
+| --- | --- |
+| Record a call | [First recording](guide/record.md) · [Campaign roster](guide/campaigns.md) · [Audio settings](guide/settings.md) |
+| Set up a physical table | [Array requirements, placement and calibration](guide/table.md) |
+| Look something up | [Find and replace](guide/shortcuts.md) · [References, highlights and chapters](guide/notebook.md) |
+| Fix a missed line | [Listen back](guide/playback.md) · [Review and Rewhisper](guide/review.md) · [Edit safely](guide/editing.md) |
+| Share the session | [ZIP and Markdown](guide/library.md) · [Obsidian](assistant/obsidian.md) |
+| Connect an assistant | [Sharing scope](assistant/overview.md) · [Local models](assistant/local.md) · [MCP](assistant/mcp.md) |
+| Bring in rolls | [Foundry setup by role](foundry/index.md) |
+| Build an integration | [JSONL contract](reference/feed.md) · [Storage](reference/storage.md) · [Source build](development/build.md) |
+
+Find a fix in [Troubleshooting](troubleshooting.md) or check the [platform requirements](install.md).
+
+## Before you record
+
+Tell everyone what you plan to record and share. Local recording, transcription, reference lookup and the offline review queue work without an AI account. Check [what leaves your computer](reference/privacy.md) before sharing a ZIP, enabling external tools or asking a cloud model a question.

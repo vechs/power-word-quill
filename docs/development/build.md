@@ -1,0 +1,56 @@
+# Build from source
+
+Run these Bash commands at the repository root. Use a path without spaces on macOS and Linux. The first build downloads the pinned dependencies and English Whisper model. Optimized archives and SHA-256 checksums go to `dist/`.
+
+| Host | `./scripts/build.sh` | `./scripts/build.sh all` |
+| --- | --- | --- |
+| Apple Silicon Mac | macOS arm64 | All five targets |
+| Linux or WSL 2 | Linux for the current CPU | Linux and Windows, both CPUs |
+| Windows 11 with Git Bash or MSYS2 MinGW64 | Windows for the shell’s CPU | Windows, both CPUs |
+
+For one specific package use `./scripts/build.sh <target>` with `macos-arm64`, `linux-amd64`, `linux-arm64`, `windows-amd64` or `windows-arm64`. For example, `./scripts/build.sh windows-amd64` builds the x64 Windows ZIP from any host above.
+
+Use Rust 1.100.0 with Cargo and Python 3. Rustup reads [rust-toolchain.toml](https://github.com/vechs/power-word-quill/blob/main/rust-toolchain.toml) automatically in this checkout and installs the pinned compiler, rustfmt and Clippy. The Nix shells use the same toolchain file.
+
+**macOS** requires Xcode or Command Line Tools with Swift and the macOS 15.2+ SDK for capture, media and signing. With Homebrew, run `brew install cmake pkg-config ninja shaderc`. The root [flake.nix](https://github.com/vechs/power-word-quill/blob/main/flake.nix) also provides a native Mac shell and a `cross` shell with the Linux and Windows targets.
+
+```sh
+nix develop . --command ./scripts/build.sh macos-arm64
+nix develop .#cross --command ./scripts/build.sh all
+```
+
+**Linux or WSL 2** uses a glibc distribution and downloads Zig and LLVM-MinGW as needed. In WSL, clone under your Linux home directory. On Debian 13, install these build tools. [NixOS](../platforms/nixos.md) also supports `nix build .`.
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential binutils pkg-config cmake ninja-build glslc curl ca-certificates git python3 xz-utils zip unzip perl
+./scripts/build.sh
+```
+
+**Windows** uses PowerShell, CMake, `python` on PATH, Visual Studio C++ Build Tools for the target CPUs and the Windows SDK with `rc.exe` and `fxc.exe`. For ARM64, install the Visual Studio C++ Clang tools and MSBuild support for LLVM (ClangCL) to build the portable Whisper DLL. Git Bash and MSYS2 load MSVC automatically. For both targets run the following, or use Developer PowerShell directly with `./scripts/build-windows.ps1 -Arch amd64` or `-Arch arm64`.
+
+```sh
+rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+./scripts/build.sh all
+```
+
+Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash tests/build/check.sh` to verify the archives.
+
+## Workspace layout
+
+| Path | Responsibility |
+| --- | --- |
+| [crates/quill](https://github.com/vechs/power-word-quill/tree/main/crates/quill) | Shared GPUI app, media pipeline, platform bindings, assets and translations |
+| [crates/quill_core](https://github.com/vechs/power-word-quill/tree/main/crates/quill_core) | Portable transcription, campaign storage, review and integrations |
+| [crates/wayland](https://github.com/vechs/power-word-quill/tree/main/crates/wayland) | Linux screen sharing through the desktop portal and its command-line probe |
+| [platform/macos](https://github.com/vechs/power-word-quill/tree/main/platform/macos) | Swift capture and media helpers and app metadata |
+| [platform/linux/pipewire](https://github.com/vechs/power-word-quill/tree/main/platform/linux/pipewire) | PipeWire frame reader used with the Wayland portal |
+| [platform/windows](https://github.com/vechs/power-word-quill/tree/main/platform/windows) | Windows executable icon and version resources for MSVC and LLVM-MinGW |
+| [adapters/whisper](https://github.com/vechs/power-word-quill/tree/main/adapters/whisper) | Shared C++ bridge to whisper.cpp and its CMake project |
+| [tests](https://github.com/vechs/power-word-quill/tree/main/tests) | Build, microphone and Foundry integration checks |
+
+The desktop package is `power-word-quill`. Its portable library is `quill_core`, which also provides the `quill-migrate` utility for legacy archives. The `quill-wayland` probe and the `quill-pipewire-frames` helper run separately from the desktop. Existing settings, campaign catalogues, keyring entries, ZIP archives and relay connections keep their original identifiers for compatibility.
+
+The three crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
+
+[Signing on macOS](signing.md) · [Run tests](testing.md) · [Release process](release.md) · [Maintain this site](docs.md)

@@ -1,0 +1,54 @@
+# Archive and settings layout
+
+## Desktop settings
+
+Use **Settings** for changes and quit before making an offline backup. The legacy directory name keeps earlier preferences readable. These files are separate from the campaign root.
+
+| System | Default settings location |
+| --- | --- |
+| macOS | `~/Library/Application Support/call-notes/settings.json` |
+| Linux | `$XDG_CONFIG_HOME/call-notes/settings.json` or `~/.config/call-notes/settings.json` |
+| Windows | `%APPDATA%\call-notes\settings.json` |
+
+The settings file holds presentation preferences, paths, device choices, the selected provider and model, sharing options, per-provider ports, MCP preferences, shortcut overrides and ignore rules. Cloud keys use the operating system’s credential store. A campaign’s device-local vault mapping is keyed by UUID. For isolated tests set `CALL_NOTES_PREVIEW_HOME` to a fresh directory before opening the executable. It supplies a separate settings file and Transcripts folder. Avoid entering real credentials during tests.
+
+## Campaign root
+
+The default root is the platform Documents directory followed by `Transcripts`. Change it in **Settings → General**. Allow relocation to finish before opening another copy. This is a representative tree. Files appear as features are used.
+
+```text
+<Transcript_Path>/
+  .call-notes-campaigns.json
+  <Campaign_Name>/
+    <session-UUID>.jsonl                 public live feed
+    .callnotes/
+      .foundry.json                      device-local relay URL, token and event exclusions
+      room-layout.json                  device-local table and seat calibration
+      actors.json
+      Cast.json                          named groups and casts keyed by session UUID
+      References.json
+      ReviewedEntries.json
+      <session-UUID>.session/            journal, recording, metadata, highlights, binned IDs
+      Bin/                               recoverable session packages
+      SharedAudio/<UUID>.session/        audio retained for surviving text-only merges
+```
+
+## Session packages
+
+The private archive replays session data and corrections by line UUID. The [JSONL feed](feed.md) is a separate publication stream. Combining them as two transcript sources produces duplicate entries. Archive dates are seconds since 2001-01-01 UTC. Highlight ranges use UTF-16 code units. Display times use the local time zone.
+
+| File | Purpose |
+| --- | --- |
+| `feed-journal.jsonl` | Pending and published records for append recovery |
+| `recording.microphone.wav`, `recording.discord.wav` | Synchronized mono 16 kHz audio, using RF64 beyond ordinary WAV limits |
+| `recording.solo` | Marks a microphone-only recording |
+| `recording.spatial` | Local array delays, seat names and retained multichannel overlap data, excluded from ZIP |
+| `capture-health.jsonl` | Local capture warnings with offsets into the recording |
+| `withdrawn-feed.jsonl` | Session feed preserved in the Bin until restore or permanent removal |
+| `removed-entries.json` | Permanently removed row IDs applied after journal replay |
+
+## Backup or move a game
+
+For a full backup, finish recording, let the audio finalize, quit the app and copy the complete transcript root including hidden folders. Protect that copy like a credential because it can contain a Foundry token. Back up the vault separately. To give another person a copy, review [ZIP contents and exclusions](../guide/library.md) first.
+
+For interrupted sessions, [let the app recover segments](../guide/playback.md) before moving files. Older sessions can lack duration, a public feed or audio. The app retains their dialogue.

@@ -1,0 +1,26 @@
+# Record around a table
+
+**Experimental.** Check your array firmware and channel routing before seating players. The heatmap compares geometry. It cannot predict room echoes or identify people from voiceprints.
+
+This mode uses a single four-microphone array without Discord or screen sharing. Tell everyone before the sound checks and recording. Add the players as channel members of the active campaign.
+
+The reSpeaker XVF3800 with XIAO ESP32-S3 [ships in I²S mode](https://wiki.seeedstudio.com/respeaker_xvf3800_xiao_getting_started/). Connect the array’s USB port to the computer with **six-channel 16 kHz USB firmware** and [route channels 3–6 to raw microphones 0–3](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/blob/master/python_control/readme.md). Check that the OS exposes six discrete channels. On Linux use a multichannel PipeWire source without remixing. On Windows use a six-channel 16 kHz shared-mode endpoint. PWQ does not flash firmware, configure the array or receive wireless audio.
+
+## Plan the layout
+
+[![In-person table. Compare positions for a microphone shared by six people.](../images/in-person.png)](../images/in-person.png)
+
+1. Open **Capture ▾ → In-person table** while screen sharing is off. Use the microphone dropdown at the top to choose the array. A new layout starts with your preferred input. Saving the layout remembers the array for this campaign and leaves **Settings → Audio** unchanged. Choose a shape or click **Draw** and mark the corners in order. The default rectangle represents a 340 × 170 cm tabletop inside a 600 × 300 cm room.
+2. Choose **Edit dimensions** to enter table width and depth, room width and depth, and grid spacing (initially 50 cm). **Settings → General → Localization → Measurement units** defaults to metric. Hover over the label for its in-person use. Imperial accepts inches or feet and inches such as `8' 6"`. **Apply dimensions** rescales the outline and refreshes the heatmap. The room grows to fit a larger table if you leave its size unchanged. Existing seats, the microphone and obstacles keep their distances from each other.
+3. Use **+** and **−** to zoom. Select **Pan** and drag the grid even at 100%. **Reset Zoom** recentres the room at 100%. **Snap to grid** shows the grid and previews the nearest intersection when placing an item. Apply changes in **Edit dimensions** to use the new grid for future placements and moves. Existing positions stay put. To mark a laptop, GM screen or other obstacle, choose **Exclude area** and drag a rectangle or select opposite corners. **Undo area** removes the last one.
+4. **Optimise Placements** suggests a seat for every campaign member and moves **M**, the microphone, to a clear spot. It tries several seating arrangements around the outline, keeping seat centres at least 55 cm apart and directions at least 12° apart. Use **Undo** and **Redo** while editing to step through layout changes, including automatic placement, drawing and calibration. If no arrangement fits, the draft stays unchanged. You can also use **Add seat**, assign names by number and **Move** individual seats. With the map focused, use arrows to move, Shift+arrows for fine adjustments when snapping is off, and Enter to place.
+5. With at least two seats, **Heatmap** compares microphone positions across the tabletop, normally every 10 cm. Green is better, red is worse. The ring marks the best clear position found, measured from the upper left of the room. The estimate favours distinct directions, balanced distances and a shorter distance to the farthest player. It cannot predict echoes or acoustic shadows. Choose **Use best position** after manual changes, or **Move mic** to match the real array. **Save layout** keeps the campaign plan without starting a session.
+6. Arrange the physical seats and array to match the plan. Use **Calibrate** to have each person speak alone from their seat for three seconds. Recalibrate after moving seats, moving or rotating the array, or changing channel routing. **Start transcript** saves the plan and starts local capture. Changing input devices requires stopping the session.
+
+## What calibration saves
+
+Calibration keeps relative arrival times and signal level. It discards the sound-check audio and does not train on voices. The live beam follows confident directions. Unknown voices may appear as **Microphone**. Two simultaneous directions can trigger a recording health marker and a Review Queue entry. For a missed or misattributed voice, assign the intended speaker to the entry and run **Rewhisper**. It attenuates the other direction only for detected overlap. The original playback audio stays intact. Similar directions, three or more voices and reverberation can defeat separation.
+
+The private session file `recording.spatial` holds seat names, delays and four-channel audio for detected overlap only (about 7.7 MB per minute of overlap). It and the device-local `room-layout.json` stay out of ZIPs. Imported and audio-merged sessions use normal microphone playback and Rewhisper. Text-only merges can still use the original recording’s directional data while it is retained.
+
+See [Rewhisper](review.md) for recovering overlapping speech and [storage](../reference/storage.md) for the recording layout.

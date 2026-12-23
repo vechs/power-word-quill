@@ -1,0 +1,10 @@
+foundry_origin: https://foundry.example.org
+foundry_url: http://foundry:30000
+listen: 127.0.0.1
+port: 8080
+auth_attempts_per_minute: 120
+auth_global_per_minute: 600
+trusted_proxies: []
+worlds:
+  - world: lantern-coast
+    gm_secret: "replace-with-64-random-lowercase-hex-characters"

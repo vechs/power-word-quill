@@ -1,0 +1,86 @@
+[project]
+site_name = "Power Word Quill"
+site_description = "Record, review and share tabletop sessions on macOS, Linux and Windows."
+site_url = "https://vechs.github.io/power-word-quill/"
+repo_url = "https://github.com/vechs/power-word-quill"
+repo_name = "vechs/power-word-quill"
+edit_uri = "edit/main/docs/"
+extra_css = ["assets/quill.css"]
+nav = [
+  { "Start here" = [
+    { "Overview" = "index.md" },
+    { "Install" = "install.md" },
+    { "Screenshot tour" = "gallery.md" },
+    { "Troubleshooting" = "troubleshooting.md" },
+  ] },
+  { "User guide" = [
+    { "Record a session" = "guide/record.md" },
+    { "Campaigns and actors" = "guide/campaigns.md" },
+    { "In-person tables" = "guide/table.md" },
+    { "Playback and recovery" = "guide/playback.md" },
+    { "Editing and undo" = "guide/editing.md" },
+    { "References, highlights and chapters" = "guide/notebook.md" },
+    { "Review and Rewhisper" = "guide/review.md" },
+    { "Manage, merge and transfer" = "guide/library.md" },
+    { "Settings" = "guide/settings.md" },
+    { "Shortcuts and search" = "guide/shortcuts.md" },
+  ] },
+  { "Assistant and vaults" = [
+    { "Ask and review" = "assistant/overview.md" },
+    { "Local inference" = "assistant/local.md" },
+    { "MCP tools" = "assistant/mcp.md" },
+    { "Obsidian" = "assistant/obsidian.md" },
+  ] },
+  { "Foundry VTT" = [
+    { "Start here" = "foundry/index.md" },
+    { "Install and pair" = "foundry/pairing.md" },
+    { "Visibility and filters" = "foundry/events.md" },
+    { "Configure the relay" = "foundry/relay.md" },
+    { "Docker run" = "foundry/docker.md" },
+    { "Compose" = "foundry/compose.md" },
+    { "Podman Quadlet" = "foundry/quadlet.md" },
+    { "Kubernetes" = "foundry/kubernetes.md" },
+    { "Connection diagnostics" = "foundry/operations.md" },
+    { "Protocol and packaging" = "foundry/protocol.md" },
+  ] },
+  { "Technical reference" = [
+    { "Privacy and sharing" = "reference/privacy.md" },
+    { "Archive layout" = "reference/storage.md" },
+    { "Live JSONL feed" = "reference/feed.md" },
+    { "Linux dependencies" = "platforms/linux.md" },
+    { "NixOS and Stylix" = "platforms/nixos.md" },
+    { "Capture and GPU probes" = "platforms/probes.md" },
+  ] },
+  { "Development" = [
+    { "Build from source" = "development/build.md" },
+    { "Signing on macOS" = "development/signing.md" },
+    { "Testing" = "development/testing.md" },
+    { "CI and releases" = "development/release.md" },
+    { "Documentation" = "development/docs.md" },
+  ] },
+]
+
+[project.theme]
+logo = "assets/quill.svg"
+favicon = "assets/quill.svg"
+features = [
+  "navigation.tabs", "navigation.footer", "navigation.top",
+  "content.code.copy", "search.highlight", "navigation.tracking",
+]
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "lucide/sun"
+toggle.name = "Use light mode"
+
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "lucide/moon"
+toggle.name = "Use dark mode"
+
+[project.markdown_extensions]
+attr_list = {}
+tables = {}
+toc.permalink = true
+pymdownx.highlight = {}
+pymdownx.superfences = {}

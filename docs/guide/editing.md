@@ -1,0 +1,25 @@
+# Correct the transcript
+
+Consecutive sequences from the same speaker and actor share a panel. Speaker corrections can join adjacent matching panels. Each sequence keeps its timestamp, actor, edit, Rewhisper, revision history and Bin controls. Use the Bin button at the far right to hide just that entry from Power Word Quill and Obsidian exports. Open **Bin** and choose **Restore entry** to bring it back.
+
+## Edit one entry or a turn
+
+Changing the actor from the main view applies it to the remaining entries in that speaker’s turn. The chevron beside a speaker name lets you reassign the whole turn. Double-click transcript text or use its pencil to edit the speaker, actor and text for that one entry. By default **Enter** saves and **Shift+Enter** inserts a newline. Swap these in Settings. The speaker name identifies the person whose voice was captured. The actor identifies the character they are playing.
+
+[![Single-entry edit. Correct Mara’s line without reassigning the rest of the turn.](../images/edit.png)](../images/edit.png)
+
+## Insert a missed line
+
+Hover at either end of a divider between entries. Select the green **+** and edit the blank **Discord speaker** entry. The new line appears at the divider. Earlier playback positions stay fixed and the [public feed](../reference/feed.md) appends a manual insertion with an ordering anchor.
+
+## Select several entries
+
+Shift-click an entry, hold its text for half a second or choose **Transcript actions (…) → Multi-Select**. The menu starts with the first visible entry. Speaker and actor menus stay available for ordinary edits outside Multi-Select. Click to set a new anchor, Control-click to toggle individual rows, Shift-click to select a range, or use Shift and the arrow keys to extend the selection. The transcript keeps its speaker groups. A single outline surrounds each run of selected entries. The toolbar below playback lets you assign a speaker or actor, or move the selection to the Bin. Each changed entry gets its own correction. Leave Multi-Select to restore the usual playback shortcuts.
+
+## Merge transcript entries and undo changes
+
+In **Multi-Select**, select two or more consecutive entries and choose **Merge**. They must share a session, speaker, actor and source recording. A search cannot hide intervening speech to make a selection contiguous. The first entry keeps its timestamp and playback position. Power Word Quill joins fragments locally, smoothing spaces and punctuation at the boundaries. For example, “Tickets.”, “and...” and “confirmations that we printed for the trip.” become “Tickets and confirmations that we printed for the trip.” Double-click to refine the result.
+
+Open **Revision History** on the resulting entry and choose **Undo** to bring the fragments back. You can also redo the change or restore a specific saved version. For grouped speaker and actor changes, **Undo group** applies within the session and checks for later edits first. History reflects the versions saved in the session journal.
+
+See [Find and Replace](shortcuts.md) for recurring spelling mistakes. To combine entire recordings, use [Merge sessions](library.md).

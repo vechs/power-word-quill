@@ -1,0 +1,23 @@
+[Unit]
+Description=Power Word Quill Foundry relay
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/vechs/call-notes-relay:latest
+ContainerName=quill-relay
+UserNS=keep-id:uid=65532,gid=65532
+User=65532:65532
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+Volume=%h/.config/quill-relay/config.yaml:/config/config.yaml:ro,Z
+PublishPort=127.0.0.1:8080:8080
+
+[Service]
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

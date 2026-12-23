@@ -1,0 +1,47 @@
+# Keyboard shortcuts and search
+
+**Settings → Hotkeys** lets you reassign workspace, navigation and playback commands. Choose a key button and press the new combination. Escape cancels recording the shortcut. Check any conflict warning, then choose **Save changes**. One custom shortcut replaces all aliases for that command. Use **Reset** on a changed command or **Reset all** to restore defaults. Tab navigation, text editing and selection commands stay contextual. The table below shows defaults.
+
+[![Keyboard shortcuts. Search the shortcut guide. The screenshot shows macOS bindings.](../images/shortcuts.png)](../images/shortcuts.png)
+
+Open **Keyboard shortcuts** and type part of a command or key name to filter the list. The guide shows the current playback intervals and the configured transcript submit key. **Escape** returns to the previous view. Linux and Windows keep **?** available while typing in a text field.
+
+| Action | macOS | Linux and Windows |
+| --- | --- | --- |
+| Keyboard shortcuts | ⌘/ or F1 | Shift+/ or Ctrl+/ or F1 |
+| Find | ⌘F | Ctrl+F |
+| Find and Replace | ⌘⇧F or ⌘⌥F | Ctrl+Shift+F or Ctrl+H |
+| Next / previous match | ⌘G / ⌘⇧G | Ctrl+G / Ctrl+Shift+G |
+| Scroll a page | Page Up / Down or Fn+↑ / ↓ | Page Up / Down |
+| First / last entry | Home / End or ⌘↑ / ↓ | Home / End or Ctrl+Home / End |
+| Settings | ⌘, | Ctrl+, |
+| Review Queue | ⌘⇧R | Ctrl+Shift+R |
+| Toggle Follow live | ⌘⇧L | Ctrl+Shift+L |
+| Jump to playback position | ⌘⇧J | Ctrl+Shift+J |
+| Toggle Assistant | ⌘⇧A | Ctrl+Shift+A |
+| Start Multi-Select | ⌘⇧M | Ctrl+Shift+M |
+| Highlight selected transcript text | H | H |
+| Undo a table edit | ⌘Z | Ctrl+Z |
+| Redo a table edit | ⌘⇧Z | Ctrl+Shift+Z or Ctrl+Y |
+| Play or pause | Space | Space |
+| Skip back / forward | ← / → | ← / → |
+| Previous entry | Shift+← or Shift+↑ | Shift+← or Shift+↑ |
+| Next entry | Shift+→ or Shift+↓ | Shift+→ or Shift+↓ |
+| Slow down / speed up | `[` / `]` | `[` / `]` |
+| Normal speed | `=` | `=` |
+
+In Multi-Select, Shift and the arrow keys extend your selection. Click back into the workspace to use playback shortcuts after typing in a field.
+
+## Find or replace dialogue
+
+**Find** selects the live transcript search field. It filters dialogue, speakers and references without changing any entries. Use **Enter** or **Shift+Enter** in a search field to step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
+
+**Find and Replace** opens a separate dialog with a copy of the current query. It searches editable dialogue across the selected session or **All Sessions** in the current campaign, independently of the live filter. Matching is literal and ignores case unless you enable **Match case**. Check the before and after preview, then replace one occurrence or confirm **Replace All** for the displayed entry count. Binned entries and Foundry events are excluded. Each changed entry gets one text correction in JSONL, with bulk changes grouped by session for undo.
+
+## Focus, menus and messages
+
+Use **Tab** and **Shift+Tab** to move between controls. In a dialog these keys stay inside the dialog. Enter or Space activates a focused button.
+
+**Messages** appear in a banner in the workspace, Review Queue or current dialog. Select **×** on the right to dismiss a message without closing the dialog or discarding your edits. Success notices clear automatically after about eight seconds unless **Keep notices visible** is on. Dismissing a warning leaves the underlying problem unchanged. For example, an edited generated note remains protected from overwrites.
+
+Open a dropdown with a click, Enter, Space or an up/down arrow. You can also type directly on a focused dropdown. In an actor dropdown, type any part of a name to hide non-matches. Names beginning with the search text appear first. The filter stays active while the dropdown is open. Use **Backspace** to shorten it. Other dropdowns jump to a name when you type its first letters within 800 ms of each other. Press **Enter** to apply the highlighted option. Selecting an actor in the transcript returns focus to the workspace, so **Space** resumes or pauses playback. **Escape** cancels. Use arrows, Home, End or Page Up/Down for longer menus. In Sessions, Right and Left move between a finished session and its Bin action.

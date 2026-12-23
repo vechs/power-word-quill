@@ -1,6 +1,6 @@
 # Power Word Quill contributor guide
 
-This file applies to the whole repository. Read [README.md](README.md) for user workflows, dependencies and platform setup. Keep both documents current when changing behaviour, formats or build steps.
+This file applies to the whole repository. Keep [README.md](README.md) focused on the product, with at most three screenshots and Build near the bottom. Read [the manual](docs/index.md) for workflows, configuration, integrations and platform setup. Update the relevant guides and contributor rules with behaviour, format or build changes. Keep the Zensical navigation current and run the [strict documentation build](docs/development/docs.md). Use only synthetic screenshots. Check relay examples against the separate connector checkout.
 
 ## What we are building
 
