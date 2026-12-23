@@ -926,5 +926,12 @@
   "Confidence": "신뢰도",
   "Split": "분할",
   "Trim": "다듬기",
-  "A split entry changed. Select the entries and merge again.": "분할된 항목이 변경되었습니다. 항목을 선택하고 다시 병합하세요."
+  "A split entry changed. Select the entries and merge again.": "분할된 항목이 변경되었습니다. 항목을 선택하고 다시 병합하세요.",
+  "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.": "이 캠페인의 수정 내용과 검토 결과를 학습합니다. 표기를 일시 중지하면 기록을 유지하면서 제안을 멈춥니다.",
+  "Edits {edits} · Accepted {accepted} · Dismissed {rejections}": "수정 {edits} · 수락 {accepted} · 거절 {rejections}",
+  "Spelling score {score}%": "표기 점수 {score}%",
+  "Similar sound": "유사한 발음",
+  "Nearby mention": "주변 대화에 등장",
+  "Scene participant": "장면 참여자",
+  "Campaign vocabulary": "캠페인 용어"
 }

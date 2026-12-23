@@ -185,7 +185,6 @@ pub fn scan(
     references: &Library,
 ) -> StorageResult<Vec<Finding>> {
     let reviewed = reviewed(folder)?;
-    let learned = learning::Matcher::load(folder);
     let names: HashSet<_> = roster.iter().map(|name| name_key(name)).collect();
     let actor_names: HashSet<_> = actors.iter().map(|name| name_key(name)).collect();
     let mut vocabulary = BTreeMap::new();
@@ -232,6 +231,20 @@ pub fn scan(
             .or_default()
             .push(index);
     }
+    let learned = learning::Matcher::load(
+        folder,
+        sessions.keys().copied(),
+        roster
+            .iter()
+            .chain(actors)
+            .flat_map(|name| terms(name).map(|(_, w)| w))
+            .chain(
+                reference_words
+                    .iter()
+                    .chain(&reference_names)
+                    .map(String::as_str),
+            ),
+    );
     let mut findings = Vec::new();
     for index in ordered {
         let entry = &entries[index];
@@ -321,13 +334,19 @@ pub fn scan(
             .filter(|&&i| i != index)
             .flat_map(|&i| words[i].iter().map(String::as_str))
             .collect();
-        let mut suggestion = learned.suggest(entry, current, &mut reasons);
+        let mut suggestion = learned.suggest(
+            entry,
+            &nearby_words,
+            context.iter().filter_map(|&i| entries[i].actor.as_deref()),
+            &mut reasons,
+        );
         for (word, (start, original)) in current.iter().zip(terms(&entry.text)) {
             if suggestion.is_some() {
                 break;
             }
             let length = word.chars().count();
             if length < 5
+                || learned.blocked(word)
                 || vocabulary.contains_key(word)
                 || reference_words.contains(word)
                 || reference_names.contains(word)

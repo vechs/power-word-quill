@@ -926,5 +926,12 @@
   "Confidence": "Confiance",
   "Split": "Scinder",
   "Trim": "Rogner",
-  "A split entry changed. Select the entries and merge again.": "Une entrée scindée a changé. Sélectionnez les entrées et fusionnez-les à nouveau."
+  "A split entry changed. Select the entries and merge again.": "Une entrée scindée a changé. Sélectionnez les entrées et fusionnez-les à nouveau.",
+  "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.": "Apprendre de vos corrections et décisions de révision dans cette campagne. Suspendez une orthographe pour conserver son historique sans la proposer.",
+  "Edits {edits} · Accepted {accepted} · Dismissed {rejections}": "Modifications {edits} · Acceptées {accepted} · Refusées {rejections}",
+  "Spelling score {score}%": "Score orthographique {score} %",
+  "Similar sound": "Sonorité proche",
+  "Nearby mention": "Mention proche",
+  "Scene participant": "Personnage de la scène",
+  "Campaign vocabulary": "Vocabulaire de la campagne"
 }

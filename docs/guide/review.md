@@ -12,7 +12,15 @@ The local pass skips manual inserts and edits, reviewed versions, merged groups,
 
 ## Learn spellings for one campaign
 
-Enable **Learn from corrections** in Campaign Settings. Correct the same short spelling in two different entries using the single-entry editor. The local Review Queue can then propose the change elsewhere. Dismissing a suggestion reduces its support. Conflicting spellings suspend that suggestion. Inspect **Learned spellings**, remove individual rules or forget them all, then save. Learning stays in the local campaign and does not train Whisper or send examples to a provider.
+Enable **Learn from corrections** in Campaign Settings. If you correct “Silver Shore” to “Silvershore” in two separate entries, the local Review Queue can suggest that spelling elsewhere. You still decide whether to change each line.
+
+- The single-entry editor learns short spelling changes of up to three words. Each transcript entry contributes at most one example. Two explicit approvals in the local queue count as much as one independent edit. A dismissal offsets one edit. Competing replacements suspend suggestions for that spelling.
+- The **Spelling score** ranks suggestions. It increases with supporting examples and decreases after dismissals. The queue gives extra weight to the session cast, actors and dialogue within a minute of the line, campaign terms, active references and confirmed knowledge subjects in the selected sessions. The score is separate from Whisper's audio confidence.
+- Exact matches take priority. A close English sound-alike also needs support from nearby speech or a scene participant. An unfamiliar word alone is insufficient.
+
+Open **Learned spellings** to see edit, acceptance and dismissal counts. Pause a rule to keep its examples, resume it later, remove a pair or choose **Forget all**. Save the campaign to apply changes. Disabling learning keeps existing examples and stops collecting and suggesting learned spellings.
+
+The local campaign file `learned-corrections.json` stores short spelling pairs and entry identifiers. Learning never trains Whisper or sends examples to a provider. Forgetting examples leaves previously approved transcript edits intact.
 
 ## Listen to one line again
 

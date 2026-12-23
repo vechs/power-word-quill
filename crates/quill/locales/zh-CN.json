@@ -926,5 +926,12 @@
   "Confidence": "置信度",
   "Split": "拆分",
   "Trim": "裁剪",
-  "A split entry changed. Select the entries and merge again.": "拆分后的条目已更改。请选择条目并重新合并。"
+  "A split entry changed. Select the entries and merge again.": "拆分后的条目已更改。请选择条目并重新合并。",
+  "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.": "从本战役的编辑和审核决定中学习。暂停某个拼写建议即可保留历史记录并停止推荐。",
+  "Edits {edits} · Accepted {accepted} · Dismissed {rejections}": "编辑 {edits} · 采纳 {accepted} · 拒绝 {rejections}",
+  "Spelling score {score}%": "拼写评分 {score}%",
+  "Similar sound": "读音相近",
+  "Nearby mention": "附近有提及",
+  "Scene participant": "场景参与者",
+  "Campaign vocabulary": "战役词汇"
 }

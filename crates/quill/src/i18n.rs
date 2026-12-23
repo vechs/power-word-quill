@@ -124,6 +124,12 @@ pub fn diagnostic(text: &str) -> String {
 }
 
 pub fn review_reason(reason: &str) -> String {
+    if let Some(score) = reason
+        .strip_prefix("Spelling score ")
+        .and_then(|s| s.strip_suffix('%'))
+    {
+        return tr_format!("Spelling score {score}%", [score]);
+    }
     if let Some((original, spelling)) = reason
         .strip_prefix("Learned spelling “")
         .and_then(|s| s.strip_suffix('”'))

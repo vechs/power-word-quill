@@ -46,7 +46,7 @@ impl Draft {
         let count = self.rules.len();
         let expanded = self.expanded;
         let hint = tr(
-            "After two matching edits, suggest that spelling in Review Queue. Each dismissal counts against it. Stored locally for this campaign.",
+            "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.",
         );
         div()
             .flex()
@@ -128,20 +128,40 @@ fn rule_row(i: usize, rule: &Rule, cx: &Context<Desktop>) -> Div {
         from,
         to,
         edits,
+        accepted,
         rejections,
         active,
+        paused,
     } = rule;
     let name = format!("{from} → {to}");
-    let state = if *active {
+    let state = if *paused {
+        tr("Paused")
+    } else if *active {
         tr("ACTIVE")
     } else {
         tr("INACTIVE")
     };
     let key = (from.clone(), to.clone());
     let evidence = crate::i18n::tr_format!(
-        "Edits {edits} · Dismissed {rejections}",
-        [edits, rejections]
+        "Edits {edits} · Accepted {accepted} · Dismissed {rejections}",
+        [edits, accepted, rejections]
     );
+    let score = rule.score();
+    let score = crate::i18n::tr_format!("Spelling score {score}%", [score]);
+    let (icon, action) = if *paused {
+        ("play.svg", tr("Resume"))
+    } else {
+        ("pause.svg", tr("Pause"))
+    };
+    let suspend = !paused;
+    let pause_key = key.clone();
+    let toggle = tool_button(("pause-spelling", i), icon, action)
+        .aria_label(format!("{action} {name} · {state} · {score} · {evidence}"))
+        .on_click(cx.listener(move |v, _, _, cx| {
+            Draft::update(v, cx, |memory| {
+                memory.set_paused(&pause_key.0, &pause_key.1, suspend)
+            });
+        }));
     let remove = tool_button(("forget-spelling", i), "remove.svg", tr("Remove"))
         .aria_label(format!("{} {name} · {state} · {evidence}", tr("Remove")))
         .on_click(cx.listener(move |v, _, _, cx| {
@@ -165,6 +185,14 @@ fn rule_row(i: usize, rule: &Rule, cx: &Context<Desktop>) -> Div {
                 .text_color(color(if *active { ACCENT } else { MUTED }))
                 .child(name),
         )
-        .child(label(evidence).whitespace_normal())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(label(evidence).whitespace_normal())
+                .child(label(format!("{state} · {score}")).whitespace_normal()),
+        )
+        .child(toggle)
         .child(remove)
 }

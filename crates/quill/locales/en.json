@@ -926,5 +926,12 @@
   "Confidence": "Confidence",
   "Split": "Split",
   "Trim": "Trim",
-  "A split entry changed. Select the entries and merge again.": "A split entry changed. Select the entries and merge again."
+  "A split entry changed. Select the entries and merge again.": "A split entry changed. Select the entries and merge again.",
+  "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.": "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.",
+  "Edits {edits} · Accepted {accepted} · Dismissed {rejections}": "Edits {edits} · Accepted {accepted} · Dismissed {rejections}",
+  "Spelling score {score}%": "Spelling score {score}%",
+  "Similar sound": "Similar sound",
+  "Nearby mention": "Nearby mention",
+  "Scene participant": "Scene participant",
+  "Campaign vocabulary": "Campaign vocabulary"
 }

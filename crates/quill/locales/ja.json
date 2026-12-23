@@ -926,5 +926,12 @@
   "Confidence": "信頼度",
   "Split": "分割",
   "Trim": "トリミング",
-  "A split entry changed. Select the entries and merge again.": "分割した項目が変更されました。項目を選択して再度結合してください。"
+  "A split entry changed. Select the entries and merge again.": "分割した項目が変更されました。項目を選択して再度結合してください。",
+  "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.": "このキャンペーンの編集内容とレビュー結果から学習します。表記を一時停止すると履歴を残したまま候補から外せます。",
+  "Edits {edits} · Accepted {accepted} · Dismissed {rejections}": "編集 {edits} · 承認 {accepted} · 却下 {rejections}",
+  "Spelling score {score}%": "表記スコア {score}%",
+  "Similar sound": "発音が類似",
+  "Nearby mention": "前後の発言に登場",
+  "Scene participant": "シーンの登場人物",
+  "Campaign vocabulary": "キャンペーン用語"
 }

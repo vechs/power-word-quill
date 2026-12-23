@@ -964,10 +964,9 @@ impl Library {
                 json!({"text":replacement, "edit_source":"Local review"}),
             )?;
             entry.text = replacement.to_owned();
-        } else {
-            suggestion.reject_learned(&self.folder)?;
         }
-        quill_core::review::mark(&self.folder, &entry)
+        quill_core::review::mark(&self.folder, &entry)?;
+        suggestion.record_feedback(&self.folder, accept)
     }
 
     pub fn correct(&self, line: &Line, changes: Value) -> StorageResult<()> {
@@ -1807,6 +1806,8 @@ mod tests {
             }
             let rules = learning::Memory::load(folder)?.rules();
             assert_eq!(rules[0].edits, 2);
+            assert_eq!(rules[0].accepted, 1);
+            assert_eq!(rules[0].rejections, usize::from(!accept));
             assert_eq!(rules[0].active, accept);
         }
         Ok(())

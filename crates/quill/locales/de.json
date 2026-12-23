@@ -926,5 +926,12 @@
   "Confidence": "Konfidenz",
   "Split": "Teilen",
   "Trim": "Zuschneiden",
-  "A split entry changed. Select the entries and merge again.": "Ein geteilter Eintrag wurde geändert. Wähle die Einträge aus und füge sie erneut zusammen."
+  "A split entry changed. Select the entries and merge again.": "Ein geteilter Eintrag wurde geändert. Wähle die Einträge aus und füge sie erneut zusammen.",
+  "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.": "Aus deinen Änderungen und Prüfentscheidungen in dieser Kampagne lernen. Pausiere eine Schreibweise, um den Verlauf zu behalten und Vorschläge auszusetzen.",
+  "Edits {edits} · Accepted {accepted} · Dismissed {rejections}": "Änderungen {edits} · Angenommen {accepted} · Abgelehnt {rejections}",
+  "Spelling score {score}%": "Schreibweise {score} %",
+  "Similar sound": "Ähnlicher Klang",
+  "Nearby mention": "In der Nähe erwähnt",
+  "Scene participant": "In der Szene anwesend",
+  "Campaign vocabulary": "Kampagnenbegriffe"
 }

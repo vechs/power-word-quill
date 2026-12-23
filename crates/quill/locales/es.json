@@ -926,5 +926,12 @@
   "Confidence": "Confianza",
   "Split": "Dividir",
   "Trim": "Recortar",
-  "A split entry changed. Select the entries and merge again.": "Una entrada dividida ha cambiado. Selecciona las entradas y combínalas de nuevo."
+  "A split entry changed. Select the entries and merge again.": "Una entrada dividida ha cambiado. Selecciona las entradas y combínalas de nuevo.",
+  "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.": "Aprende de tus correcciones y decisiones de revisión en esta campaña. Pausa una grafía para conservar su historial sin que se sugiera.",
+  "Edits {edits} · Accepted {accepted} · Dismissed {rejections}": "Ediciones {edits} · Aceptadas {accepted} · Rechazadas {rejections}",
+  "Spelling score {score}%": "Puntuación ortográfica {score} %",
+  "Similar sound": "Sonido similar",
+  "Nearby mention": "Mención cercana",
+  "Scene participant": "Participante en la escena",
+  "Campaign vocabulary": "Vocabulario de la campaña"
 }
