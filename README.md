@@ -77,7 +77,7 @@ rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 
 Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash tests/build/check.sh` to verify the archives.
 
-See [Apple Development signing](docs/development/signing.md), [Linux runtime packages](docs/platforms/linux.md) and the [developer guide](docs/development/build.md).
+See [macOS signing options](docs/development/signing.md), [Linux runtime packages](docs/platforms/linux.md) and the [developer guide](docs/development/build.md).
 
 ## License
 

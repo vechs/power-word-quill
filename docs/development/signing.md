@@ -1,19 +1,97 @@
 # Signing on macOS
 
-The GPUI app uses the bundle identifier `local.powerwordquill`. The GPUI build has a dedicated path at `dist/macos-arm64/Power Word Quill.app` because macOS can associate an earlier preview's path with its retired identity. After upgrading, open the app from the new folder and approve its microphone permission if prompted. Keep one installed copy so macOS can find the correct app for **Quit & Reopen**. Archive old builds as ZIP files. Even a renamed folder can still contain a macOS app bundle.
+You can [build from source](build.md) without setting up a certificate. On a fresh Mac with no development identity, the build uses an ad hoc signature. If macOS asks for microphone access after each rebuild, choose a stable identity once and reuse it. The app’s [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) tells macOS how to recognise a new build. An ad hoc signature ties that check to a particular binary.
 
-macOS uses the app's [code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) to recognize permission grants across builds. With ad hoc signing that identity can change each time the binary changes, even in the same folder.
+- **Already using Xcode?** Create an **Apple Development** certificate in **Xcode → Settings → Apple Accounts → Manage Certificates → +**. The build automatically selects a single valid Apple Development identity. With multiple identities, [choose one by fingerprint](#select-the-identity).
+- **Building only on your own Mac?** The optional [self-signed setup](#create-a-local-signing-identity) below works with Command Line Tools and requires no Apple Developer membership. It was tested across two different builds on the same Mac. macOS controls the final permission decision.
+- **Distributing to other people?** Keep your local identity private. [Apple’s signing guide](https://developer.apple.com/library/archive/technotes/tn2206/_index.html) explains the limits of self-signed identities. For public distribution outside the Mac App Store, see [Developer ID and notarization](https://developer.apple.com/developer-id/).
 
-For local development, create an **Apple Development** certificate once in **Xcode → Settings → Apple Accounts → Manage Certificates → +**. The build automatically uses a single valid Apple Development identity to sign the app and its nested code. If several are available, select one consistently by the 40-character fingerprint printed by the first command below.
+## Create a local signing identity
+
+Run this **once** in Terminal using zsh or Bash, as your normal user. It creates a ten-year certificate for code signing and imports its private key into your login Keychain as non-exportable. The only tool granted access at import is Apple's `codesign`. Trust applies to code signing in your user account. Never run this with `sudo` or trust someone else's certificate.
+
+Choose a temporary **export password** when OpenSSL asks, confirm it, then enter that same password in the Keychain import dialog. macOS may separately ask you to authenticate the trust change. The temporary files are removed when the block exits.
+
+```bash
+(
+  set -eu
+  umask 077
+  name="Power Word Quill Local Development"
+  login="$HOME/Library/Keychains/login.keychain-db"
+  if /usr/bin/security find-certificate -c "$name" "$login" >/dev/null 2>&1; then
+    echo "Certificate already exists. Check the identity before continuing."
+    exit 1
+  fi
+
+  work=$(mktemp -d /private/tmp/pwq-signing.XXXXXXXX)
+  trap '/bin/rm -rf "$work"' EXIT
+  cd "$work"
+  cat > request.cnf <<'EOF'
+[req]
+distinguished_name = subject
+prompt = no
+x509_extensions = signing
+[subject]
+CN = Power Word Quill Local Development
+[signing]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+subjectKeyIdentifier = hash
+EOF
+
+  secret=$(/usr/bin/openssl rand -hex 32)
+  /usr/bin/openssl req -new -newkey rsa:3072 -x509 -days 3650 -sha256 \
+    -config request.cnf -keyout private.pem -out public.pem \
+    -passout fd:3 3<<<"$secret"
+  /usr/bin/openssl pkcs12 -export -name "$name" -inkey private.pem \
+    -in public.pem -out identity.p12 -passin fd:3 3<<<"$secret"
+  unset secret
+  /usr/bin/openssl x509 -in public.pem -outform DER -out public.cer
+  /usr/bin/security import identity.p12 -k "$login" -f pkcs12 \
+    -x -T /usr/bin/codesign
+  /usr/bin/security add-trusted-cert -r trustRoot -p codeSign \
+    -k "$login" public.cer
+)
+```
+
+## Select the identity
+
+List the valid identities and copy the 40-character fingerprint next to **Power Word Quill Local Development** or your chosen Apple Development certificate.
 
 ```sh
 security find-identity -v -p codesigning
-export PWQ_SIGN_IDENTITY="REPLACE_WITH_CERTIFICATE_FINGERPRINT"
-./scripts/build.sh macos-arm64
 ```
 
-Quit the app before replacing a local build. After an ad hoc rebuild, macOS may ask again for microphone access. On macOS 15.2 or later, use **Capture** to authorize a fresh selection. There is no need to remove or re-add a screen privacy entry. The app never resets privacy settings.
+Add the following line to your own `~/.zprofile` for zsh login shells, replacing the placeholder. If Home Manager manages your shell files, use a writable login profile or your shell configuration source. Keep this preference outside the checkout. Only the public fingerprint goes in the profile.
 
-With no development identity, a fresh build falls back to ad hoc signing with a warning. An invalid explicit fingerprint stops the build. To deliberately use ad hoc signing, set `PWQ_SIGN_IDENTITY=-`.
+```sh
+export PWQ_SIGN_IDENTITY="REPLACE_WITH_CERTIFICATE_FINGERPRINT"
+```
 
-Launch with `open "dist/macos-arm64/Power Word Quill.app"`. For an isolated library, run `CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/macos-arm64/Power Word Quill.app/Contents/MacOS/PowerWordQuill"`. FFmpeg source and notices are under `Contents/Resources/FFmpeg`.
+Open a new login shell, or run the same export in the current shell. If you build from an IDE or a non-login shell, make sure its environment also contains the variable. An invalid explicit fingerprint stops the build before it replaces the app.
+
+## Verify two consecutive builds
+
+Quit Power Word Quill before rebuilding. From the repository root, run these commands, open the app and approve microphone access if prompted. No recording is needed.
+
+```sh
+./scripts/build.sh macos-arm64
+app="dist/macos-arm64/Power Word Quill.app"
+codesign --verify --deep --strict "$app"
+codesign -dvvv -r- "$app"
+codesign -dvvv -r- "$app/Contents/MacOS/power-word-quill-media"
+open "$app"
+```
+
+Quit the app and repeat the commands after your next code change. The app and helper have distinct identifiers, `local.powerwordquill` and `local.powerwordquill.media`. With the local certificate, each `designated =>` line should still match its previous identifier and certificate fingerprint even when the `CDHash` changes. The second launch should retain microphone approval.
+
+Keep one installed copy at the build path so **Quit & Reopen** finds the right bundle. Store older builds as ZIPs. On macOS 15.2 and later, **Capture** opens the system picker for a fresh Discord selection. This is separate from microphone access. Leave existing privacy grants in place.
+
+## Troubleshooting
+
+- **Certificate missing from the valid list?** Run `security find-identity -p codesigning` without `-v`. If your own certificate shows `CSSMERR_TP_NOT_TRUSTED` after a cancelled prompt, open that certificate in **Keychain Access → login → My Certificates**. Expand **Trust**, change only **Code Signing** to **Always Trust**, then close and authenticate. [Apple’s Keychain guide](https://support.apple.com/guide/keychain-access/change-the-trust-settings-of-a-certificate-kyca11871/mac) describes these settings. Check the valid list again.
+- **Still seeing an ad hoc signature?** Check `printenv PWQ_SIGN_IDENTITY` in the shell running the build. A value of `-` explicitly requests ad hoc signing. Changing identities, including switching to a downloaded release, can cause another microphone prompt.
+- **Want to stop using the local identity?** Remove the export from your profile and run `unset PWQ_SIGN_IDENTITY`. To deliberately replace a signed build with an ad hoc one, run `PWQ_SIGN_IDENTITY=- ./scripts/build.sh macos-arm64`. You can revert the certificate’s Code Signing trust in Keychain Access if you retire it.
+
+For an isolated library, run `CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/macos-arm64/Power Word Quill.app/Contents/MacOS/PowerWordQuill"`. Preview launches check permission passively, so use a normal launch for the first approval. FFmpeg source and notices are under `Contents/Resources/FFmpeg`.
