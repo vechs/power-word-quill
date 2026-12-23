@@ -550,6 +550,7 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
             name: "Imported transcripts".into(),
             server_name: "Imported".into(),
             channel_members: vec![],
+            gm: None,
             default_actors: BTreeMap::new(),
         },
         actors: vec![],

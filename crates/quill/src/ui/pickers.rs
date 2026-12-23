@@ -454,7 +454,7 @@ impl Desktop {
                 let message = if picker.cursor.actor_filter.is_some() {
                     tr("No matching actors")
                 } else {
-                    tr("Add channel members in Campaign Settings.")
+                    tr("Add speakers in Campaign Settings.")
                 };
                 list.child(label(message).p_2().whitespace_normal())
             })

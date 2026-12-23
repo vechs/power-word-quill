@@ -150,6 +150,7 @@ enum Dialog {
         vault: Field,
         member: Field,
         members: Vec<(String, Field)>,
+        gm: Option<String>,
     },
     Edit {
         id: Uuid,
@@ -1211,6 +1212,7 @@ impl Desktop {
             cx,
         );
         let member = field("", cx);
+        let gm = existing.and_then(|c| c.gm.clone());
         let members = existing
             .map(|campaign| {
                 campaign
@@ -1250,6 +1252,7 @@ impl Desktop {
             name,
             server,
             member,
+            gm,
             members,
         });
         cx.notify();
@@ -1269,6 +1272,7 @@ impl Desktop {
             server,
             vault,
             member,
+            gm,
             members,
             ..
         }) = &self.dialog
@@ -1308,8 +1312,17 @@ impl Desktop {
         }
         let has_members = !names.is_empty();
         let root = &self.settings.root;
-        let update =
-            |id| campaigns::update_roster(root, id, name, server, names, Some(&default_actors));
+        let update = |id| {
+            campaigns::update_speakers(
+                root,
+                id,
+                name,
+                server,
+                names,
+                &default_actors,
+                gm.as_deref(),
+            )
+        };
         let result = if let Some(id) = existing {
             update(*id)
         } else {
@@ -4039,6 +4052,7 @@ impl Desktop {
                 server,
                 vault,
                 member,
+                gm,
                 members,
                 ..
             } => {
@@ -4061,7 +4075,10 @@ impl Desktop {
                     .child(self.path_row(PathTarget::Vault, vault, cx))
                     .child(label(tr("Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.")).whitespace_normal())
                     .child(foundry.configure(cx))
-                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Channel members")))
+                    .child(div().flex().items_center().gap_2().font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(div().w(px(34.)).flex_none().text_center().child(tr("GM")))
+                        .child(div().w(px(140.)).flex_none().child(tr("Speaker")))
+                        .child(div().min_w_0().child(tr("Default Actor"))))
                     .when(!members.is_empty(), |form| form.child(
                         div()
                             .id("campaign-members")
@@ -4077,6 +4094,26 @@ impl Desktop {
                                     .justify_between()
                                     .items_center()
                                     .gap_2()
+                                    .child({
+                                        let selected=gm.as_ref()==Some(member);
+                                        div().w(px(34.)).flex_none().flex().justify_center().child(
+                                            control(SharedString::from(format!("gm-{index}")))
+                                                .role(Role::CheckBox)
+                                                .aria_toggled(selected.into())
+                                                .aria_label(crate::i18n::tr_format!("GM · {member}", [member]))
+                                                .size(px(18.)).p_0().rounded_sm()
+                                                .flex().justify_center().items_center()
+                                                .border_1().border_color(color(if selected {ACCENT} else {MUTED}))
+                                                .bg(color(if selected {ACCENT} else {BACKGROUND}))
+                                                .when(selected, |b| b.child(glyph("check.svg",14.,BACKGROUND)))
+                                                .on_click(cx.listener(move |v,_,_,cx| {
+                                                    if let Some(Dialog::Campaign{gm,members,..})=&mut v.dialog
+                                                        && let Some((member,_))=members.get(index) {
+                                                        *gm=(gm.as_ref()!=Some(member)).then(||member.clone());
+                                                        cx.notify();
+                                                    }
+                                                })))
+                                    })
                                     .child(div().w(px(140.)).flex_none().whitespace_normal().child(member.clone()))
                                     .child(
                                         input(
@@ -4092,13 +4129,14 @@ impl Desktop {
                                         tool_button(
                                             SharedString::from(format!("remove-member-{index}")),
                                             "remove.svg",
-                                            tr("Remove channel member"),
+                                            tr("Remove speaker"),
                                         )
                                             .on_click(cx.listener(move |v, _, _, cx| {
-                                                if let Some(Dialog::Campaign { members, .. }) =
+                                                if let Some(Dialog::Campaign { members, gm, .. }) =
                                                     &mut v.dialog
                                                 {
-                                                    members.remove(index);
+                                                    let (removed,_)=members.remove(index);
+                                                    if gm.as_ref()==Some(&removed) { *gm=None; }
                                                 }
                                                 cx.notify();
                                             })),
@@ -4112,7 +4150,7 @@ impl Desktop {
                             .gap_2()
                             .child(input("new-member", member, tr("Display name in Discord")).flex_1().min_w_0())
                             .child(
-                                tool_button("add-member", "add.svg", tr("Add channel member"))
+                                tool_button("add-member", "add.svg", tr("Add speaker"))
                                     .on_click(cx.listener(|v, _, _, cx| {
                                         if let Some(Dialog::Campaign {
                                             member, members, ..

@@ -26,6 +26,9 @@ pub struct Campaign {
     /// Canonical Discord speaker names.
     #[serde(default)]
     pub channel_members: Vec<String>,
+    /// The campaign's single designated game master, if selected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gm: Option<String>,
     /// Initial actor assignments keyed by speaker.
     #[serde(default)]
     pub default_actors: std::collections::BTreeMap<String, String>,
@@ -162,6 +165,7 @@ pub fn create(root: &Path, name: &str, server_name: &str) -> StorageResult<Campa
         name: name.to_owned(),
         server_name: server_name.to_owned(),
         channel_members: Vec::new(),
+        gm: None,
         default_actors: Default::default(),
     };
     catalog.campaigns.push(campaign.clone());
@@ -197,6 +201,48 @@ pub fn update_roster(
     server_name: &str,
     members: Vec<String>,
     default_actors: Option<&std::collections::BTreeMap<String, String>>,
+) -> StorageResult<Campaign> {
+    save_roster(root, id, name, server_name, members, default_actors, None)
+}
+
+/// Save all roster assignments, replacing any previous game master.
+///
+/// # Errors
+/// Reports the same validation and storage failures as [`update_roster`].
+pub fn update_speakers(
+    root: &Path,
+    id: Uuid,
+    name: &str,
+    server_name: &str,
+    members: Vec<String>,
+    default_actors: &std::collections::BTreeMap<String, String>,
+    gm: Option<&str>,
+) -> StorageResult<Campaign> {
+    save_roster(
+        root,
+        id,
+        name,
+        server_name,
+        members,
+        Some(default_actors),
+        Some(gm),
+    )
+}
+
+fn canonical_member(members: &[String], requested: Option<&str>) -> Option<String> {
+    let key = folded(requested?);
+    members.iter().find(|name| folded(name) == key).cloned()
+}
+
+fn save_roster(
+    root: &Path,
+    id: Uuid,
+    name: &str,
+    server_name: &str,
+    members: Vec<String>,
+    default_actors: Option<&std::collections::BTreeMap<String, String>>,
+    // A roster-only edit preserves the current GM. An explicit empty selection clears it.
+    gm: Option<Option<&str>>,
 ) -> StorageResult<Campaign> {
     let name = name.trim();
     let server_name = server_name.trim();
@@ -252,6 +298,10 @@ pub fn update_roster(
         id,
         name: name.to_owned(),
         server_name: server_name.to_owned(),
+        gm: canonical_member(
+            &channel_members,
+            gm.unwrap_or(catalog.campaigns[index].gm.as_deref()),
+        ),
         channel_members,
         default_actors,
     };
@@ -404,6 +454,7 @@ pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> Stor
                     name: LEGACY_NAME.into(),
                     server_name: LEGACY_SERVER.into(),
                     channel_members: Vec::new(),
+                    gm: None,
                     default_actors: Default::default(),
                 };
                 catalog.campaigns.push(campaign.clone());
@@ -561,6 +612,7 @@ pub(crate) fn install_import(
         return Err(invalid("The imported campaign has no Discord server name."));
     }
     let mut catalog = Catalog::read(root)?;
+    campaign.gm = canonical_member(&campaign.channel_members, campaign.gm.as_deref());
     campaign.id = Uuid::new_v4();
     let base = campaign.name.clone();
     let mut number = 1;
@@ -652,6 +704,34 @@ mod tests {
         let campaign = create(root, "Table One", "Server")?;
         assert!(create(root, "table one", "Server").is_err());
         assert_eq!(load(root)?, vec![campaign]);
+        Ok(())
+    }
+
+    #[test]
+    fn game_master_follows_the_roster_and_can_be_reassigned() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let original = create(root, "Library", "Club")?;
+        let save = |gm: Option<&str>| {
+            update_speakers(
+                root,
+                original.id,
+                "Library",
+                "Club",
+                vec!["Sam".into(), "Pat".into()],
+                &Default::default(),
+                gm,
+            )
+        };
+        assert_eq!(save(Some(" pat "))?.gm.as_deref(), Some("Pat"));
+        assert_eq!(save(Some("Sam"))?.gm.as_deref(), Some("Sam"));
+        assert_eq!(load(root)?[0].gm.as_deref(), Some("Sam"));
+        assert_eq!(save(None)?.gm, None);
+        save(Some("Sam"))?;
+        assert_eq!(
+            update(root, original.id, "Library", "Club", vec!["Pat".into()])?.gm,
+            None
+        );
         Ok(())
     }
 

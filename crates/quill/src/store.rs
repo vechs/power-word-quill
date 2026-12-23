@@ -1707,6 +1707,15 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let root = directory.path();
         let campaign = campaigns::create(root, "Adventure", "The Table")?;
+        let campaign = campaigns::update_speakers(
+            root,
+            campaign.id,
+            &campaign.name,
+            &campaign.server_name,
+            vec!["A".into()],
+            &Default::default(),
+            Some("A"),
+        )?;
         let source = Library {
             folder: root.join(&campaign.name).join(".callnotes"),
         };
@@ -1763,6 +1772,7 @@ mod tests {
         )?;
         let dest = root.join("fresh");
         let result = transfer::import(&dest, &path)?;
+        assert_eq!(result.campaign.gm.as_deref(), Some("A"));
         let imported = Library {
             folder: dest.join(result.campaign.name).join(".callnotes"),
         };
