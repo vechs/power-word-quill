@@ -1538,9 +1538,7 @@ impl Desktop {
                 self.mic_error = None;
                 self.mic_voice = None;
             }
-            if self.settings.large_dialogue != settings.large_dialogue
-                || self.settings.language != settings.language
-            {
+            if self.settings.language != settings.language {
                 self.invalidate_passages();
             }
             i18n::select(&settings.language);
@@ -2210,9 +2208,8 @@ impl Desktop {
                         )
                         .child(
                             div()
-                                .when(self.settings.large_dialogue, |row| {
-                                    row.text_size(px(19.)).line_height(px(27.))
-                                })
+                                .text_size(px(14. * self.timeline.text_scale()))
+                                .line_height(px(19. * self.timeline.text_scale()))
                                 .whitespace_normal()
                                 .child(line.text.clone()),
                         )
@@ -2832,46 +2829,62 @@ impl Desktop {
                                 tool_button("preferences", "settings.svg", tr("Settings"))
                                     .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
                             )
-                            .child({
-                                // Reserve a fixed place even before the first campaign exists.
-                                let active = self.current_campaign().map(|campaign| campaign.id);
-                                let help = if active.is_some() {
-                                    tr("Edit campaign")
-                                } else {
-                                    tr("Create or choose a campaign first.")
-                                };
-                                control("edit-campaign")
-                                    .flex_none()
-                                    .size(px(26.))
-                                    .p_0()
+                            .child(
+                                div()
                                     .flex()
                                     .items_center()
-                                    .justify_center()
-                                    .aria_label(tr("Edit campaign"))
-                                    .aria_disabled(active.is_none())
-                                    .tab_stop(active.is_some())
-                                    .child(glyph(
-                                        "edit.svg",
-                                        18.,
-                                        if active.is_some() { ACCENT } else { MUTED },
-                                    ))
-                                    .tooltip(move |_, cx| {
-                                        cx.new(|_| ReferenceTooltip(help.into())).into()
-                                    })
-                                    .when(active.is_none(), |button| {
-                                        button.cursor_default().opacity(0.65)
-                                    })
-                                    .when_some(active, |button, id| {
-                                        button.on_click(cx.listener(move |v, _, window, cx| {
-                                            v.campaign_dialog(Some(id), window, cx)
-                                        }))
-                                    })
-                            })
-                            .child(self.picker(
-                                Menu::Campaigns,
-                                picker_button("campaign", campaign.to_owned()).max_w(px(220.)),
-                                cx,
-                            ))
+                                    .gap(px(2.))
+                                    .child(
+                                        self.picker(
+                                            Menu::Campaigns,
+                                            picker_button("campaign", campaign.to_owned())
+                                                .rounded_r_none()
+                                                .h(px(24.))
+                                                .max_w(px(220.)),
+                                            cx,
+                                        ),
+                                    )
+                                    .child({
+                                        // Reserve a fixed place even before the first campaign exists.
+                                        let active =
+                                            self.current_campaign().map(|campaign| campaign.id);
+                                        let help = if active.is_some() {
+                                            tr("Edit campaign")
+                                        } else {
+                                            tr("Create or choose a campaign first.")
+                                        };
+                                        control("edit-campaign")
+                                            .flex_none()
+                                            .rounded_l_none()
+                                            .w(px(27.))
+                                            .h(px(24.))
+                                            .p_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .aria_label(tr("Edit campaign"))
+                                            .aria_disabled(active.is_none())
+                                            .tab_stop(active.is_some())
+                                            .child(glyph(
+                                                "edit.svg",
+                                                18.,
+                                                if active.is_some() { ACCENT } else { MUTED },
+                                            ))
+                                            .tooltip(move |_, cx| {
+                                                cx.new(|_| ReferenceTooltip(help.into())).into()
+                                            })
+                                            .when(active.is_none(), |button| {
+                                                button.cursor_default().opacity(0.65)
+                                            })
+                                            .when_some(active, |button, id| {
+                                                button.on_click(cx.listener(
+                                                    move |v, _, window, cx| {
+                                                        v.campaign_dialog(Some(id), window, cx)
+                                                    },
+                                                ))
+                                            })
+                                    }),
+                            )
                             .child(self.theme_toggle(cx))
                             .when(locked, shield),
                     )
@@ -3523,16 +3536,8 @@ impl Desktop {
                 div()
                     .id(SharedString::from(format!("passage-{id}")))
                     .child(field_view(&selected_text, "", true, true))
-                    .text_size(px(if self.settings.large_dialogue {
-                        19.
-                    } else {
-                        14.
-                    }))
-                    .line_height(px(if self.settings.large_dialogue {
-                        27.
-                    } else {
-                        19.
-                    }))
+                    .text_size(px(14. * self.timeline.text_scale()))
+                    .line_height(px(19. * self.timeline.text_scale()))
                     .w_full()
                     .min_h(px(19.))
                     // The speaker, actor and action controls must never arm the hold timer.
@@ -3690,29 +3695,10 @@ impl Desktop {
         let id = line.id;
         let multi = self.selection.active();
         let speech = line.foundry.is_none();
+        let selected = self.selection.contains(id);
+        let (above, below) = self.selection.adjacent(&self.timeline.rows, index);
         let body = if let Some(event) = &line.foundry {
             self.foundry_card(line, event, cx)
-        } else if multi {
-            div()
-                .px_3()
-                .py_2()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(label(format!(
-                    "{}  ·  {}  ·  {}",
-                    store::clock(line.time),
-                    line.speaker,
-                    line.actor.as_deref().unwrap_or_else(|| tr("No actor"))
-                )))
-                .child(
-                    div()
-                        .when(self.settings.large_dialogue, |row| {
-                            row.text_size(px(19.)).line_height(px(27.))
-                        })
-                        .whitespace_normal()
-                        .child(line.text.clone()),
-                )
         } else {
             self.transcript_row(line, cx)
         };
@@ -3724,88 +3710,148 @@ impl Desktop {
                     .aria_position_in_set(index + 1)
                     .aria_size_of_set(self.timeline.rows.len())
                     .aria_label(format!("{} · {}", line.speaker, store::clock(line.time)))
-                    .when(multi && speech, |row| {
-                        row.aria_selected(self.selection.contains(id))
-                            .capture_any_mouse_down(cx.listener(move |view, event, window, cx| {
-                                view.selection_press(id, event, window, cx)
-                            }))
+                    .when(speech, |row| row.aria_selected(selected))
+                    .when(speech && !multi, |row| {
+                        row.capture_any_mouse_down(cx.listener(move |view, event, window, cx| {
+                            view.selection_press(id, event, window, cx)
+                        }))
                     })
                     .flex_none()
-                    .bg(color(PANEL))
+                    .relative()
+                    .bg(if selected {
+                        color(SELECTED)
+                    } else {
+                        color(PANEL)
+                    })
                     .border_x_1()
-                    .when(first || multi, |row| row.border_t_1())
-                    .border_color(color(BORDER))
-                    .when(
-                        self.selection.contains(id) || self.find_result == Some(id),
-                        |row| {
-                            row.bg(color(SELECTED))
-                                .border_2()
-                                .border_color(color(ACCENT))
-                        },
-                    )
-                    .when(first && (index != 0 || date), |row| row.mt_1())
+                    .when(first, |row| {
+                        // Keep the group inset without breaking the selection outline.
+                        if selected {
+                            row.pt(px(1.))
+                        } else {
+                            row.border_t_1()
+                        }
+                    })
+                    .border_color(if selected {
+                        color(SELECTED)
+                    } else {
+                        color(BORDER)
+                    })
+                    .when(!multi && self.find_result == Some(id), |row| {
+                        row.bg(color(SELECTED))
+                            .border_2()
+                            .border_color(color(ACCENT))
+                    })
+                    .when(first && (index != 0 || date), |row| row.mt(px(4.)))
                     .when(!speech, |row| {
                         row.rounded_t_lg().border_color(color(FOUNDRY))
                     })
-                    .when(first && !multi && speech, |row| {
-                        row.rounded_t_lg().child(self.speaker_header(line, cx))
+                    .when(first && speech, |row| {
+                        row.when(!selected || !above, |r| r.rounded_t_lg())
+                            .child(self.speaker_header(line, cx))
                     })
-                    .when(last, |row| row.rounded_b_lg().border_b_1())
-                    .child(body),
+                    .when(last, |row| {
+                        if selected {
+                            row.pb(px(1.)).when(!below, |r| r.rounded_b_lg())
+                        } else {
+                            row.rounded_b_lg().border_b_1()
+                        }
+                    })
+                    .child(body)
+                    .when(multi && speech, |row| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .block_mouse_except_scroll()
+                                .capture_any_mouse_down(cx.listener(move |v, event, window, cx| {
+                                    v.selection_press(id, event, window, cx)
+                                }))
+                                .when(selected, |overlay| {
+                                    overlay
+                                        .border_x_2()
+                                        .border_color(color(ACCENT))
+                                        .when(!above, |s| s.border_t_2().rounded_t_lg())
+                                        .when(!below, |s| s.border_b_2().rounded_b_lg())
+                                }),
+                        )
+                    }),
             ),
         );
-        if !multi && index + 1 < self.timeline.rows.len() {
+        if index + 1 < self.timeline.rows.len() {
+            let joins = selected && below;
+            let next_first = self.timeline.rows[index + 1].first;
             rows.push(
                 div()
                     .flex_none()
                     .h(px(10.))
-                    .when(!last, |row| {
+                    .when(!last && !joins, |row| {
                         row.bg(color(PANEL))
                             .border_x_1()
                             .border_color(color(BORDER))
+                    })
+                    .when(joins, |row| {
+                        row.bg(color(SELECTED))
+                            .border_x_1()
+                            .border_color(color(SELECTED))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .border_x_2()
+                                    .border_color(color(ACCENT))
+                                    .when(next_first, |d| d.bottom(px(-4.)).bg(color(SELECTED))),
+                            )
                     })
                     .relative()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .top(px(4.))
-                            .h(px(1.))
-                            .bg(color(BORDER)),
-                    )
-                    .children(["left", "right"].into_iter().map(|side| {
-                        div()
-                            .id(SharedString::from(format!("manual-{side}-{}", line.id)))
-                            .role(Role::Button)
-                            .aria_label(tr("Add Manual Entry"))
-                            .focusable()
-                            .tab_stop(true)
-                            .cursor_pointer()
-                            .w(px(24.))
-                            .h(px(10.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(gpui::rgba(0xffffff00))
-                            .hover(|style| {
-                                style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
-                            })
-                            .focus_visible(|style| {
-                                style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
-                            })
-                            .child("+")
-                            .on_click(cx.listener({
-                                let id = line.id;
-                                move |view, _, _, cx| {
-                                    view.add_manual_entry(id, None, cx);
-                                }
-                            }))
-                    })),
+                    .when(!joins, |row| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .top(px(4.))
+                                .h(px(1.))
+                                .bg(color(BORDER)),
+                        )
+                    })
+                    .children(
+                        ["left", "right"]
+                            .into_iter()
+                            .filter(|_| !multi)
+                            .map(|side| {
+                                div()
+                                    .id(SharedString::from(format!("manual-{side}-{}", line.id)))
+                                    .role(Role::Button)
+                                    .aria_label(tr("Add Manual Entry"))
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .cursor_pointer()
+                                    .w(px(24.))
+                                    .h(px(10.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(gpui::rgba(0xffffff00))
+                                    .hover(|style| {
+                                        style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
+                                    })
+                                    .focus_visible(|style| {
+                                        style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
+                                    })
+                                    .child("+")
+                                    .on_click(cx.listener({
+                                        let id = line.id;
+                                        move |view, _, _, cx| {
+                                            view.add_manual_entry(id, None, cx);
+                                        }
+                                    }))
+                            }),
+                    ),
             );
         }
         div().w_full().flex().flex_col().children(rows)

@@ -93,7 +93,9 @@ pub struct Settings {
     pub language: String,
     pub imperial_units: bool,
     pub high_contrast: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub large_dialogue: bool,
+    pub transcript_zoom: Option<u16>,
     pub keep_notices: bool,
     pub reduce_motion: bool,
     pub colour_theme: String,
@@ -122,6 +124,14 @@ pub struct Settings {
     pub playback_backward: u64,
 }
 
+impl Settings {
+    pub fn dialogue_zoom(&self) -> u16 {
+        self.transcript_zoom
+            .unwrap_or(if self.large_dialogue { 135 } else { 100 })
+            .clamp(75, 200)
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -130,6 +140,7 @@ impl Default for Settings {
             imperial_units: false,
             high_contrast: false,
             large_dialogue: false,
+            transcript_zoom: None,
             keep_notices: false,
             reduce_motion: false,
             colour_theme: String::new(),
@@ -1428,6 +1439,18 @@ mod tests {
         );
         assert_eq!(loaded.last_campaign, Some(a));
         Ok(())
+    }
+
+    #[test]
+    fn old_dialogue_preference_and_zoom_limits() {
+        let mut old: Settings =
+            serde_json::from_value(json!({"largeDialogue":true})).expect("legacy settings");
+        assert_eq!(old.dialogue_zoom(), 135);
+        old.transcript_zoom = Some(10);
+        assert_eq!(old.dialogue_zoom(), 75);
+        old.transcript_zoom = Some(500);
+        assert_eq!(old.dialogue_zoom(), 200);
+        assert_eq!(Settings::default().dialogue_zoom(), 100);
     }
 
     fn line(session: Uuid) -> Line {

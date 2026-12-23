@@ -12,6 +12,15 @@ impl Selection {
         self.anchor.is_some()
     }
 
+    pub(super) fn adjacent(&self, rows: &[timeline::Row], index: usize) -> (bool, bool) {
+        let row = rows[index];
+        let above = !row.date && index > 0 && self.contains(rows[index - 1].id);
+        let below = rows
+            .get(index + 1)
+            .is_some_and(|r| !r.date && self.contains(r.id));
+        (above, below)
+    }
+
     pub(super) fn contains(&self, id: Uuid) -> bool {
         self.ids.contains(&id)
     }
@@ -137,10 +146,16 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if event.button != MouseButton::Left
-            || !self.selection.active()
+            || (!event.modifiers.shift && !self.selection.active())
             || self.dialog.is_some()
             || self.review_queue.is_some()
         {
+            return;
+        }
+        if !self.selection.active() {
+            self.start_selection(Some(id), window, cx);
+            window.prevent_default();
+            cx.stop_propagation();
             return;
         }
         self.selection.click(
@@ -150,6 +165,7 @@ impl Desktop {
             &self.visible_ids(),
         );
         self.menu = None;
+        window.prevent_default();
         window.focus(&self.focus, cx);
         cx.stop_propagation();
         cx.notify();
@@ -277,6 +293,29 @@ mod tests {
         assert_eq!(selection.ids, BTreeSet::from([ids[1]]));
         selection.click(ids[0], false, false, &ids);
         assert_eq!(selection.ids, BTreeSet::from([ids[0]]));
+    }
+
+    #[test]
+    fn outlines_join_across_speakers_but_stop_at_gaps_and_dates() {
+        let mut rows: Vec<_> = (0..5)
+            .map(|index| timeline::Row {
+                index,
+                id: Uuid::new_v4(),
+                first: true,
+                last: true,
+                date: false,
+            })
+            .collect();
+        rows[2].date = true;
+        let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
+        let mut selection = Selection::default();
+        selection.begin(ids[0]);
+        selection.click(ids[2], false, true, &ids);
+        selection.click(ids[4], true, false, &ids);
+        assert_eq!(selection.adjacent(&rows, 0), (false, true));
+        assert_eq!(selection.adjacent(&rows, 1), (true, false));
+        assert_eq!(selection.adjacent(&rows, 2), (false, false));
+        assert_eq!(selection.adjacent(&rows, 4), (false, false));
     }
 
     #[test]

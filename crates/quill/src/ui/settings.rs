@@ -100,7 +100,7 @@ pub(super) fn setting_group(title: &'static str) -> Div {
         .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
 }
 
-pub(super) fn setting_row(title: &'static str, content: impl IntoElement) -> Div {
+pub(super) fn setting_row(title: impl IntoElement, content: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_none()
@@ -318,16 +318,10 @@ impl Desktop {
 
     fn accessibility_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
         type Toggle = fn(&mut Settings) -> &mut bool;
-        let options: [(&str, &str, bool, Toggle); 4] = [
+        let options: [(&str, &str, bool, Toggle); 3] = [
             ("contrast", tr("High contrast"), draft.high_contrast, |s| {
                 &mut s.high_contrast
             }),
-            (
-                "large-dialogue",
-                tr("Larger transcript text"),
-                draft.large_dialogue,
-                |s| &mut s.large_dialogue,
-            ),
             (
                 "keep-notices",
                 tr("Keep notices visible"),
@@ -341,8 +335,46 @@ impl Desktop {
                 |s| &mut s.reduce_motion,
             ),
         ];
-        setting_group(tr("Accessibility")).children(options.into_iter().map(
-            |(id, label, enabled, toggle)| {
+        let percent = draft.dialogue_zoom();
+        let zoom = |increase: bool| {
+            let limit = if increase { 200 } else { 75 };
+            let enabled = percent != limit;
+            button(
+                ("dialogue-zoom", usize::from(increase)),
+                if increase { "+" } else { "−" },
+            )
+            .aria_label(if increase {
+                tr("Zoom in")
+            } else {
+                tr("Zoom out")
+            })
+            .aria_disabled(!enabled)
+            .tab_stop(enabled)
+            .when(!enabled, |b| b.opacity(0.45).cursor_default())
+            .when(enabled, |b| {
+                b.on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                        draft.transcript_zoom =
+                            Some(if increase { percent + 5 } else { percent - 5 }.clamp(75, 200));
+                        draft.large_dialogue = false;
+                        cx.notify();
+                    }
+                }))
+            })
+        };
+        setting_group(tr("Accessibility"))
+            .child(setting_row(
+                tr("Transcript text zoom"),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap_2()
+                    .child(zoom(false))
+                    .child(div().w(px(52.)).text_center().child(format!("{percent}%")))
+                    .child(zoom(true)),
+            ))
+            .children(options.into_iter().map(|(id, label, enabled, toggle)| {
                 option_switch(id, label, enabled).on_click(cx.listener(move |v, _, _, cx| {
                     if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
                         let value = toggle(draft);
@@ -350,8 +382,7 @@ impl Desktop {
                         cx.notify();
                     }
                 }))
-            },
-        ))
+            }))
     }
 
     pub(super) fn settings_form(&self, cx: &Context<Self>) -> Div {
@@ -378,12 +409,14 @@ impl Desktop {
             SettingsPage::Hotkeys => self.hotkey_settings(draft, recorder, cx),
             SettingsPage::Theme => self.theme_settings(draft, custom_fields, cx),
             SettingsPage::General => form
+                .child(setting_group(tr("Localization"))
                 .child(setting_row(tr("Language"),self.picker(
                     Menu::Language,
                     picker_button("language", i18n::name(&draft.language)).w_full().justify_between(),
                     cx,
                 )))
-                .child(setting_row(tr("Measurement units"),div().flex().gap_1().children(
+                .child(setting_row(div().id("measurement-label").child(tr("Measurement units"))
+                    .tooltip(|_, cx| cx.new(|_| ReferenceTooltip(tr("Used for in-person table layouts.").into())).into()),div().flex().flex_wrap().gap_1().children(
                     [(false,tr("Metric (cm)")),(true,tr("Imperial (in)"))].into_iter().map(|(imperial,title)|{
                         let selected=draft.imperial_units==imperial;
                         button(("units",usize::from(imperial)),title).aria_selected(selected)
@@ -396,6 +429,7 @@ impl Desktop {
                             }))
                     })
                 )))
+                )
                 .child(self.accessibility_settings(draft,cx))
                 .child(
                     setting_group(tr("Transcript folder"))

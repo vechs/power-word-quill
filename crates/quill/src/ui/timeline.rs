@@ -20,7 +20,7 @@ pub(super) struct Timeline {
     dirty: bool,
     session: Option<Uuid>,
     query: String,
-    multi: bool,
+    zoom: u16,
     day: Option<chrono::NaiveDate>,
     source_len: usize,
     previous: Option<usize>,
@@ -50,6 +50,10 @@ fn matches_query(line: &Line, query: &str, references: &ReferenceLibrary) -> boo
 }
 
 impl Timeline {
+    pub fn text_scale(&self) -> f32 {
+        f32::from(self.zoom.max(75)) / 100.
+    }
+
     pub fn invalidate(&mut self) {
         self.dirty = true;
     }
@@ -132,17 +136,20 @@ impl Desktop {
         let timeline = &mut self.timeline;
         let scroll = &self.transcript_scroll;
         let filter_changed = timeline.session != self.session || search != timeline.query;
-        let multi = self.selection.active();
+        let zoom = match &self.dialog {
+            Some(Dialog::Settings { draft, .. }) => draft.dialogue_zoom(),
+            _ => self.settings.dialogue_zoom(),
+        };
+        if timeline.zoom != zoom {
+            timeline.zoom = zoom;
+            scroll.remeasure();
+            self.review_scroll.remeasure();
+        }
         let count = self.transcript.as_ref().map_or(0, |t| t.lines.len());
-        if timeline.dirty
-            || filter_changed
-            || timeline.multi != multi
-            || count != timeline.source_len
-        {
+        if timeline.dirty || filter_changed || count != timeline.source_len {
             let old_len = timeline.rows.len();
             if !timeline.dirty
                 && !filter_changed
-                && timeline.multi == multi
                 && count > timeline.source_len
                 && let Some(data) = &self.transcript
             {
@@ -157,7 +164,6 @@ impl Desktop {
                 let top_id = timeline.rows.get(anchor.item_ix).map(|r| r.id);
                 timeline.session = self.session;
                 timeline.query = search.to_owned();
-                timeline.multi = multi;
                 timeline.rebuild(self.transcript.as_ref(), &self.references);
                 scroll.reset_with_uniform_height(timeline.rows.len(), px(86.));
                 if !filter_changed && !timeline.rows.is_empty() {

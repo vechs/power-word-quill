@@ -353,8 +353,8 @@ impl Desktop {
             })
             .children(
                 [
-                    (false, tr("Dark"), "moon.svg"),
                     (true, tr("Light"), "sun.svg"),
+                    (false, tr("Dark"), "moon.svg"),
                 ]
                 .map(|(mode, title, icon)| {
                     let current = mode == light;
@@ -415,7 +415,7 @@ impl Desktop {
         icon_switch(
             "theme-switch",
             target,
-            light,
+            !light,
             Some(if light { "sun.svg" } else { "moon.svg" }),
         )
         .ml_1()
