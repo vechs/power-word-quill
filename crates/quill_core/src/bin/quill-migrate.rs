@@ -1,3 +1,5 @@
+//! Import legacy session archives into campaign storage.
+
 use quill_core::campaigns::{self, Campaign};
 use std::path::PathBuf;
 

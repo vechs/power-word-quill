@@ -131,8 +131,8 @@ mod tests {
         assert!((usage.sol_cost - 1.420004).abs() < 1e-9);
         let result = usage
             .finish("gpt-6.2-sol", Ok(json!({"answer":"Done."})))
-            .unwrap();
-        let answer = result["answer"].as_str().unwrap();
+            .expect("usage report");
+        let answer = result["answer"].as_str().expect("JSON string");
         assert!(answer.contains("20000 output tokens (16000 reasoning)"));
         assert!(answer.contains("$1.4200"));
     }
@@ -153,7 +153,7 @@ mod tests {
             }
             let error = usage
                 .finish(model, Err(invalid("Interrupted")))
-                .unwrap_err()
+                .expect_err("operation should fail")
                 .to_string();
             assert!(error.contains("Interrupted") && error.contains("100 input tokens"));
             assert!(!error.contains('$'));

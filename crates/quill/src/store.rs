@@ -195,9 +195,9 @@ impl Settings {
 
     pub fn set_vault(&mut self, campaign: Uuid, vault: Option<PathBuf>) {
         if let Some(path) = vault {
-            self.whisper_vaults.insert(campaign, path);
+            let _ = self.whisper_vaults.insert(campaign, path);
         } else {
-            self.whisper_vaults.remove(&campaign);
+            let _ = self.whisper_vaults.remove(&campaign);
         }
     }
 
@@ -432,7 +432,7 @@ impl AudioLookup<'_> {
                 } else {
                     archive::package(folder, id)
                 };
-                slot.insert(package.join("merged-session.json").try_exists()?);
+                let _ = slot.insert(package.join("merged-session.json").try_exists()?);
             }
             if self.merged[&id] {
                 return Ok(None);
@@ -529,10 +529,10 @@ impl Library {
                 continue;
             };
             if let Some(name) = read::<String>(&package.join("session-name.json"))? {
-                names.insert(id, name);
+                let _ = names.insert(id, name);
             }
             if let Some(merged) = read::<MergeMetadata>(&package.join("merged-session.json"))? {
-                sessions.insert(
+                let _ = sessions.insert(
                     id,
                     Session {
                         id,
@@ -543,7 +543,7 @@ impl Library {
                     },
                 );
             } else if let Some(start) = read(&package.join("recording-start.json"))? {
-                sessions.insert(
+                let _ = sessions.insert(
                     id,
                     Session {
                         id,
@@ -698,9 +698,9 @@ impl Library {
         let mut ids: BTreeSet<Uuid> = read(&file)?.unwrap_or_default();
         for id in entries {
             if binned {
-                ids.insert(id);
+                let _ = ids.insert(id);
             } else {
-                ids.remove(&id);
+                let _ = ids.remove(&id);
             }
         }
         write(&file, &ids)
@@ -804,7 +804,7 @@ impl Library {
         let mut writes = Vec::new();
         for (session, batch) in batches {
             let feed = Feed::open(self, session)?;
-            feed.read_cursor()?;
+            let _ = feed.read_cursor()?;
             writes.push((feed, batch));
         }
         for (mut feed, batch) in writes {
@@ -981,7 +981,7 @@ pub fn markdown(
                 let (document, section) = references.get(&citation)?;
                 let heading = markdown_text(&format!("{} · {}", document.title, section.heading));
                 let link = format!("[[#{heading}|{}]]", markdown_text(section.label()));
-                cited.insert(heading, section.preview());
+                let _ = cited.insert(heading, section.preview());
                 Some(link)
             })
             .collect::<Vec<_>>();
@@ -1138,10 +1138,10 @@ impl Feed {
             if matches!(entry.record["type"].as_str(), Some("speech" | "foundry"))
                 || manual.is_some()
             {
-                references.insert(entry.line_id, index + 1);
+                let _ = references.insert(entry.line_id, index + 1);
             }
             if let Some(manual) = manual {
-                manual_ids.insert(entry.line_id, manual);
+                let _ = manual_ids.insert(entry.line_id, manual);
             }
         }
         let next_manual = manual_ids.values().copied().max().unwrap_or(0) + 1;
@@ -1185,8 +1185,8 @@ impl Feed {
             edit_group: None,
             publish_at,
         })?;
-        self.references.insert(line.id, seq);
-        self.manual_ids.insert(line.id, manual);
+        let _ = self.references.insert(line.id, seq);
+        let _ = self.manual_ids.insert(line.id, manual);
         self.next_manual += 1;
         Ok(())
     }
@@ -1204,7 +1204,7 @@ impl Feed {
             publish_at,
         };
         self.add(entry)?;
-        self.references.insert(line.id, seq);
+        let _ = self.references.insert(line.id, seq);
         Ok(())
     }
 
@@ -1379,7 +1379,8 @@ mod tests {
         for id in [a, b] {
             let folder = root.path().join(id.to_string());
             fs::create_dir(&folder)?;
-            let choice = settings.validate_vault(Some(id), folder.to_str().unwrap())?;
+            let choice =
+                settings.validate_vault(Some(id), folder.to_str().expect("UTF-8 fixture path"))?;
             settings.set_vault(id, choice);
         }
         let mut loaded: Settings = serde_json::from_value(serde_json::to_value(settings)?)?;
@@ -1464,9 +1465,9 @@ mod tests {
         assert_eq!(lines[1].text, "rune.");
         let batch = quill_core::revisions::history(&library.folder, session, a.id)?
             .last()
-            .unwrap()
+            .expect("nonempty history")
             .batch
-            .unwrap();
+            .expect("grouped edit");
         library.undo_group(session, batch, false)?;
         let restored = library.load(false)?.lines;
         assert_eq!(restored[0].text, a.text);
@@ -1498,7 +1499,7 @@ mod tests {
                 )
             };
             let findings = scan(&row)?;
-            let suggestion = findings[0].suggestion.as_ref().unwrap();
+            let suggestion = findings[0].suggestion.as_ref().expect("review suggestion");
             let path = library.feed_path(session);
             let before = fs::read(&path)?;
             library.set_line_bin(&row, true)?;
@@ -1578,9 +1579,9 @@ mod tests {
         let group = || -> StorageResult<Uuid> {
             Ok(quill_core::revisions::history(&library.folder, id, a.id)?
                 .last()
-                .unwrap()
+                .expect("nonempty history")
                 .batch
-                .unwrap())
+                .expect("grouped edit"))
         };
         library.correct_many(id, &[&a, &b], json!({"actor":"Guard"}))?;
         library.undo_group(id, group()?, false)?;
@@ -1696,13 +1697,13 @@ mod tests {
         feed.publish_due(now())?;
         source.set_line_bin(&hidden, true)?;
         source.add_highlight(&first, 0..7)?;
-        archive::rename_session(&source.folder, id, "Opening night")?;
+        let _ = archive::rename_session(&source.folder, id, "Opening night")?;
         let package = source.package(id)?;
         write(&package.join("recording-start.json"), &first.session_start)?;
         fs::write(package.join("recording.wav"), b"audio")?;
         let actors = quill_core::actors::state;
-        actors(&source.folder, None, None, "group", "", "Party")?;
-        actors(&source.folder, Some(id), None, "add", "Mira", "Party")?;
+        let _ = actors(&source.folder, None, None, "group", "", "Party")?;
+        let _ = actors(&source.folder, Some(id), None, "add", "Mira", "Party")?;
         let document = root.join("rules.md");
         fs::write(&document, "# The gate\nOpen only on a full moon.")?;
         let references = quill_core::references::Library::append(
@@ -1743,7 +1744,10 @@ mod tests {
         assert!(data.binned.contains(&hidden.id));
         assert_eq!(data.highlights[0].1.line, first.id);
         assert_eq!(
-            imported.audio_location(&data.lines[0], false)?.unwrap().1,
+            imported
+                .audio_location(&data.lines[0], false)?
+                .expect("playback waypoint")
+                .1,
             1.125
         );
         assert_eq!(
@@ -1766,7 +1770,7 @@ mod tests {
         archive::move_session(&imported.folder, id, true)?;
         assert_eq!(imported.load(true)?.sessions[0].label(), "Opening night");
         archive::move_session(&imported.folder, id, false)?;
-        archive::rename_session(&imported.folder, id, "")?;
+        let _ = archive::rename_session(&imported.folder, id, "")?;
         assert!(imported.load(false)?.sessions[0].custom_name.is_none());
         source.export_zip(path.clone(), &transcript, None, campaign, &references)?;
         let all = transfer::import(&dest, &path)?;
@@ -1783,8 +1787,8 @@ mod tests {
     }
 
     #[test]
-    fn manual_entries_keep_original_sequences_and_recording_waypoints() {
-        let directory = tempfile::tempdir().unwrap();
+    fn manual_entries_keep_original_sequences_and_recording_waypoints() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
         let library = Library {
             folder: directory.path().join(".callnotes"),
         };
@@ -1800,25 +1804,20 @@ mod tests {
         manual.text.clear();
         let mut nested = line(session);
         nested.time = manual.time;
-        let mut feed = Feed::open(&library, session).unwrap();
+        let mut feed = Feed::open(&library, session)?;
         let at = now();
-        feed.speech(&first, at).unwrap();
-        feed.speech(&second, at).unwrap();
-        feed.publish_due(at).unwrap();
-        let prefix = fs::read(library.feed_path(session)).unwrap();
-        feed.insert(&manual, first.id, at).unwrap();
+        feed.speech(&first, at)?;
+        feed.speech(&second, at)?;
+        feed.publish_due(at)?;
+        let prefix = fs::read(library.feed_path(session))?;
+        feed.insert(&manual, first.id, at)?;
         drop(feed);
-        let mut feed = Feed::open(&library, session).unwrap();
-        feed.insert(&nested, manual.id, at).unwrap();
-        feed.correct(manual.id, json!({"text":"Recovered speech"}))
-            .unwrap();
-        feed.publish_due(now()).unwrap();
-        assert!(
-            fs::read(library.feed_path(session))
-                .unwrap()
-                .starts_with(&prefix)
-        );
-        let applied = library.load(false).unwrap();
+        let mut feed = Feed::open(&library, session)?;
+        feed.insert(&nested, manual.id, at)?;
+        feed.correct(manual.id, json!({"text":"Recovered speech"}))?;
+        feed.publish_due(now())?;
+        assert!(fs::read(library.feed_path(session))?.starts_with(&prefix));
+        let applied = library.load(false)?;
         assert_eq!(
             applied.lines.iter().map(|line| line.id).collect::<Vec<_>>(),
             [first.id, manual.id, nested.id, second.id]
@@ -1826,11 +1825,10 @@ mod tests {
         assert_eq!(applied.lines[1].text, "Recovered speech");
         assert_eq!(applied.lines[0].recording_offset, Some(12.4));
         assert_eq!(applied.lines[3].recording_offset, Some(22.4));
-        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(session))
-            .unwrap()
+        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(session))?
             .iter()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
+            .map(|line| serde_json::from_str(line))
+            .collect::<Result<_, _>>()?;
         assert_eq!(
             records[2],
             json!({"seq":3,"type":"correction","after":1,"after_type":"seq",
@@ -1840,40 +1838,35 @@ mod tests {
         assert_eq!(records[3]["after_type"], "manual");
         assert_eq!(records[3]["manual"], 2);
         assert_eq!(records[4]["ref"], 3);
+        Ok(())
     }
 
     #[test]
-    fn live_feed_delays_first_record_and_replays_single_entry_edit() {
-        let directory = tempfile::tempdir().unwrap();
+    fn live_feed_delays_first_record_and_replays_single_entry_edit() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
         let library = Library {
             folder: directory.path().join(".callnotes"),
         };
         let session = Uuid::new_v4();
         let line = line(session);
         let at = now() + 3.;
-        let mut feed = Feed::open(&library, session).unwrap();
-        feed.speech(&line, at).unwrap();
-        feed.correct(line.id, json!({"speaker":"Cameron"})).unwrap();
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&line, at)?;
+        feed.correct(line.id, json!({"speaker":"Cameron"}))?;
         feed.correct(
             line.id,
             json!({"speaker":"You","actor":"Marigold","text":"Corrected"}),
-        )
-        .unwrap();
-        feed.publish_due(at - 1.).unwrap();
+        )?;
+        feed.publish_due(at - 1.)?;
         assert!(feed.pending());
-        assert!(
-            archive::read_complete_lines(&library.feed_path(session))
-                .unwrap()
-                .is_empty()
-        );
-        let mut feed = Feed::open(&library, session).unwrap();
-        feed.publish_due(at + 1.).unwrap();
+        assert!(archive::read_complete_lines(&library.feed_path(session))?.is_empty());
+        let mut feed = Feed::open(&library, session)?;
+        feed.publish_due(at + 1.)?;
         assert!(!feed.pending());
-        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(session))
-            .unwrap()
+        let records: Vec<Value> = archive::read_complete_lines(&library.feed_path(session))?
             .iter()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
+            .map(|line| serde_json::from_str(line))
+            .collect::<Result<_, _>>()?;
         assert_eq!(records[0]["start_ms"], 3250);
         assert_eq!(records[0]["end_ms"], 4200);
         assert_eq!(records[0]["speaker_durations_ms"]["Cameron"], 630);
@@ -1885,9 +1878,10 @@ mod tests {
             records[2],
             json!({"seq":3,"type":"correction","ref":1,"speaker":"You","actor":"Marigold","text":"Corrected"})
         );
-        let visible = library.load(false).unwrap();
+        let visible = library.load(false)?;
         assert_eq!(visible.lines[0].original_text, Some(line.text));
         assert_eq!(visible.lines[0].actor.as_deref(), Some("Marigold"));
+        Ok(())
     }
 
     #[test]
@@ -1908,11 +1902,11 @@ mod tests {
         let mut readers = [fs::File::open(&path)?, fs::File::open(&path)?];
         for reader in &mut readers {
             let mut bytes = Vec::new();
-            reader.read_to_end(&mut bytes)?;
+            let _ = reader.read_to_end(&mut bytes)?;
             assert_eq!(bytes, first);
         }
         writer.correct(entry.id, json!({"text":"A partial correction"}))?;
-        let correction = encoded(&writer.entries.last().unwrap().record)?;
+        let correction = encoded(&writer.entries.last().expect("nonempty history").record)?;
         drop(writer);
         fs::OpenOptions::new()
             .append(true)
@@ -1921,7 +1915,7 @@ mod tests {
         Feed::open(&library, session)?.publish_due(f64::INFINITY)?;
         for reader in &mut readers {
             let mut appended = Vec::new();
-            reader.read_to_end(&mut appended)?;
+            let _ = reader.read_to_end(&mut appended)?;
             assert_eq!(appended, correction);
         }
         for conflict in [b"{\"seq\":7}\n".as_slice(), b"{\"unknown\":"] {
@@ -2070,8 +2064,13 @@ mod tests {
         archive::move_session(&library.folder, first.session, true)?;
         archive::empty_bin(&library.folder)?;
         let transcript = library.load(false)?;
-        let copy = transcript.display_rows(Some(merged)).next().unwrap();
-        let (path, position) = library.audio_location(copy, false)?.unwrap();
+        let copy = transcript
+            .display_rows(Some(merged))
+            .next()
+            .expect("visible row");
+        let (path, position) = library
+            .audio_location(copy, false)?
+            .expect("playback waypoint");
         assert_eq!(
             library.initial_recording(&transcript, Some(merged), None)?,
             Some((merged, path.clone()))
@@ -2085,8 +2084,8 @@ mod tests {
     }
 
     #[test]
-    fn text_merge_preserves_times_recording_references_and_highlights() {
-        let directory = tempfile::tempdir().unwrap();
+    fn text_merge_preserves_times_recording_references_and_highlights() -> StorageResult<()> {
+        let directory = tempfile::tempdir()?;
         let library = Library {
             folder: directory.path().join(".callnotes"),
         };
@@ -2095,20 +2094,19 @@ mod tests {
         second.session_start = 200.;
         second.time = 220.;
         for line in [&first, &second] {
-            let mut feed = Feed::open(&library, line.session).unwrap();
-            feed.speech(line, now()).unwrap();
-            feed.publish_due(now()).unwrap();
+            let mut feed = Feed::open(&library, line.session)?;
+            feed.speech(line, now())?;
+            feed.publish_due(now())?;
         }
-        library.add_highlight(&first, 0..7).unwrap();
+        library.add_highlight(&first, 0..7)?;
         let id = crate::merge::sessions(
             library.clone(),
             "Named merge".into(),
             BTreeSet::from([first.session, second.session]),
             false,
             "mp3".into(),
-        )
-        .unwrap();
-        let transcript = library.load(false).unwrap();
+        )?;
+        let transcript = library.load(false)?;
         assert_eq!(transcript.sessions[0].id, id);
         assert_eq!(transcript.sessions[0].latest, 220.);
         let merged: Vec<_> = transcript
@@ -2135,5 +2133,6 @@ mod tests {
                 .iter()
                 .any(|(session, highlight)| *session == id && highlight.line == merged[0].id)
         );
+        Ok(())
     }
 }

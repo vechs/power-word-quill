@@ -64,10 +64,12 @@ fn targets(folder: &Path) -> StorageResult<Vec<(Uuid, PathBuf)>> {
     Ok(targets)
 }
 
+/// List the identifiers of whole sessions in the campaign Bin.
 pub fn binned_sessions(folder: &Path) -> StorageResult<BTreeSet<Uuid>> {
     Ok(targets(folder)?.into_iter().map(|(id, _)| id).collect())
 }
 
+/// Permanently purge binned data while retaining audio needed by surviving sessions.
 pub fn empty_bin(folder: &Path) -> StorageResult<()> {
     purge(folder, targets(folder)?)
 }
@@ -162,7 +164,7 @@ fn purge(folder: &Path, targets: Vec<(Uuid, PathBuf)>) -> StorageResult<()> {
         }
         let feed = folder
             .parent()
-            .unwrap()
+            .ok_or_else(|| invalid("Missing campaign directory."))?
             .join(format!("{}.jsonl", id.to_string().to_uppercase()));
         // A newer file created at the same path is independent of the
         // withdrawn feed. Older bins left their only copy at the public path.
@@ -232,7 +234,7 @@ fn session_feed_follows_the_bin_and_restores_exact_bytes() -> StorageResult<()> 
     let root = tempfile::tempdir()?;
     let folder = root.path().join(".callnotes");
     let id = Uuid::new_v4();
-    prepare_package(&folder, id)?;
+    let _ = prepare_package(&folder, id)?;
     let feed = root
         .path()
         .join(format!("{}.jsonl", id.to_string().to_uppercase()));

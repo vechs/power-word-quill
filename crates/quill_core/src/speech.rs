@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const RATE: usize = 16_000;
 
+/// Accumulates voiced samples for one input source.
 #[derive(Default)]
 pub struct SpeechGate {
     lead: Vec<f32>,
@@ -13,18 +14,32 @@ pub struct SpeechGate {
     durations: BTreeMap<String, usize>,
 }
 
+debug_summary!(SpeechGate, "start" => start, "voiced" => voiced, "silence" => silence);
+
+/// Timing and speaker evidence for a phrase.
 pub struct Metadata {
+    /// Phrase start time in seconds.
     pub time: f64,
+    /// Speaker selected from the available activity.
     pub speaker: String,
+    /// Voiced sample count attributed to each speaker.
     pub speaker_counts: BTreeMap<String, usize>,
 }
 
+debug_summary!(Metadata, "time" => time, "speaker_counts" => speaker_counts.len());
+
+/// A completed phrase ready for transcription.
 pub struct SpeechPacket {
+    /// Start time and attribution of the phrase.
     pub metadata: Metadata,
+    /// Mono 16 kHz audio with leading context.
     pub samples: Vec<f32>,
 }
 
+debug_summary!(SpeechPacket, "metadata" => metadata, "samples" => samples.len());
+
 impl SpeechGate {
+    /// Feed a block and its synchronized activity, returning a completed phrase if ready.
     pub fn ingest(
         &mut self,
         samples: &[f32],
@@ -62,7 +77,7 @@ impl SpeechGate {
         } else if self.speech.is_empty() {
             self.lead.extend_from_slice(samples);
             let overflow = self.lead.len().saturating_sub(3_200);
-            self.lead.drain(..overflow);
+            let _ = self.lead.drain(..overflow);
             return None;
         } else {
             self.silence += samples.len();
@@ -74,6 +89,7 @@ impl SpeechGate {
         previous
     }
 
+    /// Drain a pending phrase if it contains enough speech.
     pub fn finish(&mut self, microphone: bool) -> Option<SpeechPacket> {
         let voiced = std::mem::take(&mut self.voiced);
         let mic_without_discord = std::mem::take(&mut self.mic_without_discord);
@@ -107,6 +123,7 @@ impl SpeechGate {
     }
 }
 
+/// Return the RMS voice threshold for the chosen input.
 pub fn threshold(microphone: bool) -> f32 {
     if microphone {
         0.004
@@ -123,7 +140,7 @@ mod tests {
     fn counts_only_voiced_audio_for_all_active_speakers() {
         let mut gate = SpeechGate::default();
         let chunk = vec![0.1; 1600];
-        gate.ingest(
+        let _ = gate.ingest(
             &chunk,
             0.0,
             false,
@@ -131,7 +148,7 @@ mod tests {
             0.1,
             false,
         );
-        gate.ingest(
+        let _ = gate.ingest(
             &chunk,
             0.1,
             false,
@@ -139,7 +156,7 @@ mod tests {
             0.1,
             false,
         );
-        gate.ingest(
+        let _ = gate.ingest(
             &chunk,
             0.2,
             false,
@@ -147,7 +164,7 @@ mod tests {
             0.0,
             false,
         );
-        let packet = gate.finish(false).unwrap();
+        let packet = gate.finish(false).expect("completed phrase");
         assert_eq!(
             packet.metadata.speaker_counts,
             BTreeMap::from([("A".into(), 1600), ("B".into(), 3200)])

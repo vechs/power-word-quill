@@ -6,15 +6,23 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Transcript snapshot for local review.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
+    /// Stable entry identifier.
     pub id: Uuid,
+    /// Owning session.
     pub session: Uuid,
+    /// Entry time in seconds since the 2001 archive epoch.
     pub time: f64,
+    /// Attributed speaker.
     pub speaker: String,
+    /// Character portrayed by the speaker, if assigned.
     pub actor: Option<String>,
+    /// Dialogue to review.
     pub text: String,
+    /// Known speech duration in milliseconds.
     pub duration_ms: Option<u64>,
 }
 
@@ -41,15 +49,20 @@ impl From<&Entry> for Reviewed {
     }
 }
 
+/// Reasons to revisit one entry.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Finding {
+    /// Flagged entry identifier.
     pub id: Uuid,
+    /// Evidence presented to the reviewer.
     pub reasons: Vec<String>,
     // In-memory GPUI edit, separate from the legacy list of display reasons.
+    /// Optional correction requiring user approval.
     #[serde(skip)]
     pub suggestion: Option<Suggestion>,
 }
 
+/// Contextual correction tied to the original dialogue.
 #[derive(Clone, Debug)]
 pub struct Suggestion {
     original: Entry,
@@ -57,6 +70,7 @@ pub struct Suggestion {
 }
 
 impl Suggestion {
+    /// Return the proposed text only while the entry still matches.
     pub fn replacement_for(&self, current: &Entry) -> Option<&str> {
         let before = &self.original;
         (before.id == current.id
@@ -81,7 +95,8 @@ impl Suggestion {
             .into_iter()
             .find(|row| archive::line_id(row, "id") == Some(current.id) && row["foundry"].is_null())
             .ok_or_else(stale)?;
-        self.replacement_for(&serde_json::from_value(row)?)
+        let _ = self
+            .replacement_for(&serde_json::from_value(row)?)
             .ok_or_else(stale)?;
         Ok(replacement)
     }
@@ -96,9 +111,10 @@ pub(crate) fn reviewed(folder: &Path) -> StorageResult<BTreeMap<Uuid, Reviewed>>
     }
 }
 
+/// Mark this revision of an entry as reviewed.
 pub fn mark(folder: &Path, entry: &Entry) -> StorageResult<()> {
     let mut entries = reviewed(folder)?;
-    entries.insert(entry.id, entry.into());
+    let _ = entries.insert(entry.id, entry.into());
     archive::write_json(
         &folder.join("ReviewedEntries.json"),
         &serde_json::to_value(entries)?,
@@ -145,6 +161,7 @@ pub(crate) fn distance(first: &str, second: &str) -> usize {
     row[second.len()]
 }
 
+/// Find unreviewed entries that warrant a second look.
 pub fn scan(
     folder: &Path,
     entries: &[Entry],
@@ -158,7 +175,7 @@ pub fn scan(
     let mut vocabulary = BTreeMap::new();
     for term in roster.iter().chain(actors) {
         for (_, word) in terms(term).filter(|(_, word)| word.chars().count() >= 5) {
-            vocabulary.entry(word.to_lowercase()).or_insert(word);
+            let _ = vocabulary.entry(word.to_lowercase()).or_insert(word);
         }
     }
     // Reference headings supply the domain vocabulary; surrounding dialogue supplies
@@ -175,7 +192,7 @@ pub fn scan(
             for word in section.body.split(|ch: char| !ch.is_alphanumeric()) {
                 if word.chars().count() >= 6 && word.chars().next().is_some_and(char::is_uppercase)
                 {
-                    reference_names.insert(word.to_lowercase());
+                    let _ = reference_names.insert(word.to_lowercase());
                 }
             }
         }
@@ -296,6 +313,9 @@ pub fn scan(
             {
                 continue;
             }
+            let Some(first) = word.chars().next() else {
+                continue;
+            };
             let mut alternatives = vocabulary
                 .keys()
                 .map(String::as_str)
@@ -303,7 +323,7 @@ pub fn scan(
                     reference_words.contains(*term) || reference_names.contains(*term)
                 }))
                 .filter(|term| {
-                    term.starts_with(word.chars().next().unwrap())
+                    term.starts_with(first)
                         && term.chars().count().abs_diff(length) <= 1
                         && distance(term, word) == 1
                 });
@@ -373,7 +393,7 @@ mod tests {
         };
         assert!(scan_one(&entry, &["Cameron".into(), "Camerot".into()])?.is_empty());
         let results = scan_one(&entry, &["Cameron".into()])?;
-        let proposal = results[0].suggestion.as_ref().unwrap();
+        let proposal = results[0].suggestion.as_ref().expect("review suggestion");
         assert_eq!(
             proposal.replacement_for(&entry),
             Some("Élan — xcameroszzz,  “Cameron”!\nCameros?")

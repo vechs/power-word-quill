@@ -1,3 +1,5 @@
+//! Command-line probe for Wayland capture sources.
+
 use quill_wayland::{Capture, CaptureSource};
 use std::{error::Error, io};
 

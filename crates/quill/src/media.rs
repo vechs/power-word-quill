@@ -104,12 +104,12 @@ pub fn command(name: &str) -> Command {
         use std::os::windows::process::CommandExt;
         let mut cmd = if name == "power-word-quill-media" {
             let mut cmd = Command::new(std::env::current_exe().expect("desktop executable"));
-            cmd.arg("--media");
+            let _ = cmd.arg("--media");
             cmd
         } else {
             Command::new(tool(name))
         };
-        cmd.creation_flags(0x08000000);
+        let _ = cmd.creation_flags(0x08000000);
         cmd
     }
     #[cfg(not(windows))]
@@ -349,11 +349,15 @@ impl Player {
                 )));
             }
         }
-        if let Some(producer) = &self.producer {
-            if !producer.is_finished() {
-                return Ok(false);
-            }
-            self.producer.take().unwrap().join().map_err(|_| {
+        if self
+            .producer
+            .as_ref()
+            .is_some_and(|producer| !producer.is_finished())
+        {
+            return Ok(false);
+        }
+        if let Some(producer) = self.producer.take() {
+            producer.join().map_err(|_| {
                 io::Error::other(crate::i18n::tr("Audio playback stopped unexpectedly."))
             })??;
         }
@@ -383,21 +387,21 @@ pub fn play(
     #[cfg(not(target_os = "linux"))]
     let mut player = {
         let mut player = command("power-word-quill-media");
-        player.args(["play", target.unwrap_or_default()]);
+        let _ = player.args(["play", target.unwrap_or_default()]);
         player
     };
     #[cfg(target_os = "linux")]
     let mut player = {
         let mut player = Command::new(tool("pw-play"));
         if let Some(target) = target {
-            player.args([
+            let _ = player.args([
                 "--target",
                 target,
                 "--properties",
                 r#"{"node.dont-reconnect":true}"#,
             ]);
         }
-        player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
+        let _ = player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
         player
     };
     play_into(file, offset, mixer, speed, &mut player, Stdio::inherit())
@@ -416,7 +420,7 @@ fn play_into(
         use std::io::{Seek, SeekFrom};
         let start = ((offset * RATE).round() as u64).min(*bytes / 2) * 2;
         for track in tracks {
-            track.seek(SeekFrom::Start(44 + start))?;
+            let _ = track.seek(SeekFrom::Start(44 + start))?;
         }
         *bytes -= start;
     }
@@ -425,11 +429,11 @@ fn play_into(
     let mut decoder = None;
     if split.is_none() || speed != Speed::default() {
         let mut decode = command("ffmpeg");
-        decode
+        let _ = decode
             .stderr(decoder_stderr)
             .args(["-nostdin", "-loglevel", "error"]);
         if split.is_some() {
-            decode.stdin(Stdio::piped()).args([
+            let _ = decode.stdin(Stdio::piped()).args([
                 "-probesize",
                 "32",
                 "-analyzeduration",
@@ -444,23 +448,23 @@ fn play_into(
                 "pipe:0",
             ]);
         } else {
-            decode
+            let _ = decode
                 .args(["-ss", &format!("{:.3}", offset.max(0.)), "-i"])
                 .arg(file);
         }
         if speed != Speed::default() {
-            decode.arg("-af").arg(speed.filter());
+            let _ = decode.arg("-af").arg(speed.filter());
         }
         let mut child = decode
             .args(["-f", "s16le", "-ar", "16000", "-ac", "1", "pipe:1"])
             .stdout(Stdio::piped())
             .spawn()?;
-        player.stdin(Stdio::from(
+        let _ = player.stdin(Stdio::from(
             child.stdout.take().expect("FFmpeg stdout was piped"),
         ));
         decoder = Some(child);
     } else {
-        player.stdin(Stdio::piped());
+        let _ = player.stdin(Stdio::piped());
     }
     let mut output = player.spawn().inspect_err(|_| {
         if let Some(child) = &mut decoder {
@@ -523,7 +527,7 @@ impl Recording {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
         let (control, commands) = mpsc::channel();
-        thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("power-word-quill-audio".into())
             .spawn(move || {
                 let error = record(plan, &events, &stop, commands)
@@ -655,13 +659,13 @@ impl AudioInput {
                 )));
             }
             let mut helper = command("power-word-quill-media");
-            helper.args(["mic", target.unwrap_or_default()]);
+            let _ = helper.args(["mic", target.unwrap_or_default()]);
             helper
         };
         #[cfg(target_os = "windows")]
         let command = {
             let mut helper = command("power-word-quill-media");
-            helper.args([
+            let _ = helper.args([
                 if source.mic() { "mic" } else { "discord" },
                 target.unwrap_or_default(),
             ]);
@@ -670,7 +674,7 @@ impl AudioInput {
         #[cfg(target_os = "linux")]
         let command = {
             let mut command = Command::new(tool("pw-record"));
-            command.args([
+            let _ = command.args([
                 "--rate",
                 "16000",
                 "--channels",
@@ -681,14 +685,14 @@ impl AudioInput {
                 "20ms",
             ]);
             if let Some(target) = target {
-                command.args([
+                let _ = command.args([
                     "--target",
                     target,
                     "--properties",
                     r#"{"node.dont-reconnect":true}"#,
                 ]);
             }
-            command.arg("-");
+            let _ = command.arg("-");
             command
         };
         Self::spawn(command, source, sender, ready)
@@ -823,7 +827,7 @@ impl Devices {
                 .as_str()
                 .or_else(|| props["node.nick"].as_str())
                 .unwrap_or(name);
-            list.insert(name.into(), description.into());
+            let _ = list.insert(name.into(), description.into());
         }
         devices
     }
@@ -1360,7 +1364,7 @@ mod tests {
         assert!(!activity.suppress_remote(&settings));
         activity.ignored_active = true;
         assert!(activity.suppress_remote(&settings));
-        activity.names.insert("Avery".into());
+        let _ = activity.names.insert("Avery".into());
         assert!(!activity.suppress_remote(&settings));
         activity.observed = Some(Instant::now() - Duration::from_secs(2));
         assert!(!activity.recent());
@@ -1420,7 +1424,7 @@ mod tests {
         let check = |messages: &[Source], discord, exited| {
             let (send, receive) = mpsc::channel();
             for source in messages {
-                send.send(*source).unwrap();
+                send.send(*source).expect("receiver still connected");
             }
             drop(send);
             wait_for_inputs(
@@ -1432,17 +1436,20 @@ mod tests {
             )
         };
         use Source::{Discord, Microphone};
-        assert!(check(&[Microphone], false, None).unwrap());
-        assert!(check(&[Discord, Microphone], true, None).unwrap());
+        assert!(check(&[Microphone], false, None).expect("capture startup result"));
+        assert!(check(&[Discord, Microphone], true, None).expect("capture startup result"));
         assert!(check(&[Microphone, Microphone], true, None).is_err());
         assert!(check(&[Discord], true, None).is_err());
         assert!(check(&[Microphone], false, Some(Microphone)).is_err());
         assert!(check(&[Discord, Microphone], true, Some(Discord)).is_err());
         let (_send, receive) = mpsc::channel();
         let timeout = wait_for_inputs(receive, false, &stop, Instant::now(), || None);
-        assert_eq!(timeout.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            timeout.expect_err("operation should fail").kind(),
+            io::ErrorKind::TimedOut
+        );
         stop.store(true, Ordering::Release);
-        assert!(!check(&[Microphone, Discord], true, None).unwrap());
+        assert!(!check(&[Microphone, Discord], true, None).expect("capture startup result"));
     }
 
     #[cfg(target_os = "macos")]
@@ -1451,12 +1458,14 @@ mod tests {
         let (notify, ready) = mpsc::channel();
         let (pcm, blocks) = mpsc::channel();
         let mut mic = Command::new("/bin/sh");
-        mic.args([
+        let _ = mic.args([
             "-c",
             "dd if=/dev/zero bs=1280 count=1 2>/dev/null; exec /bin/sleep 10",
         ]);
         let _mic = AudioInput::spawn(mic, Source::Microphone, pcm, Some(notify.clone()))?;
-        notify.send(Source::Discord).unwrap();
+        notify
+            .send(Source::Discord)
+            .expect("receiver still connected");
         let deadline = Instant::now() + Duration::from_secs(3);
         assert!(wait_for_inputs(
             ready,
@@ -1465,7 +1474,9 @@ mod tests {
             deadline,
             || None
         )?);
-        let first = blocks.recv_timeout(Duration::from_secs(1)).unwrap();
+        let first = blocks
+            .recv_timeout(Duration::from_secs(1))
+            .expect("timely audio block");
         assert!(first.source.mic());
         assert_eq!(first.samples, [0.; CHUNK]);
         assert!(blocks.try_recv().is_err());
@@ -1481,14 +1492,17 @@ mod tests {
         audio(&0.5_f32.to_le_bytes().repeat(100));
         assert!(blocks.try_recv().is_err());
         audio(&2_f32.to_le_bytes().repeat(CHUNK));
-        let first = blocks.try_recv().unwrap();
+        let first = blocks.try_recv().expect("queued callback");
         assert!(!first.source.mic());
         assert_eq!(first.samples[..100], [0.5; 100]);
         assert!(first.samples[100..].iter().all(|&s| s == 1.));
         drop(audio);
         let mut resumed = discord_blocks(pcm);
         resumed(&f32::NAN.to_le_bytes().repeat(CHUNK));
-        assert_eq!(blocks.try_recv().unwrap().samples, [0.; CHUNK]);
+        assert_eq!(
+            blocks.try_recv().expect("queued callback").samples,
+            [0.; CHUNK]
+        );
         assert!(blocks.try_recv().is_err());
     }
 
@@ -1499,7 +1513,7 @@ mod tests {
         let mut recorder = Recorder::new(path.clone(), 0.)?;
         recorder.ingest(&[0.75; 1601], true, 0.);
         recorder.ingest(&[0.5; 1601], false, 0.);
-        recorder.finish()?;
+        assert!(recorder.finish()?);
         let mix = std::fs::read(&path)?;
         for (gain, muted, expected) in [
             ([100, 100], [false, true], 24575),
@@ -1509,7 +1523,8 @@ mod tests {
         ] {
             let mut output = Vec::new();
             let mixer = Arc::new(Mutex::new(Levels { gain, muted }));
-            let (mut files, bytes) = quill_core::recording::open_tracks(&path)?.unwrap();
+            let (mut files, bytes) =
+                quill_core::recording::open_tracks(&path)?.expect("both audio tracks");
             render_tracks(&mut files, bytes, &mixer, Speed::default(), &mut output)?;
             assert_eq!(output.len(), 3202);
             assert!(
@@ -1541,11 +1556,11 @@ mod tests {
             Stdio::inherit(),
         )?;
         let mut bytes = Vec::new();
-        player
+        let _ = player
             .output
             .stdout
             .take()
-            .unwrap()
+            .expect("playback output pipe")
             .read_to_end(&mut bytes)?;
         wait_for_playback(&mut player)?;
         Ok(bytes)
@@ -1569,7 +1584,7 @@ mod tests {
         let mut recorder = Recorder::new(path.clone(), 0.)?;
         recorder.ingest(&[0.75; 1600], true, 0.);
         recorder.ingest(&[0.50; 1600], false, 0.);
-        recorder.finish()?;
+        assert!(recorder.finish()?);
         assert_eq!(track_duration(&path), Some(0.1));
         let levels = Arc::new(Mutex::new(Levels {
             gain: [100, 50],
@@ -1590,7 +1605,7 @@ mod tests {
         let path = dir.path().join("recording.aiff");
         let mut recorder = Recorder::new(path.clone(), 0.)?;
         recorder.ingest(&[0.50; 1600], true, 0.);
-        recorder.finish()?;
+        assert!(recorder.finish()?);
         for track in quill_core::recording::track_paths(&path) {
             std::fs::remove_file(track)?;
         }
@@ -1610,7 +1625,7 @@ mod tests {
             Command::new("cat").stdout(Stdio::null()),
             Stdio::null(),
         )?;
-        let error = wait_for_playback(&mut player).unwrap_err();
+        let error = wait_for_playback(&mut player).expect_err("operation should fail");
         assert!(error.to_string().contains("could not decode"));
         Ok(())
     }
@@ -1630,7 +1645,11 @@ mod tests {
             let speed = Speed(index);
             let mut product = 1.;
             for stage in speed.filter().split_terminator(',') {
-                let factor: f64 = stage.strip_prefix("atempo=").unwrap().parse().unwrap();
+                let factor: f64 = stage
+                    .strip_prefix("atempo=")
+                    .expect("atempo stage")
+                    .parse()
+                    .expect("atempo stage");
                 assert!((0.5..=2.).contains(&factor));
                 product *= factor;
             }
@@ -1652,7 +1671,7 @@ mod tests {
             .map(|i| 0.5 * (std::f32::consts::TAU * (i % 40) as f32 / 40.).sin())
             .collect();
         recorder.ingest(&tone, false, 0.);
-        recorder.finish()?;
+        assert!(recorder.finish()?);
         for speed in [
             Speed::default().adjusted(100),
             Speed::default().adjusted(-100),

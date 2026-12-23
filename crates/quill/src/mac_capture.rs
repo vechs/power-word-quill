@@ -309,7 +309,7 @@ mod tests {
         for event in [6, 7] {
             let (mut share, mut start, _, _) = fixture();
             assert!(share.receive(0, event, b"not Discord"));
-            assert!(start.try_recv().unwrap().is_err());
+            assert!(start.try_recv().expect("queued callback").is_err());
         }
     }
 
@@ -321,30 +321,47 @@ mod tests {
         ] {
             let (mut share, mut start, mut stop, frames) = fixture();
             assert!(!share.receive(0, event, &[]));
-            assert_eq!(start.try_recv().unwrap().unwrap(), expected);
+            assert_eq!(
+                start
+                    .try_recv()
+                    .expect("queued callback")
+                    .expect("successful callback"),
+                expected
+            );
             assert!(share.audio.is_none());
             assert!(!share.receive(0, 3, &[0]));
             assert!(frames.try_recv().is_err());
             let pixels = vec![42; WIDTH * HEIGHT * 3];
             assert!(!share.receive(0, 3, &pixels));
             assert!(!share.receive(0, 3, &pixels));
-            assert_eq!(frames.try_recv().unwrap().len(), pixels.len());
+            assert_eq!(
+                frames.try_recv().expect("queued callback").len(),
+                pixels.len()
+            );
             assert!(frames.try_recv().is_err());
             assert!(share.receive(0, 6, &[]));
-            stop.try_recv().unwrap().unwrap();
+            stop.try_recv()
+                .expect("queued callback")
+                .expect("successful callback");
         }
     }
 
     #[test]
     fn a_late_audio_callback_cannot_start_feed_or_end_a_new_recording() {
         let (mut share, _start, _stop, _frames) = fixture();
-        share.receive(0, 1, &[]);
+        let _ = share.receive(0, 1, &[]);
         let (tx, rx) = mpsc::channel();
         let (samples, pcm) = mpsc::channel();
         share.audio = Some(Subscription {
             id: 4,
-            ready: Some(Box::new(move || tx.send(()).unwrap())),
-            samples: Box::new(move |bytes| samples.send(bytes.to_vec()).unwrap()),
+            ready: Some(Box::new(move || {
+                tx.send(()).expect("receiver still connected")
+            })),
+            samples: Box::new(move |bytes| {
+                samples
+                    .send(bytes.to_vec())
+                    .expect("receiver still connected")
+            }),
         });
         for event in [4, 5, 7] {
             assert!(!share.receive(3, event, &[99]));
@@ -352,10 +369,10 @@ mod tests {
         assert!(rx.try_recv().is_err() && pcm.try_recv().is_err());
         assert!(!share.receive(4, 5, &[]));
         assert!(!share.receive(4, 5, &[]));
-        rx.try_recv().unwrap();
+        rx.try_recv().expect("queued callback");
         assert!(rx.try_recv().is_err() && pcm.try_recv().is_err());
         assert!(!share.receive(4, 4, &[42]));
-        assert_eq!(pcm.try_recv().unwrap(), [42]);
+        assert_eq!(pcm.try_recv().expect("queued callback"), [42]);
         share.audio = None;
         assert!(!share.receive(4, 7, b"old subscription"));
     }

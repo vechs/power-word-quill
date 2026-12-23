@@ -106,7 +106,7 @@ impl<'a> Registry<'a> {
             .into_iter()
             .filter(|r| r.origin.is_none())
         {
-            sessions
+            let _ = sessions
                 .entry(r.session)
                 .or_insert_with(|| json!({"id":r.session,"first":r.time}));
         }
@@ -122,7 +122,7 @@ impl<'a> Registry<'a> {
             }
             let merged = archive::read_json(&dir.join("merged-session.json"))?;
             if !merged.is_null() {
-                sessions.insert(
+                let _ = sessions.insert(
                     id,
                     json!({"id":id,"merged":{"name":merged["name"],
                     "start":merged["start"],"lastTranscribed":merged["lastTranscribed"]}}),
@@ -188,7 +188,10 @@ mod tests {
             &archive::package(&folder, other).join("binned-entries.json"),
             &json!([line]),
         )?;
-        assert!(read(&all)?["entries"].as_array().unwrap().is_empty());
+        assert!(read(&all)?["entries"]
+            .as_array()
+            .expect("JSON array")
+            .is_empty());
         let doc = |active, title| {
             json!({"id":Uuid::new_v4(),"active":active,"title":title,
             "sections":[{"title":title,"heading":title,"body":"Story","depth":0}]})
@@ -198,7 +201,7 @@ mod tests {
             &json!([doc(false, "Secret"), doc(true, "Public")]),
         )?;
         let result = all.call("search_references", &json!({"query":"Secret"}))?;
-        assert_eq!(result.as_array().unwrap().len(), 1);
+        assert_eq!(result.as_array().expect("JSON array").len(), 1);
         assert_eq!(result[0]["document"], "Public");
         Ok(())
     }

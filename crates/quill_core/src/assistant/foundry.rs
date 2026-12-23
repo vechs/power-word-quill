@@ -61,9 +61,12 @@ impl<'a> Timeline<'a> {
 }
 
 static HERO: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:heroine|hiro|hearo|hear[o]?|hero's|heroes|heroe) point\b").unwrap()
+    Regex::new(r"(?i)\b(?:heroine|hiro|hearo|hear[o]?|hero's|heroes|heroe) point\b")
+        .expect("Valid built-in Foundry vocabulary pattern")
 });
-static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\p{Lu}\p{L}{4,30}\b").unwrap());
+static WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b\p{Lu}\p{L}{4,30}\b").expect("Valid built-in Foundry vocabulary pattern")
+});
 
 fn suggest(row: &Row, nearby: &[(f64, &Event)]) -> Option<(String, String)> {
     if nearby.is_empty() {
@@ -134,7 +137,7 @@ fn nearby_events_support_speech_only_and_never_apply_changes() -> StorageResult<
     let tmp = tempfile::tempdir()?;
     let folder = tmp.path().join("Table/.callnotes");
     let session = Uuid::new_v4();
-    archive::prepare_package(&folder, session)?;
+    let _ = archive::prepare_package(&folder, session)?;
     let event_id = Uuid::new_v4();
     let speech = Uuid::new_v4();
     let other = Uuid::new_v4();
@@ -152,9 +155,10 @@ fn nearby_events_support_speech_only_and_never_apply_changes() -> StorageResult<
     for row in &visible {
         archive::append_line(&folder, session, row)?;
     }
-    crate::chapters::request(json!({"action":"generate","folder":folder,"session":session}))?;
+    let _ =
+        crate::chapters::request(json!({"action":"generate","folder":folder,"session":session}))?;
     let suggestions = assistant::request(json!({"action":"suggestions","folder":folder}))?;
-    assert_eq!(suggestions.as_array().unwrap().len(), 2);
+    assert_eq!(suggestions.as_array().expect("JSON array").len(), 2);
     assert_eq!(suggestions[0]["after"], "I will use a Hero Point.");
     assert_eq!(suggestions[1]["after"], "Marigold will help.");
     assert_eq!(archive::load(&folder)?[0]["text"], text);
@@ -169,11 +173,11 @@ fn nearby_events_support_speech_only_and_never_apply_changes() -> StorageResult<
         0
     );
     let mut called = false;
-    assistant::ask(
+    let _ = assistant::ask(
         &folder,
         &json!({"review":true,"reviewIds":[event_id,speech],"session":session}),
         |_, body| {
-            assert_eq!(body["entries"].as_array().unwrap().len(), 1);
+            assert_eq!(body["entries"].as_array().expect("JSON array").len(), 1);
             assert_eq!(body["foundryEvents"][0][2], "hero_point");
             assert!(!body.to_string().contains(&event_id.to_string()));
             called = true;

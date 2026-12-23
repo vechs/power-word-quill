@@ -24,6 +24,16 @@ correctness = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
 dbg_macro = "warn"
 redundant_clone = "warn"
+unwrap_used = "deny"
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unused_crate_dependencies = "warn"
+unused_results = "deny"
+missing_debug_implementations = "deny"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
 
 # Keep GPUI Kit and the desktop on one copy of the vendored runtime.
 [patch.crates-io]

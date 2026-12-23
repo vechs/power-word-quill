@@ -104,7 +104,7 @@ fn related(vault: &Path, rows: &[Value]) -> StorageResult<BTreeSet<String>> {
             {
                 return;
             }
-            names
+            let _ = names
                 .entry(term.to_lowercase())
                 .and_modify(|old| {
                     if old.as_ref() != Some(&target) {
@@ -134,7 +134,7 @@ fn related(vault: &Path, rows: &[Value]) -> StorageResult<BTreeSet<String>> {
                 let phrase = words[i..i + n].join(" ");
                 if let Some(Some(path)) = names.get(&phrase) {
                     let label = path.rsplit('/').next().unwrap_or(path);
-                    links.insert(format!("[[{path}|{label}]]"));
+                    let _ = links.insert(format!("[[{path}|{label}]]"));
                     if links.len() >= 60 {
                         return Ok(links);
                     }
@@ -191,13 +191,13 @@ fn note(
     let mut times = HashMap::new();
     for row in rows {
         if let Some(actor) = row["actor"].as_str().filter(|s| !s.is_empty()) {
-            actors.insert(actor);
+            let _ = actors.insert(actor);
         }
         if let Some(speaker) = row["speaker"].as_str() {
-            speakers.insert(speaker);
+            let _ = speakers.insert(speaker);
         }
         if let Some(id) = archive::line_id(row, "id") {
-            times.insert(id, timestamp(row));
+            let _ = times.insert(id, timestamp(row));
         }
     }
     let mut out = format!("---\n{}: \"{session}\"\ncampaign: {}\naliases: {}\nstarted: {}\nactors: {}\nspeakers: {}\ntags: [{}/session]\n---\n\n# Session summary\n\n**{}**\n\n",
@@ -320,7 +320,7 @@ fn note(
             if let Some((doc, section)) = library.get(&citation) {
                 let key = format!("ref-{}-{}", doc.id, citation.section);
                 write!(out, " [[#^{key}|{}]]", literal(section.label()))?;
-                cited.insert(key, (doc, section));
+                let _ = cited.insert(key, (doc, section));
             }
         }
         writeln!(out, " ^line-{id}\n")?;
@@ -419,7 +419,7 @@ pub fn initialize(vault: &Path) -> StorageResult<()> {
         }
     }
     for relative in FOLDERS {
-        directory(vault, relative)?;
+        let _ = directory(vault, relative)?;
     }
     Ok(())
 }
@@ -537,9 +537,9 @@ pub(crate) fn publish(
                     "The transcript changed while publishing. Try again.",
                 ));
             }
-            file.persist(&path)?;
+            let _ = file.persist(&path)?;
         } else {
-            file.persist_noclobber(&path)?;
+            let _ = file.persist_noclobber(&path)?;
         }
     }
     // Never write an existing player file, even if Obsidian has unsaved changes.
@@ -547,7 +547,7 @@ pub(crate) fn publish(
         let mut file = tempfile::NamedTempFile::new_in(&dir)?;
         file.write_all(player.as_bytes())?;
         file.as_file().sync_all()?;
-        file.persist_noclobber(&target)?;
+        let _ = file.persist_noclobber(&target)?;
     }
     Ok(path)
 }
@@ -558,7 +558,7 @@ fn session_title(dir: &Path, title: String, prefix: &str) -> StorageResult<Strin
     use std::io::Read;
     let identifies = |path: &Path| -> StorageResult<bool> {
         let mut bytes = Vec::new();
-        fs::File::open(path)?
+        let _ = fs::File::open(path)?
             .take(prefix.len() as u64)
             .read_to_end(&mut bytes)?;
         Ok(bytes == prefix.as_bytes())

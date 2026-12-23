@@ -59,7 +59,7 @@ impl Checkpoint {
             let context = &rows[i.saturating_sub(NEIGHBOURS)..(i + NEIGHBOURS + 1).min(rows.len())];
             let digest = hash(&(&common, &rows[i], context))?;
             if input["forceReview"] == true || saved.get(&row.id) != Some(&digest) {
-                pending.insert(row.id, digest);
+                let _ = pending.insert(row.id, digest);
             }
         }
         Ok(Self {
@@ -75,7 +75,7 @@ impl Checkpoint {
     pub fn commit(&mut self, chunk: &[&Row]) -> StorageResult<()> {
         for row in chunk {
             if let Some(digest) = self.pending.remove(&row.id) {
-                self.saved.insert(row.id, digest);
+                let _ = self.saved.insert(row.id, digest);
             }
         }
         archive::write_json(&self.path, &serde_json::to_value(&self.saved)?)

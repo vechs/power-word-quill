@@ -108,9 +108,9 @@ impl Binding {
             }
         }
         if proposed == self.defaults() {
-            draft.hotkeys.remove(self.id);
+            let _ = draft.hotkeys.remove(self.id);
         } else {
-            draft.hotkeys.insert(self.id.into(), proposed.into());
+            let _ = draft.hotkeys.insert(self.id.into(), proposed.into());
         }
         Ok(())
     }
@@ -735,7 +735,7 @@ mod tests {
                 })
                 .split_whitespace()
                 {
-                    let key = gpui::Keystroke::parse(chord).unwrap();
+                    let key = gpui::Keystroke::parse(chord).expect("valid shortcut");
                     assert_eq!(key.unparse(os), chord);
                     assert!(!reserved(&key, chord));
                     assert!(seen.insert(chord));
@@ -746,20 +746,29 @@ mod tests {
 
     #[test]
     fn edits_are_drafted_and_saved_without_old_aliases() {
-        let active: Settings = serde_json::from_str("{}").unwrap();
+        let active: Settings = serde_json::from_str("{}").expect("valid JSON fixture");
         let mut draft = active.clone();
-        let binding = resolve(&draft, "f1").unwrap();
-        binding.set(&mut draft, Some("f8")).unwrap();
+        let binding = resolve(&draft, "f1").expect("registered shortcut");
+        binding
+            .set(&mut draft, Some("f8"))
+            .expect("available shortcut");
         assert!(resolve(&active, "f8").is_none());
-        assert_eq!(resolve(&active, "f1").unwrap().command, Command::Help);
+        assert_eq!(
+            resolve(&active, "f1").expect("registered shortcut").command,
+            Command::Help
+        );
         let mut saved: Settings =
-            serde_json::from_value(serde_json::to_value(&draft).unwrap()).unwrap();
+            serde_json::from_value(serde_json::to_value(&draft).expect("serializable settings"))
+                .expect("serializable settings");
         for old in binding.defaults().split_whitespace() {
             assert!(resolve(&saved, old).is_none());
         }
-        assert_eq!(resolve(&saved, "f8").unwrap().command, Command::Help);
+        assert_eq!(
+            resolve(&saved, "f8").expect("registered shortcut").command,
+            Command::Help
+        );
         assert_eq!(binding.display(&saved), "F8");
-        binding.set(&mut saved, None).unwrap();
+        binding.set(&mut saved, None).expect("available shortcut");
         assert!(saved.hotkeys.is_empty());
         assert!(resolve(&saved, "f8").is_none());
     }
@@ -767,16 +776,26 @@ mod tests {
     #[test]
     fn duplicate_bindings_and_conflicting_resets_keep_previous_keys() {
         let mut draft = Settings::default();
-        let slow = resolve(&draft, "[").unwrap();
-        let fast = resolve(&draft, "]").unwrap();
+        let slow = resolve(&draft, "[").expect("registered shortcut");
+        let fast = resolve(&draft, "]").expect("registered shortcut");
         assert!(slow.set(&mut draft, Some("f1")).is_err());
         assert!(draft.hotkeys.is_empty());
-        slow.set(&mut draft, Some("f6")).unwrap();
-        fast.set(&mut draft, Some("[")).unwrap();
+        slow.set(&mut draft, Some("f6"))
+            .expect("available shortcut");
+        fast.set(&mut draft, Some("[")).expect("available shortcut");
         assert!(slow.set(&mut draft, None).is_err());
-        assert_eq!(resolve(&draft, "f6").unwrap().command, Command::Slower);
-        assert_eq!(resolve(&draft, "[").unwrap().command, Command::Faster);
-        assert_eq!(resolve(&draft, "=").unwrap().command, Command::Normal);
+        assert_eq!(
+            resolve(&draft, "f6").expect("registered shortcut").command,
+            Command::Slower
+        );
+        assert_eq!(
+            resolve(&draft, "[").expect("registered shortcut").command,
+            Command::Faster
+        );
+        assert_eq!(
+            resolve(&draft, "=").expect("registered shortcut").command,
+            Command::Normal
+        );
     }
 
     #[test]
@@ -792,11 +811,17 @@ mod tests {
             "backspace",
             "alt-f4",
         ] {
-            let parsed = Keystroke::parse(key).unwrap();
+            let parsed = Keystroke::parse(key).expect("valid shortcut");
             assert!(reserved(&parsed, &normalize(&parsed)));
         }
-        assert_eq!(normalize(&Keystroke::parse("?").unwrap()), "shift-/");
-        assert_eq!(normalize(&Keystroke::parse("fn-pageup").unwrap()), "pageup");
+        assert_eq!(
+            normalize(&Keystroke::parse("?").expect("valid shortcut")),
+            "shift-/"
+        );
+        assert_eq!(
+            normalize(&Keystroke::parse("fn-pageup").expect("valid shortcut")),
+            "pageup"
+        );
         assert_eq!(key_label("ctrl--"), "Ctrl+-");
     }
 }

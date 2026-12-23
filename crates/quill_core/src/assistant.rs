@@ -10,7 +10,9 @@ mod review;
 mod tools;
 mod usage;
 
+/// Default number of tool calls per assistant question.
 pub const DEFAULT_TOOL_LIMIT: usize = 8;
+/// Upper bound on the number of tool calls per assistant question.
 pub const MAX_TOOL_LIMIT: usize = 32;
 use crate::{actors, archive, bin_cleanup, campaigns, invalid, references, StorageResult};
 use serde::{Deserialize, Serialize};
@@ -204,7 +206,7 @@ impl<'a> Job<'a> {
         if reviews.contains_key(folder) {
             return Err(invalid("An assistant request is already running."));
         }
-        reviews.insert(
+        let _ = reviews.insert(
             folder.into(),
             Progress {
                 total,
@@ -241,7 +243,8 @@ impl<'a> Job<'a> {
 
 impl Drop for Job<'_> {
     fn drop(&mut self) {
-        JOBS.lock()
+        let _ = JOBS
+            .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(self.0);
     }
@@ -316,6 +319,7 @@ pub(crate) fn discard(folder: &Path, deleted: &HashSet<Uuid>) {
     }
 }
 
+/// Dispatch an assistant or local tool request and return its JSON response.
 pub fn request(input: Value) -> StorageResult<Value> {
     let action = input["action"].as_str().unwrap_or_default();
     let folder = Path::new(input["folder"].as_str().unwrap_or_default());
@@ -493,16 +497,19 @@ mod tests {
         ids.extend([hidden, visible[0].id]);
         let input = json!({"session":id,"review":true,"reviewIds":ids});
         let mut n: usize = 0;
-        ask(&folder, &input, |_, body| {
+        let _ = ask(&folder, &input, |_, body| {
             let first = n * 80;
             assert_eq!(
                 body["entries"][0],
                 json!([first + 1, 0, first as f64, "J", null, "Mira"])
             );
             assert_eq!(body["sessions"], json!([id]));
-            assert_eq!(body["preceding"].as_array().unwrap().len(), first.min(4));
             assert_eq!(
-                body["following"].as_array().unwrap().len(),
+                body["preceding"].as_array().expect("JSON array").len(),
+                first.min(4)
+            );
+            assert_eq!(
+                body["following"].as_array().expect("JSON array").len(),
                 usize::from(first == 0)
             );
             assert!(!body.to_string().contains(&visible[first].id.to_string()));
@@ -525,24 +532,24 @@ mod tests {
         let interrupted = ask(&folder, &input, |_, _| {
             let progress = request(json!({"folder":folder,"action":"progress"}))?;
             assert_eq!(progress["total"], 81);
-            request(json!({"folder":folder,"action":"stop"}))?;
+            let _ = request(json!({"folder":folder,"action":"stop"}))?;
             Ok(json!({"suggestions":[]}).to_string())
         })?;
         assert!(interrupted["answer"]
             .as_str()
-            .unwrap()
+            .expect("JSON string")
             .contains("Stopped after 80"));
         assert!(request(json!({"folder":folder,"action":"progress"}))?.is_null());
         let list = request(json!({"action":"suggestions","folder":folder}))?;
-        assert_eq!(list.as_array().unwrap().len(), 2);
+        assert_eq!(list.as_array().expect("JSON array").len(), 2);
         assert_eq!(list[0]["line"], json!(visible[0].id));
         assert_eq!(list[1]["line"], json!(visible[80].id));
         assert!(rows(&folder, None)?.iter().all(|r| r.text == "Mira"));
-        request(json!({"action":"resolve","folder":folder,"id":list[0]["id"]}))?;
+        let _ = request(json!({"action":"resolve","folder":folder,"id":list[0]["id"]}))?;
         assert_eq!(
             request(json!({"action":"suggestions","folder":folder}))?
                 .as_array()
-                .unwrap()
+                .expect("JSON array")
                 .len(),
             1
         );

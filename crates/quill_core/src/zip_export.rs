@@ -6,16 +6,47 @@ use tempfile::NamedTempFile;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+/// Files and text to publish as one ZIP.
 pub struct Manifest {
+    /// Destination archive path.
     pub destination: PathBuf,
+    /// Members in archive order.
     pub entries: Vec<Entry>,
 }
 
+debug_summary!(Manifest, "entries" => entries.len());
+
+/// One member of the output ZIP.
 pub enum Entry {
-    Text { name: String, text: String },
-    File { name: String, path: PathBuf },
+    /// Encode a text member as UTF-8.
+    Text {
+        /// Relative path inside the ZIP.
+        name: String,
+        /// Contents of the member.
+        text: String,
+    },
+    /// Stream a file from disk.
+    File {
+        /// Relative path inside the ZIP.
+        name: String,
+        /// Local source file.
+        path: PathBuf,
+    },
 }
 
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text { text, .. } => f
+                .debug_struct("Text")
+                .field("bytes", &text.len())
+                .finish_non_exhaustive(),
+            Self::File { .. } => f.debug_struct("File").finish_non_exhaustive(),
+        }
+    }
+}
+
+/// Write the archive to a temporary file before publishing it.
 pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
     if manifest.entries.is_empty() {
         return Err("Choose a session with a transcript or recording.".into());
@@ -48,14 +79,14 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
                 Entry::File { name, path } => {
                     let mut file = File::open(path)?;
                     archive.start_file(name, recording_options)?;
-                    io::copy(&mut file, &mut archive)?;
+                    let _ = io::copy(&mut file, &mut archive)?;
                 }
             }
         }
-        archive.finish()?;
+        let _ = archive.finish()?;
     }
     temporary.as_file().sync_all()?;
-    temporary.persist(manifest.destination)?;
+    let _ = temporary.persist(manifest.destination)?;
     Ok(())
 }
 
@@ -67,10 +98,10 @@ mod tests {
     use zip::ZipArchive;
 
     #[test]
-    fn streams_audio_and_markdown_without_changing_bytes() {
-        let root = tempfile::tempdir().unwrap();
+    fn streams_audio_and_markdown_without_changing_bytes() -> crate::StorageResult<()> {
+        let root = tempfile::tempdir()?;
         let wave = root.path().join("recording.wav");
-        fs::write(&wave, b"audio bytes").unwrap();
+        fs::write(&wave, b"audio bytes")?;
         let destination = root.path().join("transcripts.zip");
         write_archive(Manifest {
             destination: destination.clone(),
@@ -84,28 +115,24 @@ mod tests {
                     path: wave,
                 },
             ],
-        })
-        .unwrap();
-        let mut archive = ZipArchive::new(File::open(destination).unwrap()).unwrap();
+        })?;
+        let mut archive = ZipArchive::new(File::open(destination)?)?;
         for (name, expected) in [
             ("current/transcript.md", b"Avery: Hello".as_slice()),
             ("current/recording.wav", b"audio bytes".as_slice()),
         ] {
             let mut content = Vec::new();
-            archive
-                .by_name(name)
-                .unwrap()
-                .read_to_end(&mut content)
-                .unwrap();
+            let _ = archive.by_name(name)?.read_to_end(&mut content)?;
             assert_eq!(content, expected);
         }
+        Ok(())
     }
 
     #[test]
-    fn an_invalid_archive_cannot_replace_a_saved_file() {
-        let root = tempfile::tempdir().unwrap();
+    fn an_invalid_archive_cannot_replace_a_saved_file() -> crate::StorageResult<()> {
+        let root = tempfile::tempdir()?;
         let destination = root.path().join("transcripts.zip");
-        fs::write(&destination, b"original").unwrap();
+        fs::write(&destination, b"original")?;
         let result = write_archive(Manifest {
             destination: destination.clone(),
             entries: vec![Entry::Text {
@@ -114,6 +141,7 @@ mod tests {
             }],
         });
         assert!(result.is_err());
-        assert_eq!(fs::read(destination).unwrap(), b"original");
+        assert_eq!(fs::read(destination)?, b"original");
+        Ok(())
     }
 }

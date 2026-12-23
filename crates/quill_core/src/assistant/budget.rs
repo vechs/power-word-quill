@@ -247,7 +247,7 @@ mod tests {
         let client = Client::new(&input)?;
         let mut plan = input.clone();
         plan["action"] = "reviewPlan".into();
-        plan.as_object_mut().unwrap().remove("key");
+        let _ = plan.as_object_mut().expect("JSON object").remove("key");
         let preview = request(plan.clone())?;
         assert_eq!(preview["entries"], 81);
         assert!(!folder.join("AIReviewReceipts.json").exists());
@@ -267,11 +267,14 @@ mod tests {
         assert_eq!(preview["entries"], 1);
         assert_eq!(preview["skipped"], 80);
         let result = client.run(&folder, &input, |payload| {
-            let body: Value =
-                serde_json::from_str(payload["input"][0]["content"].as_str().unwrap())?;
-            assert_eq!(body["entries"].as_array().unwrap().len(), 1);
+            let body: Value = serde_json::from_str(
+                payload["input"][0]["content"]
+                    .as_str()
+                    .expect("JSON string"),
+            )?;
+            assert_eq!(body["entries"].as_array().expect("JSON array").len(), 1);
             assert_eq!(body["entries"][0][5], "Private text 80");
-            assert_eq!(body["preceding"].as_array().unwrap().len(), 4);
+            assert_eq!(body["preceding"].as_array().expect("JSON array").len(), 4);
             assert!(body["preceding"][0][0].is_null());
             Ok(response(r#"{"suggestions":[]}"#))
         })?;
@@ -324,10 +327,15 @@ mod tests {
         let err = client
             .run(&folder, &input, |payload| {
                 assert_eq!(payload["service_tier"], "default");
-                assert!(payload["max_output_tokens"].as_u64().unwrap() < 3000);
+                assert!(
+                    payload["max_output_tokens"]
+                        .as_u64()
+                        .expect("unsigned integer")
+                        < 3000
+                );
                 Ok(response("broken"))
             })
-            .unwrap_err();
+            .expect_err("operation should fail");
         assert!(err.to_string().contains("invalid suggestion JSON"));
         assert!(client
             .run(&folder, &input, |_| panic!("overspent monthly budget"))

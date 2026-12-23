@@ -7,7 +7,7 @@ fn fixture(path: &Path, files: &[(&str, &str)]) -> StorageResult<()> {
         zip.start_file(name, SimpleFileOptions::default())?;
         zip.write_all(body.as_bytes())?;
     }
-    zip.finish()?;
+    let _ = zip.finish()?;
     Ok(())
 }
 
@@ -43,7 +43,7 @@ fn both_legacy_layouts_recover_nested_corrections_and_recordings() -> StorageRes
     assert_eq!(
         lines
             .iter()
-            .map(|l| l["text"].as_str().unwrap())
+            .map(|l| l["text"].as_str().expect("JSON string"))
             .collect::<Vec<_>>(),
         ["First", "Second", "Third", "Hello"]
     );
@@ -100,15 +100,18 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     store(&package, "removed-entries.json", &vec![event.line_id])?;
     let filename = format!("{}.jsonl", id.to_string().to_uppercase());
     fs::write(
-        folder.parent().unwrap().join(&filename),
+        folder
+            .parent()
+            .expect("campaign parent folder")
+            .join(&filename),
         format!("{feed}{{"),
     )?;
     let line = json!({"session":id,"id":Uuid::new_v4(),"speaker":"B","text":"Legacy","time":51.5,"sessionStart":50.,"source":"Discord"});
     archive::append_line(&folder, id, &line)?;
-    crate::chapters::request(
+    let _ = crate::chapters::request(
         json!({"folder":folder,"session":id,"action":"save","kind":"scene","title":"Arrival","lineID":line["id"]}),
     )?;
-    crate::chapters::request(json!({"folder":folder,"session":id,"action":"generate"}))?;
+    let _ = crate::chapters::request(json!({"folder":folder,"session":id,"action":"generate"}))?;
     let path = dir.path().join("test.zip");
     export(Export {
         destination: path.clone(),
@@ -133,7 +136,7 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     assert!(records.starts_with(feed));
     assert_eq!(records.lines().count(), 2);
     assert_eq!(
-        serde_json::from_str::<Value>(records.lines().last().unwrap())?["seq"],
+        serde_json::from_str::<Value>(records.lines().last().expect("valid JSON fixture"))?["seq"],
         2
     );
     Ok(())
@@ -156,8 +159,8 @@ fn event_feed_roundtrip_rejects_hidden_fields_and_event_edits() -> StorageResult
         let mut invalid = record.clone();
         invalid["foundry"]
             .as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
+            .expect("JSON object")
+            .extend(extra.as_object().expect("JSON object").clone());
         fixture(&stream, &[(&file, &format!("{invalid}\n"))])?;
         assert!(import(dir.path(), &stream).is_err());
     }

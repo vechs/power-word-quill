@@ -51,7 +51,7 @@ fn discord() -> Result<Discord> {
                 return true.into();
             }
             let mut pid = 0;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 let mut buffer = [0u16; 1024];
                 let mut length = buffer.len() as u32;
@@ -97,7 +97,7 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
         // Print only this process's window into a private DIB. No desktop blit.
         unsafe {
             let mut pid = 0;
-            GetWindowThreadProcessId(source.window, Some(&mut pid));
+            let _ = GetWindowThreadProcessId(source.window, Some(&mut pid));
             if pid != source.pid {
                 return Err(crate::i18n::tr("Discord closed.").into());
             }
@@ -120,7 +120,7 @@ fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
             let previous = SelectObject(dc, bitmap.into());
             let printed = PrintWindow(source.window, dc, PRINT_WINDOW_FLAGS(3)).as_bool();
             let _ = GdiFlush();
-            SelectObject(dc, previous);
+            let _ = SelectObject(dc, previous);
             let _ = DeleteDC(dc);
             if printed {
                 let src = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize);
@@ -214,7 +214,7 @@ fn devices(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<BTreeMap
             let label = label?;
             let name = label.to_string();
             CoTaskMemFree(Some(label.0.cast()));
-            devices.insert(key, name?);
+            let _ = devices.insert(key, name?);
         }
     }
     Ok(devices)
@@ -329,7 +329,7 @@ pub fn run() -> Result<()> {
     }
     match action {
         "check" => {
-            discord()?;
+            let _ = discord()?;
             Ok(())
         }
         "frames" => frames(discord()?, 1440, 900),

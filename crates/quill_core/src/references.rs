@@ -13,20 +13,25 @@ use uuid::Uuid;
 static LABELED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
     r"(?i)^(article|section|subsection|chapter|part|clause|appendix|rule|policy|schedule|item)\s+(\d+(?:\.\d+)*|[ivxlcdm]+|[a-z])(?:\s+\[[a-z]+\])?([\s]*[:–—.()-][\s]*|[ \t]+|$)(.*)$"
-).unwrap()
+).expect("Valid built-in reference pattern")
 });
 static KEYWORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
     r"(?i)\b(articles?|sections?|subsections?|chapters?|parts?|clauses?|appendix|appendices|rules?|polic(?:y|ies)|schedules?|items?)\b"
-).unwrap()
+).expect("Valid built-in reference pattern")
 });
-static CLAUSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+(?:\.\d+)+)\s+").unwrap());
-static NUMBERED_HEADING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(\d+(?:\.\d+)*)(?:[.)]|:| –| —)\s+(.+)$").unwrap());
-static MARKDOWN_HEADING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(#{1,6})[ \t]+(.+?)\s*#*\s*$").unwrap());
+static CLAUSE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(\d+(?:\.\d+)+)\s+").expect("Valid built-in reference pattern"));
+static NUMBERED_HEADING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\d+(?:\.\d+)*)(?:[.)]|:| –| —)\s+(.+)$")
+        .expect("Valid built-in reference pattern")
+});
+static MARKDOWN_HEADING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(#{1,6})[ \t]+(.+?)\s*#*\s*$").expect("Valid built-in reference pattern")
+});
 static JOINER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\s*(?:,\s*(?:and\s+|or\s+)?|(?:and|or|through|to)\s+)").unwrap()
+    Regex::new(r"(?i)^\s*(?:,\s*(?:and\s+|or\s+)?|(?:and|or|through|to)\s+)")
+        .expect("Valid built-in reference pattern")
 });
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     let single = UNITS[..10].join("|");
@@ -36,7 +41,7 @@ static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r"(?i)^\s*({phrase})(?:(?:\.|\s+(?:point|dot|subsection|section)\s+)({phrase}))?"
     ))
-    .unwrap()
+    .expect("Valid built-in reference pattern")
 });
 const UNITS: [&str; 20] = [
     "zero",
@@ -93,38 +98,53 @@ fn number(value: &str) -> Option<u32> {
     Some(sum)
 }
 
+/// A reference imported into a campaign.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) vault: Option<crate::vault_refs::Source>,
+    /// Whether this document contributes transcript suggestions.
     #[serde(default = "enabled")]
     pub active: bool,
+    /// Stable identifier retained across renames.
     pub id: Uuid,
+    /// Editable document title.
     pub title: String,
+    /// Sections in reading order.
     pub sections: Vec<Section>,
 }
 
+/// A citable part of an imported document.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Section {
+    /// Section title or identifier.
     pub heading: String,
+    /// Text beneath the heading.
     pub body: String,
+    /// Source page when available.
     pub page: Option<usize>,
+    /// Nesting level in the document outline.
     pub depth: usize,
     citation: Option<String>,
     title: String,
 }
 
+/// Location of a matched section in the library.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Citation {
+    /// Identifier of the containing document.
     pub document: Uuid,
+    /// Zero-based index in the document.
     pub section: usize,
 }
 
+/// Campaign reference collection and lookup index.
 #[derive(Clone, Debug, Default)]
 pub struct Library {
+    /// Imported documents, including inactive ones.
     pub documents: Vec<Document>,
     titles: BTreeMap<String, Vec<Citation>>,
     numbers: BTreeMap<String, Vec<Citation>>,
@@ -142,6 +162,7 @@ pub(crate) fn writer() -> StorageResult<std::sync::MutexGuard<'static, ()>> {
 }
 
 impl Library {
+    /// Build a lookup index for the supplied documents.
     pub fn new(documents: Vec<Document>) -> Self {
         let mut library = Self {
             documents,
@@ -167,7 +188,7 @@ impl Library {
                         "overview" | "introduction" | "contents" | "summary" | "conclusion"
                     )
                 {
-                    library
+                    let _ = library
                         .title_lengths
                         .insert(title.split_whitespace().count());
                     library
@@ -188,7 +209,7 @@ impl Library {
                     })
                 });
                 if let Some(definition) = definition {
-                    library.title_lengths.insert(definition.len());
+                    let _ = library.title_lengths.insert(definition.len());
                     library
                         .titles
                         .entry(definition.join(" "))
@@ -200,6 +221,7 @@ impl Library {
         library
     }
 
+    /// Load the campaign library and rebuild its index.
     pub fn load(folder: &Path) -> StorageResult<Self> {
         let value = archive::read_json(&folder.join("References.json"))?;
         if !value.is_null() {
@@ -243,6 +265,7 @@ impl Library {
         Ok(Self::new(vec![document]))
     }
 
+    /// Persist the supplied campaign documents.
     pub fn save(folder: &Path, documents: &[Document]) -> StorageResult<()> {
         archive::write_json(
             &folder.join("References.json"),
@@ -250,6 +273,7 @@ impl Library {
         )
     }
 
+    /// Add documents and return the updated library.
     pub fn append(folder: &Path, documents: Vec<Document>) -> StorageResult<Self> {
         let _guard = writer()?;
         let mut all = Self::load(folder)?.documents;
@@ -270,6 +294,7 @@ impl Library {
         all.push(document);
     }
 
+    /// Switch citation suggestions for a document on or off.
     pub fn toggle(folder: &Path, id: Uuid) -> StorageResult<Self> {
         let _guard = writer()?;
         let mut documents = Self::load(folder)?.documents;
@@ -282,6 +307,7 @@ impl Library {
         Ok(Self::new(documents))
     }
 
+    /// Change a document title without replacing its sections.
     pub fn rename(folder: &Path, id: Uuid, title: &str) -> StorageResult<Self> {
         let title = title.trim();
         if title.is_empty() || title.contains(['\n', '\r']) {
@@ -306,6 +332,7 @@ impl Library {
         Ok(Self::new(documents))
     }
 
+    /// Resolve a citation to its document and section.
     pub fn get(&self, citation: &Citation) -> Option<(&Document, &Section)> {
         let document = self
             .documents
@@ -314,6 +341,7 @@ impl Library {
         Some((document, document.sections.get(citation.section)?))
     }
 
+    /// Find citations from active references in a passage.
     pub fn matches(&self, text: &str) -> Vec<Citation> {
         let mut found = Vec::new();
         let mut seen = BTreeSet::new();
@@ -352,7 +380,7 @@ impl Library {
                 if let Some(second) = captures.get(2).and_then(|value| number(value.as_str())) {
                     specific.push_str(&format!(".{second}"));
                 }
-                remaining = &remaining[captures.get(0).unwrap().end()..];
+                remaining = &remaining[captures[0].len()..];
                 while let Some((suffix, rest)) = decimal_suffix(remaining) {
                     specific.push_str(suffix);
                     remaining = rest;
@@ -404,6 +432,7 @@ impl Library {
 }
 
 impl Section {
+    /// Return the display label for this section.
     pub fn label(&self) -> &str {
         self.heading
             .split_once(": ")
@@ -411,6 +440,7 @@ impl Section {
             .map_or(&self.heading, |(label, _)| label)
     }
 
+    /// Return a compact excerpt for the citation tooltip.
     pub fn preview(&self) -> String {
         let summary = self.body.split_whitespace().collect::<Vec<_>>().join(" ");
         if summary.chars().count() <= 215 {
@@ -457,6 +487,7 @@ struct Block {
 }
 
 impl Document {
+    /// Parse a reference file, using extracted page text for PDFs.
     pub fn import(path: &Path, pdf_pages: Option<Vec<String>>) -> StorageResult<Self> {
         let title = path
             .file_stem()
@@ -550,7 +581,7 @@ fn markdown_blocks(text: &str) -> Vec<Block> {
             .then(|| MARKDOWN_HEADING.captures(text))
             .flatten();
         let (value, depth) = heading.as_ref().map_or((text, None), |fields| {
-            (fields.get(2).unwrap().as_str(), Some(fields[1].len() - 1))
+            (&fields[2], Some(fields[1].len() - 1))
         });
         blocks.push(Block {
             text: value.into(),
@@ -570,7 +601,7 @@ fn docx_blocks(path: &Path) -> StorageResult<Vec<Block>> {
     if document.size() > 32 * 1024 * 1024 {
         return Err(invalid("The DOCX document text is too large."));
     }
-    document.read_to_string(&mut xml)?;
+    let _ = document.read_to_string(&mut xml)?;
     let document = roxmltree::Document::parse(&xml)?;
     let is = |node: roxmltree::Node<'_, '_>, tag: &str| {
         node.has_tag_name((WORD, tag)) || node.has_tag_name((STRICT_WORD, tag))
@@ -692,17 +723,18 @@ fn parse_blocks(blocks: Vec<Block>) -> Vec<Section> {
                 body: String::new(),
             });
         } else if !text.is_empty() || !sections.is_empty() {
-            if sections.is_empty() {
-                sections.push(Section {
+            let section = if let Some(last) = sections.last_mut() {
+                last
+            } else {
+                sections.push_mut(Section {
                     heading: "Overview".into(),
                     title: String::new(),
                     citation: None,
                     depth: 0,
                     page: block.page,
                     body: String::new(),
-                });
-            }
-            let section = sections.last_mut().unwrap();
+                })
+            };
             section.body.push_str(text);
             section.body.push('\n');
         }
@@ -733,7 +765,7 @@ fn with_clauses(sections: Vec<Section>) -> Vec<Section> {
                         &parent.0[1..],
                         &fields[1]
                     );
-                    let content = line[fields.get(0).unwrap().end()..].trim_start();
+                    let content = line[fields[0].len()..].trim_start();
                     let title = [('“', '”'), ('"', '"')]
                         .into_iter()
                         .find_map(|(open, close)| {
@@ -785,7 +817,7 @@ mod tests {
           <w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:r><w:t>After Hours</w:t></w:r></w:p>
           <w:p><w:r><w:t>Report to the guard.</w:t></w:r></w:p>
         </w:body></w:document>"#)?;
-        zip.finish()?;
+        let _ = zip.finish()?;
         let pdf = root.path().join("Handbook.pdf");
         let documents = vec![
             Document::import(&markdown, None)?,
@@ -795,7 +827,7 @@ mod tests {
             ]))?,
         ];
         let folders = root.path().join(".callnotes");
-        Library::append(&folders, documents)?;
+        let _ = Library::append(&folders, documents)?;
         let library = Library::load(&folders)?;
         assert_eq!(library.documents.len(), 3);
         assert_eq!(library.documents[0].sections[2].depth, 2);
@@ -805,10 +837,17 @@ mod tests {
             2
         );
         let citations = library.matches("Articles twenty-three point five and sixty-four.");
-        let first = library.get(&citations[0]).unwrap().1;
+        let first = library.get(&citations[0]).expect("resolvable citation").1;
         assert_eq!(first.label(), "Article 23.5");
         assert!(first.body.contains("ticket number"));
-        assert_eq!(library.get(&citations[1]).unwrap().1.label(), "Article 64");
+        assert_eq!(
+            library
+                .get(&citations[1])
+                .expect("resolvable citation")
+                .1
+                .label(),
+            "Article 64"
+        );
         assert_eq!(
             library
                 .matches("Every merchant needs a written permit before crossing.")
@@ -818,15 +857,23 @@ mod tests {
         let inactive = Library::toggle(&folders, citations[0].document)?;
         assert!(inactive.matches("Article 64").is_empty());
         assert!(Library::load(&folders)?.get(&citations[0]).is_some());
-        Library::toggle(&folders, citations[0].document)?;
+        let _ = Library::toggle(&folders, citations[0].document)?;
         let renamed = Library::rename(&folders, citations[0].document, "  Campaign Handbook  ")?;
         let loaded = Library::load(&folders)?;
         assert_eq!(
-            renamed.get(&citations[0]).unwrap().0.title,
+            renamed
+                .get(&citations[0])
+                .expect("resolvable citation")
+                .0
+                .title,
             "Campaign Handbook"
         );
         assert_eq!(
-            loaded.get(&citations[0]).unwrap().0.title,
+            loaded
+                .get(&citations[0])
+                .expect("resolvable citation")
+                .0
+                .title,
             "Campaign Handbook"
         );
         assert_eq!(

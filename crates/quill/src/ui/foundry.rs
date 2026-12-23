@@ -58,13 +58,13 @@ impl Registration {
             ))
             .into());
         }
-        request(json!({"action":"validate","config":config}))?;
+        let _ = request(json!({"action":"validate","config":config}))?;
         Ok(())
     }
 
     pub(super) fn save(&self, folder: &Path) -> StorageResult<()> {
         if self.changed {
-            request(json!({"action":"save","folder":folder,"config":self.current}))?;
+            let _ = request(json!({"action":"save","folder":folder,"config":self.current}))?;
         }
         Ok(())
     }
@@ -145,7 +145,9 @@ impl Desktop {
         };
         let url = field(config.url, cx);
         window.focus(&url.read(cx).focus_handle(cx), cx);
-        let parent = Box::new(self.dialog.take().unwrap());
+        let Some(parent) = self.dialog.take().map(Box::new) else {
+            return;
+        };
         self.dialog = Some(Dialog::Foundry {
             parent,
             url,
@@ -209,7 +211,7 @@ impl Desktop {
                     .when(enabled, |button| button.text_color(color(ACCENT)).bg(color(SELECTED)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if let Some(Dialog::Foundry { excluded, .. }) = &mut view.dialog
-                            && !excluded.remove(key) { excluded.insert(key.to_owned()); }
+                            && !excluded.remove(key) { let _ = excluded.insert(key.to_owned()); }
                         cx.notify();
                     }))
             })))
@@ -559,7 +561,7 @@ mod tests {
         let retry: Drain = serde_json::from_value(json!({
             "state": "reconnecting", "error": "Retrying in 2s.", "events": []
         }))
-        .unwrap();
+        .expect("valid JSON fixture");
         let mut link = Link {
             state: retry.state,
             reason: retry.error,
@@ -573,9 +575,9 @@ mod tests {
         link.pause(false, start + Duration::from_secs(7));
         let marker = json!({"id":"round1","kind":"round","user":"Encounter","text":"Round 1","received":109.});
         let id = Uuid::new_v4();
-        let line = link.line(id, marker.clone()).unwrap();
+        let line = link.line(id, marker.clone()).expect("live Foundry event");
         assert_eq!(line.recording_offset, Some(4.));
-        assert_eq!(line.foundry.unwrap().kind, "round");
+        assert_eq!(line.foundry.expect("Foundry metadata").kind, "round");
         link.state = State::Connected;
         assert!(link.line(id, marker).is_none());
     }
@@ -598,7 +600,10 @@ mod tests {
         draft.save(&folder)?;
         let mut saved = Registration::load(&folder)?;
         assert!(saved.registered());
-        assert_eq!(saved.current.as_ref().unwrap().excluded, config.excluded);
+        assert_eq!(
+            saved.current.as_ref().expect("registered relay").excluded,
+            config.excluded
+        );
         config.url = "https://example.org/second".into();
         assert!(saved.validate(&config).is_err());
         config.secret = generate()?;
@@ -624,14 +629,16 @@ mod tests {
         assert!(link.line(id, receipt("early", 99.)).is_none());
         assert!(link.line(id, receipt("paused", 104.)).is_none());
         assert!(link.line(id, receipt("late", 114.)).is_none());
-        let event = link.line(id, receipt("first", 111.5)).unwrap();
+        let event = link
+            .line(id, receipt("first", 111.5))
+            .expect("live Foundry event");
         assert_eq!(event.time, 111.5);
         assert_eq!(event.recording_offset, Some(5.5));
         assert!(link.line(id, receipt("first", 112.)).is_none());
         link.pause(false, anchor + Duration::from_secs(20));
         assert_eq!(
             link.line(id, receipt("final", 121.))
-                .unwrap()
+                .expect("live Foundry event")
                 .recording_offset,
             Some(8.)
         );
@@ -649,7 +656,9 @@ mod tests {
         let other = Uuid::new_v4();
         let mut link = Link::default();
         link.started(100., Instant::now(), false);
-        let event = link.line(id, receipt("roll", 103.5)).unwrap();
+        let event = link
+            .line(id, receipt("roll", 103.5))
+            .expect("live Foundry event");
         let mut speech = event.clone();
         speech.id = Uuid::new_v4();
         speech.time += 0.5;
@@ -695,7 +704,10 @@ mod tests {
             "mp3".into(),
         )?;
         let transcript = library.load(false)?;
-        let copy = transcript.display_rows(Some(merged)).next().unwrap();
+        let copy = transcript
+            .display_rows(Some(merged))
+            .next()
+            .expect("visible row");
         assert_eq!(copy.foundry, event.foundry);
         assert_eq!(copy.audio_session_id, Some(id));
         let zip = dir.path().join("export.zip");

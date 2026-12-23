@@ -22,7 +22,7 @@ impl Selection {
         }
         self.anchor = Some(id);
         self.cursor = Some(id);
-        self.ids.insert(id);
+        let _ = self.ids.insert(id);
     }
 
     fn click(&mut self, id: Uuid, toggle: bool, range: bool, visible: &[Uuid]) {
@@ -46,7 +46,7 @@ impl Selection {
             self.ids.clear();
         }
         if !self.ids.remove(&id) {
-            self.ids.insert(id);
+            let _ = self.ids.insert(id);
         }
         self.anchor = Some(id);
         self.cursor = Some(id);
@@ -198,7 +198,7 @@ impl Desktop {
                 }
                 _ => library.set_bin(session, lines.iter().map(|line| line.id), true),
             });
-        self.result(result, cx);
+        let _ = self.result(result, cx);
         self.menu = None;
         if action.is_none() {
             self.selection = Default::default();

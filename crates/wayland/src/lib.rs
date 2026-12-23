@@ -1,3 +1,5 @@
+//! Wayland ScreenCast portal sessions for Power Word Quill.
+
 use std::{error::Error, future::Future, io, os::fd::OwnedFd};
 
 use ashpd::{
@@ -11,9 +13,12 @@ use futures_lite::StreamExt;
 
 type PortalResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
+/// Source type offered by the desktop portal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaptureSource {
+    /// Share a single Discord window.
     DiscordWindow,
+    /// Share a display containing the visible Discord roster.
     Display,
 }
 
@@ -25,6 +30,7 @@ impl CaptureSource {
         }
     }
 
+    /// Return the picker label for this source.
     pub const fn label(self) -> &'static str {
         match self {
             Self::DiscordWindow => "Discord window",
@@ -36,11 +42,22 @@ impl CaptureSource {
 /// The PipeWire connection and permission stay tied to the portal session.
 pub struct Capture {
     session: Session<Screencast>,
+    /// Stream selected in the compositor picker.
     pub stream: Stream,
+    /// PipeWire remote authorized by the portal session.
     pub remote: OwnedFd,
 }
 
+impl std::fmt::Debug for Capture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Capture")
+            .field("node", &self.stream.pipe_wire_node_id())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Capture {
+    /// Query the source types supported by the compositor.
     pub async fn available_sources() -> PortalResult<Vec<CaptureSource>> {
         let types = Screencast::new().await?.available_source_types().await?;
         Ok([CaptureSource::DiscordWindow, CaptureSource::Display]
@@ -109,6 +126,7 @@ impl Capture {
         }
     }
 
+    /// Release the portal session and its capture permission.
     pub async fn close(self) -> PortalResult<()> {
         self.session.close().await?;
         Ok(())
@@ -123,7 +141,7 @@ impl Capture {
         let revoked = async {
             let mut closed = self.session.receive_closed().await?;
             ready();
-            closed.next().await;
+            let _ = closed.next().await;
             Ok::<(), ashpd::Error>(())
         };
         match tokio::select! { _ = stop => None, result = revoked => Some(result) } {

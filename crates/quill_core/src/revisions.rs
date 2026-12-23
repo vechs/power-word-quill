@@ -9,10 +9,13 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Join adjacent speech fragments with natural spacing and punctuation.
 pub fn join(parts: &[String]) -> String {
     let mut result = String::new();
-    for part in parts.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let first = part.chars().next().unwrap();
+    for part in parts.iter().map(|s| s.trim()) {
+        let Some(first) = part.chars().next() else {
+            continue;
+        };
         let previous = result.split_whitespace().last().unwrap_or("");
         let abbreviation = matches!(
             previous,
@@ -29,10 +32,10 @@ pub fn join(parts: &[String]) -> String {
             if result.ends_with("...") || result.ends_with('…') {
                 result.truncate(result.trim_end_matches(['.', '…']).len());
             } else if result.ends_with('.') {
-                result.pop();
+                let _ = result.pop();
             }
             if first == ',' && result.ends_with(',') {
-                result.pop();
+                let _ = result.pop();
             }
         }
         if !result.is_empty()
@@ -50,20 +53,31 @@ pub fn join(parts: &[String]) -> String {
     result
 }
 
+/// Entry state after a published record.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Version {
+    /// Sequence that produced this version.
     pub seq: u64,
+    /// Timestamp associated with this revision.
     pub time: f64,
+    /// Speaker attribution at this revision.
     pub speaker: String,
+    /// Character assignment at this revision.
     pub actor: Option<String>,
+    /// Dialogue at this revision.
     pub text: String,
+    /// Original sequences absorbed by an explicit merge.
     pub merged_refs: Vec<u64>,
+    /// Combined playback duration in milliseconds when merged.
     pub merged_duration_ms: Option<u64>,
+    /// Origin of the edit.
     pub source: String,
+    /// Identifier shared by edits that undo together.
     pub batch: Option<Uuid>,
 }
 
 impl Version {
+    /// Build the changed fields needed to restore this version from the previous state.
     pub fn patch(&self, previous: &Version, source: &str) -> Value {
         let mut patch = json!({"edit_source":source});
         if self.text != previous.text {
@@ -85,6 +99,7 @@ impl Version {
     }
 }
 
+/// Replay revisions of one entry in publication order.
 pub fn history(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Vec<Version>> {
     Ok(journal(folder, session, id)?.versions)
 }
@@ -109,9 +124,9 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
             .as_u64()
             .ok_or_else(|| invalid("Missing sequence."))?;
         if !entry["line"].is_null() {
-            state.refs.insert(line, seq);
+            let _ = state.refs.insert(line, seq);
         }
-        state.latest.insert(line, seq);
+        let _ = state.latest.insert(line, seq);
         if line != id {
             continue;
         }
@@ -200,6 +215,7 @@ fn block(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Vec<Value>
     Ok(block.iter().map(|row| (*row).clone()).collect())
 }
 
+/// Prepare a combined version for adjacent compatible entries.
 pub fn merge(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Version> {
     let rows = block(folder, session, ids)?;
     let mut state = journal(folder, session, ids[0])?;
@@ -281,7 +297,7 @@ pub fn restore(
             }
             ids.push(*child);
         }
-        block(folder, session, &ids)?;
+        let _ = block(folder, session, &ids)?;
     }
     Ok(desired.clone())
 }
@@ -290,11 +306,17 @@ pub fn restore(
 /// exactly one ordinary field correction per affected sequence.
 #[derive(Serialize)]
 pub struct Inverse {
+    /// Entry to restore.
     pub id: Uuid,
+    /// Field to restore.
     pub field: String,
+    /// Previous value, or no value to clear the field.
     pub value: Option<String>,
 }
 
+debug_summary!(Inverse, "id" => id, "field" => field);
+
+/// Prepare inverse edits for a batch after checking for subsequent changes.
 pub fn undo_group(folder: &Path, session: Uuid, group: Uuid) -> StorageResult<Vec<Inverse>> {
     let pkg = archive::package(folder, session);
     let binned = bin_cleanup::ids(&pkg.join("binned-entries.json"))?;

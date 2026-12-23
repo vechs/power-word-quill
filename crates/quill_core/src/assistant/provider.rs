@@ -25,8 +25,8 @@ struct Call<'a> {
 
 fn simplify_schema(schema: &mut Value) {
     if let Some(obj) = schema.as_object_mut() {
-        obj.remove("format");
-        obj.remove("additionalProperties");
+        let _ = obj.remove("format");
+        let _ = obj.remove("additionalProperties");
         for child in obj.values_mut() {
             simplify_schema(child);
         }
@@ -208,12 +208,15 @@ impl Client {
                     };
                     outputs.push(self.tool_output(call.id, text, failed));
                 }
-                self.continue_with(&mut payload, &response, outputs);
+                self.continue_with(&mut payload, &response, outputs)?;
                 // One final answer is allowed after exhausting the budget. Give
                 // every parallel request a response even if some were denied.
                 if activity.len() == limit {
                     if self.provider == "ollama" {
-                        payload.as_object_mut().unwrap().remove("tools");
+                        let _ = payload
+                            .as_object_mut()
+                            .ok_or_else(|| invalid("Invalid Ollama request."))?
+                            .remove("tools");
                     } else {
                         payload["tool_choice"] = if self.provider == "claude" {
                             json!({"type":"none"})
@@ -337,15 +340,28 @@ impl Client {
         }
     }
 
-    fn continue_with(&self, payload: &mut Value, response: &Value, outputs: Vec<Value>) {
+    fn continue_with(
+        &self,
+        payload: &mut Value,
+        response: &Value,
+        outputs: Vec<Value>,
+    ) -> StorageResult<()> {
         // Preserve the provider's original call items, including opaque
         // reasoning state and thought signatures, only within this question.
         if self.provider == "openai" {
-            let history = payload["input"].as_array_mut().unwrap();
-            history.extend_from_slice(response["output"].as_array().unwrap());
+            let history = payload["input"]
+                .as_array_mut()
+                .ok_or_else(|| invalid("Missing assistant tool history."))?;
+            history.extend_from_slice(
+                response["output"]
+                    .as_array()
+                    .ok_or_else(|| invalid("Missing model output."))?,
+            );
             history.extend(outputs);
         } else {
-            let history = payload["messages"].as_array_mut().unwrap();
+            let history = payload["messages"]
+                .as_array_mut()
+                .ok_or_else(|| invalid("Missing assistant tool history."))?;
             if self.provider == "claude" {
                 history.push(json!({"role":"assistant","content":response["content"]}));
                 history.push(json!({"role":"user","content":outputs}));
@@ -353,7 +369,7 @@ impl Client {
                 if self.provider == "ollama" {
                     let mut message = response["message"].clone();
                     if let Some(map) = message.as_object_mut() {
-                        map.remove("thinking");
+                        let _ = map.remove("thinking");
                     }
                     history.push(message);
                 } else {
@@ -362,6 +378,7 @@ impl Client {
                 history.extend(outputs);
             }
         }
+        Ok(())
     }
 
     fn text(&self, answer: &Value) -> StorageResult<String> {
@@ -481,7 +498,7 @@ mod conversations {
                     assert!(!body.contains(forbidden));
                 }
                 if provider=="ollama" && round==3 { assert!(payload["tools"].is_null()); }
-                else {assert_eq!(payload["tools"].as_array().unwrap().len(),5);}
+                else {assert_eq!(payload["tools"].as_array().expect("JSON array").len(),5);}
                 if round==1 {
                     let first=&payload["tools"][0];
                     let schema=match provider {
@@ -498,28 +515,28 @@ mod conversations {
                     "openai"=>{
                         assert_eq!(payload["store"],false);
                         assert_eq!(payload["input"][1]["encrypted_content"],"opaque");
-                        let output=payload["input"].as_array().unwrap().last().unwrap();
+                        let output=payload["input"].as_array().expect("JSON array").last().expect("nonempty tool history");
                         assert_eq!(output["call_id"],id);
                         &output["output"]
                     }
                     "claude"=>{
-                        let output=&messages.as_array().unwrap().last().unwrap()["content"][0];
+                        let output=&messages.as_array().expect("JSON array").last().expect("nonempty tool history")["content"][0];
                         assert_eq!(output["tool_use_id"],id);
                         &output["content"]
                     }
                     "ollama"=>{
-                        let output=messages.as_array().unwrap().last().unwrap();
+                        let output=messages.as_array().expect("JSON array").last().expect("nonempty tool history");
                         assert_eq!(output["tool_name"],if round==2 {"read_session"} else {"suggest_corrections"});
                         &output["content"]
                     }
                     _=>{
                         assert_eq!(messages[2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"],"opaque");
-                        let output=messages.as_array().unwrap().last().unwrap();
+                        let output=messages.as_array().expect("JSON array").last().expect("nonempty tool history");
                         assert_eq!(output["tool_call_id"],id);
                         &output["content"]
                     }
                 };
-                let result:Value=serde_json::from_str(content.as_str().unwrap())?;
+                let result:Value=serde_json::from_str(content.as_str().expect("JSON string"))?;
                 let progress=request(json!({"action":"progress","folder":folder}))?;
                 assert_eq!(progress["completed"],round-1);
                 if round==2 {
@@ -548,7 +565,7 @@ mod conversations {
         let temp = tempfile::tempdir()?;
         let folder = temp.path().join("Campaign/.callnotes");
         let session = Uuid::new_v4();
-        archive::prepare_package(&folder, session)?;
+        let _ = archive::prepare_package(&folder, session)?;
         let ids: Vec<_> = (0..13).map(|_| Uuid::new_v4()).collect();
         for (i, id) in ids.iter().enumerate() {
             archive::append_line(
@@ -560,17 +577,23 @@ mod conversations {
         let mut input = json!({"provider":"ollama","model":"qwen3:1.7b","review":true,"session":session,"reviewIds":ids,"folder":folder,"action":"reviewPlan"});
         let preview = request(input.clone())?;
         assert_eq!(preview["entries"], 13);
-        assert!(preview["answer"].as_str().unwrap().contains("2 requests"));
+        assert!(preview["answer"]
+            .as_str()
+            .expect("JSON string")
+            .contains("2 requests"));
         input["action"] = json!("ask");
         let client = Client::new(&input)?;
         assert!(client.key.is_empty());
         let mut seen = vec![];
-        client.run(&folder, &input, |body| {
+        let _ = client.run(&folder, &input, |body| {
             assert!(body["tools"].is_null());
             assert_eq!(body["format"], "json");
-            let data: Value =
-                serde_json::from_str(body["messages"][1]["content"].as_str().unwrap())?;
-            let entries = data["entries"].as_array().unwrap();
+            let data: Value = serde_json::from_str(
+                body["messages"][1]["content"]
+                    .as_str()
+                    .expect("JSON string"),
+            )?;
+            let entries = data["entries"].as_array().expect("JSON array");
             assert!(entries.len() <= 12);
             for entry in entries {
                 seen.push(entry[5].clone());
@@ -603,11 +626,11 @@ mod conversations {
                 assert_eq!(payload["tool_choice"], "none");
                 assert!(payload["input"][3]["output"]
                     .as_str()
-                    .unwrap()
+                    .expect("JSON string")
                     .contains("invalid"));
                 assert!(payload["input"][4]["output"]
                     .as_str()
-                    .unwrap()
+                    .expect("JSON string")
                     .contains("limit reached"));
             }
             Ok(calls.clone())
@@ -615,12 +638,15 @@ mod conversations {
         assert!(result.is_err());
         assert_eq!(round, 2);
         let stopped = client.run(&folder, &input, |_| {
-            request(json!({"action":"stop","folder":folder}))?;
+            let _ = request(json!({"action":"stop","folder":folder}))?;
             Ok(calls.clone())
         });
-        assert_eq!(stopped.unwrap_err().to_string(), "Assistant stopped.");
+        assert_eq!(
+            stopped.expect_err("operation should fail").to_string(),
+            "Assistant stopped."
+        );
         input["toolLimit"] = json!(0);
-        client.run(&folder, &input, |payload| {
+        let _ = client.run(&folder, &input, |payload| {
             assert!(payload.get("tools").is_none());
             Ok(answer("openai"))
         })?;

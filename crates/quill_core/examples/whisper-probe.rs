@@ -1,3 +1,5 @@
+//! Probe the available Whisper devices and inference backend.
+
 use quill_core::whisper::{available_gpus, Acceleration, Whisper};
 use std::{error::Error, ffi::CString, fs, io};
 
@@ -25,7 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("vulkan") => Acceleration::Vulkan,
         _ => return Err(io::Error::other("Use auto, cpu, metal, cuda, rocm or vulkan.").into()),
     };
-    fs::File::open(model)?;
+    let _ = fs::File::open(model)?;
     let input = fs::read(audio)?;
     if input.is_empty() || input.len() % 4 != 0 {
         return Err(io::Error::other("Provide nonempty 16 kHz mono audio in f32le format.").into());

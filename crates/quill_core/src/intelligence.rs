@@ -7,18 +7,26 @@ use serde_json::{json, Value};
 use std::{collections::HashSet, sync::LazyLock};
 use uuid::Uuid;
 
+/// Session summary and proposed campaign notes with source links.
 #[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Report {
+    /// Key session events.
     pub summary: Vec<Finding>,
+    /// Character observations.
     pub npcs: Vec<Finding>,
+    /// World and setting details.
     pub lore: Vec<Finding>,
+    /// Objectives and quest developments.
     pub quests: Vec<Finding>,
 }
 
+/// A claim linked to the entry that supports it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Finding {
+    /// Source transcript entry.
     #[serde(rename = "lineID")]
     pub line_id: Uuid,
+    /// Proposed note text.
     pub text: String,
 }
 
@@ -36,22 +44,22 @@ struct Passage {
 static NPC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
     r"\b(?i:captain|commander|lord|lady|mayor|priest|judge|king|queen|sir|dame|duke|baron|merchant|innkeeper|guard|met|meet|named|called|spoke to|talked to|rescued|my name is)\s+\p{Lu}[\p{L}’'-]+|\b\p{Lu}[\p{L}’'-]+\s+(?i:offered|greeted|warned|told|hired|betrayed|asked|gave|promised)\s+(?i:us|the party|you|them)\b"
-).unwrap()
+).expect("Valid built-in session analysis pattern")
 });
 static LORE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
     r"(?i)\b(legends?|rumou?rs?|myths?|prophecy|ancient|history|historical|lore|founded|kingdom|dynasty|centuries|curse|worship|once belonged|long ago|years ago|according to|true name|originally|known as|ruins of|temple of|capital of)\b"
-).unwrap()
+).expect("Valid built-in session analysis pattern")
 });
 static QUEST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
     r"(?i)\b(quests?|missions?|objective|bounty|reward|tasked|hired|contract|must|need to|have to|asked (us|you) to|agreed to|promised to|next (step|goal)|our goal|in exchange for|will pay|retrieve|rescue|deliver|investigate|track down)\b"
-).unwrap()
+).expect("Valid built-in session analysis pattern")
 });
 static EVENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
     r"(?i)\b(discovered|decided|learned|revealed|escaped|arrived|reached|defeated|saved|destroyed|found|killed|died|unlocked|completed|finally|returned|recovered|surrendered|lost|won|accepted|refused|betrayed|left|travelled|traveled|attacked|entered|agreed)\b"
-).unwrap()
+).expect("Valid built-in session analysis pattern")
 });
 
 fn passages(rows: &[Value]) -> Vec<Passage> {
@@ -127,6 +135,7 @@ fn extract(rows: &[Passage]) -> Report {
     }
 }
 
+/// Produce a report from session rows using the selected model when configured.
 pub fn generate(rows: &[Value], model: Option<&str>) -> StorageResult<Report> {
     let rows = passages(rows);
     match model {
@@ -255,15 +264,19 @@ mod tests {
         let rows = passages(&input);
         let mut cited = None;
         let report = summarize(&rows, |_, evidence| {
-            let excerpt = evidence[0][2].as_str().unwrap();
+            let excerpt = evidence[0][2].as_str().expect("JSON string");
             cited = rows
                 .iter()
                 .find(|p| p.finding.text.starts_with(excerpt))
                 .map(|p| p.finding.line_id);
             assert!(evidence.to_string().len() < 6000);
-            assert!(evidence.as_array().unwrap().last().unwrap()[2]
+            assert!(evidence
+                .as_array()
+                .expect("JSON array")
+                .last()
+                .expect("JSON array")[2]
                 .as_str()
-                .unwrap()
+                .expect("JSON string")
                 .contains("999"));
             Ok(json!({"summary":[{"line":0,"text":"discard"},{"line":1,"text":"The hidden gate was found."}],"npcs":[{"line":12345,"text":"gone"}]}).to_string())
         })?;

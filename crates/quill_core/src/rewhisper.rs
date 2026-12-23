@@ -10,37 +10,62 @@ use crate::{
 #[cfg(feature = "whisper")]
 use std::{ffi::CString, path::Path, process::Command};
 
+/// Maximum written context on either side of a clip in seconds.
 pub const CONTEXT_SECONDS: f64 = 60.;
 #[cfg(any(feature = "whisper", test))]
 const CONTEXT_CHARACTERS: usize = 4_096;
 
+/// Recording segment and context for a second transcription.
 #[derive(Deserialize)]
 pub struct Clip {
+    /// Path to the session mix.
     pub recording: PathBuf,
+    /// Select the microphone or Discord track, or leave unspecified for mixed audio.
     pub microphone: Option<bool>,
+    /// Playback offset in seconds.
     pub offset: f64,
+    /// Original entry duration in milliseconds when known.
     pub duration_ms: Option<u64>,
+    /// Time from the entry start to the following entry.
     pub seconds_to_next: Option<f64>,
+    /// Nearby dialogue used to evaluate alternative readings.
     pub context: Vec<ContextLine>,
 }
 
+debug_summary!(Clip, "offset" => offset, "duration_ms" => duration_ms);
+
+/// One neighbouring transcript row.
 #[derive(Deserialize)]
 pub struct ContextLine {
+    /// Signed time difference from the clip in seconds.
     pub relative_seconds: f64,
+    /// Existing dialogue.
     pub text: String,
 }
 
+debug_summary!(ContextLine, "relative_seconds" => relative_seconds);
+
+/// Proposed changes from reviewing a recording.
 #[derive(Serialize)]
 pub struct Review {
+    /// Alternative text for the targeted entry, when available.
     pub text: Option<String>,
+    /// Separate draft for previously missed speech.
     pub gap: Option<GapDraft>,
 }
 
+debug_summary!(Review, "has_text" => text.is_some(), "has_gap" => gap.is_some());
+
+/// Possible speech between existing entries.
 #[derive(Serialize)]
 pub struct GapDraft {
+    /// Proposed dialogue for manual review.
     pub text: String,
+    /// Start of the draft relative to the targeted entry in seconds.
     pub offset_after_entry: f64,
 }
+
+debug_summary!(GapDraft, "offset_after_entry" => offset_after_entry);
 
 #[cfg(any(feature = "whisper", test))]
 fn clip_duration(duration_ms: Option<u64>, seconds_to_next: Option<f64>) -> f64 {
@@ -200,6 +225,7 @@ fn read_samples(
         .collect())
 }
 
+/// Evaluate repeated transcription passes and return candidates for review.
 #[cfg(feature = "whisper")]
 pub fn review(
     mut ffmpeg: impl FnMut() -> Command,

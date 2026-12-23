@@ -229,7 +229,7 @@ impl Palette {
         let worst = [paper, sidebar, panel, border, selected]
             .into_iter()
             .min_by(|a, b| contrast(*a, ink).total_cmp(&contrast(*b, ink)))
-            .unwrap();
+            .unwrap_or(paper);
         let readable = |color| adjust(color, ink, worst);
         let text = readable(body);
         let highlight = (0..=36)
@@ -460,7 +460,7 @@ mod tests {
     #[test]
     fn stylix_reads_hex_and_supports_the_opposite_mode() {
         let raw = r##"{"base00":"#fcfafa","base05":"181818","base0D":"0000AA","base0E":"a02543"}"##;
-        let theme = Theme::stylix(raw).unwrap();
+        let theme = Theme::stylix(raw).expect("valid Stylix palette");
         assert_eq!(theme.preferred_light, Some(true));
         assert_eq!(theme.light.paper, 0xfcfafa);
         assert_eq!(theme.dark.paper, 0x181818);

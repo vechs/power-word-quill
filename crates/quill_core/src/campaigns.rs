@@ -13,19 +13,26 @@ const LEGACY_NAME: &str = "Imported sessions";
 // A nonempty placeholder for portable archives. It normalizes to an empty OCR key.
 const LEGACY_SERVER: &str = "—";
 
+/// Persistent campaign identity and Discord attribution settings.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Campaign {
+    /// Stable identifier preserved across renames.
     pub id: Uuid,
+    /// Display name used for the campaign folder.
     pub name: String,
+    /// Discord server used for automatic campaign selection.
     pub server_name: String,
+    /// Canonical Discord speaker names.
     #[serde(default)]
     pub channel_members: Vec<String>,
+    /// Initial actor assignments keyed by speaker.
     #[serde(default)]
     pub default_actors: std::collections::BTreeMap<String, String>,
 }
 
 impl Campaign {
+    /// Look up the initial actor assignment for a speaker.
     pub fn default_actor(&self, speaker: &str) -> Option<&str> {
         let name = folded(speaker);
         self.default_actors
@@ -61,6 +68,7 @@ impl Catalog {
     }
 }
 
+/// Resolve the default Transcripts directory under the platform Documents folder.
 pub fn default_root() -> StorageResult<PathBuf> {
     let documents = dirs::document_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join("Documents")))
@@ -68,6 +76,7 @@ pub fn default_root() -> StorageResult<PathBuf> {
     Ok(documents.join("Transcripts"))
 }
 
+/// Read the campaign registry for a transcript root.
 pub fn load(root: &Path) -> StorageResult<Vec<Campaign>> {
     let mut campaigns = Catalog::read(root)?.campaigns;
     campaigns.sort_by_cached_key(|campaign| folded(&campaign.name));
@@ -117,6 +126,7 @@ fn validate_name(name: &str) -> StorageResult<()> {
     Ok(())
 }
 
+/// Register a new campaign with an empty roster.
 pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<Campaign> {
     archive::directory(root)?;
     let name = name.trim().to_owned();
@@ -151,6 +161,7 @@ pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<C
     Ok(campaign)
 }
 
+/// Edit campaign details and roster while retaining applicable actor assignments.
 pub fn update(
     root: &Path,
     id: Uuid,
@@ -161,6 +172,7 @@ pub fn update(
     update_roster(root, id, name, server_name, members, None)
 }
 
+/// Edit a campaign and optionally replace default actor assignments.
 pub fn update_roster(
     root: &Path,
     id: Uuid,
@@ -313,9 +325,9 @@ fn copy_tree(source: &Path, target: &Path) -> StorageResult<()> {
             .ok_or_else(|| invalid("A storage file has no enclosing folder."))?;
         archive::directory(folder)?;
         let mut temporary = tempfile::NamedTempFile::new_in(folder)?;
-        io::copy(&mut File::open(source)?, temporary.as_file_mut())?;
+        let _ = io::copy(&mut File::open(source)?, temporary.as_file_mut())?;
         temporary.as_file_mut().sync_all()?;
-        temporary.persist_noclobber(target)?;
+        let _ = temporary.persist_noclobber(target)?;
     } else {
         return Err(invalid(format!(
             "Transcript migration cannot copy {}.",
@@ -333,6 +345,7 @@ fn is_session(path: &Path, ext: &str) -> bool {
             .is_some_and(|stem| Uuid::parse_str(stem).is_ok())
 }
 
+/// Import uncategorized archives and feeds without changing the originals.
 pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> StorageResult<()> {
     let mut catalog = Catalog::read(root)?;
     if catalog.legacy_migrated {
@@ -433,7 +446,7 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
     let package = archive::prepare_package(archive_folder, id)?;
     let mut temporary = tempfile::NamedTempFile::new_in(&package)?;
     temporary.write_all(&contents)?;
-    temporary.persist_noclobber(package.join("feed-journal.jsonl"))?;
+    let _ = temporary.persist_noclobber(package.join("feed-journal.jsonl"))?;
     Ok(())
 }
 
@@ -452,7 +465,7 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 .as_u64()
                 .ok_or_else(|| invalid("Legacy transcript sequence is missing."))?;
             let line_id = Uuid::new_v4();
-            ids.insert(sequence, line_id);
+            let _ = ids.insert(sequence, line_id);
             let offset = if let Some(manual) = manual {
                 let targets = if record["after_type"] == "manual" {
                     &manual_times
@@ -464,7 +477,7 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                     .and_then(|after| targets.get(&after))
                     .copied()
                     .ok_or_else(|| invalid("Manual transcript entry has no preceding record."))?;
-                manual_times.insert(manual, time);
+                let _ = manual_times.insert(manual, time);
                 time
             } else {
                 record["start_ms"].as_i64().unwrap_or(0)
@@ -474,7 +487,7 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 .unwrap_or(offset)
                 .saturating_sub(offset)
                 .max(0);
-            end_times.insert(sequence, offset.saturating_add(duration));
+            let _ = end_times.insert(sequence, offset.saturating_add(duration));
             let mut line = json!({
                 "id": line_id, "session": id, "sessionStart": start,
                 "time": start + offset as f64 / 1000.0, "speaker": record["speaker"],
@@ -554,12 +567,13 @@ pub(crate) fn install_import(
         let suffix = format!(" ({number})");
         let mut name = base.clone();
         while name.encode_utf16().count() + suffix.len() > 160 || name.len() + suffix.len() > 255 {
-            name.pop();
+            let _ = name.pop();
         }
         campaign.name = name + &suffix;
     }
 }
 
+/// Move a transcript root after validating the destination.
 pub fn relocate(source: &Path, destination: &Path) -> StorageResult<()> {
     let source = source.canonicalize()?;
     archive::directory(destination)?;

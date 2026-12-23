@@ -177,18 +177,23 @@ mod tests {
 
     #[test]
     fn bundled_translations_match_the_english_catalog() {
-        let english: Catalog = serde_json::from_str(LANGUAGES[0].2).unwrap();
+        let english: Catalog = serde_json::from_str(LANGUAGES[0].2).expect("valid JSON fixture");
         let placeholders = |text: &str| {
             let mut names: Vec<_> = text
                 .split('{')
                 .skip(1)
-                .map(|v| v.split_once('}').unwrap().0.to_owned())
+                .map(|v| {
+                    v.split_once('}')
+                        .expect("closed translation placeholder")
+                        .0
+                        .to_owned()
+                })
                 .collect();
             names.sort();
             names
         };
         for &(code, _, json) in LANGUAGES {
-            let catalog: Catalog = serde_json::from_str(json).unwrap();
+            let catalog: Catalog = serde_json::from_str(json).expect("valid JSON fixture");
             for (key, source) in &english {
                 let value = catalog
                     .get(key)

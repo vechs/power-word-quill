@@ -20,16 +20,22 @@ use tungstenite::{
 };
 use uuid::Uuid;
 
+/// Public timeline event received from the Foundry relay.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Event {
+    /// Relay identifier used to suppress duplicate deliveries.
     pub id: String,
+    /// Event category or encounter marker.
     pub kind: String,
+    /// Visible Foundry user name.
     pub user: String,
     /// Visible character name, never the player's authorization credential.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// Player-visible description of the event.
     pub text: String,
+    /// Roll result when visible and applicable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<i32>,
 }
@@ -151,10 +157,11 @@ impl Config {
         let uri: Uri = format!("wss://{base}/v1/events")
             .parse()
             .map_err(|_| bad())?;
-        if uri.host().is_none_or(str::is_empty)
+        let host = uri.host().ok_or_else(bad)?;
+        let authority = uri.authority().ok_or_else(bad)?;
+        if host.is_empty()
             || uri.port_u16() == Some(0)
-            || (uri.authority().unwrap().as_str() != uri.host().unwrap()
-                && uri.port_u16().is_none())
+            || (authority.as_str() != host && uri.port_u16().is_none())
         {
             return Err(bad());
         }
@@ -174,7 +181,7 @@ fn load(folder: &Path) -> StorageResult<Option<Config>> {
     }
     let config: Config = serde_json::from_slice(&fs::read(path)?)
         .map_err(|_| invalid("Could not read Foundry registration."))?;
-    config.endpoint()?;
+    let _ = config.endpoint()?;
     Ok(Some(config))
 }
 
@@ -278,7 +285,9 @@ impl Recent {
         }
         self.order.push_back(id.to_owned());
         if self.order.len() > 4096 {
-            self.seen.remove(&self.order.pop_front().unwrap());
+            if let Some(oldest) = self.order.pop_front() {
+                let _ = self.seen.remove(&oldest);
+            }
         }
         true
     }
@@ -365,8 +374,9 @@ fn listen(
     let mut header =
         HeaderValue::from_str(&format!("Bearer {}", config.secret)).map_err(|_| UNAVAILABLE)?;
     header.set_sensitive(true);
-    req.headers_mut().insert(AUTHORIZATION, header);
-    req.headers_mut()
+    let _ = req.headers_mut().insert(AUTHORIZATION, header);
+    let _ = req
+        .headers_mut()
         .insert(PROTOCOL, HeaderValue::from_static(VERSION));
     let limits = WebSocketConfig::default()
         .max_message_size(Some(16384))
@@ -454,6 +464,7 @@ fn listen(
     }
 }
 
+/// Manage a campaign registration or an explicitly requested live subscription.
 pub fn request(input: Value) -> StorageResult<Value> {
     let action = input["action"].as_str().unwrap_or_default();
     if action == "generate" {
@@ -469,11 +480,11 @@ pub fn request(input: Value) -> StorageResult<Value> {
     let parse_config = || -> StorageResult<Config> {
         let config: Config = serde_json::from_value(input["config"].clone())
             .map_err(|_| invalid("Invalid Foundry settings."))?;
-        config.endpoint()?;
+        let _ = config.endpoint()?;
         Ok(config)
     };
     if action == "validate" {
-        parse_config()?;
+        let _ = parse_config()?;
         return Ok(Value::Null);
     }
     let folder = PathBuf::from(
@@ -516,8 +527,8 @@ pub fn request(input: Value) -> StorageResult<Value> {
                 ..Worker::default()
             });
             let background = worker.clone();
-            active.take();
-            std::thread::Builder::new()
+            let _ = active.take();
+            let _ = std::thread::Builder::new()
                 .name("Foundry events".into())
                 .spawn(move || run(config, &background, || None))?;
             *active = Some(Connection {
@@ -528,7 +539,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         }
         "disconnect" => {
             if matches {
-                active.take();
+                let _ = active.take();
             }
         }
         "drain" => {
@@ -537,7 +548,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
             }
             let mut batch = active
                 .as_ref()
-                .unwrap()
+                .ok_or_else(|| invalid(LOST))?
                 .worker
                 .inbox
                 .lock()
@@ -565,7 +576,7 @@ mod tests {
                 builder = builder.header(PROTOCOL, VERSION);
             }
             handshake_error(tungstenite::Error::Http(Box::new(
-                builder.body(None).unwrap(),
+                builder.body(None).expect("valid upgrade request"),
             )))
         };
         assert_eq!(response(426, true), Failure::Stop(MISMATCH));
@@ -649,7 +660,7 @@ mod tests {
         let start = std::time::Instant::now();
         while start.elapsed() < Duration::from_secs(10) {
             let done = {
-                let state = worker.inbox.lock().unwrap();
+                let state = worker.inbox.lock().expect("unpoisoned mutex");
                 state.events.len() >= 2 || state.state == "error"
             };
             if done {
@@ -658,8 +669,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(25));
         }
         drop(connection);
-        handle.join().unwrap();
-        let state = worker.inbox.lock().unwrap();
+        handle.join().expect("worker completed");
+        let state = worker.inbox.lock().expect("unpoisoned mutex");
         let rows = &state.events;
         assert_eq!(rows.len(), 2, "{:?}", state.error);
         assert_eq!(rows[1]["kind"], "round");
@@ -695,7 +706,7 @@ mod tests {
             parsed.endpoint()?.to_string(),
             "wss://relay.example.org:8443/prefix/v1/events"
         );
-        request(json!({"action":"save","folder":folder,"config":config}))?;
+        let _ = request(json!({"action":"save","folder":folder,"config":config}))?;
         assert_eq!(request(json!({"action":"load","folder":folder}))?, config);
         assert!(
             request(json!({"action":"load","folder":tmp.path().join("Other/.callnotes")}))?
@@ -709,7 +720,7 @@ mod tests {
                 0
             );
         }
-        request(json!({"action":"save","folder":folder,"config":null}))?;
+        let _ = request(json!({"action":"save","folder":folder,"config":null}))?;
         assert!(!folder.join(FILE).exists());
         Ok(())
     }

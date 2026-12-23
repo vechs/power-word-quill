@@ -140,7 +140,11 @@ impl FieldState {
             }
         }
         let pending = std::mem::take(&mut self.pending);
-        match self.editor.as_ref().unwrap() {
+        match self
+            .editor
+            .as_ref()
+            .expect("Editor initialized above on first render")
+        {
             Editor::Single(e) => {
                 if pending {
                     e.update(cx, |s, cx| s.set_value(self.value.clone(), window, cx));

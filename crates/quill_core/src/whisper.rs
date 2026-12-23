@@ -41,17 +41,25 @@ unsafe extern "C" {
     fn whisper_full_n_tokens(context: *mut c_void, segment: i32) -> i32;
 }
 
+/// Execution backend preference for local inference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Acceleration {
+    /// Select an available accelerator with CPU fallback.
     Auto,
+    /// Run inference on the CPU.
     Cpu,
+    /// Use Apple Metal.
     Metal,
+    /// Use NVIDIA CUDA.
     Cuda,
+    /// Use AMD ROCm.
     Rocm,
+    /// Use the Vulkan compute backend.
     Vulkan,
 }
 
 impl Acceleration {
+    /// Human-readable name of the backend.
     pub const fn label(self) -> &'static str {
         match self {
             Self::Auto => "Auto",
@@ -64,9 +72,12 @@ impl Acceleration {
     }
 }
 
+/// An accelerator detected by the native adapter.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Gpu {
+    /// Compute interface for this device.
     pub backend: Acceleration,
+    /// Device name reported by the driver.
     pub name: String,
     integrated: bool,
     index: i32,
@@ -113,12 +124,15 @@ fn candidates(mut devices: Vec<Gpu>, preferred: Acceleration) -> Vec<Gpu> {
     devices
 }
 
+/// Loaded Whisper model and its local inference state.
 pub struct Whisper {
     context: NonNull<c_void>,
     acceleration: Acceleration,
     vault: crate::vault::Vocabulary,
     next_hint: Option<(std::time::Instant, CString)>,
 }
+
+debug_summary!(Whisper, "acceleration" => acceleration);
 
 impl Whisper {
     /// Automatic selection tries suitable GPUs before CPU. An explicit GPU
@@ -149,6 +163,7 @@ impl Whisper {
         })
     }
 
+    /// Report the backend in use.
     pub fn acceleration(&self) -> Acceleration {
         self.acceleration
     }
@@ -177,6 +192,7 @@ impl Whisper {
         CString::new(text.trim()).ok()
     }
 
+    /// Index a campaign vault for transcription hints and return the vocabulary size.
     pub fn set_vault(&mut self, path: &std::path::Path) -> std::io::Result<usize> {
         self.next_hint = None;
         self.vault = Default::default();

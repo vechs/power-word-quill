@@ -5,11 +5,14 @@ use regex::RegexBuilder;
 use std::ops::Range;
 use uuid::Uuid;
 
+/// Literal occurrences indexed against the original dialogue.
 #[derive(Default)]
 pub struct Matches {
     rows: Vec<Row>,
     hits: Vec<(usize, Range<usize>)>,
 }
+
+debug_summary!(Matches, "rows" => rows.len(), "hits" => hits.len());
 
 struct Row {
     session: Uuid,
@@ -18,15 +21,21 @@ struct Row {
     hits: Range<usize>,
 }
 
+/// A single entry edit, even when several matches occur in the row.
 #[derive(Debug)]
 pub struct Change {
+    /// Session owning the entry.
     pub session: Uuid,
+    /// Entry to edit.
     pub id: Uuid,
+    /// Original text used to detect stale edits.
     pub before: String,
+    /// Proposed dialogue.
     pub after: String,
 }
 
 impl Matches {
+    /// Find occurrences in a sequence of session IDs, entry IDs and dialogue.
     pub fn scan<'a>(
         entries: impl Iterator<Item = (Uuid, Uuid, &'a str)>,
         find: &str,
@@ -57,13 +66,16 @@ impl Matches {
         Ok(result)
     }
 
+    /// Count individual occurrences.
     pub fn count(&self) -> usize {
         self.hits.len()
     }
+    /// Count distinct matching rows.
     pub fn entries(&self) -> usize {
         self.rows.len()
     }
 
+    /// Return the entry ID and text before, within and after the indexed occurrence.
     pub fn preview(&self, hit: usize) -> Option<(Uuid, &str, &str, &str)> {
         let (index, range) = self.hits.get(hit)?;
         let row = &self.rows[*index];
@@ -87,12 +99,14 @@ impl Matches {
         after
     }
 
+    /// Preview all replacements in the row containing this occurrence.
     pub fn preview_all(&self, hit: usize, replacement: &str) -> Option<String> {
         let row = &self.rows[self.hits.get(hit)?.0];
         Some(self.render(row, row.hits.clone(), replacement))
     }
 
     // None selects every occurrence. Emit at most one edit per affected row.
+    /// Prepare edits for one occurrence or all occurrences, grouped by row.
     pub fn changes(&self, hit: Option<usize>, replacement: &str) -> StorageResult<Vec<Change>> {
         let mut changes = Vec::new();
         for row in &self.rows {

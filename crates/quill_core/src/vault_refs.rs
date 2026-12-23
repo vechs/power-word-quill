@@ -28,12 +28,16 @@ fn hash(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Snapshot of supported files in the managed vault reference tree.
 #[derive(Default)]
 pub struct Inventory {
     files: BTreeMap<PathBuf, Source>,
 }
 
+debug_summary!(Inventory, "files" => files.len());
+
 impl Inventory {
+    /// Collect local file identities and change stamps from an optional vault.
     pub fn scan(vault: Option<&Path>) -> StorageResult<Self> {
         let mut result = Inventory::default();
         let Some(vault) = vault else {
@@ -92,12 +96,13 @@ impl Inventory {
                     meta.modified()?.duration_since(UNIX_EPOCH)?.as_nanos()
                 );
                 let key = hash(path.as_os_str().as_encoded_bytes());
-                result.files.insert(path, Source { key, stamp });
+                let _ = result.files.insert(path, Source { key, stamp });
             }
         }
         Ok(result)
     }
 
+    /// Return a change detector for this snapshot.
     pub fn token(&self) -> String {
         let mut bytes = String::new();
         for source in self.files.values() {
@@ -108,6 +113,7 @@ impl Inventory {
     }
 
     // PDFKit must run on the Swift side. Ask only for new or changed PDFs.
+    /// Find new or changed PDFs that require platform text extraction.
     pub fn pending_pdfs(&self, folder: &Path) -> StorageResult<Vec<&Path>> {
         let mut pdfs: Vec<_> = self
             .files
@@ -137,6 +143,7 @@ impl Inventory {
         Ok(cached.into_iter().filter_map(|item| item.vault).collect())
     }
 
+    /// Reconcile the snapshot and extracted PDF pages with the campaign library.
     pub fn sync(
         &self,
         folder: &Path,
@@ -147,7 +154,7 @@ impl Inventory {
         let mut warnings = vec![];
         let mut live = HashSet::new();
         for (path, source) in &self.files {
-            live.insert(&source.key);
+            let _ = live.insert(&source.key);
             if old.contains(source) {
                 continue;
             }
@@ -165,11 +172,11 @@ impl Inventory {
             match parsed {
                 Ok(mut doc) => {
                     doc.vault = Some(source.clone());
-                    updated.insert(source.key.clone(), doc);
+                    let _ = updated.insert(source.key.clone(), doc);
                 }
                 Err(error) => warnings.push(format!(
                     "{}: {error}",
-                    path.file_name().unwrap().to_string_lossy()
+                    path.file_name().unwrap_or_default().to_string_lossy()
                 )),
             }
         }
@@ -234,7 +241,7 @@ mod tests {
         std::os::unix::fs::symlink(&path, refs.join("Linked.md"))?;
         let manual = vault.join("Player Notes/Manual.md");
         fs::write(&manual, "# Private notes")?;
-        Library::append(&folder, vec![Document::import(&manual, None)?])?;
+        let _ = Library::append(&folder, vec![Document::import(&manual, None)?])?;
         let scan = Inventory::scan(Some(&vault))?;
         assert_eq!(scan.pending_pdfs(&folder)?.len(), 1);
         assert!(scan
@@ -249,24 +256,28 @@ mod tests {
             .documents
             .iter()
             .find(|d| d.sections[0].heading == "Trade Routes")
-            .unwrap();
+            .expect("imported Trade Routes section");
         let id = item.id;
-        Library::rename(&folder, id, "Guild Rules")?;
-        Library::toggle(&folder, id)?;
+        let _ = Library::rename(&folder, id, "Guild Rules")?;
+        let _ = Library::toggle(&folder, id)?;
         fs::write(&path, "# Trade Routes\nUpdated permit conditions.")?;
         let next = Inventory::scan(Some(&vault))?;
         assert_ne!(scan.token(), next.token());
         assert!(next.pending_pdfs(&folder)?.is_empty());
-        next.sync(&folder, |_| panic!("unchanged PDF"))?;
+        let _ = next.sync(&folder, |_| panic!("unchanged PDF"))?;
         let current = Library::load(&folder)?;
-        let edited = current.documents.iter().find(|doc| doc.id == id).unwrap();
+        let edited = current
+            .documents
+            .iter()
+            .find(|doc| doc.id == id)
+            .expect("synchronized document");
         assert_eq!(edited.title, "Guild Rules");
         assert!(!edited.active);
         assert!(edited.sections[0].body.contains("Updated"));
         fs::remove_file(&path)?;
-        Inventory::scan(Some(&vault))?.sync(&folder, |_| unreachable!())?;
+        let _ = Inventory::scan(Some(&vault))?.sync(&folder, |_| unreachable!())?;
         assert_eq!(Library::load(&folder)?.documents.len(), 3);
-        Inventory::scan(None)?.sync(&folder, |_| unreachable!())?;
+        let _ = Inventory::scan(None)?.sync(&folder, |_| unreachable!())?;
         let remaining = Library::load(&folder)?;
         assert_eq!(remaining.documents.len(), 1);
         assert_eq!(remaining.documents[0].title, "Manual");

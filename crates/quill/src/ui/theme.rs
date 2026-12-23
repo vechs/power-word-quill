@@ -422,7 +422,7 @@ impl Desktop {
         .on_click(cx.listener(move |view, _, _, cx| {
             view.settings.colour_theme = selected.name.into();
             view.settings.light_mode = !light;
-            view.result(view.settings.save(), cx);
+            let _ = view.result(view.settings.save(), cx);
             cx.notify();
         }))
     }

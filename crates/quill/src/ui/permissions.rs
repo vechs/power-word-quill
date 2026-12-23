@@ -119,7 +119,7 @@ mod tests {
             r#"{"microphone":true}"#,
             r#"{"microphone":true,"screen":false}"#,
         ] {
-            let access = Access::Checked(serde_json::from_str(input).unwrap());
+            let access = Access::Checked(serde_json::from_str(input).expect("valid JSON fixture"));
             assert!(access.allows_microphone());
         }
         for access in [

@@ -1,3 +1,5 @@
+//! Link native platform capture and application resources.
+
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         mac_capture();
@@ -28,7 +30,7 @@ fn main() {
 // Picker grants cannot be reconstructed in a separately launched helper.
 fn mac_capture() {
     use std::{env, path::PathBuf, process::Command};
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo must set OUT_DIR"));
     let sources = [
         "../../platform/macos/MacCapture.swift",
         "../../platform/macos/AudioNormalizer.swift",
@@ -60,13 +62,17 @@ fn mac_capture() {
     let swift = Command::new("xcrun")
         .args(["--find", "swiftc"])
         .output()
-        .unwrap();
-    let tool = PathBuf::from(std::str::from_utf8(&swift.stdout).unwrap().trim());
+        .expect("Could not run xcrun to locate swiftc");
+    assert!(swift.status.success(), "xcrun could not find swiftc");
+    let tool = PathBuf::from(
+        std::str::from_utf8(&swift.stdout)
+            .expect("swiftc path must be UTF-8")
+            .trim(),
+    );
     let runtime = tool
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
+        .ancestors()
+        .nth(2)
+        .expect("Expected swiftc under the toolchain bin directory")
         .join("lib/swift/macosx");
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-search=native={}", runtime.display());

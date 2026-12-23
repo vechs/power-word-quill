@@ -18,7 +18,7 @@ fn terms(text: &str) -> HashSet<String> {
     let mut terms = keywords(text);
     const COMMON: &str = "are can could should would will you your our their they them she him his her have has had been were there here when how why where who which want just like yeah okay not but all about into out then than now and also one some these those let going get say said please review check correct fix transcript transcription mistakes errors names speakers actors article articles section sections chapter chapters";
     for word in COMMON.split_whitespace() {
-        terms.remove(word);
+        let _ = terms.remove(word);
     }
     terms
 }
@@ -269,7 +269,9 @@ Return an empty suggestions array when uncertain."#
         let mut evidence = Vec::new();
         for row in chunk {
             for item in &row.nearby {
-                let mut event = item.as_array().unwrap().clone();
+                let Some(mut event) = item.as_array().cloned() else {
+                    continue;
+                };
                 event.insert(0, json!(sessions.0.iter().position(|s| *s == row.session)));
                 let event = Value::Array(event);
                 if evidence.len() < (if local { 4 } else { 24 }) && !evidence.contains(&event) {
@@ -339,7 +341,7 @@ mod tests {
             })
             .collect();
         let (mut calls, mut seen, mut neighbours, mut bytes) = (0, 0, 0, 0);
-        run(
+        let _ = run(
             tmp.path(),
             &json!({}),
             &json!({}),
@@ -349,14 +351,14 @@ mod tests {
             |_, body| {
                 calls += 1;
                 bytes += body.to_string().len();
-                let entries = body["entries"].as_array().unwrap();
-                let before = body["preceding"].as_array().unwrap();
-                let after = body["following"].as_array().unwrap();
+                let entries = body["entries"].as_array().expect("JSON array");
+                let before = body["preceding"].as_array().expect("JSON array");
+                let after = body["following"].as_array().expect("JSON array");
                 neighbours += before.len() + after.len();
                 for (offset, compact) in before.iter().chain(entries).chain(after).enumerate() {
                     let i = seen + offset - before.len();
                     let row = &rows[i];
-                    let session = compact[1].as_u64().unwrap() as usize;
+                    let session = compact[1].as_u64().expect("unsigned integer") as usize;
                     assert_eq!(body["sessions"][session], json!(row.session));
                     let line = (seen..seen + entries.len()).contains(&i).then_some(i + 1);
                     assert_eq!(
@@ -399,11 +401,11 @@ mod tests {
         let mut sent = Vec::new();
         let mut calls = 0;
         let input = json!({"session":session,"review":true,"reviewIds":ids});
-        ask(&folder, &input, |_, body| {
+        let _ = ask(&folder, &input, |_, body| {
             calls += 1;
             for key in ["entries", "preceding", "following"] {
-                for row in body[key].as_array().unwrap() {
-                    let time = row[2].as_f64().unwrap() as usize;
+                for row in body[key].as_array().expect("JSON array") {
+                    let time = row[2].as_f64().expect("numeric timestamp") as usize;
                     assert_eq!(time % 2, 1);
                     if key == "entries" {
                         sent.push(time);
@@ -419,11 +421,11 @@ mod tests {
         // never fall back to whole-session review, even with a valid prompt.
         saved[ids[0].to_string()]["actor"] = json!("Old actor");
         archive::write_json(&folder.join("ReviewedEntries.json"), &saved)?;
-        ask(
+        let _ = ask(
             &folder,
             &json!({"review":true,"reviewIds":[ids[0],ids[2],ids[5],ids[5]]}),
             |_, body| {
-                assert_eq!(body["entries"].as_array().unwrap().len(), 2);
+                assert_eq!(body["entries"].as_array().expect("JSON array").len(), 2);
                 assert_eq!(body["entries"][0][5], "Line 0");
                 assert_eq!(body["entries"][1][5], "Line 5");
                 assert_eq!(body["following"], json!([]));
@@ -431,7 +433,7 @@ mod tests {
             },
         )?;
         for empty in [json!([]), json!([ids[2], Uuid::new_v4()])] {
-            ask(
+            let _ = ask(
                 &folder,
                 &json!({"review":true,"reviewIds":empty}),
                 |_, _| panic!("empty queue sent"),
@@ -457,7 +459,7 @@ mod tests {
             (older, 100, "Discord speaker", "First"),
             (older, 101, "June", "Unflagged"),
         ] {
-            archive::prepare_package(&folder, session)?;
+            let _ = archive::prepare_package(&folder, session)?;
             let row = json!({"id":Uuid::new_v4(),"session":session,"time":time,"speaker":speaker,"text":text});
             archive::append_line(&folder, session, &row)?;
             entries.push(serde_json::from_value(row)?);
@@ -471,9 +473,9 @@ mod tests {
         ] {
             let input = json!({"review":true,"session":scope,"reviewIds":ids});
             let mut sent = Vec::new();
-            ask(&folder, &input, |_, body| {
-                for row in body["entries"].as_array().unwrap() {
-                    sent.push(row[5].as_str().unwrap().to_owned());
+            let _ = ask(&folder, &input, |_, body| {
+                for row in body["entries"].as_array().expect("JSON array") {
+                    sent.push(row[5].as_str().expect("JSON string").to_owned());
                 }
                 assert!(!body.to_string().contains("Unflagged"));
                 Ok(json!({"suggestions":[]}).to_string())
@@ -488,7 +490,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let folder = tmp.path().join("Game/.callnotes");
         let session = Uuid::new_v4();
-        archive::prepare_package(&folder, session)?;
+        let _ = archive::prepare_package(&folder, session)?;
         let mut ids = Vec::new();
         for i in 0..81 {
             let id = Uuid::new_v4();
@@ -513,7 +515,7 @@ mod tests {
         assert_eq!(calls, 1);
         assert!(result["answer"]
             .as_str()
-            .unwrap()
+            .expect("JSON string")
             .contains("Reviewed 80 entries"));
         Ok(())
     }
@@ -526,7 +528,7 @@ mod tests {
         let session = Uuid::new_v4();
         let previous = Uuid::new_v4();
         for (id, count) in [(session, 81), (previous, 50)] {
-            archive::prepare_package(&folder, id)?;
+            let _ = archive::prepare_package(&folder, id)?;
             for i in 0..count {
                 let text = match (id == session, i) {
                     (true, 80) => "Zephyr, article seven",
@@ -580,8 +582,11 @@ mod tests {
             assert_eq!(payload["model"], "gpt-6.2-sol");
             assert_eq!(payload["store"], false);
             assert!(payload.get("tools").is_none() && payload.get("reasoning").is_none());
-            let body: Value =
-                serde_json::from_str(payload["input"][0]["content"].as_str().unwrap())?;
+            let body: Value = serde_json::from_str(
+                payload["input"][0]["content"]
+                    .as_str()
+                    .expect("JSON string"),
+            )?;
             assert_eq!(body["sessions"], json!([session, previous]));
             let (time, word, reference) = if calls == 0 {
                 (1.125, "Cobalt", "Gem")
@@ -592,15 +597,15 @@ mod tests {
                 body["otherSessionExcerpts"],
                 json!([[null, 1, time, "June", "Orson", word]])
             );
-            assert_eq!(body["references"].as_array().unwrap().len(), 1);
+            assert_eq!(body["references"].as_array().expect("JSON array").len(), 1);
             assert_eq!(body["references"][0]["heading"], reference);
             calls += 1;
             Ok(response.clone())
         })?;
         assert_eq!(calls, 2);
-        let answer = result["answer"].as_str().unwrap();
+        let answer = result["answer"].as_str().expect("JSON string");
         assert!(answer.contains("2000 input tokens") && answer.contains("$0.0060"));
-        ask(
+        let _ = ask(
             &folder,
             &json!({"review":true,"session":session,"reviewIds":ids}),
             |_, body| {

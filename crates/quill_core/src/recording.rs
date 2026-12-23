@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
 const RATE: u32 = 16_000;
 const BLOCK: i64 = 1_600;
 
+/// Mixes synchronized microphone and Discord samples while preserving both tracks.
 pub struct Recorder {
     path: PathBuf,
     aiff: bool,
@@ -19,7 +20,10 @@ pub struct Recorder {
     end: i64,
 }
 
+debug_summary!(Recorder, "written" => written, "end" => end, "aiff" => aiff);
+
 impl Recorder {
+    /// Start a recording at a host clock timestamp in seconds.
     pub fn new(path: PathBuf, host_start: f64) -> io::Result<Self> {
         let parent = path.parent().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "Missing recording parent")
@@ -57,6 +61,7 @@ impl Recorder {
         ((host_time - self.host_start) * f64::from(RATE)).round() as i64
     }
 
+    /// Queue mono 16 kHz samples for one source at the given host time in seconds.
     pub fn ingest(&mut self, input: &[f32], microphone: bool, host_time: f64) {
         if !host_time.is_finite() {
             return;
@@ -133,11 +138,12 @@ impl Recorder {
         {
             track.write_all(&data[..2 * count as usize])?;
         }
-        self.blocks.remove(&(self.written / BLOCK));
+        let _ = self.blocks.remove(&(self.written / BLOCK));
         self.written += count;
         Ok(())
     }
 
+    /// Write settled blocks while allowing late buffers to arrive.
     pub fn flush(&mut self, host_time: f64) -> io::Result<()> {
         let through = self.end.min(self.frame_at(host_time - 2.5));
         while self.written + BLOCK <= through {
@@ -146,6 +152,7 @@ impl Recorder {
         Ok(())
     }
 
+    /// Finalize the mix and tracks, returning whether a recording was published.
     pub fn finish(&mut self) -> io::Result<bool> {
         while self.written < self.end {
             self.write_block((self.end - self.written).min(BLOCK))?;
@@ -156,7 +163,7 @@ impl Recorder {
         if self.written == 0 {
             return Ok(false);
         }
-        file.seek(SeekFrom::Start(0))?;
+        file.rewind()?;
         let bytes = (self.written * 2) as u32;
         if self.aiff {
             file.write_all(&aiff_header(bytes))?;
@@ -164,7 +171,7 @@ impl Recorder {
             file.write_all(&wav_header(bytes))?;
         }
         file.as_file().sync_all()?;
-        file.persist_noclobber(&self.path)?;
+        let _ = file.persist_noclobber(&self.path)?;
         for (mut track, path) in self
             .tracks
             .take()
@@ -172,10 +179,10 @@ impl Recorder {
             .into_iter()
             .zip(track_paths(&self.path))
         {
-            track.seek(SeekFrom::Start(0))?;
+            track.rewind()?;
             track.write_all(&wav_header(bytes))?;
             track.as_file().sync_all()?;
-            track.persist_noclobber(path)?;
+            let _ = track.persist_noclobber(path)?;
         }
         Ok(true)
     }
@@ -183,6 +190,7 @@ impl Recorder {
 
 // Isolated sources always use lossless PCM. The selected codec applies to
 // the portable mix only, so converting it never adds delay to either track.
+/// Return the microphone and Discord WAV paths for a mix, in that order.
 pub fn track_paths(mix: &Path) -> [PathBuf; 2] {
     [
         mix.with_extension("microphone.wav"),
@@ -190,6 +198,7 @@ pub fn track_paths(mix: &Path) -> [PathBuf; 2] {
     ]
 }
 
+/// Open both tracks at the PCM payload and return their common byte count if present.
 pub fn open_tracks(mix: &Path) -> io::Result<Option<([File; 2], u64)>> {
     let [mic, discord] = track_paths(mix);
     if !mic.try_exists()? && !discord.try_exists()? {
@@ -213,6 +222,7 @@ pub fn open_tracks(mix: &Path) -> io::Result<Option<([File; 2], u64)>> {
 
 // The decoded mixed lengths determine the offsets in both apps. Account
 // for any container padding here so every following seek stays aligned.
+/// Join paired tracks in playback order, returning false if tracks are unavailable.
 pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
     let mut total = 0u32;
     for (input, bytes) in parts {
@@ -239,8 +249,8 @@ pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
         let (tracks, length) = open_tracks(path)?
             .ok_or_else(|| io::Error::other("Source tracks disappeared during merge"))?;
         for (input, output) in tracks.into_iter().zip(&mut outputs) {
-            io::copy(&mut input.take(*bytes), output)?;
-            io::copy(
+            let _ = io::copy(&mut input.take(*bytes), output)?;
+            let _ = io::copy(
                 &mut io::repeat(0).take(bytes.saturating_sub(length)),
                 output,
             )?;
@@ -287,18 +297,18 @@ mod tests {
         let mut recorder = Recorder::new(mix.clone(), 0.)?;
         recorder.ingest(&[0.5; 10], true, 0.);
         recorder.ingest(&[-0.25; 10], false, 0.);
-        recorder.finish()?;
+        assert!(recorder.finish()?);
         assert!(!merge_tracks(
             &merged,
             &[(mix.clone(), 20), (dir.path().join("legacy.wav"), 16)]
         )?);
         assert!(open_tracks(&merged)?.is_none());
         assert!(merge_tracks(&merged, &[(mix.clone(), 24), (mix, 16)])?);
-        let (tracks, len) = open_tracks(&merged)?.unwrap();
+        let (tracks, len) = open_tracks(&merged)?.expect("both audio tracks");
         assert_eq!(len, 40);
         for (mut track, expected) in tracks.into_iter().zip([16384i16, -8192]) {
             let mut bytes = Vec::new();
-            track.read_to_end(&mut bytes)?;
+            let _ = track.read_to_end(&mut bytes)?;
             assert_eq!(&bytes[0..20], expected.to_le_bytes().repeat(10));
             assert_eq!(&bytes[20..24], &[0; 4]);
             assert_eq!(&bytes[24..], expected.to_le_bytes().repeat(8));
@@ -309,29 +319,29 @@ mod tests {
     }
 
     #[test]
-    fn mixes_tracks_and_writes_seekable_pcm() {
-        let directory = tempfile::tempdir().unwrap();
+    fn mixes_tracks_and_writes_seekable_pcm() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
         let path = directory.path().join("recording.wav");
-        let mut recorder = Recorder::new(path.clone(), 10.0).unwrap();
+        let mut recorder = Recorder::new(path.clone(), 10.0)?;
         recorder.ingest(&[0.5; 1600], true, 10.0);
         recorder.ingest(&[0.25; 1600], false, 10.05);
-        recorder.flush(20.0).unwrap();
-        assert!(recorder.finish().unwrap());
-        let bytes = std::fs::read(&path).unwrap();
-        let (mut tracks, len) = open_tracks(&path).unwrap().unwrap();
+        recorder.flush(20.0)?;
+        assert!(recorder.finish()?);
+        let bytes = std::fs::read(&path)?;
+        let (mut tracks, len) = open_tracks(&path)?.expect("Both tracks were published");
         assert_eq!(len, 4800);
-        let mut read_track = |n: usize| {
+        let mut read_track = |n: usize| -> io::Result<Vec<i16>> {
             let mut audio = vec![];
-            tracks[n].read_to_end(&mut audio).unwrap();
-            audio
+            assert_eq!(tracks[n].read_to_end(&mut audio)? as u64, len);
+            Ok(audio
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .map(|&sample| i16::from_le_bytes(sample))
-                .collect::<Vec<_>>()
+                .collect())
         };
-        let mic = read_track(0);
-        let discord = read_track(1);
+        let mic = read_track(0)?;
+        let discord = read_track(1)?;
         assert_eq!(mic.len(), discord.len());
         assert_eq!(mic[0], 16384);
         assert_eq!(mic[1599], 16384);
@@ -340,10 +350,19 @@ mod tests {
         assert_eq!(discord[800], 8192);
         assert_eq!(discord[2399], 8192);
         assert_eq!(&bytes[..4], b"RIFF");
-        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), 4800);
-        let sample =
-            |i: usize| i16::from_le_bytes(bytes[44 + i * 2..46 + i * 2].try_into().unwrap());
+        assert_eq!(
+            u32::from_le_bytes(bytes[40..44].try_into().expect("Fixed-width WAV field")),
+            4800
+        );
+        let sample = |i: usize| {
+            i16::from_le_bytes(
+                bytes[44 + i * 2..46 + i * 2]
+                    .try_into()
+                    .expect("Fixed-width WAV field"),
+            )
+        };
         assert!(sample(100) < sample(900));
         assert!(sample(1700) < sample(100));
+        Ok(())
     }
 }

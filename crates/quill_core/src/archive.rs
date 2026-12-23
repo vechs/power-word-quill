@@ -7,18 +7,20 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+/// Ensure that the archive directory exists.
 pub fn directory(path: &Path) -> StorageResult<()> {
     let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
+    let _ = builder.recursive(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
+        let _ = builder.mode(0o700);
     }
     builder.create(path)?;
     Ok(())
 }
 
+/// Read JSON, returning null for a missing file.
 pub fn read_json(path: &Path) -> StorageResult<Value> {
     let input = match File::open(path) {
         Ok(input) => input,
@@ -28,6 +30,7 @@ pub fn read_json(path: &Path) -> StorageResult<Value> {
     Ok(serde_json::from_reader(input)?)
 }
 
+/// Publish a complete JSON file using a temporary sibling.
 pub fn write_json(path: &Path, value: &Value) -> StorageResult<()> {
     let parent = path
         .parent()
@@ -36,10 +39,11 @@ pub fn write_json(path: &Path, value: &Value) -> StorageResult<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     serde_json::to_writer(temporary.as_file_mut(), value)?;
     temporary.as_file_mut().sync_all()?;
-    temporary.persist(path)?;
+    let _ = temporary.persist(path)?;
     Ok(())
 }
 
+/// Read newline-terminated records, ignoring an incomplete tail.
 pub fn read_complete_lines(path: &Path) -> StorageResult<Vec<String>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -64,6 +68,7 @@ fn legacy_path(folder: &Path, session: Uuid) -> PathBuf {
     folder.join(format!("{}.jsonl", session.to_string().to_uppercase()))
 }
 
+/// Resolve the live package path for a session.
 pub fn package(folder: &Path, session: Uuid) -> PathBuf {
     folder.join(format!("{}.session", session.to_string().to_uppercase()))
 }
@@ -86,6 +91,7 @@ pub fn rename_session(folder: &Path, session: Uuid, name: &str) -> StorageResult
     Ok(label)
 }
 
+/// Ensure a session package is ready for writing.
 pub fn prepare_package(folder: &Path, session: Uuid) -> StorageResult<PathBuf> {
     let destination = package(folder, session);
     directory(&destination)?;
@@ -117,6 +123,7 @@ fn extension(path: &Path) -> &str {
         .unwrap_or("")
 }
 
+/// List session packages outside the Bin.
 pub fn list_packages(folder: &Path) -> StorageResult<Vec<PathBuf>> {
     Ok(children(folder)?
         .into_iter()
@@ -124,6 +131,7 @@ pub fn list_packages(folder: &Path) -> StorageResult<Vec<PathBuf>> {
         .collect())
 }
 
+/// Load archived entries and replay journal edits in display order.
 pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
     load_scope(folder, None)
 }
@@ -162,7 +170,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 continue;
             };
             if let Some(id) = line_id(&line, "id") {
-                lines.entry(id).or_insert(line);
+                let _ = lines.entry(id).or_insert(line);
             }
         }
     }
@@ -178,7 +186,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 .and_then(|name| name.to_str())
                 .and_then(|name| Uuid::parse_str(name).ok())
             {
-                merged.insert(session);
+                let _ = merged.insert(session);
             }
         }
         // Keep grouping separate from manual positioning. A later correction
@@ -216,13 +224,13 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                     {
                         insertions.entry(*anchor).or_default().push(id);
                     }
-                    manual_ids.insert(manual, id);
+                    let _ = manual_ids.insert(manual, id);
                 }
                 if let Some(seq) = record["seq"].as_u64() {
-                    sequences.insert(seq, id);
-                    sequence_order.insert(id, seq);
+                    let _ = sequences.insert(seq, id);
+                    let _ = sequence_order.insert(id, seq);
                 }
-                lines.insert(id, entry["line"].take());
+                let _ = lines.insert(id, entry["line"].take());
             } else if entry["record"]["type"] == "correction" {
                 let Some(line) = lines.get_mut(&id) else {
                     continue;
@@ -245,10 +253,10 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                         .entry(id)
                         .or_insert_with(|| line["durationMs"].clone());
                     if children.is_empty() {
-                        folds.remove(&id);
+                        let _ = folds.remove(&id);
                         line["durationMs"] = duration.clone();
                     } else {
-                        folds.insert(id, children);
+                        let _ = folds.insert(id, children);
                         line["durationMs"] = correction["merged_duration_ms"].clone();
                     }
                 }
@@ -318,7 +326,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
     let mut positioned = Vec::with_capacity(ordered.len());
     ordered.retain_mut(|line| {
         if let Some(id) = line_id(line, "id").filter(|id| inserted.contains(id)) {
-            by_id.insert(id, line.take());
+            let _ = by_id.insert(id, line.take());
             return false;
         }
         true
@@ -395,6 +403,7 @@ pub(crate) const WITHDRAWN: &str = "withdrawn-feed.jsonl";
 
 // Withdraw the public file with its session. Keep the exact published prefix
 // for restore, including the case where the journal has unpublished records.
+/// Move a session and its public feed into or out of the Bin.
 pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult<()> {
     let bin = folder.join("Bin");
     if to_bin {
@@ -450,6 +459,7 @@ pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult
     Ok(())
 }
 
+/// Append one entry to the session transcript or its legacy file.
 pub fn append_line(folder: &Path, session: Uuid, line: &Value) -> StorageResult<()> {
     let session_package = package(folder, session);
     let legacy = legacy_path(folder, session);
@@ -463,6 +473,7 @@ pub fn append_line(folder: &Path, session: Uuid, line: &Value) -> StorageResult<
     append(&path, &bytes, false)
 }
 
+/// Append bytes, trimming an incomplete final record first for private journals.
 pub fn append(path: &Path, bytes: &[u8], journal: bool) -> StorageResult<()> {
     let mut file = OpenOptions::new()
         .read(journal)
@@ -472,7 +483,7 @@ pub fn append(path: &Path, bytes: &[u8], journal: bool) -> StorageResult<()> {
     if journal {
         let end = file.seek(SeekFrom::End(0))?;
         if end > 0 {
-            file.seek(SeekFrom::End(-1))?;
+            let _ = file.seek(SeekFrom::End(-1))?;
             let mut last = [0_u8; 1];
             file.read_exact(&mut last)?;
             if last[0] != b'\n' {
@@ -529,7 +540,11 @@ mod tests {
 
         let rows = load(root.path())?;
         assert_eq!(rows.len(), 3);
-        let row = |id: Uuid| rows.iter().find(|line| line["id"] == json!(id)).unwrap();
+        let row = |id: Uuid| {
+            rows.iter()
+                .find(|line| line["id"] == json!(id))
+                .expect("matching archive entry")
+        };
         assert_eq!(row(copy)["originLineID"], json!(id));
         assert_eq!(row(id)["text"], "That's correct.");
         assert!(row(repeat)["originLineID"].is_null());

@@ -45,12 +45,12 @@ pub fn sessions(
         .iter()
         .map(|session| session.start)
         .min_by(f64::total_cmp)
-        .unwrap();
+        .expect("At least two selected sessions were loaded");
     let latest = sessions
         .iter()
         .map(|session| session.latest)
         .max_by(f64::total_cmp)
-        .unwrap();
+        .expect("At least two selected sessions were loaded");
     let id = Uuid::new_v4();
     let staging = tempfile::tempdir_in(&library.folder)?;
     let output = Library {
@@ -101,7 +101,7 @@ pub fn sessions(
                 converted.clone(),
             ];
             media::run_ffmpeg(args)?;
-            offsets.insert(
+            let _ = offsets.insert(
                 source,
                 (time, track.seek(SeekFrom::End(0))? as f64 / 32_000.),
             );
@@ -115,7 +115,10 @@ pub fn sessions(
             &codec,
             true,
         )?;
-        quill_core::recording::merge_tracks(&package.join(format!("recording.{codec}")), &parts)?;
+        let _ = quill_core::recording::merge_tracks(
+            &package.join(format!("recording.{codec}")),
+            &parts,
+        )?;
         store::write(&package.join("recording-start.json"), &start)?;
         store::write(&package.join("recording-format.json"), &codec)?;
     }
@@ -135,7 +138,7 @@ pub fn sessions(
         line.session = id;
         line.id = Uuid::new_v4();
         line.session_start = start;
-        remapped.insert(previous, line.id);
+        let _ = remapped.insert(previous, line.id);
         feed.speech(line, store::now())?;
     }
     let highlights: Vec<_> = highlights

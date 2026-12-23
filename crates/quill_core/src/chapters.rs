@@ -49,7 +49,7 @@ impl Notes {
         let mut temp = tempfile::NamedTempFile::new_in(package)?;
         serde_json::to_writer(temp.as_file_mut(), self)?;
         temp.as_file().sync_all()?;
-        temp.persist(package.join(FILE))?;
+        let _ = temp.persist(package.join(FILE))?;
         Ok(())
     }
     pub fn retain(&mut self, keep: impl Fn(Uuid) -> bool) {
@@ -80,14 +80,14 @@ impl Notes {
         let mut positions = HashMap::new();
         for (i, row) in rows.iter().enumerate() {
             if let Some(id) = archive::line_id(row, "id") {
-                positions.insert(id, (i, id));
+                let _ = positions.insert(id, (i, id));
                 if let Some(ids) = row["absorbedIDs"].as_array() {
                     for original in ids
                         .iter()
                         .flat_map(Value::as_str)
                         .filter_map(|s| s.parse::<Uuid>().ok())
                     {
-                        positions.insert(original, (i, id));
+                        let _ = positions.insert(original, (i, id));
                     }
                 }
             }
@@ -158,6 +158,7 @@ struct Command {
     start: Option<f64>,
 }
 
+/// Dispatch a session chapter or note operation.
 pub fn request(input: Value) -> StorageResult<Value> {
     let cmd: Command = serde_json::from_value(input)?;
     let (folder, session) = (&cmd.folder, cmd.session);
@@ -231,7 +232,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
             }
         }
         "generate" => {
-            notes.report = generated.unwrap();
+            notes.report = generated.ok_or_else(|| invalid("Missing generated report."))?;
             notes.model = model;
             notes.fingerprint = hash.clone();
         }
@@ -243,13 +244,13 @@ pub fn request(input: Value) -> StorageResult<Value> {
                 .join(format!("{}.jsonl", session.to_string().to_uppercase()))
                 .is_file()
         {
-            archive::prepare_package(folder, session)?;
+            let _ = archive::prepare_package(folder, session)?;
         }
         notes.write(&package)?;
     }
     drop(guard);
     if first_summary && cmd.action == "generate" {
-        crate::assistant::foundry::queue(folder, &rows)?;
+        let _ = crate::assistant::foundry::queue(folder, &rows)?;
     }
     let stale = notes.fingerprint != hash;
     if stale {
@@ -352,13 +353,14 @@ mod tests {
         archive::directory(&refs)?;
         fs::write(refs.join("Travel.md"), "# Travel\nA long journey.")?;
         crate::obsidian::initialize(&vault)?;
-        crate::vault_refs::Inventory::scan(Some(&vault))?.sync(&folder, |_| unreachable!())?;
+        let _ =
+            crate::vault_refs::Inventory::scan(Some(&vault))?.sync(&folder, |_| unreachable!())?;
         assert_eq!(
             crate::references::Library::load(&folder)?.documents.len(),
             1
         );
         let session = Uuid::new_v4();
-        archive::prepare_package(&folder, session)?;
+        let _ = archive::prepare_package(&folder, session)?;
         let publish = |number: usize| {
             request(json!({"action":"live","folder":folder,
             "session":session,"vault":vault,"campaign":"Game","number":number,
@@ -390,7 +392,11 @@ mod tests {
         let session = Uuid::new_v4();
         let package = archive::prepare_package(&folder, session)?;
         let cmd = |action: &str| json!({"action":action,"folder":folder,"session":session,"vault":vault,"campaign":"Game","number":1,"start":3.0,"date":"2026-12-03"});
-        let file = PathBuf::from(request(cmd("live"))?["exported"].as_str().unwrap());
+        let file = PathBuf::from(
+            request(cmd("live"))?["exported"]
+                .as_str()
+                .expect("JSON string"),
+        );
         let page = vault.join("Player Notes/Sessions/Session 001 - 2026-12-03.md");
         let original = fs::read_to_string(&page)?;
         assert!(original.starts_with("---\npower_word_quill_session:"));
@@ -416,7 +422,7 @@ mod tests {
                 &json!({"id":id,"session":session,"sessionStart":3.0,"speaker":"Sam","actor":"Marigold","time":offset+3,"recordingOffset":offset,"text":text}),
             )?;
         }
-        request(cmd("live"))?;
+        let _ = request(cmd("live"))?;
         assert!(fs::read_to_string(&file)?.contains("Captain Kiera"));
         assert_eq!(fs::read_to_string(&page)?, edited);
         let mut input = cmd("save");
@@ -426,7 +432,7 @@ mod tests {
         let saved = request(input.clone())?;
         input["id"] = saved["markers"][0]["id"].clone();
         input["title"] = json!("The rescue");
-        request(input)?;
+        let _ = request(input)?;
         let generated = request(cmd("generate"))?;
         assert_eq!(generated["report"]["quests"][0]["lineID"], json!(second));
         assert_eq!(generated["stale"], false);
@@ -456,12 +462,12 @@ mod tests {
         assert_eq!(fs::read_to_string(&page)?, edited);
         let mut collision = cmd("live");
         let other = Uuid::new_v4();
-        archive::prepare_package(&folder, other)?;
+        let _ = archive::prepare_package(&folder, other)?;
         collision["session"] = json!(other);
         assert!(request(collision).is_err());
         assert_eq!(fs::read_to_string(&page)?, edited);
         fs::write(&page, edited.replace("power-word-quill:begin", "missing"))?;
-        request(cmd("live"))?;
+        let _ = request(cmd("live"))?;
         assert!(fs::read_to_string(&page)?.contains("missing"));
         fs::write(&page, &edited)?;
         let updated = fs::read_to_string(&file)?;

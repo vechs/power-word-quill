@@ -111,7 +111,7 @@ impl Timeline {
         let query = self.query.to_lowercase();
         for index in self.source_len..data.lines.len() {
             let line = &data.lines[index];
-            self.by_id.insert(line.id, index);
+            let _ = self.by_id.insert(line.id, index);
             if self.session.is_some_and(|id| id != line.session) {
                 continue;
             }
@@ -193,7 +193,7 @@ mod tests {
             "id": Uuid::from_u128(id), "session": Uuid::nil(), "sessionStart": 0.,
             "time": id as f64, "speaker": speaker, "text": text, "source":"Discord"
         }))
-        .unwrap()
+        .expect("valid JSON fixture")
     }
 
     fn archive(lines: Vec<Line>) -> Transcript {
@@ -235,7 +235,7 @@ mod tests {
         );
         assert_eq!(timeline.by_id[&Uuid::from_u128(2)], 1);
         data.lines[1].speaker = "A".into();
-        data.binned.insert(data.lines[2].id);
+        let _ = data.binned.insert(data.lines[2].id);
         timeline.rebuild(Some(&data), &refs);
         assert_eq!(
             positions(&timeline),

@@ -26,19 +26,31 @@ const MAX_TEXT: u64 = 128 << 20;
 const MAX_TOTAL: u64 = 128 << 30;
 const CODECS: [&str; 7] = ["wav", "aiff", "mp3", "m4a", "aac", "ogg", "flac"];
 
+/// Portable archive request for selected sessions in one campaign.
 #[derive(Deserialize)]
 pub struct Export {
+    /// Output ZIP path.
     pub destination: PathBuf,
+    /// Source campaign directory.
     pub folder: PathBuf,
+    /// Campaign settings to include.
     pub campaign: Campaign,
+    /// Session selection and corresponding Markdown.
     pub notes: Vec<Note>,
 }
 
+debug_summary!(Export, "notes" => notes.len());
+
+/// Rendered transcript for a session.
 #[derive(Deserialize)]
 pub struct Note {
+    /// Session identifier.
     pub id: Uuid,
+    /// Markdown included alongside the machine-readable history.
     pub markdown: String,
 }
+
+debug_summary!(Note, "id" => id);
 
 #[derive(Serialize, Deserialize)]
 struct Index {
@@ -103,12 +115,18 @@ struct Recording {
     start: f64,
 }
 
+/// Outcome of a successful ZIP import.
 #[derive(Serialize)]
 pub struct Imported {
+    /// Campaign containing the imported sessions.
     pub campaign: Campaign,
+    /// Whether the source used the older archive format.
     pub legacy: bool,
+    /// Number of imported sessions.
     pub sessions: usize,
 }
+
+debug_summary!(Imported, "legacy" => legacy, "sessions" => sessions);
 
 fn read<T: DeserializeOwned + Default>(path: &Path) -> StorageResult<T> {
     Ok(serde_json::from_value::<Option<T>>(archive::read_json(path)?)?.unwrap_or_default())
@@ -179,7 +197,7 @@ fn snapshot(
         } else {
             records.push(record.to_string());
         }
-        known.insert(event.line_id);
+        let _ = known.insert(event.line_id);
         session.events.push(event);
     }
     if records.len() != session.events.len() {
@@ -187,14 +205,14 @@ fn snapshot(
             "The session has published records without a matching journal.",
         ));
     }
-    audio.insert(id);
+    let _ = audio.insert(id);
     for line in archive::load_scope(folder, Some(id))? {
         let line_id = archive::line_id(&line, "id").ok_or_else(|| invalid("Missing line ID."))?;
         if session.binned.contains(&line_id) {
             continue;
         }
         if let Some(source) = archive::line_id(&line, "audioSessionID") {
-            audio.insert(source);
+            let _ = audio.insert(source);
         }
         // Pre-feed rows have no sequence yet. Add them only to the portable copy.
         if known.insert(line_id) {
@@ -222,6 +240,7 @@ fn snapshot(
     Ok(session)
 }
 
+/// Write a portable ZIP with session history, audio and Markdown.
 pub fn export(request: Export) -> StorageResult<()> {
     let Export {
         destination,
@@ -262,7 +281,7 @@ pub fn export(request: Export) -> StorageResult<()> {
             &mut audio,
         )?;
         lines.extend(session.events.iter().map(|event| event.line_id));
-        index.sessions.insert(id, session);
+        let _ = index.sessions.insert(id, session);
     }
     index
         .cast
@@ -303,13 +322,15 @@ pub fn export(request: Export) -> StorageResult<()> {
                         name: format!(
                             "{}/{}",
                             id.to_string().to_uppercase(),
-                            path.file_name().unwrap().to_string_lossy()
+                            path.file_name()
+                                .ok_or_else(|| invalid("Missing recording filename."))?
+                                .to_string_lossy()
                         ),
                         path,
                     });
                 }
             }
-            index.recordings.insert(
+            let _ = index.recordings.insert(
                 id,
                 Recording {
                     name,
@@ -449,7 +470,7 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
             } else {
                 continue;
             };
-            recordings.insert(
+            let _ = recordings.insert(
                 source,
                 Recording {
                     separated: false,
@@ -586,7 +607,7 @@ fn journal(
             &event.line,
         ) {
             (Some("foundry"), None, Some(line)) => {
-                immutable.insert(seq);
+                let _ = immutable.insert(seq);
                 record["start_ms"].is_u64()
                     && line["source"] == "Foundry"
                     && record["foundry"] == line["foundry"]
@@ -644,7 +665,7 @@ fn journal(
                     "Invalid transcript row at sequence {seq}."
                 )));
             }
-            targets.insert(seq, event.line_id);
+            let _ = targets.insert(seq, event.line_id);
         }
         let mut entry = serde_json::to_value(event)?;
         entry["record"] = record;
@@ -658,6 +679,7 @@ fn store(package: &Path, name: &str, value: &impl Serialize) -> StorageResult<()
     archive::write_json(&package.join(name), &serde_json::to_value(value)?)
 }
 
+/// Validate an archive and import its sessions under the transcript root.
 pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
     let file = File::open(path)?;
     let fallback_start = file
@@ -717,7 +739,7 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
         session
             .highlights
             .retain(|h| ids.contains(&h.line) && !session.removed.contains(&h.line));
-        sources.insert(id);
+        let _ = sources.insert(id);
         sources.extend(
             session
                 .events
@@ -741,7 +763,7 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
         store(&package, "binned-entries.json", &session.binned)?;
         store(&package, "removed-entries.json", &session.removed)?;
         if let Some(name) = &session.name {
-            archive::rename_session(&folder, id, name)?;
+            let _ = archive::rename_session(&folder, id, name)?;
         }
         if let Some(merged) = &session.merged {
             if !valid_time(merged.start) || !valid_time(merged.last_transcribed) {
@@ -777,14 +799,16 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
                 let name = format!(
                     "{}/{}",
                     id.to_string().to_uppercase(),
-                    path.file_name().unwrap().to_string_lossy()
+                    path.file_name()
+                        .ok_or_else(|| invalid("Missing recording filename."))?
+                        .to_string_lossy()
                 );
                 if !used.insert(name.clone()) {
                     return Err(invalid("Duplicate isolated recording."));
                 }
                 copy(&mut zip, &name, MAX_TOTAL, File::create_new(path)?)?;
             }
-            crate::recording::open_tracks(&mix)?;
+            let _ = crate::recording::open_tracks(&mix)?;
         }
         store(&package, "recording-start.json", &recording.start)?;
         store(&package, "recording-format.json", &codec)?;

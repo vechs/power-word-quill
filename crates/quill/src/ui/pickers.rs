@@ -75,7 +75,7 @@ impl ActorFilter {
         if let Some(text) = text {
             self.query.push_str(text);
         } else {
-            self.query.pop();
+            let _ = self.query.pop();
         }
         self.rows.clear();
         let query = self.query.to_lowercase();
@@ -218,7 +218,7 @@ impl Desktop {
                     cx.stop_propagation();
                 } else if key != "space" && printable(event).is_some() {
                     v.open_picker(key_menu.clone(), key_bounds.get(), window, cx);
-                    v.picker_key(event, window, cx);
+                    let _ = v.picker_key(event, window, cx);
                 }
             }))
             .on_click(cx.listener(move |v, _, window, cx| {
@@ -316,10 +316,10 @@ impl Desktop {
         let cursor = &mut picker.cursor;
         match key.as_str() {
             "escape" => {
-                self.close_picker(window, cx);
+                let _ = self.close_picker(window, cx);
             }
             "tab" => {
-                self.close_picker(window, cx);
+                let _ = self.close_picker(window, cx);
                 self.move_focus(event.keystroke.modifiers.shift, window, cx);
             }
             "enter" => {
@@ -432,12 +432,12 @@ impl Desktop {
             .p_1()
             .occlude()
             .on_action(cx.listener(|v, _: &crate::NextControl, window, cx| {
-                v.close_picker(window, cx);
+                let _ = v.close_picker(window, cx);
                 v.move_focus(false, window, cx);
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|v, _: &crate::PreviousControl, window, cx| {
-                v.close_picker(window, cx);
+                let _ = v.close_picker(window, cx);
                 v.move_focus(true, window, cx);
                 cx.stop_propagation();
             }))
@@ -493,7 +493,7 @@ impl Desktop {
                     MouseButton::Left,
                     cx.listener(|v, _, window, cx| {
                         window.prevent_default();
-                        v.close_picker(window, cx);
+                        let _ = v.close_picker(window, cx);
                         cx.stop_propagation();
                     }),
                 ))

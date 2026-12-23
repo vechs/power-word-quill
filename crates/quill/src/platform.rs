@@ -41,11 +41,11 @@ impl Capture {
         let native = media::tool("quill-pipewire-frames");
         let mut command = if native.is_absolute() {
             let mut native = media::command("quill-pipewire-frames");
-            native.arg(node.to_string());
+            let _ = native.arg(node.to_string());
             native
         } else {
             let mut fallback = Command::new(media::tool("gst-launch-1.0"));
-            fallback.args([
+            let _ = fallback.args([
                 "-q",
                 "pipewiresrc",
                 "fd=3",
@@ -71,7 +71,7 @@ impl Capture {
         // The portal-issued descriptor never goes through the shell. Only the
         // selected node can be read through this connection.
         unsafe {
-            command.pre_exec(move || {
+            let _ = command.pre_exec(move || {
                 if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -134,7 +134,7 @@ impl Capture {
 
     pub fn frames(&self, width: usize, height: usize) -> Command {
         let mut command = media::command("power-word-quill-media");
-        command
+        let _ = command
             .arg("frames")
             .arg(width.to_string())
             .arg(height.to_string());

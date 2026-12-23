@@ -7,11 +7,14 @@ use std::{
     path::Path,
 };
 
+/// Local vocabulary derived from Markdown names and metadata.
 #[derive(Default)]
 pub struct Vocabulary {
     names: BTreeSet<String>,
     by_length: BTreeMap<(char, usize), Vec<(String, String)>>,
 }
+
+debug_summary!(Vocabulary, "names" => names.len());
 
 fn words(value: &str) -> impl Iterator<Item = String> + '_ {
     value
@@ -28,20 +31,21 @@ fn similar(a: &str, b: &str) -> bool {
     while let (Some(x), Some(y)) = (left.peek(), right.peek()) {
         if x != y {
             if !order.is_lt() {
-                left.next();
+                let _ = left.next();
             }
             if !order.is_gt() {
-                right.next();
+                let _ = right.next();
             }
             return left.eq(right);
         }
-        left.next();
-        right.next();
+        let _ = left.next();
+        let _ = right.next();
     }
     left.count() + right.count() <= 1
 }
 
 impl Vocabulary {
+    /// Index an opted-in vault without executing plugins.
     pub fn read(path: &Path) -> io::Result<Self> {
         let mut index = Self::default();
         Self::scan(path, |file, text| {
@@ -106,6 +110,7 @@ impl Vocabulary {
         Ok(())
     }
 
+    /// Count indexed names.
     pub fn count(&self) -> usize {
         self.names.len()
     }
@@ -172,35 +177,42 @@ impl Vocabulary {
         if keys.is_empty() {
             return;
         }
-        self.names.insert(name.into());
+        let _ = self.names.insert(name.into());
         for word in keys {
+            let Some(first) = word.chars().next() else {
+                continue;
+            };
             self.by_length
-                .entry((word.chars().next().unwrap(), word.chars().count()))
+                .entry((first, word.chars().count()))
                 .or_default()
                 .push((word, name.to_string()));
         }
     }
 
+    /// Build a bounded Whisper prompt from recent speech.
     pub fn hints(&self, recent: &str) -> String {
         if self.names.is_empty() {
             return String::new();
         }
         let mut names = BTreeSet::new();
         for word in words(recent).take(80) {
+            let Some(first) = word.chars().next() else {
+                continue;
+            };
             let n = word.chars().count();
             let mut best = BTreeSet::new();
             let mut exact = false;
             for len in n - 1..=n + 1 {
-                if let Some(candidates) = self.by_length.get(&(word.chars().next().unwrap(), len)) {
+                if let Some(candidates) = self.by_length.get(&(first, len)) {
                     for (token, name) in candidates {
                         if word == *token {
                             if !exact {
                                 best.clear();
                             }
                             exact = true;
-                            best.insert(name.as_str());
+                            let _ = best.insert(name.as_str());
                         } else if !exact && n >= 6 && similar(&word, token) {
-                            best.insert(name.as_str());
+                            let _ = best.insert(name.as_str());
                         }
                     }
                 }

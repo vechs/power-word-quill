@@ -749,7 +749,7 @@ impl Desktop {
         self.menu = None;
         self.settings.last_campaign = self.active;
         self.update_vision_configuration();
-        self.result(self.settings.save(), cx);
+        let _ = self.result(self.settings.save(), cx);
         self.sync_assistant(cx);
         self.load_references(cx);
         self.reload(cx);
@@ -1018,7 +1018,7 @@ impl Desktop {
                     Ok(())
                 });
                 if self.result(result, cx).is_some() {
-                    self.feeds.insert(id, library);
+                    let _ = self.feeds.insert(id, library);
                     if !self
                         .transcript
                         .as_mut()
@@ -1094,7 +1094,7 @@ impl Desktop {
             };
             match result {
                 Ok(true) => {
-                    self.feeds.insert(session, library);
+                    let _ = self.feeds.insert(session, library);
                 }
                 Ok(false) => {}
                 Err(error) => {
@@ -1271,7 +1271,7 @@ impl Desktop {
             if select_created {
                 self.select_campaign(campaign.id, cx);
             } else {
-                self.result(self.settings.save(), cx);
+                let _ = self.result(self.settings.save(), cx);
             }
         }
     }
@@ -1588,14 +1588,14 @@ impl Desktop {
             json!({"speaker":value})
         };
         let result = library.correct_many(line.session, &affected, patch);
-        self.result(result, cx);
+        let _ = self.result(result, cx);
         self.menu = None;
         self.reload(cx);
     }
 
     fn bin_entry(&mut self, id: Uuid, binned: bool, cx: &mut Context<Self>) {
         if let (Some(line), Some(library)) = (self.line(id), self.library()) {
-            self.result(library.set_line_bin(line, binned), cx);
+            let _ = self.result(library.set_line_bin(line, binned), cx);
             self.reload(cx);
         }
     }
@@ -1665,12 +1665,12 @@ impl Desktop {
             {
                 // Pending records remain in the journal while the feed is in the Bin.
                 if binned {
-                    self.feeds.remove(&id);
+                    let _ = self.feeds.remove(&id);
                 } else if archive::package(&library.folder, id)
                     .join("feed-journal.jsonl")
                     .is_file()
                 {
-                    self.feeds.insert(id, library);
+                    let _ = self.feeds.insert(id, library);
                 }
                 self.session = None;
                 self.reload(cx);
@@ -1817,7 +1817,7 @@ impl Desktop {
         let advance =
             queue.findings.first().is_some_and(|item| item.id == id) || queue.selected == Some(id);
         if let Some(index) = queue.findings.iter().position(|item| item.id == id) {
-            queue.findings.remove(index);
+            let _ = queue.findings.remove(index);
             self.review_scroll.splice(index..index + 1, 0);
         }
         if advance {
@@ -3202,7 +3202,7 @@ impl Desktop {
         })();
         if let Some(pending) = self.result(result, cx) {
             if pending {
-                self.feeds.insert(line.session, library);
+                let _ = self.feeds.insert(line.session, library);
             }
             self.reload(cx);
             if self.session.is_some_and(|session| session != line.session) {
@@ -3437,7 +3437,7 @@ impl Desktop {
                                 if let (Some((_, range)), Some(line), Some(library)) =
                                     (view.highlight_menu.take(), view.line(id), view.library())
                                 {
-                                    view.result(library.add_highlight(line, range), cx);
+                                    let _ = view.result(library.add_highlight(line, range), cx);
                                     view.reload(cx);
                                 }
                             },
@@ -3675,7 +3675,7 @@ impl Desktop {
                             .on_click(cx.listener({
                                 let id = line.id;
                                 move |view, _, _, cx| {
-                                    view.add_manual_entry(id, None, cx);
+                                    let _ = view.add_manual_entry(id, None, cx);
                                 }
                             }))
                     })),
@@ -3766,7 +3766,7 @@ impl Desktop {
                                                 )
                                                 .on_click(cx.listener(move |view, _, _, cx| {
                                                     if let Some(library) = view.library() {
-                                                        view.result(
+                                                        let _ = view.result(
                                                             library.remove_highlight(session, id),
                                                             cx,
                                                         );
@@ -3909,7 +3909,7 @@ impl Desktop {
                 self.foundry_heading().into(),
                 self.foundry_form(url, *copied, excluded, cx),
                 Some(button("apply-foundry", tr("Use registration")).on_click(cx.listener(|v, _, _, cx| {
-                    v.finish_foundry_dialog(true, cx);
+                    let _ = v.finish_foundry_dialog(true, cx);
                 }))),
             ),
             Dialog::Campaign {
@@ -3978,7 +3978,7 @@ impl Desktop {
                                                 if let Some(Dialog::Campaign { members, .. }) =
                                                     &mut v.dialog
                                                 {
-                                                    members.remove(index);
+                                                    let _ = members.remove(index);
                                                 }
                                                 cx.notify();
                                             })),
@@ -4131,7 +4131,7 @@ impl Desktop {
                                 move |v, _, _, cx| {
                                     if let Some(Dialog::Merge { ids, .. }) = &mut v.dialog
                                         && !ids.remove(&id) {
-                                            ids.insert(id);
+                                            let _ = ids.insert(id);
                                         }
                                     cx.notify();
                                 },

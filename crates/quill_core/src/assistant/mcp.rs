@@ -28,12 +28,8 @@ static RUNNING: Mutex<Option<Listener>> = Mutex::new(None);
 pub(super) fn listen(folder: &Path, port: u16) -> StorageResult<Value> {
     let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     let unavailable = port != 0 && !folder.is_dir();
-    if running
-        .as_ref()
-        .is_some_and(|s| s.port != port || unavailable)
-    {
-        let old = running.take().unwrap();
-        *old.scope.lock().unwrap() = None;
+    if let Some(old) = running.take_if(|s| s.port != port || unavailable || s.scope.is_poisoned()) {
+        *old.scope.lock().unwrap_or_else(|e| e.into_inner()) = None;
         old.server.unblock();
     }
     if unavailable {
@@ -52,11 +48,11 @@ pub(super) fn listen(folder: &Path, port: u16) -> StorageResult<Value> {
         let scope = Arc::new(Mutex::new(Some(Scope::new(folder))));
         let context = scope.clone();
         let listener = server.clone();
-        thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("Power Word Quill MCP".into())
             .spawn(move || {
                 while let Ok(request) = listener.recv() {
-                    let Some(active) = context.lock().unwrap().clone() else {
+                    let Some(active) = context.lock().ok().and_then(|scope| scope.clone()) else {
                         break;
                     };
                     respond(request, port, &active);
@@ -68,13 +64,18 @@ pub(super) fn listen(folder: &Path, port: u16) -> StorageResult<Value> {
             port,
         });
     }
-    let mut context = running.as_ref().unwrap().scope.lock().unwrap();
-    if context.as_ref().is_none_or(|s| s.folder != folder) {
-        *context = Some(Scope::new(folder));
+    let listener = running
+        .as_ref()
+        .ok_or_else(|| invalid("MCP listener unavailable."))?;
+    let mut context = listener
+        .scope
+        .lock()
+        .map_err(|_| invalid("MCP scope unavailable."))?;
+    let active = context.get_or_insert_with(|| Scope::new(folder));
+    if active.folder != folder {
+        *active = Scope::new(folder);
     }
-    Ok(
-        json!({"url":format!("http://127.0.0.1:{port}/mcp"),"token":context.as_ref().unwrap().token}),
-    )
+    Ok(json!({"url":format!("http://127.0.0.1:{port}/mcp"),"token":active.token}))
 }
 
 impl Scope {
@@ -93,13 +94,18 @@ fn respond(mut request: Request, port: u16, scope: &Scope) {
         ("Content-Type", "application/json"),
         ("Cache-Control", "no-store"),
     ] {
-        response = response.with_header(Header::from_bytes(key, value).unwrap());
+        response =
+            response.with_header(Header::from_bytes(key, value).expect("Valid static HTTP header"));
     }
     if status == 405 {
-        response = response.with_header(Header::from_bytes("Allow", "POST").unwrap());
+        response = response
+            .with_header(Header::from_bytes("Allow", "POST").expect("Valid static HTTP header"));
     }
     if status == 401 {
-        response = response.with_header(Header::from_bytes("WWW-Authenticate", "Bearer").unwrap());
+        response = response.with_header(
+            Header::from_bytes("WWW-Authenticate", "Bearer")
+                .expect("Valid authorization challenge"),
+        );
     }
     let _ = request.respond(response);
 }
@@ -216,7 +222,7 @@ fn streamable_http_auth_scope_and_lifecycle() -> StorageResult<()> {
         .new_agent();
     let send = |key: &str, origin: &str, body: Value| -> StorageResult<(u16, String)> {
         let mut res = client
-            .post(server["url"].as_str().unwrap())
+            .post(server["url"].as_str().expect("JSON string"))
             .header("Authorization", format!("Bearer {key}"))
             .header("Origin", origin)
             .header("Content-Type", "application/json")
@@ -224,7 +230,7 @@ fn streamable_http_auth_scope_and_lifecycle() -> StorageResult<()> {
             .send(body.to_string().as_bytes())?;
         Ok((res.status().as_u16(), res.body_mut().read_to_string()?))
     };
-    let key = server["token"].as_str().unwrap();
+    let key = server["token"].as_str().expect("JSON string");
     let origin = format!("http://127.0.0.1:{port}");
     let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}});
     assert_eq!(send("wrong", &origin, init.clone())?.0, 401);
@@ -252,7 +258,7 @@ fn streamable_http_auth_scope_and_lifecycle() -> StorageResult<()> {
     assert_eq!(
         serde_json::from_str::<Value>(&body)?["result"]["tools"]
             .as_array()
-            .unwrap()
+            .expect("JSON array")
             .len(),
         5
     );
@@ -265,9 +271,9 @@ fn streamable_http_auth_scope_and_lifecycle() -> StorageResult<()> {
     assert_eq!(result["isError"], false);
     assert_eq!(result["content"][0]["text"], "[]");
     let next = tempfile::tempdir()?;
-    listen(next.path(), port)?;
+    let _ = listen(next.path(), port)?;
     assert_eq!(send(key, &origin, init)?.0, 401);
     assert!(listen(&next.path().join("missing"), port).is_err());
-    assert!(RUNNING.lock().unwrap().is_none());
+    assert!(RUNNING.lock().expect("unpoisoned mutex").is_none());
     Ok(())
 }

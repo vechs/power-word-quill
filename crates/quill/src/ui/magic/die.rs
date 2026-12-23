@@ -92,7 +92,7 @@ mod tests {
                     assert!((distance - 1.051462).abs() < 0.0001);
                     for offset in [0, 6] {
                         let (x, y) = ((i + offset) % 12, (j + offset) % 12);
-                        edges.insert((x.min(y), x.max(y)));
+                        let _ = edges.insert((x.min(y), x.max(y)));
                     }
                 }
             }

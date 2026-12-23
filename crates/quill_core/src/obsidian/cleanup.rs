@@ -10,11 +10,15 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Vault note policy for a permanently purged session.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum NoteAction {
+    /// Leave both notes in place.
     #[default]
     Keep,
+    /// Move matching notes into the vault archive.
     Archive,
+    /// Remove the notes once the session purge succeeds.
     Delete,
 }
 
@@ -173,10 +177,20 @@ pub(crate) fn with_note_cleanup(
     let mut moved = 0;
     let result = (|| -> StorageResult<()> {
         for note in &notes {
-            let dir = note.source.parent().unwrap();
+            let dir = note
+                .source
+                .parent()
+                .ok_or_else(|| invalid("Missing vault note directory."))?;
             if !check_directory(vault)?
-                || !check_directory(note.destination.parent().unwrap())?
-                || !check_directory(dir.parent().unwrap())?
+                || !check_directory(
+                    note.destination
+                        .parent()
+                        .ok_or_else(|| invalid("Missing vault note directory."))?,
+                )?
+                || !check_directory(
+                    dir.parent()
+                        .ok_or_else(|| invalid("Missing vault note directory."))?,
+                )?
                 || !check_directory(dir)?
                 || !fs::symlink_metadata(&note.source)?.is_file()
                 || owner(&note.source)? != Some(note.id)
@@ -236,8 +250,8 @@ mod tests {
         let [archive_id, delete, keep, live] = [(); 4].map(|_| Uuid::new_v4());
         fs::create_dir(&vault)?;
         for (number, id) in [archive_id, delete, keep, live].into_iter().enumerate() {
-            archive::prepare_package(&folder, id)?;
-            chapters::request(json!({"action":"live","folder":folder,"session":id,
+            let _ = archive::prepare_package(&folder, id)?;
+            let _ = chapters::request(json!({"action":"live","folder":folder,"session":id,
                 "vault":vault,"campaign":"Game","number":number+1,"start":3.0,"date":"2026-12-03"}))?;
             if id != live {
                 archive::move_session(&folder, id, true)?;
