@@ -29,7 +29,13 @@ Microphone and Discord have separate sensitivity controls. Start at 100% and rai
 
 In **Settings → General → Localization**, choose English, Deutsch, Français, Español, 简体中文, 日本語 or 한국어 and save. The language changes interface labels, tooltips and common messages locally. Campaign content, imported reference excerpts and recordings keep their original language. Speech recognition still expects English. The bundled model is `small.en` and the decoder requests English even with a custom model.
 
-Under **Accessibility → Colour vision**, choose Standard, Deuteranopia, Tritanopia or Protanopia. The preview changes both [classification tabs](editing.md#classify-dialogue) and sticky note colours. Saved colour choices and search names stay the same.
+Under **Accessibility → Colour vision**, try **Deuteranopia**, **Tritanopia**, **Protanopia** or **Monochrome**. Choose whichever makes the symbols and colours easiest to distinguish. These presets adapt [classification tabs](editing.md#classify-dialogue) and highlights. Your overall theme stays in place. **Standard** keeps the original palette and compact layout.
+
+[![Comparison of Standard and the four adapted palettes. Each adapted palette uses six tag symbols and ten numbered highlight swatches.](../images/colour-vision.png)](../images/colour-vision.png)
+
+The same symbol appears on the tag and beside its name. The numbered sticky notes match the picker, the transcript and the Highlights panel. Each line shows up to three markers in reading order and a count for any others. Hover over a marker to read its colour name and passage. A plain note icon means the highlight follows the theme. All modes underline highlighted passages.
+
+The numbers identify the original colour choices even if the display colours differ. For example, number 5 always matches [`colour:purple`](search.md). Switching presets leaves stored colours and saved searches intact.
 
 Use **Accessibility** in the same tab for high contrast in light or dark mode, reduced motion and persistent notices. Use **−** and **+** to preview transcript and Review Queue text at 75% to 200% in 5% steps. Save to keep the size or cancel to restore it. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
 

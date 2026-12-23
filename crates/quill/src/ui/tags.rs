@@ -2,25 +2,16 @@
 use super::*;
 use quill_core::classification::{TAGS, suggest};
 
-pub(super) const PROFILES: [&str; 4] = ["", "deuteranopia", "tritanopia", "protanopia"];
-
-pub(super) fn profile_name(id: &str) -> &'static str {
-    match id {
-        "deuteranopia" => tr("Deuteranopia"),
-        "tritanopia" => tr("Tritanopia"),
-        "protanopia" => tr("Protanopia"),
-        _ => tr("Standard"),
-    }
-}
-
-// Preserve the category order. Hue, lightness, labels, and the projecting
-// active tab carry the same information when two hues look similar.
-const TABS: [[u32; 6]; 4] = [
+// Keep the order in classification::TAGS. The presets are display palettes,
+// checked for separation under simulated colour vision deficiencies in tests.
+pub(super) const TABS: [[u32; 6]; vision::PROFILES.len()] = [
     [0xff666d, 0xffd458, 0x50d597, 0x62afff, 0xbb8aff, 0xffffff],
-    [0xe4772e, 0xffe256, 0x54cbb4, 0x5098eb, 0xce8cce, 0xffffff],
-    [0xf54e57, 0xffcf73, 0x44dfaf, 0x3288ae, 0xed92c0, 0xffffff],
-    [0xff9852, 0xffeb70, 0x44cbbc, 0x497cdb, 0xdba5f8, 0xffffff],
+    [0xe4772e, 0xfdda37, 0x44d8d5, 0x4995ee, 0xa7486e, 0xffffff],
+    [0xf74042, 0xfec45c, 0x44dfaf, 0x3288ae, 0xb577b6, 0xffffff],
+    [0xff7b18, 0xf6fd43, 0x68d09e, 0x3969ce, 0xdc98ff, 0xffffff],
+    [0x181818, 0xd0d0d0, 0x484848, 0xa0a0a0, 0x737373, 0xffffff],
 ];
+
 pub(super) fn name(tag: &str) -> &'static str {
     match tag {
         "ic" => tr("In Character"),
@@ -32,23 +23,53 @@ pub(super) fn name(tag: &str) -> &'static str {
     }
 }
 
-fn ink(tag: &str) -> gpui::Rgba {
-    let index = TAGS.iter().position(|item| *item == tag).unwrap_or(5);
-    rgb(TABS[vision_profile()][index])
+// Small geometric marks stay aligned with the same six slots in every language.
+fn symbol(index: usize, ink: gpui::Rgba) -> Div {
+    let bar = |w, h| div().flex_none().w(px(w)).h(px(h)).bg(ink);
+    let mark = div()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(2.));
+    match index {
+        0 => mark.child(bar(6., 6.).rounded_full()),
+        1 => mark
+            .child(bar(3., 3.).rounded_full())
+            .child(bar(3., 3.).rounded_full()),
+        2 => mark.child(bar(8., 2.)),
+        3 => mark.child(bar(2., 6.)).child(bar(2., 6.)),
+        4 => mark.child(bar(6., 2.)).child(bar(2., 6.).absolute()),
+        _ => mark.child(div().size(px(6.)).border_1().border_color(ink)),
+    }
 }
 
-pub(super) fn status(tag: &str) -> Div {
-    let base = u32::from(ink(tag)) >> 8;
-    let surface = u32::from(color(PANEL)) >> 8;
-    let text = u32::from(color(TEXT)) >> 8;
-    let shade = (0..=20)
-        .map(|step| palette::mix(base, text, step * 5))
-        .find(|&shade| palette::contrast(shade, surface) >= 4.5)
-        .unwrap_or(text);
-    label(name(tag))
-        .text_color(rgb(shade))
-        .font_weight(gpui::FontWeight::MEDIUM)
+pub(super) fn tab(index: usize, surface: gpui::Rgba) -> Div {
+    let fill = rgb(TABS[vision_profile()][index]);
+    vision::swatch(fill, surface)
+        .rounded(px(2.))
+        .when(vision_profile() != 0, |tab| {
+            tab.child(symbol(index, vision::on_fill(fill)))
+        })
+}
+
+pub(super) fn status(tag: &str, surface: gpui::Rgba) -> Div {
+    let index = TAGS.iter().position(|item| *item == tag).unwrap_or(5);
+    let shade = rgb(vision::readable(
+        TABS[vision_profile()][index],
+        vision::raw(surface),
+    ));
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
         .flex_none()
+        .when(vision_profile() != 0, |row| row.child(symbol(index, shade)))
+        .child(
+            label(name(tag))
+                .text_color(shade)
+                .font_weight(gpui::FontWeight::MEDIUM),
+        )
 }
 
 impl Desktop {
@@ -73,7 +94,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn tag_strip(&self, line: &Line, cx: &Context<Self>) -> Div {
+    pub(super) fn tag_strip(&self, line: &Line, surface: gpui::Rgba, cx: &Context<Self>) -> Div {
         let id = line.id;
         let enabled = !self.selection.active();
         div()
@@ -85,7 +106,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(1.))
-            .children(TAGS.into_iter().map(|tag| {
+            .children(TAGS.into_iter().enumerate().map(|(index, tag)| {
                 let active = line.tag == tag;
                 let title = name(tag);
                 div()
@@ -97,16 +118,14 @@ impl Desktop {
                     .flex_1()
                     .relative()
                     .child(
-                        div()
+                        tab(index, surface)
                             .absolute()
                             .inset_0()
-                            .rounded(px(2.))
-                            .bg(ink(tag))
                             .when(!active, |swatch| {
                                 if enabled && self.tag_hover == Some((id, tag)) {
-                                    swatch.left(px(2.)).right(px(3.))
+                                    swatch.left(px(1.)).right(px(2.))
                                 } else {
-                                    swatch.left(px(4.)).right(px(6.)).opacity(0.72)
+                                    swatch.left(px(2.)).right(px(4.))
                                 }
                             }),
                     )

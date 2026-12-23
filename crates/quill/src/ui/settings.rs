@@ -386,10 +386,11 @@ impl Desktop {
                 tr("Colour vision"),
                 div().flex().justify_end().child(self.picker(
                     Menu::VisionProfile,
-                    picker_button("vision-profile", tags::profile_name(&draft.colour_vision)),
+                    picker_button("vision-profile", vision::profile_name(&draft.colour_vision)),
                     cx,
                 )),
             ))
+            .child(vision::preview())
             .child(setting_row(
                 tr("Transcript text zoom"),
                 div()

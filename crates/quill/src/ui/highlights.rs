@@ -9,19 +9,23 @@ const INKS: [u32; 10] = [
     0x97cb48,
 ];
 
-const SWATCHES: [[u32; 10]; 4] = [
+pub(super) const SWATCHES: [[u32; 10]; vision::PROFILES.len()] = [
     INKS,
     [
-        0xffe256, 0xffac50, 0xc96b1f, 0xf1afd5, 0xb271b0, 0x5266b0, 0x459fe6, 0x98ddff, 0x289485,
-        0xb6b367,
+        0xfff454, 0xffab1f, 0xc8651b, 0xffc0b8, 0xb271b0, 0x5266b0, 0x1795fe, 0x77d5fc, 0x2c7f59,
+        0x99b57f,
     ],
     [
-        0xffcf73, 0xff9768, 0xd44155, 0xfbb5c5, 0xbc6489, 0x51629d, 0x2886a3, 0x63cbda, 0x238565,
-        0x89efba,
+        0xffcf73, 0xff9768, 0xd44155, 0xb3a2e1, 0xb4719c, 0x51629d, 0x1b93b3, 0x63cbda, 0x785a0d,
+        0x97fcc5,
     ],
     [
-        0xffeb70, 0xffbc6c, 0xcf713e, 0xf3c5dc, 0xbb89e6, 0x6761b6, 0x4a95e7, 0x96e1ef, 0x38b5a4,
-        0xa8ad55,
+        0xfbf45b, 0xfac587, 0xcf713e, 0xffc2e9, 0xc295f2, 0x6560ac, 0x1f76fe, 0xa4ffdd, 0x33b0a0,
+        0xada91f,
+    ],
+    [
+        0xfdfdfd, 0x999999, 0x353535, 0xd6d6d6, 0x717171, 0x141414, 0xbababa, 0x535353, 0xeaeaea,
+        0x858585,
     ],
 ];
 
@@ -41,20 +45,31 @@ pub(super) fn colours() -> [&'static str; 11] {
     ]
 }
 
-pub(super) fn ink(index: Option<u8>) -> gpui::Rgba {
+fn ink(index: Option<u8>) -> gpui::Rgba {
     index
         .and_then(|i| SWATCHES[vision_profile()].get(usize::from(i)))
-        .map_or_else(|| color(QUILL), |&c| rgb(c))
+        .map_or_else(
+            || {
+                if vision::PROFILES[vision_profile()] == "monochrome" {
+                    color(TEXT)
+                } else {
+                    color(QUILL)
+                }
+            },
+            |&c| rgb(c),
+        )
 }
 
-pub(super) fn readable_ink(ink: gpui::Rgba) -> gpui::Rgba {
-    let base = u32::from(ink) >> 8;
-    let surface = palette::mix(u32::from(color(SIDEBAR)) >> 8, base, 14);
-    let text = u32::from(color(TEXT)) >> 8;
-    (0..=20)
-        .map(|step| palette::mix(base, text, step * 5))
-        .find(|&shade| palette::contrast(shade, surface) >= 4.5)
-        .map_or_else(|| color(TEXT), rgb)
+pub(super) fn sample(index: usize, surface: gpui::Rgba) -> Div {
+    vision::swatch(rgb(SWATCHES[vision_profile()][index]), surface)
+        .rounded(px(4.))
+        .when(vision_profile() != 0, |swatch| {
+            swatch
+                .text_size(px(12.))
+                .line_height(px(14.))
+                .font_weight(gpui::FontWeight::BOLD)
+                .child((index + 1).to_string())
+        })
 }
 
 // Resolve overlapping notes once, so the newest colour wins without layering opacity.
@@ -130,25 +145,74 @@ impl Desktop {
         self.reload(cx);
     }
 
-    pub(super) fn passage_colours(
-        &self,
-        line: &Line,
-        field: &Field,
-    ) -> Option<impl IntoElement + use<>> {
-        let notes = &self.transcript.as_ref()?.highlights;
-        let spans: Vec<_> = self
-            .timeline
+    pub(super) fn passage_marks(&self, line: &Line) -> Vec<(Range<usize>, &store::Highlight)> {
+        let Some(data) = self.transcript.as_ref() else {
+            return Vec::new();
+        };
+        self.timeline
             .notes
-            .get(&line.id)?
-            .iter()
-            .filter_map(|&i| notes.get(i))
-            .filter(|(s, h)| *s == line.session && h.line == line.id)
-            .filter_map(|(_, h)| Some((h.bytes(line)?, ink(h.colour))))
-            .collect();
-        if spans.is_empty() {
+            .get(&line.id)
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| data.highlights.get(i))
+            .filter(|(session, h)| *session == line.session && h.line == line.id)
+            .filter_map(|(_, h)| Some((h.bytes(line)?, h)))
+            .collect()
+    }
+
+    // Connect the underlined passages to the same numbers in the picker and
+    // sidebar. Keep a bounded footprint even on heavily annotated lines.
+    pub(super) fn highlight_key(
+        line: &Line,
+        surface: gpui::Rgba,
+        mut marks: Vec<(Range<usize>, &store::Highlight)>,
+    ) -> Option<Div> {
+        if vision_profile() == 0 || marks.is_empty() {
             return None;
         }
-        let spans = visible_spans(spans);
+        marks.sort_by_key(|(range, _)| range.start);
+        let titles = colours();
+        let mut keys = div().flex().items_center().gap_1();
+        for (range, mark) in marks.iter().take(3) {
+            let index = mark.colour.map(usize::from).filter(|&i| i < INKS.len());
+            let swatch = match index {
+                Some(i) => sample(i, surface).size(px(18.)),
+                None => div().child(glyph("note.svg", 14., TEXT)),
+            };
+            let title = format!(
+                "{} · {}",
+                titles[index.map_or(0, |i| i + 1)],
+                &line.text[range.clone()]
+            );
+            keys = keys.child(
+                swatch
+                    .id(SharedString::from(format!("highlight-key-{}", mark.id)))
+                    .aria_label(title.clone())
+                    .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into()),
+            );
+        }
+        if marks.len() > 3 {
+            keys = keys.child(label(format!("+{}", marks.len() - 3)));
+        }
+        Some(keys)
+    }
+
+    pub(super) fn passage_colours(
+        marks: &[(Range<usize>, &store::Highlight)],
+        field: &Field,
+        surface: gpui::Rgba,
+    ) -> Option<impl IntoElement + use<>> {
+        if marks.is_empty() {
+            return None;
+        }
+        let spans = visible_spans(
+            marks
+                .iter()
+                .map(|(range, h)| (range.clone(), ink(h.colour)))
+                .collect(),
+        );
+        let surface = vision::raw(surface);
+        let text = vision::raw(color(TEXT));
         let field = field.clone();
         Some(
             gpui::canvas(
@@ -160,6 +224,10 @@ impl Desktop {
                     };
                     let editor = editor.read(cx);
                     for (range, colour) in spans {
+                        let base = vision::raw(colour);
+                        let alpha = vision::tint(base, surface, text, true);
+                        let underline =
+                            rgb(vision::readable(base, palette::mix(surface, base, alpha)));
                         // Split at the editor's actual visual line breaks, without
                         // extending a highlight into the blank part of a short line.
                         let mut start = range.start;
@@ -193,7 +261,14 @@ impl Desktop {
                                 (end, rect)
                             };
                             if rect.size.width > px(0.) {
-                                window.paint_quad(gpui::fill(rect, colour.alpha(0.26)));
+                                window.paint_quad(gpui::fill(
+                                    rect,
+                                    colour.alpha(alpha as f32 / 100.),
+                                ));
+                                let mut rule = rect;
+                                rule.origin.y = rect.bottom() - px(1.5);
+                                rule.size.height = px(1.5);
+                                window.paint_quad(gpui::fill(rule, underline));
                             }
                             start = end;
                         }
@@ -433,6 +508,21 @@ impl Desktop {
         let key = (session, id);
         let opened = !self.highlight_view.collapsed.contains(&key);
         let ink = ink(mark.colour);
+        let base = vision::raw(ink);
+        let sidebar = vision::raw(color(SIDEBAR));
+        let alpha = vision::tint(base, sidebar, vision::raw(color(TEXT)), false);
+        let surface = palette::mix(sidebar, base, alpha);
+        let readable = rgb(vision::readable(base, surface));
+        let number = mark
+            .colour
+            .map(usize::from)
+            .filter(|&i| i < INKS.len())
+            .map(|i| i + 1);
+        let title = format!(
+            "{} · {}",
+            tr("Highlight colour"),
+            colours()[number.unwrap_or(0)]
+        );
         let help = tr("Double-click to edit the highlight note");
         let mut caption = format!("{} · {}", line.speaker, store::clock(line.time));
         if self
@@ -449,7 +539,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap_1()
-            .bg(ink.alpha(0.14))
+            .bg(rgb(surface))
             .px_3()
             .py_2()
             .focusable()
@@ -494,19 +584,30 @@ impl Desktop {
                             )),
                         )
                     })
-                    .child(label(caption).flex_1().min_w_0().truncate())
+                    .child(
+                        label(caption)
+                            .text_color(rgb(vision::readable(vision::raw(color(MUTED)), surface)))
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
+                    )
                     .child(
                         self.picker(
                             Menu::NoteColour(session, id),
                             control(SharedString::from(format!("note-{id}")))
                                 .p_1()
                                 .bg(gpui::transparent_black())
-                                .aria_label(tr("Highlight colour"))
-                                .tooltip(|_, cx| {
-                                    cx.new(|_| ReferenceTooltip(tr("Highlight colour").into()))
-                                        .into()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .aria_label(title.clone())
+                                .tooltip(move |_, cx| {
+                                    cx.new(|_| ReferenceTooltip(title.clone())).into()
                                 })
-                                .child(glyph("note.svg", 16., QUILL).text_color(ink)),
+                                .when_some(number.filter(|_| vision_profile() != 0), |button, n| {
+                                    button.child(sample(n - 1, rgb(surface)).size(px(20.)))
+                                })
+                                .child(glyph("note.svg", 16., QUILL).text_color(readable)),
                             cx,
                         ),
                     )
@@ -531,13 +632,13 @@ impl Desktop {
             .child(
                 div()
                     .id(SharedString::from(format!("quote-{id}")))
-                    .text_color(readable_ink(ink))
+                    .text_color(readable)
                     .whitespace_normal()
                     .child(quote)
                     .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(help.into())).into()),
             )
             .when_some(mark.note.as_ref().filter(|_| opened), |card, note| {
-                card.child(div().flex_none().h(px(1.)).bg(ink.alpha(0.45)).my_1())
+                card.child(div().flex_none().h(px(1.)).bg(readable).my_1())
                     .child(
                         div()
                             .whitespace_normal()

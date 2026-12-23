@@ -73,6 +73,7 @@ use uuid::Uuid;
 
 mod tags;
 mod theme;
+mod vision;
 use theme::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3546,7 +3547,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn transcript_row(&mut self, line: &Line, cx: &mut Context<Self>) -> Div {
+    fn transcript_row(&mut self, line: &Line, surface: gpui::Rgba, cx: &mut Context<Self>) -> Div {
         let id = line.id;
         // Matching a document library per rendered row on every meter tick
         // scales poorly during capture. Invalidate when the text or library changes.
@@ -3562,6 +3563,9 @@ impl Desktop {
         }
         let reference_links = links.clone();
         let selected_text = text.clone();
+        let marks = self.passage_marks(line);
+        let tint = Self::passage_colours(&marks, &selected_text, surface);
+        let key = Self::highlight_key(line, surface, marks);
         let rewhisper_enabled = self.live.is_none() && !self.merging && self.rewhispering.is_none();
         let rewhisper_label = if self.rewhispering == Some(id) {
             tr("Rewhispering…")
@@ -3635,7 +3639,8 @@ impl Desktop {
                                 .on_click(cx.listener(
                                     move |v, _, window, cx| v.edit_marker(id, None, window, cx),
                                 )),
-                            ),
+                            )
+                            .children(key),
                     )
                     .child(
                         div()
@@ -3715,7 +3720,7 @@ impl Desktop {
                     .id(SharedString::from(format!("passage-{id}")))
                     .relative()
                     .child(field_view(&selected_text, "", true, true))
-                    .children(self.passage_colours(line, &selected_text))
+                    .children(tint)
                     .text_size(px(14. * self.timeline.text_scale()))
                     .line_height(px(19. * self.timeline.text_scale()))
                     .w_full()
@@ -3887,11 +3892,16 @@ impl Desktop {
                 .and_then(|t| t.lines.get(self.timeline.rows[index - 1].index))
                 .is_some_and(|prev| prev.tag != line.tag);
         let selected = self.selection.contains(id);
+        let surface = if selected || (!multi && self.find_result == Some(id)) {
+            color(SELECTED)
+        } else {
+            color(PANEL)
+        };
         let (above, below) = self.selection.adjacent(&self.timeline.rows, index);
         let body = if let Some(event) = &line.foundry {
             self.foundry_card(line, event, cx)
         } else {
-            self.transcript_row(line, cx)
+            self.transcript_row(line, surface, cx)
         };
         rows.push(
             div()
@@ -3914,11 +3924,8 @@ impl Desktop {
                         })
                         .flex_none()
                         .relative()
-                        .bg(if selected {
-                            color(SELECTED)
-                        } else {
-                            color(PANEL)
-                        })
+                        .bg(surface)
+                        .when(speech && vision_profile() != 0, |row| row.min_h(px(71.)))
                         .border_x_1()
                         .when(first, |row| {
                             // Keep the group inset without breaking the selection outline.
@@ -3943,7 +3950,7 @@ impl Desktop {
                         })
                         .when(first && speech, |row| {
                             row.when(!selected || !above, |r| r.rounded_t_lg())
-                                .child(self.speaker_header(line, cx))
+                                .child(self.speaker_header(line, surface, cx))
                         })
                         .when(last, |row| {
                             if selected {
@@ -3959,7 +3966,7 @@ impl Desktop {
                                     .justify_end()
                                     .pt_1()
                                     .pr(px(22.))
-                                    .child(tags::status(&line.tag)),
+                                    .child(tags::status(&line.tag, surface)),
                             )
                         })
                         .child(body)
@@ -3984,7 +3991,7 @@ impl Desktop {
                             )
                         }),
                 )
-                .when(speech, |row| row.child(self.tag_strip(line, cx))),
+                .when(speech, |row| row.child(self.tag_strip(line, surface, cx))),
         );
         if index + 1 < self.timeline.rows.len() {
             let joins = selected && below;
@@ -4049,7 +4056,7 @@ impl Desktop {
         div().w_full().px(px(16.)).flex().flex_col().children(rows)
     }
 
-    fn speaker_header(&self, line: &Line, cx: &Context<Self>) -> Div {
+    fn speaker_header(&self, line: &Line, surface: gpui::Rgba, cx: &Context<Self>) -> Div {
         div()
             .pl_3()
             .pr(px(22.))
@@ -4072,7 +4079,7 @@ impl Desktop {
                     cx,
                 ),
             )
-            .child(tags::status(&line.tag))
+            .child(tags::status(&line.tag, surface))
     }
 
     fn content(&self, page: Page, cx: &Context<Self>) -> Stateful<Div> {

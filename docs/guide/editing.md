@@ -10,7 +10,7 @@ Changing the actor from the main view applies it to the remaining entries in tha
 
 ## Classify dialogue
 
-Each speech entry has six coloured tabs along the right edge. The selected tab extends furthest. Read the name at the start of a speaker block and whenever the classification changes.
+Each speech entry has six coloured tabs along the right edge. The selected tab extends furthest. Read the name at the start of a speaker block and whenever the classification changes. [Colour vision presets](settings.md#language-and-accessibility) add a matching symbol to the tab and name.
 
 | Tab from top | Default colour | [Find](search.md) |
 | --- | --- | --- |

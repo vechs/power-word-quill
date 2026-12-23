@@ -937,6 +937,8 @@
   "Suggest classification": "분류 제안",
   "Colour vision": "색각 지원",
   "Standard": "표준",
+  "Monochrome": "흑백",
+  "These colours and markers apply to tags and highlights.": "이 색상과 표시는 태그와 하이라이트에 적용됩니다.",
   "Deuteranopia": "녹색맹",
   "Tritanopia": "청색맹",
   "Protanopia": "적색맹",

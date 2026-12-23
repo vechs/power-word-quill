@@ -141,15 +141,16 @@ pub(super) fn mix(a: u32, b: u32, amount: u32) -> u32 {
     blend(16) | blend(8) | blend(0)
 }
 
+pub(super) fn linear(n: u32) -> f32 {
+    let x = (n & 255) as f32 / 255.;
+    if x <= 0.04045 {
+        x / 12.92
+    } else {
+        ((x + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 fn luminance(c: u32) -> f32 {
-    let linear = |n: u32| {
-        let x = (n & 255) as f32 / 255.;
-        if x <= 0.04045 {
-            x / 12.92
-        } else {
-            ((x + 0.055) / 1.055).powf(2.4)
-        }
-    };
     linear(c >> 16) * 0.2126 + linear(c >> 8) * 0.7152 + linear(c) * 0.0722
 }
 

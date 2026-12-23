@@ -37,7 +37,7 @@ pub(super) fn vision_profile() -> usize {
 
 pub(super) fn sync(settings: &Settings, magic: &magic::Magic, cx: &mut gpui::App) {
     VISION.set(
-        tags::PROFILES
+        vision::PROFILES
             .iter()
             .position(|&s| s == settings.colour_vision)
             .unwrap_or_default(),

@@ -937,6 +937,8 @@
   "Suggest classification": "分類を提案",
   "Colour vision": "色覚サポート",
   "Standard": "標準",
+  "Monochrome": "モノクロ",
+  "These colours and markers apply to tags and highlights.": "これらの色と記号はタグとハイライトに適用されます。",
   "Deuteranopia": "2型色覚",
   "Tritanopia": "3型色覚",
   "Protanopia": "1型色覚",

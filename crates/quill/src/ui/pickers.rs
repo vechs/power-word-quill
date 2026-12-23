@@ -422,9 +422,9 @@ impl Desktop {
                 .id(("note-ink", index))
                 .role(Role::MenuItem)
                 .aria_label(choice.title.clone())
-                .when(vision_profile() != 0, |item| {
+                .tooltip({
                     let title = choice.title.clone();
-                    item.tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into())
+                    move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into()
                 })
                 .aria_selected(choice.current)
                 .cursor_pointer()
@@ -445,19 +445,33 @@ impl Desktop {
             let start = 1 + row * SWATCH_COLUMNS;
             grid = grid.child(div().flex().children((start..start + SWATCH_COLUMNS).map(
                 |index| {
-                    item(index).size(px(SWATCH_SIZE)).child(
-                        div()
-                            .size(px(SWATCH_SIZE - 6.))
-                            .rounded(px(4.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(highlights::ink(Some((index - 1) as u8)))
-                            .when(picker.choices[index].current, |swatch| {
-                                swatch
-                                    .child(glyph("check.svg", 18., TEXT).text_color(rgb(0x18181b)))
-                            }),
-                    )
+                    let fill = highlights::SWATCHES[vision_profile()][index - 1];
+                    let numbered = vision_profile() != 0;
+                    item(index)
+                        .size(px(SWATCH_SIZE))
+                        .relative()
+                        .child(
+                            highlights::sample(index - 1, color(PANEL)).size(px(SWATCH_SIZE - 6.)),
+                        )
+                        .when(picker.choices[index].current, |item| {
+                            if numbered {
+                                item.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(-1.))
+                                        .right(px(-1.))
+                                        .rounded_full()
+                                        .bg(color(PANEL))
+                                        .child(glyph("check.svg", 12., TEXT)),
+                                )
+                            } else {
+                                item.child(
+                                    glyph("check.svg", 18., TEXT)
+                                        .absolute()
+                                        .text_color(vision::on_fill(rgb(fill))),
+                                )
+                            }
+                        })
                 },
             )));
         }
@@ -467,7 +481,10 @@ impl Desktop {
                 .gap_1()
                 .text_size(px(12.))
                 .text_color(color(TEXT))
-                .child(glyph("note.svg", 15., QUILL))
+                .child(
+                    glyph("note.svg", 15., SECONDARY)
+                        .when(vision_profile() != 0, |icon| icon.text_color(color(TEXT))),
+                )
                 .child(tr("Reset"))
                 .when(picker.choices[0].current, |reset| {
                     reset.child(glyph("check.svg", 14., TEXT))
@@ -746,9 +763,9 @@ impl Desktop {
             Menu::SavedSearches => return self.search_choices(cx),
             Menu::VisionProfile => {
                 if let Some(Dialog::Settings { draft, .. }) = &self.dialog {
-                    for profile in tags::PROFILES {
+                    for profile in vision::PROFILES {
                         choices.push(
-                            Choice::new(tags::profile_name(profile), move |v, _, cx| {
+                            Choice::new(vision::profile_name(profile), move |v, _, cx| {
                                 if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
                                     draft.colour_vision = profile.into();
                                     cx.notify();
