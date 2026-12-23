@@ -8,6 +8,14 @@ Changing the actor from the main view applies it to the remaining entries in tha
 
 [![Single-entry edit. Correct Mara’s line without reassigning the rest of the turn.](../images/edit.png)](../images/edit.png)
 
+## Split a line
+
+On the [waveform](playback.md#edit-on-the-waveform), place the playhead between two phrases. Press **S**. The first entry keeps its identity. The second inherits the speaker and actor and starts at the cut. Press **E** to correct its speaker, actor or wording.
+
+Power Word Quill uses the nearest estimated word boundary to divide text. For untimed words it estimates the boundary from elapsed time. A single word stays on one side, leaving the other ready for typing. Older clips without a duration use the next same-track entry or up to five seconds as an estimate. Check both sides by ear. A highlight crossing the cut becomes two highlights.
+
+Use **Revision History → Undo** on the first entry to rejoin an untouched split. If the second entry has changed, review both rows before using **Multi-Select → Merge**. Dragging a clip edge adjusts timing only. Check the words after changing the boundaries.
+
 ## Insert a missed line
 
 Hover at either end of a divider between entries. Select the green **+** and edit the blank **Discord speaker** entry. The new line appears at the divider. Earlier playback positions stay fixed and the [public feed](../reference/feed.md) appends a manual insertion with an ordering anchor.

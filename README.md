@@ -12,6 +12,8 @@
 2. Create a [campaign](docs/guide/campaigns.md). Add Discord display names and optionally assign a GM and a default character to each player.
 3. Tell everyone before recording. Choose **Capture**, share Discord and select **Start transcript**. For a solo test, open the arrow beside Capture and choose **Transcribe microphone only**.
 
+[Transcribe live, after recording, or both](docs/guide/record.md#choose-when-to-transcribe). Use the [waveform](docs/guide/playback.md#edit-on-the-waveform) to replay a word, split dialogue or review a passage.
+
 The bundled Whisper model transcribes English locally. Recording, search and the local review queue work without an AI provider. The [optional assistant](docs/assistant/overview.md) can send selected campaign context to a provider you choose.
 
 ## Find the details that matter

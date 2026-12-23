@@ -18,6 +18,8 @@ Open **Keyboard shortcuts** and type part of a command or key name to filter the
 | Review Queue | ⌘⇧R | Ctrl+Shift+R |
 | Toggle Follow live | ⌘⇧L | Ctrl+Shift+L |
 | Jump to playback position | ⌘⇧J | Ctrl+Shift+J |
+| Split at playhead | S | S |
+| Edit selected clip | E | E |
 | Toggle Assistant | ⌘⇧A | Ctrl+Shift+A |
 | Start Multi-Select | ⌘⇧M | Ctrl+Shift+M |
 | Highlight selected transcript text | H | H |

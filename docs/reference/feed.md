@@ -16,6 +16,19 @@ A correction points to the original speech sequence in `ref` and contains the fi
 
 After a pause, use `recording_offset_ms` rather than elapsed wall time for playback. On merged entries, `recording_offset_ms` gives the playback position in the merged audio or, when `audio_session_id` is present, the named source session’s recording.
 
+## Word timing and waveform edits
+
+An optional `words` array carries `text`, `start_ms`, `end_ms` and `confidence` (0–1) for each word. Nested word times are relative to the entry. Add the recording offset to seek. Clear previous alignment on text changes without replacement words or when `words` is empty.
+
+A trim appends a correction. A split appends a correction for the left portion and a manual insertion for the right. In both cases `timeline_ms` is elapsed time from session start, `duration_ms` is clip length, and `recording_offset_ms` is playback time. Apply these fields when present. Existing sequence numbers never move. For example, splitting the revised line above after 1.6 seconds could produce the following pair in a session with no pauses.
+
+```jsonl
+{"seq":4,"type":"correction","ref":1,"edit_source":"Split","text":"When did you","timeline_ms":12400,"duration_ms":1600,"recording_offset_ms":12400,"words":[]}
+{"seq":5,"type":"correction","manual":1,"after_type":"seq","after":1,"edit_source":"Split","speaker":"Taylor","actor":"Marigold","text":"see the lighthouse?","timeline_ms":14000,"duration_ms":2100,"recording_offset_ms":14000}
+```
+
+Deferred mode publishes speech after capture using the original timestamps. Hybrid publishes live. Unaccepted second-pass suggestions produce no records.
+
 ## Foundry events
 
 A Foundry event uses the next sequence and one point in time. Encounter markers use `foundry.kind` values `encounter_start`, `round`, `turn` and `encounter_end`. The nested `token` is the visible tabletop character name. It is unrelated to authentication. Consumers can anchor a manual insert after a Foundry sequence. Corrections cannot change the event.

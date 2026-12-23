@@ -17,6 +17,10 @@ Both devices initially follow the system defaults. The output selector changes p
 
 Use the bundled English model or choose a compatible Whisper model file. The interface language is independent of transcription. Keep acceleration on **Auto** unless you need to test a specific compiled backend. [Probe the available devices](../platforms/probes.md).
 
+Choose [Live, Deferred or Hybrid](record.md#choose-when-to-transcribe). The optional **Rewhisper model** file applies to single-entry and batch Rewhisper, including Hybrid’s second pass. Leave it blank to reuse the primary model. A larger compatible model is optional and can increase memory use and processing time.
+
+Microphone and Discord have separate sensitivity controls. Start at 100% and raise sensitivity for quiet voices or lower it for background sounds. Try the high-pass filter for low rumble, the noise gate for steady background noise, automatic gain for uneven levels or normalization for quiet passages. Microphone echo suppression uses the Discord track. These filters are off by default. They affect transcription input and leave the recordings intact. If clipping warnings appear, lower the input level at the source.
+
 [![Audio settings. Set the input, playback output, export mix and Whisper options.](../images/audio.png)](../images/audio.png)
 
 **Settings → Audio → ZIP mix format** sets the portable mix format for new sessions. The default is AIFF on macOS and MP3 elsewhere. Power Word Quill generates the mix during ZIP export, independently of playback volume. If encoding is unavailable, the ZIP includes a WAV mix. Export needs temporary disk space on the destination volume. macOS bundles FFmpeg. Linux and Windows use the FFmpeg installation described below.

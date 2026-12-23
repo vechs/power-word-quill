@@ -2,6 +2,18 @@
 
 [Create a campaign](campaigns.md) before the first recording. For a shared microphone array, follow the [in-person setup](table.md).
 
+## Choose when to transcribe
+
+Set **Settings → Audio → Whisper → Transcription** and save before recording.
+
+| Mode | During the session | After Stop |
+| --- | --- | --- |
+| Live (default) | Whisper transcribes as people speak. | Remaining phrases finish decoding. |
+| Deferred | Speech and speaker information queue locally. Whisper stays unloaded. | Recording finishes first, then Whisper processes the queue. Keep the app open until it finishes. |
+| Hybrid | You get the live transcript and can edit it. | After a successful stop, [batch Rewhisper](review.md#review-a-batch) proposes changes for approval. |
+
+All three use the bundled English model by default. Deferred can help if games and voice chat already occupy the GPU. The temporary speech queue needs extra disk space. An interruption can lose pending transcription work even when the [recorded tracks are recoverable](playback.md#recover-after-an-interruption). Times in the transcript and JSONL refer to when people spoke, including in Deferred mode.
+
 ## Make a solo test
 
 From the arrow beside **Capture**, choose **Transcribe microphone only**. Speak for a few seconds and pause. Your words should appear under **You** using the same capture and transcription path as a Discord session. Test entries are saved in history, just like a call.

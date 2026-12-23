@@ -4,6 +4,17 @@
   Space toggles playback, Left and Right skip backward and forward (10 and 30 seconds by default, configurable in Settings), and Shift–Left or Shift–Right jumps between entries. All Sessions shows local date separators. Saved recordings remain playable during a new call.
 - **Playback speed.** Use **−** and **+** on the player or press `[` and `]` for 0.25× through 8×. Click the speed or press `=` for 1×. The player and Review Queue share the rate until you quit. Seeking uses recording time at every speed. Playback preserves pitch and leaves recording, transcription and export unchanged. Linux and Windows need FFmpeg with the `atempo` filter.
 
+## Edit on the waveform
+
+[![Waveform with separate microphone and Discord lanes and timed words](../images/waveform.png)](../images/waveform.png)
+
+Choose a finished recording. The narrow overview spans the whole recording. Hover to open the detail view, then **Pin** to keep it open. On split recordings the microphone is above Discord. Older mixed recordings have one lane.
+
+- Click or drag the playhead to seek. Scroll up over the waveform to zoom in or down to zoom out. The **−** and **+** buttons also adjust zoom. Hold **Shift** and scroll to scrub left or right. The transcript jumps when scrolling stops. Set **Settings → Audio → Playback → Waveform scroll delay** from 100 to 2,000 ms. The default is 500 ms.
+- Click a word to listen from its estimated start. Hover for its times and Whisper confidence. A coloured underline flags estimates below 65%. Confidence is a model estimate, not a guarantee. Older or manually edited lines may have no word alignment.
+- Click inside a speech clip and press **S** or click the scissors. The right half becomes a separate entry. Press **E** to edit it or double-click a clip. Drag either bright edge of the active clip to adjust its start or end. These actions leave the audio files intact. See [editing](editing.md#split-a-line).
+- Shift-drag to select a range. Choose **Loop** to repeat it or **Rewhisper range** to [review overlapping entries](review.md#review-a-batch) after capture. Click elsewhere on the waveform to clear the range.
+
 ## Listen to individual sources
 
 New Discord sessions save two synchronized lossless WAV tracks, **Mic** and **Discord**. Microphone-only sessions save just **Mic**. The Discord track includes everyone on the call. Playback combines the tracks in memory. Adjust or mute each source independently in the main player or Review Queue. Click a source name to mute it or drag its slider. With a slider focused, arrows adjust volume by five percentage points and Home/End set the minimum or maximum. Rewhisper can isolate a source and check both sources for missed dialogue.
