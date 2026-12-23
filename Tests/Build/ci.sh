@@ -6,84 +6,81 @@ root=$PWD
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-# Test real lightweight and annotated tags with offline GitHub responses.
+# Exercise tag and ancestry checks in a disposable history, without a PR or network.
 (
     mkdir "$scratch/release"
     cd "$scratch/release"
     export GIT_CONFIG_GLOBAL=/dev/null
-    git init -q
+    git init -q -b main
     git config user.email ci@example.invalid
     git config user.name CI
-    mkdir scripts bin
-    echo 'print("0.5.1")' > scripts/release-version.py
-    git add scripts
-    git commit -qm initial
-    git tag 0.5.1
-    git commit -q --allow-empty -m release
-    export GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main
-    export GITHUB_REPOSITORY=fixture/repo PR_NUMBER=2 GITHUB_REF_NAME=0.5.1
-    export PR_HEAD GITHUB_SHA
-    PR_HEAD=$(git rev-parse HEAD)
-    GITHUB_SHA=$(git rev-parse HEAD~1)
+    git commit -qm initial --allow-empty
+    git commit -qm release --allow-empty
+    git update-ref refs/remotes/origin/main HEAD
+    git tag 0.5.3
+    export GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/0.5.3 GITHUB_REPOSITORY=fixture/repo
+    export GITHUB_SHA
+    GITHUB_SHA=$(git rev-parse HEAD)
+    mkdir bin
     cat > bin/gh <<'STUB'
 #!/bin/bash
 set -eu
-[[ $1 == api ]]
-case "$2" in
-    */pulls/2) echo "${CURRENT:-open main $GITHUB_REPOSITORY $PR_HEAD}" ;;
-    --paginate) [[ $3 == */releases\?* ]]; echo "${PUBLISHED:-}" ;;
-    */workflows/desktop-release.yml/runs\?event=pull_request\&head_sha="$PR_HEAD") echo "$RUNS" ;;
-    */runs/43/jobs\?filter=latest)
-        printf '{"jobs":[{"steps":[{"name":"Waiting for release tag","conclusion":"%s"}]}]}\n' "$MARKER" ;;
-    */runs/43) echo "$STATUS" ;;
-    --method) [[ $3 == POST && $4 == repos/fixture/repo/actions/runs/43/rerun ]]; echo rerun ;;
-    *) exit 1 ;;
-esac
+[[ $1 == api && $2 == --paginate && $3 == repos/fixture/repo/releases\?* ]]
+echo "${PUBLISHED:-}"
 STUB
     chmod +x bin/gh
+    scope() {
+        PATH="$PWD/bin:$PATH" bash "$root/.github/scripts/build-scope.sh"
+    }
     expect_output() {
         local actual
-        actual=$(PATH="$PWD/bin:$PATH" bash "$root/.github/scripts/$1.sh")
-        [[ "$actual" == "$2" ]] || { echo "Unexpected $1 output '$actual', expected '$2'" >&2; exit 1; }
+        actual=$(scope)
+        [[ "$actual" == "$1" ]] || { echo "Unexpected scope '$actual', expected '$1'" >&2; exit 1; }
     }
-    # A tag on another commit or a different version on this commit cannot qualify.
-    git tag 0.5.0
-    expect_output build-scope waiting=true
-    git tag -d 0.5.1 >/dev/null
-    expect_output build-scope waiting=true
-    git tag 0.5.1
-    expect_output build-scope "$(printf 'version=0.5.1\ntag_object=%s' "$PR_HEAD")"
-    git tag -fa 0.5.1 -m release >/dev/null
-    expect_output build-scope "$(printf 'version=0.5.1\ntag_object=%s' "$(git rev-parse refs/tags/0.5.1)")"
-    GITHUB_EVENT_NAME=push expect_output build-scope ''
-    GITHUB_EVENT_NAME=workflow_dispatch expect_output build-scope ''
-    GITHUB_BASE_REF=develop expect_output build-scope ''
-    CURRENT="closed main fixture/repo $PR_HEAD" expect_output build-scope ''
-    CURRENT="open main fixture/fork $PR_HEAD" expect_output build-scope ''
-    CURRENT="open main fixture/repo $GITHUB_SHA" expect_output build-scope ''
-    PUBLISHED=0.5.1 expect_output build-scope ''
+    eligible() {
+        expect_output "$(printf 'version=0.5.3\ncommit=%s\ntag_object=%s' "$GITHUB_SHA" "$(git rev-parse "$GITHUB_REF")")"
+    }
+    eligible
+    git tag -fa 0.5.3 -m release >/dev/null
+    eligible
+    PUBLISHED=0.5.3 expect_output ''
+    GITHUB_EVENT_NAME=pull_request expect_output ''
+    GITHUB_EVENT_NAME=workflow_dispatch expect_output ''
+    GITHUB_REF=refs/heads/main expect_output ''
+    GITHUB_REF=refs/tags/v0.5.3 expect_output ''
+    GITHUB_REF=refs/tags/0.5.3-rc expect_output ''
 
-    # A late tag wakes exactly the latest PR run that explicitly waited for it.
-    export STATUS=success MARKER=success RUNS
-    RUNS=$(cat <<JSON
-{"workflow_runs":[
-  {"id":44,"head_sha":"$GITHUB_SHA","pull_requests":[{"number":2,"base":{"ref":"main"},"head":{"sha":"$PR_HEAD"}}]},
-  {"id":43,"head_sha":"$PR_HEAD","pull_requests":[{"number":2,"base":{"ref":"main"},"head":{"sha":"$PR_HEAD"}}]},
-  {"id":42,"head_sha":"$PR_HEAD","pull_requests":[{"number":2,"base":{"ref":"main"},"head":{"sha":"$PR_HEAD"}}]}
-]}
-JSON
+    # main may advance while a tag waits for a runner.
+    git commit -qm later --allow-empty
+    git update-ref refs/remotes/origin/main HEAD
+    git checkout -q --detach "$GITHUB_SHA"
+    eligible
+    git tag -f 0.5.3 HEAD~1 >/dev/null
+    if scope >/dev/null 2>&1; then
+        echo 'A moved tag must fail preflight' >&2
+        exit 1
+    fi
+    git commit -qm unmerged --allow-empty
+    GITHUB_SHA=$(git rev-parse HEAD)
+    git tag -f 0.5.3 >/dev/null
+    expect_output ''
 )
-    expect_output recheck-release-pr rerun
-    GITHUB_REF_NAME=0.5.0 expect_output recheck-release-pr ''
-    CURRENT="open develop fixture/repo $PR_HEAD" expect_output recheck-release-pr ''
-    CURRENT="open main fixture/repo $GITHUB_SHA" expect_output recheck-release-pr ''
-    CURRENT="closed main fixture/repo $PR_HEAD" expect_output recheck-release-pr ''
-    RUNS='{"workflow_runs":[]}' expect_output recheck-release-pr ''
-    MARKER=skipped expect_output recheck-release-pr ''
-    STATUS=in_progress MARKER=skipped expect_output recheck-release-pr ''
-    STATUS=queued expect_output recheck-release-pr ''
-    STATUS=cancelled expect_output recheck-release-pr ''
-    STATUS=failure expect_output recheck-release-pr ''
+
+# A new release needs no version-only commit. Keep the source checkout intact.
+(
+    mkdir -p "$scratch/version"/{Desktop/assets,Backend,Native,scripts}
+    for file in {Desktop,Backend}/Cargo.{toml,lock} Desktop/assets/windows.rc Native/Info.plist scripts/release-version.py; do
+        cp "$file" "$scratch/version/$file"
+    done
+    cd "$scratch/version"
+    python3 scripts/release-version.py --stamp 1.23.456 >/dev/null
+    [[ $(python3 scripts/release-version.py 1.23.456) == 1.23.456 ]]
+    for bad in v1.2.3 01.2.3 1.2.65536 1.2.3-rc; do
+        if python3 scripts/release-version.py --stamp "$bad" >/dev/null 2>&1; then exit 1; fi
+    done
+    echo 'FILEVERSION 1,2,3,0' >> Desktop/assets/windows.rc
+    if python3 scripts/release-version.py --stamp 1.2.4 >/dev/null 2>&1; then exit 1; fi
+    grep -Fxq 'version = "1.23.456"' Desktop/Cargo.toml
 )
 
 # Exercise the actual bootstrap offline, including an x64 Git Bash on ARM

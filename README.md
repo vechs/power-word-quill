@@ -341,9 +341,17 @@ Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Inst
 
 ### GitHub Actions
 
-**Desktop release** builds once per target for a pull request from this repository into `main` when its **head commit** carries the exact app version tag, for example `0.5.2`. Both lightweight and annotated tags work. Untagged PRs only run an eligibility check. Ordinary branch pushes and merges start no builds.
+**Desktop checks** runs on every pull request and again on pushes to `main`, including merges. One Ubuntu job checks version metadata, shell scripts, host routing, release rules and Rust formatting. It runs locked `cargo check` with default features and Clippy with all features across Backend, Linux and Desktop, including tests and examples. Correctness and suspicious-code lints fail the job. These checks can compile dependencies, build scripts and procedural macros. They skip application linking, packaging and release uploads.
 
-Push the tag before opening the PR or add it to an existing PR. In the latter case, **Match release tag to PR** requests a rerun only if the PR check was waiting for that tag. This helper never builds the app. A new PR commit cancels the superseded run and needs a matching tag of its own. To retry a cancelled run, use **Re-run all jobs** on the PR's **Desktop release** run.
+**Desktop release** runs on creation of a numeric `X.Y.Z` tag. After merging, fetch the current branch and tag the commit to publish. For example, to release the latest `main` as `0.5.3` if that version is unused, run
+
+```sh
+git fetch origin main
+git tag -a 0.5.3 origin/main -m "Power Word Quill 0.5.3"
+git push origin refs/tags/0.5.3
+```
+
+Lightweight and annotated tags work. The tagged commit must be reachable from `origin/main`. CI uses the tag to set the Rust package versions, lockfiles, Mac app version and Windows resources in each disposable build checkout. No extra PR or version commit is required. Local builds keep the checked-in version. Moving or deleting a tag starts no builds. To retry a failed release, rerun the original **Desktop release** workflow.
 
 Each build runs on a [GitHub-hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) matching the target OS and CPU.
 
@@ -357,9 +365,9 @@ Each build runs on a [GitHub-hosted runner](https://docs.github.com/en/actions/r
 
 Each runner verifies its archive and starts the unpacked app with `--version` before uploading the archive and its `.sha256` file. This checks the native loader without opening a window or requesting capture permissions. A separate Ubuntu job downloads all five artifacts and verifies their checksums together.
 
-CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Each target reports cache hits. To bypass cache reads and writes, set the Actions repository variable `PWQ_CLEAN_BUILD` to `true` before rerunning the PR checks and remove it afterwards. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
+CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Each target reports cache hits. To bypass cache reads and writes, set the Actions repository variable `PWQ_CLEAN_BUILD` to `true` before rerunning the workflow and remove it afterwards. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
 
-**Tagging a PR authorizes publication before merge.** After tests and all five checksum checks pass, the publish job rechecks the PR head, base branch and tag before creating a GitHub Release with the five archives and five SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
+After tests and all five checksum checks pass, the publish job verifies that the tag is unchanged and the commit is still on `main` before creating a GitHub Release with the five archives and five SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
 
 ## Build
 
