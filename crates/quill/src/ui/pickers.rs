@@ -484,6 +484,7 @@ impl Desktop {
         Some(
             div()
                 .h(px(ROW_HEIGHT))
+                .w_full()
                 .flex()
                 .items_center()
                 .gap_1()
