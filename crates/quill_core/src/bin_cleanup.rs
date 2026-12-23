@@ -65,17 +65,28 @@ fn targets(folder: &Path) -> StorageResult<Vec<(Uuid, PathBuf)>> {
 }
 
 /// List the identifiers of whole sessions in the campaign Bin.
+///
+/// # Errors
+/// Returns an error if the Bin cannot be enumerated.
 pub fn binned_sessions(folder: &Path) -> StorageResult<BTreeSet<Uuid>> {
     Ok(targets(folder)?.into_iter().map(|(id, _)| id).collect())
 }
 
 /// Permanently purge binned data while retaining audio needed by surviving sessions.
+///
+/// # Errors
+/// Fails if the archive cannot be inspected or the requested purge cannot be completed
+/// safely.
 pub fn empty_bin(folder: &Path) -> StorageResult<()> {
     purge(folder, targets(folder)?)
 }
 
 /// Confirm the exact set of whole sessions again before touching either store.
 /// Entry-only deletions have no corresponding vault action.
+///
+/// # Errors
+/// Rejects stale selections and unsafe or ambiguous note paths. Moving notes or purging the
+/// Bin can also fail.
 pub fn empty_bin_with_notes(
     folder: &Path,
     vault: Option<&Path>,

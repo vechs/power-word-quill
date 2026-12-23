@@ -58,6 +58,9 @@ impl std::fmt::Debug for Capture {
 
 impl Capture {
     /// Query the source types supported by the compositor.
+    ///
+    /// # Errors
+    /// Fails if the desktop portal is unavailable or cannot report its source types.
     pub async fn available_sources() -> PortalResult<Vec<CaptureSource>> {
         let types = Screencast::new().await?.available_source_types().await?;
         Ok([CaptureSource::DiscordWindow, CaptureSource::Display]
@@ -67,6 +70,10 @@ impl Capture {
     }
 
     /// Open the compositor's consent picker for one source of the requested kind.
+    ///
+    /// # Errors
+    /// Fails on cancellation, unsupported source types, an unexpected stream selection or
+    /// failure to open the PipeWire remote.
     pub async fn start(
         source: CaptureSource,
         parent: Option<&WindowIdentifier>,
@@ -127,12 +134,19 @@ impl Capture {
     }
 
     /// Release the portal session and its capture permission.
+    ///
+    /// # Errors
+    /// Returns a portal error if the close request fails.
     pub async fn close(self) -> PortalResult<()> {
         self.session.close().await?;
         Ok(())
     }
 
     /// Keep the source open until Power Word Quill stops it or the compositor revokes it.
+    ///
+    /// # Errors
+    /// Returns an error if subscribing to closure notifications or closing the session
+    /// fails. Compositor revocation is a normal exit.
     pub async fn hold_until_closed(
         self,
         stop: impl Future<Output = ()>,

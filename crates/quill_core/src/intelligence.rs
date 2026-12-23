@@ -136,11 +136,15 @@ fn extract(rows: &[Passage]) -> Report {
 }
 
 /// Produce a report from session rows using the selected model when configured.
+///
+/// # Errors
+/// Returns an error if the selected model cannot produce a report or its output fails
+/// validation.
 pub fn generate(rows: &[Value], model: Option<&str>) -> StorageResult<Report> {
     let rows = passages(rows);
     match model {
         Some(model) if !rows.is_empty() => summarize(&rows, |system, evidence| {
-            ollama::generate(model, system, evidence)
+            ollama::generate(model, system, &evidence)
         }),
         _ => Ok(extract(&rows)),
     }

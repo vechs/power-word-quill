@@ -33,7 +33,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn sync_focus(&mut self, window: &mut Window, cx: &Context<Self>) {
+    pub(super) fn sync_focus(&mut self, window: &Window, cx: &Context<Self>) {
         let layer = (self.dialog.is_some(), self.review_queue.is_some());
         if self.focus_layer == layer {
             return;

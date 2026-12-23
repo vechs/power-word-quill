@@ -95,7 +95,7 @@ fn discord() -> Result<Discord> {
     Ok(best)
 }
 
-fn frames(source: Discord, width: usize, height: usize) -> Result<()> {
+fn frames(source: &Discord, width: usize, height: usize) -> Result<()> {
     let mut output = io::stdout().lock();
     let mut frame = vec![0; width * height * 3];
     loop {
@@ -221,7 +221,7 @@ fn loopback(pid: u32) -> Result<IAudioClient> {
         operation.GetActivateResult(&mut status, &mut object)?;
         status.ok()?;
         Ok(object
-            .ok_or(crate::i18n::tr("Cannot capture Discord audio."))?
+            .ok_or_else(|| crate::i18n::tr("Cannot capture Discord audio."))?
             .cast()?)
     }
 }
@@ -370,7 +370,7 @@ pub fn run() -> Result<()> {
             discord()?;
             Ok(())
         }
-        "frames" => frames(discord()?, 1440, 900),
+        "frames" => frames(&discord()?, 1440, 900),
         "devices" | "mic" | "discord" | "play" => {
             audio(action, args.get(1).map(String::as_str).unwrap_or(""))
         }

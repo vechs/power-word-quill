@@ -319,7 +319,11 @@ pub(crate) fn discard(folder: &Path, deleted: &HashSet<Uuid>) {
 }
 
 /// Dispatch an assistant or local tool request and return its JSON response.
-pub fn request(input: Value) -> StorageResult<Value> {
+///
+/// # Errors
+/// Rejects invalid actions or parameters and reports failures from campaign storage, the
+/// local listener or the selected provider.
+pub fn request(input: &Value) -> StorageResult<Value> {
     let action = input["action"].as_str().unwrap_or_default();
     let folder = Path::new(input["folder"].as_str().unwrap_or_default());
     if action == "models" {
@@ -348,12 +352,12 @@ pub fn request(input: Value) -> StorageResult<Value> {
             }
             Ok(json!(job))
         }
-        "reviewPlan" if input["review"] == true => ask(folder, &input, |_, _| {
+        "reviewPlan" if input["review"] == true => ask(folder, input, |_, _| {
             Err(invalid("A preview cannot send requests."))
         }),
         "ask" => {
-            let client = provider::Client::new(&input)?;
-            client.run(folder, &input, |payload| client.send(payload))
+            let client = provider::Client::new(input)?;
+            client.run(folder, input, |payload| client.send(payload))
         }
         "suggestions" | "resolve" => {
             let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
@@ -529,24 +533,24 @@ mod tests {
         let mut input = input;
         input["forceReview"] = json!(true);
         let interrupted = ask(&folder, &input, |_, _| {
-            let progress = request(json!({"folder":folder,"action":"progress"}))?;
+            let progress = request(&json!({"folder":folder,"action":"progress"}))?;
             assert_eq!(progress["total"], 81);
-            request(json!({"folder":folder,"action":"stop"}))?;
+            request(&json!({"folder":folder,"action":"stop"}))?;
             Ok(json!({"suggestions":[]}).to_string())
         })?;
         assert!(interrupted["answer"]
             .as_str()
             .expect("JSON string")
             .contains("Stopped after 80"));
-        assert!(request(json!({"folder":folder,"action":"progress"}))?.is_null());
-        let list = request(json!({"action":"suggestions","folder":folder}))?;
+        assert!(request(&json!({"folder":folder,"action":"progress"}))?.is_null());
+        let list = request(&json!({"action":"suggestions","folder":folder}))?;
         assert_eq!(list.as_array().expect("JSON array").len(), 2);
         assert_eq!(list[0]["line"], json!(visible[0].id));
         assert_eq!(list[1]["line"], json!(visible[80].id));
         assert!(rows(&folder, None)?.iter().all(|r| r.text == "Mira"));
-        request(json!({"action":"resolve","folder":folder,"id":list[0]["id"]}))?;
+        request(&json!({"action":"resolve","folder":folder,"id":list[0]["id"]}))?;
         assert_eq!(
-            request(json!({"action":"suggestions","folder":folder}))?
+            request(&json!({"action":"suggestions","folder":folder}))?
                 .as_array()
                 .expect("JSON array")
                 .len(),

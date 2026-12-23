@@ -7,12 +7,12 @@ pub(super) struct Banner;
 impl Banner {
     pub(super) fn render(
         id: &'static str,
-        text: String,
+        text: &str,
         warning: bool,
         cx: &Context<Desktop>,
         dismiss: impl Fn(&mut Desktop) + 'static,
     ) -> Div {
-        let text = i18n::diagnostic(&text);
+        let text = i18n::diagnostic(text);
         let tint = if warning { DANGER } else { ACCENT };
         div()
             .relative()
@@ -89,21 +89,13 @@ impl Desktop {
     // Only mount on the topmost interactive surface.
     pub(super) fn message_banner(&self, cx: &Context<Self>) -> Option<Div> {
         if let Some(error) = &self.error {
-            Some(Banner::render(
-                "dismiss-error",
-                error.clone(),
-                true,
-                cx,
-                |v| {
-                    v.error = None;
-                    v.notice = None;
-                },
-            ))
+            Some(Banner::render("dismiss-error", error, true, cx, |v| {
+                v.error = None;
+                v.notice = None;
+            }))
         } else {
             self.notice.as_ref().map(|(text, _)| {
-                Banner::render("dismiss-notice", text.clone(), false, cx, |v| {
-                    v.notice = None
-                })
+                Banner::render("dismiss-notice", text, false, cx, |v| v.notice = None)
             })
         }
     }

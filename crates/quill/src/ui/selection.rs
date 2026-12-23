@@ -105,8 +105,8 @@ impl Desktop {
         &mut self,
         id: Uuid,
         event: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        window: &Window,
+        cx: &Context<Self>,
     ) {
         if event.button != MouseButton::Left
             || event.click_count != 1
@@ -169,8 +169,8 @@ impl Desktop {
 
     pub(super) fn apply_selection(
         &mut self,
-        action: Option<Menu>,
-        value: Option<String>,
+        action: Option<&Menu>,
+        value: Option<&str>,
         cx: &mut Context<Self>,
     ) {
         let (Some(transcript), Some(library)) = (&self.transcript, self.library()) else {
@@ -182,8 +182,8 @@ impl Desktop {
                 continue;
             }
             match action {
-                Some(Menu::BatchSpeaker) if value.as_ref() == Some(&line.speaker) => continue,
-                Some(Menu::BatchActor) if value == line.actor => continue,
+                Some(Menu::BatchSpeaker) if value == Some(line.speaker.as_str()) => continue,
+                Some(Menu::BatchActor) if value == line.actor.as_deref() => continue,
                 _ => by_session.entry(line.session).or_default().push(line),
             }
         }

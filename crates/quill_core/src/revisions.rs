@@ -100,6 +100,10 @@ impl Version {
 }
 
 /// Replay revisions of one entry in publication order.
+///
+/// # Errors
+/// Returns an error if the journal cannot be read or the entry history cannot be
+/// reconstructed.
 pub fn history(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Vec<Version>> {
     Ok(journal(folder, session, id)?.versions)
 }
@@ -153,12 +157,14 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
         v.time = entry["publishAt"].as_f64().unwrap_or_default();
         v.source = record["edit_source"]
             .as_str()
-            .unwrap_or(if state.versions.is_empty() {
-                "Original"
-            } else if v.batch.is_some() {
-                "Bulk edit"
-            } else {
-                "Edit"
+            .unwrap_or_else(|| {
+                if state.versions.is_empty() {
+                    "Original"
+                } else if v.batch.is_some() {
+                    "Bulk edit"
+                } else {
+                    "Edit"
+                }
             })
             .to_owned();
         if let Some(s) = record["text"].as_str() {
@@ -216,6 +222,9 @@ fn block(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Vec<Value>
 }
 
 /// Prepare a combined version for adjacent compatible entries.
+///
+/// # Errors
+/// Rejects incompatible or nonadjacent entries and missing or inconsistent journal records.
 pub fn merge(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Version> {
     let rows = block(folder, session, ids)?;
     let mut state = journal(folder, session, ids[0])?;
@@ -261,6 +270,10 @@ pub fn merge(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Versio
 
 /// Redoing a merge must not hide a newer edit, an unrelated intervening
 /// line, or a fragment that has since been independently removed.
+///
+/// # Errors
+/// Fails if the current revision has changed, the requested version is unavailable or the
+/// merge can no longer be restored safely.
 pub fn restore(
     folder: &Path,
     session: Uuid,
@@ -317,6 +330,9 @@ pub struct Inverse {
 debug_summary!(Inverse, "id" => id, "field" => field);
 
 /// Prepare inverse edits for a batch after checking for subsequent changes.
+///
+/// # Errors
+/// Rejects missing or stale batches and reports failures reading the session journal.
 pub fn undo_group(folder: &Path, session: Uuid, group: Uuid) -> StorageResult<Vec<Inverse>> {
     let pkg = archive::package(folder, session);
     let binned = bin_cleanup::ids(&pkg.join("binned-entries.json"))?;

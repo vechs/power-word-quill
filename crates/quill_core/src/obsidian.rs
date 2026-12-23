@@ -397,6 +397,10 @@ fn check_root(vault: &Path) -> StorageResult<()> {
 
 /// Obsidian creates its preferences before a new vault contains any notes.
 /// Also allow an empty, partially initialized tree to be resumed safely.
+///
+/// # Errors
+/// Rejects an unavailable or unsafe vault path and reports failures to create the managed
+/// folders.
 pub fn initialize(vault: &Path) -> StorageResult<()> {
     check_root(vault)?;
     let mut pending = vec![vault.to_owned()];
@@ -426,13 +430,13 @@ pub fn initialize(vault: &Path) -> StorageResult<()> {
 
 pub(crate) fn publish(
     vault: &Path,
-    data: SessionNote<'_>,
+    data: &SessionNote<'_>,
     number: usize,
     date: &str,
     start: Option<f64>,
     live: bool,
 ) -> StorageResult<PathBuf> {
-    let SessionNote {
+    let &SessionNote {
         campaign,
         folder,
         session,
@@ -478,7 +482,7 @@ pub(crate) fn publish(
         "{prefix}campaign: {}\nstarted: {}\ntags: [{namespace}/player-notes]\n---\n\n# {title}\n\n{block}\n\n[[{source}#Transcript|Open full transcript]]\n\n---\n\n## Player notes\n\n",
         serde_json::to_string(campaign)?,time.to_rfc3339()
     );
-    let mut body = note(&layout, (!live).then_some(vault), &data, time)?;
+    let mut body = note(&layout, (!live).then_some(vault), data, time)?;
     writeln!(
         body,
         "\n[[Player Notes/Sessions/{title}|Open player notes]]\n"

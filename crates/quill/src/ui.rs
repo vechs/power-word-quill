@@ -588,7 +588,7 @@ impl Desktop {
         this
     }
 
-    pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn request_close(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         if self.live.is_none()
             && self.feeds.is_empty()
             && !self.chapters.busy()
@@ -756,7 +756,7 @@ impl Desktop {
         self.ensure_recording(cx);
     }
 
-    fn refresh_sources(&mut self, cx: &mut Context<Self>) {
+    fn refresh_sources(&self, cx: &Context<Self>) {
         let list = self.runtime.spawn(Capture::available_sources());
         cx.spawn(async move |this, cx| {
             let result = list
@@ -789,13 +789,17 @@ impl Desktop {
         let (ready, opened) = oneshot::channel();
         let (updates, mut observations) = mpsc::unbounded_channel();
         self.activity = Arc::new(Mutex::new(Activity::default()));
-        let activity = self.activity.clone();
-        let configuration = self.vision_configuration.clone();
+        let activity = Arc::clone(&self.activity);
+        let configuration = Arc::clone(&self.vision_configuration);
         let session = self.runtime.spawn(async move {
-            let mut capture = Capture::start(source).await?;
+            let capture = Capture::start(source).await?;
             #[cfg(target_os = "macos")]
-            let source = capture.selected;
-            let _visual = visual::Monitor::start(&mut capture, activity, configuration, updates);
+            let (source, mut capture) = (capture.selected, capture);
+            #[cfg(target_os = "macos")]
+            let input = &mut capture;
+            #[cfg(not(target_os = "macos"))]
+            let input = &capture;
+            let _visual = visual::Monitor::start(input, activity, configuration, updates);
             capture
                 .hold_until_closed(
                     async {
@@ -882,7 +886,7 @@ impl Desktop {
             id,
             library: library.clone(),
             settings: self.settings.clone(),
-            activity: self.activity.clone(),
+            activity: Arc::clone(&self.activity),
             microphone_only,
             #[cfg(target_os = "macos")]
             discord_share: match self.capture {
@@ -1196,8 +1200,8 @@ impl Desktop {
         else {
             return;
         };
-        let name = name.read(cx).as_str().trim().to_owned();
-        let server = server.read(cx).as_str().trim().to_owned();
+        let name = name.read(cx).as_str().trim();
+        let server = server.read(cx).as_str().trim();
         let path = vault.read(cx).as_str().trim();
         let vault = match self.settings.validate_vault(*existing, path) {
             Ok(vault) => vault,
@@ -1229,15 +1233,14 @@ impl Desktop {
         }
         let has_members = !names.is_empty();
         let root = &self.settings.root;
-        let update = |id, name, server| {
-            campaigns::update_roster(root, id, name, server, names, Some(default_actors))
-        };
+        let update =
+            |id| campaigns::update_roster(root, id, name, server, names, Some(&default_actors));
         let result = if let Some(id) = existing {
-            update(*id, name, server)
+            update(*id)
         } else {
             campaigns::create(root, name, server).and_then(|created| {
                 if has_members {
-                    update(created.id, created.name, created.server_name)
+                    update(created.id)
                 } else {
                     Ok(created)
                 }
@@ -1542,13 +1545,7 @@ impl Desktop {
         }
     }
 
-    fn change_turn(
-        &mut self,
-        id: Uuid,
-        actor: bool,
-        value: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
+    fn change_turn(&mut self, id: Uuid, actor: bool, value: Option<&str>, cx: &mut Context<Self>) {
         let (Some(transcript), Some(library)) = (&self.transcript, self.library()) else {
             return;
         };
@@ -1576,9 +1573,9 @@ impl Desktop {
             .filter(|item| !transcript.binned.contains(&item.id))
             .filter(|item| {
                 if actor {
-                    item.actor != value
+                    item.actor.as_deref() != value
                 } else {
-                    value.as_ref().is_some_and(|name| *name != item.speaker)
+                    value.is_some_and(|name| name != item.speaker)
                 }
             })
             .collect();
@@ -2229,7 +2226,8 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = runtime
                 .spawn_blocking(move || {
-                    media::rewhisper(clip, &model, &acceleration).map_err(|error| error.to_string())
+                    media::rewhisper(&clip, &model, &acceleration)
+                        .map_err(|error| error.to_string())
                 })
                 .await
                 .map_err(|error| error.to_string())
@@ -2569,7 +2567,7 @@ impl Desktop {
         self.status = tr("Merging sessions…").into();
         cx.notify();
         let job = self.runtime.spawn_blocking(move || {
-            merge::sessions(library, name, ids, audio, codec).map_err(|error| error.to_string())
+            merge::sessions(&library, &name, &ids, audio, &codec).map_err(|error| error.to_string())
         });
         cx.spawn(async move |this, cx| {
             let result = job
@@ -2611,7 +2609,7 @@ impl Desktop {
         let campaign = self
             .current_campaign()
             .map(|campaign| campaign.name.as_str())
-            .unwrap_or(tr("Campaigns"));
+            .unwrap_or_else(|| tr("Campaigns"));
         div()
             .flex_none()
             .flex()
@@ -3151,11 +3149,10 @@ impl Desktop {
             return false;
         }
         let anchor = &data.lines[index];
-        let length = content
-            .as_ref()
-            .map_or(anchor.duration_ms.unwrap_or(0) as f64 / 1000., |draft| {
-                draft.offset
-            });
+        let length = content.as_ref().map_or_else(
+            || anchor.duration_ms.unwrap_or(0) as f64 / 1000.,
+            |draft| draft.offset,
+        );
         let shift = data.lines[index + 1..]
             .iter()
             .find(|line| line.session == anchor.session)
@@ -3218,7 +3215,7 @@ impl Desktop {
     fn show_passage_menu(
         &mut self,
         id: Uuid,
-        state: Field,
+        state: &Field,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -3414,7 +3411,7 @@ impl Desktop {
                             // Handle editing and highlights before the read-only editor handles text selection.
                             match (event.button, event.click_count) {
                                 (MouseButton::Right, _) => {
-                                    view.show_passage_menu(id, selected_text.clone(), window, cx);
+                                    view.show_passage_menu(id, &selected_text, window, cx);
                                     cx.stop_propagation();
                                 }
                                 (MouseButton::Left, 2) => {
@@ -3474,7 +3471,7 @@ impl Desktop {
             })
     }
 
-    fn transcript_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn transcript_list(&self, cx: &Context<Self>) -> AnyElement {
         if self.timeline.rows.is_empty() {
             if self.active.is_none() {
                 return div()
@@ -3576,7 +3573,7 @@ impl Desktop {
                     "{}  ·  {}  ·  {}",
                     store::clock(line.time),
                     line.speaker,
-                    line.actor.as_deref().unwrap_or(tr("No actor"))
+                    line.actor.as_deref().unwrap_or_else(|| tr("No actor"))
                 )))
                 .child(
                     div()
@@ -3702,7 +3699,7 @@ impl Desktop {
         )
     }
 
-    fn content(&mut self, page: Page, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn content(&self, page: Page, cx: &Context<Self>) -> Stateful<Div> {
         let scroll = div()
             .id(match page {
                 Page::Actors => "actors-scroll",
@@ -4049,7 +4046,7 @@ impl Desktop {
                             ))
                             .child(self.picker(
                                 Menu::EditActor,
-                                picker_button("edit-actor", crate::i18n::tr_format!("Actor · {}", [], actor.as_deref().unwrap_or(tr("None")))).max_w(px(230.)),
+                                picker_button("edit-actor", crate::i18n::tr_format!("Actor · {}", [], actor.as_deref().unwrap_or_else(|| tr("None")))).max_w(px(230.)),
                                 cx,
                             )),
                     )
@@ -4453,7 +4450,7 @@ impl Render for Desktop {
                                 warning.filter(|_| self.dismissed_device.is_none()),
                                 |view, warning| {
                                     view.child(
-                                        Banner::render("dismiss-device", warning, true, cx, |v| {
+                                        Banner::render("dismiss-device", &warning, true, cx, |v| {
                                             v.dismissed_device = v.device_prompt();
                                         })
                                         .mx_3()

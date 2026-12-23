@@ -159,6 +159,10 @@ struct Command {
 }
 
 /// Dispatch a session chapter or note operation.
+///
+/// # Errors
+/// Rejects invalid commands and stale markers. Reading the session, generating a report or
+/// saving the notes can also fail.
 pub fn request(input: Value) -> StorageResult<Value> {
     let cmd: Command = serde_json::from_value(input)?;
     let (folder, session) = (&cmd.folder, cmd.session);
@@ -276,7 +280,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         }
         match obsidian::publish(
             &vault,
-            obsidian::SessionNote {
+            &obsidian::SessionNote {
                 campaign,
                 folder,
                 session,
@@ -307,6 +311,10 @@ pub fn request(input: Value) -> StorageResult<Value> {
 
 /// A merged session owns its own markers. Map from the immediate source row,
 /// as originLineID may refer to a much earlier session in the merge tree.
+///
+/// # Errors
+/// Fails if source markers or staged entries cannot be read, or the merged notes cannot be
+/// generated or saved.
 pub fn inherit(
     folder: &Path,
     sources: &[Uuid],

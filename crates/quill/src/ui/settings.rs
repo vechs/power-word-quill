@@ -167,7 +167,7 @@ impl Desktop {
         }
     }
 
-    fn choose_path(&mut self, target: PathTarget, cx: &mut Context<Self>) {
+    fn choose_path(&self, target: PathTarget, cx: &Context<Self>) {
         let Some(field) = self.dialog.as_ref().and_then(|d| target.field(d)) else {
             return;
         };
@@ -434,7 +434,7 @@ impl Desktop {
                         .child(self.device_picker(true, draft, cx))
                         .child(self.device_picker(false, draft, cx))
                         .when_some(self.device_prompt().filter(|_|self.dismissed_device.is_none()), |g, error| {
-                            g.child(Banner::render("dismiss-settings-device",error,true,cx,|v| {
+                            g.child(Banner::render("dismiss-settings-device",&error,true,cx,|v| {
                                 v.dismissed_device = v.device_prompt();
                             }))
                         })
@@ -528,11 +528,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn submit_name_field(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(super) fn submit_name_field(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let focused = |f: &Field| f.focus_handle(cx).is_focused(window);
         match &self.dialog {
             Some(Dialog::NewActorGroup { name }) if focused(name) => self.submit_actor_group(cx),

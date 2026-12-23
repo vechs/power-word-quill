@@ -222,6 +222,9 @@ impl Library {
     }
 
     /// Load the campaign library and rebuild its index.
+    ///
+    /// # Errors
+    /// Returns an error if the library cannot be read or decoded.
     pub fn load(folder: &Path) -> StorageResult<Self> {
         let value = archive::read_json(&folder.join("References.json"))?;
         if !value.is_null() {
@@ -266,6 +269,9 @@ impl Library {
     }
 
     /// Persist the supplied campaign documents.
+    ///
+    /// # Errors
+    /// Fails if the documents cannot be serialized or the library file cannot be replaced.
     pub fn save(folder: &Path, documents: &[Document]) -> StorageResult<()> {
         archive::write_json(
             &folder.join("References.json"),
@@ -274,6 +280,9 @@ impl Library {
     }
 
     /// Add documents and return the updated library.
+    ///
+    /// # Errors
+    /// Returns an error if the library cannot be loaded or the additions cannot be saved.
     pub fn append(folder: &Path, documents: Vec<Document>) -> StorageResult<Self> {
         let _guard = writer()?;
         let mut all = Self::load(folder)?.documents;
@@ -295,6 +304,9 @@ impl Library {
     }
 
     /// Switch citation suggestions for a document on or off.
+    ///
+    /// # Errors
+    /// Fails if the document is missing or the updated library cannot be read or saved.
     pub fn toggle(folder: &Path, id: Uuid) -> StorageResult<Self> {
         let _guard = writer()?;
         let mut documents = Self::load(folder)?.documents;
@@ -308,6 +320,10 @@ impl Library {
     }
 
     /// Change a document title without replacing its sections.
+    ///
+    /// # Errors
+    /// Rejects invalid titles and missing documents. Reading or saving the library may also
+    /// fail.
     pub fn rename(folder: &Path, id: Uuid, title: &str) -> StorageResult<Self> {
         let title = title.trim();
         if title.is_empty() || title.contains(['\n', '\r']) {
@@ -488,6 +504,10 @@ struct Block {
 
 impl Document {
     /// Parse a reference file, using extracted page text for PDFs.
+    ///
+    /// # Errors
+    /// Rejects unsupported formats and documents without usable text. Reading or parsing a
+    /// document can also fail.
     pub fn import(path: &Path, pdf_pages: Option<Vec<String>>) -> StorageResult<Self> {
         let title = path
             .file_stem()

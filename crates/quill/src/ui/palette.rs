@@ -349,7 +349,7 @@ pub(super) fn resolve(name: &str, light: bool, colours: CustomTheme) -> (Theme, 
     let theme = themes()
         .iter()
         .find(|t| t.name == name)
-        .unwrap_or(&themes()[0]);
+        .unwrap_or_else(|| &themes()[0]);
     let light = if name.is_empty() {
         theme.preferred_light.unwrap_or(light)
     } else {

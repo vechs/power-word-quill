@@ -91,12 +91,12 @@ impl Panel {
         let previous = self.listener.take();
         let Some(folder) = self.folder.as_ref().filter(|_| port != 0) else {
             if previous.is_some() {
-                request(json!({"action":"listen", "port":0}))?;
+                request(&json!({"action":"listen", "port":0}))?;
             }
             return Ok(());
         };
         let result = archive::directory(folder)
-            .and_then(|_| request(json!({"action":"listen","folder":folder,"port":port})))
+            .and_then(|_| request(&json!({"action":"listen","folder":folder,"port":port})))
             .and_then(|value| Ok(serde_json::from_value(value)?));
         match result {
             Ok(listener) => {
@@ -105,7 +105,7 @@ impl Panel {
                 Ok(())
             }
             Err(error) => {
-                let _ = request(json!({"action":"listen","port":0}));
+                let _ = request(&json!({"action":"listen","port":0}));
                 Err(error)
             }
         }
@@ -119,7 +119,7 @@ impl Panel {
 impl Drop for Panel {
     fn drop(&mut self) {
         if self.listener.is_some() {
-            let _ = request(json!({"action":"listen","port":0}));
+            let _ = request(&json!({"action":"listen","port":0}));
         }
     }
 }
@@ -130,7 +130,7 @@ impl Desktop {
         let panel = &mut self.assistant;
         if panel.folder != folder {
             if panel.busy {
-                let _ = request(json!({"action":"stop","folder":panel.folder}));
+                let _ = request(&json!({"action":"stop","folder":panel.folder}));
             }
             panel.progress = None;
             panel.folder = folder;
@@ -215,14 +215,14 @@ impl Desktop {
         panel.next_poll =
             Instant::now() + Duration::from_millis(if panel.busy { 400 } else { 3000 });
         if panel.busy
-            && let Ok(progress) = request(json!({"action":"progress","folder":folder}))
+            && let Ok(progress) = request(&json!({"action":"progress","folder":folder}))
                 .and_then(|data| Ok(serde_json::from_value::<Option<Progress>>(data)?))
             && panel.progress != progress
         {
             panel.progress = progress;
             cx.notify();
         }
-        let result = request(json!({"action":"suggestions","folder":folder}))
+        let result = request(&json!({"action":"suggestions","folder":folder}))
             .and_then(|data| Ok(serde_json::from_value::<Vec<Suggestion>>(data)?));
         match result {
             Ok(items) if panel.suggestions != items => {
@@ -270,7 +270,7 @@ impl Desktop {
         }
         if self
             .result(
-                request(json!({"action":"resolve","folder":library.folder,"id":id})),
+                request(&json!({"action":"resolve","folder":library.folder,"id":id})),
                 cx,
             )
             .is_some()
@@ -306,7 +306,7 @@ impl Desktop {
         let copy = input.clone();
         let work = self
             .runtime
-            .spawn_blocking(move || request(copy).map_err(|e| e.to_string()));
+            .spawn_blocking(move || request(&copy).map_err(|e| e.to_string()));
         cx.spawn(async move |this, cx| {
             let result = work.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |v, cx| {
@@ -393,7 +393,7 @@ impl Desktop {
                     }
                 }
                 runtime
-                    .spawn_blocking(move || request(input).map_err(|e| e.to_string()))
+                    .spawn_blocking(move || request(&input).map_err(|e| e.to_string()))
                     .await
                     .map_err(|e| e.to_string())?
             }
@@ -413,7 +413,7 @@ impl Desktop {
                                 .collect();
                             value["answer"]
                                 .as_str()
-                                .unwrap_or(tr("No response."))
+                                .unwrap_or_else(|| tr("No response."))
                                 .to_owned()
                         }
                         Err(error) => i18n::diagnostic(&error),
@@ -742,7 +742,7 @@ impl Desktop {
                         },
                     )
                     .on_click(cx.listener(|v, _, _, cx| {
-                        let _ = request(json!({"action":"stop","folder":v.assistant.folder}));
+                        let _ = request(&json!({"action":"stop","folder":v.assistant.folder}));
                         v.assistant.refresh();
                         cx.notify();
                     })),
@@ -846,8 +846,8 @@ impl Desktop {
                             )
                             .child(
                                 label(
-                                    plan.map_or(
-                                        tr("Recalculate after editing instructions."),
+                                    plan.map_or_else(
+                                        || tr("Recalculate after editing instructions."),
                                         |(_, text, _)| text.as_str(),
                                     )
                                     .to_owned(),
@@ -962,7 +962,7 @@ impl Desktop {
         let provider = PROVIDERS
             .iter()
             .find(|(id, _, _)| *id == self.settings.assistant_provider)
-            .map_or(tr("Provider"), |(_, title, _)| *title);
+            .map_or_else(|| tr("Provider"), |(_, title, _)| *title);
         let scope = match self.session {
             None => tr("all sessions"),
             Some(_) if self.settings.assistant_history => {

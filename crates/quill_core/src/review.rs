@@ -83,6 +83,10 @@ impl Suggestion {
 
     /// Recheck the session journal as well as the displayed version. A review
     /// can stay open while another editor changes, merges or hides this row.
+    ///
+    /// # Errors
+    /// Fails if the entry changed, was hidden or disappeared, or its stored version cannot
+    /// be verified.
     pub fn verify(&self, folder: &Path, current: &Entry) -> StorageResult<&str> {
         let stale =
             || crate::invalid("This entry changed or was removed. Refresh the Review Queue.");
@@ -111,6 +115,9 @@ pub(crate) fn reviewed(folder: &Path) -> StorageResult<BTreeMap<Uuid, Reviewed>>
 }
 
 /// Mark this revision of an entry as reviewed.
+///
+/// # Errors
+/// Returns an error if the review history cannot be read or updated.
 pub fn mark(folder: &Path, entry: &Entry) -> StorageResult<()> {
     let mut entries = reviewed(folder)?;
     entries.insert(entry.id, entry.into());
@@ -161,6 +168,9 @@ pub(crate) fn distance(first: &str, second: &str) -> usize {
 }
 
 /// Find unreviewed entries that warrant a second look.
+///
+/// # Errors
+/// Fails if the stored review state cannot be read or decoded.
 pub fn scan(
     folder: &Path,
     entries: &[Entry],

@@ -29,7 +29,7 @@ fn installed(info: &Value) -> bool {
         && info["remote_host"].is_null()
 }
 
-pub(super) fn payload(model: &str, system: &str, body: Value, json_mode: bool) -> Value {
+pub(super) fn payload(model: &str, system: &str, body: &Value, json_mode: bool) -> Value {
     let mut payload = json!({
         "model":model, "stream":false, "think":false, "keep_alive":0,
         "options":{"num_ctx":4096,"num_thread":2,"num_predict":768,"temperature":0.1},
@@ -103,7 +103,7 @@ fn checked_chat(
     Ok(response)
 }
 
-pub(crate) fn generate(model: &str, system: &str, evidence: Value) -> StorageResult<String> {
+pub(crate) fn generate(model: &str, system: &str, evidence: &Value) -> StorageResult<String> {
     let response = send(&payload(model, system, evidence, true))?;
     Ok(response["message"]["content"]
         .as_str()
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn verifies_local_weights_before_sending_dialogue() -> StorageResult<()> {
-        let request = payload("qwen3:1.7b", "system", json!("private"), false);
+        let request = payload("qwen3:1.7b", "system", &json!("private"), false);
         let mut calls = 0;
         let mut post = |url: &str, body: &Value| {
             calls += 1;
@@ -203,7 +203,7 @@ mod tests {
         assert!(installed(&details));
         details["remote_model"] = json!("aliased");
         assert!(!installed(&details));
-        let data = payload("qwen3:1.7b", "question", json!({}), true);
+        let data = payload("qwen3:1.7b", "question", &json!({}), true);
         assert_eq!(data["think"], false);
         assert_eq!(data["keep_alive"], 0);
         assert_eq!(data["options"]["num_ctx"], 4096);

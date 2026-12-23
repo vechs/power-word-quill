@@ -151,7 +151,7 @@ fn whisper_acceleration(acceleration: &str) -> quill_core::whisper::Acceleration
 }
 
 #[cfg(feature = "live-whisper")]
-pub fn rewhisper(clip: Clip, model: &Path, acceleration: &str) -> StorageResult<Review> {
+pub fn rewhisper(clip: &Clip, model: &Path, acceleration: &str) -> StorageResult<Review> {
     quill_core::rewhisper::review(
         || command("ffmpeg"),
         model,
@@ -162,7 +162,7 @@ pub fn rewhisper(clip: Clip, model: &Path, acceleration: &str) -> StorageResult<
 }
 
 #[cfg(not(feature = "live-whisper"))]
-pub fn rewhisper(_: Clip, _: &Path, _: &str) -> StorageResult<Review> {
+pub fn rewhisper(_: &Clip, _: &Path, _: &str) -> StorageResult<Review> {
     Err(io::Error::other(crate::i18n::tr(
         "This build does not include the Whisper decoder.",
     ))
@@ -525,12 +525,12 @@ pub struct Recording {
 impl Recording {
     pub fn start(plan: Plan, events: UnboundedSender<Event>) -> io::Result<Self> {
         let stopping = Arc::new(AtomicBool::new(false));
-        let stop = stopping.clone();
+        let stop = Arc::clone(&stopping);
         let (control, commands) = mpsc::channel();
         thread::Builder::new()
             .name("power-word-quill-audio".into())
             .spawn(move || {
-                let error = record(plan, &events, &stop, commands)
+                let error = record(&plan, &events, &stop, &commands)
                     .err()
                     .map(|error| error.to_string());
                 let _ = events.send(Event::Finished(error));
@@ -747,7 +747,7 @@ impl AudioInput {
 }
 
 fn wait_for_inputs(
-    ready: mpsc::Receiver<Source>,
+    ready: &mpsc::Receiver<Source>,
     mut need_discord: bool,
     stopping: &AtomicBool,
     deadline: Instant,
@@ -1018,10 +1018,10 @@ fn recording_offset(time: f64, paused: f64) -> Option<f64> {
 }
 
 fn record(
-    plan: Plan,
+    plan: &Plan,
     events: &UnboundedSender<Event>,
     stopping: &AtomicBool,
-    commands: mpsc::Receiver<Control>,
+    commands: &mpsc::Receiver<Control>,
 ) -> StorageResult<()> {
     if !plan.settings.model.is_file() {
         return Err(
@@ -1030,7 +1030,7 @@ fn record(
     }
     // Model loading precedes capture. Use a separate clock for the capture
     // timeline so model initialization never becomes silence in a recording.
-    let (speech, decoder) = decoder(&plan, events)?;
+    let (speech, decoder) = decoder(plan, events)?;
     if stopping.load(Ordering::Acquire) {
         return Ok(());
     }
@@ -1061,7 +1061,7 @@ fn record(
     // Retain the first buffers in the same queue and on the same clock.
     // An aborted start must leave no archive, feed, cast or Obsidian note.
     let deadline = Instant::now() + Duration::from_secs(10);
-    if !wait_for_inputs(ready, discord.is_some(), stopping, deadline, || {
+    if !wait_for_inputs(&ready, discord.is_some(), stopping, deadline, || {
         if microphone.ended() {
             Some(Source::Microphone)
         } else if discord.as_mut().is_some_and(|input| input.ended()) {
@@ -1428,7 +1428,7 @@ mod tests {
             }
             drop(send);
             wait_for_inputs(
-                receive,
+                &receive,
                 discord,
                 &stop,
                 Instant::now() + Duration::from_secs(1),
@@ -1443,7 +1443,7 @@ mod tests {
         assert!(check(&[Microphone], false, Some(Microphone)).is_err());
         assert!(check(&[Discord, Microphone], true, Some(Discord)).is_err());
         let (_send, receive) = mpsc::channel();
-        let timeout = wait_for_inputs(receive, false, &stop, Instant::now(), || None);
+        let timeout = wait_for_inputs(&receive, false, &stop, Instant::now(), || None);
         assert_eq!(
             timeout.expect_err("operation should fail").kind(),
             io::ErrorKind::TimedOut
@@ -1468,7 +1468,7 @@ mod tests {
             .expect("receiver still connected");
         let deadline = Instant::now() + Duration::from_secs(3);
         assert!(wait_for_inputs(
-            ready,
+            &ready,
             true,
             &AtomicBool::new(false),
             deadline,

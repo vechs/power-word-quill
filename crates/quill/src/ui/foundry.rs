@@ -37,7 +37,7 @@ pub(super) struct Registration {
 
 impl Registration {
     pub(super) fn load(folder: &Path) -> StorageResult<Self> {
-        let data = request(json!({"action":"load", "folder":folder}))?;
+        let data = request(&json!({"action":"load", "folder":folder}))?;
         Ok(Self {
             current: serde_json::from_value(data)?,
             changed: false,
@@ -58,13 +58,13 @@ impl Registration {
             ))
             .into());
         }
-        request(json!({"action":"validate","config":config}))?;
+        request(&json!({"action":"validate","config":config}))?;
         Ok(())
     }
 
     pub(super) fn save(&self, folder: &Path) -> StorageResult<()> {
         if self.changed {
-            request(json!({"action":"save","folder":folder,"config":self.current}))?;
+            request(&json!({"action":"save","folder":folder,"config":self.current}))?;
         }
         Ok(())
     }
@@ -110,7 +110,7 @@ impl Registration {
 
 fn generate() -> StorageResult<String> {
     Ok(serde_json::from_value(request(
-        json!({"action":"generate"}),
+        &json!({"action":"generate"}),
     )?)?)
 }
 
@@ -319,7 +319,7 @@ impl Link {
         Some(
             Banner::render(
                 "dismiss-foundry",
-                message.clone(),
+                message,
                 self.state != State::Reconnecting,
                 cx,
                 |v| {
@@ -374,7 +374,7 @@ impl Link {
 
 impl ActiveRecording {
     fn relay(&self, action: &str) -> StorageResult<Value> {
-        request(json!({"action":action,"folder":self.library.folder,"session":self.id}))
+        request(&json!({"action":action,"folder":self.library.folder,"session":self.id}))
     }
     pub(super) fn disconnect_foundry(&mut self) {
         if self.foundry.active() {
@@ -648,7 +648,7 @@ mod tests {
     fn foundry_event_stays_read_only_through_merge_and_zip() -> StorageResult<()> {
         use quill_core::transfer;
         let dir = tempfile::tempdir()?;
-        let campaign = campaigns::create(dir.path(), "Adventure".into(), "Table".into())?;
+        let campaign = campaigns::create(dir.path(), "Adventure", "Table")?;
         let library = Library {
             folder: dir.path().join(&campaign.name).join(".callnotes"),
         };
@@ -697,11 +697,11 @@ mod tests {
         second.speech(&speech, 0.)?;
         second.publish_due(store::now())?;
         let merged = merge::sessions(
-            library.clone(),
-            "Merged".into(),
-            BTreeSet::from([id, other]),
+            &library,
+            "Merged",
+            &BTreeSet::from([id, other]),
             false,
-            "mp3".into(),
+            "mp3",
         )?;
         let transcript = library.load(false)?;
         let copy = transcript

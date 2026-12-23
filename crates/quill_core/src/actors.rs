@@ -78,6 +78,10 @@ pub(crate) fn forget(
 }
 
 /// Read the catalogue, applying the requested edit first if supplied.
+///
+/// # Errors
+/// Rejects unknown actors and invalid names. Reading or saving the catalogue or cast can
+/// also fail.
 pub fn state(
     folder: &Path,
     session: Option<Uuid>,

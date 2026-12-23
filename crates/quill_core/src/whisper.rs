@@ -209,6 +209,10 @@ impl Whisper {
     }
 
     /// Index a campaign vault for transcription hints and return the vocabulary size.
+    ///
+    /// # Errors
+    /// Returns an I/O error if the vault vocabulary cannot be read. Previous hints are
+    /// cleared before indexing.
     pub fn set_vault(&mut self, path: &std::path::Path) -> std::io::Result<usize> {
         self.next_hint = None;
         self.vault = Default::default();
@@ -216,6 +220,11 @@ impl Whisper {
         Ok(self.vault.count())
     }
 
+    // The adapter replaces the current result set inside the opaque native context.
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "inference requires exclusive access to the native model"
+    )]
     fn run(&mut self, audio: &[f32], prompt: &[i32], width: i32, limit: i32) -> Option<Vec<u8>> {
         let context = self.context.as_ptr();
         let count = i32::try_from(audio.len()).ok()?;
@@ -279,7 +288,7 @@ impl Whisper {
         size.max(0) as usize
     }
 
-    pub(crate) fn tokenize(&mut self, text: &CStr) -> Vec<i32> {
+    pub(crate) fn tokenize(&self, text: &CStr) -> Vec<i32> {
         if text.is_empty() {
             return Vec::new();
         }

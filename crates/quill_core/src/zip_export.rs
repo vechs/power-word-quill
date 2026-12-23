@@ -47,6 +47,10 @@ impl std::fmt::Debug for Entry {
 }
 
 /// Write the archive to a temporary file before publishing it.
+///
+/// # Errors
+/// Rejects an empty manifest or unsafe member names. Reading an input, writing the ZIP or
+/// publishing the completed file can also fail.
 pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
     if manifest.entries.is_empty() {
         return Err("Choose a session with a transcript or recording.".into());
@@ -55,7 +59,7 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
         .destination
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+        .unwrap_or_else(|| Path::new("."));
     let mut temporary = NamedTempFile::new_in(directory)?;
     {
         let mut archive = ZipWriter::new(temporary.as_file_mut());

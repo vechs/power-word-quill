@@ -226,12 +226,16 @@ fn read_samples(
 }
 
 /// Evaluate repeated transcription passes and return candidates for review.
+///
+/// # Errors
+/// Returns an error if the clip cannot be decoded or the requested Whisper model cannot be
+/// loaded for review.
 #[cfg(feature = "whisper")]
 pub fn review(
     mut ffmpeg: impl FnMut() -> Command,
     model: &Path,
     acceleration: Acceleration,
-    clip: Clip,
+    clip: &Clip,
     review_gap: bool,
 ) -> StorageResult<Review> {
     let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);

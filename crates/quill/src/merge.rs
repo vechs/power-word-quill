@@ -12,11 +12,11 @@ use std::{
 use uuid::Uuid;
 
 pub fn sessions(
-    library: Library,
-    name: String,
-    selected: BTreeSet<Uuid>,
+    library: &Library,
+    name: &str,
+    selected: &BTreeSet<Uuid>,
     combine_audio: bool,
-    codec: String,
+    codec: &str,
 ) -> StorageResult<Uuid> {
     if selected.len() < 2 || name.trim().is_empty() {
         return Err(io::Error::other(crate::i18n::tr(
@@ -112,7 +112,7 @@ pub fn sessions(
         media::encode(
             &raw,
             &package.join(format!("recording.{codec}")),
-            &codec,
+            codec,
             true,
         )?;
         quill_core::recording::merge_tracks(&package.join(format!("recording.{codec}")), &parts)?;
@@ -124,8 +124,12 @@ pub fn sessions(
     for line in &mut target {
         let original_recording = line.audio_session_id.unwrap_or(line.session);
         if let Some((began, offset)) = offsets.get(&original_recording) {
-            line.recording_offset =
-                Some(*offset + line.recording_offset.unwrap_or((line.time - began).max(0.)));
+            line.recording_offset = Some(
+                *offset
+                    + line
+                        .recording_offset
+                        .unwrap_or_else(|| (line.time - began).max(0.)),
+            );
             line.audio_session_id = Some(id);
         } else {
             line.audio_session_id = Some(original_recording);

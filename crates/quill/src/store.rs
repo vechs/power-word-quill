@@ -448,7 +448,8 @@ impl AudioLookup<'_> {
         Ok(source.as_ref().map(|(path, start)| {
             (
                 path.as_path(),
-                line.recording_offset.unwrap_or((line.time - start).max(0.)),
+                line.recording_offset
+                    .unwrap_or_else(|| (line.time - start).max(0.)),
             )
         }))
     }
@@ -856,9 +857,9 @@ impl Library {
         lines: &[&Line],
         changes: Value,
     ) -> StorageResult<()> {
-        if lines.is_empty() {
+        let Some((last, rest)) = lines.split_last() else {
             return Ok(());
-        }
+        };
         if lines.iter().any(|line| line.foundry.is_some()) {
             return Err(
                 io::Error::other(crate::i18n::tr("Foundry events cannot be edited.")).into(),
@@ -866,12 +867,18 @@ impl Library {
         }
         let mut feed = Feed::open(self, session)?;
         let group = (lines.len() > 1).then(Uuid::new_v4);
-        for line in lines {
+        // The journal owns each patch. Move the original into the final row
+        // so a single edit needs no clone.
+        let mut correct = |line: &Line, patch| -> StorageResult<()> {
             if !feed.contains(line.id) {
                 feed.speech(line, now())?;
             }
-            feed.correct_group(line.id, changes.clone(), group)?;
+            feed.correct_group(line.id, patch, group)
+        };
+        for line in rest {
+            correct(line, changes.clone())?;
         }
+        correct(last, changes)?;
         feed.publish_due(now())
     }
 
@@ -1606,7 +1613,7 @@ mod tests {
         use quill_core::revisions;
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
-        let campaign = campaigns::create(root, "Trip".into(), "Council".into())?;
+        let campaign = campaigns::create(root, "Trip", "Council")?;
         let library = Library {
             folder: root.join(&campaign.name).join(".callnotes"),
         };
@@ -1672,7 +1679,7 @@ mod tests {
     fn zip_round_trip_preserves_identity_and_continues_the_original_feed() -> StorageResult<()> {
         let directory = tempfile::tempdir()?;
         let root = directory.path();
-        let campaign = campaigns::create(root, "Adventure".into(), "The Table".into())?;
+        let campaign = campaigns::create(root, "Adventure", "The Table")?;
         let source = Library {
             folder: root.join(&campaign.name).join(".callnotes"),
         };
@@ -2055,11 +2062,11 @@ mod tests {
         write(&package.join("recording-start.json"), &first.session_start)?;
         fs::write(package.join("recording.wav"), b"sample")?;
         let merged = crate::merge::sessions(
-            library.clone(),
-            "Merged".to_owned(),
-            BTreeSet::from([first.session, second.session]),
+            &library,
+            "Merged",
+            &BTreeSet::from([first.session, second.session]),
             false,
-            "mp3".into(),
+            "mp3",
         )?;
         archive::move_session(&library.folder, first.session, true)?;
         archive::empty_bin(&library.folder)?;
@@ -2100,11 +2107,11 @@ mod tests {
         }
         library.add_highlight(&first, 0..7)?;
         let id = crate::merge::sessions(
-            library.clone(),
-            "Named merge".into(),
-            BTreeSet::from([first.session, second.session]),
+            &library,
+            "Named merge",
+            &BTreeSet::from([first.session, second.session]),
             false,
-            "mp3".into(),
+            "mp3",
         )?;
         let transcript = library.load(false)?;
         assert_eq!(transcript.sessions[0].id, id);

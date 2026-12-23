@@ -199,8 +199,8 @@ impl Desktop {
         // GPUI's mouse ClickEvent supplies a pointer position, not the control's bounds.
         // Measure the control, so a keyboard activation has the exact same anchor.
         let bounds = Rc::new(Cell::new(Bounds::default()));
-        let measure = bounds.clone();
-        let key_bounds = bounds.clone();
+        let measure = Rc::clone(&bounds);
+        let key_bounds = Rc::clone(&bounds);
         let key_menu = menu.clone();
         trigger
             .aria_expanded(self.menu.as_ref().is_some_and(|picker| picker.menu == menu))
@@ -694,7 +694,7 @@ impl Desktop {
                         let title = group.cloned().unwrap_or_default();
                         choices.push(
                             Choice::new(
-                                group.map_or(tr("Ungrouped"), String::as_str),
+                                group.map_or_else(|| tr("Ungrouped"), String::as_str),
                                 move |v, _, cx| v.actor_action("assign", &actor, &title, cx),
                             )
                             .current(current == group),
@@ -717,8 +717,10 @@ impl Desktop {
                     let speaker = name.clone();
                     choices.push(
                         Choice::new(name, move |v, _, cx| match menu {
-                            Menu::Speaker(id) => v.change_turn(id, false, Some(speaker), cx),
-                            Menu::BatchSpeaker => v.apply_selection(Some(menu), Some(speaker), cx),
+                            Menu::Speaker(id) => v.change_turn(id, false, Some(&speaker), cx),
+                            Menu::BatchSpeaker => {
+                                v.apply_selection(Some(&menu), Some(&speaker), cx)
+                            }
                             _ => {
                                 if let Some(Dialog::Edit { speaker: field, .. }) = &mut v.dialog {
                                     *field = speaker;
@@ -743,8 +745,10 @@ impl Desktop {
                     let title = actor.clone().unwrap_or_else(|| tr("No actor").into());
                     choices.push(
                         Choice::new(title, move |v, _, cx| match menu {
-                            Menu::Actor(id) => v.change_turn(id, true, actor, cx),
-                            Menu::BatchActor => v.apply_selection(Some(menu), actor, cx),
+                            Menu::Actor(id) => v.change_turn(id, true, actor.as_deref(), cx),
+                            Menu::BatchActor => {
+                                v.apply_selection(Some(&menu), actor.as_deref(), cx)
+                            }
                             _ => {
                                 if let Some(Dialog::Edit { actor: field, .. }) = &mut v.dialog {
                                     *field = actor;

@@ -23,6 +23,9 @@ impl Incident {
     }
 
     /// Append the incident to the local session log.
+    ///
+    /// # Errors
+    /// Fails if the marker cannot be encoded or appended to the session log.
     pub fn save(&self, package: &Path) -> StorageResult<()> {
         let mut record = serde_json::to_vec(self)?;
         record.push(b'\n');
@@ -30,6 +33,9 @@ impl Incident {
     }
 
     /// Read local incidents in playback order.
+    ///
+    /// # Errors
+    /// Returns an error if the log cannot be read or a complete record is malformed.
     pub fn load(package: &Path) -> StorageResult<Vec<Self>> {
         let mut events: Vec<Self> =
             archive::read_complete_lines(&package.join("capture-health.jsonl"))?

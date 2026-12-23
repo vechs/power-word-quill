@@ -46,6 +46,9 @@ fn similar(a: &str, b: &str) -> bool {
 
 impl Vocabulary {
     /// Index an opted-in vault without executing plugins.
+    ///
+    /// # Errors
+    /// Returns an I/O error if the vault root cannot be opened. Unreadable subfolders are skipped.
     pub fn read(path: &Path) -> io::Result<Self> {
         let mut index = Self::default();
         Self::scan(path, |file, text| {

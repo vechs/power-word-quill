@@ -33,7 +33,8 @@ pub struct Monitor(Option<Child>);
 
 impl Monitor {
     pub fn start(
-        capture: &mut Capture,
+        #[cfg(target_os = "macos")] capture: &mut Capture,
+        #[cfg(not(target_os = "macos"))] capture: &Capture,
         activity: Arc<Mutex<Activity>>,
         configuration: Arc<Mutex<Configuration>>,
         events: UnboundedSender<Message>,

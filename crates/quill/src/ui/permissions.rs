@@ -23,9 +23,8 @@ impl Access {
 fn query(startup: bool) -> Result<Grants, String> {
     let startup = startup && std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_none();
     // Never run a PATH lookup for a helper that can request access at launch.
-    let helper = media::packaged_file("power-word-quill-media").ok_or(tr(
-        "Missing macOS media helper. Open the built Power Word Quill.app.",
-    ))?;
+    let helper = media::packaged_file("power-word-quill-media")
+        .ok_or_else(|| tr("Missing macOS media helper. Open the built Power Word Quill.app."))?;
     let result = Command::new(helper)
         .arg(if startup {
             "request-microphone"

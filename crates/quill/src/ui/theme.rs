@@ -184,7 +184,7 @@ impl ColourFields {
         let mode = if light { tr("Light") } else { tr("Dark") };
         Some(Banner::render(
             "dismiss-hex",
-            crate::i18n::tr_format!(
+            &crate::i18n::tr_format!(
                 "{mode} mode · Enter a six-digit HEX colour for {name}, such as #91DFBA.",
                 [mode, name]
             ),
@@ -224,7 +224,7 @@ impl ColourFields {
                                     .rounded_sm()
                                     .border_1()
                                     .border_color(color(BORDER))
-                                    .bg(value.map(rgb).unwrap_or(color(DANGER))),
+                                    .bg(value.map(rgb).unwrap_or_else(|| color(DANGER))),
                             )
                             .child(label(name).text_color(color(TEXT))),
                     )

@@ -293,11 +293,11 @@ impl Recent {
     }
 }
 
-fn run(config: Config, worker: &Worker, tls: impl Fn() -> Option<tungstenite::Connector>) {
+fn run(config: &Config, worker: &Worker, tls: impl Fn() -> Option<tungstenite::Connector>) {
     let mut recent = Recent::default();
     let mut backoff = 1;
     loop {
-        let result = listen(&config, &worker.inbox, &mut recent, tls());
+        let result = listen(config, &worker.inbox, &mut recent, tls());
         let Ok(mut state) = worker.inbox.lock() else {
             return;
         };
@@ -464,7 +464,11 @@ fn listen(
 }
 
 /// Manage a campaign registration or an explicitly requested live subscription.
-pub fn request(input: Value) -> StorageResult<Value> {
+///
+/// # Errors
+/// Rejects invalid registration data or session parameters. Storage, worker startup and
+/// event queue failures are also reported.
+pub fn request(input: &Value) -> StorageResult<Value> {
     let action = input["action"].as_str().unwrap_or_default();
     if action == "generate" {
         let mut token = [0u8; 32];
@@ -509,7 +513,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         return Ok(Value::Null);
     }
     let session =
-        archive::line_id(&input, "session").ok_or_else(|| invalid("Choose a live session."))?;
+        archive::line_id(input, "session").ok_or_else(|| invalid("Choose a live session."))?;
     let mut active = ACTIVE.lock().map_err(|_| invalid(LOST))?;
     let matches = active
         .as_ref()
@@ -525,11 +529,11 @@ pub fn request(input: Value) -> StorageResult<Value> {
                 }),
                 ..Worker::default()
             });
-            let background = worker.clone();
+            let background = Arc::clone(&worker);
             active.take();
             std::thread::Builder::new()
                 .name("Foundry events".into())
-                .spawn(move || run(config, &background, || None))?;
+                .spawn(move || run(&config, &background, || None))?;
             *active = Some(Connection {
                 folder,
                 session,
@@ -649,11 +653,11 @@ mod tests {
             session: Uuid::new_v4(),
             worker: Arc::default(),
         };
-        let worker = connection.worker.clone();
-        let background = worker.clone();
+        let worker = Arc::clone(&connection.worker);
+        let background = Arc::clone(&worker);
         let handle = std::thread::spawn(move || {
-            run(config, &background, || {
-                Some(tungstenite::Connector::Rustls(tls.clone()))
+            run(&config, &background, || {
+                Some(tungstenite::Connector::Rustls(Arc::clone(&tls)))
             })
         });
         let start = std::time::Instant::now();
@@ -682,8 +686,8 @@ mod tests {
     fn credentials_are_local_private_and_bound_to_https() -> StorageResult<()> {
         let tmp = tempfile::tempdir()?;
         let folder = tmp.path().join("Game/.callnotes");
-        let token = request(json!({"action":"generate"}))?;
-        assert_ne!(token, request(json!({"action":"generate"}))?);
+        let token = request(&json!({"action":"generate"}))?;
+        assert_ne!(token, request(&json!({"action":"generate"}))?);
         for url in [
             "http://example.org",
             "https://x@y",
@@ -695,7 +699,7 @@ mod tests {
             "https:///v1",
         ] {
             assert!(
-                request(json!({"action":"validate","config":{"url":url,"secret":token}})).is_err(),
+                request(&json!({"action":"validate","config":{"url":url,"secret":token}})).is_err(),
                 "{url}"
             );
         }
@@ -705,10 +709,10 @@ mod tests {
             parsed.endpoint()?.to_string(),
             "wss://relay.example.org:8443/prefix/v1/events"
         );
-        request(json!({"action":"save","folder":folder,"config":config}))?;
-        assert_eq!(request(json!({"action":"load","folder":folder}))?, config);
+        request(&json!({"action":"save","folder":folder,"config":config}))?;
+        assert_eq!(request(&json!({"action":"load","folder":folder}))?, config);
         assert!(
-            request(json!({"action":"load","folder":tmp.path().join("Other/.callnotes")}))?
+            request(&json!({"action":"load","folder":tmp.path().join("Other/.callnotes")}))?
                 .is_null()
         );
         #[cfg(unix)]
@@ -719,7 +723,7 @@ mod tests {
                 0
             );
         }
-        request(json!({"action":"save","folder":folder,"config":null}))?;
+        request(&json!({"action":"save","folder":folder,"config":null}))?;
         assert!(!folder.join(FILE).exists());
         Ok(())
     }

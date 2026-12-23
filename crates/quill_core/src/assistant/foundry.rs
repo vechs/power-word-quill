@@ -157,7 +157,7 @@ fn nearby_events_support_speech_only_and_never_apply_changes() -> StorageResult<
     }
     let _ =
         crate::chapters::request(json!({"action":"generate","folder":folder,"session":session}))?;
-    let suggestions = assistant::request(json!({"action":"suggestions","folder":folder}))?;
+    let suggestions = assistant::request(&json!({"action":"suggestions","folder":folder}))?;
     assert_eq!(suggestions.as_array().expect("JSON array").len(), 2);
     assert_eq!(suggestions[0]["after"], "I will use a Hero Point.");
     assert_eq!(suggestions[1]["after"], "Marigold will help.");

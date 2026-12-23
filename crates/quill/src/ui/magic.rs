@@ -329,7 +329,10 @@ pub(super) fn configure_motion(reduce: bool, cx: &mut gpui::App) {
 
 // The platform preference is read at launch. GPUI also honours it for its
 // own transitions, and tests can set the same flag without a desktop session.
-pub(crate) fn init_motion(cx: &mut gpui::App) {
+pub(crate) fn init_motion(
+    #[cfg(target_os = "linux")] cx: &gpui::App,
+    #[cfg(not(target_os = "linux"))] cx: &mut gpui::App,
+) {
     #[cfg(target_os = "macos")]
     cx.set_reduce_motion(
         objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),

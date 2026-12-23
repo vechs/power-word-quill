@@ -241,6 +241,10 @@ fn snapshot(
 }
 
 /// Write a portable ZIP with session history, audio and Markdown.
+///
+/// # Errors
+/// Rejects unavailable or inconsistent session data. Reading assets and writing the
+/// destination ZIP can also fail.
 pub fn export(request: Export) -> StorageResult<()> {
     let Export {
         destination,
@@ -680,6 +684,10 @@ fn store(package: &Path, name: &str, value: &impl Serialize) -> StorageResult<()
 }
 
 /// Validate an archive and import its sessions under the transcript root.
+///
+/// # Errors
+/// Rejects malformed, unsafe or conflicting archive contents. Extracting files or
+/// registering the imported campaign can also fail.
 pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
     let file = File::open(path)?;
     let fallback_start = file

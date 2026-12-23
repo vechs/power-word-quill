@@ -117,11 +117,14 @@ impl Desktop {
                 self.devices.as_ref().map(|d| &d.outputs),
             )
         };
-        let current = selected.as_ref().map_or(tr("System default"), |target| {
-            devices
-                .and_then(|list| list.get(target))
-                .map_or(tr("Unavailable"), String::as_str)
-        });
+        let current = selected.as_ref().map_or_else(
+            || tr("System default"),
+            |target| {
+                devices
+                    .and_then(|list| list.get(target))
+                    .map_or_else(|| tr("Unavailable"), String::as_str)
+            },
+        );
         setting_row(
             title,
             self.picker(

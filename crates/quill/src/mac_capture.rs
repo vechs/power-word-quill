@@ -264,7 +264,7 @@ impl AudioTap {
         Ok(Self(id))
     }
 
-    pub fn ended(&mut self) -> bool {
+    pub fn ended(&self) -> bool {
         !ACTIVE.lock().is_ok_and(|slot| {
             slot.as_ref()
                 .and_then(|s| s.audio.as_ref())

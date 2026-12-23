@@ -24,6 +24,10 @@ debug_summary!(Recorder, "written" => written, "end" => end, "aiff" => aiff);
 
 impl Recorder {
     /// Start a recording at a host clock timestamp in seconds.
+    ///
+    /// # Errors
+    /// Returns an I/O error if the destination has no parent or temporary audio files
+    /// cannot be initialized.
     pub fn new(path: PathBuf, host_start: f64) -> io::Result<Self> {
         let parent = path.parent().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "Missing recording parent")
@@ -144,6 +148,9 @@ impl Recorder {
     }
 
     /// Write settled blocks while allowing late buffers to arrive.
+    ///
+    /// # Errors
+    /// Returns an I/O error if a settled block cannot be written.
     pub fn flush(&mut self, host_time: f64) -> io::Result<()> {
         let through = self.end.min(self.frame_at(host_time - 2.5));
         while self.written + BLOCK <= through {
@@ -153,6 +160,10 @@ impl Recorder {
     }
 
     /// Finalize the mix and tracks, returning whether a recording was published.
+    ///
+    /// # Errors
+    /// Fails if the remaining samples or headers cannot be written or an output cannot be
+    /// published without overwriting a file.
     pub fn finish(&mut self) -> io::Result<bool> {
         while self.written < self.end {
             self.write_block((self.end - self.written).min(BLOCK))?;
@@ -199,6 +210,10 @@ pub fn track_paths(mix: &Path) -> [PathBuf; 2] {
 }
 
 /// Open both tracks at the PCM payload and return their common byte count if present.
+///
+/// # Errors
+/// Fails if only one track exists, either file is unreadable or their WAV headers or
+/// lengths do not match.
 pub fn open_tracks(mix: &Path) -> io::Result<Option<([File; 2], u64)>> {
     let [mic, discord] = track_paths(mix);
     if !mic.try_exists()? && !discord.try_exists()? {
@@ -223,6 +238,10 @@ pub fn open_tracks(mix: &Path) -> io::Result<Option<([File; 2], u64)>> {
 // The decoded mixed lengths determine the offsets in both apps. Account
 // for any container padding here so every following seek stays aligned.
 /// Join paired tracks in playback order, returning false if tracks are unavailable.
+///
+/// # Errors
+/// Returns an error for invalid track sizes, unreadable inputs or failures creating or
+/// writing the output tracks.
 pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
     let mut total = 0u32;
     for (input, bytes) in parts {

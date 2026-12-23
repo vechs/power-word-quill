@@ -66,7 +66,7 @@ fn bad_archives_leave_no_campaign_or_partial_files() -> StorageResult<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("bad.zip");
     let root = dir.path().join("target");
-    let original = campaigns::create(&root, "Local".into(), "Server".into())?;
+    let original = campaigns::create(&root, "Local", "Server")?;
     let a = format!("{}/Transcript.jsonl", Uuid::from_u128(1));
     let b = format!("{}/Transcript.jsonl", Uuid::from_u128(2));
     let valid="{\"type\":\"speech\",\"seq\":1,\"start_ms\":0,\"end_ms\":10,\"speaker\":\"A\",\"text\":\"Hi\"}\n";
@@ -89,7 +89,7 @@ fn bad_archives_leave_no_campaign_or_partial_files() -> StorageResult<()> {
 #[test]
 fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> StorageResult<()> {
     let dir = tempfile::tempdir()?;
-    let campaign = campaigns::create(dir.path(), "Table".into(), "Table".into())?;
+    let campaign = campaigns::create(dir.path(), "Table", "Table")?;
     let folder = dir.path().join("Table/.callnotes");
     let id = Uuid::new_v4();
     let package = archive::prepare_package(&folder, id)?;

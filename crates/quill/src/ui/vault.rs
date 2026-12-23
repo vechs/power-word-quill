@@ -17,7 +17,7 @@ impl Monitor {
 }
 
 impl Desktop {
-    pub(super) fn poll_vault(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn poll_vault(&mut self, cx: &Context<Self>) {
         if self.vault_scan.running
             || self.importing_references
             || self.importing_zip

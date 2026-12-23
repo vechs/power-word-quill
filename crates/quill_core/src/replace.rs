@@ -36,6 +36,9 @@ pub struct Change {
 
 impl Matches {
     /// Find occurrences in a sequence of session IDs, entry IDs and dialogue.
+    ///
+    /// # Errors
+    /// Returns an error if the escaped search pattern exceeds the regex engine's limits.
     pub fn scan<'a>(
         entries: impl Iterator<Item = (Uuid, Uuid, &'a str)>,
         find: &str,
@@ -107,6 +110,9 @@ impl Matches {
 
     // None selects every occurrence. Emit at most one edit per affected row.
     /// Prepare edits for one occurrence or all occurrences, grouped by row.
+    ///
+    /// # Errors
+    /// Rejects replacements that would leave a transcript entry blank.
     pub fn changes(&self, hit: Option<usize>, replacement: &str) -> StorageResult<Vec<Change>> {
         let mut changes = Vec::new();
         for row in &self.rows {

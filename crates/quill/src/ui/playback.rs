@@ -29,7 +29,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn set_recording(&mut self, session: Uuid, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn set_recording(&mut self, session: Uuid, path: PathBuf, cx: &Context<Self>) {
         if self
             .playback
             .as_ref()
@@ -239,7 +239,7 @@ impl Desktop {
                 &playback.path,
                 playback.position,
                 self.settings.output_device.as_deref(),
-                self.mixer.clone(),
+                Arc::clone(&self.mixer),
                 self.playback_speed,
             );
             self.player = self.result(result, cx);
@@ -324,7 +324,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn set_gain(&mut self, x: gpui::Pixels, cx: &mut Context<Self>) {
+    pub(super) fn set_gain(&self, x: gpui::Pixels, cx: &mut Context<Self>) {
         let Some((index, bounds)) = self.gain_drag else {
             return;
         };
@@ -377,7 +377,7 @@ impl Desktop {
                     ("gain-track", index),
                     f32::from(gain) / 100.,
                     muted,
-                    bounds.clone(),
+                    Rc::clone(&bounds),
                 )
                 .when(enabled, |track| track.track_focus(&self.gain_focus[index]))
                 .aria_label(crate::i18n::tr_format!("{name} volume", [name]))
@@ -487,7 +487,7 @@ impl Desktop {
                         "recording-position",
                         (position / playback.duration) as f32,
                         false,
-                        bounds.clone(),
+                        Rc::clone(&bounds),
                     )
                     .focusable()
                     .key_context("PlaybackSlider")

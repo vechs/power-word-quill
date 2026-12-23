@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 /// Ensure that the archive directory exists.
+///
+/// # Errors
+/// Returns an I/O error if the directory or a missing parent cannot be created.
 pub fn directory(path: &Path) -> StorageResult<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -21,6 +24,9 @@ pub fn directory(path: &Path) -> StorageResult<()> {
 }
 
 /// Read JSON, returning null for a missing file.
+///
+/// # Errors
+/// Returns an error for unreadable or malformed JSON. A missing file is treated as null.
 pub fn read_json(path: &Path) -> StorageResult<Value> {
     let input = match File::open(path) {
         Ok(input) => input,
@@ -31,6 +37,10 @@ pub fn read_json(path: &Path) -> StorageResult<Value> {
 }
 
 /// Publish a complete JSON file using a temporary sibling.
+///
+/// # Errors
+/// Fails if the parent directory is unavailable or the value cannot be encoded, synced or
+/// published.
 pub fn write_json(path: &Path, value: &Value) -> StorageResult<()> {
     let parent = path
         .parent()
@@ -44,6 +54,9 @@ pub fn write_json(path: &Path, value: &Value) -> StorageResult<()> {
 }
 
 /// Read newline-terminated records, ignoring an incomplete tail.
+///
+/// # Errors
+/// Returns an error if an existing file cannot be read or a complete line is invalid UTF-8.
 pub fn read_complete_lines(path: &Path) -> StorageResult<Vec<String>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -75,6 +88,10 @@ pub fn package(folder: &Path, session: Uuid) -> PathBuf {
 
 /// A display label never changes a session UUID, merge priority or media paths.
 /// Clearing it restores the date (or the name supplied when merging).
+///
+/// # Errors
+/// Rejects control characters, names longer than 160 characters and missing sessions.
+/// Saving the label may also fail.
 pub fn rename_session(folder: &Path, session: Uuid, name: &str) -> StorageResult<Option<String>> {
     let name = name.trim();
     if name.chars().any(char::is_control) || name.chars().count() > 160 {
@@ -92,6 +109,10 @@ pub fn rename_session(folder: &Path, session: Uuid, name: &str) -> StorageResult
 }
 
 /// Ensure a session package is ready for writing.
+///
+/// # Errors
+/// Fails if the package cannot be created or a legacy transcript cannot be moved without
+/// overwriting another transcript.
 pub fn prepare_package(folder: &Path, session: Uuid) -> StorageResult<PathBuf> {
     let destination = package(folder, session);
     directory(&destination)?;
@@ -124,6 +145,9 @@ fn extension(path: &Path) -> &str {
 }
 
 /// List session packages outside the Bin.
+///
+/// # Errors
+/// Returns an error if the campaign directory cannot be enumerated.
 pub fn list_packages(folder: &Path) -> StorageResult<Vec<PathBuf>> {
     Ok(children(folder)?
         .into_iter()
@@ -132,6 +156,9 @@ pub fn list_packages(folder: &Path) -> StorageResult<Vec<PathBuf>> {
 }
 
 /// Load archived entries and replay journal edits in display order.
+///
+/// # Errors
+/// Fails if a session file cannot be read or its records cannot be decoded and replayed.
 pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
     load_scope(folder, None)
 }
@@ -404,6 +431,9 @@ pub(crate) const WITHDRAWN: &str = "withdrawn-feed.jsonl";
 // Withdraw the public file with its session. Keep the exact published prefix
 // for restore, including the case where the journal has unpublished records.
 /// Move a session and its public feed into or out of the Bin.
+///
+/// # Errors
+/// Fails on conflicting paths or if the package and feed cannot be moved together.
 pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult<()> {
     let bin = folder.join("Bin");
     if to_bin {
@@ -460,6 +490,9 @@ pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult
 }
 
 /// Append one entry to the session transcript or its legacy file.
+///
+/// # Errors
+/// Fails if the entry cannot be encoded or appended to its session file.
 pub fn append_line(folder: &Path, session: Uuid, line: &Value) -> StorageResult<()> {
     let session_package = package(folder, session);
     let legacy = legacy_path(folder, session);
@@ -474,6 +507,9 @@ pub fn append_line(folder: &Path, session: Uuid, line: &Value) -> StorageResult<
 }
 
 /// Append bytes, trimming an incomplete final record first for private journals.
+///
+/// # Errors
+/// Returns an I/O error if opening, repairing the journal tail or appending fails.
 pub fn append(path: &Path, bytes: &[u8], journal: bool) -> StorageResult<()> {
     let mut file = OpenOptions::new()
         .read(journal)

@@ -46,8 +46,8 @@ pub(super) fn listen(folder: &Path, port: u16) -> StorageResult<Value> {
         // Publish the scope before accepting the first connection. A probe
         // during startup must never terminate the listener.
         let scope = Arc::new(Mutex::new(Some(Scope::new(folder))));
-        let context = scope.clone();
-        let listener = server.clone();
+        let context = Arc::clone(&scope);
+        let listener = Arc::clone(&server);
         thread::Builder::new()
             .name("Power Word Quill MCP".into())
             .spawn(move || {

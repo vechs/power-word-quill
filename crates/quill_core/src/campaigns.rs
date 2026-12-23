@@ -69,6 +69,9 @@ impl Catalog {
 }
 
 /// Resolve the default Transcripts directory under the platform Documents folder.
+///
+/// # Errors
+/// Fails if neither the Documents directory nor a home directory can be resolved.
 pub fn default_root() -> StorageResult<PathBuf> {
     let documents = dirs::document_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join("Documents")))
@@ -77,6 +80,9 @@ pub fn default_root() -> StorageResult<PathBuf> {
 }
 
 /// Read the campaign registry for a transcript root.
+///
+/// # Errors
+/// Returns an error if the campaign registry cannot be read or decoded.
 pub fn load(root: &Path) -> StorageResult<Vec<Campaign>> {
     let mut campaigns = Catalog::read(root)?.campaigns;
     campaigns.sort_by_cached_key(|campaign| folded(&campaign.name));
@@ -127,11 +133,15 @@ fn validate_name(name: &str) -> StorageResult<()> {
 }
 
 /// Register a new campaign with an empty roster.
-pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<Campaign> {
+///
+/// # Errors
+/// Rejects invalid names, an empty server and existing campaign or folder names. Writing
+/// the registry may also fail.
+pub fn create(root: &Path, name: &str, server_name: &str) -> StorageResult<Campaign> {
     archive::directory(root)?;
-    let name = name.trim().to_owned();
-    let server_name = server_name.trim().to_owned();
-    validate_name(&name)?;
+    let name = name.trim();
+    let server_name = server_name.trim();
+    validate_name(name)?;
     if server_name.is_empty() {
         return Err(invalid("Enter the Discord server name."));
     }
@@ -140,8 +150,8 @@ pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<C
     if catalog
         .campaigns
         .iter()
-        .any(|campaign| folded(&campaign.name) == folded(&name))
-        || exists(&root.join(&name))?
+        .any(|campaign| folded(&campaign.name) == folded(name))
+        || exists(&root.join(name))?
     {
         return Err(invalid(
             "A campaign or folder with that name already exists.",
@@ -149,8 +159,8 @@ pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<C
     }
     let campaign = Campaign {
         id: Uuid::new_v4(),
-        name,
-        server_name,
+        name: name.to_owned(),
+        server_name: server_name.to_owned(),
         channel_members: Vec::new(),
         default_actors: Default::default(),
     };
@@ -162,28 +172,35 @@ pub fn create(root: &Path, name: String, server_name: String) -> StorageResult<C
 }
 
 /// Edit campaign details and roster while retaining applicable actor assignments.
+///
+/// # Errors
+/// Returns the validation, rename and storage errors described by [`update_roster`].
 pub fn update(
     root: &Path,
     id: Uuid,
-    name: String,
-    server_name: String,
+    name: &str,
+    server_name: &str,
     members: Vec<String>,
 ) -> StorageResult<Campaign> {
     update_roster(root, id, name, server_name, members, None)
 }
 
 /// Edit a campaign and optionally replace default actor assignments.
+///
+/// # Errors
+/// Rejects a missing campaign, invalid details or a name conflict. Reports failures to
+/// rename the directory, save the registry or roll back a rename.
 pub fn update_roster(
     root: &Path,
     id: Uuid,
-    name: String,
-    server_name: String,
+    name: &str,
+    server_name: &str,
     members: Vec<String>,
-    default_actors: Option<std::collections::BTreeMap<String, String>>,
+    default_actors: Option<&std::collections::BTreeMap<String, String>>,
 ) -> StorageResult<Campaign> {
-    let name = name.trim().to_owned();
-    let server_name = server_name.trim().to_owned();
-    validate_name(&name)?;
+    let name = name.trim();
+    let server_name = server_name.trim();
+    validate_name(name)?;
     if server_name.is_empty() {
         return Err(invalid("Enter the Discord server name."));
     }
@@ -196,7 +213,7 @@ pub fn update_roster(
     if catalog
         .campaigns
         .iter()
-        .any(|campaign| campaign.id != id && folded(&campaign.name) == folded(&name))
+        .any(|campaign| campaign.id != id && folded(&campaign.name) == folded(name))
     {
         return Err(invalid("A campaign with that name already exists."));
     }
@@ -206,9 +223,7 @@ pub fn update_roster(
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty() && seen.insert(folded(name)))
         .collect();
-    let requested = default_actors
-        .as_ref()
-        .unwrap_or(&catalog.campaigns[index].default_actors);
+    let requested = default_actors.unwrap_or(&catalog.campaigns[index].default_actors);
     let default_actors = channel_members
         .iter()
         .filter_map(|member| {
@@ -222,7 +237,7 @@ pub fn update_roster(
         })
         .collect();
     let original = root.join(&catalog.campaigns[index].name);
-    let destination = root.join(&name);
+    let destination = root.join(name);
     if original != destination
         && exists(&destination)?
         && (!exists(&original)? || fs::canonicalize(&original)? != fs::canonicalize(&destination)?)
@@ -235,8 +250,8 @@ pub fn update_roster(
     }
     let campaign = Campaign {
         id,
-        name,
-        server_name,
+        name: name.to_owned(),
+        server_name: server_name.to_owned(),
         channel_members,
         default_actors,
     };
@@ -346,6 +361,9 @@ fn is_session(path: &Path, ext: &str) -> bool {
 }
 
 /// Import uncategorized archives and feeds without changing the originals.
+///
+/// # Errors
+/// Returns an error if legacy data cannot be inspected, copied or registered safely.
 pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> StorageResult<()> {
     let mut catalog = Catalog::read(root)?;
     if catalog.legacy_migrated {
@@ -574,6 +592,9 @@ pub(crate) fn install_import(
 }
 
 /// Move a transcript root after validating the destination.
+///
+/// # Errors
+/// Fails on conflicting paths or if the transcript files cannot be transferred safely.
 pub fn relocate(source: &Path, destination: &Path) -> StorageResult<()> {
     let source = source.canonicalize()?;
     archive::directory(destination)?;
@@ -626,10 +647,10 @@ mod tests {
         for unsafe_name in [
             "..", "/tmp", "AUX", "LPT3.txt", "Name.", "A\\B", "A/B", "A:B",
         ] {
-            assert!(create(root, unsafe_name.into(), "Server".into()).is_err());
+            assert!(create(root, unsafe_name, "Server").is_err());
         }
-        let campaign = create(root, "Table One".into(), "Server".into())?;
-        assert!(create(root, "table one".into(), "Server".into()).is_err());
+        let campaign = create(root, "Table One", "Server")?;
+        assert!(create(root, "table one", "Server").is_err());
         assert_eq!(load(root)?, vec![campaign]);
         Ok(())
     }
@@ -638,22 +659,22 @@ mod tests {
     fn campaign_edit_keeps_assets_and_stores_the_roster() -> StorageResult<()> {
         let directory = tempfile::tempdir()?;
         let root = directory.path();
-        let campaign = create(root, "Table One".into(), "Server".into())?;
+        let campaign = create(root, "Table One", "Server")?;
         let old_folder = root.join(&campaign.name);
         archive::directory(&old_folder)?;
         fs::write(old_folder.join("session.jsonl"), b"original transcript")?;
         let renamed = update_roster(
             root,
             campaign.id,
-            "Table ONE".into(),
-            "New Server".into(),
+            "Table ONE",
+            "New Server",
             vec![
                 " Taylor ".into(),
                 "taylor".into(),
                 "".into(),
                 "Cameron".into(),
             ],
-            Some(std::collections::BTreeMap::from([
+            Some(&std::collections::BTreeMap::from([
                 (" taylor ".into(), " Marigold ".into()),
                 ("Missing member".into(), "Ignored actor".into()),
             ])),
@@ -711,7 +732,7 @@ mod tests {
         let feeds = tmp.path().join("feeds");
         migrate_legacy(&root, &old, &feeds)?;
         assert!(load(&root)?.is_empty());
-        let custom = create(&root, "Example".into(), "Studio".into())?;
+        let custom = create(&root, "Example", "Studio")?;
         migrate_legacy(&root, &old, &feeds)?;
         assert_eq!(load(&root)?, [custom]);
         Ok(())

@@ -38,6 +38,10 @@ debug_summary!(Inventory, "files" => files.len());
 
 impl Inventory {
     /// Collect local file identities and change stamps from an optional vault.
+    ///
+    /// # Errors
+    /// Rejects inaccessible or linked reference directories and reports failures reading
+    /// file metadata.
     pub fn scan(vault: Option<&Path>) -> StorageResult<Self> {
         let mut result = Inventory::default();
         let Some(vault) = vault else {
@@ -114,6 +118,9 @@ impl Inventory {
 
     // PDFKit must run on the Swift side. Ask only for new or changed PDFs.
     /// Find new or changed PDFs that require platform text extraction.
+    ///
+    /// # Errors
+    /// Returns an error if the stored source inventory cannot be loaded.
     pub fn pending_pdfs(&self, folder: &Path) -> StorageResult<Vec<&Path>> {
         let mut pdfs: Vec<_> = self
             .files
@@ -144,6 +151,10 @@ impl Inventory {
     }
 
     /// Reconcile the snapshot and extracted PDF pages with the campaign library.
+    ///
+    /// # Errors
+    /// Fails if the library or inventory cannot be read or updated. Individual import
+    /// failures are returned as warnings.
     pub fn sync(
         &self,
         folder: &Path,

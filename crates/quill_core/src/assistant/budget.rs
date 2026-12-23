@@ -248,7 +248,7 @@ mod tests {
         let mut plan = input.clone();
         plan["action"] = "reviewPlan".into();
         plan.as_object_mut().expect("JSON object").remove("key");
-        let preview = request(plan.clone())?;
+        let preview = request(&plan)?;
         assert_eq!(preview["entries"], 81);
         assert!(!folder.join("AIReviewReceipts.json").exists());
         assert!(!folder.join("SolReviewUsage.json").exists());
@@ -263,7 +263,7 @@ mod tests {
                 }))
             })
             .is_err());
-        let preview = request(plan.clone())?;
+        let preview = request(&plan)?;
         assert_eq!(preview["entries"], 1);
         assert_eq!(preview["skipped"], 80);
         let result = client.run(&folder, &input, |payload| {
@@ -295,7 +295,7 @@ mod tests {
         ] {
             let mut other = plan.clone();
             other[key] = value;
-            assert_eq!(request(other)?["entries"], 81);
+            assert_eq!(request(&other)?["entries"], 81);
         }
         let mut stale = input.clone();
         stale["confirmedEntries"] = 1.into();

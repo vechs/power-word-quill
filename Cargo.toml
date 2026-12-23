@@ -22,7 +22,18 @@ uuid = { version = "1.23.1", features = ["serde", "v4"] }
 [workspace.lints.clippy]
 correctness = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
+clone_on_ref_ptr = "warn"
 dbg_macro = "warn"
+debug_assert_with_mut_call = "warn"
+fallible_impl_from = "warn"
+large_stack_frames = "warn"
+mem_forget = "warn"
+missing_errors_doc = "warn"
+needless_pass_by_ref_mut = "warn"
+needless_pass_by_value = "warn"
+or_fun_call = "warn"
+todo = "warn"
+unimplemented = "warn"
 redundant_clone = "warn"
 unwrap_used = "deny"
 undocumented_unsafe_blocks = "deny"
