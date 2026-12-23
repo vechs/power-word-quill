@@ -389,6 +389,19 @@ impl Desktop {
                     picker_button("language", i18n::name(&draft.language)).w_full().justify_between(),
                     cx,
                 )))
+                .child(setting_row(tr("Measurement units"),div().flex().gap_1().children(
+                    [(false,tr("Metric (cm)")),(true,tr("Imperial (in)"))].into_iter().map(|(imperial,title)|{
+                        let selected=draft.imperial_units==imperial;
+                        button(("units",usize::from(imperial)),title).aria_selected(selected)
+                            .when(selected,|b|b.bg(color(ACCENT)).text_color(color(BACKGROUND)))
+                            .on_click(cx.listener(move |v,_,_,cx|{
+                                if let Some(Dialog::Settings{draft,..})=&mut v.dialog {
+                                    draft.imperial_units=imperial;
+                                    cx.notify();
+                                }
+                            }))
+                    })
+                )))
                 .child(self.accessibility_settings(draft,cx))
                 .child(
                     setting_group(tr("Transcript folder"))
@@ -439,14 +452,14 @@ impl Desktop {
                             }))
                         })
                         .child(setting_row(
-                            tr("Recording format"),
+                            tr("ZIP mix format"),
                             self.picker(
                                 Menu::Codec,
                                 picker_button("audio-codec", draft.codec.to_uppercase()).w_full().justify_between(),
                                 cx,
                             ),
                         ))
-                        .child(label(tr("Output controls Power Word Quill playback. Existing recordings keep their format.")).whitespace_normal()),
+                        .child(label(tr("Output selects the playback device. The mix format applies to ZIP exports of new sessions.")).whitespace_normal()),
                 )
                 .child(
                     setting_group(tr("Playback")).child(

@@ -179,3 +179,78 @@ fn event_feed_roundtrip_rejects_hidden_fields_and_event_edits() -> StorageResult
     assert_eq!(items[1]["text"], "After");
     Ok(())
 }
+
+#[test]
+fn generated_mix_only_lives_in_zip_and_sources_survive_roundtrip() -> StorageResult<()> {
+    use crate::recording::{open_tracks, solo_bytes, track_paths, Recorder};
+    for solo in [false, true] {
+        let root = tempfile::tempdir()?;
+        let id = Uuid::new_v4();
+        let campaign = campaigns::create(root.path(), "Test", "Local")?;
+        let folder = root.path().join(&campaign.name).join(".callnotes");
+        let package = archive::prepare_package(&folder, id)?;
+        store(&package, "recording-start.json", &100.)?;
+        store(&package, "recording-format.json", &"wav")?;
+        let path = package.join("recording.wav");
+        fs::write(package.join("recording.spatial"), b"private overlap")?;
+        fs::write(folder.join("room-layout.json"), b"private layout")?;
+        let mut recorder = Recorder::start(path.clone(), 0., solo)?;
+        recorder.ingest(&[0.5; 1600], true, 0.);
+        if !solo {
+            recorder.ingest(&[-0.25; 1600], false, 0.);
+        }
+        assert!(recorder.finish()?);
+        let zip = root.path().join("out.zip");
+        export(Export {
+            destination: zip.clone(),
+            folder,
+            campaign,
+            notes: vec![Note {
+                id,
+                markdown: String::new(),
+            }],
+        })?;
+        let prefix = id.to_string().to_uppercase();
+        assert!(!path.exists());
+        let mut files = ZipArchive::new(File::open(&zip)?)?;
+        assert!(!files
+            .file_names()
+            .any(|n| n.contains("recording.spatial") || n.contains("room-layout")));
+        let mut bytes = Vec::new();
+        files
+            .by_name(&format!("{prefix}/recording.wav"))?
+            .read_to_end(&mut bytes)?;
+        assert_eq!(
+            &bytes[44..],
+            (if solo { 16384i16 } else { 5734i16 })
+                .to_le_bytes()
+                .repeat(1600)
+        );
+        assert!(files
+            .by_name(&format!("{prefix}/recording.microphone.wav"))
+            .is_ok());
+        assert_eq!(
+            files
+                .by_name(&format!("{prefix}/recording.discord.wav"))
+                .is_ok(),
+            !solo
+        );
+        let imported = import(root.path(), &zip)?;
+        let restored = archive::package(
+            &root.path().join(imported.campaign.name).join(".callnotes"),
+            id,
+        )
+        .join("recording.wav");
+        assert!(!restored.exists());
+        for (original, copy) in track_paths(&path)
+            .into_iter()
+            .zip(track_paths(&restored))
+            .take(if solo { 1 } else { 2 })
+        {
+            assert_eq!(fs::read(original)?, fs::read(copy)?);
+        }
+        assert_eq!(solo_bytes(&restored)?, solo.then_some(3200));
+        assert_eq!(open_tracks(&restored)?.is_some(), !solo);
+    }
+    Ok(())
+}

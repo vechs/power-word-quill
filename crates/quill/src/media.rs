@@ -1,9 +1,12 @@
+mod backlog;
+mod space;
 use crate::store::{self, Library, Line, Settings};
 use quill_core::{
     StorageResult,
     health::{Incident, Monitor},
     recording::Recorder,
     rewhisper::{Clip, Review},
+    spatial::{Array, Calibration, Frame, Layout},
     speech::{SpeechGate, SpeechPacket},
 };
 #[cfg(any(test, target_os = "linux"))]
@@ -59,6 +62,7 @@ pub struct Plan {
     pub settings: Settings,
     pub activity: Arc<Mutex<Activity>>,
     pub microphone_only: bool,
+    pub room: Option<Layout>,
     #[cfg(target_os = "macos")]
     pub discord_share: Option<u64>,
     #[cfg_attr(not(feature = "live-whisper"), allow(dead_code))]
@@ -68,6 +72,7 @@ pub struct Plan {
 pub enum Event {
     Started(f64, Instant),
     Status(String),
+    Warning(String),
     Incident(Incident),
     SpeakerActivity(Vec<String>),
     Microphone(bool),
@@ -415,12 +420,15 @@ fn play_into(
     player: &mut Command,
     decoder_stderr: Stdio,
 ) -> StorageResult<Player> {
-    let mut split = quill_core::recording::open_tracks(file).ok().flatten();
+    let mut split = match quill_core::recording::open_tracks(file) {
+        Err(error) if quill_core::recording::is_microphone(file) => return Err(error.into()),
+        result => result.ok().flatten(),
+    };
     if let Some((tracks, bytes)) = &mut split {
         use std::io::{Seek, SeekFrom};
         let start = ((offset * RATE).round() as u64).min(*bytes / 2) * 2;
         for track in tracks {
-            track.seek(SeekFrom::Start(44 + start))?;
+            track.seek(SeekFrom::Current(start as i64))?;
         }
         *bytes -= start;
     }
@@ -564,13 +572,14 @@ impl Drop for Recording {
 
 #[derive(Clone, Copy)]
 enum Source {
+    Array,
     Microphone,
     Discord,
 }
 
 impl Source {
     fn mic(self) -> bool {
-        matches!(self, Self::Microphone)
+        matches!(self, Self::Microphone | Self::Array)
     }
     fn name(self) -> &'static str {
         if self.mic() { "Microphone" } else { "Discord" }
@@ -578,6 +587,7 @@ impl Source {
 }
 
 struct Block {
+    raw: Option<Box<Frame>>,
     source: Source,
     instant: Instant,
     samples: [f32; CHUNK],
@@ -606,6 +616,7 @@ fn discord_blocks(sender: mpsc::Sender<Block>) -> impl FnMut(&[u8]) + Send {
                 cursor = 0;
                 if sender
                     .send(Block {
+                        raw: None,
                         source: Source::Discord,
                         instant: Instant::now(),
                         samples,
@@ -651,6 +662,7 @@ impl AudioInput {
         sender: mpsc::Sender<Block>,
         ready: Option<mpsc::Sender<Source>>,
     ) -> io::Result<Self> {
+        let array = matches!(source, Source::Array);
         #[cfg(target_os = "macos")]
         let command = {
             if !source.mic() {
@@ -659,26 +671,53 @@ impl AudioInput {
                 )));
             }
             let mut helper = command("power-word-quill-media");
-            helper.args(["mic", target.unwrap_or_default()]);
+            helper.args([
+                if array { "array" } else { "mic" },
+                target.unwrap_or_default(),
+            ]);
             helper
         };
         #[cfg(target_os = "windows")]
         let command = {
             let mut helper = command("power-word-quill-media");
             helper.args([
-                if source.mic() { "mic" } else { "discord" },
+                if array {
+                    "array"
+                } else if source.mic() {
+                    "mic"
+                } else {
+                    "discord"
+                },
                 target.unwrap_or_default(),
             ]);
             helper
         };
         #[cfg(target_os = "linux")]
         let command = {
+            if array {
+                let nodes = pipewire_nodes().map_err(|e| io::Error::other(e.to_string()))?;
+                let supported = nodes.iter().any(|node| {
+                    let props = &node["info"]["props"];
+                    let count = &props["audio.channels"];
+                    props["node.name"].as_str() == target
+                        && matches!(
+                            props["media.class"].as_str(),
+                            Some("Audio/Source" | "Audio/Source/Virtual")
+                        )
+                        && (count == 6 || count == "6" || count.is_null())
+                });
+                if !supported {
+                    return Err(io::Error::other(crate::i18n::tr(
+                        "Select the six-channel 16 kHz USB array.",
+                    )));
+                }
+            }
             let mut command = Command::new(tool("pw-record"));
             command.args([
                 "--rate",
                 "16000",
                 "--channels",
-                "1",
+                if array { "6" } else { "1" },
                 "--format",
                 "f32",
                 "--latency",
@@ -689,7 +728,11 @@ impl AudioInput {
                     "--target",
                     target,
                     "--properties",
-                    r#"{"node.dont-reconnect":true}"#,
+                    if array {
+                        r#"{"node.dont-reconnect":true,"stream.dont-remix":true}"#
+                    } else {
+                        r#"{"node.dont-reconnect":true}"#
+                    },
                 ]);
             }
             command.arg("-");
@@ -713,18 +756,25 @@ impl AudioInput {
         })?;
         let mut output = child.stdout.take().expect("Audio stdout was piped");
         let reader = thread::spawn(move || {
-            let mut pcm = [0; CHUNK * 4];
+            let array = matches!(source, Source::Array);
+            let mut pcm = vec![0; CHUNK * 4 * if array { 6 } else { 1 }];
             while output.read_exact(&mut pcm).is_ok() {
                 if let Some(notify) = ready.take() {
                     // A silent mic is healthy. Require an actual buffer, not speech.
                     let _ = notify.send(source);
                 }
                 let mut samples = [0.; CHUNK];
-                for (sample, bytes) in samples.iter_mut().zip(pcm.as_chunks::<4>().0) {
-                    *sample = sample_from_pcm(bytes);
-                }
+                let raw = if array {
+                    Some(array_frame(&pcm))
+                } else {
+                    for (sample, bytes) in samples.iter_mut().zip(pcm.as_chunks::<4>().0) {
+                        *sample = sample_from_pcm(bytes);
+                    }
+                    None
+                };
                 if sender
                     .send(Block {
+                        raw,
                         source,
                         instant: Instant::now(),
                         samples,
@@ -744,6 +794,36 @@ impl AudioInput {
     fn ended(&mut self) -> bool {
         self.child.try_wait().is_ok_and(|status| status.is_some())
     }
+}
+
+// The XVF3800 USB firmware emits two processed channels followed by four raw microphones.
+fn array_frame(bytes: &[u8]) -> Box<Frame> {
+    let mut frame = Box::new([[0.; 4]; CHUNK]);
+    for (out, row) in frame.iter_mut().zip(bytes.as_chunks::<24>().0) {
+        for (sample, word) in out.iter_mut().zip(row[8..].as_chunks::<4>().0) {
+            *sample = sample_from_pcm(word);
+        }
+    }
+    frame
+}
+
+pub fn calibrate(device: &str, cancel: &AtomicBool) -> Option<Calibration> {
+    let (send, recv) = mpsc::channel();
+    let input = AudioInput::open(Source::Array, Some(device), send, None).ok()?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut frames = Vec::with_capacity(150);
+    while frames.len() < 150 {
+        if Instant::now() >= deadline || cancel.load(Ordering::Acquire) {
+            return None;
+        }
+        match recv.recv_timeout(Duration::from_millis(80)) {
+            Ok(block) => frames.push(*block.raw?),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+    drop(input);
+    Calibration::measure(&frames)
 }
 
 fn wait_for_inputs(
@@ -780,7 +860,7 @@ fn wait_for_inputs(
             ));
         }
         match ready.recv_timeout(Duration::from_millis(50)) {
-            Ok(Source::Microphone) => need_mic = false,
+            Ok(Source::Microphone | Source::Array) => need_mic = false,
             Ok(Source::Discord) => need_discord = false,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -1039,8 +1119,14 @@ fn record(
     let (pcm, blocks) = mpsc::channel();
     let (notify, ready) = mpsc::channel();
     let mut mic_target = plan.settings.input_device.clone();
+    let spatial = plan.room.is_some();
+    let mic_source = if spatial {
+        Source::Array
+    } else {
+        Source::Microphone
+    };
     let mut microphone = AudioInput::open(
-        Source::Microphone,
+        mic_source,
         mic_target.as_deref(),
         pcm.clone(),
         Some(notify.clone()),
@@ -1075,16 +1161,22 @@ fn record(
     let package = plan.library.package(plan.id)?;
     quill_core::archive::append(&plan.library.feed_path(plan.id), b"", false)?;
     let codec = plan.settings.codec.as_str();
-    let base_codec = if codec == "aiff" { "aiff" } else { "wav" };
-    let audio = package.join(format!("recording.{base_codec}"));
+    let audio = package.join("recording.wav");
     let mut mic = Some(microphone);
     let mut mic_seen = Instant::now();
     let mut mic_error = false;
     let mut pause_start = None;
     let mut paused = 0.;
     store::write(&package.join("recording-start.json"), &captured_at)?;
-    store::write(&package.join("recording-format.json"), &base_codec)?;
-    let mut recorder = Recorder::new(audio.clone(), 0.)?;
+    store::write(&package.join("recording-format.json"), &codec)?;
+    let mut array = plan
+        .room
+        .as_ref()
+        .map(|l| Array::start(l, &package))
+        .transpose()?;
+    let mut room_activity = Activity::default();
+    let mut next_overlap = 0.;
+    let mut recorder = Recorder::start(audio, 0., plan.microphone_only)?;
     let _ = events.send(Event::Started(captured_at, anchor));
     let mut gates = [SpeechGate::default(), SpeechGate::default()];
     let mut next_frame = [None::<f64>; 2];
@@ -1099,28 +1191,44 @@ fn record(
     let mut health = Monitor::default();
     let mut remote_voice_until = Instant::now();
     let mut mic_buffers_until = Instant::now();
-    let send = |source: Source, packet: Option<SpeechPacket>, blocking, paused: f64| {
-        if let Some(packet) = packet {
-            if blocking {
-                let _ = speech.send((source, packet, captured_at, paused));
-            } else if let Err(error) = speech.try_send((source, packet, captured_at, paused)) {
-                let (source, packet, _, _) = match error {
-                    mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job) => job,
-                };
-                let _ = events.send(Event::Incident(Incident::new(
-                    packet.metadata.time - paused,
-                    format!("{} · Whisper backlog", source.name()),
-                )));
-                let _ = events.send(Event::Status(
-                    crate::i18n::tr(
-                        "Whisper is behind live audio. The recording is still being saved.",
-                    )
-                    .into(),
-                ));
+    let mut backlog = backlog::Backlog::default();
+    let mut disk_check = Instant::now();
+    let mut warning = 31;
+    let send = |backlog: &mut backlog::Backlog,
+                source: Source,
+                packet: Option<SpeechPacket>,
+                paused: f64| {
+        if let Some(mut packet) = packet {
+            if spatial {
+                // A short directional transient cannot name an otherwise unknown phrase.
+                packet
+                    .metadata
+                    .speaker_counts
+                    .retain(|_, count| *count >= 1600);
+                packet.metadata.speaker = packet
+                    .metadata
+                    .speaker_counts
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" / ");
             }
+            if spatial && packet.metadata.speaker_counts.is_empty() {
+                packet.metadata.speaker = "Microphone".into();
+            }
+            backlog.submit(
+                &speech,
+                events,
+                &package,
+                (source, packet, captured_at, paused),
+            );
         }
     };
-    while !stopping.load(Ordering::Acquire) {
+    'capture: while !stopping.load(Ordering::Acquire) {
+        if let Err(error) = backlog.drain(&speech, false) {
+            fatal = Some(error);
+            break;
+        }
         // Releasing the readers on pause prevents audio from the break entering
         // either gate. Preserve wall time while compacting recording positions.
         for command in commands.try_iter() {
@@ -1133,8 +1241,20 @@ fn record(
                     for (gate, source) in
                         gates.iter_mut().zip([Source::Microphone, Source::Discord])
                     {
-                        send(source, gate.finish(source.mic()), false, paused);
+                        send(
+                            &mut backlog,
+                            source,
+                            gate.finish(source.mic() && !spatial),
+                            paused,
+                        );
                         *gate = SpeechGate::default();
+                    }
+                    if let Err(error) = recorder
+                        .flush(anchor.elapsed().as_secs_f64() - paused + 2.5)
+                        .and_then(|()| recorder.sync())
+                    {
+                        fatal = Some(error);
+                        break 'capture;
                     }
                     next_frame = [None; 2];
                     health = Monitor::default();
@@ -1151,9 +1271,17 @@ fn record(
                     }
                 }
                 Control::Microphone(target) => {
+                    if spatial && target != mic_target {
+                        continue;
+                    }
                     mic_target = target;
                     mic = None;
-                    send(Source::Microphone, gates[0].finish(true), false, paused);
+                    send(
+                        &mut backlog,
+                        Source::Microphone,
+                        gates[0].finish(!spatial),
+                        paused,
+                    );
                     gates[0] = SpeechGate::default();
                     next_frame[0] = None;
                     next_scan = Instant::now();
@@ -1172,7 +1300,12 @@ fn record(
                 .is_some_and(|input| input.ended() || mic_seen.elapsed() >= Duration::from_secs(4))
             {
                 mic = None;
-                send(Source::Microphone, gates[0].finish(true), false, paused);
+                send(
+                    &mut backlog,
+                    Source::Microphone,
+                    gates[0].finish(!spatial),
+                    paused,
+                );
                 gates[0] = SpeechGate::default();
                 next_frame[0] = None;
                 let _ = events.send(Event::MicrophoneError(Some(
@@ -1181,10 +1314,13 @@ fn record(
                 mic_error = true;
             }
             if mic.is_none() {
+                if let Some(a) = &mut array {
+                    a.reset();
+                    room_activity = Activity::default();
+                }
                 mic_seen = Instant::now();
                 last_mic_voice = None;
-                match AudioInput::open(Source::Microphone, mic_target.as_deref(), pcm.clone(), None)
-                {
+                match AudioInput::open(mic_source, mic_target.as_deref(), pcm.clone(), None) {
                     Ok(input) => mic = Some(input),
                     Err(error) => {
                         let _ = events.send(Event::MicrophoneError(Some(crate::i18n::tr_format!(
@@ -1197,7 +1333,12 @@ fn record(
             }
             if discord.as_mut().is_some_and(|input| input.ended()) {
                 discord = None;
-                send(Source::Discord, gates[1].finish(false), false, paused);
+                send(
+                    &mut backlog,
+                    Source::Discord,
+                    gates[1].finish(false),
+                    paused,
+                );
                 gates[1] = SpeechGate::default();
                 next_frame[1] = None;
             }
@@ -1229,7 +1370,28 @@ fn record(
                     remote_error = Some(status);
                 }
             }
-            if let Err(error) = recorder.flush(anchor.elapsed().as_secs_f64() - paused) {
+            let elapsed = anchor.elapsed().as_secs_f64() - paused;
+            if Instant::now() >= disk_check {
+                disk_check = Instant::now() + Duration::from_secs(30);
+                if let Some(minutes) =
+                    space::remaining(&package, elapsed, plan.microphone_only, spatial)
+                {
+                    let threshold = [1, 5, 30]
+                        .into_iter()
+                        .find(|limit| minutes <= *limit)
+                        .unwrap_or(31);
+                    if threshold < warning {
+                        let message = crate::i18n::tr_format!(
+                            "Low disk space. About {minutes} minutes of recording left including finalization.",
+                            [minutes]
+                        );
+                        let _ = events.send(Event::Incident(Incident::new(elapsed, &message)));
+                        let _ = events.send(Event::Warning(message));
+                    }
+                    warning = threshold;
+                }
+            }
+            if let Err(error) = recorder.flush(elapsed).and_then(|()| recorder.sync()) {
                 let _ = events.send(Event::Incident(Incident::new(
                     anchor.elapsed().as_secs_f64() - paused,
                     crate::i18n::tr("Recording could not be saved"),
@@ -1238,13 +1400,16 @@ fn record(
                 break;
             }
         }
-        let activity = plan
-            .activity
-            .lock()
-            .ok()
-            .filter(|activity| activity.recent())
-            .map(|activity| activity.clone())
-            .unwrap_or_default();
+        let mut activity = if spatial {
+            std::mem::take(&mut room_activity)
+        } else {
+            plan.activity
+                .lock()
+                .ok()
+                .filter(|activity| activity.recent())
+                .map(|activity| activity.clone())
+                .unwrap_or_default()
+        };
         if Instant::now() >= next_presence {
             next_presence = Instant::now() + Duration::from_millis(250);
             let now = Instant::now();
@@ -1264,7 +1429,7 @@ fn record(
                 let _ = events.send(Event::SpeakerActivity(names));
             }
         }
-        let Ok(block) = blocks.recv_timeout(Duration::from_millis(50)) else {
+        let Ok(mut block) = blocks.recv_timeout(Duration::from_millis(50)) else {
             continue;
         };
         let source = block.source;
@@ -1278,7 +1443,26 @@ fn record(
             .filter(|next| (*next - expected).abs() < 0.5)
             .unwrap_or(expected);
         next_frame[index] = Some(position + CHUNK as f64 / RATE);
-        recorder.ingest(&block.samples, source.mic(), (position - paused).max(0.));
+        let offset = (position - paused).max(0.);
+        if let (Some(array), Some(raw)) = (&mut array, block.raw.as_deref()) {
+            match array.process(raw, recorder.microphone_offset(offset), &mut block.samples) {
+                Ok(names) => {
+                    if names.len() > 1 && offset >= next_overlap {
+                        let _ = events.send(Event::Incident(Incident::new(
+                            offset,
+                            "Overlapping table speech",
+                        )));
+                        next_overlap = offset + 3.;
+                    }
+                    activity.names = names;
+                }
+                Err(error) => {
+                    fatal = Some(error);
+                    break;
+                }
+            }
+        }
+        recorder.ingest(&block.samples, source.mic(), offset);
         let mut rms = (block
             .samples
             .iter()
@@ -1311,8 +1495,8 @@ fn record(
         let packet = gates[index].ingest(
             &block.samples,
             position,
-            source.mic(),
-            if source.mic() {
+            source.mic() && !spatial,
+            if source.mic() && !spatial {
                 &no_remote_names
             } else {
                 &activity.names
@@ -1320,26 +1504,28 @@ fn record(
             rms,
             !activity.names.is_empty(),
         );
-        send(source, packet, false, paused);
+        if spatial {
+            room_activity = activity;
+        }
+        send(&mut backlog, source, packet, paused);
     }
     drop(mic);
     drop(discord);
     for (gate, source) in gates.iter_mut().zip([Source::Microphone, Source::Discord]) {
-        send(source, gate.finish(source.mic()), true, paused);
+        send(
+            &mut backlog,
+            source,
+            gate.finish(source.mic() && !spatial),
+            paused,
+        );
     }
-    drop(speech);
     let audio_saved = recorder.finish();
-    let _ = decoder.join();
-    if audio_saved? && codec != base_codec {
-        encode(
-            &audio,
-            &package.join(format!("recording.{codec}")),
-            codec,
-            false,
-        )?;
-        store::write(&package.join("recording-format.json"), &codec)?;
-        std::fs::remove_file(audio)?;
-    }
+    let drained = backlog.drain(&speech, true);
+    drop(speech);
+    let decoded = decoder.join();
+    audio_saved?;
+    drained?;
+    decoded.map_err(|_| io::Error::other("Whisper worker stopped unexpectedly"))?;
     if let Some(error) = fatal {
         return Err(error.into());
     }
@@ -1350,6 +1536,19 @@ fn record(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_four_raw_microphones_reach_the_beamformer() {
+        let bytes = [0.9_f32, 0.8, 0.1, 0.2, 0.3, 0.4]
+            .map(f32::to_le_bytes)
+            .concat()
+            .repeat(CHUNK);
+        assert!(
+            array_frame(&bytes)
+                .iter()
+                .all(|row| *row == [0.1, 0.2, 0.3, 0.4])
+        );
+    }
 
     #[test]
     fn ignored_only_audio_is_suppressed_but_an_overlapping_human_is_kept() {
@@ -1384,6 +1583,62 @@ mod tests {
             .copied()
             .map(f32::from_le_bytes)
             .collect();
+        // Simulate two opposing arrivals of the same voice. Attribution must
+        // depend on delays alone, even with two differently timed utterances.
+        let simulate = |reverse: bool| -> Vec<Frame> {
+            pcm.as_chunks::<CHUNK>()
+                .0
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(f, _)| {
+                    std::array::from_fn(|n| {
+                        let i = f * CHUNK + n;
+                        let (a, b) = (pcm[i], pcm[i - 2]);
+                        if reverse { [b, a, a, b] } else { [a, b, b, a] }
+                    })
+                })
+                .collect()
+        };
+        let left = simulate(false);
+        let right = simulate(true);
+        let layout = Layout {
+            room: Default::default(),
+            device: "fixture".into(),
+            outline: Vec::new(),
+            blocked: vec![],
+            mic: [50., 50.],
+            seats: [("Robin", &left, [0., 50.]), ("Taylor", &right, [100., 50.])]
+                .into_iter()
+                .map(|(name, frames, point)| quill_core::spatial::Seat {
+                    speaker: name.into(),
+                    point,
+                    calibration: Calibration::measure(&frames[..150]),
+                })
+                .collect(),
+        };
+        assert!(layout.ready("fixture", &["Robin".into(), "Taylor".into()]));
+        let dir = tempfile::tempdir()?;
+        let mut array = Array::start(&layout, dir.path())?;
+        let mut output = [0.; CHUNK];
+        let mut attributed = 0;
+        let mut overlap = 0;
+        for (i, raw) in left.iter().enumerate() {
+            let names = array.process(raw, (i * CHUNK) as u64, &mut output)?;
+            assert!(!names.contains("Taylor"));
+            attributed += usize::from(names.contains("Robin"));
+        }
+        assert!(attributed > 50);
+        array.reset();
+        for (i, (a, b)) in left.iter().zip(right.iter().skip(100)).enumerate() {
+            let mixed = std::array::from_fn(|n| std::array::from_fn(|m| 0.5 * (a[n][m] + b[n][m])));
+            let names = array.process(&mixed, ((i + left.len()) * CHUNK) as u64, &mut output)?;
+            overlap += usize::from(names.len() == 2);
+        }
+        assert!(
+            overlap >= 5,
+            "expected overlapping speech, got {overlap} frames"
+        );
         let mut gate = SpeechGate::default();
         let mut phrases = Vec::new();
         for (index, block) in pcm.chunks(CHUNK).enumerate() {
@@ -1514,7 +1769,9 @@ mod tests {
         recorder.ingest(&[0.75; 1601], true, 0.);
         recorder.ingest(&[0.5; 1601], false, 0.);
         assert!(recorder.finish()?);
-        let mix = std::fs::read(&path)?;
+        assert!(!path.exists());
+        let mic = quill_core::recording::track_paths(&path)[0].clone();
+        let before = std::fs::read(&mic)?;
         for (gain, muted, expected) in [
             ([100, 100], [false, true], 24575),
             ([100, 50], [true, false], 8192),
@@ -1535,7 +1792,7 @@ mod tests {
                     .all(|&s| s == expected.to_le_bytes())
             );
         }
-        assert_eq!(std::fs::read(path)?, mix);
+        assert_eq!(std::fs::read(mic)?, before);
         Ok(())
     }
 
@@ -1578,6 +1835,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn playback_seeks_across_a_five_minute_boundary() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("recording.wav");
+        let mut recorder = Recorder::new(path.clone(), 0.)?;
+        recorder.ingest(&[0.5; 1600], true, 299.9);
+        recorder.ingest(&[0.25; 1600], false, 300.);
+        assert!(recorder.finish()?);
+        let mic = quill_core::recording::track_paths(&path)[0].clone();
+        let mixer = Arc::new(Mutex::new(Levels {
+            gain: [100, 100],
+            muted: [false, false],
+        }));
+        assert_eq!(track_duration(&mic), Some(300.1));
+        let bytes = playback_bytes(&mic, 299.95, Arc::clone(&mixer), Speed::default())?;
+        assert_eq!(&bytes[..1600], 16384i16.to_le_bytes().repeat(800));
+        assert_eq!(&bytes[1600..], 8192i16.to_le_bytes().repeat(1600));
+        assert_eq!(
+            playback_bytes(&mic, 300.05, mixer, Speed::default())?,
+            8192i16.to_le_bytes().repeat(800)
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn separated_playback_seeks_both_channels_and_keeps_gain() -> StorageResult<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("recording.aiff");
@@ -1606,9 +1888,10 @@ mod tests {
         let mut recorder = Recorder::new(path.clone(), 0.)?;
         recorder.ingest(&[0.50; 1600], true, 0.);
         assert!(recorder.finish()?);
-        for track in quill_core::recording::track_paths(&path) {
-            std::fs::remove_file(track)?;
-        }
+        let [mic, remote] = quill_core::recording::track_paths(&path);
+        encode(&mic, &path, "aiff", false)?;
+        std::fs::remove_file(mic)?;
+        std::fs::remove_file(remote)?;
         assert!(track_duration(&path).is_none());
         assert_eq!(recording_duration(&path)?, 0.1);
         let output = playback_bytes(&path, 0.05, Mixer::default(), Speed::default())?;
@@ -1694,9 +1977,9 @@ mod tests {
             );
             assert!((crossings as f64 / seconds - 400.).abs() < 10.);
             if speed.multiplier() > 1. {
-                for track in quill_core::recording::track_paths(&path) {
-                    std::fs::remove_file(track)?;
-                }
+                let [mic, remote] = quill_core::recording::track_paths(&path);
+                std::fs::rename(remote, &path)?;
+                std::fs::remove_file(mic)?;
             }
         }
         Ok(())

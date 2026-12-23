@@ -38,7 +38,13 @@ impl Desktop {
             return;
         }
         let separated = media::track_duration(&path);
-        if separated.is_none() {
+        let duration = separated.or_else(|| {
+            quill_core::recording::solo_bytes(&path)
+                .ok()
+                .flatten()
+                .map(|bytes| bytes as f64 / 32000.)
+        });
+        if duration.is_none() {
             // FFmpeg can be slow to inspect compressed recordings. Start
             // playback immediately and populate the scrubber when it returns.
             let source = path.clone();
@@ -65,7 +71,7 @@ impl Desktop {
             separated: separated.is_some(),
             session,
             path,
-            duration: separated.unwrap_or(f64::INFINITY),
+            duration: duration.unwrap_or(f64::INFINITY),
             position: 0.,
             started: None,
         });
@@ -475,6 +481,8 @@ impl Desktop {
             .child(
                 label(if playback.separated {
                     tr("Recording")
+                } else if quill_core::recording::is_microphone(&playback.path) {
+                    tr("Microphone")
                 } else {
                     tr("Mixed recording")
                 })

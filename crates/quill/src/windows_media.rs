@@ -254,7 +254,7 @@ fn devices(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<BTreeMap
 
 fn audio(action: &str, target: &str) -> Result<()> {
     #[expect(unsafe_code)]
-    // SAFETY: run initializes COM. Both clients use 16-bit mono PCM.
+    // SAFETY: run initializes COM. Use mono PCM or the verified six-channel float endpoint format.
     // Access only the granted frame count between GetBuffer and ReleaseBuffer.
     unsafe {
         let enumerator: IMMDeviceEnumerator =
@@ -287,7 +287,29 @@ fn audio(action: &str, target: &str) -> Result<()> {
             wBitsPerSample: 16,
             cbSize: 0,
         };
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1_000_000, 0, &format, None)?;
+        let array = action == "array";
+        if array {
+            let native = client.GetMixFormat()?;
+            // WASAPI returns a COM-allocated WAVEFORMATEX with optional extension.
+            let fmt = *native;
+            let float = fmt.wFormatTag == 3
+                || (fmt.wFormatTag == 0xfffe && fmt.cbSize >= 22 && {
+                    let sub = (*native.cast::<WAVEFORMATEXTENSIBLE>()).SubFormat;
+                    sub == windows::core::GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71)
+                });
+            let valid = float
+                && fmt.nChannels == 6
+                && fmt.nSamplesPerSec == 16000
+                && fmt.wBitsPerSample == 32
+                && fmt.nBlockAlign == 24;
+            let result = valid.then(|| {
+                client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1_000_000, 0, native, None)
+            });
+            CoTaskMemFree(Some(native.cast()));
+            result.ok_or_else(|| crate::i18n::tr("Select the six-channel 16 kHz USB array."))??;
+        } else {
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1_000_000, 0, &format, None)?;
+        }
         let tick = Duration::from_millis(5);
         if playback {
             let sink: IAudioRenderClient = client.GetService()?;
@@ -343,7 +365,9 @@ fn audio(action: &str, target: &str) -> Result<()> {
             stream.GetBuffer(&mut data, &mut count, &mut flags, None, None)?;
             bytes.clear();
             if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
-                bytes.resize(count as usize * 4, 0);
+                bytes.resize(count as usize * if array { 24 } else { 4 }, 0);
+            } else if array {
+                bytes.extend_from_slice(std::slice::from_raw_parts(data, count as usize * 24));
             } else {
                 for sample in std::slice::from_raw_parts(data.cast::<i16>(), count as usize) {
                     bytes.extend_from_slice(&(*sample as f32 / 32768.).to_le_bytes());
@@ -371,7 +395,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         "frames" => frames(&discord()?, 1440, 900),
-        "devices" | "mic" | "discord" | "play" => {
+        "devices" | "mic" | "array" | "discord" | "play" => {
             audio(action, args.get(1).map(String::as_str).unwrap_or(""))
         }
         _ => Err(crate::i18n::tr("Unknown media operation.").into()),

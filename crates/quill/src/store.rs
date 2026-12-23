@@ -91,6 +91,7 @@ impl CustomTheme {
 pub struct Settings {
     pub light_mode: bool,
     pub language: String,
+    pub imperial_units: bool,
     pub high_contrast: bool,
     pub large_dialogue: bool,
     pub keep_notices: bool,
@@ -127,6 +128,7 @@ impl Default for Settings {
         Self {
             light_mode: false,
             language: "en".into(),
+            imperial_units: false,
             high_contrast: false,
             large_dialogue: false,
             keep_notices: false,
@@ -291,6 +293,11 @@ pub struct Line {
 impl Line {
     pub fn review_entry(&self) -> quill_core::review::Entry {
         quill_core::review::Entry {
+            table_overlap: self.source == "Microphone"
+                && self
+                    .speaker_durations_ms
+                    .as_ref()
+                    .is_some_and(|m| m.len() > 1),
             id: self.id,
             session: self.session,
             time: self.time,
@@ -626,6 +633,9 @@ impl Library {
         let Some(start) = read(&package.join("recording-start.json"))? else {
             return Ok(None);
         };
+        if quill_core::recording::pending(&package) {
+            return Ok(None);
+        }
         let codec: String =
             read(&package.join("recording-format.json"))?.unwrap_or_else(|| "wav".into());
         let file = package.join(format!("recording.{codec}"));
@@ -633,7 +643,14 @@ impl Library {
             return Ok(Some((file, start)));
         }
         let wav = package.join("recording.wav");
-        Ok(wav.is_file().then_some((wav, start)))
+        if wav.is_file() {
+            return Ok(Some((wav, start)));
+        }
+        let [mic, discord] = quill_core::recording::track_paths(&wav);
+        Ok(
+            (mic.is_file() && (discord.is_file() || package.join("recording.solo").is_file()))
+                .then_some((mic, start)),
+        )
     }
 
     pub fn audio_location(
@@ -937,12 +954,15 @@ impl Library {
                 markdown: markdown(&campaign.name, &lines, &transcript.highlights, references),
             });
         }
-        transfer::export(Export {
-            destination,
-            folder: self.folder.clone(),
-            campaign,
-            notes,
-        })
+        transfer::export_with_encoder(
+            Export {
+                destination,
+                folder: self.folder.clone(),
+                campaign,
+                notes,
+            },
+            |input, output, codec| Ok(crate::media::encode(input, output, codec, false).is_ok()),
+        )
     }
 }
 
@@ -2087,6 +2107,155 @@ mod tests {
         assert_eq!(fs::read(path)?, b"sample");
         assert!(!library.feed_path(first.session).exists());
         assert!(library.load(true)?.sessions.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_mix_merge_includes_remote_samples_and_preserves_offsets() -> StorageResult<()> {
+        if crate::media::command("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_err()
+        {
+            return Ok(());
+        }
+        let root = tempfile::tempdir()?;
+        let library = Library {
+            folder: root.path().join(".callnotes"),
+        };
+        let mut first = line(Uuid::new_v4());
+        let mut second = line(Uuid::new_v4());
+        first.time = 100.05;
+        second.session_start = 200.;
+        second.time = 200.05;
+        for (item, legacy) in [(&first, true), (&second, false)] {
+            let package = library.package(item.session)?;
+            write(&package.join("recording-start.json"), &item.session_start)?;
+            let path = package.join("recording.wav");
+            let mut recorder = quill_core::recording::Recorder::new(path.clone(), 0.)?;
+            recorder.ingest(&[0.25; 1600], false, 0.);
+            assert!(recorder.finish()?);
+            if legacy {
+                let [mic, discord] = quill_core::recording::track_paths(&path);
+                crate::media::encode(&discord, &package.join("recording.aiff"), "aiff", false)?;
+                write(&package.join("recording-format.json"), &"aiff")?;
+                fs::remove_file(mic)?;
+                fs::remove_file(discord)?;
+            }
+            let mut feed = Feed::open(&library, item.session)?;
+            feed.speech(item, now())?;
+            feed.publish_due(now())?;
+        }
+        let id = crate::merge::sessions(
+            &library,
+            "Legacy merge",
+            &BTreeSet::from([first.session, second.session]),
+            true,
+            "wav",
+        )?;
+        let data = library.load(false)?;
+        let row = data
+            .lines
+            .iter()
+            .find(|l| l.session == id && l.origin_line_id == Some(second.id))
+            .expect("merged row");
+        let (path, at) = library.audio_location(row, false)?.expect("legacy mix");
+        assert!((at - 0.15).abs() < 0.000001);
+        assert!(quill_core::recording::open_tracks(&path)?.is_none());
+        let bytes = fs::read(path)?;
+        assert_eq!(
+            &bytes[bytes.len() - 3200..],
+            5734i16.to_le_bytes().repeat(1600)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn track_only_merge_and_zip_keep_paused_waypoints_and_sources() -> StorageResult<()> {
+        use quill_core::recording::{Recorder, is_microphone, open_tracks};
+        use std::io::{Read, Seek, SeekFrom};
+        let root = tempfile::tempdir()?;
+        let campaign = campaigns::create(root.path(), "Test", "Local")?;
+        let library = Library {
+            folder: root.path().join(&campaign.name).join(".callnotes"),
+        };
+        let mut first = line(Uuid::new_v4());
+        let mut second = line(Uuid::new_v4());
+        first.time = 110.;
+        first.recording_offset = Some(0.05);
+        second.session_start = 200.;
+        second.time = 210.;
+        second.recording_offset = Some(0.075);
+        for (item, solo) in [(&first, true), (&second, false)] {
+            let package = library.package(item.session)?;
+            write(&package.join("recording-start.json"), &item.session_start)?;
+            let mut recorder = Recorder::start(package.join("recording.wav"), 0., solo)?;
+            recorder.ingest(&[0.5; 1600], true, 0.);
+            if !solo {
+                recorder.ingest(&[0.25; 1600], false, 0.);
+            }
+            assert!(recorder.finish()?);
+            let mut feed = Feed::open(&library, item.session)?;
+            feed.speech(item, now())?;
+            feed.publish_due(now())?;
+        }
+        let codec = if crate::media::command("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok()
+        {
+            "aiff"
+        } else {
+            "wav"
+        };
+        let id = crate::merge::sessions(
+            &library,
+            "Test",
+            &BTreeSet::from([first.session, second.session]),
+            true,
+            codec,
+        )?;
+        let verify = |library: &Library| -> StorageResult<()> {
+            let data = library.load(false)?;
+            let rows = data
+                .lines
+                .iter()
+                .filter(|l| l.session == id)
+                .collect::<Vec<_>>();
+            assert_eq!(rows.len(), 2);
+            for (row, offset, value) in [(rows[0], 0.05, 0i16), (rows[1], 0.175, 8192i16)] {
+                let (path, at) = library.audio_location(row, false)?.expect("audio location");
+                assert!(is_microphone(&path));
+                assert!((at - offset).abs() < 0.000001);
+                let (mut pair, len) = open_tracks(&path)?.expect("source pair");
+                assert_eq!(len, 6400);
+                pair[1].seek(SeekFrom::Current((at * 16000.).round() as i64 * 2))?;
+                let mut sample = [0; 2];
+                pair[1].read_exact(&mut sample)?;
+                assert_eq!(sample, value.to_le_bytes());
+            }
+            Ok(())
+        };
+        verify(&library)?;
+        let destination = root.path().join("merge.zip");
+        library.export_zip(
+            destination.clone(),
+            &library.load(false)?,
+            Some(id),
+            campaign,
+            &Default::default(),
+        )?;
+        let restored = transfer::import(root.path(), &destination)?;
+        let imported = Library {
+            folder: root.path().join(restored.campaign.name).join(".callnotes"),
+        };
+        verify(&imported)?;
+        let package = imported.package(id)?;
+        assert_eq!(
+            read::<String>(&package.join("recording-format.json"))?.as_deref(),
+            Some(codec)
+        );
+        assert!(!package.join(format!("recording.{codec}")).exists());
         Ok(())
     }
 

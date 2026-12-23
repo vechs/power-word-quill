@@ -458,6 +458,11 @@ pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult
         return Err(invalid("Cannot move a linked session."));
     }
     let original = prepare_package(source, session)?;
+    if crate::recording::pending(&original) {
+        return Err(invalid(
+            "Finish recording recovery before moving this session.",
+        ));
+    }
     let Some(parent) = folder.parent().filter(|_| folder.ends_with(".callnotes")) else {
         return Ok(fs::rename(original, destination)?);
     };

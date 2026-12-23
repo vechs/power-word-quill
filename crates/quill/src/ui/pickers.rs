@@ -613,8 +613,37 @@ impl Desktop {
                     choices.push(choice);
                 }
             }
+            Menu::Seat(i) => {
+                let Some(Dialog::Room(editor)) = &self.dialog else {
+                    return choices;
+                };
+                if let Some(seat) = editor.layout.seats.get(*i) {
+                    let i = *i;
+                    for name in self
+                        .current_campaign()
+                        .into_iter()
+                        .flat_map(|c| &c.channel_members)
+                    {
+                        let speaker = name.clone();
+                        choices.push(
+                            Choice::new(name, move |v, _, cx| {
+                                if let Some(Dialog::Room(editor)) = &mut v.dialog
+                                    && let Some(seat) = editor.layout.seats.get_mut(i)
+                                {
+                                    seat.speaker = speaker;
+                                    cx.notify();
+                                }
+                            })
+                            .current(seat.speaker == *name),
+                        );
+                    }
+                }
+            }
             Menu::Sources => {
                 if self.live.is_none() && matches!(self.capture, CaptureState::Ready) {
+                    choices.push(Choice::new(tr("In-person table…"), |v, _, cx| {
+                        v.open_room(cx)
+                    }));
                     for &source in &self.sources {
                         choices.push(Choice::new(tr(source.label()), move |v, _, cx| {
                             v.share(source, cx)

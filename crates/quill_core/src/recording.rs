@@ -1,18 +1,18 @@
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use tempfile::NamedTempFile;
+mod segments;
+use segments::Segments;
+pub use segments::{pending, recover};
 
 const RATE: u32 = 16_000;
 const BLOCK: i64 = 1_600;
 
-/// Mixes synchronized microphone and Discord samples while preserving both tracks.
+/// Checkpoints sample-aligned microphone and optional Discord audio.
 pub struct Recorder {
     path: PathBuf,
-    aiff: bool,
-    file: Option<NamedTempFile>,
-    tracks: Option<[NamedTempFile; 2]>,
+    segments: Option<Segments>,
     host_start: f64,
     blocks: BTreeMap<i64, [[f32; BLOCK as usize]; 2]>,
     source_ends: [Option<i64>; 2],
@@ -20,39 +20,29 @@ pub struct Recorder {
     end: i64,
 }
 
-debug_summary!(Recorder, "written" => written, "end" => end, "aiff" => aiff);
+debug_summary!(Recorder, "written" => written, "end" => end);
 
 impl Recorder {
-    /// Start a recording at a host clock timestamp in seconds.
+    /// Start two synchronized tracks. The supplied path names the recording stem.
     ///
     /// # Errors
-    /// Returns an I/O error if the destination has no parent or temporary audio files
-    /// cannot be initialized.
+    /// Returns an error if the checkpoint directory cannot be initialized.
     pub fn new(path: PathBuf, host_start: f64) -> io::Result<Self> {
-        let parent = path.parent().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "Missing recording parent")
-        })?;
-        let mut file = NamedTempFile::new_in(parent)?;
-        let aiff = path
-            .extension()
-            .is_some_and(|ext| ext == "aiff" || ext == "aif");
-        if aiff {
-            file.write_all(&aiff_header(0))?;
-        } else {
-            file.write_all(&wav_header(0))?;
-        }
-        let mut tracks = [
-            NamedTempFile::new_in(parent)?,
-            NamedTempFile::new_in(parent)?,
-        ];
-        for track in &mut tracks {
-            track.write_all(&wav_header(0))?;
-        }
+        Self::start(path, host_start, false)
+    }
+
+    /// Start a new session, omitting the silent second channel for solo capture.
+    ///
+    /// # Errors
+    /// Rejects an existing checkpoint directory or an unwritable session.
+    pub fn start(path: PathBuf, host_start: f64, solo: bool) -> io::Result<Self> {
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing recording parent"))?;
+        let segments = Some(Segments::new(parent, solo)?);
         Ok(Self {
-            tracks: Some(tracks),
+            segments,
             path,
-            aiff,
-            file: Some(file),
             host_start,
             blocks: BTreeMap::new(),
             source_ends: [None; 2],
@@ -65,18 +55,25 @@ impl Recorder {
         ((host_time - self.host_start) * f64::from(RATE)).round() as i64
     }
 
+    fn source_frame(&self, source: usize, host_time: f64) -> i64 {
+        let start = self.frame_at(host_time);
+        self.source_ends[source]
+            .filter(|p| p.abs_diff(start) <= 160)
+            .unwrap_or(start)
+    }
+
+    /// Recording clock of the next microphone block, including sample jitter correction.
+    pub fn microphone_offset(&self, host_time: f64) -> u64 {
+        self.source_frame(0, host_time).max(0) as u64
+    }
+
     /// Queue mono 16 kHz samples for one source at the given host time in seconds.
     pub fn ingest(&mut self, input: &[f32], microphone: bool, host_time: f64) {
         if !host_time.is_finite() {
             return;
         }
-        let mut start = self.frame_at(host_time);
         let source = if microphone { 0 } else { 1 };
-        if let Some(previous) = self.source_ends[source] {
-            if previous.abs_diff(start) <= 160 {
-                start = previous;
-            }
-        }
+        let start = self.source_frame(source, host_time);
         let end = start.saturating_add(input.len() as i64);
         let mut position = start
             .max(self.written)
@@ -105,43 +102,24 @@ impl Recorder {
     }
 
     fn write_block(&mut self, count: i64) -> io::Result<()> {
-        if (self.written + count) * 2 > i64::from(u32::MAX - 46) {
-            return Err(io::Error::other(
-                "Recording exceeds the PCM container size limit",
-            ));
-        }
+        let segments = self
+            .segments
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Recording has ended"))?;
         let samples = self.blocks.get(&(self.written / BLOCK));
-        let mut bytes = [0; 2 * BLOCK as usize];
-        let mut separate = [[0; 2 * BLOCK as usize]; 2];
-        let pcm = |value: f32| (value.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
-        for index in 0..count as usize {
-            let mut mixed = 0.;
-            for (source, track) in separate.iter_mut().enumerate() {
-                let sample = samples.map_or(0.0, |samples| samples[source][index]);
-                mixed += sample * 0.7;
-                track[index * 2..index * 2 + 2].copy_from_slice(&pcm(sample).to_le_bytes());
+        let mut bytes = [0; 4 * BLOCK as usize];
+        let stride = 2 * segments.channels();
+        let bytes = &mut bytes[..count as usize * stride];
+        if let Some(samples) = samples {
+            for (index, frame) in bytes.chunks_exact_mut(stride).enumerate() {
+                for (pcm, channel) in frame.as_chunks_mut::<2>().0.iter_mut().zip(samples) {
+                    let value =
+                        (channel[index].clamp(-1., 1.) * f32::from(i16::MAX)).round() as i16;
+                    pcm.copy_from_slice(&value.to_le_bytes());
+                }
             }
-            let pcm = pcm(mixed);
-            let encoded = if self.aiff {
-                pcm.to_be_bytes()
-            } else {
-                pcm.to_le_bytes()
-            };
-            bytes[index * 2..index * 2 + 2].copy_from_slice(&encoded);
         }
-        self.file
-            .as_mut()
-            .ok_or_else(|| io::Error::other("Recording has ended"))?
-            .write_all(&bytes[..2 * count as usize])?;
-        for (track, data) in self
-            .tracks
-            .as_mut()
-            .expect("active tracks")
-            .iter_mut()
-            .zip(separate)
-        {
-            track.write_all(&data[..2 * count as usize])?;
-        }
+        segments.append(bytes)?;
         self.blocks.remove(&(self.written / BLOCK));
         self.written += count;
         Ok(())
@@ -159,7 +137,15 @@ impl Recorder {
         Ok(())
     }
 
-    /// Finalize the mix and tracks, returning whether a recording was published.
+    /// Sync settled samples to disk without closing the current part.
+    ///
+    /// # Errors
+    /// Fails if the operating system cannot persist audio.
+    pub fn sync(&self) -> io::Result<()> {
+        self.segments.as_ref().map_or(Ok(()), Segments::sync)
+    }
+
+    /// Finalize the tracks, returning whether a recording was published.
     ///
     /// # Errors
     /// Fails if the remaining samples or headers cannot be written or an output cannot be
@@ -168,71 +154,129 @@ impl Recorder {
         while self.written < self.end {
             self.write_block((self.end - self.written).min(BLOCK))?;
         }
-        let Some(mut file) = self.file.take() else {
-            return Ok(false);
-        };
-        if self.written == 0 {
-            return Ok(false);
+        match self.segments.take() {
+            Some(segments) => segments.finish(&self.path),
+            None => Ok(false),
         }
-        file.rewind()?;
-        let bytes = (self.written * 2) as u32;
-        if self.aiff {
-            file.write_all(&aiff_header(bytes))?;
-        } else {
-            file.write_all(&wav_header(bytes))?;
-        }
-        file.as_file().sync_all()?;
-        file.persist_noclobber(&self.path)?;
-        for (mut track, path) in self
-            .tracks
-            .take()
-            .expect("active tracks")
-            .into_iter()
-            .zip(track_paths(&self.path))
-        {
-            track.rewind()?;
-            track.write_all(&wav_header(bytes))?;
-            track.as_file().sync_all()?;
-            track.persist_noclobber(path)?;
-        }
-        Ok(true)
     }
 }
 
-// Isolated sources always use lossless PCM. The selected codec applies to
-// the portable mix only, so converting it never adds delay to either track.
-/// Return the microphone and Discord WAV paths for a mix, in that order.
+/// Recognize the primary audio path of sessions without a stored mix.
+pub fn is_microphone(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == "recording.microphone.wav")
+}
+
+pub(crate) fn mark_solo(path: &Path) -> io::Result<()> {
+    let marker = path.with_file_name("recording.solo");
+    if !marker.try_exists()? {
+        File::create_new(marker)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// Return the two source paths given a legacy mix or a primary microphone track.
 pub fn track_paths(mix: &Path) -> [PathBuf; 2] {
+    if is_microphone(mix) {
+        return [mix.to_owned(), mix.with_file_name("recording.discord.wav")];
+    }
     [
         mix.with_extension("microphone.wav"),
         mix.with_extension("discord.wav"),
     ]
 }
 
+fn open_mono(path: &Path) -> io::Result<(File, u64)> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let mut tag = [0; 4];
+    file.read_exact(&mut tag)?;
+    let size = if tag == *b"RF64" { 80 } else { 44 };
+    if length <= size || !length.is_multiple_of(2) {
+        return Err(io::Error::other("Invalid isolated track length"));
+    }
+    let bytes = length - size;
+    let header = wav_header(bytes);
+    let mut rest = vec![0; size as usize - 4];
+    file.read_exact(&mut rest)?;
+    if tag != header[..4] || rest != header[4..] {
+        return Err(io::Error::other("Invalid isolated track header"));
+    }
+    Ok((file, bytes))
+}
+
+/// Return the duration in PCM bytes of a solo microphone track, if present.
+///
+/// # Errors
+/// Rejects malformed solo recordings or an unexpected second source.
+pub fn solo_bytes(path: &Path) -> io::Result<Option<u64>> {
+    if !path.with_file_name("recording.solo").try_exists()? {
+        return Ok(None);
+    }
+    let [mic, discord] = track_paths(path);
+    if discord.try_exists()? {
+        return Err(io::Error::other("Unexpected Discord track"));
+    }
+    Ok(Some(open_mono(&mic)?.1))
+}
+
 /// Open both tracks at the PCM payload and return their common byte count if present.
 ///
 /// # Errors
-/// Fails if only one track exists, either file is unreadable or their WAV headers or
-/// lengths do not match.
+/// Fails on malformed or missing synchronized tracks.
 pub fn open_tracks(mix: &Path) -> io::Result<Option<([File; 2], u64)>> {
     let [mic, discord] = track_paths(mix);
-    if !mic.try_exists()? && !discord.try_exists()? {
+    if (!mic.try_exists()? && !discord.try_exists()?) || solo_bytes(mix)?.is_some() {
         return Ok(None);
     }
-    let mut files = [File::open(mic)?, File::open(discord)?];
-    let length = files[0].metadata()?.len();
-    if length <= 44 || !length.is_multiple_of(2) || length > u32::MAX as u64 {
-        return Err(io::Error::other("Invalid isolated track length"));
+    let (mic, len) = open_mono(&mic)?;
+    let (discord, other) = open_mono(&discord)?;
+    if len != other {
+        return Err(io::Error::other("Mismatched isolated tracks"));
     }
-    let expected = wav_header((length - 44) as u32);
-    for file in &mut files {
-        let mut header = [0; 44];
-        file.read_exact(&mut header)?;
-        if header != expected || file.metadata()?.len() != length {
-            return Err(io::Error::other("Invalid or mismatched isolated tracks"));
+    Ok(Some(([mic, discord], len)))
+}
+
+/// Stream a bounded range of the two sources at the default gains.
+/// Offsets and limits are in samples on the original (unscaled) clock.
+///
+/// # Errors
+/// Fails if either track is missing or malformed or streaming fails.
+pub fn mix_pcm(path: &Path, start: u64, frames: u64, mut sink: impl Write) -> io::Result<()> {
+    use std::io::{Seek, SeekFrom};
+    let (mut tracks, bytes) =
+        open_tracks(path)?.ok_or_else(|| io::Error::other("Missing audio tracks"))?;
+    let skip = start.min(bytes / 2) * 2;
+    for track in &mut tracks {
+        track.seek(SeekFrom::Current(skip as i64))?;
+    }
+    let mut remaining = (bytes - skip).min(frames.saturating_mul(2));
+    let mut mic = vec![0; 65536];
+    let mut remote = vec![0; 65536];
+    while remaining > 0 {
+        let n = remaining.min(mic.len() as u64) as usize;
+        tracks[0].read_exact(&mut mic[..n])?;
+        tracks[1].read_exact(&mut remote[..n])?;
+        for (a, b) in mic[..n]
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(remote[..n].as_chunks::<2>().0)
+        {
+            let sum = i32::from(i16::from_le_bytes(*a)) + i32::from(i16::from_le_bytes(*b));
+            *a = ((sum * 70 / 100).clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes();
         }
+        sink.write_all(&mic[..n])?;
+        remaining -= n as u64;
     }
-    Ok(Some((files, length - 44)))
+    Ok(())
+}
+
+pub(crate) fn mix_wav(input: &Path, output: &Path) -> io::Result<()> {
+    let (_, bytes) = open_tracks(input)?.ok_or_else(|| io::Error::other("Missing audio tracks"))?;
+    let mut out = File::create_new(output)?;
+    out.write_all(&wav_header(bytes))?;
+    mix_pcm(input, 0, bytes / 2, out)
 }
 
 // The decoded mixed lengths determine the offsets in both apps. Account
@@ -243,30 +287,49 @@ pub fn open_tracks(mix: &Path) -> io::Result<Option<([File; 2], u64)>> {
 /// Returns an error for invalid track sizes, unreadable inputs or failures creating or
 /// writing the output tracks.
 pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
-    let mut total = 0u32;
+    let mut total = 0u64;
     for (input, bytes) in parts {
         // An old mixed segment cannot be assigned to just one channel.
         // Fall back to a conventional merge of the complete session.
         if !track_paths(input).iter().any(|path| path.is_file()) {
             return Ok(false);
         }
-        total = u32::try_from(*bytes)
-            .ok()
-            .and_then(|b| total.checked_add(b))
-            .filter(|n| n.is_multiple_of(2) && *n <= u32::MAX - 44)
-            .ok_or_else(|| io::Error::other("Merged recording exceeds WAV size limit"))?;
+        total = total
+            .checked_add(*bytes)
+            .filter(|n| n.is_multiple_of(2) && *n <= u64::MAX - 80)
+            .ok_or_else(|| io::Error::other("Invalid merged recording size"))?;
     }
     if total == 0 {
         return Ok(false);
     }
     let [mic, discord] = track_paths(mix);
-    let mut outputs = [File::create_new(mic)?, File::create_new(discord)?];
+    let solo = parts
+        .iter()
+        .all(|(input, _)| input.with_file_name("recording.solo").is_file());
+    let mut outputs = vec![File::create_new(mic)?];
+    if !solo {
+        outputs.push(File::create_new(discord)?);
+    }
     for output in &mut outputs {
         output.write_all(&wav_header(total))?;
     }
     for (path, bytes) in parts {
-        let (tracks, length) = open_tracks(path)?
-            .ok_or_else(|| io::Error::other("Source tracks disappeared during merge"))?;
+        let (tracks, length) = if let Some(pair) = open_tracks(path)? {
+            pair
+        } else if solo_bytes(path)?.is_some() {
+            let (input, length) = open_mono(&track_paths(path)[0])?;
+            io::copy(&mut input.take(*bytes), &mut outputs[0])?;
+            io::copy(
+                &mut io::repeat(0).take(bytes.saturating_sub(length)),
+                &mut outputs[0],
+            )?;
+            if !solo {
+                io::copy(&mut io::repeat(0).take(*bytes), &mut outputs[1])?;
+            }
+            continue;
+        } else {
+            return Err(io::Error::other("Source tracks disappeared during merge"));
+        };
         for (input, output) in tracks.into_iter().zip(&mut outputs) {
             io::copy(&mut input.take(*bytes), output)?;
             io::copy(
@@ -275,33 +338,34 @@ pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
             )?;
         }
     }
+    if solo {
+        mark_solo(mix)?;
+    }
     Ok(true)
 }
 
-fn wav_header(bytes: u32) -> [u8; 44] {
+fn wav_header(bytes: u64) -> Vec<u8> {
+    let size = u32::try_from(bytes)
+        .ok()
+        .filter(|n| *n <= u32::MAX - 36)
+        .unwrap_or(u32::MAX);
     let mut header =
         *b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\x02\0\x10\0data\0\0\0\0";
-    header[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
+    header[4..8].copy_from_slice(&size.saturating_add(36).to_le_bytes());
     header[24..28].copy_from_slice(&RATE.to_le_bytes());
     header[28..32].copy_from_slice(&(RATE * 2).to_le_bytes());
-    header[40..44].copy_from_slice(&bytes.to_le_bytes());
-    header
-}
-
-fn aiff_header(bytes: u32) -> [u8; 54] {
-    let mut header = [0; 54];
-    header[..4].copy_from_slice(b"FORM");
-    header[4..8].copy_from_slice(&(bytes + 46).to_be_bytes());
-    header[8..16].copy_from_slice(b"AIFFCOMM");
-    header[16..20].copy_from_slice(&18_u32.to_be_bytes());
-    header[20..22].copy_from_slice(&1_u16.to_be_bytes());
-    header[22..26].copy_from_slice(&(bytes / 2).to_be_bytes());
-    header[26..28].copy_from_slice(&16_u16.to_be_bytes());
-    // 16 kHz as the 80-bit extended precision sample rate required by AIFF.
-    header[28..38].copy_from_slice(&[0x40, 0x0c, 0xfa, 0, 0, 0, 0, 0, 0, 0]);
-    header[38..42].copy_from_slice(b"SSND");
-    header[42..46].copy_from_slice(&(bytes + 8).to_be_bytes());
-    header
+    header[40..44].copy_from_slice(&size.to_le_bytes());
+    if size != u32::MAX {
+        return header.to_vec();
+    }
+    // RF64 extends RIFF beyond 4 GiB with a 64-bit ds64 chunk.
+    let mut large = b"RF64\xff\xff\xff\xffWAVEds64\x1c\0\0\0".to_vec();
+    large.extend((bytes + 72).to_le_bytes());
+    large.extend(bytes.to_le_bytes());
+    large.extend((bytes / 2).to_le_bytes());
+    large.extend([0; 4]);
+    large.extend(&header[12..]);
+    large
 }
 
 #[cfg(test)]
@@ -338,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn mixes_tracks_and_writes_seekable_pcm() -> io::Result<()> {
+    fn writes_only_seekable_source_tracks() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("recording.wav");
         let mut recorder = Recorder::new(path.clone(), 10.0)?;
@@ -346,7 +410,8 @@ mod tests {
         recorder.ingest(&[0.25; 1600], false, 10.05);
         recorder.flush(20.0)?;
         assert!(recorder.finish()?);
-        let bytes = std::fs::read(&path)?;
+        assert!(!path.exists());
+        let bytes = std::fs::read(&track_paths(&path)[0])?;
         let (mut tracks, len) = open_tracks(&path)?.expect("Both tracks were published");
         assert_eq!(len, 4800);
         let mut read_track = |n: usize| -> io::Result<Vec<i16>> {
@@ -373,15 +438,6 @@ mod tests {
             u32::from_le_bytes(bytes[40..44].try_into().expect("Fixed-width WAV field")),
             4800
         );
-        let sample = |i: usize| {
-            i16::from_le_bytes(
-                bytes[44 + i * 2..46 + i * 2]
-                    .try_into()
-                    .expect("Fixed-width WAV field"),
-            )
-        };
-        assert!(sample(100) < sample(900));
-        assert!(sample(1700) < sample(100));
         Ok(())
     }
 }

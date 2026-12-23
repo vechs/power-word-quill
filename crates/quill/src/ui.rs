@@ -18,6 +18,7 @@ mod playback;
 mod references;
 mod replace;
 mod revisions;
+mod room;
 mod selection;
 mod settings;
 mod shortcuts;
@@ -81,6 +82,7 @@ enum Page {
 
 #[derive(Clone, PartialEq, Eq)]
 enum Menu {
+    Seat(usize),
     Language,
     Campaigns,
     EditCampaign,
@@ -104,6 +106,7 @@ enum Menu {
 }
 
 enum Dialog {
+    Room(Box<room::Editor>),
     Shortcuts(shortcuts::Guide),
     Replace(Box<replace::Form>),
     Marker {
@@ -183,6 +186,7 @@ enum Dialog {
 }
 
 struct ActiveRecording {
+    spatial: bool,
     control: Recording,
     foundry: foundry::Link,
     vault_refresh: Option<(f64, Instant)>,
@@ -693,6 +697,7 @@ impl Desktop {
             self.load_references(cx);
             self.reload(cx);
             self.ensure_recording(cx);
+            self.recover_audio(cx);
             if let Some(library) = self.library() {
                 match library.recover_feeds() {
                     Ok(ids) => self
@@ -754,6 +759,59 @@ impl Desktop {
         self.load_references(cx);
         self.reload(cx);
         self.ensure_recording(cx);
+        self.recover_audio(cx);
+    }
+
+    fn recover_audio(&self, cx: &Context<Self>) {
+        let Some(library) = self.library() else {
+            return;
+        };
+        let folder = library.folder;
+        let source = folder.clone();
+        let job = self.runtime.spawn_blocking(move || {
+            let mut recovered = false;
+            let mut errors = Vec::new();
+            for package in archive::list_packages(&source).map_err(|e| e.to_string())? {
+                match quill_core::recording::recover(&package) {
+                    Ok(saved) => recovered |= saved,
+                    Err(error) => errors.push(error.to_string()),
+                }
+            }
+            if errors.is_empty() {
+                Ok(recovered)
+            } else {
+                Err(errors.join(" · "))
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|result| result);
+            if matches!(result, Ok(false)) {
+                return;
+            }
+            let _ = this.update(cx, |view, cx| {
+                if view
+                    .library()
+                    .is_none_or(|current| current.folder != folder)
+                {
+                    return;
+                }
+                view.ensure_recording(cx);
+                match result {
+                    Ok(_) => view.inform(tr("Recovered interrupted recording"), cx),
+                    Err(error) => {
+                        view.error = Some(crate::i18n::tr_format!(
+                            "Audio recovery failed. {error}",
+                            [error]
+                        ))
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn refresh_sources(&self, cx: &Context<Self>) {
@@ -863,6 +921,15 @@ impl Desktop {
     }
 
     fn start_recording(&mut self, microphone_only: bool, cx: &mut Context<Self>) {
+        self.begin_recording(microphone_only, None, cx);
+    }
+
+    fn begin_recording(
+        &mut self,
+        microphone_only: bool,
+        room: Option<quill_core::spatial::Layout>,
+        cx: &mut Context<Self>,
+    ) {
         #[cfg(target_os = "macos")]
         if !self.permissions.allows_microphone() {
             self.recheck_permissions(cx);
@@ -882,7 +949,9 @@ impl Desktop {
         }
         let id = Uuid::new_v4();
         let (sender, mut events) = mpsc::unbounded_channel();
+        let spatial = room.is_some();
         let plan = media::Plan {
+            room,
             id,
             library: library.clone(),
             settings: self.settings.clone(),
@@ -904,6 +973,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
+            spatial,
             id,
             library,
             control,
@@ -976,6 +1046,7 @@ impl Desktop {
             }
             media::Event::Status(status) if !live.stopping => self.status = status,
             media::Event::Status(_) => {}
+            media::Event::Warning(message) => self.error = Some(message),
             media::Event::Incident(event) => {
                 self.health_count += 1;
                 let package = archive::package(&live.library.folder, id);
@@ -1003,7 +1074,8 @@ impl Desktop {
             media::Event::Microphone(voice) => self.mic_voice = Some(voice),
             media::Event::Text(mut line, dominant) => {
                 let library = live.library.clone();
-                if line.source == "Discord" {
+                let spatial = live.spatial;
+                if spatial || line.source == "Discord" {
                     let speaker = dominant.as_deref().unwrap_or(&line.speaker);
                     line.actor = self
                         .current_campaign()
@@ -1015,7 +1087,7 @@ impl Desktop {
                     if let Some(speaker) = dominant {
                         feed.correct(
                             line.id,
-                            json!({"speaker":speaker,"edit_source":"Discord activity"}),
+                            json!({"speaker":speaker,"edit_source":if spatial {"Table activity"} else {"Discord activity"}}),
                         )?;
                         line.speaker = speaker;
                     }
@@ -1332,6 +1404,13 @@ impl Desktop {
         else {
             return;
         };
+        if self.live.as_ref().is_some_and(|l| l.spatial)
+            && draft.input_device != self.settings.input_device
+        {
+            self.error = Some(tr("Stop table capture before changing inputs.").into());
+            cx.notify();
+            return;
+        }
         let mut settings = Settings::clone(draft);
         let root = PathBuf::from(root.read(cx).as_str().trim());
         let model = PathBuf::from(model.read(cx).as_str().trim());
@@ -2204,6 +2283,7 @@ impl Desktop {
                 (next_path == recording && (delta - wall).abs() < 0.25).then_some(delta)
             });
             Clip {
+                speaker: line.speaker.clone(),
                 microphone: Some(line.source.eq_ignore_ascii_case("microphone")),
                 recording,
                 offset,
@@ -2213,6 +2293,7 @@ impl Desktop {
             }
         });
         let original_text = line.text.clone();
+        let original_speaker = line.speaker.clone();
         let Some(clip) = self.result(clip, cx) else {
             return;
         };
@@ -2244,7 +2325,9 @@ impl Desktop {
                 }
                 let Some(current) = view
                     .line(id)
-                    .filter(|current| current.text == original_text)
+                    .filter(|current| {
+                        current.text == original_text && current.speaker == original_speaker
+                    })
                     .filter(|_| {
                         view.transcript
                             .as_ref()
@@ -3864,11 +3947,17 @@ impl Desktop {
             | Dialog::RenameSession { .. }
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
-            Dialog::Settings { .. } => 720.,
+            Dialog::Settings { .. } | Dialog::Room(_) => 720.,
             Dialog::Foundry { .. } => 580.,
             _ => 520.,
         };
         let (heading, form, action): (String, _, _) = match dialog {
+            Dialog::Room(editor) => (
+                tr("In-person table").into(),
+                self.room_form(editor, cx),
+                Some(button("start-room", tr("Start transcript"))
+                    .on_click(cx.listener(|v, _, window, cx| v.save_room(true, window, cx)))),
+            ),
             Dialog::Shortcuts(guide) => (tr("Keyboard shortcuts").into(), self.shortcut_guide(guide,cx), None),
             Dialog::Replace(form) => (tr("Find and Replace").into(), self.replace_form(form,cx), None),
             Dialog::Marker { line, title, scene, marker, .. } => (
@@ -4578,15 +4667,27 @@ impl Render for Desktop {
                                             Some(false) => tr("Microphone · Quiet"),
                                         }))
                                     })
-                                    .child(label(if self.active_names.is_empty() {
-                                        tr("Discord activity · Quiet").into()
-                                    } else {
-                                        crate::i18n::tr_format!(
-                                            "Discord activity · {}",
-                                            [],
-                                            self.active_names.join(", ")
-                                        )
-                                    })),
+                                    .child(label(
+                                        if self.live.as_ref().is_some_and(|l| l.spatial) {
+                                            if self.active_names.is_empty() {
+                                                tr("Table · Quiet").into()
+                                            } else {
+                                                crate::i18n::tr_format!(
+                                                    "Table · {}",
+                                                    [],
+                                                    self.active_names.join(", ")
+                                                )
+                                            }
+                                        } else if self.active_names.is_empty() {
+                                            tr("Discord activity · Quiet").into()
+                                        } else {
+                                            crate::i18n::tr_format!(
+                                                "Discord activity · {}",
+                                                [],
+                                                self.active_names.join(", ")
+                                            )
+                                        },
+                                    )),
                             ),
                     )
                     .when_some(inspector, |row, panel| {

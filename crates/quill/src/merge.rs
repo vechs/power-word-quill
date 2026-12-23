@@ -2,11 +2,11 @@ use crate::{
     media,
     store::{self, Feed, Library, MergeMetadata, Transcript},
 };
-use quill_core::{StorageResult, archive};
+use quill_core::{StorageResult, archive, recording};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{self, Seek, SeekFrom, Write},
+    io::{self, Write},
     path::PathBuf,
 };
 use uuid::Uuid;
@@ -71,6 +71,12 @@ pub fn sessions(
     let mut recordings = Vec::new();
     if combine_audio {
         for source in sources {
+            if recording::pending(&archive::package(&library.folder, source)) {
+                return Err(io::Error::other(crate::i18n::tr(
+                    "This recording is still being saved.",
+                ))
+                .into());
+            }
             if let Some((audio, time)) = library
                 .recording(source, false)?
                 .or(library.recording(source, true)?)
@@ -82,40 +88,66 @@ pub fn sessions(
     recordings.sort_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
     let mut offsets = BTreeMap::new();
     if !recordings.is_empty() {
-        let raw = staging.path().join("merged.raw");
-        let mut track = fs::File::create(&raw)?;
+        // Prefer the exact source sample count over a potentially padded
+        // encoded mix. Legacy mixed-only input requires a mixed-only result.
         let mut parts = Vec::new();
+        let mut total = 0u64;
+        let mut isolated = true;
         for (time, source, audio) in recordings {
-            let converted = staging.path().join(format!("{source}.raw"));
-            let args = vec![
-                PathBuf::from("-i"),
-                audio.clone(),
-                "-map".into(),
-                "0:a:0".into(),
-                "-f".into(),
-                "s16le".into(),
-                "-ar".into(),
-                "16000".into(),
-                "-ac".into(),
-                "1".into(),
-                converted.clone(),
-            ];
-            media::run_ffmpeg(args)?;
-            offsets.insert(
-                source,
-                (time, track.seek(SeekFrom::End(0))? as f64 / 32_000.),
-            );
-            let length = io::copy(&mut fs::File::open(converted)?, &mut track)?;
-            parts.push((audio, length));
+            let length = if let Some((_, bytes)) = recording::open_tracks(&audio)? {
+                bytes
+            } else if let Some(bytes) = recording::solo_bytes(&audio)? {
+                bytes
+            } else {
+                isolated = false;
+                let converted = staging.path().join(format!("{source}.raw"));
+                media::run_ffmpeg([
+                    PathBuf::from("-i"),
+                    audio.clone(),
+                    "-map".into(),
+                    "0:a:0".into(),
+                    "-f".into(),
+                    "s16le".into(),
+                    "-ar".into(),
+                    "16000".into(),
+                    "-ac".into(),
+                    "1".into(),
+                    converted.clone(),
+                ])?;
+                converted.metadata()?.len()
+            };
+            offsets.insert(source, (time, total as f64 / 32_000.));
+            total += length;
+            parts.push((audio, length, source));
         }
-        track.flush()?;
-        media::encode(
-            &raw,
-            &package.join(format!("recording.{codec}")),
-            codec,
-            true,
-        )?;
-        quill_core::recording::merge_tracks(&package.join(format!("recording.{codec}")), &parts)?;
+        let target = package.join(format!("recording.{codec}"));
+        if isolated {
+            let sources = parts
+                .into_iter()
+                .map(|(path, len, _)| (path, len))
+                .collect::<Vec<_>>();
+            if !recording::merge_tracks(&target, &sources)? {
+                return Err(io::Error::other("Missing audio during merge").into());
+            }
+        } else {
+            let raw = staging.path().join("merged.raw");
+            let mut track = fs::File::create(&raw)?;
+            for (audio, length, source) in parts {
+                let converted = staging.path().join(format!("{source}.raw"));
+                if converted.is_file() {
+                    io::copy(&mut fs::File::open(converted)?, &mut track)?;
+                } else if recording::solo_bytes(&audio)?.is_some() {
+                    use std::io::{Seek, SeekFrom};
+                    let mut file = fs::File::open(audio)?;
+                    file.seek(SeekFrom::End(-(length as i64)))?;
+                    io::copy(&mut file, &mut track)?;
+                } else {
+                    recording::mix_pcm(&audio, 0, length / 2, &mut track)?;
+                }
+            }
+            track.flush()?;
+            media::encode(&raw, &target, codec, true)?;
+        }
         store::write(&package.join("recording-start.json"), &start)?;
         store::write(&package.join("recording-format.json"), &codec)?;
     }

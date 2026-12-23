@@ -16,6 +16,9 @@ pub struct Entry {
     pub session: Uuid,
     /// Entry time in seconds since the 2001 archive epoch.
     pub time: f64,
+    /// Multiple directional candidates in one microphone phrase.
+    #[serde(default)]
+    pub table_overlap: bool,
     /// Attributed speaker.
     pub speaker: String,
     /// Character portrayed by the speaker, if assigned.
@@ -236,6 +239,9 @@ pub fn scan(
         }
         let current = &words[index];
         let mut reasons = Vec::new();
+        if entry.table_overlap {
+            reasons.push("Overlapping table speech".into());
+        }
         let speaker = name_key(&entry.speaker);
         if speaker == "discord speaker" || speaker == "microphone" || speaker.is_empty() {
             reasons.push("Unidentified speaker".into());
@@ -383,6 +389,7 @@ mod tests {
     fn suggestions_replace_one_exact_term_and_require_the_original_version() -> StorageResult<()> {
         let tmp = tempfile::tempdir()?;
         let mut entry = Entry {
+            table_overlap: false,
             id: Uuid::new_v4(),
             session: Uuid::new_v4(),
             time: 100.,
@@ -427,6 +434,7 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let session = Uuid::new_v4();
         let mut older = Entry {
+            table_overlap: false,
             id: Uuid::new_v4(),
             session,
             time: 100.,
@@ -436,6 +444,7 @@ mod tests {
             duration_ms: Some(2600),
         };
         let later = Entry {
+            table_overlap: false,
             id: Uuid::new_v4(),
             session: Uuid::new_v4(),
             time: 100. + 7. * 24. * 3600.,

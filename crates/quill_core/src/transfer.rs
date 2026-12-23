@@ -111,6 +111,10 @@ struct Merge {
 struct Recording {
     #[serde(default)]
     separated: bool,
+    #[serde(default)]
+    generated_mix: bool,
+    #[serde(default)]
+    solo: bool,
     name: String,
     start: f64,
 }
@@ -246,6 +250,18 @@ fn snapshot(
 /// Rejects unavailable or inconsistent session data. Reading assets and writing the
 /// destination ZIP can also fail.
 pub fn export(request: Export) -> StorageResult<()> {
+    export_with_encoder(request, |_, _, _| Ok(false))
+}
+
+/// Export, optionally converting the portable mix with the desktop's bundled encoder.
+/// Returning false retains the WAV mix.
+///
+/// # Errors
+/// Returns any storage, encoding or ZIP validation errors.
+pub fn export_with_encoder(
+    request: Export,
+    mut encode: impl FnMut(&Path, &Path, &str) -> StorageResult<bool>,
+) -> StorageResult<()> {
     let Export {
         destination,
         folder,
@@ -292,6 +308,12 @@ pub fn export(request: Export) -> StorageResult<()> {
         .stages
         .retain(|id, _| index.sessions.contains_key(id));
     index.reviewed.retain(|id, _| lines.contains(id));
+    let scratch = tempfile::tempdir_in(
+        destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new(".")),
+    )?;
     for id in audio {
         for base in [
             folder.clone(),
@@ -307,21 +329,54 @@ pub fn export(request: Export) -> StorageResult<()> {
             if !CODECS.contains(&codec.as_str()) {
                 return Err(invalid("Unknown recording format."));
             }
-            if !package.join(format!("recording.{codec}")).is_file() {
-                codec = "wav".into();
+            if crate::recording::pending(&package) {
+                return Err(invalid(
+                    "Recording recovery is pending. Reopen the campaign before exporting.",
+                ));
             }
-            let path = package.join(format!("recording.{codec}"));
-            if !path.is_file() {
-                continue;
+            let source = package.join(format!("recording.{codec}"));
+            let tracks = crate::recording::track_paths(&source);
+            let separated = crate::recording::open_tracks(&source)?.is_some();
+            let solo = crate::recording::solo_bytes(&source)?.is_some();
+            let mut path = source;
+            if !path.is_file() && package.join("recording.wav").is_file() {
+                codec = "wav".into();
+                path = package.join("recording.wav");
+            }
+            let generated_mix = !path.is_file();
+            if generated_mix {
+                if !separated && !solo {
+                    continue;
+                }
+                let wav = if solo {
+                    tracks[0].clone()
+                } else {
+                    let out = scratch.path().join(format!("{id}.wav"));
+                    crate::recording::mix_wav(&tracks[0], &out)?;
+                    out
+                };
+                let encoded = scratch.path().join(format!("{id}.{codec}"));
+                // AIFF uses a 32-bit container size. Keep RF64 for oversized
+                // sources even when a converter silently wraps the AIFF header.
+                let oversized_aiff =
+                    codec == "aiff" && wav.metadata()?.len() > u64::from(u32::MAX - 10);
+                if codec != "wav" && !oversized_aiff && encode(&wav, &encoded, &codec)? {
+                    path = encoded;
+                    if !solo {
+                        fs::remove_file(wav)?;
+                    }
+                } else {
+                    path = wav;
+                    codec = "wav".into();
+                }
             }
             let name = format!("{}/recording.{codec}", id.to_string().to_uppercase());
             entries.push(Entry::File {
                 name: name.clone(),
-                path: path.clone(),
+                path,
             });
-            let separated = crate::recording::open_tracks(&path)?.is_some();
-            if separated {
-                for path in crate::recording::track_paths(&path) {
+            if separated || solo {
+                for path in tracks.into_iter().take(if solo { 1 } else { 2 }) {
                     entries.push(Entry::File {
                         name: format!(
                             "{}/{}",
@@ -340,6 +395,8 @@ pub fn export(request: Export) -> StorageResult<()> {
                     name,
                     start,
                     separated,
+                    generated_mix,
+                    solo,
                 },
             );
             break;
@@ -478,6 +535,8 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
                 source,
                 Recording {
                     separated: false,
+                    generated_mix: false,
+                    solo: false,
                     name: name.clone(),
                     start,
                 },
@@ -799,11 +858,31 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
             folder.join("SharedAudio")
         };
         let package = archive::prepare_package(&base, id)?;
-        let output = File::create_new(package.join(format!("recording.{codec}")))?;
-        copy(&mut zip, &recording.name, MAX_TOTAL, output)?;
-        if recording.separated {
-            let mix = package.join(format!("recording.{codec}"));
-            for path in crate::recording::track_paths(&mix) {
+        let mix = package.join(format!("recording.{codec}"));
+        if recording.generated_mix {
+            if recording.separated == recording.solo {
+                return Err(invalid("Invalid exported source layout."));
+            }
+            copy(&mut zip, &recording.name, MAX_TOTAL, io::sink())?;
+        } else {
+            if recording.solo {
+                return Err(invalid("Invalid solo recording."));
+            }
+            copy(
+                &mut zip,
+                &recording.name,
+                MAX_TOTAL,
+                File::create_new(&mix)?,
+            )?;
+        }
+        if recording.separated || recording.solo {
+            if recording.solo {
+                crate::recording::mark_solo(&mix)?;
+            }
+            for path in crate::recording::track_paths(&mix)
+                .into_iter()
+                .take(if recording.solo { 1 } else { 2 })
+            {
                 let name = format!(
                     "{}/{}",
                     id.to_string().to_uppercase(),

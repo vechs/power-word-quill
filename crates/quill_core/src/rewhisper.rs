@@ -18,6 +18,9 @@ const CONTEXT_CHARACTERS: usize = 4_096;
 /// Recording segment and context for a second transcription.
 #[derive(Deserialize)]
 pub struct Clip {
+    /// Current speaker for local table overlap separation.
+    #[serde(default)]
+    pub speaker: String,
     /// Path to the session mix.
     pub recording: PathBuf,
     /// Select the microphone or Discord track, or leave unspecified for mixed audio.
@@ -254,21 +257,41 @@ pub fn review(
             .unwrap_or_default();
         }
     }
-    let audio = if isolated.iter().any(|sample| *sample != 0.) {
+    let mut combined = |offset: f64, length: f64| -> StorageResult<Vec<f32>> {
+        if crate::recording::is_microphone(&clip.recording)
+            && crate::recording::solo_bytes(&clip.recording)?.is_none()
+        {
+            if !offset.is_finite() || offset < 0. {
+                return Err(invalid("This entry has an invalid recording offset."));
+            }
+            let mut bytes = Vec::new();
+            crate::recording::mix_pcm(
+                &clip.recording,
+                (offset * 16000.).round() as u64,
+                (length * 16000.).round() as u64,
+                &mut bytes,
+            )?;
+            return Ok(bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.)
+                .collect());
+        }
+        read_samples(ffmpeg(), &clip.recording, offset, length)
+    };
+    let mut audio = if isolated.iter().any(|sample| *sample != 0.) {
         isolated
     } else {
-        read_samples(ffmpeg(), &clip.recording, clip.offset, duration)?
+        combined(clip.offset, duration)?
     };
+    if clip.microphone == Some(true) && !clip.speaker.is_empty() {
+        crate::spatial::focus(&clip.recording, &clip.speaker, clip.offset, &mut audio)?;
+    }
     let gap_length = (clip.seconds_to_next.unwrap_or_default() - duration).min(8.);
     let gap_audio = if review_gap && clip.duration_ms.is_some_and(|ms| ms > 0) && gap_length >= 0.65
     {
-        read_samples(
-            ffmpeg(),
-            &clip.recording,
-            clip.offset + duration,
-            gap_length,
-        )
-        .unwrap_or_default()
+        combined(clip.offset + duration, gap_length).unwrap_or_default()
     } else {
         Vec::new()
     };
