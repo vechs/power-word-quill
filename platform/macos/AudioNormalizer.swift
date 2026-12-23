@@ -10,18 +10,29 @@ enum AppError: LocalizedError {
 struct AudioNormalizer {
     private static let output = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                               sampleRate: 16_000, channels: 1, interleaved: false)!
+    var array = false
+    // Six discrete capture channels must never be treated as a surround mix.
+    private static let spatial = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32, sampleRate: 16_000, interleaved: true,
+        channelLayout: AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 6)!
+    )
     private var converter: AVAudioConverter?
 
     mutating func samples(from sample: CMSampleBuffer) throws -> [Float] {
         guard sample.numSamples > 0 else { return [] }
         guard var description = sample.formatDescription?.audioStreamBasicDescription,
               description.mFormatID == kAudioFormatLinearPCM,
-              let format = AVAudioFormat(streamDescription: &description),
+              let format = AVAudioFormat(streamDescription: &description, channelLayout: array ? Self.spatial.channelLayout : nil),
               format.sampleRate > 0 else {
             throw AppError.message("The input did not provide PCM audio.")
         }
+        if array && (format.channelCount != 6 || format.sampleRate != 16_000) {
+            throw AppError.message("Select the six-channel 16 kHz USB array.")
+        }
+        let destinationFormat = array ? Self.spatial : Self.output
         if converter?.inputFormat != format {
-            converter = AVAudioConverter(from: format, to: Self.output)
+            converter = AVAudioConverter(from: format, to: destinationFormat)
+            if array { converter?.channelMap = [0, 1, 2, 3, 4, 5] }
             converter?.primeMethod = .none
         }
         guard let converter else { throw AppError.message("Could not configure the audio converter.") }
@@ -33,8 +44,8 @@ struct AudioNormalizer {
                   buffers.allSatisfy({ $0.mData != nil && Int($0.mDataByteSize) >= frameCount * bytesPerFrame }) else {
                 throw AppError.message("The input provided an invalid audio buffer.")
             }
-            let capacity = AVAudioFrameCount(ceil(Double(frameCount) * Self.output.sampleRate / format.sampleRate)) + 64
-            guard let output = AVAudioPCMBuffer(pcmFormat: Self.output, frameCapacity: capacity) else {
+            let capacity = AVAudioFrameCount(ceil(Double(frameCount) * destinationFormat.sampleRate / format.sampleRate)) + 64
+            guard let output = AVAudioPCMBuffer(pcmFormat: destinationFormat, frameCapacity: capacity) else {
                 throw AppError.message("Could not allocate converted audio.")
             }
 
@@ -65,7 +76,7 @@ struct AudioNormalizer {
                 converter.reset()
                 throw conversionError ?? AppError.message("Could not convert audio for Whisper.")
             }
-            return Array(UnsafeBufferPointer(start: pointer, count: Int(output.frameLength)))
+            return Array(UnsafeBufferPointer(start: pointer, count: Int(output.frameLength) * Int(destinationFormat.channelCount)))
         }
     }
 }

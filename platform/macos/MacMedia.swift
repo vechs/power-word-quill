@@ -26,7 +26,8 @@ private final class Reader: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
     private var converter = AudioNormalizer()
     let queue = DispatchQueue(label: "PowerWordQuill.media")
     var session: AVCaptureSession?
-    func microphone(_ uid: String) async throws {
+    func microphone(_ uid: String, array: Bool) async throws {
+        converter.array = array
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw AppError.message("Allow Microphone access for Power Word Quill in System Settings.")
         }
@@ -92,7 +93,7 @@ struct MacMedia {
                 FileHandle.standardOutput.write(Data(pages.joined(separator: "\u{c}").utf8))
                 return
             case "ocr": try recognize(); return
-            case "mic": try await reader.microphone(target)
+            case "mic", "array": try await reader.microphone(target, array: action == "array")
             default: throw AppError.message("Unknown media operation.")
             }
             // Close capture if the desktop disappears, even when the device has stalled.

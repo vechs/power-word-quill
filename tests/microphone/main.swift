@@ -9,13 +9,13 @@ func check(_ condition: @autoclosure () -> Bool, _ description: String) {
     }
 }
 
-func sampleBuffer(format: AVAudioFormat, frames: Int, signal: (Int) -> Float) -> CMSampleBuffer {
+func sampleBuffer(format: AVAudioFormat, frames: Int, distinctChannels: Bool = false, signal: (Int) -> Float) -> CMSampleBuffer {
     let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
     pcm.frameLength = pcm.frameCapacity
     if let integer = pcm.int16ChannelData {
         for frame in 0..<frames {
             for channel in 0..<Int(format.channelCount) {
-                integer[0][frame * Int(format.channelCount) + channel] = Int16(signal(frame) * 32_767)
+                integer[0][frame * Int(format.channelCount) + channel] = Int16((signal(frame) + (distinctChannels ? Float(channel) / 10 : 0)) * 32_767)
             }
         }
     } else if let float = pcm.floatChannelData {
@@ -57,6 +57,21 @@ for config in [hardware, playback] {
     check(rms >= 0.004 && rms < 0.012, "Quiet signal survives conversion: \(rms)")
 }
 print("PASS: both interleaved 44.1 kHz Int16 and planar 48 kHz Float32 preserve quiet speech-level audio")
+
+var arrayConverter = AudioNormalizer()
+arrayConverter.array = true
+let arrayFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, interleaved: true,
+    channelLayout: AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 6)!)
+let channels = try arrayConverter.samples(from: sampleBuffer(format: arrayFormat, frames: 320, distinctChannels: true) { _ in 0 })
+check(channels.count == 320 * 6, "Preserve six channels")
+for (i, value) in channels.enumerated() {
+    check(abs(value - Float(i % 6) / 10) < 0.001, "Preserve raw channel order")
+}
+do {
+    _ = try arrayConverter.samples(from: sampleBuffer(format: hardware, frames: 320) { _ in 0 })
+    check(false, "Reject stereo array input")
+} catch AppError.message { }
+print("PASS: six-channel input remains interleaved and stereo is rejected in array mode")
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let wav = try AVAudioFile(forReading: root.appendingPathComponent(".build/whisper-1.9.6/samples/jfk.wav"))

@@ -61,3 +61,6 @@ fn exists(path: &std::path::Path) -> StorageResult<bool> {
 
 /// Synchronized mixed and individual audio tracks.
 pub mod recording;
+
+/// Directional audio for a calibrated four-microphone array.
+pub mod spatial;

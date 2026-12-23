@@ -23,6 +23,7 @@ tempfile.workspace = true
 uuid.workspace = true
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 regex = "1"
+rustfft = "6.4.1"
 roxmltree = "0.21"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tiny_http = "0.12"
