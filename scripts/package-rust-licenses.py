@@ -1,16 +1,34 @@
-"""Collect bundled crate notices from target-filtered cargo metadata on stdin."""
+"""Collect bundled crate notices from the desktop dependency graph for the requested target."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
 
+def desktop_dependencies(metadata):
+    # Even with --filter-platform, Cargo resolves every workspace member.
+    # Follow only the desktop's edges so the portal probe stays Linux-only.
+    desktop, = (p["id"] for p in metadata["packages"]
+                if p["id"] in metadata["workspace_members"] and p["name"] == "power-word-quill")
+    nodes = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
+    pending = [desktop]
+    seen = set()
+    while pending:
+        package = pending.pop()
+        if package not in seen:
+            seen.add(package)
+            pending.extend(nodes[package])
+    return seen
+
+
 def collect(metadata, destination):
+    dependencies = desktop_dependencies(metadata)
     destination.mkdir(exist_ok=True, parents=True)
     packages = []
     for crate in metadata["packages"]:
-        if crate["source"] is None:
+        if crate["source"] is None or crate["id"] not in dependencies:
             continue
         name = f'{crate["name"]}-{crate["version"]}'
         packages.append(f'{name}\t{crate["license"] or ""}\t{crate["repository"] or ""}\n')
@@ -32,12 +50,10 @@ def collect(metadata, destination):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
-        # Bypass legacy Windows PowerShell's non-UTF-8 pipeline encoding.
-        metadata = json.loads(subprocess.check_output([
-            "cargo", "metadata", "--locked", "--manifest-path", "crates/quill/Cargo.toml",
-            "--features", "live-whisper", "--filter-platform", sys.argv[2], "--format-version", "1",
-        ]))
-    else:
-        metadata = json.load(sys.stdin)
+    # Read bytes directly to avoid legacy Windows PowerShell pipeline encoding.
+    metadata = json.loads(subprocess.check_output([
+        os.environ.get("CARGO", "cargo"), "metadata", "--locked",
+        "--features", "power-word-quill/live-whisper",
+        "--filter-platform", sys.argv[2], "--format-version", "1",
+    ]))
     collect(metadata, Path(sys.argv[1]))

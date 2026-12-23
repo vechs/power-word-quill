@@ -36,11 +36,9 @@ export CARGO_TARGET_DIR="$WORK/desktop-target"
 export CALL_NOTES_WHISPER_LIB_DIR="$WORK/whisper-adapter"
 unset CC CXX AR RANLIB
 export "PKG_CONFIG_ALLOW_CROSS_$key=1" "PKG_CONFIG_LIBDIR_$key=$WORK/dynamic-libs" "PKG_CONFIG_PATH_$key="
-"$CARGO" build --release --locked --manifest-path crates/quill/Cargo.toml --features live-whisper --target "$RUST_TARGET"
+"$CARGO" build --release --locked -p power-word-quill --features live-whisper --target "$RUST_TARGET"
 cp "$CARGO_TARGET_DIR/$RUST_TARGET/release/power-word-quill" "$PKG/"
-"$CARGO" metadata --locked --manifest-path crates/quill/Cargo.toml --features live-whisper \
-    --filter-platform "$RUST_TARGET" --format-version 1 |
-    python3 scripts/package-rust-licenses.py "$PKG/licenses"
+python3 scripts/package-rust-licenses.py "$PKG/licenses" "$RUST_TARGET"
 cp platform/linux/pipewire/pipewire-frames.{c,rs} platform/linux/pipewire/build-frames.sh "$PKG/sources/"
 cp vendor/gpui/LICENSE-APACHE "$PKG/licenses/GPUI.txt"
 cp README.md platform/linux/README.txt "$PKG/"

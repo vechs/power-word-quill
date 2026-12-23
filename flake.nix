@@ -9,13 +9,13 @@
   outputs = { self, nixpkgs, rust-overlay }:
     let
       pkgsFor = system: import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
-      gpuiToolchain = (builtins.fromTOML (builtins.readFile ./vendor/gpui/rust-toolchain.toml)).toolchain;
+      rustToolchain = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain;
       linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
       perSystem = system: let
         pkgs = pkgsFor system;
         inherit (pkgs) lib;
-        toolchain = pkgs.rust-bin.stable.${gpuiToolchain.channel}.minimal.override {
-          extensions = gpuiToolchain.components;
+        toolchain = pkgs.rust-bin.stable.${rustToolchain.channel}.minimal.override {
+          extensions = rustToolchain.components;
         };
         rust = pkgs.makeRustPlatform { cargo = toolchain; rustc = toolchain; };
         whisperSource = pkgs.fetchurl {
@@ -53,23 +53,26 @@
         drivers = "/run/opengl-driver/lib:" + lib.makeLibraryPath libs;
         app = rust.buildRustPackage {
           pname = "power-word-quill";
-          version = (builtins.fromTOML (builtins.readFile ./crates/quill/Cargo.toml)).package.version;
+          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
           src = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./crates ./platform/linux/pipewire ./vendor/gpui ];
+            fileset = lib.fileset.unions [
+              ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./clippy.toml
+              ./crates ./platform/linux/pipewire ./vendor/gpui
+            ];
           };
-          cargoRoot = "crates/quill";
-          buildAndTestSubdir = "crates/quill";
+          cargoBuildFlags = [ "-p" "power-word-quill" ];
+          cargoTestFlags = [ "-p" "power-word-quill" ];
           cargoLock = {
-            lockFile = ./crates/quill/Cargo.lock;
+            lockFile = ./Cargo.lock;
             outputHashes."zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
           };
           nativeBuildInputs = with pkgs; [ pkg-config cmake makeWrapper ];
           dontUseCmakeConfigure = true;
           buildInputs = desktopInputs;
           CALL_NOTES_WHISPER_LIB_DIR = "${whisper}/lib";
-          buildFeatures = [ "live-whisper" ];
-          checkFeatures = [ "live-whisper" ];
+          buildFeatures = [ "power-word-quill/live-whisper" ];
+          checkFeatures = [ "power-word-quill/live-whisper" ];
           postInstall = ''
             install -Dm644 crates/quill/assets/power-word-quill.svg "$out/share/icons/hicolor/scalable/apps/power-word-quill.svg"
             install -Dm644 crates/quill/assets/local.callnotes.discord.desktop "$out/share/applications/local.callnotes.discord.desktop"
@@ -103,8 +106,8 @@
       macPkgs = pkgsFor "aarch64-darwin";
       macShell = { targets ? [ ], extraTools ? [ ] }:
         let
-          rust = macPkgs.rust-bin.stable.${gpuiToolchain.channel}.minimal.override {
-            extensions = gpuiToolchain.components ++ [ "rust-src" "rust-analyzer" ];
+          rust = macPkgs.rust-bin.stable.${rustToolchain.channel}.minimal.override {
+            extensions = rustToolchain.components ++ [ "rust-src" "rust-analyzer" ];
             inherit targets;
           };
         in macPkgs.mkShellNoCC {

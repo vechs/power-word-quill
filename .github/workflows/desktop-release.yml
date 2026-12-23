@@ -121,10 +121,8 @@ jobs:
         if: matrix.target == 'macos-arm64' && vars.PWQ_CLEAN_BUILD != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: pwq-tests-v1-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('crates/quill_core/Cargo.lock', 'crates/quill/Cargo.lock') }}
-          path: |
-            .build/gpui-desktop/debug/incremental
-            .build/rust/debug/incremental
+          key: pwq-tests-v1-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}
+          path: .build/gpui-desktop/debug/incremental
       - name: Test the recorded microphone and Rust suites before packaging
         if: matrix.target == 'macos-arm64'
         env:
@@ -133,9 +131,8 @@ jobs:
           export CARGO_INCREMENTAL=1
           bash scripts/build-mac-whisper.sh
           bash tests/microphone/check.sh
-          cargo test --locked --manifest-path crates/quill/Cargo.toml --target-dir .build/gpui-desktop
-          cargo test --locked --manifest-path crates/quill_core/Cargo.toml --target-dir .build/rust
-          cargo test --locked --manifest-path crates/quill_core/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
+          cargo test --locked --workspace --target-dir .build/gpui-desktop
+          cargo test --locked -p call_notes_backend --target-dir .build/gpui-desktop streamable_http_auth_scope_and_lifecycle -- --ignored
       - name: Test the native PipeWire frame reader
         if: runner.os == 'Linux'
         run: |

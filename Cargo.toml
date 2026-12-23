@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/quill", "crates/quill_core", "crates/wayland"]
+# Keep the Unix-only portal probe out of default Windows builds.
+default-members = ["crates/quill", "crates/quill_core"]
+exclude = ["vendor/gpui"]
+
+[workspace.package]
+version = "0.5.2"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+chrono = { version = "0.4", default-features = false }
+dirs = "6"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tempfile = "3.26.0"
+tokio = "1"
+uuid = { version = "1.23.1", features = ["serde", "v4"] }
+
+[workspace.lints.clippy]
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+dbg_macro = "warn"
+
+# Keep GPUI Kit and the desktop on one copy of the vendored runtime.
+[patch.crates-io]
+gpui = { path = "vendor/gpui/crates/gpui" }
+gpui_sum_tree = { path = "vendor/gpui/crates/sum_tree" }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

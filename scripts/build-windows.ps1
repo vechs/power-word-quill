@@ -81,7 +81,7 @@ if (!$env:GPUI_FXC_PATH -and $env:WindowsSdkVerBinPath) {
         }
     }
 }
-cargo build --locked --manifest-path crates/quill/Cargo.toml --features live-whisper --release --target $rustTarget --target-dir "$work/rust"
+cargo build --locked -p power-word-quill --features live-whisper --release --target $rustTarget --target-dir "$work/rust"
 if ($LASTEXITCODE) { throw 'Cannot build the desktop' }
 # Never package stale notices or files from an already extracted installation.
 $stage = Join-Path $work ([guid]::NewGuid().ToString())

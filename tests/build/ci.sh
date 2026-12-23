@@ -68,8 +68,8 @@ STUB
 
 # A new release needs no version-only commit. Keep the source checkout intact.
 (
-    mkdir -p "$scratch/version"/{crates/quill,crates/quill_core,platform/macos,platform/windows,scripts}
-    for file in crates/{quill,quill_core}/Cargo.{toml,lock} platform/windows/windows.rc platform/macos/Info.plist scripts/release-version.py; do
+    mkdir -p "$scratch/version"/{platform/macos,platform/windows,scripts}
+    for file in Cargo.toml Cargo.lock platform/windows/windows.rc platform/macos/Info.plist scripts/release-version.py; do
         cp "$file" "$scratch/version/$file"
     done
     cd "$scratch/version"
@@ -80,7 +80,10 @@ STUB
     done
     echo 'FILEVERSION 1,2,3,0' >> platform/windows/windows.rc
     if python3 scripts/release-version.py --stamp 1.2.4 >/dev/null 2>&1; then exit 1; fi
-    grep -Fxq 'version = "1.23.456"' crates/quill/Cargo.toml
+    grep -Fxq 'version = "1.23.456"' Cargo.toml
+    for name in power-word-quill call_notes_backend; do
+        grep -Fx -A1 "name = \"$name\"" Cargo.lock | grep -Fxq 'version = "1.23.456"'
+    done
 )
 
 # Exercise the actual bootstrap offline, including an x64 Git Bash on ARM
@@ -130,16 +133,14 @@ if RUNNER_OS=Windows RUNNER_ARCH=X64 bash .github/scripts/prepare-runner.sh wind
 for target in macos-arm64 linux-{amd64,arm64} windows-{amd64,arm64}; do
     plan=$(bash .github/scripts/cache-plan.sh "$target")
     case "$target" in
-        macos-*) cargo=gpui-mac; library=whisper-adapter/libCallWhisper.dylib
-                 grep -Fxq 'crates/quill_core -> ../../.build/rust' <<< "$plan"
-                 grep -Fxq 'crates/quill -> ../../.build/gpui-desktop' <<< "$plan" ;;
+        macos-*) cargo=gpui-desktop; library=whisper-adapter/libCallWhisper.dylib ;;
         linux-*) cargo="$target/desktop-target"; library="$target/whisper-adapter/libCallWhisper.so" ;;
         windows-*) cargo="$target/rust"; library="$target/whisper-adapter/Release/CallWhisper.dll"
                    grep -Fxq ".build/$target/whisper-adapter/Release/CallWhisper.lib" <<< "$plan"
                    grep -Fxq ".build/$target/whisper.tar.gz" <<< "$plan"
                    grep -Fxq ".build/$target/ggml-small.en-q5_1.bin" <<< "$plan" ;;
     esac
-    grep -Fq "crates/quill -> ../../.build/$cargo" <<< "$plan"
+    grep -Fxq "workspaces=. -> .build/$cargo" <<< "$plan"
     grep -Fxq ".build/$library" <<< "$plan"
 done
 if bash .github/scripts/cache-plan.sh all >/dev/null 2>&1; then exit 1; fi

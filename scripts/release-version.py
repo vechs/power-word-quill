@@ -40,22 +40,18 @@ def field(file, pattern, old, new):
     updates[path] = text[:start] + new + text[end:]
 
 
-manifest = r'^\[package\]\s+name = "[^"]+"\s+version = "([^"]+)"$'
-match = re.search(manifest, (root / "crates/quill/Cargo.toml").read_text(encoding="utf-8"), re.M)
+manifest = r'^\[workspace\.package\]\s+version = "([^"]+)"$'
+match = re.search(manifest, (root / "Cargo.toml").read_text(encoding="utf-8"), re.M)
 if not match:
-    raise SystemExit("Missing package version in crates/quill/Cargo.toml")
+    raise SystemExit("Missing package version in Cargo.toml")
 current = validate(match[1])
 version = validate(args.stamp) if args.stamp is not None else current
 if args.expected is not None and current != args.expected:
     parser.error(f"expected {args.expected}, found {current}")
 
-for crate in ("crates/quill", "crates/quill_core"):
-    field(f"{crate}/Cargo.toml", manifest, current, version)
-    packages = ["call_notes_backend"]
-    if crate == "crates/quill":
-        packages.append("power-word-quill")
-    for name in packages:
-        field(f"{crate}/Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
+field("Cargo.toml", manifest, current, version)
+for name in ("call_notes_backend", "power-word-quill"):
+    field("Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 
 plist = "platform/macos/Info.plist"
 field(plist, r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", current, version)

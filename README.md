@@ -40,7 +40,7 @@ In **Settings → General**, choose English, Deutsch, Français, Español, 简�
 
 Use **Accessibility** in the same tab for high contrast in light or dark mode, larger dialogue in transcripts and Review Queue, reduced motion, and notices that stay visible until dismissed or replaced. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
 
-The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [crates/quill/locales](crates/quill/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked --manifest-path crates/quill/Cargo.toml i18n` and rebuild to see changes.
+The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [crates/quill/locales](crates/quill/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked -p power-word-quill i18n` and rebuild to see changes.
 
 ### Appearance and window controls
 
@@ -351,7 +351,7 @@ git tag -a 0.5.3 origin/main -m "Power Word Quill 0.5.3"
 git push origin refs/tags/0.5.3
 ```
 
-Lightweight and annotated tags work. The tagged commit must be reachable from `origin/main`. CI uses the tag to set the Rust package versions, lockfiles, Mac app version and Windows resources in each disposable build checkout. No extra PR or version commit is required. Local builds keep the checked-in version. Moving or deleting a tag starts no builds. To retry a failed release, rerun the original **Desktop release** workflow.
+Lightweight and annotated tags work. The tagged commit must be reachable from `origin/main`. CI uses the tag to set the shared app and core version, root lockfile, Mac app version and Windows resources in each disposable build checkout. No extra PR or version commit is required. Local builds keep the checked-in version. Moving or deleting a tag starts no builds. To retry a failed release, rerun the original **Desktop release** workflow.
 
 Each build runs on a [GitHub-hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) matching the target OS and CPU.
 
@@ -382,7 +382,7 @@ After tests and all five checksum checks pass, the publish job verifies that the
 | [adapters/whisper](adapters/whisper) | Shared C++ bridge to whisper.cpp and its CMake project |
 | [tests](tests) | Build, microphone and Foundry integration checks |
 
-Each Rust crate has its own manifest and lockfile. Windows capture and playback live in [windows_media.rs](crates/quill/src/windows_media.rs). The pinned GPUI source stays in [vendor/gpui](vendor/README.md).
+The three crates share a [Cargo workspace](Cargo.toml) and one [lockfile](Cargo.lock). The desktop and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](crates/quill/src/windows_media.rs). The pinned [GPUI source](vendor/README.md) remains a separate workspace with its own upstream lockfile.
 
 ## Build
 
@@ -396,7 +396,7 @@ Run these Bash commands at the repository root. Use a path without spaces on mac
 
 For one specific package use `./scripts/build.sh <target>` with `macos-arm64`, `linux-amd64`, `linux-arm64`, `windows-amd64` or `windows-arm64`. For example, `./scripts/build.sh windows-amd64` builds the x64 Windows ZIP from any host above.
 
-Use Rust 1.100.0 with Cargo and Python 3. With rustup, run `rustup toolchain install 1.100.0` and `rustup override set 1.100.0` in this checkout. The Mac Nix shells supply Rust and Python directly.
+Use Rust 1.100.0 with Cargo and Python 3. Rustup reads [rust-toolchain.toml](rust-toolchain.toml) automatically in this checkout and installs the pinned compiler, rustfmt and Clippy. The Nix shells use the same toolchain file.
 
 **macOS** requires Xcode or Command Line Tools with Swift and the macOS 15.2+ SDK for capture, media and signing. With Homebrew, run `brew install cmake pkg-config ninja shaderc`. The root [flake.nix](flake.nix) also provides a native Mac shell and a `cross` shell with the Linux and Windows targets.
 
@@ -455,11 +455,13 @@ bash tests/microphone/check.sh --metal
 
 The default backend build uses the platform Documents directory and requires neither Apple frameworks nor a Whisper installation. The macOS release links whisper.cpp with Metal.
 
-Run the backend and shared desktop checks from the repository root with Rust 1.100.0. On macOS you can use the development shell described [above](#build).
+Run checks from the repository root. On macOS and Linux, include the Wayland probe with `--workspace`. On Windows omit `--workspace` to check the desktop and core only. Use `cargo test --locked -p call_notes_backend` to test the core on its own.
 
 ```sh
-cargo test --locked --manifest-path crates/quill_core/Cargo.toml --target-dir .build/rust
-cargo test --locked --manifest-path crates/quill/Cargo.toml --target-dir .build/gpui-desktop
+cargo fmt --all -- --check
+cargo check --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets --all-features --no-deps
+cargo test --locked --workspace
 ```
 
 The default suites skip two integration tests that open local sockets. The [contributor guide](AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
@@ -505,7 +507,7 @@ nix build .
 ./result/bin/power-word-quill
 # For development
 nix develop
-cargo test --locked --manifest-path crates/quill/Cargo.toml
+cargo test --locked -p power-word-quill
 ```
 
 The running desktop still provides the Wayland socket, fonts, GPU driver, D-Bus session, PipeWire, WirePlumber and a portal backend matching the compositor. Enable `hardware.graphics`, `services.pipewire` and `xdg.portal` in the NixOS configuration if the desktop module hasn't already enabled them. GNOME normally supplies its own portal. On a tiling desktop configure the backend for the actual compositor. If it only advertises display capture, select the screen with the Discord roster visible.
@@ -536,9 +538,9 @@ For Home Manager, use `quill.homeManagerModules.default` with your Home Manager 
 Run the screen picker probe from the Wayland session with Cargo. It checks that the portal can open a PipeWire video stream and then closes the session.
 
 ```sh
-cargo run --locked --manifest-path crates/wayland/Cargo.toml -- --list
-cargo run --locked --manifest-path crates/wayland/Cargo.toml -- --window
-cargo run --locked --manifest-path crates/wayland/Cargo.toml -- --display
+cargo run --locked -p call-notes-wayland -- --list
+cargo run --locked -p call-notes-wayland -- --window
+cargo run --locked -p call-notes-wayland -- --display
 ```
 
 On Linux, the Whisper probe builds with Vulkan by default. It requires Cargo, CMake, a C/C++ toolchain and the Vulkan development tools, including `glslc`. Set `CALL_NOTES_WHISPER_BUILD=cpu` for a CPU-only build. A CUDA build for the GTX 1080 Ti requires a Pascal-compatible CUDA 12 toolchain with `CUDAARCHS=61`. A ROCm build for the RX 9070 XT requires a compatible HIP toolchain for `gfx1201`. Intel integrated graphics use the Vulkan build with the Mesa Intel driver when supported by the installed stack.

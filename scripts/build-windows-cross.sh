@@ -88,7 +88,7 @@ export POWER_WORD_QUILL_WINDOWS_RESOURCE="$work/quill.o"
 (cd platform/windows && "$triple-windres" -i windows.rc -O coff -o "$stage/quill.o")
 cmp -s "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE" || cp "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE"
 export CARGO_TARGET_DIR="$work/rust"
-"$CARGO" build --release --locked --manifest-path crates/quill/Cargo.toml --features live-whisper --target "$target"
+"$CARGO" build --release --locked -p power-word-quill --features live-whisper --target "$target"
 
 pkg="$stage/$name"
 mkdir -p "$pkg"/{models,licenses}
@@ -100,9 +100,7 @@ cp "$base/$llvm/LICENSE.TXT" "$pkg/licenses/LLVM.txt"
 cp vendor/gpui/LICENSE-APACHE "$pkg/licenses/GPUI.txt"
 cp README.md "$pkg/"
 printf '%s\n' "$PWQ_VERSION" > "$pkg/VERSION"
-"$CARGO" metadata --locked --manifest-path crates/quill/Cargo.toml --features live-whisper \
-    --filter-platform "$target" --format-version 1 |
-    python3 scripts/package-rust-licenses.py "$pkg/licenses"
+python3 scripts/package-rust-licenses.py "$pkg/licenses" "$target"
 
 llvm-readobj --coff-imports "$pkg/power-word-quill.exe" "$pkg/CallWhisper.dll" > "$stage/imports"
 grep -qi 'Name: CallWhisper.dll' "$stage/imports"

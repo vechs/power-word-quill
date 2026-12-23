@@ -5,11 +5,7 @@ set -euo pipefail
 case "$1" in
     macos-arm64)
         cat <<'PLAN'
-workspaces<<END
-crates/quill -> ../../.build/gpui-mac
-crates/quill -> ../../.build/gpui-desktop
-crates/quill_core -> ../../.build/rust
-END
+workspaces=. -> .build/gpui-desktop
 native<<END
 .build/whisper-adapter/libCallWhisper.dylib
 .build/ffmpeg-sources
@@ -25,7 +21,7 @@ PLAN
         ;;
     linux-amd64|linux-arm64)
         cat <<PLAN
-workspaces=crates/quill -> ../../.build/$1/desktop-target
+workspaces=. -> .build/$1/desktop-target
 native<<END
 .build/linux-downloads
 .build/$1/whisper-adapter/libCallWhisper.so
@@ -35,7 +31,7 @@ PLAN
     windows-amd64|windows-arm64)
         base=".build/$1"
         cat <<PLAN
-workspaces=crates/quill -> ../../$base/rust
+workspaces=. -> $base/rust
 native<<END
 $base/whisper-adapter/Release/CallWhisper.dll
 $base/whisper-adapter/Release/CallWhisper.lib

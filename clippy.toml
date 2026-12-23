@@ -1,0 +1,4 @@
+# Clippy reads the minimum supported Rust version from Cargo.toml.
+avoid-breaking-exported-api = true
+allow-dbg-in-tests = true
+doc-valid-idents = ["..", "GPUI", "PipeWire", "ScreenCaptureKit", "WebSocket"]

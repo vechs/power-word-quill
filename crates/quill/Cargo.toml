@@ -1,25 +1,28 @@
 [package]
 name = "power-word-quill"
-version = "0.5.2"
+version.workspace = true
 edition = "2024"
-rust-version = "1.100"
-publish = false
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
 
 [dependencies]
 call_notes_backend = { path = "../quill_core" }
 
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-dirs = "6"
+chrono = { workspace = true, features = ["clock"] }
+dirs.workspace = true
 fastrand = "2"
 gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
 gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
 gpui-base = "=1.1.0"
 libc = "0.2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
-uuid = { version = "1", features = ["serde", "v4"] }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+uuid.workspace = true
 
 [features]
 live-whisper = ["call_notes_backend/whisper"]
@@ -40,16 +43,3 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging"
 ] }
-
-[patch.crates-io]
-gpui = { path = "../../vendor/gpui/crates/gpui" }
-gpui_sum_tree = { path = "../../vendor/gpui/crates/sum_tree" }
-
-[profile.dev]
-debug = 0
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-strip = "debuginfo"

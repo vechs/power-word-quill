@@ -30,7 +30,7 @@ case "$RUNNER_OS" in
             libvulkan1 libpipewire-0.3-0t64
         ;;
 esac
-version=$(awk -F '"' '/^channel =/ {print $2}' vendor/gpui/rust-toolchain.toml)
+version=$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)
 toolchain="$version-$host"
 rustup toolchain install "$toolchain" --profile minimal --no-self-update --force-non-host
 rustc_path=$(rustup which --toolchain "$toolchain" rustc | tr -d '\r')
