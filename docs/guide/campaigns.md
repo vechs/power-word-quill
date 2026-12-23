@@ -12,6 +12,17 @@ With a member list, automatic detection only assigns names from that list. Add g
 
 [![Campaign settings. Robin is marked as GM. Five other speakers have default characters.](../images/campaign.png)](../images/campaign.png)
 
+## Switch the GM’s character
+
+During recording, **GM Actor** appears beside **Review Queue** if the campaign has a designated GM. Pick a character before the GM starts speaking. For example, select **Captain Lark** for the harbour scene, then choose **GM** when the narrator returns.
+
+[![GM Actor beside Review Queue with Captain Lark selected and GM pinned above the cast](../images/gm-actor.png)](../images/gm-actor.png)
+
+- **GM** stays at the top. The rest of the menu lists the live session’s **Current Actors** alphabetically, even if you’re reading an older session. Type to filter, then press Enter to select.
+- The selection applies to new speech attributed to the designated GM. Other speakers keep their own defaults. If you are the GM and your local microphone is labelled **You**, designate **You** as GM in the campaign. Power Word Quill cannot infer your Discord name from the microphone alone.
+- Use **×** to clear the override. Ordinary attribution resumes, including any applicable default actor. Dismissing the selected character from the cast clears the override too.
+- The selection survives a recording pause and resets for the next session. Earlier lines keep the actor in effect when speech began, even if Whisper finishes later. [Edit a line](editing.md) to correct an earlier assignment.
+
 ## Keep a session cast
 
 **Actors** has two lists. **Current Actors** is the cast of a single session. A new session inherits the previous session’s cast. Remove an actor here to take them out of the scene. In **All Actors**, the **+** adds an actor. Click the folder icon beside it to name a new group and press **Enter** to create it. Assign actors to groups and use **Import** to bring someone into the selected session. Current cast members are hidden from the groups and Ungrouped until you dismiss them from the cast. They return to their previous group. **All sessions** shows the full catalogue. Removing a mistaken actor from All Actors removes them from session casts while preserving past dialogue and configured member defaults.

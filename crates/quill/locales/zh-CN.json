@@ -858,6 +858,8 @@
   "Ollama · local": "Ollama · 本地",
   "llama.cpp · local": "llama.cpp · 本地",
   "vLLM · local": "vLLM · 本地",
+  "GM Actor": "GM 角色",
+  "Clear GM actor": "清除 GM 角色",
   "GM": "GM",
   "GM · {member}": "GM · {member}",
   "Remove speaker": "移除发言人",

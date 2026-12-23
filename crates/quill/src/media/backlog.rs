@@ -143,6 +143,7 @@ mod tests {
             let packet = SpeechPacket {
                 metadata: Metadata {
                     time: i as f64,
+                    voiced_at: i as f64 + 0.2,
                     speaker: i.to_string(),
                     speaker_counts: Default::default(),
                 },
@@ -160,6 +161,7 @@ mod tests {
             let (source, packet, start, pause) = rx.try_recv().expect("next job");
             assert!(!source.mic());
             assert_eq!(packet.metadata.speaker, i.to_string());
+            assert_eq!(packet.metadata.voiced_at, i as f64 + 0.2);
             assert_eq!(packet.samples, vec![i as f32; 320]);
             assert_eq!((start, pause), (100., i as f64 / 2.));
             pending.drain(&tx, false)?;

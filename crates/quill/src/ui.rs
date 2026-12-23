@@ -100,6 +100,7 @@ enum Menu {
     AssistantModel,
     BatchSpeaker,
     BatchActor,
+    GmActor(Uuid),
     InputDevice,
     OutputDevice,
     Speaker(Uuid),
@@ -200,6 +201,7 @@ enum Dialog {
 }
 
 struct ActiveRecording {
+    gm_actor: Option<actors::GmActor>,
     table_input: Option<String>,
     control: Recording,
     foundry: foundry::Link,
@@ -1010,6 +1012,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
+            gm_actor: None,
             table_input,
             id,
             library,
@@ -1044,11 +1047,15 @@ impl Desktop {
         let Some(live) = self.live.as_mut().filter(|live| live.id == id) else {
             return;
         };
+        let campaign = || self.campaigns.iter().find(|c| Some(c.id) == self.active);
         match event {
             media::Event::Started(start, anchor) => {
                 // Only switch sessions and persist the inherited cast once
                 // the worker has confirmed the audio sources are ready.
                 live.started = true;
+                live.gm_actor = campaign()
+                    .and_then(|c| c.gm.as_ref())
+                    .map(|_| actors::GmActor::new(anchor));
                 self.selection = Default::default();
                 self.page = Page::Transcript;
                 self.session = Some(id);
@@ -1109,14 +1116,24 @@ impl Desktop {
                 self.mic_voice = None;
             }
             media::Event::Microphone(voice) => self.mic_voice = Some(voice),
-            media::Event::Text(mut line, dominant) => {
+            media::Event::Text {
+                mut line,
+                dominant,
+                voiced_at,
+            } => {
                 let library = live.library.clone();
                 let spatial = live.table_input.is_some();
-                if spatial || line.source == "Discord" {
+                if let Some(time) = voiced_at {
                     let speaker = dominant.as_deref().unwrap_or(&line.speaker);
-                    line.actor = self
-                        .current_campaign()
-                        .and_then(|campaign| campaign.default_actor(speaker))
+                    let selected = live.gm_actor.as_ref().and_then(|gm| gm.at(time));
+                    line.actor = campaign()
+                        .and_then(|campaign| {
+                            campaign.speech_actor(
+                                speaker,
+                                selected,
+                                spatial || line.source == "Discord",
+                            )
+                        })
                         .map(str::to_owned);
                 }
                 let result = self.writer.update(&library, id, |feed| {
@@ -1150,6 +1167,7 @@ impl Desktop {
             }
             media::Event::Finished(error) => {
                 let started = live.started;
+                self.close_gm_picker();
                 self.drain_foundry(cx);
                 if let Some(live) = &mut self.live {
                     live.disconnect_foundry();
@@ -3074,6 +3092,7 @@ impl Desktop {
                             .line_height(px(30.))
                             .font_weight(gpui::FontWeight::NORMAL),
                     )
+                    .when_some(self.gm_actor_picker(cx), |row, picker| row.child(picker))
                     .child(
                         control("review-queue")
                             .flex()

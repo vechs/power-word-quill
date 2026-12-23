@@ -79,19 +79,17 @@ struct Cursor {
 /// in the original list and translate only the visible row numbers.
 struct ActorFilter {
     query: String,
+    has_clear_row: bool,
     names: Vec<String>,
     rows: Vec<usize>,
 }
 
 impl ActorFilter {
-    fn new(choices: &[Choice]) -> Self {
+    fn new(choices: &[Choice], has_clear_row: bool) -> Self {
         Self {
             query: String::new(),
-            names: choices
-                .iter()
-                .skip(1)
-                .map(|c| c.title.to_lowercase())
-                .collect(),
+            has_clear_row,
+            names: choices.iter().map(|c| c.title.to_lowercase()).collect(),
             rows: (0..choices.len()).collect(),
         }
     }
@@ -104,18 +102,18 @@ impl ActorFilter {
         }
         self.rows.clear();
         let query = self.query.to_lowercase();
-        // Row zero clears the assignment. It isn't an actor named "No actor".
-        if query.is_empty() {
-            self.rows.push(0);
-        }
+        // The live GM picker has a separate clear button. Its first row is searchable.
         for (index, name) in self.names.iter().enumerate() {
+            if index == 0 && self.has_clear_row && !query.is_empty() {
+                continue;
+            }
             if name.contains(&query) {
-                self.rows.push(index + 1);
+                self.rows.push(index);
             }
         }
         if !query.is_empty() {
             self.rows
-                .sort_by_key(|&i| !self.names[i - 1].starts_with(&query));
+                .sort_by_key(|&i| !self.names[i].starts_with(&query));
         }
     }
 }
@@ -215,6 +213,16 @@ fn printable(event: &KeyDownEvent) -> Option<&str> {
 }
 
 impl Desktop {
+    pub(super) fn close_gm_picker(&mut self) {
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|picker| matches!(picker.menu, Menu::GmActor(_)))
+        {
+            self.menu = None;
+        }
+    }
+
     pub(super) fn picker(
         &self,
         menu: Menu,
@@ -263,8 +271,13 @@ impl Desktop {
         if matches!(menu, Menu::NoteColour(..)) && choices.is_empty() {
             return;
         }
-        let actor_filter = matches!(menu, Menu::Actor(_) | Menu::EditActor | Menu::BatchActor)
-            .then(|| ActorFilter::new(&choices));
+        let actor_filter = match menu {
+            Menu::Actor(_) | Menu::EditActor | Menu::BatchActor => {
+                Some(ActorFilter::new(&choices, true))
+            }
+            Menu::GmActor(_) => Some(ActorFilter::new(&choices, false)),
+            _ => None,
+        };
         let index = choices
             .iter()
             .position(|choice| choice.current)
@@ -314,7 +327,9 @@ impl Desktop {
         // passive focus so Space controls playback. Escape and Tab still use
         // the opener, and a modal keeps focus inside its own keyboard scope.
         match picker.menu {
-            Menu::Actor(_) | Menu::BatchActor => picker.restore = self.focus.clone(),
+            Menu::Actor(_) | Menu::BatchActor | Menu::GmActor(_) => {
+                picker.restore = self.focus.clone()
+            }
             Menu::EditActor => picker.restore = self.dialog_scope.start.clone(),
             _ => {}
         }
@@ -909,6 +924,23 @@ impl Desktop {
                     );
                 }
             }
+            Menu::GmActor(session) => {
+                let session = *session;
+                let selected = self
+                    .live
+                    .as_ref()
+                    .filter(|live| live.id == session)
+                    .and_then(|live| live.gm_actor.as_ref()?.current());
+                for name in self.gm_options(session) {
+                    let current = Some(name.as_str()) == selected;
+                    choices.push(
+                        Choice::new(name.clone(), move |v, _, _| {
+                            v.set_gm_actor(session, Some(name));
+                        })
+                        .current(current),
+                    );
+                }
+            }
             Menu::Actor(_) | Menu::EditActor | Menu::BatchActor => {
                 let selected = match (menu, &self.dialog) {
                     (Menu::Actor(id), _) => self.line(*id).and_then(|line| line.actor.as_ref()),
@@ -1078,10 +1110,22 @@ mod tests {
     }
 
     #[test]
+    fn gm_filter_includes_the_pinned_first_actor() {
+        let choices = ["GM", "Briar", "Mara"].map(|name| Choice::new(name, |_, _, _| {}));
+        let mut filter = ActorFilter::new(&choices, false);
+        filter.update(Some("gm"));
+        assert_eq!(filter.rows, [0]);
+        filter.update(None);
+        filter.update(None);
+        filter.update(Some("ar"));
+        assert_eq!(filter.rows, [1, 2]);
+    }
+
+    #[test]
     fn actor_filter_persists_through_pauses_arrows_and_unmatched_queries() {
         let choices = options();
         let mut cursor = Cursor {
-            actor_filter: Some(ActorFilter::new(&choices)),
+            actor_filter: Some(ActorFilter::new(&choices, true)),
             ..Default::default()
         };
         let now = Instant::now();
@@ -1110,7 +1154,7 @@ mod tests {
         choices.extend((0..150).map(|i| Choice::new(format!("Alias {i}"), |_, _, _| {})));
         choices.push(Choice::new("Lia", |_, _, _| {}));
         let mut cursor = Cursor {
-            actor_filter: Some(ActorFilter::new(&choices)),
+            actor_filter: Some(ActorFilter::new(&choices, true)),
             ..Default::default()
         };
         cursor.navigate("end", &choices);

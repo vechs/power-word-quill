@@ -5,7 +5,7 @@ hide:
 
 # A night on the Lantern Coast
 
-The last ferry leaves Glass Harbour just as the lighthouse goes dark. Follow the party through these 14 desktop views. All names, dialogue, documents, event data, device selections and assistant responses are fictional demonstration data. Select any image for its full resolution.
+The last ferry leaves Glass Harbour just as the lighthouse goes dark. Follow the party through these desktop views. All names, dialogue, documents, event data, device selections and assistant responses are fictional demonstration data. Select any image for its full resolution.
 
 ## Transcript and highlights
 
@@ -30,6 +30,12 @@ Check a mention of the Lantern Guild against the Coastal Almanac. [Open guide](g
 The five current characters stay separate from the harbour crew and guild catalogue. [Open guide](guide/campaigns.md)
 
 [![Actors. The five current characters stay separate from the harbour crew and guild catalogue.](images/actors.png)](images/actors.png)
+
+## GM Actor
+
+Switch the GM from narration to Captain Lark during a scene. [Open guide](guide/campaigns.md#switch-the-gms-character)
+
+[![GM Actor with the live cast and a clear button](images/gm-actor.png)](images/gm-actor.png)
 
 ## Campaign settings
 

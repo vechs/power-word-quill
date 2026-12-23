@@ -858,6 +858,8 @@
   "Ollama · local": "Ollama · local",
   "llama.cpp · local": "llama.cpp · local",
   "vLLM · local": "vLLM · local",
+  "GM Actor": "Personnage du MJ",
+  "Clear GM actor": "Désélectionner le personnage du MJ",
   "GM": "MJ",
   "GM · {member}": "MJ · {member}",
   "Remove speaker": "Retirer la personne",

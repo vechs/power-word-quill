@@ -8,6 +8,7 @@ pub struct SpeechGate {
     lead: Vec<f32>,
     speech: Vec<f32>,
     start: f64,
+    voiced_at: f64,
     voiced: usize,
     mic_without_discord: usize,
     silence: usize,
@@ -20,6 +21,8 @@ debug_summary!(SpeechGate, "start" => start, "voiced" => voiced, "silence" => si
 pub struct Metadata {
     /// Phrase start time in seconds.
     pub time: f64,
+    /// First voiced block on the session clock, excluding the leading context.
+    pub voiced_at: f64,
     /// Speaker selected from the available activity.
     pub speaker: String,
     /// Voiced sample count attributed to each speaker.
@@ -64,6 +67,7 @@ impl SpeechGate {
         if voiced {
             if self.speech.is_empty() {
                 self.start = time - self.lead.len() as f64 / RATE as f64;
+                self.voiced_at = time;
                 self.speech = std::mem::take(&mut self.lead);
             }
             self.voiced += samples.len();
@@ -115,6 +119,7 @@ impl SpeechGate {
         Some(SpeechPacket {
             metadata: Metadata {
                 time: self.start,
+                voiced_at: self.voiced_at,
                 speaker,
                 speaker_counts: durations,
             },
@@ -135,6 +140,17 @@ pub fn threshold(microphone: bool) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn role_timing_excludes_the_audio_lead_in() {
+        let mut gate = SpeechGate::default();
+        let names = BTreeSet::new();
+        gate.ingest(&[0.; 3200], 1.8, false, &names, 0., false);
+        gate.ingest(&[0.1; 3200], 2., false, &names, 0.1, false);
+        let phrase = gate.finish(false).expect("completed phrase");
+        assert_eq!(phrase.metadata.time, 1.8);
+        assert_eq!(phrase.metadata.voiced_at, 2.);
+    }
 
     #[test]
     fn counts_only_voiced_audio_for_all_active_speakers() {

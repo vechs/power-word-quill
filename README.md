@@ -19,7 +19,7 @@ The bundled Whisper model transcribes English locally. Recording, search and the
 - **Who had the key?** Search across weeks of dialogue by speaker, phrase or rule. Play a line, slow it down and adjust the microphone and Discord tracks independently.
 - **What did we agree on?** Select a passage and press **H**. Add a note, choose a colour and [sort highlights](docs/images/highlights-sort.png) by session, speaker or colour.
 - **Which rule applies?** Import a PDF, DOCX or Markdown file. [Reference links](docs/images/references.png) open the relevant section beside the conversation.
-- **Who was in the scene?** Keep players separate from [the characters they play](docs/images/actors.png). Mark chapters, correct speakers and merge fragments without losing the audio position.
+- **Who was in the scene?** Keep players separate from [the characters they play](docs/images/actors.png). Use [GM Actor](docs/guide/campaigns.md#switch-the-gms-character) to follow the GM as they switch roles. Mark chapters, correct speakers and merge fragments without losing the audio position.
 
 ### Check a questionable line
 

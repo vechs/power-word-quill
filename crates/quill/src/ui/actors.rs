@@ -1,6 +1,64 @@
 use super::*;
 use quill_core::actors::state;
 
+const GM: &str = "GM";
+
+/// Whisper can finish an earlier phrase after the GM has switched roles.
+/// Keep changes on the capture clock, including pauses, until the worker drains.
+pub(super) struct GmActor {
+    anchor: Instant,
+    changes: Vec<(f64, Option<String>)>,
+}
+
+impl GmActor {
+    pub(super) fn new(anchor: Instant) -> Self {
+        Self {
+            anchor,
+            changes: Vec::new(),
+        }
+    }
+
+    pub(super) fn current(&self) -> Option<&str> {
+        self.changes.last()?.1.as_deref()
+    }
+
+    pub(super) fn at(&self, seconds: f64) -> Option<&str> {
+        self.changes
+            .iter()
+            .rev()
+            .find(|(start, _)| *start <= seconds)?
+            .1
+            .as_deref()
+    }
+
+    fn set(&mut self, actor: Option<String>, now: Instant) {
+        if actor.as_deref() != self.current() {
+            self.changes.push((
+                now.saturating_duration_since(self.anchor).as_secs_f64(),
+                actor,
+            ));
+        }
+    }
+}
+
+fn available(cast: Option<&quill_core::actors::State>, session: Uuid, name: &str) -> bool {
+    name == GM
+        || cast
+            .and_then(|cast| cast.stages.get(&session))
+            .is_some_and(|stage| stage.iter().any(|actor| actor == name))
+}
+
+fn gm_options(cast: Option<&quill_core::actors::State>, session: Uuid) -> Vec<String> {
+    let mut actors = cast
+        .and_then(|cast| cast.stages.get(&session))
+        .cloned()
+        .unwrap_or_default();
+    actors.retain(|name| !name.eq_ignore_ascii_case(GM));
+    actors.sort_by_cached_key(|name| name.to_lowercase());
+    actors.insert(0, GM.into());
+    actors
+}
+
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ActorSection {
     Current,
@@ -33,6 +91,68 @@ fn catalogue(cast: &quill_core::actors::State) -> Vec<(ActorSection, Vec<&String
 }
 
 impl Desktop {
+    pub(super) fn gm_options(&self, session: Uuid) -> Vec<String> {
+        gm_options(self.cast.as_ref(), session)
+    }
+
+    pub(super) fn set_gm_actor(&mut self, session: Uuid, actor: Option<String>) {
+        if let Some(live) = &mut self.live
+            && live.id == session
+            && !live.stopping
+            && let Some(gm) = &mut live.gm_actor
+            && actor
+                .as_deref()
+                .is_none_or(|name| available(self.cast.as_ref(), session, name))
+        {
+            gm.set(actor, Instant::now());
+        }
+    }
+
+    fn refresh_gm_actor(&mut self) {
+        if let Some(live) = &mut self.live
+            && let Some(gm) = &mut live.gm_actor
+            && let Some(actor) = gm.current()
+            && !available(self.cast.as_ref(), live.id, actor)
+        {
+            gm.set(None, Instant::now());
+        }
+    }
+
+    pub(super) fn gm_actor_picker(&self, cx: &Context<Self>) -> Option<Div> {
+        let live = self.live.as_ref().filter(|live| !live.stopping)?;
+        let session = live.id;
+        let selected = live.gm_actor.as_ref()?.current();
+        let title = tr("GM Actor");
+        let caption = selected.map_or_else(|| title.to_owned(), |name| format!("{title} · {name}"));
+        let trigger = picker_button("gm-actor", caption.clone())
+            .aria_label(caption)
+            .min_w_0()
+            .when(selected.is_some(), |button| {
+                button.text_color(color(ACCENT))
+            });
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .min_w_0()
+                .max_w(px(235.))
+                .rounded_md()
+                .bg(color(PANEL))
+                .child(self.picker(Menu::GmActor(session), trigger, cx))
+                .when(selected.is_some(), |row| {
+                    row.child(
+                        tool_button("clear-gm-actor", "close.svg", tr("Clear GM actor"))
+                            .mr_1()
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.set_gm_actor(session, None);
+                                window.focus(&view.focus, cx);
+                                cx.notify();
+                            })),
+                    )
+                }),
+        )
+    }
+
     fn new_actor_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = field("", cx);
         window.focus(&name.focus_handle(cx), cx);
@@ -55,6 +175,7 @@ impl Desktop {
                 cx,
             )
         });
+        self.refresh_gm_actor();
     }
 
     pub(super) fn actor_action(
@@ -72,6 +193,7 @@ impl Desktop {
             cx,
         ) {
             self.cast = Some(cast);
+            self.refresh_gm_actor();
             self.error = None;
             self.menu = None;
             if action == "add" {
@@ -322,6 +444,41 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gm_choices_use_live_cast_even_while_reading_another_session() {
+        let live = Uuid::new_v4();
+        let old = Uuid::new_v4();
+        let cast = quill_core::actors::State {
+            actors: vec!["Mara".into(), "Briar".into(), "ash".into(), "GM".into()],
+            current: vec!["Mara".into()],
+            groups: BTreeMap::new(),
+            stages: BTreeMap::from([
+                (old, vec!["Mara".into()]),
+                (live, vec!["Briar".into(), "GM".into(), "ash".into()]),
+            ]),
+        };
+        assert_eq!(gm_options(Some(&cast), live), ["GM", "ash", "Briar"]);
+        assert!(!available(Some(&cast), live, "Mara"));
+        assert!(available(Some(&cast), live, "ash"));
+        assert_eq!(gm_options(None, live), ["GM"]);
+        assert!(available(None, live, "GM"));
+    }
+
+    #[test]
+    fn delayed_gm_phrases_keep_the_actor_at_voice_onset() {
+        let start = Instant::now();
+        let mut gm = GmActor::new(start);
+        gm.set(Some("Finch".into()), start + Duration::from_secs(1));
+        gm.set(Some("GM".into()), start + Duration::from_secs(5));
+        gm.set(None, start + Duration::from_secs(12));
+        assert_eq!(gm.current(), None);
+        assert_eq!(gm.at(0.5), None);
+        assert_eq!(gm.at(1.), Some("Finch"));
+        assert_eq!(gm.at(4.9), Some("Finch"));
+        assert_eq!(gm.at(5.), Some("GM"));
+        assert_eq!(gm.at(12.), None);
+    }
 
     #[test]
     fn current_cast_filters_both_kinds_of_section_without_losing_membership() {

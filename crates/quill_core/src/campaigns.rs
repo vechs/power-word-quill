@@ -35,6 +35,30 @@ pub struct Campaign {
 }
 
 impl Campaign {
+    /// Resolve the winning speaker's live role. Ordinary microphone labels
+    /// don't receive roster defaults, but a GM explicitly named "You" can
+    /// still select a role for local speech.
+    pub fn speech_actor<'a>(
+        &'a self,
+        speaker: &str,
+        gm_actor: Option<&'a str>,
+        use_defaults: bool,
+    ) -> Option<&'a str> {
+        if gm_actor.is_some()
+            && self
+                .gm
+                .as_ref()
+                .is_some_and(|gm| folded(gm) == folded(speaker))
+        {
+            return gm_actor;
+        }
+        if use_defaults {
+            self.default_actor(speaker)
+        } else {
+            None
+        }
+    }
+
     /// Look up the initial actor assignment for a speaker.
     pub fn default_actor(&self, speaker: &str) -> Option<&str> {
         let name = folded(speaker);
@@ -704,6 +728,34 @@ mod tests {
         let campaign = create(root, "Table One", "Server")?;
         assert!(create(root, "table one", "Server").is_err());
         assert_eq!(load(root)?, vec![campaign]);
+        Ok(())
+    }
+
+    #[test]
+    fn live_gm_actor_overrides_only_the_designated_speaker() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let mut campaign = create(dir.path(), "Library", "Club")?;
+        campaign
+            .default_actors
+            .insert("Robin".into(), "Narrator".into());
+        campaign.default_actors.insert("Sam".into(), "Mara".into());
+        assert_eq!(
+            campaign.speech_actor("Robin", Some("GM"), true),
+            Some("Narrator")
+        );
+        campaign.gm = Some("Robin".into());
+        assert_eq!(
+            campaign.speech_actor(" robin ", Some("Lark"), true),
+            Some("Lark")
+        );
+        assert_eq!(
+            campaign.speech_actor("Sam", Some("Lark"), true),
+            Some("Mara")
+        );
+        assert_eq!(campaign.speech_actor("Robin", None, true), Some("Narrator"));
+        assert_eq!(campaign.speech_actor("You", Some("Lark"), false), None);
+        campaign.gm = Some("You".into());
+        assert_eq!(campaign.speech_actor("You", Some("GM"), false), Some("GM"));
         Ok(())
     }
 

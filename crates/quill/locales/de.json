@@ -858,6 +858,8 @@
   "Ollama · local": "Ollama · lokal",
   "llama.cpp · local": "llama.cpp · lokal",
   "vLLM · local": "vLLM · lokal",
+  "GM Actor": "SL-Figur",
+  "Clear GM actor": "SL-Figur abwählen",
   "GM": "SL",
   "GM · {member}": "SL · {member}",
   "Remove speaker": "Sprecher entfernen",

@@ -78,7 +78,11 @@ pub enum Event {
     Microphone(bool),
     MicrophoneError(Option<String>),
     #[cfg_attr(not(feature = "live-whisper"), allow(dead_code))]
-    Text(Box<Line>, Option<String>),
+    Text {
+        line: Box<Line>,
+        dominant: Option<String>,
+        voiced_at: Option<f64>,
+    },
     Finished(Option<String>),
 }
 
@@ -1074,7 +1078,11 @@ fn decoder(plan: &Plan, events: &UnboundedSender<Event>) -> StorageResult<Decode
                 origin_line_id: None,
                 absorbed_ids: Vec::new(),
             };
-            let _ = events.send(Event::Text(Box::new(line), winner));
+            let _ = events.send(Event::Text {
+                line: Box::new(line),
+                dominant: winner,
+                voiced_at: Some(packet.metadata.voiced_at),
+            });
         }
     });
     if !ready_rx.recv().unwrap_or(false) {

@@ -858,6 +858,8 @@
   "Ollama · local": "Ollama · local",
   "llama.cpp · local": "llama.cpp · local",
   "vLLM · local": "vLLM · local",
+  "GM Actor": "Personaje del DJ",
+  "Clear GM actor": "Quitar el personaje del DJ",
   "GM": "DJ",
   "GM · {member}": "DJ · {member}",
   "Remove speaker": "Quitar hablante",

@@ -465,7 +465,15 @@ impl Desktop {
             .filter_map(|event| live.foundry.line(id, event))
             .collect();
         for line in lines {
-            self.handle_recording(id, media::Event::Text(Box::new(line), None), cx);
+            self.handle_recording(
+                id,
+                media::Event::Text {
+                    line: Box::new(line),
+                    dominant: None,
+                    voiced_at: None,
+                },
+                cx,
+            );
         }
     }
 

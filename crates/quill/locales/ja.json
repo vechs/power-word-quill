@@ -858,6 +858,8 @@
   "Ollama · local": "Ollama · ローカル",
   "llama.cpp · local": "llama.cpp · ローカル",
   "vLLM · local": "vLLM · ローカル",
+  "GM Actor": "GMのキャラクター",
+  "Clear GM actor": "GMのキャラクター選択を解除",
   "GM": "GM",
   "GM · {member}": "GM · {member}",
   "Remove speaker": "話者を削除",
