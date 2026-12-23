@@ -1,3 +1,5 @@
+pub mod learning;
+
 use crate::{archive, references::Library, StorageResult};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -70,6 +72,7 @@ pub struct Finding {
 pub struct Suggestion {
     original: Entry,
     replacement: String,
+    learned: Option<(String, String)>,
 }
 
 impl Suggestion {
@@ -182,6 +185,7 @@ pub fn scan(
     references: &Library,
 ) -> StorageResult<Vec<Finding>> {
     let reviewed = reviewed(folder)?;
+    let learned = learning::Matcher::load(folder);
     let names: HashSet<_> = roster.iter().map(|name| name_key(name)).collect();
     let actor_names: HashSet<_> = actors.iter().map(|name| name_key(name)).collect();
     let mut vocabulary = BTreeMap::new();
@@ -317,8 +321,11 @@ pub fn scan(
             .filter(|&&i| i != index)
             .flat_map(|&i| words[i].iter().map(String::as_str))
             .collect();
-        let mut suggestion = None;
+        let mut suggestion = learned.suggest(entry, current, &mut reasons);
         for (word, (start, original)) in current.iter().zip(terms(&entry.text)) {
+            if suggestion.is_some() {
+                break;
+            }
             let length = word.chars().count();
             if length < 5
                 || vocabulary.contains_key(word)
@@ -362,6 +369,7 @@ pub fn scan(
                     suggestion = Some(Suggestion {
                         original: entry.clone(),
                         replacement,
+                        learned: None,
                     });
                     reasons.push(format!(
                         "Possible campaign term: “{original}” → “{spelling}”"

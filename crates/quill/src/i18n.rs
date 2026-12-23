@@ -125,6 +125,16 @@ pub fn diagnostic(text: &str) -> String {
 
 pub fn review_reason(reason: &str) -> String {
     if let Some((original, spelling)) = reason
+        .strip_prefix("Learned spelling “")
+        .and_then(|s| s.strip_suffix('”'))
+        .and_then(|s| s.split_once("” → “"))
+    {
+        return tr_format!(
+            "Learned spelling “{original}” → “{spelling}”",
+            [original, spelling]
+        );
+    }
+    if let Some((original, spelling)) = reason
         .strip_prefix("Possible campaign term: “")
         .and_then(|s| s.strip_suffix('”'))
         .and_then(|s| s.split_once("” → “"))

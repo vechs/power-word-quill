@@ -146,6 +146,7 @@ fn purge(folder: &Path, targets: Vec<(Uuid, PathBuf)>) -> StorageResult<()> {
         .iter()
         .filter_map(|line| line_id(line, "audioSessionID"))
         .collect();
+    crate::review::learning::purge(folder, &sessions, &deleted)?;
     crate::assistant::discard(folder, &deleted);
     actors::forget(folder, &sessions)?;
     for (id, path) in targets {
