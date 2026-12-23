@@ -68,8 +68,8 @@ STUB
 
 # A new release needs no version-only commit. Keep the source checkout intact.
 (
-    mkdir -p "$scratch/version"/{Desktop/assets,Backend,Native,scripts}
-    for file in {Desktop,Backend}/Cargo.{toml,lock} Desktop/assets/windows.rc Native/Info.plist scripts/release-version.py; do
+    mkdir -p "$scratch/version"/{crates/quill/assets,crates/quill_core,platform/macos,scripts}
+    for file in crates/{quill,quill_core}/Cargo.{toml,lock} crates/quill/assets/windows.rc platform/macos/Info.plist scripts/release-version.py; do
         cp "$file" "$scratch/version/$file"
     done
     cd "$scratch/version"
@@ -78,9 +78,9 @@ STUB
     for bad in v1.2.3 01.2.3 1.2.65536 1.2.3-rc; do
         if python3 scripts/release-version.py --stamp "$bad" >/dev/null 2>&1; then exit 1; fi
     done
-    echo 'FILEVERSION 1,2,3,0' >> Desktop/assets/windows.rc
+    echo 'FILEVERSION 1,2,3,0' >> crates/quill/assets/windows.rc
     if python3 scripts/release-version.py --stamp 1.2.4 >/dev/null 2>&1; then exit 1; fi
-    grep -Fxq 'version = "1.23.456"' Desktop/Cargo.toml
+    grep -Fxq 'version = "1.23.456"' crates/quill/Cargo.toml
 )
 
 # Exercise the actual bootstrap offline, including an x64 Git Bash on ARM
@@ -130,26 +130,26 @@ if RUNNER_OS=Windows RUNNER_ARCH=X64 bash .github/scripts/prepare-runner.sh wind
 for target in macos-arm64 linux-{amd64,arm64} windows-{amd64,arm64}; do
     plan=$(bash .github/scripts/cache-plan.sh "$target")
     case "$target" in
-        macos-*) cargo=gpui-mac; library=native/libCallWhisper.dylib
-                 grep -Fxq 'Backend -> ../.build/rust' <<< "$plan"
-                 grep -Fxq 'Desktop -> ../.build/gpui-desktop' <<< "$plan" ;;
-        linux-*) cargo="$target/desktop-target"; library="$target/whisper/libCallWhisper.so" ;;
-        windows-*) cargo="$target/rust"; library="$target/native/Release/CallWhisper.dll"
-                   grep -Fxq ".build/$target/native/Release/CallWhisper.lib" <<< "$plan"
+        macos-*) cargo=gpui-mac; library=whisper-adapter/libCallWhisper.dylib
+                 grep -Fxq 'crates/quill_core -> ../../.build/rust' <<< "$plan"
+                 grep -Fxq 'crates/quill -> ../../.build/gpui-desktop' <<< "$plan" ;;
+        linux-*) cargo="$target/desktop-target"; library="$target/whisper-adapter/libCallWhisper.so" ;;
+        windows-*) cargo="$target/rust"; library="$target/whisper-adapter/Release/CallWhisper.dll"
+                   grep -Fxq ".build/$target/whisper-adapter/Release/CallWhisper.lib" <<< "$plan"
                    grep -Fxq ".build/$target/whisper.tar.gz" <<< "$plan"
                    grep -Fxq ".build/$target/ggml-small.en-q5_1.bin" <<< "$plan" ;;
     esac
-    grep -Fq "Desktop -> ../.build/$cargo" <<< "$plan"
+    grep -Fq "crates/quill -> ../../.build/$cargo" <<< "$plan"
     grep -Fxq ".build/$library" <<< "$plan"
 done
 if bash .github/scripts/cache-plan.sh all >/dev/null 2>&1; then exit 1; fi
 
 # Only an exact cache hit with the expected library may bypass compilation.
-mkdir -p "$scratch/scripts" "$scratch/.build/native"
+mkdir -p "$scratch/scripts" "$scratch/.build/whisper-adapter"
 cp scripts/build-mac-whisper.sh "$scratch/scripts/"
 export WHISPER_SOURCE="$scratch/fixture" CMAKE=false PWQ_NATIVE_CACHE_HIT=true
 if bash "$scratch/scripts/build-mac-whisper.sh"; then exit 1; fi
-echo fixture > "$scratch/.build/native/libCallWhisper.dylib"
+echo fixture > "$scratch/.build/whisper-adapter/libCallWhisper.dylib"
 bash "$scratch/scripts/build-mac-whisper.sh"
 if PWQ_NATIVE_CACHE_HIT=false bash "$scratch/scripts/build-mac-whisper.sh"; then exit 1; fi
 echo 'CI build scope, native host routing, cache paths and fallback passed.'

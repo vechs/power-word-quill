@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 target=${RUST_TARGET:-$(rustc -vV | awk '/^host:/{print $2}')}
-out=${1:-../../.build/linux-desktop-portable}
+out=${1:-../../../.build/linux-desktop-portable}
 mkdir -p "$out"
 cc=${CC:-cc}
 read -r -a includes <<< "${PIPEWIRE_CFLAGS:-$(pkg-config --cflags libpipewire-0.3)}"

@@ -35,7 +35,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 3:
         # Bypass legacy Windows PowerShell's non-UTF-8 pipeline encoding.
         metadata = json.loads(subprocess.check_output([
-            "cargo", "metadata", "--locked", "--manifest-path", "Desktop/Cargo.toml",
+            "cargo", "metadata", "--locked", "--manifest-path", "crates/quill/Cargo.toml",
             "--features", "live-whisper", "--filter-platform", sys.argv[2], "--format-version", "1",
         ]))
     else:

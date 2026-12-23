@@ -30,9 +30,9 @@ jobs:
       - name: Validate packaging metadata, runner routing and release gates
         run: |
           python3 scripts/release-version.py
-          shellcheck .github/scripts/*.sh Tests/Build/{ci,hosts}.sh
-          bash Tests/Build/hosts.sh
-          bash Tests/Build/ci.sh
+          shellcheck .github/scripts/*.sh tests/build/{ci,hosts}.sh
+          bash tests/build/hosts.sh
+          bash tests/build/ci.sh
       - name: Install the pinned Rust tools and Linux development headers
         run: |
           version=$(awk -F '"' '/^channel =/ {print $2}' vendor/gpui/rust-toolchain.toml)
@@ -43,7 +43,7 @@ jobs:
             pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libwayland-dev libvulkan-dev
       - name: Check formatting
         run: |
-          for crate in Backend Desktop Linux; do
+          for crate in crates/{quill_core,quill,wayland}; do
             cargo fmt --manifest-path "$crate/Cargo.toml" -- --check
           done
       - name: Cache check dependencies separately from release builds
@@ -51,15 +51,15 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
-            Backend -> ../.build/checks
-            Desktop -> ../.build/checks
-            Linux -> ../.build/checks
+            crates/quill_core -> ../../.build/checks
+            crates/quill -> ../../.build/checks
+            crates/wayland -> ../../.build/checks
           shared-key: pwq-checks-v1
           cache-bin: false
           save-if: ${{ github.event_name == 'push' }}
       - name: Type-check default features and lint all features
         run: |
-          for crate in Backend Linux Desktop; do
+          for crate in crates/{quill_core,wayland,quill}; do
             cargo check --manifest-path "$crate/Cargo.toml" --locked --all-targets
             cargo clippy --manifest-path "$crate/Cargo.toml" --locked --all-targets --all-features --no-deps -- \
               -D clippy::correctness -D clippy::suspicious

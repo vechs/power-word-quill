@@ -30,7 +30,7 @@
         whisper = pkgs.stdenv.mkDerivation {
           pname = "call-notes-whisper";
           version = "1.9.6";
-          src = ./Native;
+          src = ./adapters/whisper;
           nativeBuildInputs = with pkgs; [ cmake ninja shaderc python3 ];
           buildInputs = with pkgs; [ vulkan-headers vulkan-loader spirv-headers ];
           postUnpack = ''
@@ -53,15 +53,15 @@
         drivers = "/run/opengl-driver/lib:" + lib.makeLibraryPath libs;
         app = rust.buildRustPackage {
           pname = "power-word-quill";
-          version = (builtins.fromTOML (builtins.readFile ./Desktop/Cargo.toml)).package.version;
+          version = (builtins.fromTOML (builtins.readFile ./crates/quill/Cargo.toml)).package.version;
           src = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./Desktop ./Backend ./Linux ./vendor/gpui ];
+            fileset = lib.fileset.unions [ ./crates ./platform/linux/pipewire ./vendor/gpui ];
           };
-          cargoRoot = "Desktop";
-          buildAndTestSubdir = "Desktop";
+          cargoRoot = "crates/quill";
+          buildAndTestSubdir = "crates/quill";
           cargoLock = {
-            lockFile = ./Desktop/Cargo.lock;
+            lockFile = ./crates/quill/Cargo.lock;
             outputHashes."zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
           };
           nativeBuildInputs = with pkgs; [ pkg-config cmake makeWrapper ];
@@ -71,9 +71,9 @@
           buildFeatures = [ "live-whisper" ];
           checkFeatures = [ "live-whisper" ];
           postInstall = ''
-            install -Dm644 Desktop/assets/power-word-quill.svg "$out/share/icons/hicolor/scalable/apps/power-word-quill.svg"
-            install -Dm644 Desktop/assets/local.callnotes.discord.desktop "$out/share/applications/local.callnotes.discord.desktop"
-            bash Linux/Desktop/build-frames.sh "$TMPDIR/frames"
+            install -Dm644 crates/quill/assets/power-word-quill.svg "$out/share/icons/hicolor/scalable/apps/power-word-quill.svg"
+            install -Dm644 crates/quill/assets/local.callnotes.discord.desktop "$out/share/applications/local.callnotes.discord.desktop"
+            bash platform/linux/pipewire/build-frames.sh "$TMPDIR/frames"
             install -Dm755 "$TMPDIR/frames/call-notes-pipewire-frames" "$out/bin/tools/call-notes-pipewire-frames"
             wrapProgram "$out/bin/power-word-quill" \
               --prefix PATH : "${lib.makeBinPath tools}" \

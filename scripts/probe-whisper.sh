@@ -34,11 +34,11 @@ case "$profile" in
     *) echo "Set CALL_NOTES_WHISPER_BUILD to cpu, vulkan, cuda or rocm." >&2; exit 2 ;;
 esac
 
-native="$PWD/.build/whisper-probe-$profile"
-"$cmake" -S Native -B "$native" -DWHISPER_SOURCE="$source_dir" -DCMAKE_BUILD_TYPE=Release "${gpu_flags[@]}"
+native="$PWD/.build/whisper-probe-$profile/adapter"
+"$cmake" -S adapters/whisper -B "$native" -DWHISPER_SOURCE="$source_dir" -DCMAKE_BUILD_TYPE=Release "${gpu_flags[@]}"
 "$cmake" --build "$native" --parallel "${BUILD_JOBS:-8}"
 
 sep=$'\x1f'
 export CARGO_ENCODED_RUSTFLAGS="-L${sep}native=$native${sep}-l${sep}dylib=CallWhisper${sep}-C${sep}link-arg=-Wl,-rpath,$native"
-"$cargo" run --release --locked --manifest-path Backend/Cargo.toml --features whisper \
+"$cargo" run --release --locked --manifest-path crates/quill_core/Cargo.toml --features whisper \
     --example whisper-probe --target-dir "$native/rust" -- "$@"

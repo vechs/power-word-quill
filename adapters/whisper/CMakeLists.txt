@@ -42,7 +42,7 @@ if(APPLE)
 endif()
 
 if(WIN32)
-    # Export the exact interface used by Backend/src/whisper.rs. This includes
+    # Export the exact interface used by crates/quill_core/src/whisper.rs. This includes
     # seven C functions linked into the adapter from the static whisper library.
     target_sources(CallWhisper PRIVATE CallWhisper.def)
 endif()

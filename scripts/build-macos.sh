@@ -37,16 +37,16 @@ if [[ "$identity" == - ]]; then
 fi
 
 bash scripts/build-mac-whisper.sh
-export CALL_NOTES_WHISPER_LIB_DIR="$build/native"
+export CALL_NOTES_WHISPER_LIB_DIR="$build/whisper-adapter"
 MACOSX_DEPLOYMENT_TARGET=15.0 "$CARGO" build --release --locked --features live-whisper \
-    --manifest-path Desktop/Cargo.toml --target-dir "$build/gpui-mac"
+    --manifest-path crates/quill/Cargo.toml --target-dir "$build/gpui-mac"
 mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources}
 bash scripts/build-ffmpeg.sh "$app"
-cp Native/Info.plist "$app/Contents/"
-cp Desktop/assets/PowerWordQuill.icns "$app/Contents/Resources/"
-cp "$build/native/libCallWhisper.dylib" "$app/Contents/Frameworks/"
+cp platform/macos/Info.plist "$app/Contents/"
+cp crates/quill/assets/PowerWordQuill.icns "$app/Contents/Resources/"
+cp "$build/whisper-adapter/libCallWhisper.dylib" "$app/Contents/Frameworks/"
 cp "$upstream/LICENSE" "$app/Contents/Resources/Whisper-LICENSE.txt"
-"$CARGO" metadata --locked --manifest-path Desktop/Cargo.toml --features live-whisper \
+"$CARGO" metadata --locked --manifest-path crates/quill/Cargo.toml --features live-whisper \
     --filter-platform aarch64-apple-darwin --format-version 1 |
     python3 scripts/package-rust-licenses.py "$app/Contents/Resources/Licenses"
 if [[ ! -f "$app/Contents/Resources/ggml-small.en-q5_1.bin" ]] ||
@@ -58,7 +58,7 @@ rm -f -- "$app/Contents/Resources/Codex.pdf" "$app/Contents/MacOS/call-notes-med
 cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
 cp "$build/gpui-mac/release/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
 swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
-    Native/MacMedia.swift Native/AudioNormalizer.swift -o "$app/Contents/MacOS/power-word-quill-media"
+    platform/macos/MacMedia.swift platform/macos/AudioNormalizer.swift -o "$app/Contents/MacOS/power-word-quill-media"
 codesign --force --sign "$identity" --identifier local.powerwordquill.media "$app/Contents/MacOS/power-word-quill-media"
 codesign --force --sign "$identity" "$app/Contents/MacOS/ffmpeg"
 codesign --force --sign "$identity" "$app/Contents/Frameworks/libCallWhisper.dylib"

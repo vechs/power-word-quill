@@ -42,7 +42,7 @@ Get-CheckedFile 'ggml-small.en-q5_1.bin' 'https://huggingface.co/ggerganov/whisp
 & $tar -xzf "$work/whisper.tar.gz" -C $work
 if ($LASTEXITCODE) { throw 'Cannot unpack whisper.cpp' }
 $source = Join-Path $work 'whisper.cpp-1.9.6'
-$native = Join-Path $work 'native/Release'
+$native = Join-Path $work 'whisper-adapter/Release'
 $dll = Join-Path $native 'CallWhisper.dll'
 $lib = Join-Path $native 'CallWhisper.lib'
 if ($env:PWQ_NATIVE_CACHE_HIT -ne 'true' -or
@@ -52,19 +52,19 @@ if ($env:PWQ_NATIVE_CACHE_HIT -ne 'true' -or
     # Visual Studio ClangCL toolset to keep the DLL portable across ARM CPUs.
     $toolset = @()
     if ($Arch -eq 'arm64') { $toolset = @('-T', 'ClangCL') }
-    cmake -S Native -B "$work/native" -A $cmakeArch @toolset "-DWHISPER_SOURCE=$source" -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
+    cmake -S adapters/whisper -B "$work/whisper-adapter" -A $cmakeArch @toolset "-DWHISPER_SOURCE=$source" -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
     if ($LASTEXITCODE) { throw 'Cannot configure Whisper' }
-    cmake --build "$work/native" --config Release --target CallWhisper
+    cmake --build "$work/whisper-adapter" --config Release --target CallWhisper
     if ($LASTEXITCODE) { throw 'Cannot build Whisper' }
 }
 $exports = & dumpbin.exe /nologo /exports $dll
 if ($LASTEXITCODE) { throw 'Cannot inspect Whisper exports' }
-foreach ($symbol in (Get-Content Native/CallWhisper.def | Select-Object -Skip 2)) {
+foreach ($symbol in (Get-Content adapters/whisper/CallWhisper.def | Select-Object -Skip 2)) {
     $symbol = $symbol.Trim()
     if ($symbol -and !($exports -cmatch "\s$symbol(\s|$)")) { throw "Missing Whisper export $symbol" }
 }
 $env:POWER_WORD_QUILL_WINDOWS_RESOURCE = "$work/quill.res"
-Push-Location Desktop/assets
+Push-Location crates/quill/assets
 try {
     rc.exe /nologo /fo $env:POWER_WORD_QUILL_WINDOWS_RESOURCE windows.rc
     if ($LASTEXITCODE) { throw 'Cannot compile the application icon and version information' }
@@ -81,7 +81,7 @@ if (!$env:GPUI_FXC_PATH -and $env:WindowsSdkVerBinPath) {
         }
     }
 }
-cargo build --locked --manifest-path Desktop/Cargo.toml --features live-whisper --release --target $rustTarget --target-dir "$work/rust"
+cargo build --locked --manifest-path crates/quill/Cargo.toml --features live-whisper --release --target $rustTarget --target-dir "$work/rust"
 if ($LASTEXITCODE) { throw 'Cannot build the desktop' }
 # Never package stale notices or files from an already extracted installation.
 $stage = Join-Path $work ([guid]::NewGuid().ToString())

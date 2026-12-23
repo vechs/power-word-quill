@@ -58,12 +58,12 @@ check_macos() {
     fi
     # Only inspect the status protocol. Never request grants during a build check.
     "$helper" permissions | python3 -c '
-    import json, sys
-    access = json.load(sys.stdin)
-    if set(access) != {"microphone"} or not all(isinstance(v, bool) for v in access.values()):
-        raise SystemExit("Invalid microphone permission response")
-    '
-    cmp Desktop/assets/PowerWordQuill.icns "$app/Contents/Resources/PowerWordQuill.icns"
+import json, sys
+access = json.load(sys.stdin)
+if set(access) != {"microphone"} or not isinstance(access["microphone"], bool):
+    raise SystemExit("Invalid microphone permission response")
+'
+    cmp crates/quill/assets/PowerWordQuill.icns "$app/Contents/Resources/PowerWordQuill.icns"
     for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/power-word-quill-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
         [[ $(lipo -archs "$binary") == arm64 ]] || { echo "Expected only arm64 in $binary" >&2; exit 1; }
     done
@@ -146,8 +146,8 @@ PYTHON
             exit 1
         fi
     done
-    cmp Desktop/assets/power-word-quill.svg "$pkg/power-word-quill.svg"
-    cmp Desktop/assets/local.callnotes.discord.desktop "$pkg/local.callnotes.discord.desktop"
+    cmp crates/quill/assets/power-word-quill.svg "$pkg/power-word-quill.svg"
+    cmp crates/quill/assets/local.callnotes.discord.desktop "$pkg/local.callnotes.discord.desktop"
     echo "$model_hash  $pkg/models/ggml-small.en-q5_1.bin" | shasum -a 256 -c -
     executable="$pkg/power-word-quill"
 }

@@ -104,7 +104,7 @@ jobs:
         if: vars.PWQ_CLEAN_BUILD != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: pwq-native-v2-${{ matrix.runner }}-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ hashFiles('scripts/**', 'Native/CallWhisper.*', 'Native/CMakeLists.txt', 'Native/split-shaders.py') }}
+          key: pwq-native-v2-${{ matrix.runner }}-${{ matrix.target }}-${{ steps.plan.outputs.tools }}-${{ hashFiles('scripts/**', 'adapters/whisper/CallWhisper.*', 'adapters/whisper/CMakeLists.txt', 'adapters/whisper/split-shaders.py') }}
           path: ${{ steps.plan.outputs.native }}
       - name: Cache Cargo registry and compiled dependencies
         id: rust
@@ -121,7 +121,7 @@ jobs:
         if: matrix.target == 'macos-arm64' && vars.PWQ_CLEAN_BUILD != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: pwq-tests-v1-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('Backend/Cargo.lock', 'Desktop/Cargo.lock') }}
+          key: pwq-tests-v1-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}-${{ hashFiles('crates/quill_core/Cargo.lock', 'crates/quill/Cargo.lock') }}
           path: |
             .build/gpui-desktop/debug/incremental
             .build/rust/debug/incremental
@@ -132,15 +132,15 @@ jobs:
         run: |
           export CARGO_INCREMENTAL=1
           bash scripts/build-mac-whisper.sh
-          bash Tests/Microphone/check.sh
-          cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop
-          cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
-          cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
+          bash tests/microphone/check.sh
+          cargo test --locked --manifest-path crates/quill/Cargo.toml --target-dir .build/gpui-desktop
+          cargo test --locked --manifest-path crates/quill_core/Cargo.toml --target-dir .build/rust
+          cargo test --locked --manifest-path crates/quill_core/Cargo.toml --target-dir .build/rust streamable_http_auth_scope_and_lifecycle -- --ignored
       - name: Test the native PipeWire frame reader
         if: runner.os == 'Linux'
         run: |
           mkdir -p .build
-          rustc --edition 2024 --test Linux/Desktop/pipewire-frames.rs -o .build/test-frames
+          rustc --edition 2024 --test platform/linux/pipewire/pipewire-frames.rs -o .build/test-frames
           .build/test-frames
       - name: Build the Unix release archive
         if: runner.os != 'Windows'
@@ -156,7 +156,7 @@ jobs:
         run: ./scripts/build-windows.ps1 -Arch ($env:TARGET -replace '^windows-', '')
       - name: Verify and launch the packaged executable without opening the UI
         run: |
-          bash Tests/Build/check.sh dist "$TARGET"
+          bash tests/build/check.sh dist "$TARGET"
           cat dist/power-word-quill-"$TARGET".*.sha256 >> "$GITHUB_STEP_SUMMARY"
       - name: Report cache hits
         if: always() && steps.plan.outcome == 'success' && vars.PWQ_CLEAN_BUILD != 'true'

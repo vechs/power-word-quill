@@ -1365,7 +1365,7 @@ mod tests {
 
     #[cfg(all(target_os = "macos", feature = "live-whisper"))]
     #[test]
-    #[ignore = "Requires the recorded fixture prepared by Tests/Microphone/check.sh"]
+    #[ignore = "Requires the recorded fixture prepared by tests/microphone/check.sh"]
     fn recorded_microphone_pipeline() -> StorageResult<()> {
         use call_notes_backend::whisper::{Acceleration, Whisper};
         let input = std::fs::read(std::env::var("PWQ_FIXTURE_PCM")?)?;

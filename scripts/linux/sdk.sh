@@ -78,5 +78,5 @@ extract_deb "p/pipewire/$pw_lib" \
 # by the frame helper. Its own dependencies resolve on the Linux host.
 PIPEWIRE_CFLAGS="-I$sdk/$pw_dev/usr/include/pipewire-0.3 -I$sdk/$spa_dev/usr/include/spa-0.2" \
 PIPEWIRE_LIBS="-Wl,--allow-shlib-undefined $sdk/$pw_lib/usr/lib/$MACHINE-linux-gnu/libpipewire-0.3.so.0" \
-    bash Linux/Desktop/build-frames.sh "$WORK/frames"
+    bash platform/linux/pipewire/build-frames.sh "$WORK/frames"
 cp "$WORK/frames/call-notes-pipewire-frames" "$PKG/tools/"

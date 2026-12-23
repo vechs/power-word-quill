@@ -41,33 +41,33 @@ def field(file, pattern, old, new):
 
 
 manifest = r'^\[package\]\s+name = "[^"]+"\s+version = "([^"]+)"$'
-match = re.search(manifest, (root / "Desktop/Cargo.toml").read_text(encoding="utf-8"), re.M)
+match = re.search(manifest, (root / "crates/quill/Cargo.toml").read_text(encoding="utf-8"), re.M)
 if not match:
-    raise SystemExit("Missing package version in Desktop/Cargo.toml")
+    raise SystemExit("Missing package version in crates/quill/Cargo.toml")
 current = validate(match[1])
 version = validate(args.stamp) if args.stamp is not None else current
 if args.expected is not None and current != args.expected:
     parser.error(f"expected {args.expected}, found {current}")
 
-for crate in ("Desktop", "Backend"):
+for crate in ("crates/quill", "crates/quill_core"):
     field(f"{crate}/Cargo.toml", manifest, current, version)
     packages = ["call_notes_backend"]
-    if crate == "Desktop":
+    if crate == "crates/quill":
         packages.append("power-word-quill")
     for name in packages:
         field(f"{crate}/Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 
-plist = "Native/Info.plist"
+plist = "platform/macos/Info.plist"
 field(plist, r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", current, version)
 if plistlib.loads(updates[root / plist].encode())["CFBundleShortVersionString"] != version:
     parser.error("unexpected macOS bundle version")
 for key in ("FILEVERSION", "PRODUCTVERSION"):
     field(
-        "Desktop/assets/windows.rc", rf"^{key} (.+)$",
+        "crates/quill/assets/windows.rc", rf"^{key} (.+)$",
         current.replace(".", ",") + ",0", version.replace(".", ",") + ",0",
     )
 for key in ("ProductVersion", "FileVersion"):
-    field("Desktop/assets/windows.rc", rf'VALUE "{key}", "([^"]+)"', current, version)
+    field("crates/quill/assets/windows.rc", rf'VALUE "{key}", "([^"]+)"', current, version)
 
 # Validate every field before changing any file. Normal builds stay read-only.
 if version != current:

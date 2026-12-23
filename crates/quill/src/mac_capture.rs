@@ -67,7 +67,7 @@ struct Share {
 static ACTIVE: Mutex<Option<Share>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
-// Matches Event in Native/MacCapture.swift. Swift calls synchronously with
+// Matches Event in platform/macos/MacCapture.swift. Swift calls synchronously with
 // borrowed bytes. Never retain them or block the media queues waiting for OCR.
 extern "C" fn receive(id: u64, subscription: u64, event: i32, data: *const u8, count: usize) {
     let Ok(mut slot) = ACTIVE.lock() else { return };

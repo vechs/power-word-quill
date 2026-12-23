@@ -610,7 +610,7 @@ mod tests {
     // The external loopback fixture has a short-lived test certificate. Trust
     // that one certificate only here, never in the application or system store.
     #[test]
-    #[ignore = "run via Tests/Foundry/relay.py with the companion repo"]
+    #[ignore = "run via tests/foundry/relay.py with the companion repo"]
     fn relay_tls() -> StorageResult<()> {
         use rustls::{
             pki_types::{pem::PemObject, CertificateDer},

@@ -6,12 +6,12 @@ case "$1" in
     macos-arm64)
         cat <<'PLAN'
 workspaces<<END
-Desktop -> ../.build/gpui-mac
-Desktop -> ../.build/gpui-desktop
-Backend -> ../.build/rust
+crates/quill -> ../../.build/gpui-mac
+crates/quill -> ../../.build/gpui-desktop
+crates/quill_core -> ../../.build/rust
 END
 native<<END
-.build/native/libCallWhisper.dylib
+.build/whisper-adapter/libCallWhisper.dylib
 .build/ffmpeg-sources
 .build/ffmpeg/*/config.sha256
 .build/ffmpeg/*/ffmpeg-*/ffmpeg
@@ -25,20 +25,20 @@ PLAN
         ;;
     linux-amd64|linux-arm64)
         cat <<PLAN
-workspaces=Desktop -> ../.build/$1/desktop-target
+workspaces=crates/quill -> ../../.build/$1/desktop-target
 native<<END
 .build/linux-downloads
-.build/$1/whisper/libCallWhisper.so
+.build/$1/whisper-adapter/libCallWhisper.so
 END
 PLAN
         ;;
     windows-amd64|windows-arm64)
         base=".build/$1"
         cat <<PLAN
-workspaces=Desktop -> ../$base/rust
+workspaces=crates/quill -> ../../$base/rust
 native<<END
-$base/native/Release/CallWhisper.dll
-$base/native/Release/CallWhisper.lib
+$base/whisper-adapter/Release/CallWhisper.dll
+$base/whisper-adapter/Release/CallWhisper.lib
 END
 model<<END
 $base/whisper.tar.gz

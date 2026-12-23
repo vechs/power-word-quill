@@ -65,15 +65,15 @@ cargo_key=$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')
 triple="$machine-w64-mingw32"
 export "CC_$key=$triple-clang" "CXX_$key=$triple-clang++"
 export "AR_$key=llvm-ar" "RC_$key=$base/$llvm/bin/llvm-rc"
-export CALL_NOTES_WHISPER_LIB_DIR="$work/native"
-if [[ ${PWQ_NATIVE_CACHE_HIT:-} != true || ! -s "$work/native/libCallWhisper.dll" || ! -s "$work/native/libCallWhisper.dll.a" ]]; then
-    "$CMAKE" -S Native -B "$work/native" -G Ninja \
+export CALL_NOTES_WHISPER_LIB_DIR="$work/whisper-adapter"
+if [[ ${PWQ_NATIVE_CACHE_HIT:-} != true || ! -s "$work/whisper-adapter/libCallWhisper.dll" || ! -s "$work/whisper-adapter/libCallWhisper.dll.a" ]]; then
+    "$CMAKE" -S adapters/whisper -B "$work/whisper-adapter" -G Ninja \
         -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR="$machine" \
         -DCMAKE_C_COMPILER="$triple-clang" -DCMAKE_CXX_COMPILER="$triple-clang++" \
         -DCMAKE_RC_COMPILER="$triple-windres" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_SHARED_LINKER_FLAGS=-static -DWHISPER_SOURCE="$WHISPER_SOURCE" \
         -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
-    "$CMAKE" --build "$work/native" --target CallWhisper --parallel "$BUILD_JOBS"
+    "$CMAKE" --build "$work/whisper-adapter" --target CallWhisper --parallel "$BUILD_JOBS"
 fi
 
 linker="$work/windows-clang"
@@ -85,22 +85,22 @@ export "CARGO_TARGET_${cargo_key}_RUSTFLAGS=--sysroot $sysroot -C link-self-cont
 # Embed the Explorer icon and product metadata. Keep identical resources
 # untouched so Cargo can reuse the release binary on subsequent builds.
 export POWER_WORD_QUILL_WINDOWS_RESOURCE="$work/quill.o"
-(cd Desktop/assets && "$triple-windres" -i windows.rc -O coff -o "$stage/quill.o")
+(cd crates/quill/assets && "$triple-windres" -i windows.rc -O coff -o "$stage/quill.o")
 cmp -s "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE" || cp "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE"
 export CARGO_TARGET_DIR="$work/rust"
-"$CARGO" build --release --locked --manifest-path Desktop/Cargo.toml --features live-whisper --target "$target"
+"$CARGO" build --release --locked --manifest-path crates/quill/Cargo.toml --features live-whisper --target "$target"
 
 pkg="$stage/$name"
 mkdir -p "$pkg"/{models,licenses}
 cp "$CARGO_TARGET_DIR/$target/release/power-word-quill.exe" "$pkg/"
-cp "$work/native/libCallWhisper.dll" "$pkg/CallWhisper.dll"
+cp "$work/whisper-adapter/libCallWhisper.dll" "$pkg/CallWhisper.dll"
 cp "$WHISPER_MODEL" "$pkg/models/"
 cp "$WHISPER_SOURCE/LICENSE" "$pkg/licenses/Whisper.txt"
 cp "$base/$llvm/LICENSE.TXT" "$pkg/licenses/LLVM.txt"
 cp vendor/gpui/LICENSE-APACHE "$pkg/licenses/GPUI.txt"
 cp README.md "$pkg/"
 printf '%s\n' "$PWQ_VERSION" > "$pkg/VERSION"
-"$CARGO" metadata --locked --manifest-path Desktop/Cargo.toml --features live-whisper \
+"$CARGO" metadata --locked --manifest-path crates/quill/Cargo.toml --features live-whisper \
     --filter-platform "$target" --format-version 1 |
     python3 scripts/package-rust-licenses.py "$pkg/licenses"
 
@@ -111,7 +111,7 @@ if grep -Ei 'Name: (libgcc|libunwind|libwinpthread|libstdc|libc\+\+)' "$stage/im
     exit 1
 fi
 llvm-readobj --coff-exports "$pkg/CallWhisper.dll" | awk '/Name: /{print $2}' | sort > "$stage/exports"
-awk 'NR>2 && NF {print $1}' Native/CallWhisper.def | sort > "$stage/required"
+awk 'NR>2 && NF {print $1}' adapters/whisper/CallWhisper.def | sort > "$stage/required"
 diff -u "$stage/required" "$stage/exports"
 (cd "$stage" && zip -qr "$name.zip" "$name" && unzip -tq "$name.zip" && "${sha256[@]}" "$name.zip" > "$name.zip.sha256")
 mv "$stage/$name.zip" "$stage/$name.zip.sha256" dist/

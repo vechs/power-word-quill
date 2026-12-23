@@ -1,7 +1,5 @@
 .build/
-/Backend/target/
-/Desktop/target/
-/Linux/target/
+/crates/*/target/
 /result
 dist/
 .DS_Store

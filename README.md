@@ -40,7 +40,7 @@ In **Settings → General**, choose English, Deutsch, Français, Español, 简�
 
 Use **Accessibility** in the same tab for high contrast in light or dark mode, larger dialogue in transcripts and Review Queue, reduced motion, and notices that stay visible until dismissed or replaced. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
 
-The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [Desktop/locales](Desktop/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked --manifest-path Desktop/Cargo.toml i18n` and rebuild to see changes.
+The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [crates/quill/locales](crates/quill/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked --manifest-path crates/quill/Cargo.toml i18n` and rebuild to see changes.
 
 ### Appearance and window controls
 
@@ -341,7 +341,7 @@ Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Inst
 
 ### GitHub Actions
 
-**Desktop checks** runs on every pull request and again on pushes to `main`, including merges. One Ubuntu job checks version metadata, shell scripts, host routing, release rules and Rust formatting. It runs locked `cargo check` with default features and Clippy with all features across Backend, Linux and Desktop, including tests and examples. Correctness and suspicious-code lints fail the job. These checks can compile dependencies, build scripts and procedural macros. They skip application linking, packaging and release uploads.
+**Desktop checks** runs on every pull request and again on pushes to `main`, including merges. One Ubuntu job checks version metadata, shell scripts, host routing, release rules and Rust formatting. It runs locked `cargo check` with default features and Clippy with all features across the three Rust crates, including tests and examples. Correctness and suspicious-code lints fail the job. These checks can compile dependencies, build scripts and procedural macros. They skip application linking, packaging and release uploads.
 
 **Desktop release** runs on creation of a numeric `X.Y.Z` tag. After merging, fetch the current branch and tag the commit to publish. For example, to release the latest `main` as `0.5.3` if that version is unused, run
 
@@ -368,6 +368,20 @@ Each runner verifies its archive and starts the unpacked app with `--version` be
 CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Each target reports cache hits. To bypass cache reads and writes, set the Actions repository variable `PWQ_CLEAN_BUILD` to `true` before rerunning the workflow and remove it afterwards. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
 
 After tests and all five checksum checks pass, the publish job verifies that the tag is unchanged and the commit is still on `main` before creating a GitHub Release with the five archives and five SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
+
+## Source layout
+
+| Path | Responsibility |
+| --- | --- |
+| [crates/quill](crates/quill) | Shared GPUI app, media pipeline, platform bindings, assets and translations |
+| [crates/quill_core](crates/quill_core) | Portable transcription, campaign storage, review and integrations |
+| [crates/wayland](crates/wayland) | Linux screen sharing through the desktop portal and its command-line probe |
+| [platform/macos](platform/macos) | Swift capture and media helpers and app metadata |
+| [platform/linux/pipewire](platform/linux/pipewire) | PipeWire frame reader used with the Wayland portal |
+| [adapters/whisper](adapters/whisper) | Shared C++ bridge to whisper.cpp and its CMake project |
+| [tests](tests) | Build, microphone and Foundry integration checks |
+
+Each Rust crate has its own manifest and lockfile. Windows capture and playback live in [windows_media.rs](crates/quill/src/windows_media.rs). The pinned GPUI source stays in [vendor/gpui](vendor/README.md).
 
 ## Build
 
@@ -405,7 +419,7 @@ rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 ./scripts/build.sh all
 ```
 
-Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash Tests/Build/check.sh` to verify the archives.
+Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash tests/build/check.sh` to verify the archives.
 
 ## Mac signing
 
@@ -432,8 +446,8 @@ Launch with `open "dist/macos-arm64/Power Word Quill.app"`. For an isolated libr
 After building `macos-arm64`, run these checks in the same shell. They use recorded speech, the Swift audio normalizer, the desktop's Rust speech gate and the packaged Whisper adapter. They require no microphone access or Discord call.
 
 ```sh
-bash Tests/Microphone/check.sh
-bash Tests/Microphone/check.sh --metal
+bash tests/microphone/check.sh
+bash tests/microphone/check.sh --metal
 ```
 
 ## Portability
@@ -443,11 +457,11 @@ The default backend build uses the platform Documents directory and requires nei
 Run the backend and shared desktop checks from the repository root with Rust 1.100.0. On macOS you can use the development shell described [above](#build).
 
 ```sh
-cargo test --locked --manifest-path Backend/Cargo.toml --target-dir .build/rust
-cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop
+cargo test --locked --manifest-path crates/quill_core/Cargo.toml --target-dir .build/rust
+cargo test --locked --manifest-path crates/quill/Cargo.toml --target-dir .build/gpui-desktop
 ```
 
-The default suites skip two integration tests that open local sockets. The [contributor guide](AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash Tests/Build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
+The default suites skip two integration tests that open local sockets. The [contributor guide](AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
 ### Linux Wayland desktop
 
@@ -490,7 +504,7 @@ nix build .
 ./result/bin/power-word-quill
 # For development
 nix develop
-cargo test --locked --manifest-path Desktop/Cargo.toml
+cargo test --locked --manifest-path crates/quill/Cargo.toml
 ```
 
 The running desktop still provides the Wayland socket, fonts, GPU driver, D-Bus session, PipeWire, WirePlumber and a portal backend matching the compositor. Enable `hardware.graphics`, `services.pipewire` and `xdg.portal` in the NixOS configuration if the desktop module hasn't already enabled them. GNOME normally supplies its own portal. On a tiling desktop configure the backend for the actual compositor. If it only advertises display capture, select the screen with the Discord roster visible.
@@ -521,9 +535,9 @@ For Home Manager, use `quill.homeManagerModules.default` with your Home Manager 
 Run the screen picker probe from the Wayland session with Cargo. It checks that the portal can open a PipeWire video stream and then closes the session.
 
 ```sh
-cargo run --locked --manifest-path Linux/Cargo.toml -- --list
-cargo run --locked --manifest-path Linux/Cargo.toml -- --window
-cargo run --locked --manifest-path Linux/Cargo.toml -- --display
+cargo run --locked --manifest-path crates/wayland/Cargo.toml -- --list
+cargo run --locked --manifest-path crates/wayland/Cargo.toml -- --window
+cargo run --locked --manifest-path crates/wayland/Cargo.toml -- --display
 ```
 
 On Linux, the Whisper probe builds with Vulkan by default. It requires Cargo, CMake, a C/C++ toolchain and the Vulkan development tools, including `glslc`. Set `CALL_NOTES_WHISPER_BUILD=cpu` for a CPU-only build. A CUDA build for the GTX 1080 Ti requires a Pascal-compatible CUDA 12 toolchain with `CUDAARCHS=61`. A ROCm build for the RX 9070 XT requires a compatible HIP toolchain for `gfx1201`. Intel integrated graphics use the Vulkan build with the Mesa Intel driver when supported by the installed stack.

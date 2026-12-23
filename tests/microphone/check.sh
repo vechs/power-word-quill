@@ -5,10 +5,10 @@ cd "$(dirname "$0")/../.."
 case ${1:-} in
     "") export PWQ_FIXTURE_BACKEND=cpu ;;
     --metal) export PWQ_FIXTURE_BACKEND=metal ;;
-    *) echo "Usage: bash Tests/Microphone/check.sh [--metal]" >&2; exit 2 ;;
+    *) echo "Usage: bash tests/microphone/check.sh [--metal]" >&2; exit 2 ;;
 esac
 export PWQ_FIXTURE_MODEL="$PWD/.build/ggml-small.en-q5_1.bin"
-export CALL_NOTES_WHISPER_LIB_DIR="$PWD/.build/native"
+export CALL_NOTES_WHISPER_LIB_DIR="$PWD/.build/whisper-adapter"
 test -f "$CALL_NOTES_WHISPER_LIB_DIR/libCallWhisper.dylib" || {
     echo "Build macos-arm64 first." >&2
     exit 1
@@ -17,8 +17,8 @@ scratch=$(mktemp -d "$PWD/.build/mic-fixture.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export PWQ_FIXTURE_PCM="$scratch/speech.pcm"
 swiftc -target arm64-apple-macosx15.0 -module-cache-path .build/swift \
-    Native/AudioNormalizer.swift Tests/Microphone/main.swift -o "$scratch/convert"
+    platform/macos/AudioNormalizer.swift tests/microphone/main.swift -o "$scratch/convert"
 "$scratch/convert" "$PWQ_FIXTURE_PCM"
 export DYLD_LIBRARY_PATH="$CALL_NOTES_WHISPER_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-cargo test --locked --manifest-path Desktop/Cargo.toml --target-dir .build/gpui-desktop \
+cargo test --locked --manifest-path crates/quill/Cargo.toml --target-dir .build/gpui-desktop \
     --features live-whisper recorded_microphone_pipeline -- --ignored
