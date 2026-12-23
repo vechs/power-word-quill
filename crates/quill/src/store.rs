@@ -13,7 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
-pub const DEFAULT_MCP_PORT: u16 = 8080;
+pub const DEFAULT_MCP_PORT: u16 = 8800;
 
 const SWIFT_EPOCH: f64 = 978_307_200.0;
 
@@ -110,8 +110,7 @@ pub struct Settings {
     pub assistant_history: bool,
     pub assistant_references: bool,
     pub assistant_tool_limit: usize,
-    pub sol_review_cents: u64,
-    pub sol_monthly_cents: u64,
+    pub local_ports: BTreeMap<String, u16>,
     pub mcp_port: u16,
     pub mcp_enabled: bool,
     pub shift_submits: bool,
@@ -156,8 +155,7 @@ impl Default for Settings {
             assistant_history: false,
             assistant_references: true,
             assistant_tool_limit: quill_core::assistant::DEFAULT_TOOL_LIMIT,
-            sol_review_cents: 0,
-            sol_monthly_cents: 0,
+            local_ports: BTreeMap::new(),
             mcp_port: DEFAULT_MCP_PORT,
             mcp_enabled: false,
             shift_submits: false,
@@ -1355,9 +1353,18 @@ mod tests {
     fn mcp_default_and_migration_do_not_start_a_disabled_listener() -> StorageResult<()> {
         for old in [Value::Null, json!({}), json!({"mcpPort":0})] {
             let settings = Settings::decode(old)?;
-            assert_eq!(settings.mcp_port, 8080);
+            assert_eq!(settings.mcp_port, 8800);
             assert_eq!(settings.listener_port(), 0);
         }
+        let saved = Settings::decode(
+            json!({"mcpPort":8080,"mcpEnabled":false,"localPorts":{"ollama":11435,"llama.cpp":8081,"vllm":8001}}),
+        )?;
+        let restored = Settings::decode(serde_json::to_value(saved)?)?;
+        assert_eq!(restored.mcp_port, 8080);
+        assert_eq!(restored.listener_port(), 0);
+        assert_eq!(restored.local_ports["ollama"], 11435);
+        assert_eq!(restored.local_ports["llama.cpp"], 8081);
+        assert_eq!(restored.local_ports["vllm"], 8001);
         let mut settings = Settings::decode(json!({"mcpPort":8765}))?;
         assert_eq!(settings.listener_port(), 8765);
         settings.mcp_enabled = false;
@@ -1367,7 +1374,7 @@ mod tests {
         restored.mcp_enabled = true;
         restored.set_mcp_port(0);
         assert_eq!(restored.listener_port(), 0);
-        assert_eq!(restored.mcp_port, 8080);
+        assert_eq!(restored.mcp_port, 8800);
         Ok(())
     }
 

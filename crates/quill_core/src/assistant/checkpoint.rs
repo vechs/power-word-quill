@@ -50,6 +50,20 @@ impl Checkpoint {
             related,
             active,
         ))?;
+        // Keep existing receipts valid when a default port is saved explicitly.
+        let common = match super::LOCAL_SERVERS
+            .iter()
+            .find(|&&(id, _)| input["provider"] == id)
+        {
+            Some(&(_, default))
+                if input["localPort"]
+                    .as_u64()
+                    .is_some_and(|p| p != u64::from(default)) =>
+            {
+                hash(&(&common, &input["localPort"]))?
+            }
+            _ => common,
+        };
         let rows = selected
             .iter()
             .map(hash)

@@ -10,8 +10,6 @@ pub(super) enum SettingsPage {
     Audio,
     Discord,
     Assistant,
-    Budgets,
-    Mcp,
 }
 
 impl SettingsPage {
@@ -23,8 +21,6 @@ impl SettingsPage {
             Self::Audio => tr("Audio"),
             Self::Discord => "Discord",
             Self::Assistant => tr("Assistant"),
-            Self::Budgets => tr("Budgets"),
-            Self::Mcp => "MCP",
         }
     }
     pub fn id(self) -> &'static str {
@@ -35,8 +31,6 @@ impl SettingsPage {
             Self::Audio => "audio-fields",
             Self::Discord => "discord-fields",
             Self::Assistant => "assistant-fields",
-            Self::Budgets => "budget-fields",
-            Self::Mcp => "mcp-fields",
         }
     }
 }
@@ -295,8 +289,6 @@ impl Desktop {
                             SettingsPage::Audio,
                             SettingsPage::Discord,
                             SettingsPage::Assistant,
-                            SettingsPage::Budgets,
-                            SettingsPage::Mcp,
                         ]
                         .into_iter()
                         .map(|tab| {
@@ -371,10 +363,12 @@ impl Desktop {
             forward,
             backward,
             assistant_model,
+            local_ports,
             mcp_port,
             custom_fields,
             recorder,
             draft,
+            ..
         }) = &self.dialog
         else {
             return div();
@@ -524,9 +518,7 @@ impl Desktop {
                     )
                     .child(label(tr("Applies while the ignore list has names.")).whitespace_normal()),
             ),
-            SettingsPage::Assistant => self.assistant_settings(draft, assistant_model, cx),
-            SettingsPage::Budgets => self.budget_settings(draft, cx),
-            SettingsPage::Mcp => self.mcp_settings(mcp_port, cx),
+            SettingsPage::Assistant => self.assistant_settings(draft, assistant_model, local_ports, mcp_port, cx).child(self.mcp_settings(mcp_port, cx)),
         }
     }
 

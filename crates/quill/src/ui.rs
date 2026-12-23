@@ -165,7 +165,9 @@ enum Dialog {
         ignored: Field,
         forward: Field,
         assistant_model: Field,
+        local_ports: BTreeMap<String, Field>,
         mcp_port: Field,
+        _port_changes: Vec<Subscription>,
         backward: Field,
         custom_fields: Box<theme::ColourFields>,
         draft: Box<Settings>,
@@ -1358,6 +1360,26 @@ impl Desktop {
     fn settings_at(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
         self.menu = None;
         self.assistant.key_status = None;
+        let mut changes = Vec::new();
+        let mut port_field = |port: u16| {
+            let input = field(port.to_string(), cx);
+            changes.push(cx.subscribe(&input, |_, _, _: &TextChanged, cx| cx.notify()));
+            input
+        };
+        let local_ports = quill_core::assistant::LOCAL_SERVERS
+            .iter()
+            .map(|&(id, default)| {
+                let port = self
+                    .settings
+                    .local_ports
+                    .get(id)
+                    .copied()
+                    .filter(|&p| p != 0)
+                    .unwrap_or(default);
+                (id.into(), port_field(port))
+            })
+            .collect();
+        let mcp_port = port_field(self.settings.mcp_port);
         self.dialog = Some(Dialog::Settings {
             page,
             recorder: Default::default(),
@@ -1365,7 +1387,9 @@ impl Desktop {
             model: field(self.settings.model.to_string_lossy(), cx),
             ignored: field("", cx),
             assistant_model: field(self.settings.assistant_model.clone(), cx),
-            mcp_port: field(self.settings.mcp_port.to_string(), cx),
+            local_ports,
+            mcp_port,
+            _port_changes: changes,
             forward: field(self.settings.playback_forward.to_string(), cx),
             backward: field(self.settings.playback_backward.to_string(), cx),
             custom_fields: Box::new(theme::ColourFields::new(self.settings.custom_theme, cx)),
@@ -1396,6 +1420,7 @@ impl Desktop {
             ignored,
             forward,
             assistant_model,
+            local_ports,
             mcp_port,
             backward,
             draft,
@@ -1437,6 +1462,20 @@ impl Desktop {
                     })
             };
             settings.assistant_model = assistant_model.read(cx).as_str().trim().to_owned();
+            for (provider, field) in local_ports {
+                let port = field
+                    .read(cx)
+                    .as_str()
+                    .trim()
+                    .parse::<std::num::NonZeroU16>()
+                    .map_err(|_| {
+                        io::Error::other(format!(
+                            "{provider} · {}",
+                            tr("Use a local model port between 1 and 65535.")
+                        ))
+                    })?;
+                settings.local_ports.insert(provider.clone(), port.get());
+            }
             settings.set_mcp_port(mcp_port.read(cx).as_str().trim().parse().map_err(|_| {
                 io::Error::other(tr("Use an MCP port between 1 and 65535, or 0 to disable."))
             })?);

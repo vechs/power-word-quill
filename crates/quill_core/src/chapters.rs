@@ -33,6 +33,7 @@ pub(crate) struct Notes {
     pub markers: Vec<Marker>,
     pub report: Report,
     pub model: Option<String>,
+    pub provider: Option<String>,
     fingerprint: String,
 }
 
@@ -151,6 +152,9 @@ struct Command {
     title: Option<String>,
     kind: Option<String>,
     model: Option<String>,
+    provider: Option<String>,
+    #[serde(rename = "localPort")]
+    local_port: Option<std::num::NonZeroU16>,
     vault: Option<PathBuf>,
     campaign: Option<String>,
     number: Option<usize>,
@@ -170,7 +174,12 @@ pub fn request(input: Value) -> StorageResult<Value> {
     let hash = fingerprint(&rows);
     let model = cmd.model.filter(|m| !m.trim().is_empty());
     let generated = if cmd.action == "generate" {
-        let report = intelligence::generate(&rows, model.as_deref())?;
+        let report = intelligence::generate_local(
+            &rows,
+            model.as_deref(),
+            cmd.provider.as_deref().unwrap_or("ollama"),
+            cmd.local_port.map(std::num::NonZeroU16::get),
+        )?;
         if fingerprint(&visible(folder, session)?) != hash {
             return Err(invalid(
                 "The transcript changed during generation. Try again.",
@@ -237,6 +246,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         }
         "generate" => {
             notes.report = generated.ok_or_else(|| invalid("Missing generated report."))?;
+            notes.provider = model.as_ref().and(cmd.provider);
             notes.model = model;
             notes.fingerprint = hash.clone();
         }
@@ -261,6 +271,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         // Don't display or export outdated dialogue after edits or binning.
         notes.report = Report::default();
         notes.model = None;
+        notes.provider = None;
     }
     notes.project(&rows);
     let mut exported = None;
@@ -305,7 +316,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         }
     }
     Ok(
-        json!({"markers":notes.markers,"model":notes.model,"report":notes.report,"stale":stale,"exported":exported,"publicationWarning":publication_warning}),
+        json!({"markers":notes.markers,"model":notes.model,"provider":notes.provider,"report":notes.report,"stale":stale,"exported":exported,"publicationWarning":publication_warning}),
     )
 }
 

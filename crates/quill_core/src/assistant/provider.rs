@@ -4,10 +4,10 @@ use serde_json::{json, Value};
 use std::{collections::HashSet, path::Path, time::Duration};
 
 fn provider(input: &Value) -> StorageResult<&str> {
-    match input["provider"].as_str() {
-        Some(p @ ("openai" | "gemini" | "claude" | "ollama")) => Ok(p),
-        _ => Err(invalid("Choose an AI provider.")),
-    }
+    input["provider"]
+        .as_str()
+        .filter(|id| super::PROVIDERS.iter().any(|(name, _, _)| name == id))
+        .ok_or_else(|| invalid("Choose an AI provider."))
 }
 
 pub(super) struct Client {
@@ -15,6 +15,7 @@ pub(super) struct Client {
     model: String,
     key: String,
     agent: ureq::Agent,
+    local_port: Option<u16>,
 }
 
 struct Call<'a> {
@@ -40,8 +41,22 @@ impl Client {
         if model.is_empty() {
             return Err(invalid("Choose a model."));
         }
-        let key = if provider == "ollama" {
-            ollama::check_name(model)?;
+        let local_port = super::LOCAL_SERVERS
+            .iter()
+            .find(|(id, _)| *id == provider)
+            .map(|(_, default)| match &input["localPort"] {
+                Value::Null => Ok(*default),
+                port => port
+                    .as_u64()
+                    .and_then(|p| u16::try_from(p).ok())
+                    .filter(|p| *p > 0)
+                    .ok_or_else(|| invalid("Use a local model port between 1 and 65535.")),
+            })
+            .transpose()?;
+        let key = if super::is_local(provider) {
+            if provider == "ollama" {
+                ollama::check_name(model)?;
+            }
             String::new()
         } else {
             let key = input["key"].as_str().unwrap_or_default().trim().to_owned();
@@ -50,13 +65,18 @@ impl Client {
             }
             key
         };
-        let agent = ureq::Agent::config_builder()
+        let mut builder = ureq::Agent::config_builder();
+        if local_port.is_some() {
+            builder = builder.proxy(None);
+        }
+        let agent = builder
             .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(120)))
             .build()
             .new_agent();
         Ok(Self {
             agent,
+            local_port,
             model: model.into(),
             provider: provider.into(),
             key,
@@ -64,8 +84,14 @@ impl Client {
     }
 
     pub(super) fn send(&self, payload: &Value) -> StorageResult<Value> {
+        if let Some(port) = self.local_port {
+            if self.provider == "ollama" {
+                return ollama::send(port, payload);
+            }
+            return self.local_chat(port, payload);
+        }
         let url = match self.provider.as_str() {
-            "ollama" => return ollama::send(payload),
+            "grok" => "https://api.grok.com/v1/chat/completions",
             "openai" => "https://api.openai.com/v1/responses",
             "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
             "claude" => "https://api.anthropic.com/v1/messages",
@@ -104,6 +130,61 @@ impl Client {
         Ok(answer)
     }
 
+    fn local_chat(&self, port: u16, payload: &Value) -> StorageResult<Value> {
+        let base = format!("http://127.0.0.1:{port}/v1");
+        let unavailable =
+            || invalid("Check the local server, port and model ID in Assistant settings.");
+        // Verify the exact model on loopback before disclosing any campaign data.
+        // A port may belong to an unrelated service, including our MCP listener.
+        let mut catalog = self
+            .agent
+            .get(format!("{base}/models"))
+            .call()
+            .map_err(|_| unavailable())?;
+        if !catalog.status().is_success() {
+            return Err(unavailable());
+        }
+        let models: Value = serde_json::from_slice(
+            &catalog
+                .body_mut()
+                .with_config()
+                .limit(1_000_000)
+                .read_to_vec()
+                .map_err(|_| unavailable())?,
+        )
+        .map_err(|_| unavailable())?;
+        if !models["data"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|m| m["id"] == self.model))
+        {
+            return Err(unavailable());
+        }
+        let mut response = self
+            .agent
+            .post(format!("{base}/chat/completions"))
+            .header("Content-Type", "application/json")
+            .send(payload.to_string().as_bytes())
+            .map_err(|_| {
+                invalid("The local server rejected the request. Check model and tool support.")
+            })?;
+        if !response.status().is_success() {
+            return Err(unavailable());
+        }
+        let answer: Value = serde_json::from_slice(
+            &response
+                .body_mut()
+                .with_config()
+                .limit(2_000_000)
+                .read_to_vec()
+                .map_err(|_| unavailable())?,
+        )
+        .map_err(|_| unavailable())?;
+        if answer["choices"][0]["finish_reason"] == "length" {
+            return Err(invalid("This request exceeds the local model context. Try a narrower question or fewer tool calls."));
+        }
+        Ok(answer)
+    }
+
     // Keep transport injectable so tests exercise complete conversations without
     // network access, credentials or real campaign data.
     pub(super) fn run(
@@ -120,31 +201,26 @@ impl Client {
                     .ok_or_else(|| invalid("Invalid tool call limit."))? as usize
             }
         };
-        // Mandatory review batches have their own scope and cost confirmation.
+        // Mandatory review batches have their own scope confirmation.
         // No tool can widen a batch or enqueue an out-of-batch correction.
         if input["review"] == true || limit == 0 {
             let mut usage = super::usage::ReviewUsage::default();
-            let mut budget = super::budget::Budget::new();
             let result = ask(folder, input, |system, body| {
-                let entries = body["entries"].as_array().map_or(0, Vec::len);
-                let mut payload = self.payload(system, &body);
-                let response = if input["review"] == true && super::budget::sol(input) {
-                    budget.send(folder, input, &mut payload, entries, &mut send)?
-                } else {
-                    send(&payload)?
-                };
+                let response = send(&self.payload(system, &body))?;
                 if input["review"] == true && self.provider == "openai" {
                     usage.record(&response);
                     if response["status"]
                         .as_str()
                         .is_some_and(|status| status != "completed")
                     {
-                        return Err(invalid("The provider did not finish this batch. Resume to retry with sufficient budget."));
+                        return Err(invalid(
+                            "The provider did not finish this batch. Resume to retry.",
+                        ));
                     }
                 }
                 self.text(&response)
             });
-            return usage.finish(&self.model, result);
+            return usage.finish(result);
         }
         let registry = Registry::assistant(folder, input)?;
         let definitions = registry.definitions();
@@ -155,7 +231,7 @@ impl Client {
             let mut payload = self.payload(&system, &body);
             payload["tools"] =
                 Value::Array(definitions.iter().map(|d| self.tool_schema(d)).collect());
-            let mut remaining_bytes = if self.provider == "ollama" {
+            let mut remaining_bytes = if super::is_local(&self.provider) {
                 2200
             } else {
                 512 * 1024
@@ -179,7 +255,7 @@ impl Client {
                         Err("Tool limit reached. Answer using the available evidence.")
                     } else {
                         // Only display names from the registry. An unknown tool or
-                        // malformed arguments still consume a slot in the budget.
+                        // malformed arguments still consume a tool call.
                         let name = definitions
                             .iter()
                             .find(|d| d["name"] == call.name)
@@ -209,7 +285,7 @@ impl Client {
                     outputs.push(self.tool_output(call.id, &text, failed));
                 }
                 self.continue_with(&mut payload, &response, outputs)?;
-                // One final answer is allowed after exhausting the budget. Give
+                // One final answer is allowed after reaching the tool limit. Give
                 // every parallel request a response even if some were denied.
                 if activity.len() == limit {
                     if self.provider == "ollama" {
@@ -237,6 +313,14 @@ impl Client {
             return ollama::payload(&self.model, system, body, json_mode);
         }
         let message = json!({"role":"user","content":body.to_string()});
+        if self.local_port.is_some() {
+            let mut payload = json!({"model":self.model,"stream":false,"max_tokens":1024,
+                "messages":[{"role":"system","content":system},message]});
+            if body["entries"].is_array() {
+                payload["response_format"] = json!({"type":"json_object"});
+            }
+            return payload;
+        }
         match self.provider.as_str() {
             "openai" => {
                 json!({"model":self.model,"store":false,"instructions":system,"input":[message]})
@@ -263,7 +347,9 @@ impl Client {
             _ => {
                 // Gemini's OpenAI adapter accepts a subset of JSON Schema.
                 let mut schema = schema.clone();
-                simplify_schema(&mut schema);
+                if self.provider == "gemini" {
+                    simplify_schema(&mut schema);
+                }
                 json!({"type":"function","function":{"name":name,"description":description,"parameters":schema}})
             }
         }
@@ -307,7 +393,7 @@ impl Client {
                 .as_str()
                 .filter(|id| !id.is_empty() && ids.insert(*id))
                 .ok_or_else(|| invalid("Provider returned an invalid tool call ID."))?;
-            let spec = if self.provider == "gemini" {
+            let spec = if kind == "function" {
                 &item["function"]
             } else {
                 item
@@ -420,6 +506,26 @@ impl Client {
     }
 }
 
+pub(crate) fn local_summary(
+    provider: &str,
+    port: Option<u16>,
+    model: &str,
+    system: &str,
+    evidence: &Value,
+) -> StorageResult<String> {
+    if !super::is_local(provider) {
+        return Err(invalid("Choose a local model for session notes."));
+    }
+    let client = Client::new(&json!({"provider":provider, "model":model, "localPort":port}))?;
+    let mut payload = client.payload(system, evidence);
+    if provider == "ollama" {
+        payload["format"] = json!("json");
+    } else {
+        payload["response_format"] = json!({"type":"json_object"});
+    }
+    client.text(&client.send(&payload)?)
+}
+
 #[test]
 fn extract_only_visible_provider_text() -> StorageResult<()> {
     let presets = super::request(&json!({"action":"models"}))?;
@@ -433,7 +539,9 @@ fn extract_only_visible_provider_text() -> StorageResult<()> {
                 json!({"content":[{"type":"thinking","thinking":"internal"},{"type":"text","text":"Answer"}]})
             }
             "ollama" => json!({"message":{"thinking":"internal","content":"Answer"}}),
-            "gemini" => json!({"choices":[{"message":{"content":"Answer"}}]}),
+            "gemini" | "grok" | "llama.cpp" | "vllm" => {
+                json!({"choices":[{"message":{"content":"Answer"}}]})
+            }
             _ => panic!("Add a response fixture for {id}"),
         };
         assert_eq!(client.text(&answer)?, "Answer");
@@ -447,6 +555,107 @@ mod conversations {
     use super::*;
     use crate::{archive, assistant::request};
     use uuid::Uuid;
+
+    #[test]
+    #[ignore = "requires permission to bind loopback"]
+    fn local_servers_verify_the_model_and_send_no_credentials() -> StorageResult<()> {
+        use tiny_http::{Method, Response, Server};
+        for &(id, default) in super::super::LOCAL_SERVERS {
+            let mut input = json!({"provider":id, "model":"test-id", "key":"cloud-key"});
+            let client = Client::new(&input)?;
+            assert_eq!(client.local_port, Some(default));
+            assert!(client.key.is_empty());
+            let server = Server::http(("127.0.0.1", 0)).expect("local test server");
+            input["localPort"] = json!(server.server_addr().to_ip().expect("TCP").port());
+            let client = Client::new(&input)?;
+            let worker = std::thread::spawn(move || {
+                for step in 0..3 {
+                    let mut req = server
+                        .recv_timeout(Duration::from_secs(5))
+                        .expect("read")
+                        .expect("request");
+                    assert!(!req.headers().iter().any(|h| h.field.equiv("Authorization")));
+                    let mut body = String::new();
+                    req.as_reader()
+                        .read_to_string(&mut body)
+                        .expect("request body");
+                    let response = if id == "ollama" {
+                        assert_eq!(req.method(), &Method::Post);
+                        assert!(!body.contains("cloud-key"));
+                        if step < 2 {
+                            assert_eq!(req.url(), "/api/show");
+                            assert_eq!(
+                                serde_json::from_str::<Value>(&body).expect("JSON"),
+                                json!({"model":"test-id"})
+                            );
+                            if step == 0 {
+                                json!({"remote_host":"example.org"})
+                            } else {
+                                json!({"details":{"format":"gguf"}})
+                            }
+                        } else {
+                            assert_eq!(req.url(), "/api/chat");
+                            assert!(body.contains("sample-dialogue"));
+                            json!({"done":true,"message":{"content":"Done"}})
+                        }
+                    } else if step < 2 {
+                        assert_eq!(req.method(), &Method::Get);
+                        assert_eq!(req.url(), "/v1/models");
+                        assert!(body.is_empty());
+                        let model = if step == 0 {
+                            "another-model"
+                        } else {
+                            "test-id"
+                        };
+                        json!({"data":[{"id":model}]})
+                    } else {
+                        assert_eq!(req.method(), &Method::Post);
+                        assert_eq!(req.url(), "/v1/chat/completions");
+                        assert!(!body.contains("cloud-key"));
+                        let payload: Value = serde_json::from_str(&body).expect("JSON");
+                        assert_eq!(payload["model"], "test-id");
+                        assert_eq!(payload["response_format"]["type"], "json_object");
+                        assert!(body.contains("sample-dialogue"));
+                        answer(id)
+                    };
+                    req.respond(Response::from_string(response.to_string()))
+                        .expect("respond");
+                }
+            });
+            let payload = client.payload("review", &json!({"entries":["sample-dialogue"]}));
+            assert!(client.send(&payload).is_err());
+            assert_eq!(client.text(&client.send(&payload)?)?, "Done");
+            worker.join().expect("loopback test");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn local_ports_default_per_provider_and_reject_invalid_overrides() -> StorageResult<()> {
+        for (provider, default) in [("ollama", 11434), ("llama.cpp", 8080), ("vllm", 8000)] {
+            let mut input = json!({"provider":provider,"model":"test-id"});
+            assert_eq!(Client::new(&input)?.local_port, Some(default));
+            for port in [json!(0), json!(-1), json!(65536), json!("host:8888")] {
+                input["localPort"] = port;
+                assert!(Client::new(&input).is_err());
+            }
+            input["localPort"] = json!(65535);
+            assert_eq!(Client::new(&input)?.local_port, Some(65535));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn grok_requires_a_key_and_chapter_generation_stays_local() {
+        let mut input = json!({"provider":"grok","model":"grok-4.7","localPort":1234});
+        assert!(Client::new(&input).is_err());
+        input["key"] = json!("example");
+        assert!(Client::new(&input)
+            .expect("configured Grok")
+            .local_port
+            .is_none());
+        assert!(local_summary("grok", None, "grok-4.7", "", &Value::Null).is_err());
+    }
 
     fn answer(provider: &str) -> Value {
         match provider {

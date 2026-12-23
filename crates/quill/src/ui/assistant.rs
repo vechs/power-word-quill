@@ -1,6 +1,6 @@
 use super::*;
 
-use quill_core::assistant::{MAX_TOOL_LIMIT, PROVIDERS, request};
+use quill_core::assistant::{MAX_TOOL_LIMIT, PROVIDERS, is_local, request};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -33,13 +33,6 @@ struct Progress {
     stopped: bool,
     tool_limit: Option<usize>,
     tools: Vec<String>,
-}
-
-#[derive(Clone, Copy)]
-enum Limit {
-    Tools,
-    Review,
-    Monthly,
 }
 
 pub(super) struct Panel {
@@ -292,8 +285,8 @@ impl Desktop {
             "session":queue.session, "prompt":text, "reviewIds":ids,
             "forceReview":self.assistant.force_review, "provider":self.settings.assistant_provider,
             "model":self.settings.assistant_model,"history":self.settings.assistant_history,
-            "references":self.settings.assistant_references,"reviewCents":self.settings.sol_review_cents,
-            "monthlyCents":self.settings.sol_monthly_cents}),
+            "references":self.settings.assistant_references,
+            "localPort":self.settings.local_ports.get(&self.settings.assistant_provider)}),
         )
     }
 
@@ -364,6 +357,7 @@ impl Desktop {
                 return;
             }
             json!({"action":"ask","folder":folder,"session":self.session,
+             "localPort":self.settings.local_ports.get(&self.settings.assistant_provider),
              "toolLimit":self.settings.assistant_tool_limit,
              "provider":self.settings.assistant_provider,"model":self.settings.assistant_model,
              "review":false,"prompt":prompt,"references":self.settings.assistant_references,"history":self.settings.assistant_history})
@@ -375,7 +369,7 @@ impl Desktop {
         self.assistant.show_tools = false;
         cx.notify();
         let runtime = self.runtime.clone();
-        let key = (self.settings.assistant_provider != "ollama")
+        let key = (!is_local(&self.settings.assistant_provider))
             .then(|| cx.read_credentials(&credential_id(&self.settings.assistant_provider)));
         cx.spawn(async move |this, cx| {
             let result = async {
@@ -433,7 +427,7 @@ impl Desktop {
             return;
         };
         let provider = draft.assistant_provider.clone();
-        if provider == "ollama" {
+        if is_local(&provider) {
             return;
         }
         let key = if clear {
@@ -482,13 +476,15 @@ impl Desktop {
         &self,
         draft: &Settings,
         model: &Field,
+        local_ports: &BTreeMap<String, Field>,
+        mcp_port: &Field,
         cx: &Context<Self>,
     ) -> Div {
         let (_, provider, _) = PROVIDERS
             .iter()
             .find(|(id, _, _)| draft.assistant_provider == *id)
             .unwrap_or(&PROVIDERS[0]);
-        let local = draft.assistant_provider == "ollama";
+        let local = is_local(&draft.assistant_provider);
         let keyring = if cfg!(target_os = "macos") {
             tr("Keychain")
         } else if cfg!(windows) {
@@ -499,7 +495,7 @@ impl Desktop {
         let provider_group = setting_group(tr("Provider and model"))
             .child(setting_row(
                 tr("Provider"),
-                self.picker(Menu::Provider, picker_button("ai-provider", *provider).w_full().justify_between(), cx),
+                self.picker(Menu::Provider, picker_button("ai-provider", tr(provider)).w_full().justify_between(), cx),
             ))
             .child(setting_row(
                 tr("Model ID"),
@@ -510,7 +506,14 @@ impl Desktop {
                     .child(input("custom-model", model, tr("Model ID")).min_w_0().flex_1())
                     .child(self.picker(Menu::AssistantModel, picker_button("ai-model", tr("Models")).flex_none(), cx)),
             ))
-            .when(local, |g| {
+            .when_some(local_ports.get(&draft.assistant_provider), |g, port| {
+                let number = |field: &Field| field.read(cx).as_str().trim().parse::<std::num::NonZeroU16>().ok();
+                let conflict = draft.mcp_enabled && number(port).is_some_and(|p| Some(p) == number(mcp_port));
+                g.child(setting_row(tr("Local model port"), input("local-model-port", port, tr("Local model port"))))
+                    .child(label(tr("Use a local server on 127.0.0.1 and enter its exact model ID.")).whitespace_normal())
+                    .when(conflict, |g| g.child(label(tr("The local model and MCP need different ports.")).text_color(color(DANGER)).whitespace_normal()))
+            })
+            .when(draft.assistant_provider == "ollama", |g| {
                 g.child(label(tr("Start Ollama with this model installed. Local inference shares memory and GPU resources with Whisper.")).whitespace_normal())
             })
             .when(!local, |g| {
@@ -568,7 +571,7 @@ impl Desktop {
                     }
                 })),
             )
-            .child(self.stepper(Limit::Tools, draft, cx))
+            .child(self.tool_limit(draft, cx))
             .child(
                 label(if local {
                     tr("Set the limit to zero for one request.")
@@ -585,33 +588,9 @@ impl Desktop {
             .child(context)
     }
 
-    pub(super) fn budget_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
-        setting_group(tr("GPT-6.2 Sol review budgets"))
-            .child(label(tr("Set estimated spending limits for the Review Queue on this device. Ask and other models are excluded.")).whitespace_normal())
-            .child(self.stepper(Limit::Review, draft, cx))
-            .child(self.stepper(Limit::Monthly, draft, cx))
-            .child(label(tr("Set a limit to zero for unlimited spending. Estimates can differ from your provider’s bill.")).whitespace_normal())
-    }
-
-    fn stepper(&self, limit: Limit, draft: &Settings, cx: &Context<Self>) -> Div {
-        let budget = |cents| {
-            if cents == 0 {
-                tr("Unlimited").into()
-            } else {
-                format!("US${:.2}", cents as f64 / 100.)
-            }
-        };
-        let (title, value) = match limit {
-            Limit::Tools => (
-                tr("Tool calls per question"),
-                draft.assistant_tool_limit.to_string(),
-            ),
-            Limit::Review => (tr("Per review"), budget(draft.sol_review_cents)),
-            Limit::Monthly => (
-                tr("Per campaign per UTC month"),
-                budget(draft.sol_monthly_cents),
-            ),
-        };
+    fn tool_limit(&self, draft: &Settings, cx: &Context<Self>) -> Div {
+        let title = tr("Tool calls per question");
+        let value = draft.assistant_tool_limit.to_string();
         div()
             .flex()
             .items_center()
@@ -633,26 +612,10 @@ impl Desktop {
                         )
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
-                                match limit {
-                                    Limit::Tools => {
-                                        draft.assistant_tool_limit = draft
-                                            .assistant_tool_limit
-                                            .saturating_add_signed(delta)
-                                            .min(MAX_TOOL_LIMIT)
-                                    }
-                                    Limit::Review => {
-                                        draft.sol_review_cents = draft
-                                            .sol_review_cents
-                                            .saturating_add_signed(delta as i64 * 10)
-                                            .min(100_000)
-                                    }
-                                    Limit::Monthly => {
-                                        draft.sol_monthly_cents = draft
-                                            .sol_monthly_cents
-                                            .saturating_add_signed(delta as i64 * 100)
-                                            .min(100_000)
-                                    }
-                                }
+                                draft.assistant_tool_limit = draft
+                                    .assistant_tool_limit
+                                    .saturating_add_signed(delta)
+                                    .min(MAX_TOOL_LIMIT);
                                 cx.notify();
                             }
                         }))
@@ -668,7 +631,7 @@ impl Desktop {
                 label(tr("Streamable HTTP on this computer only. Clients with the bearer token can read this campaign and suggest edits. The built-in Assistant works with the server off."))
                     .whitespace_normal(),
             )
-            .child(setting_row(tr("Loopback port"), input("mcp-port", port, "8080")))
+            .child(setting_row(tr("Loopback port"), input("mcp-port", port, tr("Loopback port"))))
             .child(div().flex().items_center().gap_2()
                 .child(label(if running { tr("Running") } else { tr("Server off") }).flex_1())
                 .child(button("mcp-toggle", if running { tr("Stop server") } else { tr("Start server") })
@@ -803,7 +766,7 @@ impl Desktop {
                         .as_array()
                         .is_some_and(|ids| ids.len() == queue.findings.len())
             });
-            let local = self.settings.assistant_provider == "ollama";
+            let local = is_local(&self.settings.assistant_provider);
             let cost = if local {
                 tr("This runs locally and may use significant resources.")
             } else {
@@ -962,7 +925,7 @@ impl Desktop {
         let provider = PROVIDERS
             .iter()
             .find(|(id, _, _)| *id == self.settings.assistant_provider)
-            .map_or_else(|| tr("Provider"), |(_, title, _)| *title);
+            .map_or_else(|| tr("Provider"), |(_, title, _)| tr(title));
         let scope = match self.session {
             None => tr("all sessions"),
             Some(_) if self.settings.assistant_history => {
@@ -975,7 +938,7 @@ impl Desktop {
         } else {
             ""
         };
-        let cost = if self.settings.assistant_provider == "ollama" {
+        let cost = if is_local(&self.settings.assistant_provider) {
             tr("Runs locally.")
         } else {
             tr("API charges may apply.")

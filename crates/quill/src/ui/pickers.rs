@@ -816,7 +816,7 @@ impl Desktop {
                 if *menu == Menu::Provider {
                     for &(id, label, models) in PROVIDERS {
                         choices.push(
-                            Choice::new(label, move |v, _, cx| {
+                            Choice::new(tr(label), move |v, _, cx| {
                                 if let Some(Dialog::Settings {
                                     draft,
                                     assistant_model,

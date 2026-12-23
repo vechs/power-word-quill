@@ -41,7 +41,7 @@ pub(super) fn payload(model: &str, system: &str, body: &Value, json_mode: bool) 
     payload
 }
 
-pub(super) fn send(payload: &Value) -> StorageResult<Value> {
+pub(super) fn send(port: u16, payload: &Value) -> StorageResult<Value> {
     let _busy = BUSY.try_lock().map_err(|_| {
         invalid("Ollama is already in use. Wait for the current request to finish.")
     })?;
@@ -63,9 +63,7 @@ pub(super) fn send(payload: &Value) -> StorageResult<Value> {
                 ureq::Error::StatusCode(_) => {
                     invalid("Ollama rejected the request. Check the model and its tool support.")
                 }
-                _ => {
-                    invalid("Could not reach local Ollama. Check that it is running on port 11434.")
-                }
+                _ => invalid("Could not reach Ollama. Check the local model port."),
             })?;
         let bytes = response
             .body_mut()
@@ -74,10 +72,11 @@ pub(super) fn send(payload: &Value) -> StorageResult<Value> {
             .read_to_vec()?;
         Ok(serde_json::from_slice(&bytes)?)
     };
-    checked_chat(payload, post)
+    checked_chat(port, payload, post)
 }
 
 fn checked_chat(
+    port: u16,
     payload: &Value,
     mut post: impl FnMut(&str, &Value) -> StorageResult<Value>,
 ) -> StorageResult<Value> {
@@ -88,27 +87,22 @@ fn checked_chat(
     }
     // Ollama also offers remote inference through the local API. Verify the
     // model metadata without sending any dialogue first, including for aliases.
-    let metadata = post("http://127.0.0.1:11434/api/show", &json!({"model": model}))?;
+    let metadata = post(
+        &format!("http://127.0.0.1:{port}/api/show"),
+        &json!({"model": model}),
+    )?;
     if !installed(&metadata) {
         return Err(invalid(
             "Choose a local GGUF model in Ollama. Remote models are disabled.",
         ));
     }
-    let response = post("http://127.0.0.1:11434/api/chat", payload)?;
+    let response = post(&format!("http://127.0.0.1:{port}/api/chat"), payload)?;
     if response["done"] != true || response["done_reason"] == "length" {
         return Err(invalid(
             "Ollama did not finish the response. Try a narrower request.",
         ));
     }
     Ok(response)
-}
-
-pub(crate) fn generate(model: &str, system: &str, evidence: &Value) -> StorageResult<String> {
-    let response = send(&payload(model, system, evidence, true))?;
-    Ok(response["message"]["content"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned())
 }
 
 // Bound optional context only. Never shorten a review target or the user's
@@ -170,15 +164,15 @@ mod tests {
         let mut calls = 0;
         let mut post = |url: &str, body: &Value| {
             calls += 1;
-            assert_eq!(url, "http://127.0.0.1:11434/api/show");
+            assert_eq!(url, "http://127.0.0.1:11555/api/show");
             assert_eq!(*body, json!({"model":"qwen3:1.7b"}));
             Ok(json!({"details":{"format":"gguf"},"remote_host":"example.org"}))
         };
-        assert!(checked_chat(&request, &mut post).is_err());
+        assert!(checked_chat(11555, &request, &mut post).is_err());
         assert_eq!(calls, 1);
-        let answer = checked_chat(&request, |url, body| match url {
-            "http://127.0.0.1:11434/api/show" => Ok(json!({"details":{"format":"gguf"}})),
-            "http://127.0.0.1:11434/api/chat" => {
+        let answer = checked_chat(11555, &request, |url, body| match url {
+            "http://127.0.0.1:11555/api/show" => Ok(json!({"details":{"format":"gguf"}})),
+            "http://127.0.0.1:11555/api/chat" => {
                 assert!(body.to_string().contains("private"));
                 Ok(json!({"done":true,"message":{"content":"Here"}}))
             }

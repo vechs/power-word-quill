@@ -1,11 +1,11 @@
 //! Shared, opt-in assistant. Neither providers nor MCP clients have a write
 //! path into the journal. Only the desktop's normal correction UI has one.
-mod budget;
 mod checkpoint;
 pub(crate) mod foundry;
 mod mcp;
 pub(crate) mod ollama;
 mod provider;
+pub(crate) use provider::local_summary;
 mod review;
 mod tools;
 mod usage;
@@ -41,12 +41,35 @@ pub const PROVIDERS: &[(&str, &str, &[&str])] = &[
         "Anthropic Claude",
         &["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
     ),
+    ("grok", "Grok", &["grok-4.7"]),
     (
         "ollama",
         "Ollama · local",
         &["qwen3:1.7b", "qwen3:0.6b", "qwen3:4b"],
     ),
+    (
+        "llama.cpp",
+        "llama.cpp · local",
+        &["qwen3-1.7b", "qwen3-4b"],
+    ),
+    (
+        "vllm",
+        "vLLM · local",
+        &["Qwen/Qwen3-1.7B", "Qwen/Qwen3-4B"],
+    ),
 ];
+
+/// Local inference servers and their default loopback ports.
+pub const LOCAL_SERVERS: &[(&str, u16)] = &[("ollama", 11434), ("llama.cpp", 8080), ("vllm", 8000)];
+
+/// Local providers never use desktop credentials or cloud endpoints.
+pub fn is_local(id: &str) -> bool {
+    LOCAL_SERVERS.iter().any(|&(name, _)| name == id)
+}
+
+fn local_request(input: &Value) -> bool {
+    input["provider"].as_str().is_some_and(is_local)
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct Row {
@@ -462,14 +485,14 @@ fn ask(
             .filter_map(|(i, r)| keep.contains(&i).then_some(r))
             .collect();
     }
-    if input["provider"] == "ollama" {
+    if local_request(input) {
         selected.sort_by_cached_key(&relevance);
         selected.truncate(16);
         related.truncate(4);
     }
     let mut body = json!({"question":prompt,"campaign":campaign,"selectedSession":session,"selectedExcerpts":selected,
         "otherSessionExcerpts":related,"references":excerpts(&references,prompt)});
-    if input["provider"] == "ollama" {
+    if local_request(input) {
         ollama::compact(&mut body);
     }
     let answer=complete(&format!("{GUIDE} Answer the user's question. Cite sessions, speakers and reference headings where useful. Acknowledge missing evidence."),body)?;

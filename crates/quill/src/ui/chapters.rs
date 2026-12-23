@@ -41,6 +41,7 @@ struct Snapshot {
     report: quill_core::intelligence::Report,
     stale: bool,
     model: Option<String>,
+    provider: Option<String>,
     exported: Option<String>,
     #[serde(rename = "publicationWarning")]
     publication_warning: Option<String>,
@@ -402,11 +403,22 @@ impl Desktop {
                 },
             ));
         }
-        let model = if self.settings.assistant_provider == "ollama" {
-            self.settings.assistant_model.clone()
-        } else {
-            "qwen3:1.7b".to_string()
+        let (provider, model) =
+            if quill_core::assistant::is_local(&self.settings.assistant_provider) {
+                (
+                    self.settings.assistant_provider.clone(),
+                    self.settings.assistant_model.clone(),
+                )
+            } else {
+                ("ollama".to_string(), "qwen3:1.7b".to_string())
+            };
+        let local_port = self.settings.local_ports.get(&provider).copied();
+        let provider_label = |id: &str| match id {
+            "llama.cpp" => "llama.cpp",
+            "vllm" => "vLLM",
+            _ => "Ollama",
         };
+        let name = provider_label(&provider);
         let campaign_id = campaign.id;
         let vault = self.settings.whisper_vaults.get(&campaign_id).cloned();
         let mut panel = panel
@@ -422,7 +434,8 @@ impl Desktop {
             .when(!snapshot.stale, |p| {
                 p.child(label(match &snapshot.model {
                     Some(model) => {
-                        crate::i18n::tr_format!("Generated with Ollama · {model}", [model])
+                        let name = provider_label(snapshot.provider.as_deref().unwrap_or("ollama"));
+                        crate::i18n::tr_format!("Generated with {name} · {model}", [name, model])
                     }
                     None => tr("Offline extracts · select a timestamp to check its source").into(),
                 }))
@@ -450,17 +463,17 @@ impl Desktop {
                         .when(self.live.is_none(), |row| {
                             row.child(
                                 button(
-                                    "ollama-notes",
+                                    "local-model-notes",
                                     crate::i18n::tr_format!(
-                                        "Generate with Ollama · {model}",
-                                        [model]
+                                        "Generate with {name} · {model}",
+                                        [name,model]
                                     ),
                                 )
                                 .on_click(cx.listener(
                                     move |v, _, _, cx| {
                                         v.chapter_request(
                                             session,
-                                            json!({"action":"generate","model":model}),
+                                            json!({"action":"generate","model":model,"provider":provider,"localPort":local_port}),
                                             cx,
                                         )
                                     },

@@ -103,7 +103,7 @@ pub(super) fn run(
     library: &references::Library,
     mut complete: impl FnMut(&str, Value) -> StorageResult<String>,
 ) -> StorageResult<Value> {
-    let local = input["provider"] == "ollama";
+    let local = super::local_request(input);
     let batch_size = if local { 12 } else { BATCH };
     let preview = input["action"] == "reviewPlan";
     let prompt = input["prompt"].as_str().unwrap_or_default().trim();
@@ -152,7 +152,17 @@ Return an empty suggestions array when uncertain."#
         ));
     }
     let skipped = queue.len() - selected.len();
-    let mut bytes = Vec::new();
+    if preview {
+        let entries = selected.len();
+        let mut answer = format!(
+            "{entries} entries · {} requests",
+            entries.div_ceil(batch_size)
+        );
+        if skipped > 0 {
+            answer.push_str(&format!(" Skipped {skipped} unchanged AI reviews."));
+        }
+        return Ok(json!({"answer":answer,"entries":entries,"skipped":skipped}));
+    }
     let instructions = terms(prompt);
     let mut history = Index::default();
     for (id, r) in related.iter().enumerate().filter(|(_, r)| pending(r)) {
@@ -285,11 +295,6 @@ Return an empty suggestions array when uncertain."#
         if local {
             super::ollama::compact(&mut body);
         }
-        if preview {
-            bytes.push(system.len() + body.to_string().len() + 64);
-            reviewed = end;
-            continue;
-        }
         count += complete(&system, body)
             .and_then(|answer| proposals(folder, chunk, reviewed + 1, &answer))
             .map_err(|error| {
@@ -301,9 +306,7 @@ Return an empty suggestions array when uncertain."#
         receipts.commit(chunk)?;
         reviewed = end;
     }
-    let mut answer = if preview {
-        super::budget::estimate(folder, input, reviewed, &bytes)?
-    } else if reviewed == 0 {
+    let mut answer = if reviewed == 0 {
         "No queued entries left to review. No requests sent.".into()
     } else {
         format!("Reviewed {reviewed} entries. {count} new suggestions.")
@@ -604,7 +607,7 @@ mod tests {
         })?;
         assert_eq!(calls, 2);
         let answer = result["answer"].as_str().expect("JSON string");
-        assert!(answer.contains("2000 input tokens") && answer.contains("$0.0060"));
+        assert!(answer.contains("2000 input tokens") && !answer.contains('$'));
         ask(
             &folder,
             &json!({"review":true,"session":session,"reviewIds":ids}),

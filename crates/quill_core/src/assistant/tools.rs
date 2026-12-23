@@ -29,7 +29,7 @@ impl<'a> Registry<'a> {
             folder,
             only: session.filter(|_| input["history"] != true),
             references: input["references"] == true,
-            local: input["provider"] == "ollama",
+            local: super::local_request(input),
         })
     }
 
