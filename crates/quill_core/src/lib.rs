@@ -23,6 +23,7 @@ mod bin_cleanup;
 /// Campaign registry and storage migration.
 pub mod campaigns;
 pub mod chapters;
+pub mod classification;
 pub mod foundry;
 pub mod health;
 pub mod intelligence;

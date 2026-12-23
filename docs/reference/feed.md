@@ -14,6 +14,8 @@ Power Word Quill creates `<Transcript_Path>/<Campaign_Name>/<session-UUID>.jsonl
 
 A correction points to the original speech sequence in `ref` and contains the fields that changed. The single-entry editor and a revision restore can change multiple fields together. A correction waits for any earlier records to publish in sequence. Overlapping speech includes `speaker_durations_ms` in the original speech record, then emits a speaker correction for the longest observed duration. Clearing an actor emits `"actor":null`. Consumers should apply corrections in sequence.
 
+The optional speech or manual insertion field `tag` is one of `ic`, `ooc`, `narration`, `rules`, `table` or `unclassified`. A missing initial value means `unclassified`. Keep the existing value if a correction omits it. For example, `{"seq":4,"type":"correction","ref":1,"tag":"ic"}` classifies the first line. A cascading change appends a separate correction for each changed entry.
+
 After a pause, use `recording_offset_ms` rather than elapsed wall time for playback. On merged entries, `recording_offset_ms` gives the playback position in the merged audio or, when `audio_session_id` is present, the named source session’s recording.
 
 ## Word timing and waveform edits

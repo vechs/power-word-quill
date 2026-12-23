@@ -15,6 +15,8 @@ use std::{
 };
 use uuid::Uuid;
 
+pub mod knowledge;
+
 const FILE: &str = "chapters.json";
 static WRITER: Mutex<()> = Mutex::new(());
 
@@ -32,6 +34,8 @@ pub(crate) struct Marker {
 pub(crate) struct Notes {
     pub markers: Vec<Marker>,
     pub report: Report,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub knowledge: Vec<knowledge::Fact>,
     pub model: Option<String>,
     pub provider: Option<String>,
     fingerprint: String,
@@ -55,9 +59,13 @@ impl Notes {
     }
     pub fn retain(&mut self, keep: impl Fn(Uuid) -> bool) {
         self.markers.retain(|m| keep(m.line));
+        self.knowledge.retain(|f| keep(f.line));
         for items in [
             &mut self.report.summary,
             &mut self.report.npcs,
+            &mut self.report.locations,
+            &mut self.report.factions,
+            &mut self.report.items,
             &mut self.report.lore,
             &mut self.report.quests,
         ] {
@@ -65,6 +73,7 @@ impl Notes {
         }
     }
     pub fn validate(&self) -> StorageResult<()> {
+        knowledge::validate(&self.knowledge)?;
         let mut seen = HashSet::new();
         if self
             .markers
@@ -127,6 +136,11 @@ pub(crate) fn visible(folder: &Path, session: Uuid) -> StorageResult<Vec<Value>>
 fn fingerprint(rows: &[Value]) -> String {
     let mut digest = Context::new(&SHA256);
     for row in rows {
+        // Keep hashes for untagged legacy transcripts stable.
+        if let Some(tag) = row["tag"].as_str().filter(|tag| *tag != "unclassified") {
+            digest.update(b"tag:");
+            digest.update(tag.as_bytes());
+        }
         for key in ["id", "text", "speaker", "actor"] {
             let value = row[key].as_str().unwrap_or("");
             digest.update(&(value.len() as u64).to_le_bytes());
@@ -249,6 +263,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
             notes.provider = model.as_ref().and(cmd.provider);
             notes.model = model;
             notes.fingerprint = hash.clone();
+            knowledge::extract(&mut notes, session, &rows);
         }
         _ => return Err(invalid("Unknown chapter action.")),
     }
@@ -353,6 +368,7 @@ pub fn inherit(
     let rows = visible(staged, session)?;
     notes.fingerprint = fingerprint(&rows);
     notes.report = intelligence::generate(&rows, None)?;
+    knowledge::extract(&mut notes, session, &rows);
     notes.write(&archive::package(staged, session))
 }
 

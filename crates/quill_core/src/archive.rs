@@ -316,6 +316,9 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 if let Some(speaker) = correction.get("speaker").filter(|value| value.is_string()) {
                     line["speaker"] = speaker.clone();
                 }
+                if correction.get("tag").is_some() && crate::classification::valid(correction) {
+                    line["tag"] = correction["tag"].clone();
+                }
                 if let Some(actor) = correction.get("actor") {
                     line["actor"] = actor.clone();
                 }

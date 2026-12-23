@@ -152,6 +152,9 @@ fn speech(seq: usize, line: &Value) -> Value {
         "end_ms":start.saturating_add(line["durationMs"].as_u64().unwrap_or_default()),
         "speaker":line["speaker"],"actor":line["actor"],"text":line["text"]})
     };
+    if let Some(tag) = line.get("tag").filter(|_| line["source"] != "Foundry") {
+        record["tag"] = tag.clone();
+    }
     if let Some(words) = line
         .get("words")
         .filter(|words| line["source"] != "Foundry" && words.is_array())
@@ -609,6 +612,7 @@ fn valid_line(line: &Value, id: Uuid, session: Uuid) -> bool {
                 .as_u64()
                 .is_some_and(|n| n < i64::MAX as u64))
         && durations(&line["speakerDurationsMs"])
+        && crate::classification::valid(line)
         && crate::timing::valid_words(line)
 }
 
@@ -663,6 +667,7 @@ fn journal(
                     && record.get("duration_ms").is_some()
             })
             && durations(&record["speaker_durations_ms"])
+            && crate::classification::valid(&record)
             && crate::timing::valid_words(&record)
             && (record["edit_source"].is_null() || record["edit_source"].is_string())
             && record.get("merged_refs").is_none_or(|refs| {
@@ -739,6 +744,7 @@ fn journal(
             if !seen.insert(event.line_id)
                 || !valid_line(line, event.line_id, id)
                 || (line["source"] == "Foundry") != immutable.contains(&seq)
+                || crate::classification::tag(line) != crate::classification::tag(&record)
                 || (!immutable.contains(&seq)
                     && ["speaker", "text", "actor"]
                         .iter()

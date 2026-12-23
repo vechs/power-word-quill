@@ -64,6 +64,9 @@ pub struct Version {
     pub speaker: String,
     /// Character assignment at this revision.
     pub actor: Option<String>,
+    /// Classification at this revision, independent of turn grouping.
+    #[serde(default = "crate::classification::unclassified")]
+    pub tag: String,
     /// Dialogue at this revision.
     pub text: String,
     /// Original sequences absorbed by an explicit merge.
@@ -96,6 +99,9 @@ impl Version {
         }
         if self.words != previous.words {
             patch["words"] = json!(self.words);
+        }
+        if self.tag != previous.tag {
+            patch["tag"] = json!(self.tag);
         }
         if self.actor != previous.actor {
             patch["actor"] = json!(self.actor);
@@ -170,6 +176,7 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
                 time: 0.,
                 speaker: String::new(),
                 actor: None,
+                tag: crate::classification::unclassified(),
                 text: String::new(),
                 merged_refs: vec![],
                 merged_duration_ms: None,
@@ -212,6 +219,9 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
         }
         if let Some(s) = record["speaker"].as_str() {
             v.speaker = s.into();
+        }
+        if record.get("tag").is_some() {
+            v.tag = crate::classification::tag(record).to_owned();
         }
         if let Some(actor) = record.get("actor") {
             v.actor = actor.as_str().map(str::to_owned);
@@ -258,6 +268,14 @@ fn block(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Vec<Value>
         .ok_or_else(|| {
             invalid("Select consecutive entries from one session, including any hidden by search.")
         })?;
+    if block
+        .iter()
+        .any(|r| crate::classification::tag(r) != crate::classification::tag(block[0]))
+    {
+        return Err(invalid(
+            "Select entries with the same classification before merging.",
+        ));
+    }
     if block.iter().any(|r| {
         r["source"] == "Foundry"
             || r["speaker"] != block[0]["speaker"]
@@ -440,7 +458,10 @@ pub fn undo_group(folder: &Path, session: Uuid, group: Uuid) -> StorageResult<Ve
         }
         let record = &entry["record"];
         let matches = archive::line_id(&entry, "editGroup") == Some(group);
-        for field in ["actor", "speaker", "text"] {
+        if entry["line"].is_object() {
+            values.insert((id, "tag"), Some(crate::classification::unclassified()));
+        }
+        for field in ["actor", "speaker", "text", "tag"] {
             let Some(value) = record.get(field) else {
                 continue;
             };

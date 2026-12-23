@@ -595,6 +595,9 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 "audioSessionID": record["audio_session_id"],
                 "recordingOffset": record["recording_offset_ms"].as_f64().map(|ms| ms / 1000.0)
             });
+            if record.get("tag").is_some() && crate::classification::valid(&record) {
+                line["tag"] = record["tag"].clone();
+            }
             if let Some(words) = record.get("words") {
                 line["words"] = words.clone();
             }
