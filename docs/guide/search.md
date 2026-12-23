@@ -1,0 +1,33 @@
+# Search transcripts
+
+Press **Command+F** on macOS or **Ctrl+F** on Linux and Windows. Search within the selected session, or choose **All sessions** to search the current campaign. Press **Enter** for the next match, **Shift+Enter** for the previous match and **Escape** to clear the search.
+
+Plain text finds a case-insensitive substring in dialogue, names, Foundry events and matching reference titles or headings. A plain multiword query keeps the words together. Combine filters with spaces to require every condition. Use double quotes for phrases or names with spaces and prefix a condition with `-` to exclude matches.
+
+| Find | Query |
+| --- | --- |
+| A player speaking as a specific character | `speaker:"Robin" actor:"Captain Lark"` |
+| Mentions of the harbour in October and November | `after:2026-10-01 before:2026-12-01 "harbour"` |
+| Entries with a yellow sticky note | `has:highlight colour:yellow` |
+| Low-confidence speech awaiting review | `is:unreviewed confidence:<0.65` |
+| A chapter, excluding one speaker | `chapter:"The Crossing" -speaker:"Taylor"` |
+| In-character dialogue about the ferry | `tag:ic "ferry"` |
+
+## Filters
+
+- **Speaker**, **actor** and **chapter** use full names, ignoring case. A chapter includes its starting entry and continues through scene changes until the next chapter in that session.
+- **After** includes the specified local calendar day. **Before** excludes that day. Use `YYYY-MM-DD`.
+- **Colour** matches a sticky note's stored choice. Use `yellow`, `orange`, `red`, `pink`, `purple`, `indigo`, `blue`, `turquoise`, `green`, `lime` or `theme`. A change to colour vision settings leaves those names intact.
+- **Tag** accepts `ic`, `ooc`, `narration`, `rules`, `table` and `unclassified`. For example, `-tag:rules -tag:table` hides rules discussions and table talk.
+- **Review** accepts `is:reviewed` and `is:unreviewed` for speech. The review must match the current speaker, actor and text. A line can be unreviewed even when the Review Queue has no concerns about it.
+- **Confidence** compares the mean of Whisper's saved word probabilities against a number from 0 to 1. Use `<`, `<=`, `=`, `>=` or `>`. Rows without word scores are omitted from positive confidence searches.
+
+Filter names and fixed values use the same English keywords in every interface language. To search for literal text that looks like a filter, put the entire phrase in double quotes.
+
+## Saved searches
+
+Open the bookmark dropdown at the right of Find. Choose **Save current search** to keep the query in this campaign. Selecting a saved query runs it against your current session selection. The examples in an empty menu are suggestions. Choose an example and save it to keep it.
+
+Use the bin beside a saved query to remove it, or select the query with the arrow keys and press **Right**, then **Enter**. This removes only the saved search. Queries are stored locally in `.callnotes/saved-searches.json` and are excluded from ZIP transfers.
+
+Find only changes the view. [Find and Replace](shortcuts.md) has its own literal search and preview. Exports still use the full session selection.

@@ -94,6 +94,7 @@ impl Proposal {
             && current.recording_offset == old.recording_offset
             && current.audio_session_id == old.audio_session_id
             && current.duration_ms == old.duration_ms
+            && current.tag == old.tag
             && current.actor == old.actor
             && current.speaker == old.speaker
             && current.text == old.text
@@ -543,6 +544,7 @@ impl Desktop {
                     text,
                     speaker: "Discord speaker".into(),
                     actor: None,
+                    tag: quill_core::classification::unclassified(),
                     recovered_offset: Some(draft.offset_after_entry),
                 });
             }
@@ -665,6 +667,7 @@ mod tests {
             audio_session_id: None,
             recording_offset: None,
             origin_line_id: None,
+            tag: quill_core::classification::unclassified(),
             absorbed_ids: Vec::new(),
         }
     }

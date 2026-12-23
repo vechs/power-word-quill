@@ -103,6 +103,7 @@ pub struct Settings {
     pub language: String,
     pub imperial_units: bool,
     pub high_contrast: bool,
+    pub colour_vision: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub large_dialogue: bool,
     pub transcript_zoom: Option<u16>,
@@ -161,6 +162,7 @@ impl Default for Settings {
             language: "en".into(),
             imperial_units: false,
             high_contrast: false,
+            colour_vision: String::new(),
             large_dialogue: false,
             transcript_zoom: None,
             keep_notices: false,
@@ -320,6 +322,11 @@ pub struct Line {
     pub words: Vec<quill_core::timing::Word>,
     pub duration_ms: Option<u64>,
     pub actor: Option<String>,
+    #[serde(
+        default = "quill_core::classification::unclassified",
+        skip_serializing_if = "default_tag"
+    )]
+    pub tag: String,
     pub original_text: Option<String>,
     pub speaker_durations_ms: Option<BTreeMap<String, usize>>,
     #[serde(rename = "audioSessionID")]
@@ -329,6 +336,10 @@ pub struct Line {
     pub origin_line_id: Option<Uuid>,
     #[serde(rename = "absorbedIDs", default, skip_serializing)]
     pub absorbed_ids: Vec<Uuid>,
+}
+
+fn default_tag(tag: &str) -> bool {
+    tag == "unclassified"
 }
 
 impl Line {
@@ -1231,6 +1242,9 @@ fn speech_record(seq: usize, line: &Line) -> Value {
     } else {
         json!({"seq":seq,"type":"speech","start_ms":start,"end_ms":end,"speaker":line.speaker,"actor":line.actor,"text":line.text})
     };
+    if line.foundry.is_none() && !default_tag(&line.tag) {
+        record["tag"] = json!(line.tag);
+    }
     if !line.words.is_empty() {
         record["words"] = json!(line.words);
     }
@@ -1337,6 +1351,9 @@ impl Feed {
         }
         if let Some(offset) = line.recording_offset {
             record["recording_offset_ms"] = json!((offset * 1000.).round() as u64);
+        }
+        if !default_tag(&line.tag) {
+            record["tag"] = json!(line.tag);
         }
         if !line.words.is_empty() {
             record["words"] = json!(line.words);
@@ -1614,6 +1631,7 @@ mod tests {
             recording_offset: None,
             origin_line_id: None,
             words: Vec::new(),
+            tag: quill_core::classification::unclassified(),
             absorbed_ids: Vec::new(),
         }
     }
@@ -1846,6 +1864,38 @@ mod tests {
     }
 
     #[test]
+    fn tags_preserve_panels_and_undo_to_legacy_defaults() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Demo/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let a = line(session);
+        let mut b = line(session);
+        b.time += 5.;
+        b.tag = "narration".into();
+        assert!(a.shares_panel(&b));
+        assert!(speech_record(1, &a).get("tag").is_none());
+        library.correct_many(session, &[&a, &b], json!({"tag":"ic"}))?;
+        let history = quill_core::revisions::history(&library.folder, session, a.id)?;
+        assert_eq!(history[0].tag, "unclassified");
+        assert_eq!(history[1].tag, "ic");
+        assert_eq!(
+            history[0].patch(&history[1], "Restore")["tag"],
+            "unclassified"
+        );
+        let base = fs::read(library.feed_path(session))?;
+        let rows = library.load(false)?.lines;
+        assert!(rows.iter().all(|l| l.tag == "ic"));
+        library.undo_group(session, history[1].batch.expect("group"), false)?;
+        let rows = library.load(false)?.lines;
+        assert_eq!(rows[0].tag, "unclassified");
+        assert_eq!(rows[1].tag, "narration");
+        assert!(fs::read(library.feed_path(session))?.starts_with(&base));
+        Ok(())
+    }
+
+    #[test]
     fn undo_group_replays_different_actors_and_refuses_stale_edits() -> StorageResult<()> {
         let tmp = tempfile::tempdir()?;
         let library = Library {
@@ -1981,7 +2031,7 @@ mod tests {
         feed.insert(&nested, child.id, now())?;
         feed.correct(
             first.id,
-            json!({"text":"Edited","speaker":"A","actor":"Mira"}),
+            json!({"text":"Edited","speaker":"A","actor":"Mira","tag":"ooc"}),
         )?;
         feed.publish_due(now())?;
         source.set_line_bin(&hidden, true)?;
@@ -2034,6 +2084,7 @@ mod tests {
         );
         assert_eq!(data.lines[0].original_text.as_ref(), Some(&first.text));
         assert_eq!(data.lines[0].text, "Edited");
+        assert_eq!(data.lines[0].tag, "ooc");
         assert!(data.binned.contains(&hidden.id));
         assert_eq!(data.highlights[0].1.line, first.id);
         assert_eq!(data.highlights[0].1.colour, Some(8));
@@ -2158,6 +2209,7 @@ mod tests {
         let mut first = line(id);
         first.recording_offset = Some(1.25);
         first.duration_ms = Some(3000);
+        first.tag = "ic".into();
         first.text = "Long 🏮 night".into();
         first.words = [("Long", 0, 2000), ("🏮", 2000, 2500), ("night", 2500, 3000)]
             .map(|(word, start_ms, end_ms)| Word {
@@ -2229,6 +2281,7 @@ mod tests {
         }
         .load(false)?;
         assert_eq!(restored.lines.len(), 4);
+        assert!(restored.lines[..3].iter().all(|r| r.tag == "ic"));
         assert_eq!(restored.lines[2].duration_ms, Some(500));
         assert_eq!(restored.lines[2].recording_offset, Some(3.75));
         assert_eq!(restored.lines[2].words[0].start_ms, 0);

@@ -4,6 +4,7 @@ use crate::store::CustomTheme;
 
 // Tooltip and text field views render on this window's GPUI thread too.
 thread_local! {
+    static VISION: Cell<usize> = const { Cell::new(0) };
     static ACTIVE: Cell<Palette> = Cell::new(themes()[0].palette(false));
     static BASE: Cell<Option<Palette>> = const { Cell::new(None) };
 }
@@ -30,7 +31,17 @@ pub(super) fn color(tint: Tint) -> gpui::Rgba {
     rgb(tint.0(ACTIVE.get()))
 }
 
+pub(super) fn vision_profile() -> usize {
+    VISION.get()
+}
+
 pub(super) fn sync(settings: &Settings, magic: &magic::Magic, cx: &mut gpui::App) {
+    VISION.set(
+        tags::PROFILES
+            .iter()
+            .position(|&s| s == settings.colour_vision)
+            .unwrap_or_default(),
+    );
     let (choice, light) = resolve(
         &settings.colour_theme,
         settings.light_mode,

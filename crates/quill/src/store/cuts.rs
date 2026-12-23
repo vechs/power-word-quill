@@ -136,6 +136,7 @@ impl Library {
             if last_duration.is_some_and(|v| v.as_u64() != original.duration_ms)
                 || latest("text").is_some_and(|t| *t != original.text)
                 || latest("speaker").is_some_and(|s| *s != original.speaker)
+                || latest("tag").is_some_and(|tag| *tag != original.tag)
                 || latest("actor").is_some_and(|a| a.as_str() != original.actor.as_deref())
                 || latest("recording_offset_ms")
                     .and_then(Value::as_u64)

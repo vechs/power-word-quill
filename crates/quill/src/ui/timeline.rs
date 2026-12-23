@@ -1,6 +1,7 @@
 //! Keep archive order separate from list positions. Meter updates and playback
 //! must not rebuild turns, search the archive, or mount an editor for every line.
 use super::*;
+use quill_core::search::{self, Index, Needs, Query};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +21,9 @@ pub(super) struct Timeline {
     dirty: bool,
     session: Option<Uuid>,
     query: String,
+    compiled: Option<Query>,
+    metadata: Metadata,
+    chapters: HashMap<Uuid, Uuid>,
     zoom: u16,
     pub notes: HashMap<Uuid, Vec<usize>>,
     day: Option<chrono::NaiveDate>,
@@ -28,7 +32,16 @@ pub(super) struct Timeline {
     turn_break: bool,
 }
 
-fn matches_query(line: &Line, query: &str, references: &ReferenceLibrary) -> bool {
+#[derive(Default)]
+enum Metadata {
+    #[default]
+    Idle,
+    Loading(Needs, Uuid),
+    Ready(Needs, Index),
+    Failed(Needs),
+}
+
+fn matches_text(line: &Line, query: &str, references: &ReferenceLibrary) -> bool {
     query.is_empty()
         || line.text.to_lowercase().contains(query)
         || line.foundry.as_ref().is_some_and(|event| {
@@ -56,16 +69,84 @@ impl Timeline {
     }
 
     pub fn invalidate(&mut self) {
+        self.metadata = Metadata::Idle;
         self.dirty = true;
     }
 
-    fn consider(
+    pub(super) fn query_status(&self) -> Option<&'static str> {
+        match self.compiled.as_ref() {
+            None if !self.query.is_empty() => Some(tr("Check search syntax")),
+            Some(query) if query.needs().is_some() => match self.metadata {
+                Metadata::Loading(..) => Some(tr("Searching…")),
+                Metadata::Failed(_) => Some(tr("Search unavailable")),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn matches(
         &mut self,
-        index: usize,
+        line: &Line,
+        date: Option<chrono::NaiveDate>,
         data: &Transcript,
-        query: &str,
         references: &ReferenceLibrary,
-    ) {
+    ) -> bool {
+        if self.query.is_empty() {
+            return true;
+        }
+        let Some(filter) = &self.compiled else {
+            return false;
+        };
+        let (chapter, reviewed) = if let Some(needs) = filter.needs() {
+            let Metadata::Ready(loaded, index) = &self.metadata else {
+                return false;
+            };
+            if *loaded != needs {
+                return false;
+            }
+            // Advance even on nonmatching rows. A chapter includes intervening scenes
+            // and ends at the next chapter in the same session, even in All Sessions.
+            for &id in std::iter::once(&line.id).chain(&line.absorbed_ids) {
+                if index.chapter(line.session, id).is_some() {
+                    self.chapters.insert(line.session, id);
+                }
+            }
+            let title = self
+                .chapters
+                .get(&line.session)
+                .and_then(|&id| index.chapter(line.session, id));
+            let reviewed = line
+                .foundry
+                .is_none()
+                .then(|| index.reviewed(line.id, &line.speaker, line.actor.as_deref(), &line.text));
+            (title, reviewed)
+        } else {
+            (None, None)
+        };
+        let row = search::Row {
+            speaker: &line.speaker,
+            actor: line.actor.as_deref(),
+            tag: line.foundry.is_none().then_some(line.tag.as_str()),
+            day: date.unwrap_or_else(|| store::day(line.time)),
+            words: &line.words,
+            chapter,
+            reviewed,
+        };
+        let colours = self
+            .notes
+            .get(&line.id)
+            .into_iter()
+            .flatten()
+            .map(|&i| data.highlights[i].1.colour);
+        filter.matches(
+            &row,
+            |needle| matches_text(line, needle, references),
+            &colours,
+        )
+    }
+
+    fn consider(&mut self, index: usize, data: &Transcript, references: &ReferenceLibrary) {
         let line = &data.lines[index];
         let date = self.session.is_none().then(|| store::day(line.time));
         // Hidden intervening speakers still separate turns under search. Keep
@@ -75,7 +156,7 @@ impl Timeline {
             .is_none_or(|i| !data.lines[i].shares_panel(line))
             || self.day != date;
         self.previous = Some(index);
-        if data.binned.contains(&line.id) || !matches_query(line, query, references) {
+        if data.binned.contains(&line.id) || !self.matches(line, date, data, references) {
             return;
         }
         let first = std::mem::take(&mut self.turn_break);
@@ -97,6 +178,11 @@ impl Timeline {
         self.rows.clear();
         self.by_id.clear();
         self.notes.clear();
+        self.chapters.clear();
+        self.compiled = Query::parse(&self.query);
+        if self.compiled.as_ref().and_then(Query::needs).is_none() {
+            self.metadata = Metadata::Idle;
+        }
         self.source_len = 0;
         self.day = None;
         self.previous = None;
@@ -108,23 +194,21 @@ impl Timeline {
         }
         self.by_id
             .extend(data.lines.iter().enumerate().map(|(i, l)| (l.id, i)));
-        let query = self.query.to_lowercase();
         for line in data.display_rows(self.session) {
-            self.consider(self.by_id[&line.id], data, &query, references);
+            self.consider(self.by_id[&line.id], data, references);
         }
     }
 
     // append_live accepts only new original rows in chronological order. A
     // reload (including out-of-order delivery) invalidates this shortcut.
     fn append(&mut self, data: &Transcript, references: &ReferenceLibrary) {
-        let query = self.query.to_lowercase();
         for index in self.source_len..data.lines.len() {
             let line = &data.lines[index];
             self.by_id.insert(line.id, index);
             if self.session.is_some_and(|id| id != line.session) {
                 continue;
             }
-            self.consider(index, data, &query, references);
+            self.consider(index, data, references);
         }
         self.source_len = data.lines.len();
     }
@@ -134,6 +218,49 @@ impl Desktop {
     pub(super) fn invalidate_passages(&mut self) {
         self.passages.clear();
         self.timeline.invalidate();
+    }
+
+    // Load on demand in the background. Keep the same snapshot across keystrokes
+    // and live appends. Invalidation discards stale workers after a campaign switch.
+    fn ensure_search_metadata(&mut self, cx: &Context<Self>) {
+        let Some(needs) = self.timeline.compiled.as_ref().and_then(Query::needs) else {
+            return;
+        };
+        match &self.timeline.metadata {
+            Metadata::Loading(n, _) | Metadata::Ready(n, _) | Metadata::Failed(n)
+                if *n == needs =>
+            {
+                return;
+            }
+            _ => {}
+        }
+        let (Some(library), Some(data)) = (self.library(), &self.transcript) else {
+            return;
+        };
+        let sessions: Vec<_> = data.sessions.iter().map(|session| session.id).collect();
+        let request = Uuid::new_v4();
+        self.timeline.metadata = Metadata::Loading(needs, request);
+        let worker = self.runtime.spawn_blocking(move || {
+            Index::load(&library.folder, &sessions, needs).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = worker.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |view, cx| {
+                if !matches!(view.timeline.metadata, Metadata::Loading(_, id) if id == request) {
+                    return;
+                }
+                view.timeline.metadata = match result {
+                    Ok(index) => Metadata::Ready(needs, index),
+                    Err(error) => {
+                        view.error = Some(error);
+                        Metadata::Failed(needs)
+                    }
+                };
+                view.timeline.dirty = true;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn sync_timeline(&mut self, cx: &Context<Self>) {
@@ -192,6 +319,7 @@ impl Desktop {
             scroll.scroll_to_end();
         }
         timeline.follow_pending = false;
+        self.ensure_search_metadata(cx);
     }
 }
 
@@ -309,6 +437,82 @@ mod tests {
         assert_eq!(timeline.rows[0].index, 0);
         timeline.session = Some(Uuid::from_u128(4));
         timeline.rebuild(Some(&data), &ReferenceLibrary::default());
+        assert_eq!(timeline.rows[0].index, 1);
+    }
+    #[test]
+    fn chapter_and_review_filters_follow_versions_and_keep_sessions_separate() -> StorageResult<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path();
+        let mut adjacent = sample(3, "Robin", "Other session");
+        adjacent.session = Uuid::from_u128(102);
+        let mut data = archive(vec![
+            sample(1, "Taylor", "Crossing begins"),
+            sample(2, "Robin", "The old ferry"),
+            adjacent,
+            sample(4, "Robin", "The harbour"),
+            sample(5, "Robin", "The docks"),
+        ]);
+        let file = archive::prepare_package(folder, Uuid::nil())?.join("chapters.json");
+        store::write(
+            &file,
+            &json!({"markers": [
+                {"id":Uuid::from_u128(7),"lineID":data.lines[0].id,"kind":"chapter","title":"The Crossing"},
+                {"id":Uuid::from_u128(8),"lineID":data.lines[1].id,"kind":"scene","title":"At sea"},
+                {"id":Uuid::from_u128(9),"lineID":data.lines[4].id,"kind":"chapter","title":"The Docks"},
+            ]}),
+        )?;
+        review::mark(folder, &data.lines[1].review_entry())?;
+        let query = r#"chapter:"The Crossing" -speaker:"Taylor" is:unreviewed"#;
+        let needs = Query::parse(query)
+            .and_then(|q| q.needs())
+            .expect("metadata needed");
+        let index = Index::load(folder, &[Uuid::nil(), data.lines[2].session], needs)?;
+        let mut timeline = Timeline {
+            query: query.to_owned(),
+            metadata: Metadata::Ready(needs, index),
+            ..Default::default()
+        };
+        let refs = ReferenceLibrary::default();
+        timeline.rebuild(Some(&data), &refs);
+        assert_eq!(timeline.rows.len(), 1);
+        assert_eq!(timeline.rows[0].index, 3);
+        data.lines[1].text = "An edited ferry".into();
+        timeline.rebuild(Some(&data), &refs);
+        assert_eq!(timeline.rows.len(), 2);
+        assert_eq!(timeline.rows[0].index, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn filtered_live_append_respects_tag_and_note_colours() {
+        let mut data = archive(vec![sample(1, "Robin", "Ferry")]);
+        data.lines[0].tag = "ic".into();
+        data.highlights.push((
+            Uuid::nil(),
+            store::Highlight {
+                line: data.lines[0].id,
+                id: Uuid::new_v4(),
+                colour: Some(0),
+                length: 5,
+                location: 0,
+                quote: None,
+                note: None,
+            },
+        ));
+        let mut timeline = Timeline {
+            query: "tag:ic has:highlight colour:yellow".into(),
+            ..Default::default()
+        };
+        let refs = ReferenceLibrary::default();
+        timeline.rebuild(Some(&data), &refs);
+        assert_eq!(timeline.rows.len(), 1);
+        assert!(data.append_live(sample(2, "Robin", "Not tagged")));
+        timeline.append(&data, &refs);
+        assert_eq!(timeline.rows.len(), 1);
+        timeline.query = "tag:unclassified".into();
+        timeline.rebuild(Some(&data), &refs);
+        assert_eq!(timeline.rows.len(), 1);
         assert_eq!(timeline.rows[0].index, 1);
     }
 }

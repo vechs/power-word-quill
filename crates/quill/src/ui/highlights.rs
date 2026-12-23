@@ -9,6 +9,22 @@ const INKS: [u32; 10] = [
     0x97cb48,
 ];
 
+const SWATCHES: [[u32; 10]; 4] = [
+    INKS,
+    [
+        0xffe256, 0xffac50, 0xc96b1f, 0xf1afd5, 0xb271b0, 0x5266b0, 0x459fe6, 0x98ddff, 0x289485,
+        0xb6b367,
+    ],
+    [
+        0xffcf73, 0xff9768, 0xd44155, 0xfbb5c5, 0xbc6489, 0x51629d, 0x2886a3, 0x63cbda, 0x238565,
+        0x89efba,
+    ],
+    [
+        0xffeb70, 0xffbc6c, 0xcf713e, 0xf3c5dc, 0xbb89e6, 0x6761b6, 0x4a95e7, 0x96e1ef, 0x38b5a4,
+        0xa8ad55,
+    ],
+];
+
 pub(super) fn colours() -> [&'static str; 11] {
     [
         tr("Theme quill"),
@@ -27,7 +43,7 @@ pub(super) fn colours() -> [&'static str; 11] {
 
 pub(super) fn ink(index: Option<u8>) -> gpui::Rgba {
     index
-        .and_then(|i| INKS.get(usize::from(i)))
+        .and_then(|i| SWATCHES[vision_profile()].get(usize::from(i)))
         .map_or_else(|| color(QUILL), |&c| rgb(c))
 }
 

@@ -8,9 +8,28 @@ Changing the actor from the main view applies it to the remaining entries in tha
 
 [![Single-entry edit. Correct Mara’s line without reassigning the rest of the turn.](../images/edit.png)](../images/edit.png)
 
+## Classify dialogue
+
+Each speech entry has six coloured tabs along the right edge. The selected tab extends furthest. Read the name at the start of a speaker block and whenever the classification changes.
+
+| Tab from top | Default colour | [Find](search.md) |
+| --- | --- | --- |
+| In Character | Red | `tag:ic` |
+| Out of Character | Yellow | `tag:ooc` |
+| Narration | Green | `tag:narration` |
+| Rules | Blue | `tag:rules` |
+| Table Talk | Violet | `tag:table` |
+| Unclassified | White | `tag:unclassified` |
+
+Click a tab to apply the classification from here to the end of the same speaker and actor block. To change a single entry, double-click its text, choose a classification and save. **Suggest classification** fills in the draft using English phrases, the actor and the campaign GM. You can change it or cancel. Existing dialogue starts as Unclassified. Foundry events have no classification.
+
+Regenerate session notes after retagging. Out-of-character speech, rules and table talk stay out of narrative recaps. [Campaign knowledge](knowledge.md) keeps character statements separate from confirmed facts.
+
+[![Transcript with a left-side insertion control and classification tabs](../images/classification.png)](../images/classification.png)
+
 ## Split a line
 
-On the [waveform](playback.md#edit-on-the-waveform), place the playhead between two phrases. Press **S**. The first entry keeps its identity. The second inherits the speaker and actor and starts at the cut. Press **E** to correct its speaker, actor or wording.
+On the [waveform](playback.md#edit-on-the-waveform), place the playhead between two phrases. Press **S**. The first entry keeps its identity. The second inherits the speaker, actor and classification and starts at the cut. Press **E** to correct its speaker, actor or wording.
 
 Power Word Quill uses the nearest estimated word boundary to divide text. For untimed words it estimates the boundary from elapsed time. A single word stays on one side, leaving the other ready for typing. Older clips without a duration use the next same-track entry or up to five seconds as an estimate. Check both sides by ear. A highlight crossing the cut becomes two highlights.
 
@@ -18,7 +37,7 @@ Use **Revision History → Undo** on the first entry to rejoin an untouched spli
 
 ## Insert a missed line
 
-Hover at either end of a divider between entries. Select the green **+** and edit the blank **Discord speaker** entry. The new line appears at the divider. Earlier playback positions stay fixed and the [public feed](../reference/feed.md) appends a manual insertion with an ordering anchor.
+Hover at the left end of a divider or just inside the left margin. A green line shows the insertion point. Select the green **+** and edit the blank **Discord speaker** entry. The new line appears at the divider. Earlier playback positions stay fixed and the [public feed](../reference/feed.md) appends a manual insertion with an ordering anchor.
 
 ## Select several entries
 
@@ -26,7 +45,7 @@ Shift-click an entry, hold its text for half a second or choose **Transcript act
 
 ## Merge transcript entries and undo changes
 
-In **Multi-Select**, select two or more consecutive entries and choose **Merge**. They must share a session, speaker, actor and source recording. A search cannot hide intervening speech to make a selection contiguous. The first entry keeps its timestamp and playback position. Power Word Quill joins fragments locally, smoothing spaces and punctuation at the boundaries. For example, “Tickets.”, “and...” and “confirmations that we printed for the trip.” become “Tickets and confirmations that we printed for the trip.” Double-click to refine the result.
+In **Multi-Select**, select two or more consecutive entries and choose **Merge**. They must share a session, speaker, actor, classification and source recording. A search cannot hide intervening speech to make a selection contiguous. The first entry keeps its timestamp and playback position. Power Word Quill joins fragments locally, smoothing spaces and punctuation at the boundaries. For example, “Tickets.”, “and...” and “confirmations that we printed for the trip.” become “Tickets and confirmations that we printed for the trip.” Double-click to refine the result.
 
 Open **Revision History** on the resulting entry and choose **Undo** to bring the fragments back. You can also redo the change or restore a specific saved version. For grouped speaker and actor changes, **Undo group** applies within the session and checks for later edits first. History reflects the versions saved in the session journal.
 

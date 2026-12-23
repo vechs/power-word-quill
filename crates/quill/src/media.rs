@@ -1113,6 +1113,7 @@ fn decoder(
                 recording_offset: recording_offset(packet.metadata.time, paused),
                 origin_line_id: None,
                 words,
+                tag: quill_core::classification::unclassified(),
                 absorbed_ids: Vec::new(),
             };
             let _ = events.send(Event::Text {

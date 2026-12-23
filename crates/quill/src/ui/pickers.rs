@@ -38,11 +38,16 @@ fn swatch_destination(index: usize, key: &str) -> usize {
 
 type Pick = Box<dyn FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>)>;
 
+enum Remove {
+    Session(Uuid),
+    SavedSearch(Uuid),
+}
+
 struct Choice {
     title: String,
     current: bool,
     separator: bool,
-    bin_session: Option<Uuid>,
+    remove: Option<Remove>,
     pick: Pick,
 }
 
@@ -55,7 +60,7 @@ impl Choice {
             title: title.into(),
             current: false,
             separator: false,
-            bin_session: None,
+            remove: None,
             pick: Box::new(pick),
         }
     }
@@ -145,9 +150,8 @@ impl Cursor {
             return;
         }
         self.prefix.clear();
-        self.bin = key == "right"
-            && self.actor_filter.is_none()
-            && choices[self.index].bin_session.is_some();
+        self.bin =
+            key == "right" && self.actor_filter.is_none() && choices[self.index].remove.is_some();
         self.index = match key {
             "down" => (self.index + 1) % count,
             "up" => (self.index + count - 1) % count,
@@ -268,7 +272,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let choices = self.choices(&menu, cx);
-        if matches!(menu, Menu::NoteColour(..)) && choices.is_empty() {
+        if matches!(menu, Menu::NoteColour(..) | Menu::SavedSearches) && choices.is_empty() {
             return;
         }
         let actor_filter = match menu {
@@ -330,7 +334,7 @@ impl Desktop {
             Menu::Actor(_) | Menu::BatchActor | Menu::GmActor(_) => {
                 picker.restore = self.focus.clone()
             }
-            Menu::EditActor => picker.restore = self.dialog_scope.start.clone(),
+            Menu::EditActor | Menu::EditTag => picker.restore = self.dialog_scope.start.clone(),
             _ => {}
         }
         let Some(mut picker) = self.close_picker(window, cx) else {
@@ -338,8 +342,12 @@ impl Desktop {
         };
         let choice = picker.choices.swap_remove(index);
         if bin {
-            if let Some(id) = choice.bin_session {
-                self.request_bin_session(id, cx);
+            match choice.remove {
+                Some(Remove::Session(id)) => self.request_bin_session(id, cx),
+                Some(Remove::SavedSearch(campaign)) => {
+                    self.set_saved_search(campaign, &choice.title, false, cx)
+                }
+                None => {}
             }
         } else {
             (choice.pick)(self, window, cx);
@@ -414,6 +422,10 @@ impl Desktop {
                 .id(("note-ink", index))
                 .role(Role::MenuItem)
                 .aria_label(choice.title.clone())
+                .when(vision_profile() != 0, |item| {
+                    let title = choice.title.clone();
+                    item.tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into())
+                })
                 .aria_selected(choice.current)
                 .cursor_pointer()
                 .flex()
@@ -500,16 +512,24 @@ impl Desktop {
                             cx.listener(move |v, _, window, cx| v.choose(index, false, window, cx)),
                         ),
                 )
-                .when(choice.bin_session.is_some(), |row| {
+                .when(choice.remove.is_some(), |row| {
                     row.child(
-                        tool_button(("choice-bin", index), "bin.svg", tr("Bin session"))
-                            .tab_stop(false)
-                            .when(active && picker.cursor.bin, |b| {
-                                b.bg(color(BORDER)).aria_active_descendant()
-                            })
-                            .on_click(cx.listener(move |v, _, window, cx| {
-                                v.choose(index, true, window, cx)
-                            })),
+                        tool_button(
+                            ("choice-bin", index),
+                            "bin.svg",
+                            if matches!(choice.remove, Some(Remove::SavedSearch(_))) {
+                                tr("Remove saved search")
+                            } else {
+                                tr("Bin session")
+                            },
+                        )
+                        .tab_stop(false)
+                        .when(active && picker.cursor.bin, |b| {
+                            b.bg(color(BORDER)).aria_active_descendant()
+                        })
+                        .on_click(
+                            cx.listener(move |v, _, window, cx| v.choose(index, true, window, cx)),
+                        ),
                     )
                 }),
         )
@@ -521,7 +541,7 @@ impl Desktop {
         let swatches = matches!(picker.menu, Menu::NoteColour(..));
         let width = match picker.menu {
             Menu::NoteColour(..) => SWATCH_SIZE * SWATCH_COLUMNS as f32 + 10.,
-            Menu::Sessions => 350.,
+            Menu::Sessions | Menu::SavedSearches => 350.,
             Menu::HighlightSort => 150.,
             Menu::Campaigns
             | Menu::EditCampaign
@@ -585,6 +605,9 @@ impl Desktop {
                     .h(px(ROW_HEIGHT * count.min(VISIBLE_ROWS) as f32)),
                 )
             })
+            .when(picker.menu == Menu::SavedSearches && !picker.choices.iter().any(|item| item.remove.is_some()), |list| {
+                list.child(label(tr("Try an example or type a query, then save it here.")).px_2().py_1().whitespace_normal())
+            })
             .when(picker.menu == Menu::TranscriptActions, |list| {
                 list.child(
                     label(format!("{}{}",
@@ -640,9 +663,116 @@ impl Desktop {
         cast.shared_actors(self.line(id).map(|line| line.session))
     }
 
-    fn choices(&self, menu: &Menu, cx: &Context<Self>) -> Vec<Choice> {
+    fn set_saved_search(
+        &mut self,
+        campaign: Uuid,
+        query: &str,
+        save: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active == Some(campaign)
+            && let Some(library) = self.library()
+            && self
+                .result(
+                    quill_core::search::set_saved(&library.folder, query, save),
+                    cx,
+                )
+                .is_some()
+        {
+            self.inform(
+                if save {
+                    tr("Search saved")
+                } else {
+                    tr("Search removed")
+                },
+                cx,
+            );
+        }
+    }
+
+    fn search_choices(&mut self, cx: &mut Context<Self>) -> Vec<Choice> {
+        let (Some(campaign), Some(library)) = (self.active, self.library()) else {
+            return Vec::new();
+        };
+        let Some(saved) = self.result(quill_core::search::saved(&library.folder), cx) else {
+            return Vec::new();
+        };
+        let current = self.search.read(cx).as_str().trim();
+        let mut choices = Vec::new();
+        if !current.is_empty()
+            && !saved.iter().any(|s| s == current)
+            && quill_core::search::Query::parse(current).is_some()
+        {
+            let expression = current.to_owned();
+            choices.push(Choice::new(tr("Save current search"), move |v, _, cx| {
+                v.set_saved_search(campaign, &expression, true, cx)
+            }));
+        }
+        let examples = saved.is_empty();
+        let searches = if examples {
+            vec![
+                "tag:ic".to_owned(),
+                "has:highlight colour:yellow".to_owned(),
+                "is:unreviewed confidence:<0.65".to_owned(),
+            ]
+        } else {
+            saved
+        };
+        for (i, expression) in searches.into_iter().enumerate() {
+            let selected = current == expression;
+            let mut item = Choice::new(expression.clone(), move |v, window, cx| {
+                if v.active == Some(campaign) {
+                    v.search
+                        .update(cx, |field, cx| field.emplace(&expression, cx));
+                    v.follow_live = false;
+                    window.focus(&v.search.read(cx).focus_handle(cx), cx);
+                    cx.notify();
+                }
+            })
+            .current(selected && !examples);
+            item.separator = i == 0 && !choices.is_empty();
+            if !examples {
+                item.remove = Some(Remove::SavedSearch(campaign));
+            }
+            choices.push(item);
+        }
+        choices
+    }
+
+    fn choices(&mut self, menu: &Menu, cx: &mut Context<Self>) -> Vec<Choice> {
         let mut choices = Vec::new();
         match menu {
+            Menu::SavedSearches => return self.search_choices(cx),
+            Menu::VisionProfile => {
+                if let Some(Dialog::Settings { draft, .. }) = &self.dialog {
+                    for profile in tags::PROFILES {
+                        choices.push(
+                            Choice::new(tags::profile_name(profile), move |v, _, cx| {
+                                if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                                    draft.colour_vision = profile.into();
+                                    cx.notify();
+                                }
+                            })
+                            .current(draft.colour_vision == profile),
+                        );
+                    }
+                }
+            }
+            Menu::EditTag => {
+                if let Some(Dialog::Edit { tag, .. }) = &self.dialog {
+                    for code in quill_core::classification::TAGS {
+                        choices.push(
+                            Choice::new(tags::name(code), move |v, _, cx| {
+                                if let Some(Dialog::Edit { tag, .. }) = &mut v.dialog {
+                                    *tag = code.into();
+                                    cx.notify();
+                                }
+                            })
+                            .current(tag == code),
+                        );
+                    }
+                }
+            }
             Menu::EditCampaign => {
                 for campaign in &self.campaigns {
                     let id = campaign.id;
@@ -719,7 +849,7 @@ impl Desktop {
                     })
                     .current(self.session == Some(id));
                     if self.live.as_ref().is_none_or(|live| live.id != id) {
-                        choice.bin_session = Some(id);
+                        choice.remove = Some(Remove::Session(id));
                     }
                     choices.push(choice);
                 }
@@ -918,7 +1048,7 @@ impl Desktop {
                     let speaker = name.clone();
                     choices.push(
                         Choice::new(name, move |v, _, cx| match menu {
-                            Menu::Speaker(id) => v.change_turn(id, false, Some(&speaker), cx),
+                            Menu::Speaker(id) => v.change_turn(id, TurnEdit::Speaker(&speaker), cx),
                             Menu::BatchSpeaker => {
                                 v.apply_selection(Some(&menu), Some(&speaker), cx)
                             }
@@ -963,7 +1093,9 @@ impl Desktop {
                     let title = actor.clone().unwrap_or_else(|| tr("No actor").into());
                     choices.push(
                         Choice::new(title, move |v, _, cx| match menu {
-                            Menu::Actor(id) => v.change_turn(id, true, actor.as_deref(), cx),
+                            Menu::Actor(id) => {
+                                v.change_turn(id, TurnEdit::Actor(actor.as_deref()), cx)
+                            }
                             Menu::BatchActor => {
                                 v.apply_selection(Some(&menu), actor.as_deref(), cx)
                             }
@@ -1226,7 +1358,7 @@ mod tests {
     #[test]
     fn bin_focus_never_transfers_to_another_session() {
         let mut choices = options();
-        choices[1].bin_session = Some(Uuid::new_v4());
+        choices[1].remove = Some(Remove::Session(Uuid::new_v4()));
         let mut cursor = Cursor::default();
         cursor.navigate("right", &choices);
         assert!(!cursor.bin);

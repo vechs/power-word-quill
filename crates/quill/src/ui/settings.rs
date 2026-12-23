@@ -383,6 +383,14 @@ impl Desktop {
         };
         setting_group(tr("Accessibility"))
             .child(setting_row(
+                tr("Colour vision"),
+                div().flex().justify_end().child(self.picker(
+                    Menu::VisionProfile,
+                    picker_button("vision-profile", tags::profile_name(&draft.colour_vision)),
+                    cx,
+                )),
+            ))
+            .child(setting_row(
                 tr("Transcript text zoom"),
                 div()
                     .flex()

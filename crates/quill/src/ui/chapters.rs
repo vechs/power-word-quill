@@ -1,3 +1,4 @@
+mod knowledge;
 use super::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -8,6 +9,7 @@ type Scope = (PathBuf, Uuid);
 #[derive(Default)]
 pub(super) struct Chapters {
     snapshot: Option<(Scope, Snapshot)>,
+    knowledge: Option<knowledge::Pane>,
     jobs: BTreeMap<Scope, Pending>,
 }
 
@@ -17,6 +19,10 @@ struct Pending {
 }
 
 impl Chapters {
+    pub(super) fn close_knowledge(&mut self) {
+        self.knowledge = None;
+    }
+
     pub(super) fn busy(&self) -> bool {
         !self.jobs.is_empty()
     }
@@ -122,6 +128,7 @@ impl Desktop {
             cx.notify();
             return;
         }
+        let changed_markers = matches!(action, "save" | "remove");
         let message = match action {
             "load" => tr("Loading chapters…"),
             "generate" => tr("Preparing session notes…"),
@@ -152,6 +159,9 @@ impl Desktop {
                 {
                     match result {
                         Ok(snapshot) => {
+                            if changed_markers {
+                                view.timeline.invalidate();
+                            }
                             if let Some(warning) = &snapshot.publication_warning {
                                 view.error = Some(warning.clone());
                             }
@@ -239,6 +249,15 @@ impl Desktop {
                 ),
             )
             .child(input("marker-title", title, tr("Title")))
+            .when(
+                self.line(line).is_some_and(|l| l.foundry.is_none()),
+                |form| {
+                    form.child(
+                        button("cite-in-knowledge", tr("Add to campaign knowledge"))
+                            .on_click(cx.listener(move |v, _, _, cx| v.cite_entry(line, cx))),
+                    )
+                },
+            )
     }
 
     pub(super) fn save_marker(&mut self, cx: &mut Context<Self>) {
@@ -379,11 +398,25 @@ impl Desktop {
     }
 
     pub(super) fn chapters_page(&self, cx: &Context<Self>) -> Div {
+        if let Some(pane) = &self.chapters.knowledge
+            && self
+                .library()
+                .is_some_and(|library| library.folder == pane.folder)
+        {
+            return pane.render(self, cx);
+        }
         let panel = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.section_title(tr("Chapters")));
+            .child(self.section_title(tr("Chapters")))
+            .when(self.library().is_some(), |panel| {
+                panel.child(
+                    button("open-knowledge", tr("Campaign knowledge"))
+                        .text_color(color(ACCENT))
+                        .on_click(cx.listener(|v, _, _, cx| v.open_knowledge(cx))),
+                )
+            });
         let (Some(session), Some(library), Some(campaign), Some(data)) = (
             self.session,
             self.library(),
@@ -526,6 +559,9 @@ impl Desktop {
             for (title, items) in [
                 (tr("Summary"), &report.summary),
                 (tr("NPCs"), &report.npcs),
+                (tr("Locations"), &report.locations),
+                (tr("Factions"), &report.factions),
+                (tr("Items"), &report.items),
                 (tr("Lore"), &report.lore),
                 (tr("Quests"), &report.quests),
             ] {

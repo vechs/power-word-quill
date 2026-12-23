@@ -368,6 +368,7 @@ impl Link {
             audio_session_id: None,
             origin_line_id: None,
             words: Vec::new(),
+            tag: quill_core::classification::unclassified(),
             absorbed_ids: Vec::new(),
         })
     }

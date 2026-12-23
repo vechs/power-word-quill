@@ -37,6 +37,7 @@ pub mod review;
 pub mod revisions;
 /// Audio-based review of an existing entry.
 pub mod rewhisper;
+pub mod search;
 /// Voice activity gating and speaker attribution.
 pub mod speech;
 pub mod timing;

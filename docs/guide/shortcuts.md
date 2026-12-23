@@ -36,7 +36,7 @@ In Multi-Select, Shift and the arrow keys extend your selection. Click back into
 
 ## Find or replace dialogue
 
-**Find** selects the live transcript search field. It filters dialogue, speakers and references without changing any entries. Use **Enter** or **Shift+Enter** in a search field to step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
+**Find** selects the live transcript search field. Use [structured filters and saved searches](search.md) to narrow dialogue, speakers, actors, tags, highlights and references without changing any entries. Use **Enter** or **Shift+Enter** in a search field to step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
 
 **Find and Replace** opens a separate dialog with a copy of the current query. It searches editable dialogue across the selected session or **All Sessions** in the current campaign, independently of the live filter. Matching is literal and ignores case unless you enable **Match case**. Check the before and after preview, then replace one occurrence or confirm **Replace All** for the displayed entry count. Binned entries and Foundry events are excluded. Each changed entry gets one text correction in JSONL, with bulk changes grouped by session for undo.
 

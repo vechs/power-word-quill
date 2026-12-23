@@ -71,6 +71,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod tags;
 mod theme;
 use theme::*;
 
@@ -97,6 +98,7 @@ enum Menu {
     Acceleration,
     SubmitKey,
     Sessions,
+    SavedSearches,
     Sources,
     TranscriptActions,
     Provider,
@@ -111,6 +113,8 @@ enum Menu {
     ActorGroup(String),
     EditSpeaker,
     EditActor,
+    EditTag,
+    VisionProfile,
 }
 
 enum Dialog {
@@ -165,6 +169,7 @@ enum Dialog {
         text: Field,
         speaker: String,
         actor: Option<String>,
+        tag: String,
         recovered_offset: Option<f64>,
     },
     Settings {
@@ -238,7 +243,16 @@ struct ReviewQueue {
     loading: bool,
 }
 
+// Only a speaker change goes back to the start of a turn.
+#[derive(Clone, Copy)]
+enum TurnEdit<'a> {
+    Speaker(&'a str),
+    Actor(Option<&'a str>),
+    Tag(&'static str),
+}
+
 struct ManualContent {
+    tag: String,
     offset: f64,
     speaker: String,
     actor: Option<String>,
@@ -291,6 +305,8 @@ pub struct Desktop {
     inspector: Page,
     search: Field,
     timeline: timeline::Timeline,
+    insert_hover: Option<Uuid>,
+    tag_hover: Option<(Uuid, &'static str)>,
     transcript_scroll: gpui::ListState,
     jump_target: Option<Uuid>,
     find_result: Option<Uuid>,
@@ -554,6 +570,8 @@ impl Desktop {
             inspector: Page::Reference,
             search,
             timeline: Default::default(),
+            insert_hover: None,
+            tag_hover: None,
             transcript_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, px(320.)),
             jump_target: None,
             find_result: None,
@@ -771,6 +789,8 @@ impl Desktop {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.insert_hover = None;
+        self.tag_hover = None;
         self.timeline.invalidate();
         if let Some(library) = self.library() {
             self.transcript = self.result(library.load(false), cx);
@@ -797,6 +817,7 @@ impl Desktop {
         if self.active != Some(campaign) {
             self.collapsed_actor_sections.clear();
             self.highlight_view.collapsed.clear();
+            self.chapters.close_knowledge();
             self.active = Some(campaign);
         }
         self.batch.retain_campaign(self.library().as_ref());
@@ -1693,6 +1714,7 @@ impl Desktop {
         let text = field(line.text.as_str(), cx);
         let speaker = line.speaker.clone();
         let actor = line.actor.clone();
+        let tag = line.tag.clone();
         window.focus(&text.read(cx).focus_handle(cx), cx);
         self.menu = None;
         self.highlight_menu = None;
@@ -1701,6 +1723,7 @@ impl Desktop {
             text,
             speaker,
             actor,
+            tag,
             recovered_offset: None,
         });
         cx.notify();
@@ -1712,6 +1735,7 @@ impl Desktop {
             text,
             speaker,
             actor,
+            tag,
             recovered_offset,
         }) = &self.dialog
         else {
@@ -1728,6 +1752,7 @@ impl Desktop {
         }
         if let Some(offset) = recovered_offset {
             let draft = ManualContent {
+                tag: tag.clone(),
                 offset: *offset,
                 speaker: speaker.clone(),
                 actor: actor.clone(),
@@ -1746,6 +1771,9 @@ impl Desktop {
         }
         if *speaker != line.speaker {
             patch["speaker"] = json!(speaker);
+        }
+        if *tag != line.tag {
+            patch["tag"] = json!(tag);
         }
         if *actor != line.actor {
             patch["actor"] = json!(actor);
@@ -1779,7 +1807,7 @@ impl Desktop {
         }
     }
 
-    fn change_turn(&mut self, id: Uuid, actor: bool, value: Option<&str>, cx: &mut Context<Self>) {
+    fn change_turn(&mut self, id: Uuid, edit: TurnEdit<'_>, cx: &mut Context<Self>) {
         let (Some(transcript), Some(library)) = (&self.transcript, self.library()) else {
             return;
         };
@@ -1792,7 +1820,7 @@ impl Desktop {
             other.shares_panel(line)
                 && (self.session.is_some() || store::day(other.time) == store::day(line.time))
         };
-        let start = if actor {
+        let start = if !matches!(edit, TurnEdit::Speaker(_)) {
             index
         } else {
             lines[..index]
@@ -1805,18 +1833,16 @@ impl Desktop {
             .copied()
             .take_while(|other| same(other))
             .filter(|item| !transcript.binned.contains(&item.id))
-            .filter(|item| {
-                if actor {
-                    item.actor.as_deref() != value
-                } else {
-                    value.is_some_and(|name| name != item.speaker)
-                }
+            .filter(|item| match edit {
+                TurnEdit::Tag(tag) => tag != item.tag,
+                TurnEdit::Actor(actor) => item.actor.as_deref() != actor,
+                TurnEdit::Speaker(name) => name != item.speaker,
             })
             .collect();
-        let patch = if actor {
-            json!({"actor":value})
-        } else {
-            json!({"speaker":value})
+        let patch = match edit {
+            TurnEdit::Tag(tag) => json!({"tag":tag}),
+            TurnEdit::Actor(actor) => json!({"actor":actor}),
+            TurnEdit::Speaker(name) => json!({"speaker":name}),
         };
         let result = library.correct_many(line.session, &affected, patch);
         self.result(result, cx);
@@ -2042,6 +2068,7 @@ impl Desktop {
     }
 
     fn finish_review(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        self.timeline.invalidate();
         let Some(queue) = &mut self.review_queue else {
             return;
         };
@@ -3266,6 +3293,9 @@ impl Desktop {
                                         self.timeline.rows.iter().position(|r| r.id == id)
                                     });
                                     let count = self.timeline.rows.len();
+                                    if let Some(status) = self.timeline.query_status() {
+                                        return row.child(label(status));
+                                    }
                                     row.child(label(current.map_or_else(
                                         || crate::i18n::tr_format!("{count} results", [count]),
                                         |i| format!("{} / {count}", i + 1),
@@ -3295,6 +3325,27 @@ impl Desktop {
                                             window
                                                 .focus(&view.search.read(cx).focus_handle(cx), cx);
                                         })),
+                                )
+                            })
+                            .when(self.active.is_some() && !in_bin, |row| {
+                                row.child(
+                                    self.picker(
+                                        Menu::SavedSearches,
+                                        tool_button(
+                                            "saved-searches",
+                                            "bookmark.svg",
+                                            tr("Saved searches"),
+                                        )
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(glyph(
+                                            "chevron-down.svg",
+                                            10.,
+                                            MUTED,
+                                        )),
+                                        cx,
+                                    ),
                                 )
                             }),
                     )
@@ -3424,6 +3475,7 @@ impl Desktop {
             .find(|line| line.session == anchor.session)
             .map_or(length, |next| length.min((next.time - anchor.time).max(0.)));
         let content = content.unwrap_or_else(|| ManualContent {
+            tag: quill_core::classification::unclassified(),
             offset: shift,
             speaker: "Discord speaker".into(),
             actor: None,
@@ -3440,6 +3492,7 @@ impl Desktop {
             text: content.text,
             duration_ms: None,
             actor: content.actor,
+            tag: content.tag,
             original_text: None,
             speaker_durations_ms: None,
             audio_session_id: anchor.audio_session_id,
@@ -3521,7 +3574,8 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(3.))
-            .px_3()
+            .pl_3()
+            .pr(px(22.))
             .py(px(6.))
             .child(
                 div()
@@ -3824,6 +3878,14 @@ impl Desktop {
         let id = line.id;
         let multi = self.selection.active();
         let speech = line.foundry.is_none();
+        let status_change = speech
+            && !first
+            && index > 0
+            && self
+                .transcript
+                .as_ref()
+                .and_then(|t| t.lines.get(self.timeline.rows[index - 1].index))
+                .is_some_and(|prev| prev.tag != line.tag);
         let selected = self.selection.contains(id);
         let (above, below) = self.selection.adjacent(&self.timeline.rows, index);
         let body = if let Some(event) = &line.foundry {
@@ -3832,80 +3894,97 @@ impl Desktop {
             self.transcript_row(line, cx)
         };
         rows.push(
-            div().child(
-                div()
-                    .id(("transcript-item", index))
-                    .role(Role::ListItem)
-                    .aria_position_in_set(index + 1)
-                    .aria_size_of_set(self.timeline.rows.len())
-                    .aria_label(format!("{} · {}", line.speaker, store::clock(line.time)))
-                    .when(speech, |row| row.aria_selected(selected))
-                    .when(speech && !multi, |row| {
-                        row.capture_any_mouse_down(cx.listener(move |view, event, window, cx| {
-                            view.selection_press(id, event, window, cx)
-                        }))
-                    })
-                    .flex_none()
-                    .relative()
-                    .bg(if selected {
-                        color(SELECTED)
-                    } else {
-                        color(PANEL)
-                    })
-                    .border_x_1()
-                    .when(first, |row| {
-                        // Keep the group inset without breaking the selection outline.
-                        if selected {
-                            row.pt(px(1.))
+            div()
+                .relative()
+                .when(first && (index != 0 || date), |row| row.mt(px(4.)))
+                .child(
+                    div()
+                        .id(("transcript-item", index))
+                        .role(Role::ListItem)
+                        .aria_position_in_set(index + 1)
+                        .aria_size_of_set(self.timeline.rows.len())
+                        .aria_label(format!("{} · {}", line.speaker, store::clock(line.time)))
+                        .when(speech, |row| row.aria_selected(selected))
+                        .when(speech && !multi, |row| {
+                            row.capture_any_mouse_down(cx.listener(
+                                move |view, event, window, cx| {
+                                    view.selection_press(id, event, window, cx)
+                                },
+                            ))
+                        })
+                        .flex_none()
+                        .relative()
+                        .bg(if selected {
+                            color(SELECTED)
                         } else {
-                            row.border_t_1()
-                        }
-                    })
-                    .border_color(if selected {
-                        color(SELECTED)
-                    } else {
-                        color(BORDER)
-                    })
-                    .when(!multi && self.find_result == Some(id), |row| {
-                        row.bg(color(SELECTED))
-                            .border_2()
-                            .border_color(color(ACCENT))
-                    })
-                    .when(first && (index != 0 || date), |row| row.mt(px(4.)))
-                    .when(!speech, |row| {
-                        row.rounded_t_lg().border_color(color(FOUNDRY))
-                    })
-                    .when(first && speech, |row| {
-                        row.when(!selected || !above, |r| r.rounded_t_lg())
-                            .child(self.speaker_header(line, cx))
-                    })
-                    .when(last, |row| {
-                        if selected {
-                            row.pb(px(1.)).when(!below, |r| r.rounded_b_lg())
+                            color(PANEL)
+                        })
+                        .border_x_1()
+                        .when(first, |row| {
+                            // Keep the group inset without breaking the selection outline.
+                            if selected {
+                                row.pt(px(1.))
+                            } else {
+                                row.border_t_1()
+                            }
+                        })
+                        .border_color(if selected {
+                            color(SELECTED)
                         } else {
-                            row.rounded_b_lg().border_b_1()
-                        }
-                    })
-                    .child(body)
-                    .when(multi && speech, |row| {
-                        row.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .block_mouse_except_scroll()
-                                .capture_any_mouse_down(cx.listener(move |v, event, window, cx| {
-                                    v.selection_press(id, event, window, cx)
-                                }))
-                                .when(selected, |overlay| {
-                                    overlay
-                                        .border_x_2()
-                                        .border_color(color(ACCENT))
-                                        .when(!above, |s| s.border_t_2().rounded_t_lg())
-                                        .when(!below, |s| s.border_b_2().rounded_b_lg())
-                                }),
-                        )
-                    }),
-            ),
+                            color(BORDER)
+                        })
+                        .when(!multi && self.find_result == Some(id), |row| {
+                            row.bg(color(SELECTED))
+                                .border_2()
+                                .border_color(color(ACCENT))
+                        })
+                        .when(!speech, |row| {
+                            row.rounded_t_lg().border_color(color(FOUNDRY))
+                        })
+                        .when(first && speech, |row| {
+                            row.when(!selected || !above, |r| r.rounded_t_lg())
+                                .child(self.speaker_header(line, cx))
+                        })
+                        .when(last, |row| {
+                            if selected {
+                                row.pb(px(1.)).when(!below, |r| r.rounded_b_lg())
+                            } else {
+                                row.rounded_b_lg().border_b_1()
+                            }
+                        })
+                        .when(status_change, |row| {
+                            row.child(
+                                div()
+                                    .flex()
+                                    .justify_end()
+                                    .pt_1()
+                                    .pr(px(22.))
+                                    .child(tags::status(&line.tag)),
+                            )
+                        })
+                        .child(body)
+                        .when(multi && speech, |row| {
+                            row.child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .block_mouse_except_scroll()
+                                    .capture_any_mouse_down(cx.listener(
+                                        move |v, event, window, cx| {
+                                            v.selection_press(id, event, window, cx)
+                                        },
+                                    ))
+                                    .when(selected, |overlay| {
+                                        overlay
+                                            .border_x_2()
+                                            .border_color(color(ACCENT))
+                                            .when(!above, |s| s.border_t_2().rounded_t_lg())
+                                            .when(!below, |s| s.border_b_2().rounded_b_lg())
+                                    }),
+                            )
+                        }),
+                )
+                .when(speech, |row| row.child(self.tag_strip(line, cx))),
         );
         if index + 1 < self.timeline.rows.len() {
             let joins = selected && below;
@@ -3947,61 +4026,53 @@ impl Desktop {
                                 .bg(color(BORDER)),
                         )
                     })
-                    .children(
-                        ["left", "right"]
-                            .into_iter()
-                            .filter(|_| !multi)
-                            .map(|side| {
-                                div()
-                                    .id(SharedString::from(format!("manual-{side}-{}", line.id)))
-                                    .role(Role::Button)
-                                    .aria_label(tr("Add Manual Entry"))
-                                    .focusable()
-                                    .tab_stop(true)
-                                    .cursor_pointer()
-                                    .w(px(24.))
-                                    .h(px(10.))
-                                    .rounded_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(gpui::rgba(0xffffff00))
-                                    .hover(|style| {
-                                        style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
-                                    })
-                                    .focus_visible(|style| {
-                                        style.bg(gpui::rgba(0x47a46ad9)).text_color(rgb(0xffffff))
-                                    })
-                                    .child("+")
-                                    .on_click(cx.listener({
-                                        let id = line.id;
-                                        move |view, _, _, cx| {
-                                            view.add_manual_entry(id, None, cx);
-                                        }
-                                    }))
-                            }),
+                    .when(!multi && self.insert_hover == Some(id), |row| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .top(px(3.))
+                                .h(px(4.))
+                                .bg(rgb(0x399661)),
+                        )
+                    })
+                    .when(
+                        !multi
+                            && self.dialog.is_none()
+                            && self.menu.is_none()
+                            && self.review_queue.is_none(),
+                        |row| row.child(gpui::deferred(self.insert_control(id, cx))),
                     ),
             );
         }
-        div().w_full().flex().flex_col().children(rows)
+        div().w_full().px(px(16.)).flex().flex_col().children(rows)
     }
 
     fn speaker_header(&self, line: &Line, cx: &Context<Self>) -> Div {
-        div().px_3().pt_2().flex().child(
-            self.picker(
-                Menu::Speaker(line.id),
-                speaker_button(
-                    SharedString::from(format!("speaker-{}", line.id)),
-                    line.speaker.clone(),
-                )
-                .px_0()
-                .py_0()
-                .text_size(px(14.))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(color(ACCENT)),
-                cx,
-            ),
-        )
+        div()
+            .pl_3()
+            .pr(px(22.))
+            .pt_2()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                self.picker(
+                    Menu::Speaker(line.id),
+                    speaker_button(
+                        SharedString::from(format!("speaker-{}", line.id)),
+                        line.speaker.clone(),
+                    )
+                    .px_0()
+                    .py_0()
+                    .text_size(px(14.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(color(ACCENT)),
+                    cx,
+                ),
+            )
+            .child(tags::status(&line.tag))
     }
 
     fn content(&self, page: Page, cx: &Context<Self>) -> Stateful<Div> {
@@ -4025,7 +4096,11 @@ impl Desktop {
         let panel = match page {
             Page::Reference => return scroll.flex().flex_col().child(self.reference_page(cx)),
             Page::Transcript => {
-                return scroll.flex().flex_col().child(self.transcript_list(cx));
+                return scroll
+                    .px_0()
+                    .flex()
+                    .flex_col()
+                    .child(self.transcript_list(cx));
             }
             Page::Highlights => self.highlights_page(cx),
             Page::Actors => self.actors_page(cx),
@@ -4310,6 +4385,7 @@ impl Desktop {
                 text,
                 speaker,
                 actor,
+                tag,
                 recovered_offset,
                 ..
             } => {
@@ -4333,6 +4409,9 @@ impl Desktop {
                                 cx,
                             )),
                     )
+                    .child(div().flex().items_center().gap_2()
+                        .child(self.picker(Menu::EditTag, picker_button("edit-tag",tags::name(tag)).aria_label(tr("Classification")),cx))
+                        .child(button("suggest-tag", tr("Suggest classification")).on_click(cx.listener(|v,_,_,cx|v.suggest_tag(cx)))))
                     .child(
                         div().id("edit-transcription")
                             .child(field_view(text, "", true, false))
@@ -4592,6 +4671,15 @@ impl Render for Desktop {
             &self.magic,
             cx,
         );
+        if self.dialog.is_some()
+            || self.menu.is_some()
+            || self.review_queue.is_some()
+            || self.selection.active()
+            || self.page != Page::Transcript
+        {
+            self.insert_hover = None;
+            self.tag_hover = None;
+        }
         self.sync_timeline(cx);
         let content = self.content(self.page, cx);
         let warning = self.device_prompt();
@@ -4791,28 +4879,26 @@ impl Render for Desktop {
                                                 "review-recovered-speech",
                                                 tr("Review recovered speech"),
                                             )
-                                            .on_click(
-                                                cx.listener(|view, _, window, cx| {
-                                                    let Some((id, draft)) = &view.recovered_speech
-                                                    else {
-                                                        return;
-                                                    };
-                                                    let text = field(draft.text.clone(), cx);
-                                                    window
-                                                        .focus(&text.read(cx).focus_handle(cx), cx);
-                                                    view.dialog = Some(Dialog::Edit {
-                                                        id: *id,
-                                                        text,
-                                                        speaker: "Discord speaker".into(),
-                                                        actor: None,
-                                                        recovered_offset: Some(
-                                                            draft.offset_after_entry,
-                                                        ),
-                                                    });
-                                                    view.menu = None;
-                                                    cx.notify();
-                                                }),
-                                            ),
+                                            .on_click(cx.listener(|view, _, window, cx| {
+                                                let Some((id, draft)) = &view.recovered_speech
+                                                else {
+                                                    return;
+                                                };
+                                                let text = field(draft.text.clone(), cx);
+                                                window.focus(&text.read(cx).focus_handle(cx), cx);
+                                                view.dialog = Some(Dialog::Edit {
+                                                    id: *id,
+                                                    text,
+                                                    speaker: "Discord speaker".into(),
+                                                    actor: None,
+                                                    tag: quill_core::classification::unclassified(),
+                                                    recovered_offset: Some(
+                                                        draft.offset_after_entry,
+                                                    ),
+                                                });
+                                                view.menu = None;
+                                                cx.notify();
+                                            })),
                                         ),
                                     )
                                 },

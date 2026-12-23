@@ -133,10 +133,11 @@ impl Desktop {
                 .as_ref()
                 .map_or(String::new(), |a| format!(" · {a}"));
             let header = format!(
-                "#{seq} · {} · {} · {}{actor}",
+                "#{seq} · {} · {} · {}{actor} · {}",
                 i18n::revision_label(&version.source),
                 store::clock(version.time),
-                version.speaker
+                version.speaker,
+                tags::name(&version.tag)
             );
             card()
                 .p_3()
@@ -155,6 +156,7 @@ impl Desktop {
                         })
                         .when(
                             version.text != current.text
+                                || version.tag != current.tag
                                 || version.actor != current.actor
                                 || version.speaker != current.speaker
                                 || version.timing != current.timing
