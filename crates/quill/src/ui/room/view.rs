@@ -73,7 +73,14 @@ impl Projection {
         grid.line_to(point(b.x, a.y));
         grid.close();
         if let Ok(path) = grid.build() {
-            w.paint_path(path, color(BORDER));
+            w.paint_path(
+                path,
+                if self.room.snap {
+                    color(ACCENT).alpha(0.48)
+                } else {
+                    color(BORDER)
+                },
+            );
         }
     }
 }
@@ -88,7 +95,8 @@ impl View {
     fn constrain(&mut self, room: Room) {
         let span = self.projection(room).span;
         for (i, length) in span.into_iter().enumerate() {
-            let limit = ((room.size[i] - length) * 0.5).max(0.);
+            // Keep at least a quarter of the smaller extent visible, even at 100%.
+            let limit = (room.size[i] + length) * 0.5 - room.size[i].min(length) * 0.25;
             self.pan[i] = self.pan[i].clamp(-limit, limit);
         }
     }
@@ -121,6 +129,9 @@ impl View {
     }
     fn change_zoom(&mut self, room: Room, factor: f32) {
         self.zoom = (self.zoom * factor).clamp(1., 32.);
+        if self.zoom == 1. {
+            self.pan = [0.; 2];
+        }
         self.constrain(room);
     }
 }
@@ -128,7 +139,7 @@ impl View {
 impl Editor {
     pub(super) fn view_controls(&self, cx: &Context<Desktop>) -> Div {
         let mut row = div().flex().items_center().flex_wrap().gap_1();
-        for (i, title) in ["−", "+", tr("Fit room"), tr("Pan")]
+        for (i, title) in ["−", "+", tr("Reset Zoom"), tr("Pan")]
             .into_iter()
             .enumerate()
         {
@@ -165,14 +176,6 @@ impl Editor {
                     })),
             );
         }
-        if let Some([x, y]) = self.cursor {
-            row = row.child(label(format!(
-                "{}, {} {}",
-                self.units.distance(x),
-                self.units.distance(y),
-                self.units.symbol()
-            )));
-        }
         row
     }
 }
@@ -191,6 +194,13 @@ mod tests {
         let fit = view.projection(room);
         assert_eq!(fit.project([0., 0.]), [0.375, 0.]);
         assert!(!fit.contains(fit.at(rect, rect.origin)));
+        view.start(point(px(100.), px(100.)));
+        view.drag_to(room, rect, point(px(70.), px(85.)));
+        let p = view.projection(room).project(room.center());
+        assert!(p[0] < 0.5 && p[1] < 0.5);
+        view.nudge(room, [1., 0.]);
+        assert!(view.projection(room).project(room.center())[0] < 0.5);
+        view = View::default();
         view.change_zoom(room, 6.);
         view.start(point(px(90.), px(80.)));
         view.drag_to(room, rect, point(px(45.), px(50.)));

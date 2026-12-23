@@ -1,6 +1,16 @@
 use super::*;
 
 impl Desktop {
+    fn monitored_input(&self) -> Option<&String> {
+        if let Some(Dialog::Room(e)) = &self.dialog {
+            return (!e.layout.device.is_empty()).then_some(&e.layout.device);
+        }
+        self.live
+            .as_ref()
+            .and_then(|live| live.table_input.as_ref())
+            .or(self.settings.input_device.as_ref())
+    }
+
     pub(super) fn monitor_devices(cx: &Context<Self>) -> Task<()> {
         cx.spawn(async |this, cx| {
             loop {
@@ -8,7 +18,7 @@ impl Desktop {
                     v.live.is_some()
                         || v.settings.input_device.is_some()
                         || v.settings.output_device.is_some()
-                        || matches!(v.dialog, Some(Dialog::Settings { .. }))
+                        || matches!(v.dialog, Some(Dialog::Settings { .. } | Dialog::Room(_)))
                 }) else {
                     break;
                 };
@@ -34,7 +44,7 @@ impl Desktop {
                                         v.pause_playback();
                                     }
                                     if let (Some(live), Some(target), Some(previous)) =
-                                        (&v.live, &v.settings.input_device, &v.devices)
+                                        (&v.live, v.monitored_input(), &v.devices)
                                         && !previous.inputs.contains_key(target)
                                         && devices.inputs.contains_key(target)
                                     {
@@ -65,14 +75,28 @@ impl Desktop {
         })
     }
 
+    pub(super) fn missing_table_input(&self) -> bool {
+        self.live
+            .as_ref()
+            .and_then(|l| l.table_input.as_ref())
+            .is_some_and(|id| {
+                self.devices
+                    .as_ref()
+                    .is_some_and(|d| !d.inputs.contains_key(id))
+            })
+    }
+
     pub(super) fn device_prompt(&self) -> Option<String> {
+        if self.missing_table_input() {
+            return Some(format!(
+                "{} · {}",
+                tr("Microphone input"),
+                tr("Stop table capture before changing inputs.")
+            ));
+        }
         if let Some(devices) = &self.devices {
             let missing = [
-                (
-                    self.settings.input_device.as_ref(),
-                    &devices.inputs,
-                    tr("Microphone"),
-                ),
+                (self.monitored_input(), &devices.inputs, tr("Microphone")),
                 (
                     self.settings.output_device.as_ref(),
                     &devices.outputs,

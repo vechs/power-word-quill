@@ -18,6 +18,11 @@ enum Tool {
     Pan,
 }
 
+struct Snapshot {
+    layout: Layout,
+    tool: Tool,
+}
+
 pub(super) struct Editor {
     campaign: Uuid,
     pub(super) layout: Layout,
@@ -25,7 +30,8 @@ pub(super) struct Editor {
     view: view::View,
     units: dimensions::Units,
     dimensions: Option<dimensions::Dimensions>,
-    previous: Option<([f32; 2], Vec<Seat>)>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
     heat: heat::Heat,
     cursor: Option<[f32; 2]>,
     checking: Option<Arc<AtomicBool>>,
@@ -63,22 +69,84 @@ fn preset(index: usize) -> Vec<[f32; 2]> {
 }
 
 impl Editor {
+    // Store physical edits only. View navigation and pointer previews are transient.
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            layout: self.layout.clone(),
+            tool: self.tool,
+        }
+    }
+
+    fn remember(&mut self, before: Snapshot) {
+        if before.layout == self.layout {
+            return;
+        }
+        if self.undo.len() >= 64 {
+            self.undo.remove(0);
+        }
+        self.undo.push(before);
+        self.redo.clear();
+        self.heat.invalidate();
+    }
+
+    pub(super) fn can_edit_plan(&self) -> bool {
+        self.dimensions.is_none() && self.checking.is_none()
+    }
+
+    pub(super) fn history(&mut self, redo: bool) {
+        if self.checking.is_some() || self.dimensions.is_some() {
+            return;
+        }
+        let (from, to) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        if let Some(Snapshot { layout, tool }) = from.pop() {
+            if layout.room.size != self.layout.room.size {
+                self.view = Default::default();
+            }
+            to.push(Snapshot {
+                layout: std::mem::replace(&mut self.layout, layout),
+                tool: self.tool,
+            });
+            self.heat.invalidate();
+            self.cursor = None;
+            self.tool = tool;
+        }
+    }
+
+    pub(super) fn choose_input(&mut self, device: String) {
+        if self.checking.is_some() || device == self.layout.device {
+            return;
+        }
+        let before = self.snapshot();
+        self.layout.device = device;
+        for seat in &mut self.layout.seats {
+            seat.calibration = None;
+        }
+        self.remember(before);
+    }
+
+    pub(super) fn assign(&mut self, index: usize, speaker: String) {
+        if self.checking.is_none() && index < self.layout.seats.len() {
+            let before = self.snapshot();
+            self.layout.seats[index].speaker = speaker;
+            self.remember(before);
+        }
+    }
+
     fn optimise(&mut self, roster: &[String]) -> bool {
         let Some(next) = self.layout.optimise(roster) else {
             return false;
         };
         let old = std::mem::replace(&mut self.layout, next);
-        self.previous.get_or_insert((old.mic, old.seats));
+        self.remember(Snapshot {
+            layout: old,
+            tool: self.tool,
+        });
         self.reset_view();
         true
-    }
-
-    fn undo_placements(&mut self) {
-        if let Some((mic, seats)) = self.previous.take() {
-            self.layout.mic = mic;
-            self.layout.seats = seats;
-            self.reset_view();
-        }
     }
 
     fn place(&mut self, point: [f32; 2]) {
@@ -89,7 +157,7 @@ impl Editor {
             self.block(point);
             return;
         }
-        self.heat.invalidate();
+        let before = self.snapshot();
         match self.tool {
             Tool::Exclude | Tool::Pan => {}
             Tool::Draw => self.layout.outline.push(point),
@@ -113,6 +181,7 @@ impl Editor {
                 self.tool = Tool::Add;
             }
         }
+        self.remember(before);
     }
 
     fn map(&self, cx: &Context<Desktop>) -> Stateful<Div> {
@@ -127,7 +196,7 @@ impl Editor {
         }
         let start = Rc::clone(&bounds);
         let drag = Rc::clone(&bounds);
-        let room = self.layout.room;
+        let room = self.preview_grid(cx);
         let projection = self.view.projection(room);
         let marker = |p: [f32; 2], name: String, tint: Tint| {
             let [x, y] = projection.project(p);
@@ -288,6 +357,22 @@ impl Editor {
                         .border_color(color(ACCENT)),
                 )
             })
+            .when_some(self.cursor, |map, [x, y]| {
+                map.child(
+                    label(format!(
+                        "{}, {} {}",
+                        self.units.distance(x),
+                        self.units.distance(y),
+                        self.units.symbol()
+                    ))
+                    .absolute()
+                    .bottom_1()
+                    .right_1()
+                    .rounded_sm()
+                    .px_1()
+                    .bg(color(BACKGROUND)),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, event: &MouseDownEvent, _, cx| {
@@ -316,11 +401,18 @@ impl Editor {
                         e.view.drag_to(room, drag.get(), event.position);
                         cx.notify();
                     } else if e.tool == Tool::Exclude
+                        && e.can_edit_plan()
                         && let Some(area) = &mut e.heat.draft
-                        && e.checking.is_none()
                     {
                         area[1] = room.place(projection.at(drag.get(), event.position));
                         cx.notify();
+                    } else if room.snap && e.tool != Tool::Pan {
+                        let p = projection.at(drag.get(), event.position);
+                        let next = projection.contains(p).then(|| room.place(p));
+                        if next != e.cursor {
+                            e.cursor = next;
+                            cx.notify();
+                        }
                     }
                 }
             }))
@@ -341,7 +433,7 @@ impl Editor {
                     if let Some(Dialog::Room(e)) = &mut v.dialog
                         && e.tool == Tool::Exclude
                         && e.heat.draft.is_some()
-                        && e.checking.is_none()
+                        && e.can_edit_plan()
                     {
                         e.block(room.place(projection.at(bounds.get(), event.position)));
                         cx.notify();
@@ -364,7 +456,13 @@ impl Desktop {
         ) else {
             return;
         };
-        let device = self.settings.input_device.clone().unwrap_or_default();
+        let device = saved
+            .as_ref()
+            .map(|l| &l.device)
+            .filter(|id| !id.is_empty())
+            .or(self.settings.input_device.as_ref())
+            .cloned()
+            .unwrap_or_default();
         let mut layout = saved.unwrap_or_else(|| Layout {
             room: Default::default(),
             device: device.clone(),
@@ -399,7 +497,8 @@ impl Desktop {
             view: Default::default(),
             units: dimensions::Units(self.settings.imperial_units),
             dimensions: None,
-            previous: None,
+            undo: vec![],
+            redo: vec![],
         })));
         cx.notify();
     }
@@ -417,12 +516,7 @@ impl Desktop {
             return;
         }
         let layout = editor.layout.clone();
-        if start
-            && !layout.ready(
-                self.settings.input_device.as_deref().unwrap_or_default(),
-                &campaign.channel_members,
-            )
-        {
+        if start && !layout.ready(&layout.device, &campaign.channel_members) {
             self.error = Some(
                 tr("Select the array, assign one member per seat and calibrate distinct directions.")
                     .into(),
@@ -467,7 +561,6 @@ impl Desktop {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         editor.checking = Some(Arc::clone(&cancel));
-        editor.layout.seats[i].calibration = None;
         self.error = None;
         self.pause_playback();
         let runtime = self.runtime.clone();
@@ -487,7 +580,9 @@ impl Desktop {
                     && editor.checking.as_ref().is_some_and(|a| Arc::ptr_eq(a, &cancel))
                 {
                     editor.checking = None;
+                    let before = editor.snapshot();
                     editor.layout.seats[i].calibration = result;
+                    editor.remember(before);
                     if result.is_none() {
                         view.error = Some(
                             tr("No clear direction. Check the six-channel input and speak alone for three seconds.").into(),
@@ -511,7 +606,7 @@ impl Desktop {
             return;
         };
         if campaign.channel_members.is_empty() {
-            self.error = Some(tr("Add channel members in Campaign Settings.").into());
+            self.error = Some(tr("Add speakers in Campaign Settings.").into());
         } else if e.optimise(&campaign.channel_members) {
             self.error = None;
         } else {
@@ -527,15 +622,31 @@ impl Desktop {
             .devices
             .as_ref()
             .and_then(|d| d.inputs.get(&e.layout.device))
-            .map_or_else(
-                || tr("Select the six-channel 16 kHz USB array.").to_string(),
-                String::clone,
-            );
+            .map_or_else(|| tr("Choose microphone").to_owned(), String::clone);
         let mut form = div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(label(format!("XVF3800 · USB  ·  {input}")))
+            .child(self.picker(
+                Menu::RoomInput,
+                control("room-device")
+                    .w_full()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .py_2()
+                    .px_3()
+                    .bg(color(BACKGROUND))
+                    .border_1()
+                    .border_color(color(ACCENT))
+                    .aria_label(format!("{} · {input}", tr("Microphone input")))
+                    .child(glyph("mic.svg", 17., ACCENT))
+                    .child(div().flex_1().min_w_0().truncate().child(input))
+                    .child(glyph("chevron-down.svg", 14., ACCENT)),
+                cx,
+            ))
+            .child(label(tr("Multi-microphone array recommended, for best results use a tested microphone from the README")).whitespace_normal())
             .child(label(tr(
                 "Click to place seats or draw corners. M marks the microphone.",
             )));
@@ -543,7 +654,7 @@ impl Desktop {
             .current_campaign()
             .is_none_or(|c| c.channel_members.is_empty())
         {
-            form = form.child(label(tr("Add channel members in Campaign Settings.")));
+            form = form.child(label(tr("Add speakers in Campaign Settings.")));
         }
         form = form.child(e.measurements(cx));
         if e.dimensions.is_some() {
@@ -574,6 +685,7 @@ impl Desktop {
                         if let Some(Dialog::Room(e)) = &mut v.dialog
                             && !busy
                         {
+                            let before = e.snapshot();
                             e.heat.invalidate();
                             match index {
                                 0..=3 => {
@@ -602,6 +714,7 @@ impl Desktop {
                                 7 => e.tool = Tool::Add,
                                 _ => {}
                             }
+                            e.remember(before);
                             cx.notify();
                         }
                     })),
@@ -617,19 +730,29 @@ impl Desktop {
                     .gap_2()
                     .child(e.view_controls(cx))
                     .child(div().flex_1())
-                    .when(e.previous.is_some(), |r| {
-                        r.child(button("undo-placement", tr("Undo placements")).on_click(
-                            cx.listener(|v, _, _, cx| {
-                                if let Some(Dialog::Room(e)) = &mut v.dialog
-                                    && e.checking.is_none()
-                                {
-                                    e.undo_placements();
-                                    v.error = None;
-                                    cx.notify();
-                                }
-                            }),
-                        ))
-                    })
+                    .children(
+                        [
+                            (false, tr("Undo"), e.undo.is_empty()),
+                            (true, tr("Redo"), e.redo.is_empty()),
+                        ]
+                        .into_iter()
+                        .map(|(redo, title, empty)| {
+                            let disabled = busy || empty;
+                            button(("room-history", usize::from(redo)), title)
+                                .aria_disabled(disabled)
+                                .tab_stop(!disabled)
+                                .when(disabled, |b| b.opacity(0.45).cursor_default())
+                                .when(!disabled, |b| {
+                                    b.on_click(cx.listener(move |v, _, _, cx| {
+                                        if let Some(Dialog::Room(e)) = &mut v.dialog {
+                                            e.history(redo);
+                                            v.error = None;
+                                            cx.notify();
+                                        }
+                                    }))
+                                })
+                        }),
+                    )
                     .child(
                         button("optimise-room", tr("Optimise Placements"))
                             .on_click(cx.listener(|v, _, _, cx| v.optimise_room(cx))),
@@ -689,8 +812,9 @@ impl Desktop {
                                 if let Some(Dialog::Room(e)) = &mut v.dialog
                                     && !busy
                                 {
+                                    let before = e.snapshot();
                                     e.layout.seats.remove(i);
-                                    e.heat.invalidate();
+                                    e.remember(before);
                                     e.tool = Tool::Add;
                                     cx.notify();
                                 }
@@ -722,7 +846,8 @@ mod tests {
             view: Default::default(),
             units: Default::default(),
             dimensions: None,
-            previous: None,
+            undo: vec![],
+            redo: vec![],
             layout: Layout {
                 room: Default::default(),
                 device: "test".into(),
@@ -732,6 +857,32 @@ mod tests {
                 seats: vec![],
             },
         }
+    }
+
+    #[test]
+    fn history_restores_drawing_mode_and_discarded_device_calibration() {
+        let mut e = editor();
+        e.place([50., 60.]);
+        e.place([90., 10.]);
+        e.history(false);
+        assert!(e.tool == Tool::Draw);
+        e.place([120., 100.]);
+        assert!(e.redo.is_empty());
+        assert_eq!(e.layout.outline, [[50., 60.], [120., 100.]]);
+        e.tool = Tool::Add;
+        e.place([25., 25.]);
+        e.assign(0, "Member".into());
+        e.layout.seats[0].calibration = Some(
+            serde_json::from_value(json!({"delay":[0.,1.,2.,3.],"rms":0.2})).expect("calibration"),
+        );
+        let original = e.layout.clone();
+        e.choose_input("array".into());
+        assert!(e.layout.seats[0].calibration.is_none());
+        e.history(false);
+        assert_eq!(e.layout, original);
+        e.history(true);
+        assert_eq!(e.layout.device, "array");
+        assert!(e.layout.seats[0].calibration.is_none());
     }
 
     #[test]
@@ -761,7 +912,11 @@ mod tests {
                 .expect("updated map");
             assert_eq!(e.layout.mic, best.point);
             assert!(e.optimise(&roster));
-            e.undo_placements();
+            e.history(false);
+            assert!(e.heat.visible(&e.layout).expect("map").best.is_none());
+            e.history(true);
+            assert_eq!(e.layout.seats.len(), roster.len());
+            e.history(false);
             assert_eq!(
                 serde_json::to_value(&e.layout).expect("restored layout"),
                 before

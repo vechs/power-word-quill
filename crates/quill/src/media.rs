@@ -1118,7 +1118,11 @@ fn record(
     let anchor = Instant::now();
     let (pcm, blocks) = mpsc::channel();
     let (notify, ready) = mpsc::channel();
-    let mut mic_target = plan.settings.input_device.clone();
+    let mut mic_target = plan
+        .room
+        .as_ref()
+        .map(|r| r.device.clone())
+        .or_else(|| plan.settings.input_device.clone());
     let spatial = plan.room.is_some();
     let mic_source = if spatial {
         Source::Array

@@ -62,6 +62,17 @@ fn sizes(layout: &Layout) -> [f32; 5] {
 }
 
 impl Editor {
+    pub(super) fn preview_grid(&self, cx: &Context<Desktop>) -> Room {
+        let mut room = self.layout.room;
+        if let Some(edit) = &self.dimensions {
+            room.snap = edit.snap;
+            if let Some(grid) = self.units.read(edit.fields[4].read(cx).as_str(), room.grid) {
+                room.grid = grid;
+            }
+        }
+        room
+    }
+
     pub(super) fn measurements(&self, cx: &Context<Desktop>) -> Div {
         let unit = self.units.symbol();
         let [w, d, r, s, g] = sizes(&self.layout).map(|n| self.units.distance(n));
@@ -80,6 +91,12 @@ impl Editor {
                                 let fields =
                                     sizes(&e.layout).map(|n| field(e.units.distance(n), cx));
                                 window.focus(&fields[0].focus_handle(cx), cx);
+                                e.heat.draft = None;
+                                e.cursor = None;
+                                e.view.drag = None;
+                                if e.tool == Tool::Pan {
+                                    e.tool = Tool::Add;
+                                }
                                 e.dimensions = Some(Dimensions {
                                     fields,
                                     snap: e.layout.room.snap,
@@ -100,8 +117,13 @@ impl Editor {
                             b.bg(color(SELECTED)).text_color(color(ACCENT))
                         })
                         .on_click(cx.listener(|v, _, _, cx| {
-                            if let Some(Dialog::Room(e)) = &mut v.dialog {
+                            if let Some(Dialog::Room(e)) = &mut v.dialog
+                                && e.can_edit_plan()
+                            {
+                                let before = e.snapshot();
                                 e.layout.room.snap = !e.layout.room.snap;
+                                e.cursor = None;
+                                e.remember(before);
                                 cx.notify();
                             }
                         })),
@@ -152,6 +174,7 @@ impl Editor {
                                     && let Some(edit) = &mut e.dimensions
                                 {
                                     edit.snap = !edit.snap;
+                                    e.cursor = None;
                                     cx.notify();
                                 }
                             }),
@@ -161,6 +184,7 @@ impl Editor {
                     .child(button("cancel-sizes", tr("Cancel")).on_click(cx.listener(
                         |v, _, _, cx| {
                             if let Some(Dialog::Room(e)) = &mut v.dialog {
+                                e.cursor = None;
                                 e.dimensions = None;
                                 v.error = None;
                                 cx.notify();
@@ -176,6 +200,7 @@ impl Editor {
                             })),
                     ),
             )
+            .child(label(tr("Snap applies to new placements and moves.")))
     }
 
     pub(super) fn reset_view(&mut self) {
@@ -203,7 +228,7 @@ impl Desktop {
             };
             *number = n;
         }
-        let old_room = e.layout.room.size;
+        let before = e.snapshot();
         let [w, d, r, s, grid] = values;
         if let Err(err) = e.layout.resize(
             [w, d],
@@ -225,9 +250,7 @@ impl Desktop {
             cx.notify();
             return false;
         }
-        if old_room != e.layout.room.size {
-            e.previous = None;
-        }
+        e.remember(before);
         e.dimensions = None;
         e.reset_view();
         self.error = None;

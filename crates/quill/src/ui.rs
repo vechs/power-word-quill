@@ -83,6 +83,7 @@ enum Page {
 #[derive(Clone, PartialEq, Eq)]
 enum Menu {
     Seat(usize),
+    RoomInput,
     Language,
     Campaigns,
     EditCampaign,
@@ -188,7 +189,7 @@ enum Dialog {
 }
 
 struct ActiveRecording {
-    spatial: bool,
+    table_input: Option<String>,
     control: Recording,
     foundry: foundry::Link,
     vault_refresh: Option<(f64, Instant)>,
@@ -951,7 +952,7 @@ impl Desktop {
         }
         let id = Uuid::new_v4();
         let (sender, mut events) = mpsc::unbounded_channel();
-        let spatial = room.is_some();
+        let table_input = room.as_ref().map(|layout| layout.device.clone());
         let plan = media::Plan {
             room,
             id,
@@ -975,7 +976,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
-            spatial,
+            table_input,
             id,
             library,
             control,
@@ -1076,7 +1077,7 @@ impl Desktop {
             media::Event::Microphone(voice) => self.mic_voice = Some(voice),
             media::Event::Text(mut line, dominant) => {
                 let library = live.library.clone();
-                let spatial = live.spatial;
+                let spatial = live.table_input.is_some();
                 if spatial || line.source == "Discord" {
                     let speaker = dominant.as_deref().unwrap_or(&line.speaker);
                     line.actor = self
@@ -1429,13 +1430,6 @@ impl Desktop {
         else {
             return;
         };
-        if self.live.as_ref().is_some_and(|l| l.spatial)
-            && draft.input_device != self.settings.input_device
-        {
-            self.error = Some(tr("Stop table capture before changing inputs.").into());
-            cx.notify();
-            return;
-        }
         let mut settings = Settings::clone(draft);
         let root = PathBuf::from(root.read(cx).as_str().trim());
         let model = PathBuf::from(model.read(cx).as_str().trim());
@@ -1525,6 +1519,7 @@ impl Desktop {
             }
             if self.settings.input_device != settings.input_device
                 && let Some(live) = &self.live
+                && live.table_input.is_none()
             {
                 live.control.microphone(settings.input_device.clone());
                 self.mic_error = None;
@@ -4583,11 +4578,19 @@ impl Render for Desktop {
                                         })
                                         .mx_3()
                                         .my_1()
-                                        .child(
-                                            button("change-device", tr("Change audio device"))
-                                                .on_click(cx.listener(|v, _, _, cx| {
-                                                    v.settings_at(SettingsPage::Audio, cx)
-                                                })),
+                                        .when(
+                                            !self.missing_table_input(),
+                                            |b| {
+                                                b.child(
+                                                    button(
+                                                        "change-device",
+                                                        tr("Change audio device"),
+                                                    )
+                                                    .on_click(cx.listener(|v, _, _, cx| {
+                                                        v.settings_at(SettingsPage::Audio, cx)
+                                                    })),
+                                                )
+                                            },
                                         ),
                                     )
                                 },
@@ -4707,7 +4710,11 @@ impl Render for Desktop {
                                         }))
                                     })
                                     .child(label(
-                                        if self.live.as_ref().is_some_and(|l| l.spatial) {
+                                        if self
+                                            .live
+                                            .as_ref()
+                                            .is_some_and(|l| l.table_input.is_some())
+                                        {
                                             if self.active_names.is_empty() {
                                                 tr("Table · Quiet").into()
                                             } else {

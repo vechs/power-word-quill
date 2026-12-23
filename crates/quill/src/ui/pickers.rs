@@ -419,6 +419,7 @@ impl Desktop {
             Menu::Campaigns
             | Menu::EditCampaign
             | Menu::TranscriptActions
+            | Menu::RoomInput
             | Menu::InputDevice
             | Menu::OutputDevice => 310.,
             _ => 232.,
@@ -613,6 +614,27 @@ impl Desktop {
                     choices.push(choice);
                 }
             }
+            Menu::RoomInput => {
+                if let (Some(Dialog::Room(e)), Some(devices)) = (&self.dialog, &self.devices) {
+                    for (key, name) in &devices.inputs {
+                        let current = e.layout.device == *key;
+                        let device = key.clone();
+                        choices.push(
+                            Choice::new(name, move |v, _, cx| {
+                                if let Some(Dialog::Room(e)) = &mut v.dialog {
+                                    e.choose_input(device);
+                                    v.error = None;
+                                    cx.notify();
+                                }
+                            })
+                            .current(current),
+                        );
+                    }
+                }
+                if choices.is_empty() {
+                    choices.push(Choice::new(tr("Unavailable"), |_, _, _| {}));
+                }
+            }
             Menu::Seat(i) => {
                 let Some(Dialog::Room(editor)) = &self.dialog else {
                     return choices;
@@ -627,10 +649,8 @@ impl Desktop {
                         let speaker = name.clone();
                         choices.push(
                             Choice::new(name, move |v, _, cx| {
-                                if let Some(Dialog::Room(editor)) = &mut v.dialog
-                                    && let Some(seat) = editor.layout.seats.get_mut(i)
-                                {
-                                    seat.speaker = speaker;
+                                if let Some(Dialog::Room(editor)) = &mut v.dialog {
+                                    editor.assign(i, speaker);
                                     cx.notify();
                                 }
                             })
@@ -644,7 +664,8 @@ impl Desktop {
                     choices.push(Choice::new(tr("In-person table…"), |v, _, cx| {
                         v.open_room(cx)
                     }));
-                    for &source in &self.sources {
+                    // The primary Capture button already starts the first source.
+                    for &source in self.sources.iter().skip(1) {
                         choices.push(Choice::new(tr(source.label()), move |v, _, cx| {
                             v.share(source, cx)
                         }));

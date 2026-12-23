@@ -72,8 +72,9 @@ impl Editor {
     pub(super) fn block(&mut self, p: [f32; 2]) {
         if let Some([first, _]) = self.heat.draft {
             if (first[0] - p[0]).abs() >= 3. && (first[1] - p[1]).abs() >= 3. {
+                let before = self.snapshot();
                 self.layout.blocked.push([first, p]);
-                self.heat.invalidate();
+                self.remember(before);
             }
         } else {
             self.heat.draft = Some([p, p]);
@@ -123,7 +124,9 @@ impl Editor {
                                     && e.checking.is_none()
                                 {
                                     if e.heat.draft.is_none() {
+                                        let before = e.snapshot();
                                         e.layout.blocked.pop();
+                                        e.remember(before);
                                     }
                                     e.heat.invalidate();
                                     cx.notify();

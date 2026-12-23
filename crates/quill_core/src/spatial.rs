@@ -20,7 +20,7 @@ const BAND: std::ops::Range<usize> = 10..81;
 type Spectrum = [[C; N]; 4];
 
 /// Campaign-local plan in centimetres. The outline is for placement, never a seat constraint.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
     /// Physical bounds and placement grid. Older maps used a fixed 6 × 3 m room.
     #[serde(default)]
@@ -40,7 +40,7 @@ pub struct Layout {
 debug_summary!(Layout, "seats" => seats.len());
 
 /// One listening direction.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Seat {
     /// Position in plan coordinates.
     pub point: [f32; 2],
@@ -52,7 +52,7 @@ pub struct Seat {
 debug_summary!(Seat, "point" => point);
 
 /// Arrival times relative to the first microphone, in fractional samples.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Calibration {
     delay: [f32; 4],
     rms: f32,

@@ -344,6 +344,12 @@ impl Desktop {
             "Cut / copy / paste",
             chords("Cmd+X / C / V", "Ctrl+X / C / V"),
         );
+        add("In-person table", "Undo", chords("Cmd+Z", "Ctrl+Z"));
+        add(
+            "In-person table",
+            "Redo",
+            chords("Cmd+Shift+Z", "Ctrl+Shift+Z / Ctrl+Y"),
+        );
         add("Editing", "Undo typing", chords("Cmd+Z", "Ctrl+Z"));
         add("Dropdowns", "Open / choose", "Enter");
         add(
@@ -564,6 +570,19 @@ impl Desktop {
         let chord = normalize(k);
         let contexts = window.context_stack();
         let in_input = contexts.iter().any(|c| c.contains("Input"));
+        if let Some(Dialog::Room(e)) = &mut self.dialog
+            && e.can_edit_plan()
+            && !in_input
+        {
+            let redo = chord == chords("cmd-shift-z", "ctrl-shift-z")
+                || (!cfg!(target_os = "macos") && chord == "ctrl-y");
+            if redo || chord == chords("cmd-z", "ctrl-z") {
+                e.history(redo);
+                self.error = None;
+                cx.notify();
+                return true;
+            }
+        }
         // Selection range commands are deliberately independent of playback
         // preferences, and take priority whenever Multi-Select is active.
         if !in_input
