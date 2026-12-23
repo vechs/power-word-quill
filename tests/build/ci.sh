@@ -68,8 +68,8 @@ STUB
 
 # A new release needs no version-only commit. Keep the source checkout intact.
 (
-    mkdir -p "$scratch/version"/{crates/quill/assets,crates/quill_core,platform/macos,scripts}
-    for file in crates/{quill,quill_core}/Cargo.{toml,lock} crates/quill/assets/windows.rc platform/macos/Info.plist scripts/release-version.py; do
+    mkdir -p "$scratch/version"/{crates/quill,crates/quill_core,platform/macos,platform/windows,scripts}
+    for file in crates/{quill,quill_core}/Cargo.{toml,lock} platform/windows/windows.rc platform/macos/Info.plist scripts/release-version.py; do
         cp "$file" "$scratch/version/$file"
     done
     cd "$scratch/version"
@@ -78,7 +78,7 @@ STUB
     for bad in v1.2.3 01.2.3 1.2.65536 1.2.3-rc; do
         if python3 scripts/release-version.py --stamp "$bad" >/dev/null 2>&1; then exit 1; fi
     done
-    echo 'FILEVERSION 1,2,3,0' >> crates/quill/assets/windows.rc
+    echo 'FILEVERSION 1,2,3,0' >> platform/windows/windows.rc
     if python3 scripts/release-version.py --stamp 1.2.4 >/dev/null 2>&1; then exit 1; fi
     grep -Fxq 'version = "1.23.456"' crates/quill/Cargo.toml
 )

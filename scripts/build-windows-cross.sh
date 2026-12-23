@@ -85,7 +85,7 @@ export "CARGO_TARGET_${cargo_key}_RUSTFLAGS=--sysroot $sysroot -C link-self-cont
 # Embed the Explorer icon and product metadata. Keep identical resources
 # untouched so Cargo can reuse the release binary on subsequent builds.
 export POWER_WORD_QUILL_WINDOWS_RESOURCE="$work/quill.o"
-(cd crates/quill/assets && "$triple-windres" -i windows.rc -O coff -o "$stage/quill.o")
+(cd platform/windows && "$triple-windres" -i windows.rc -O coff -o "$stage/quill.o")
 cmp -s "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE" || cp "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE"
 export CARGO_TARGET_DIR="$work/rust"
 "$CARGO" build --release --locked --manifest-path crates/quill/Cargo.toml --features live-whisper --target "$target"

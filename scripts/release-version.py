@@ -61,13 +61,15 @@ plist = "platform/macos/Info.plist"
 field(plist, r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", current, version)
 if plistlib.loads(updates[root / plist].encode())["CFBundleShortVersionString"] != version:
     parser.error("unexpected macOS bundle version")
+
+rc = "platform/windows/windows.rc"
 for key in ("FILEVERSION", "PRODUCTVERSION"):
     field(
-        "crates/quill/assets/windows.rc", rf"^{key} (.+)$",
+        rc, rf"^{key} (.+)$",
         current.replace(".", ",") + ",0", version.replace(".", ",") + ",0",
     )
 for key in ("ProductVersion", "FileVersion"):
-    field("crates/quill/assets/windows.rc", rf'VALUE "{key}", "([^"]+)"', current, version)
+    field(rc, rf'VALUE "{key}", "([^"]+)"', current, version)
 
 # Validate every field before changing any file. Normal builds stay read-only.
 if version != current:

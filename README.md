@@ -378,6 +378,7 @@ After tests and all five checksum checks pass, the publish job verifies that the
 | [crates/wayland](crates/wayland) | Linux screen sharing through the desktop portal and its command-line probe |
 | [platform/macos](platform/macos) | Swift capture and media helpers and app metadata |
 | [platform/linux/pipewire](platform/linux/pipewire) | PipeWire frame reader used with the Wayland portal |
+| [platform/windows](platform/windows) | Windows executable icon and version resources for MSVC and LLVM-MinGW |
 | [adapters/whisper](adapters/whisper) | Shared C++ bridge to whisper.cpp and its CMake project |
 | [tests](tests) | Build, microphone and Foundry integration checks |
 

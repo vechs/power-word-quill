@@ -64,7 +64,7 @@ foreach ($symbol in (Get-Content adapters/whisper/CallWhisper.def | Select-Objec
     if ($symbol -and !($exports -cmatch "\s$symbol(\s|$)")) { throw "Missing Whisper export $symbol" }
 }
 $env:POWER_WORD_QUILL_WINDOWS_RESOURCE = "$work/quill.res"
-Push-Location crates/quill/assets
+Push-Location platform/windows
 try {
     rc.exe /nologo /fo $env:POWER_WORD_QUILL_WINDOWS_RESOURCE windows.rc
     if ($LASTEXITCODE) { throw 'Cannot compile the application icon and version information' }
