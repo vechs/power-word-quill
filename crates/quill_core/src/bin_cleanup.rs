@@ -234,7 +234,7 @@ fn session_feed_follows_the_bin_and_restores_exact_bytes() -> StorageResult<()> 
     let root = tempfile::tempdir()?;
     let folder = root.path().join(".callnotes");
     let id = Uuid::new_v4();
-    let _ = prepare_package(&folder, id)?;
+    prepare_package(&folder, id)?;
     let feed = root
         .path()
         .join(format!("{}.jsonl", id.to_string().to_uppercase()));

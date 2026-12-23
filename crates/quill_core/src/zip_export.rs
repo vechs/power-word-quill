@@ -79,14 +79,14 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
                 Entry::File { name, path } => {
                     let mut file = File::open(path)?;
                     archive.start_file(name, recording_options)?;
-                    let _ = io::copy(&mut file, &mut archive)?;
+                    io::copy(&mut file, &mut archive)?;
                 }
             }
         }
-        let _ = archive.finish()?;
+        archive.finish()?;
     }
     temporary.as_file().sync_all()?;
-    let _ = temporary.persist(manifest.destination)?;
+    temporary.persist(manifest.destination)?;
     Ok(())
 }
 
@@ -122,7 +122,7 @@ mod tests {
             ("current/recording.wav", b"audio bytes".as_slice()),
         ] {
             let mut content = Vec::new();
-            let _ = archive.by_name(name)?.read_to_end(&mut content)?;
+            archive.by_name(name)?.read_to_end(&mut content)?;
             assert_eq!(content, expected);
         }
         Ok(())

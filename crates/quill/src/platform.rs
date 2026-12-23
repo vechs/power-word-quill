@@ -41,11 +41,11 @@ impl Capture {
         let native = media::tool("quill-pipewire-frames");
         let mut command = if native.is_absolute() {
             let mut native = media::command("quill-pipewire-frames");
-            let _ = native.arg(node.to_string());
+            native.arg(node.to_string());
             native
         } else {
             let mut fallback = Command::new(media::tool("gst-launch-1.0"));
-            let _ = fallback.args([
+            fallback.args([
                 "-q",
                 "pipewiresrc",
                 "fd=3",
@@ -73,7 +73,7 @@ impl Capture {
         // Between fork and exec only use async-signal-safe descriptor calls
         // and capture errno on failure. Descriptor 3 is the helper's input.
         unsafe {
-            let _ = command.pre_exec(move || {
+            command.pre_exec(move || {
                 if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -136,7 +136,7 @@ impl Capture {
 
     pub fn frames(&self, width: usize, height: usize) -> Command {
         let mut command = media::command("power-word-quill-media");
-        let _ = command
+        command
             .arg("frames")
             .arg(width.to_string())
             .arg(height.to_string());

@@ -111,7 +111,7 @@ impl Timeline {
         let query = self.query.to_lowercase();
         for index in self.source_len..data.lines.len() {
             let line = &data.lines[index];
-            let _ = self.by_id.insert(line.id, index);
+            self.by_id.insert(line.id, index);
             if self.session.is_some_and(|id| id != line.session) {
                 continue;
             }
@@ -235,7 +235,7 @@ mod tests {
         );
         assert_eq!(timeline.by_id[&Uuid::from_u128(2)], 1);
         data.lines[1].speaker = "A".into();
-        let _ = data.binned.insert(data.lines[2].id);
+        data.binned.insert(data.lines[2].id);
         timeline.rebuild(Some(&data), &refs);
         assert_eq!(
             positions(&timeline),

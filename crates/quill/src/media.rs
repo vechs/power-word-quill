@@ -104,12 +104,12 @@ pub fn command(name: &str) -> Command {
         use std::os::windows::process::CommandExt;
         let mut cmd = if name == "power-word-quill-media" {
             let mut cmd = Command::new(std::env::current_exe().expect("desktop executable"));
-            let _ = cmd.arg("--media");
+            cmd.arg("--media");
             cmd
         } else {
             Command::new(tool(name))
         };
-        let _ = cmd.creation_flags(0x08000000);
+        cmd.creation_flags(0x08000000);
         cmd
     }
     #[cfg(not(windows))]
@@ -387,21 +387,21 @@ pub fn play(
     #[cfg(not(target_os = "linux"))]
     let mut player = {
         let mut player = command("power-word-quill-media");
-        let _ = player.args(["play", target.unwrap_or_default()]);
+        player.args(["play", target.unwrap_or_default()]);
         player
     };
     #[cfg(target_os = "linux")]
     let mut player = {
         let mut player = Command::new(tool("pw-play"));
         if let Some(target) = target {
-            let _ = player.args([
+            player.args([
                 "--target",
                 target,
                 "--properties",
                 r#"{"node.dont-reconnect":true}"#,
             ]);
         }
-        let _ = player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
+        player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
         player
     };
     play_into(file, offset, mixer, speed, &mut player, Stdio::inherit())
@@ -420,7 +420,7 @@ fn play_into(
         use std::io::{Seek, SeekFrom};
         let start = ((offset * RATE).round() as u64).min(*bytes / 2) * 2;
         for track in tracks {
-            let _ = track.seek(SeekFrom::Start(44 + start))?;
+            track.seek(SeekFrom::Start(44 + start))?;
         }
         *bytes -= start;
     }
@@ -429,11 +429,11 @@ fn play_into(
     let mut decoder = None;
     if split.is_none() || speed != Speed::default() {
         let mut decode = command("ffmpeg");
-        let _ = decode
+        decode
             .stderr(decoder_stderr)
             .args(["-nostdin", "-loglevel", "error"]);
         if split.is_some() {
-            let _ = decode.stdin(Stdio::piped()).args([
+            decode.stdin(Stdio::piped()).args([
                 "-probesize",
                 "32",
                 "-analyzeduration",
@@ -448,23 +448,23 @@ fn play_into(
                 "pipe:0",
             ]);
         } else {
-            let _ = decode
+            decode
                 .args(["-ss", &format!("{:.3}", offset.max(0.)), "-i"])
                 .arg(file);
         }
         if speed != Speed::default() {
-            let _ = decode.arg("-af").arg(speed.filter());
+            decode.arg("-af").arg(speed.filter());
         }
         let mut child = decode
             .args(["-f", "s16le", "-ar", "16000", "-ac", "1", "pipe:1"])
             .stdout(Stdio::piped())
             .spawn()?;
-        let _ = player.stdin(Stdio::from(
+        player.stdin(Stdio::from(
             child.stdout.take().expect("FFmpeg stdout was piped"),
         ));
         decoder = Some(child);
     } else {
-        let _ = player.stdin(Stdio::piped());
+        player.stdin(Stdio::piped());
     }
     let mut output = player.spawn().inspect_err(|_| {
         if let Some(child) = &mut decoder {
@@ -527,7 +527,7 @@ impl Recording {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
         let (control, commands) = mpsc::channel();
-        let _ = thread::Builder::new()
+        thread::Builder::new()
             .name("power-word-quill-audio".into())
             .spawn(move || {
                 let error = record(plan, &events, &stop, commands)
@@ -659,13 +659,13 @@ impl AudioInput {
                 )));
             }
             let mut helper = command("power-word-quill-media");
-            let _ = helper.args(["mic", target.unwrap_or_default()]);
+            helper.args(["mic", target.unwrap_or_default()]);
             helper
         };
         #[cfg(target_os = "windows")]
         let command = {
             let mut helper = command("power-word-quill-media");
-            let _ = helper.args([
+            helper.args([
                 if source.mic() { "mic" } else { "discord" },
                 target.unwrap_or_default(),
             ]);
@@ -674,7 +674,7 @@ impl AudioInput {
         #[cfg(target_os = "linux")]
         let command = {
             let mut command = Command::new(tool("pw-record"));
-            let _ = command.args([
+            command.args([
                 "--rate",
                 "16000",
                 "--channels",
@@ -685,14 +685,14 @@ impl AudioInput {
                 "20ms",
             ]);
             if let Some(target) = target {
-                let _ = command.args([
+                command.args([
                     "--target",
                     target,
                     "--properties",
                     r#"{"node.dont-reconnect":true}"#,
                 ]);
             }
-            let _ = command.arg("-");
+            command.arg("-");
             command
         };
         Self::spawn(command, source, sender, ready)
@@ -827,7 +827,7 @@ impl Devices {
                 .as_str()
                 .or_else(|| props["node.nick"].as_str())
                 .unwrap_or(name);
-            let _ = list.insert(name.into(), description.into());
+            list.insert(name.into(), description.into());
         }
         devices
     }
@@ -1364,7 +1364,7 @@ mod tests {
         assert!(!activity.suppress_remote(&settings));
         activity.ignored_active = true;
         assert!(activity.suppress_remote(&settings));
-        let _ = activity.names.insert("Avery".into());
+        activity.names.insert("Avery".into());
         assert!(!activity.suppress_remote(&settings));
         activity.observed = Some(Instant::now() - Duration::from_secs(2));
         assert!(!activity.recent());
@@ -1458,7 +1458,7 @@ mod tests {
         let (notify, ready) = mpsc::channel();
         let (pcm, blocks) = mpsc::channel();
         let mut mic = Command::new("/bin/sh");
-        let _ = mic.args([
+        mic.args([
             "-c",
             "dd if=/dev/zero bs=1280 count=1 2>/dev/null; exec /bin/sleep 10",
         ]);
@@ -1556,7 +1556,7 @@ mod tests {
             Stdio::inherit(),
         )?;
         let mut bytes = Vec::new();
-        let _ = player
+        player
             .output
             .stdout
             .take()

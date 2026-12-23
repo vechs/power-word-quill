@@ -49,7 +49,7 @@ impl Notes {
         let mut temp = tempfile::NamedTempFile::new_in(package)?;
         serde_json::to_writer(temp.as_file_mut(), self)?;
         temp.as_file().sync_all()?;
-        let _ = temp.persist(package.join(FILE))?;
+        temp.persist(package.join(FILE))?;
         Ok(())
     }
     pub fn retain(&mut self, keep: impl Fn(Uuid) -> bool) {
@@ -80,14 +80,14 @@ impl Notes {
         let mut positions = HashMap::new();
         for (i, row) in rows.iter().enumerate() {
             if let Some(id) = archive::line_id(row, "id") {
-                let _ = positions.insert(id, (i, id));
+                positions.insert(id, (i, id));
                 if let Some(ids) = row["absorbedIDs"].as_array() {
                     for original in ids
                         .iter()
                         .flat_map(Value::as_str)
                         .filter_map(|s| s.parse::<Uuid>().ok())
                     {
-                        let _ = positions.insert(original, (i, id));
+                        positions.insert(original, (i, id));
                     }
                 }
             }
@@ -244,13 +244,13 @@ pub fn request(input: Value) -> StorageResult<Value> {
                 .join(format!("{}.jsonl", session.to_string().to_uppercase()))
                 .is_file()
         {
-            let _ = archive::prepare_package(folder, session)?;
+            archive::prepare_package(folder, session)?;
         }
         notes.write(&package)?;
     }
     drop(guard);
     if first_summary && cmd.action == "generate" {
-        let _ = crate::assistant::foundry::queue(folder, &rows)?;
+        crate::assistant::foundry::queue(folder, &rows)?;
     }
     let stale = notes.fingerprint != hash;
     if stale {
@@ -360,7 +360,7 @@ mod tests {
             1
         );
         let session = Uuid::new_v4();
-        let _ = archive::prepare_package(&folder, session)?;
+        archive::prepare_package(&folder, session)?;
         let publish = |number: usize| {
             request(json!({"action":"live","folder":folder,
             "session":session,"vault":vault,"campaign":"Game","number":number,
@@ -422,7 +422,7 @@ mod tests {
                 &json!({"id":id,"session":session,"sessionStart":3.0,"speaker":"Sam","actor":"Marigold","time":offset+3,"recordingOffset":offset,"text":text}),
             )?;
         }
-        let _ = request(cmd("live"))?;
+        request(cmd("live"))?;
         assert!(fs::read_to_string(&file)?.contains("Captain Kiera"));
         assert_eq!(fs::read_to_string(&page)?, edited);
         let mut input = cmd("save");
@@ -432,7 +432,7 @@ mod tests {
         let saved = request(input.clone())?;
         input["id"] = saved["markers"][0]["id"].clone();
         input["title"] = json!("The rescue");
-        let _ = request(input)?;
+        request(input)?;
         let generated = request(cmd("generate"))?;
         assert_eq!(generated["report"]["quests"][0]["lineID"], json!(second));
         assert_eq!(generated["stale"], false);
@@ -462,12 +462,12 @@ mod tests {
         assert_eq!(fs::read_to_string(&page)?, edited);
         let mut collision = cmd("live");
         let other = Uuid::new_v4();
-        let _ = archive::prepare_package(&folder, other)?;
+        archive::prepare_package(&folder, other)?;
         collision["session"] = json!(other);
         assert!(request(collision).is_err());
         assert_eq!(fs::read_to_string(&page)?, edited);
         fs::write(&page, edited.replace("power-word-quill:begin", "missing"))?;
-        let _ = request(cmd("live"))?;
+        request(cmd("live"))?;
         assert!(fs::read_to_string(&page)?.contains("missing"));
         fs::write(&page, &edited)?;
         let updated = fs::read_to_string(&file)?;

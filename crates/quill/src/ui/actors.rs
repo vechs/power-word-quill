@@ -135,7 +135,7 @@ impl Desktop {
             .child(label(count.to_string()))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if !view.collapsed_actor_sections.remove(&section) {
-                    let _ = view.collapsed_actor_sections.insert(section.clone());
+                    view.collapsed_actor_sections.insert(section.clone());
                 }
                 view.menu = None;
                 cx.notify();

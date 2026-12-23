@@ -138,7 +138,7 @@ impl Recorder {
         {
             track.write_all(&data[..2 * count as usize])?;
         }
-        let _ = self.blocks.remove(&(self.written / BLOCK));
+        self.blocks.remove(&(self.written / BLOCK));
         self.written += count;
         Ok(())
     }
@@ -171,7 +171,7 @@ impl Recorder {
             file.write_all(&wav_header(bytes))?;
         }
         file.as_file().sync_all()?;
-        let _ = file.persist_noclobber(&self.path)?;
+        file.persist_noclobber(&self.path)?;
         for (mut track, path) in self
             .tracks
             .take()
@@ -182,7 +182,7 @@ impl Recorder {
             track.rewind()?;
             track.write_all(&wav_header(bytes))?;
             track.as_file().sync_all()?;
-            let _ = track.persist_noclobber(path)?;
+            track.persist_noclobber(path)?;
         }
         Ok(true)
     }
@@ -249,8 +249,8 @@ pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
         let (tracks, length) = open_tracks(path)?
             .ok_or_else(|| io::Error::other("Source tracks disappeared during merge"))?;
         for (input, output) in tracks.into_iter().zip(&mut outputs) {
-            let _ = io::copy(&mut input.take(*bytes), output)?;
-            let _ = io::copy(
+            io::copy(&mut input.take(*bytes), output)?;
+            io::copy(
                 &mut io::repeat(0).take(bytes.saturating_sub(length)),
                 output,
             )?;
@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(len, 40);
         for (mut track, expected) in tracks.into_iter().zip([16384i16, -8192]) {
             let mut bytes = Vec::new();
-            let _ = track.read_to_end(&mut bytes)?;
+            track.read_to_end(&mut bytes)?;
             assert_eq!(&bytes[0..20], expected.to_le_bytes().repeat(10));
             assert_eq!(&bytes[20..24], &[0; 4]);
             assert_eq!(&bytes[24..], expected.to_le_bytes().repeat(8));

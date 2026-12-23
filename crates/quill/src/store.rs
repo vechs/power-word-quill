@@ -195,9 +195,9 @@ impl Settings {
 
     pub fn set_vault(&mut self, campaign: Uuid, vault: Option<PathBuf>) {
         if let Some(path) = vault {
-            let _ = self.whisper_vaults.insert(campaign, path);
+            self.whisper_vaults.insert(campaign, path);
         } else {
-            let _ = self.whisper_vaults.remove(&campaign);
+            self.whisper_vaults.remove(&campaign);
         }
     }
 
@@ -432,7 +432,7 @@ impl AudioLookup<'_> {
                 } else {
                     archive::package(folder, id)
                 };
-                let _ = slot.insert(package.join("merged-session.json").try_exists()?);
+                slot.insert(package.join("merged-session.json").try_exists()?);
             }
             if self.merged[&id] {
                 return Ok(None);
@@ -529,10 +529,10 @@ impl Library {
                 continue;
             };
             if let Some(name) = read::<String>(&package.join("session-name.json"))? {
-                let _ = names.insert(id, name);
+                names.insert(id, name);
             }
             if let Some(merged) = read::<MergeMetadata>(&package.join("merged-session.json"))? {
-                let _ = sessions.insert(
+                sessions.insert(
                     id,
                     Session {
                         id,
@@ -543,7 +543,7 @@ impl Library {
                     },
                 );
             } else if let Some(start) = read(&package.join("recording-start.json"))? {
-                let _ = sessions.insert(
+                sessions.insert(
                     id,
                     Session {
                         id,
@@ -698,9 +698,9 @@ impl Library {
         let mut ids: BTreeSet<Uuid> = read(&file)?.unwrap_or_default();
         for id in entries {
             if binned {
-                let _ = ids.insert(id);
+                ids.insert(id);
             } else {
-                let _ = ids.remove(&id);
+                ids.remove(&id);
             }
         }
         write(&file, &ids)
@@ -804,7 +804,7 @@ impl Library {
         let mut writes = Vec::new();
         for (session, batch) in batches {
             let feed = Feed::open(self, session)?;
-            let _ = feed.read_cursor()?;
+            feed.read_cursor()?;
             writes.push((feed, batch));
         }
         for (mut feed, batch) in writes {
@@ -981,7 +981,7 @@ pub fn markdown(
                 let (document, section) = references.get(&citation)?;
                 let heading = markdown_text(&format!("{} · {}", document.title, section.heading));
                 let link = format!("[[#{heading}|{}]]", markdown_text(section.label()));
-                let _ = cited.insert(heading, section.preview());
+                cited.insert(heading, section.preview());
                 Some(link)
             })
             .collect::<Vec<_>>();
@@ -1138,10 +1138,10 @@ impl Feed {
             if matches!(entry.record["type"].as_str(), Some("speech" | "foundry"))
                 || manual.is_some()
             {
-                let _ = references.insert(entry.line_id, index + 1);
+                references.insert(entry.line_id, index + 1);
             }
             if let Some(manual) = manual {
-                let _ = manual_ids.insert(entry.line_id, manual);
+                manual_ids.insert(entry.line_id, manual);
             }
         }
         let next_manual = manual_ids.values().copied().max().unwrap_or(0) + 1;
@@ -1185,8 +1185,8 @@ impl Feed {
             edit_group: None,
             publish_at,
         })?;
-        let _ = self.references.insert(line.id, seq);
-        let _ = self.manual_ids.insert(line.id, manual);
+        self.references.insert(line.id, seq);
+        self.manual_ids.insert(line.id, manual);
         self.next_manual += 1;
         Ok(())
     }
@@ -1204,7 +1204,7 @@ impl Feed {
             publish_at,
         };
         self.add(entry)?;
-        let _ = self.references.insert(line.id, seq);
+        self.references.insert(line.id, seq);
         Ok(())
     }
 
@@ -1697,13 +1697,13 @@ mod tests {
         feed.publish_due(now())?;
         source.set_line_bin(&hidden, true)?;
         source.add_highlight(&first, 0..7)?;
-        let _ = archive::rename_session(&source.folder, id, "Opening night")?;
+        archive::rename_session(&source.folder, id, "Opening night")?;
         let package = source.package(id)?;
         write(&package.join("recording-start.json"), &first.session_start)?;
         fs::write(package.join("recording.wav"), b"audio")?;
         let actors = quill_core::actors::state;
-        let _ = actors(&source.folder, None, None, "group", "", "Party")?;
-        let _ = actors(&source.folder, Some(id), None, "add", "Mira", "Party")?;
+        actors(&source.folder, None, None, "group", "", "Party")?;
+        actors(&source.folder, Some(id), None, "add", "Mira", "Party")?;
         let document = root.join("rules.md");
         fs::write(&document, "# The gate\nOpen only on a full moon.")?;
         let references = quill_core::references::Library::append(
@@ -1770,7 +1770,7 @@ mod tests {
         archive::move_session(&imported.folder, id, true)?;
         assert_eq!(imported.load(true)?.sessions[0].label(), "Opening night");
         archive::move_session(&imported.folder, id, false)?;
-        let _ = archive::rename_session(&imported.folder, id, "")?;
+        archive::rename_session(&imported.folder, id, "")?;
         assert!(imported.load(false)?.sessions[0].custom_name.is_none());
         source.export_zip(path.clone(), &transcript, None, campaign, &references)?;
         let all = transfer::import(&dest, &path)?;
@@ -1902,7 +1902,7 @@ mod tests {
         let mut readers = [fs::File::open(&path)?, fs::File::open(&path)?];
         for reader in &mut readers {
             let mut bytes = Vec::new();
-            let _ = reader.read_to_end(&mut bytes)?;
+            reader.read_to_end(&mut bytes)?;
             assert_eq!(bytes, first);
         }
         writer.correct(entry.id, json!({"text":"A partial correction"}))?;
@@ -1915,7 +1915,7 @@ mod tests {
         Feed::open(&library, session)?.publish_due(f64::INFINITY)?;
         for reader in &mut readers {
             let mut appended = Vec::new();
-            let _ = reader.read_to_end(&mut appended)?;
+            reader.read_to_end(&mut appended)?;
             assert_eq!(appended, correction);
         }
         for conflict in [b"{\"seq\":7}\n".as_slice(), b"{\"unknown\":"] {

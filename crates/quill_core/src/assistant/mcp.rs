@@ -48,7 +48,7 @@ pub(super) fn listen(folder: &Path, port: u16) -> StorageResult<Value> {
         let scope = Arc::new(Mutex::new(Some(Scope::new(folder))));
         let context = scope.clone();
         let listener = server.clone();
-        let _ = thread::Builder::new()
+        thread::Builder::new()
             .name("Power Word Quill MCP".into())
             .spawn(move || {
                 while let Ok(request) = listener.recv() {
@@ -271,7 +271,7 @@ fn streamable_http_auth_scope_and_lifecycle() -> StorageResult<()> {
     assert_eq!(result["isError"], false);
     assert_eq!(result["content"][0]["text"], "[]");
     let next = tempfile::tempdir()?;
-    let _ = listen(next.path(), port)?;
+    listen(next.path(), port)?;
     assert_eq!(send(key, &origin, init)?.0, 401);
     assert!(listen(&next.path().join("missing"), port).is_err());
     assert!(RUNNING.lock().expect("unpoisoned mutex").is_none());

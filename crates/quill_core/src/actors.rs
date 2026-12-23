@@ -109,7 +109,7 @@ pub fn state(
     if let (Some(id), Some(previous)) = (session, inherit) {
         if !cast.stages.contains_key(&id) {
             let previous = cast.stages.get(&previous).cloned().unwrap_or_default();
-            let _ = cast.stages.insert(id, previous);
+            cast.stages.insert(id, previous);
             save_cast = true;
         }
     }
@@ -124,7 +124,7 @@ pub fn state(
             {
                 return Err(invalid("Enter a unique group name."));
             }
-            let _ = cast.groups.insert(group.into(), Vec::new());
+            cast.groups.insert(group.into(), Vec::new());
         }
         "add" | "assign" => {
             if action == "add" {
@@ -185,10 +185,10 @@ fn picker_uses_only_the_target_sessions_and_keeps_other_casts_private() -> Stora
     let d = tempfile::tempdir()?;
     let (a, b, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let act = |session, action, name| state(d.path(), session, None, action, name, "");
-    let _ = act(None, "add", "Test")?;
-    let _ = act(Some(a), "add", "Mira")?;
-    let _ = act(Some(a), "add", "Bryn")?;
-    let _ = act(Some(b), "import", "Bryn")?;
+    act(None, "add", "Test")?;
+    act(Some(a), "add", "Mira")?;
+    act(Some(a), "add", "Bryn")?;
+    act(Some(b), "import", "Bryn")?;
     let all = act(None, "", "")?;
     assert_eq!(all.shared_actors([a]), ["Bryn", "Mira"]);
     assert_eq!(all.shared_actors([b, a]), ["Bryn"]);
@@ -208,13 +208,13 @@ fn cast_inherits_once_and_stays_independent() -> StorageResult<()> {
     let b = Some(Uuid::new_v4());
     let act =
         |sid, previous, action, name, group| state(d.path(), sid, previous, action, name, group);
-    let _ = act(a, None, "group", "", "North")?;
-    let _ = act(a, None, "add", "Mira", "North")?;
+    act(a, None, "group", "", "North")?;
+    act(a, None, "add", "Mira", "North")?;
     assert_eq!(act(b, a, "", "", "")?.current, ["Mira"]);
-    let _ = act(b, None, "dismiss", "Mira", "")?;
+    act(b, None, "dismiss", "Mira", "")?;
     assert!(act(b, a, "", "", "")?.current.is_empty());
     assert_eq!(act(a, None, "", "", "")?.current, ["Mira"]);
-    let _ = act(b, None, "import", "Mira", "")?;
+    act(b, None, "import", "Mira", "")?;
     assert!(act(a, None, "remove", "mira", "")?.groups["North"].is_empty());
     assert!(act(b, None, "", "", "")?.current.is_empty());
     Ok(())

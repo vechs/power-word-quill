@@ -129,7 +129,7 @@ impl Desktop {
         };
         input["folder"] = json!(scope.0);
         input["session"] = json!(id);
-        let _ = self.chapters.jobs.insert(
+        self.chapters.jobs.insert(
             scope.clone(),
             Pending {
                 message,
@@ -539,10 +539,10 @@ mod tests {
         let created =
             request(json!({"action":"save","kind":"chapter","lineID":line,"title":"Docks"}))?;
         let marker = created.markers[0].id;
-        let _ = request(
+        request(
             json!({"action":"save","id":marker,"kind":"scene","lineID":line,"title":"Rescue"}),
         )?;
-        let _ = request(json!({"action":"generate"}))?;
+        request(json!({"action":"generate"}))?;
         let loaded = request(json!({"action":"load"}))?;
         assert_eq!(loaded.markers[0].title, "Rescue");
         assert_eq!(loaded.markers[0].line, line);

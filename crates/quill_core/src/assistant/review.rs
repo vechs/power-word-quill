@@ -18,7 +18,7 @@ fn terms(text: &str) -> HashSet<String> {
     let mut terms = keywords(text);
     const COMMON: &str = "are can could should would will you your our their they them she him his her have has had been were there here when how why where who which want just like yeah okay not but all about into out then than now and also one some these those let going get say said please review check correct fix transcript transcription mistakes errors names speakers actors article articles section sections chapter chapters";
     for word in COMMON.split_whitespace() {
-        let _ = terms.remove(word);
+        terms.remove(word);
     }
     terms
 }
@@ -341,7 +341,7 @@ mod tests {
             })
             .collect();
         let (mut calls, mut seen, mut neighbours, mut bytes) = (0, 0, 0, 0);
-        let _ = run(
+        run(
             tmp.path(),
             &json!({}),
             &json!({}),
@@ -401,7 +401,7 @@ mod tests {
         let mut sent = Vec::new();
         let mut calls = 0;
         let input = json!({"session":session,"review":true,"reviewIds":ids});
-        let _ = ask(&folder, &input, |_, body| {
+        ask(&folder, &input, |_, body| {
             calls += 1;
             for key in ["entries", "preceding", "following"] {
                 for row in body[key].as_array().expect("JSON array") {
@@ -421,7 +421,7 @@ mod tests {
         // never fall back to whole-session review, even with a valid prompt.
         saved[ids[0].to_string()]["actor"] = json!("Old actor");
         archive::write_json(&folder.join("ReviewedEntries.json"), &saved)?;
-        let _ = ask(
+        ask(
             &folder,
             &json!({"review":true,"reviewIds":[ids[0],ids[2],ids[5],ids[5]]}),
             |_, body| {
@@ -433,7 +433,7 @@ mod tests {
             },
         )?;
         for empty in [json!([]), json!([ids[2], Uuid::new_v4()])] {
-            let _ = ask(
+            ask(
                 &folder,
                 &json!({"review":true,"reviewIds":empty}),
                 |_, _| panic!("empty queue sent"),
@@ -459,7 +459,7 @@ mod tests {
             (older, 100, "Discord speaker", "First"),
             (older, 101, "June", "Unflagged"),
         ] {
-            let _ = archive::prepare_package(&folder, session)?;
+            archive::prepare_package(&folder, session)?;
             let row = json!({"id":Uuid::new_v4(),"session":session,"time":time,"speaker":speaker,"text":text});
             archive::append_line(&folder, session, &row)?;
             entries.push(serde_json::from_value(row)?);
@@ -473,7 +473,7 @@ mod tests {
         ] {
             let input = json!({"review":true,"session":scope,"reviewIds":ids});
             let mut sent = Vec::new();
-            let _ = ask(&folder, &input, |_, body| {
+            ask(&folder, &input, |_, body| {
                 for row in body["entries"].as_array().expect("JSON array") {
                     sent.push(row[5].as_str().expect("JSON string").to_owned());
                 }
@@ -490,7 +490,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let folder = tmp.path().join("Game/.callnotes");
         let session = Uuid::new_v4();
-        let _ = archive::prepare_package(&folder, session)?;
+        archive::prepare_package(&folder, session)?;
         let mut ids = Vec::new();
         for i in 0..81 {
             let id = Uuid::new_v4();
@@ -528,7 +528,7 @@ mod tests {
         let session = Uuid::new_v4();
         let previous = Uuid::new_v4();
         for (id, count) in [(session, 81), (previous, 50)] {
-            let _ = archive::prepare_package(&folder, id)?;
+            archive::prepare_package(&folder, id)?;
             for i in 0..count {
                 let text = match (id == session, i) {
                     (true, 80) => "Zephyr, article seven",
@@ -605,7 +605,7 @@ mod tests {
         assert_eq!(calls, 2);
         let answer = result["answer"].as_str().expect("JSON string");
         assert!(answer.contains("2000 input tokens") && answer.contains("$0.0060"));
-        let _ = ask(
+        ask(
             &folder,
             &json!({"review":true,"session":session,"reviewIds":ids}),
             |_, body| {

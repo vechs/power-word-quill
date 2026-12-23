@@ -58,13 +58,13 @@ impl Registration {
             ))
             .into());
         }
-        let _ = request(json!({"action":"validate","config":config}))?;
+        request(json!({"action":"validate","config":config}))?;
         Ok(())
     }
 
     pub(super) fn save(&self, folder: &Path) -> StorageResult<()> {
         if self.changed {
-            let _ = request(json!({"action":"save","folder":folder,"config":self.current}))?;
+            request(json!({"action":"save","folder":folder,"config":self.current}))?;
         }
         Ok(())
     }
@@ -211,7 +211,7 @@ impl Desktop {
                     .when(enabled, |button| button.text_color(color(ACCENT)).bg(color(SELECTED)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if let Some(Dialog::Foundry { excluded, .. }) = &mut view.dialog
-                            && !excluded.remove(key) { let _ = excluded.insert(key.to_owned()); }
+                            && !excluded.remove(key) { excluded.insert(key.to_owned()); }
                         cx.notify();
                     }))
             })))

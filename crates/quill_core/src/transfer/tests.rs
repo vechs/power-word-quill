@@ -7,7 +7,7 @@ fn fixture(path: &Path, files: &[(&str, &str)]) -> StorageResult<()> {
         zip.start_file(name, SimpleFileOptions::default())?;
         zip.write_all(body.as_bytes())?;
     }
-    let _ = zip.finish()?;
+    zip.finish()?;
     Ok(())
 }
 
@@ -108,10 +108,10 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     )?;
     let line = json!({"session":id,"id":Uuid::new_v4(),"speaker":"B","text":"Legacy","time":51.5,"sessionStart":50.,"source":"Discord"});
     archive::append_line(&folder, id, &line)?;
-    let _ = crate::chapters::request(
+    crate::chapters::request(
         json!({"folder":folder,"session":id,"action":"save","kind":"scene","title":"Arrival","lineID":line["id"]}),
     )?;
-    let _ = crate::chapters::request(json!({"folder":folder,"session":id,"action":"generate"}))?;
+    crate::chapters::request(json!({"folder":folder,"session":id,"action":"generate"}))?;
     let path = dir.path().join("test.zip");
     export(Export {
         destination: path.clone(),

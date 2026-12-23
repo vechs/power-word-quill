@@ -95,8 +95,7 @@ impl Suggestion {
             .into_iter()
             .find(|row| archive::line_id(row, "id") == Some(current.id) && row["foundry"].is_null())
             .ok_or_else(stale)?;
-        let _ = self
-            .replacement_for(&serde_json::from_value(row)?)
+        self.replacement_for(&serde_json::from_value(row)?)
             .ok_or_else(stale)?;
         Ok(replacement)
     }
@@ -114,7 +113,7 @@ pub(crate) fn reviewed(folder: &Path) -> StorageResult<BTreeMap<Uuid, Reviewed>>
 /// Mark this revision of an entry as reviewed.
 pub fn mark(folder: &Path, entry: &Entry) -> StorageResult<()> {
     let mut entries = reviewed(folder)?;
-    let _ = entries.insert(entry.id, entry.into());
+    entries.insert(entry.id, entry.into());
     archive::write_json(
         &folder.join("ReviewedEntries.json"),
         &serde_json::to_value(entries)?,
@@ -175,7 +174,7 @@ pub fn scan(
     let mut vocabulary = BTreeMap::new();
     for term in roster.iter().chain(actors) {
         for (_, word) in terms(term).filter(|(_, word)| word.chars().count() >= 5) {
-            let _ = vocabulary.entry(word.to_lowercase()).or_insert(word);
+            vocabulary.entry(word.to_lowercase()).or_insert(word);
         }
     }
     // Reference headings supply the domain vocabulary; surrounding dialogue supplies
@@ -192,7 +191,7 @@ pub fn scan(
             for word in section.body.split(|ch: char| !ch.is_alphanumeric()) {
                 if word.chars().count() >= 6 && word.chars().next().is_some_and(char::is_uppercase)
                 {
-                    let _ = reference_names.insert(word.to_lowercase());
+                    reference_names.insert(word.to_lowercase());
                 }
             }
         }

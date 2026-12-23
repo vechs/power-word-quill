@@ -10,11 +10,11 @@ use uuid::Uuid;
 /// Ensure that the archive directory exists.
 pub fn directory(path: &Path) -> StorageResult<()> {
     let mut builder = fs::DirBuilder::new();
-    let _ = builder.recursive(true);
+    builder.recursive(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        let _ = builder.mode(0o700);
+        builder.mode(0o700);
     }
     builder.create(path)?;
     Ok(())
@@ -39,7 +39,7 @@ pub fn write_json(path: &Path, value: &Value) -> StorageResult<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     serde_json::to_writer(temporary.as_file_mut(), value)?;
     temporary.as_file_mut().sync_all()?;
-    let _ = temporary.persist(path)?;
+    temporary.persist(path)?;
     Ok(())
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 continue;
             };
             if let Some(id) = line_id(&line, "id") {
-                let _ = lines.entry(id).or_insert(line);
+                lines.entry(id).or_insert(line);
             }
         }
     }
@@ -186,7 +186,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                 .and_then(|name| name.to_str())
                 .and_then(|name| Uuid::parse_str(name).ok())
             {
-                let _ = merged.insert(session);
+                merged.insert(session);
             }
         }
         // Keep grouping separate from manual positioning. A later correction
@@ -224,13 +224,13 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                     {
                         insertions.entry(*anchor).or_default().push(id);
                     }
-                    let _ = manual_ids.insert(manual, id);
+                    manual_ids.insert(manual, id);
                 }
                 if let Some(seq) = record["seq"].as_u64() {
-                    let _ = sequences.insert(seq, id);
-                    let _ = sequence_order.insert(id, seq);
+                    sequences.insert(seq, id);
+                    sequence_order.insert(id, seq);
                 }
-                let _ = lines.insert(id, entry["line"].take());
+                lines.insert(id, entry["line"].take());
             } else if entry["record"]["type"] == "correction" {
                 let Some(line) = lines.get_mut(&id) else {
                     continue;
@@ -253,10 +253,10 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                         .entry(id)
                         .or_insert_with(|| line["durationMs"].clone());
                     if children.is_empty() {
-                        let _ = folds.remove(&id);
+                        folds.remove(&id);
                         line["durationMs"] = duration.clone();
                     } else {
-                        let _ = folds.insert(id, children);
+                        folds.insert(id, children);
                         line["durationMs"] = correction["merged_duration_ms"].clone();
                     }
                 }
@@ -326,7 +326,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
     let mut positioned = Vec::with_capacity(ordered.len());
     ordered.retain_mut(|line| {
         if let Some(id) = line_id(line, "id").filter(|id| inserted.contains(id)) {
-            let _ = by_id.insert(id, line.take());
+            by_id.insert(id, line.take());
             return false;
         }
         true
@@ -483,7 +483,7 @@ pub fn append(path: &Path, bytes: &[u8], journal: bool) -> StorageResult<()> {
     if journal {
         let end = file.seek(SeekFrom::End(0))?;
         if end > 0 {
-            let _ = file.seek(SeekFrom::End(-1))?;
+            file.seek(SeekFrom::End(-1))?;
             let mut last = [0_u8; 1];
             file.read_exact(&mut last)?;
             if last[0] != b'\n' {

@@ -31,15 +31,15 @@ fn similar(a: &str, b: &str) -> bool {
     while let (Some(x), Some(y)) = (left.peek(), right.peek()) {
         if x != y {
             if !order.is_lt() {
-                let _ = left.next();
+                left.next();
             }
             if !order.is_gt() {
-                let _ = right.next();
+                right.next();
             }
             return left.eq(right);
         }
-        let _ = left.next();
-        let _ = right.next();
+        left.next();
+        right.next();
     }
     left.count() + right.count() <= 1
 }
@@ -177,7 +177,7 @@ impl Vocabulary {
         if keys.is_empty() {
             return;
         }
-        let _ = self.names.insert(name.into());
+        self.names.insert(name.into());
         for word in keys {
             let Some(first) = word.chars().next() else {
                 continue;
@@ -210,9 +210,9 @@ impl Vocabulary {
                                 best.clear();
                             }
                             exact = true;
-                            let _ = best.insert(name.as_str());
+                            best.insert(name.as_str());
                         } else if !exact && n >= 6 && similar(&word, token) {
-                            let _ = best.insert(name.as_str());
+                            best.insert(name.as_str());
                         }
                     }
                 }

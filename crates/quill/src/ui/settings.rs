@@ -493,7 +493,7 @@ impl Desktop {
                                 if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog
                                     && index < draft.ignored.len()
                                 {
-                                    let _ = draft.ignored.remove(index);
+                                    draft.ignored.remove(index);
                                     cx.notify();
                                 }
                             })),

@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn a_late_audio_callback_cannot_start_feed_or_end_a_new_recording() {
         let (mut share, _start, _stop, _frames) = fixture();
-        let _ = share.receive(0, 1, &[]);
+        share.receive(0, 1, &[]);
         let (tx, rx) = mpsc::channel();
         let (samples, pcm) = mpsc::channel();
         share.audio = Some(Subscription {

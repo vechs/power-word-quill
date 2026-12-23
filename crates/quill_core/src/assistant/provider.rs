@@ -25,8 +25,8 @@ struct Call<'a> {
 
 fn simplify_schema(schema: &mut Value) {
     if let Some(obj) = schema.as_object_mut() {
-        let _ = obj.remove("format");
-        let _ = obj.remove("additionalProperties");
+        obj.remove("format");
+        obj.remove("additionalProperties");
         for child in obj.values_mut() {
             simplify_schema(child);
         }
@@ -213,7 +213,7 @@ impl Client {
                 // every parallel request a response even if some were denied.
                 if activity.len() == limit {
                     if self.provider == "ollama" {
-                        let _ = payload
+                        payload
                             .as_object_mut()
                             .ok_or_else(|| invalid("Invalid Ollama request."))?
                             .remove("tools");
@@ -369,7 +369,7 @@ impl Client {
                 if self.provider == "ollama" {
                     let mut message = response["message"].clone();
                     if let Some(map) = message.as_object_mut() {
-                        let _ = map.remove("thinking");
+                        map.remove("thinking");
                     }
                     history.push(message);
                 } else {
@@ -565,7 +565,7 @@ mod conversations {
         let temp = tempfile::tempdir()?;
         let folder = temp.path().join("Campaign/.callnotes");
         let session = Uuid::new_v4();
-        let _ = archive::prepare_package(&folder, session)?;
+        archive::prepare_package(&folder, session)?;
         let ids: Vec<_> = (0..13).map(|_| Uuid::new_v4()).collect();
         for (i, id) in ids.iter().enumerate() {
             archive::append_line(
@@ -585,7 +585,7 @@ mod conversations {
         let client = Client::new(&input)?;
         assert!(client.key.is_empty());
         let mut seen = vec![];
-        let _ = client.run(&folder, &input, |body| {
+        client.run(&folder, &input, |body| {
             assert!(body["tools"].is_null());
             assert_eq!(body["format"], "json");
             let data: Value = serde_json::from_str(
@@ -638,7 +638,7 @@ mod conversations {
         assert!(result.is_err());
         assert_eq!(round, 2);
         let stopped = client.run(&folder, &input, |_| {
-            let _ = request(json!({"action":"stop","folder":folder}))?;
+            request(json!({"action":"stop","folder":folder}))?;
             Ok(calls.clone())
         });
         assert_eq!(
@@ -646,7 +646,7 @@ mod conversations {
             "Assistant stopped."
         );
         input["toolLimit"] = json!(0);
-        let _ = client.run(&folder, &input, |payload| {
+        client.run(&folder, &input, |payload| {
             assert!(payload.get("tools").is_none());
             Ok(answer("openai"))
         })?;

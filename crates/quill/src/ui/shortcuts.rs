@@ -108,9 +108,9 @@ impl Binding {
             }
         }
         if proposed == self.defaults() {
-            let _ = draft.hotkeys.remove(self.id);
+            draft.hotkeys.remove(self.id);
         } else {
-            let _ = draft.hotkeys.insert(self.id.into(), proposed.into());
+            draft.hotkeys.insert(self.id.into(), proposed.into());
         }
         Ok(())
     }

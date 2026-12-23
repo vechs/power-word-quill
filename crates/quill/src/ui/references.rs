@@ -31,7 +31,7 @@ impl Desktop {
         let Some((document, section)) = self.references.get(citation) else {
             return;
         };
-        let _ = self.expanded_references.insert(document.id);
+        self.expanded_references.insert(document.id);
         self.inspector = Page::Reference;
         self.assistant.open = false;
         self.reference_reader.article = Some((
@@ -236,7 +236,7 @@ impl Desktop {
                             .on_click(cx.listener(
                                 move |v, _, _, cx| {
                                     if !v.expanded_references.remove(&id) {
-                                        let _ = v.expanded_references.insert(id);
+                                        v.expanded_references.insert(id);
                                     }
                                     cx.notify()
                                 },

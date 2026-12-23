@@ -77,7 +77,7 @@ impl SpeechGate {
         } else if self.speech.is_empty() {
             self.lead.extend_from_slice(samples);
             let overflow = self.lead.len().saturating_sub(3_200);
-            let _ = self.lead.drain(..overflow);
+            self.lead.drain(..overflow);
             return None;
         } else {
             self.silence += samples.len();
@@ -140,7 +140,7 @@ mod tests {
     fn counts_only_voiced_audio_for_all_active_speakers() {
         let mut gate = SpeechGate::default();
         let chunk = vec![0.1; 1600];
-        let _ = gate.ingest(
+        gate.ingest(
             &chunk,
             0.0,
             false,
@@ -148,7 +148,7 @@ mod tests {
             0.1,
             false,
         );
-        let _ = gate.ingest(
+        gate.ingest(
             &chunk,
             0.1,
             false,
@@ -156,7 +156,7 @@ mod tests {
             0.1,
             false,
         );
-        let _ = gate.ingest(
+        gate.ingest(
             &chunk,
             0.2,
             false,

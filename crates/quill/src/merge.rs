@@ -101,7 +101,7 @@ pub fn sessions(
                 converted.clone(),
             ];
             media::run_ffmpeg(args)?;
-            let _ = offsets.insert(
+            offsets.insert(
                 source,
                 (time, track.seek(SeekFrom::End(0))? as f64 / 32_000.),
             );
@@ -115,10 +115,7 @@ pub fn sessions(
             &codec,
             true,
         )?;
-        let _ = quill_core::recording::merge_tracks(
-            &package.join(format!("recording.{codec}")),
-            &parts,
-        )?;
+        quill_core::recording::merge_tracks(&package.join(format!("recording.{codec}")), &parts)?;
         store::write(&package.join("recording-start.json"), &start)?;
         store::write(&package.join("recording-format.json"), &codec)?;
     }
@@ -138,7 +135,7 @@ pub fn sessions(
         line.session = id;
         line.id = Uuid::new_v4();
         line.session_start = start;
-        let _ = remapped.insert(previous, line.id);
+        remapped.insert(previous, line.id);
         feed.speech(line, store::now())?;
     }
     let highlights: Vec<_> = highlights

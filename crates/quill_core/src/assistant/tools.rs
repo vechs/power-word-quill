@@ -106,7 +106,7 @@ impl<'a> Registry<'a> {
             .into_iter()
             .filter(|r| r.origin.is_none())
         {
-            let _ = sessions
+            sessions
                 .entry(r.session)
                 .or_insert_with(|| json!({"id":r.session,"first":r.time}));
         }
@@ -122,7 +122,7 @@ impl<'a> Registry<'a> {
             }
             let merged = archive::read_json(&dir.join("merged-session.json"))?;
             if !merged.is_null() {
-                let _ = sessions.insert(
+                sessions.insert(
                     id,
                     json!({"id":id,"merged":{"name":merged["name"],
                     "start":merged["start"],"lastTranscribed":merged["lastTranscribed"]}}),

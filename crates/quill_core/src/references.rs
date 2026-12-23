@@ -188,7 +188,7 @@ impl Library {
                         "overview" | "introduction" | "contents" | "summary" | "conclusion"
                     )
                 {
-                    let _ = library
+                    library
                         .title_lengths
                         .insert(title.split_whitespace().count());
                     library
@@ -209,7 +209,7 @@ impl Library {
                     })
                 });
                 if let Some(definition) = definition {
-                    let _ = library.title_lengths.insert(definition.len());
+                    library.title_lengths.insert(definition.len());
                     library
                         .titles
                         .entry(definition.join(" "))
@@ -601,7 +601,7 @@ fn docx_blocks(path: &Path) -> StorageResult<Vec<Block>> {
     if document.size() > 32 * 1024 * 1024 {
         return Err(invalid("The DOCX document text is too large."));
     }
-    let _ = document.read_to_string(&mut xml)?;
+    document.read_to_string(&mut xml)?;
     let document = roxmltree::Document::parse(&xml)?;
     let is = |node: roxmltree::Node<'_, '_>, tag: &str| {
         node.has_tag_name((WORD, tag)) || node.has_tag_name((STRICT_WORD, tag))
@@ -817,7 +817,7 @@ mod tests {
           <w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:r><w:t>After Hours</w:t></w:r></w:p>
           <w:p><w:r><w:t>Report to the guard.</w:t></w:r></w:p>
         </w:body></w:document>"#)?;
-        let _ = zip.finish()?;
+        zip.finish()?;
         let pdf = root.path().join("Handbook.pdf");
         let documents = vec![
             Document::import(&markdown, None)?,
@@ -827,7 +827,7 @@ mod tests {
             ]))?,
         ];
         let folders = root.path().join(".callnotes");
-        let _ = Library::append(&folders, documents)?;
+        Library::append(&folders, documents)?;
         let library = Library::load(&folders)?;
         assert_eq!(library.documents.len(), 3);
         assert_eq!(library.documents[0].sections[2].depth, 2);
@@ -857,7 +857,7 @@ mod tests {
         let inactive = Library::toggle(&folders, citations[0].document)?;
         assert!(inactive.matches("Article 64").is_empty());
         assert!(Library::load(&folders)?.get(&citations[0]).is_some());
-        let _ = Library::toggle(&folders, citations[0].document)?;
+        Library::toggle(&folders, citations[0].document)?;
         let renamed = Library::rename(&folders, citations[0].document, "  Campaign Handbook  ")?;
         let loaded = Library::load(&folders)?;
         assert_eq!(

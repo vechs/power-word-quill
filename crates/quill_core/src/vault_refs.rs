@@ -96,7 +96,7 @@ impl Inventory {
                     meta.modified()?.duration_since(UNIX_EPOCH)?.as_nanos()
                 );
                 let key = hash(path.as_os_str().as_encoded_bytes());
-                let _ = result.files.insert(path, Source { key, stamp });
+                result.files.insert(path, Source { key, stamp });
             }
         }
         Ok(result)
@@ -154,7 +154,7 @@ impl Inventory {
         let mut warnings = vec![];
         let mut live = HashSet::new();
         for (path, source) in &self.files {
-            let _ = live.insert(&source.key);
+            live.insert(&source.key);
             if old.contains(source) {
                 continue;
             }
@@ -172,7 +172,7 @@ impl Inventory {
             match parsed {
                 Ok(mut doc) => {
                     doc.vault = Some(source.clone());
-                    let _ = updated.insert(source.key.clone(), doc);
+                    updated.insert(source.key.clone(), doc);
                 }
                 Err(error) => warnings.push(format!(
                     "{}: {error}",
@@ -241,7 +241,7 @@ mod tests {
         std::os::unix::fs::symlink(&path, refs.join("Linked.md"))?;
         let manual = vault.join("Player Notes/Manual.md");
         fs::write(&manual, "# Private notes")?;
-        let _ = Library::append(&folder, vec![Document::import(&manual, None)?])?;
+        Library::append(&folder, vec![Document::import(&manual, None)?])?;
         let scan = Inventory::scan(Some(&vault))?;
         assert_eq!(scan.pending_pdfs(&folder)?.len(), 1);
         assert!(scan
@@ -258,13 +258,13 @@ mod tests {
             .find(|d| d.sections[0].heading == "Trade Routes")
             .expect("imported Trade Routes section");
         let id = item.id;
-        let _ = Library::rename(&folder, id, "Guild Rules")?;
-        let _ = Library::toggle(&folder, id)?;
+        Library::rename(&folder, id, "Guild Rules")?;
+        Library::toggle(&folder, id)?;
         fs::write(&path, "# Trade Routes\nUpdated permit conditions.")?;
         let next = Inventory::scan(Some(&vault))?;
         assert_ne!(scan.token(), next.token());
         assert!(next.pending_pdfs(&folder)?.is_empty());
-        let _ = next.sync(&folder, |_| panic!("unchanged PDF"))?;
+        next.sync(&folder, |_| panic!("unchanged PDF"))?;
         let current = Library::load(&folder)?;
         let edited = current
             .documents
@@ -275,9 +275,9 @@ mod tests {
         assert!(!edited.active);
         assert!(edited.sections[0].body.contains("Updated"));
         fs::remove_file(&path)?;
-        let _ = Inventory::scan(Some(&vault))?.sync(&folder, |_| unreachable!())?;
+        Inventory::scan(Some(&vault))?.sync(&folder, |_| unreachable!())?;
         assert_eq!(Library::load(&folder)?.documents.len(), 3);
-        let _ = Inventory::scan(None)?.sync(&folder, |_| unreachable!())?;
+        Inventory::scan(None)?.sync(&folder, |_| unreachable!())?;
         let remaining = Library::load(&folder)?;
         assert_eq!(remaining.documents.len(), 1);
         assert_eq!(remaining.documents[0].title, "Manual");

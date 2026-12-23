@@ -32,10 +32,10 @@ pub fn join(parts: &[String]) -> String {
             if result.ends_with("...") || result.ends_with('…') {
                 result.truncate(result.trim_end_matches(['.', '…']).len());
             } else if result.ends_with('.') {
-                let _ = result.pop();
+                result.pop();
             }
             if first == ',' && result.ends_with(',') {
-                let _ = result.pop();
+                result.pop();
             }
         }
         if !result.is_empty()
@@ -124,9 +124,9 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
             .as_u64()
             .ok_or_else(|| invalid("Missing sequence."))?;
         if !entry["line"].is_null() {
-            let _ = state.refs.insert(line, seq);
+            state.refs.insert(line, seq);
         }
-        let _ = state.latest.insert(line, seq);
+        state.latest.insert(line, seq);
         if line != id {
             continue;
         }
@@ -297,7 +297,7 @@ pub fn restore(
             }
             ids.push(*child);
         }
-        let _ = block(folder, session, &ids)?;
+        block(folder, session, &ids)?;
     }
     Ok(desired.clone())
 }

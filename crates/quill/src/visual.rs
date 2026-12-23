@@ -55,7 +55,7 @@ impl Monitor {
             };
             let mut output = child.stdout.take().expect("Screen frame output was piped");
             let (frames, pending) = std::sync::mpsc::sync_channel(1);
-            let _ = thread::spawn(move || {
+            thread::spawn(move || {
                 let mut pixels = vec![0; WIDTH * HEIGHT * 3];
                 while output.read_exact(&mut pixels).is_ok() {
                     match frames.try_send(pixels) {
@@ -67,7 +67,7 @@ impl Monitor {
             });
             (Some(child), pending)
         };
-        let _ = thread::spawn(move || {
+        thread::spawn(move || {
             let mut processor = Detector {
                 configuration: Configuration::default(),
                 routed: None,
@@ -255,13 +255,13 @@ fn read_region(
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut command = media::command("power-word-quill-media");
-        let _ = command.arg("ocr").arg(page);
+        command.arg("ocr").arg(page);
         command
     };
     #[cfg(not(target_os = "macos"))]
     let mut command = {
         let mut command = media::command("tesseract");
-        let _ = command.args([
+        command.args([
             "stdin", "stdout", "-l", "eng", "--psm", page, "--dpi", "144",
         ]);
         command
@@ -443,7 +443,7 @@ impl Detector {
                 let recognized = read_region(pixels, rect, "7", 2, true)?;
                 let result = roster_name(&recognized, &members);
                 if self.names.len() >= 80 {
-                    let _ = self.names.remove(0);
+                    self.names.remove(0);
                 }
                 self.names.push((rect, sample, result.clone()));
                 result
@@ -459,7 +459,7 @@ impl Detector {
             {
                 ignored_active = true;
             } else {
-                let _ = active.insert(name);
+                active.insert(name);
             }
         }
         Ok((

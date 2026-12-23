@@ -197,7 +197,7 @@ fn snapshot(
         } else {
             records.push(record.to_string());
         }
-        let _ = known.insert(event.line_id);
+        known.insert(event.line_id);
         session.events.push(event);
     }
     if records.len() != session.events.len() {
@@ -205,14 +205,14 @@ fn snapshot(
             "The session has published records without a matching journal.",
         ));
     }
-    let _ = audio.insert(id);
+    audio.insert(id);
     for line in archive::load_scope(folder, Some(id))? {
         let line_id = archive::line_id(&line, "id").ok_or_else(|| invalid("Missing line ID."))?;
         if session.binned.contains(&line_id) {
             continue;
         }
         if let Some(source) = archive::line_id(&line, "audioSessionID") {
-            let _ = audio.insert(source);
+            audio.insert(source);
         }
         // Pre-feed rows have no sequence yet. Add them only to the portable copy.
         if known.insert(line_id) {
@@ -281,7 +281,7 @@ pub fn export(request: Export) -> StorageResult<()> {
             &mut audio,
         )?;
         lines.extend(session.events.iter().map(|event| event.line_id));
-        let _ = index.sessions.insert(id, session);
+        index.sessions.insert(id, session);
     }
     index
         .cast
@@ -330,7 +330,7 @@ pub fn export(request: Export) -> StorageResult<()> {
                     });
                 }
             }
-            let _ = index.recordings.insert(
+            index.recordings.insert(
                 id,
                 Recording {
                     name,
@@ -470,7 +470,7 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
             } else {
                 continue;
             };
-            let _ = recordings.insert(
+            recordings.insert(
                 source,
                 Recording {
                     separated: false,
@@ -607,7 +607,7 @@ fn journal(
             &event.line,
         ) {
             (Some("foundry"), None, Some(line)) => {
-                let _ = immutable.insert(seq);
+                immutable.insert(seq);
                 record["start_ms"].is_u64()
                     && line["source"] == "Foundry"
                     && record["foundry"] == line["foundry"]
@@ -665,7 +665,7 @@ fn journal(
                     "Invalid transcript row at sequence {seq}."
                 )));
             }
-            let _ = targets.insert(seq, event.line_id);
+            targets.insert(seq, event.line_id);
         }
         let mut entry = serde_json::to_value(event)?;
         entry["record"] = record;
@@ -739,7 +739,7 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
         session
             .highlights
             .retain(|h| ids.contains(&h.line) && !session.removed.contains(&h.line));
-        let _ = sources.insert(id);
+        sources.insert(id);
         sources.extend(
             session
                 .events
@@ -763,7 +763,7 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
         store(&package, "binned-entries.json", &session.binned)?;
         store(&package, "removed-entries.json", &session.removed)?;
         if let Some(name) = &session.name {
-            let _ = archive::rename_session(&folder, id, name)?;
+            archive::rename_session(&folder, id, name)?;
         }
         if let Some(merged) = &session.merged {
             if !valid_time(merged.start) || !valid_time(merged.last_transcribed) {
@@ -808,7 +808,7 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
                 }
                 copy(&mut zip, &name, MAX_TOTAL, File::create_new(path)?)?;
             }
-            let _ = crate::recording::open_tracks(&mix)?;
+            crate::recording::open_tracks(&mix)?;
         }
         store(&package, "recording-start.json", &recording.start)?;
         store(&package, "recording-format.json", &codec)?;

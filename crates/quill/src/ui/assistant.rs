@@ -91,7 +91,7 @@ impl Panel {
         let previous = self.listener.take();
         let Some(folder) = self.folder.as_ref().filter(|_| port != 0) else {
             if previous.is_some() {
-                let _ = request(json!({"action":"listen", "port":0}))?;
+                request(json!({"action":"listen", "port":0}))?;
             }
             return Ok(());
         };

@@ -206,7 +206,7 @@ impl<'a> Job<'a> {
         if reviews.contains_key(folder) {
             return Err(invalid("An assistant request is already running."));
         }
-        let _ = reviews.insert(
+        reviews.insert(
             folder.into(),
             Progress {
                 total,
@@ -243,8 +243,7 @@ impl<'a> Job<'a> {
 
 impl Drop for Job<'_> {
     fn drop(&mut self) {
-        let _ = JOBS
-            .lock()
+        JOBS.lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(self.0);
     }
@@ -497,7 +496,7 @@ mod tests {
         ids.extend([hidden, visible[0].id]);
         let input = json!({"session":id,"review":true,"reviewIds":ids});
         let mut n: usize = 0;
-        let _ = ask(&folder, &input, |_, body| {
+        ask(&folder, &input, |_, body| {
             let first = n * 80;
             assert_eq!(
                 body["entries"][0],
@@ -532,7 +531,7 @@ mod tests {
         let interrupted = ask(&folder, &input, |_, _| {
             let progress = request(json!({"folder":folder,"action":"progress"}))?;
             assert_eq!(progress["total"], 81);
-            let _ = request(json!({"folder":folder,"action":"stop"}))?;
+            request(json!({"folder":folder,"action":"stop"}))?;
             Ok(json!({"suggestions":[]}).to_string())
         })?;
         assert!(interrupted["answer"]
@@ -545,7 +544,7 @@ mod tests {
         assert_eq!(list[0]["line"], json!(visible[0].id));
         assert_eq!(list[1]["line"], json!(visible[80].id));
         assert!(rows(&folder, None)?.iter().all(|r| r.text == "Mira"));
-        let _ = request(json!({"action":"resolve","folder":folder,"id":list[0]["id"]}))?;
+        request(json!({"action":"resolve","folder":folder,"id":list[0]["id"]}))?;
         assert_eq!(
             request(json!({"action":"suggestions","folder":folder}))?
                 .as_array()

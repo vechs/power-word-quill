@@ -247,7 +247,7 @@ mod tests {
         let client = Client::new(&input)?;
         let mut plan = input.clone();
         plan["action"] = "reviewPlan".into();
-        let _ = plan.as_object_mut().expect("JSON object").remove("key");
+        plan.as_object_mut().expect("JSON object").remove("key");
         let preview = request(plan.clone())?;
         assert_eq!(preview["entries"], 81);
         assert!(!folder.join("AIReviewReceipts.json").exists());

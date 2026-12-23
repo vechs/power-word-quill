@@ -181,7 +181,7 @@ fn load(folder: &Path) -> StorageResult<Option<Config>> {
     }
     let config: Config = serde_json::from_slice(&fs::read(path)?)
         .map_err(|_| invalid("Could not read Foundry registration."))?;
-    let _ = config.endpoint()?;
+    config.endpoint()?;
     Ok(Some(config))
 }
 
@@ -286,7 +286,7 @@ impl Recent {
         self.order.push_back(id.to_owned());
         if self.order.len() > 4096 {
             if let Some(oldest) = self.order.pop_front() {
-                let _ = self.seen.remove(&oldest);
+                self.seen.remove(&oldest);
             }
         }
         true
@@ -374,9 +374,8 @@ fn listen(
     let mut header =
         HeaderValue::from_str(&format!("Bearer {}", config.secret)).map_err(|_| UNAVAILABLE)?;
     header.set_sensitive(true);
-    let _ = req.headers_mut().insert(AUTHORIZATION, header);
-    let _ = req
-        .headers_mut()
+    req.headers_mut().insert(AUTHORIZATION, header);
+    req.headers_mut()
         .insert(PROTOCOL, HeaderValue::from_static(VERSION));
     let limits = WebSocketConfig::default()
         .max_message_size(Some(16384))
@@ -480,11 +479,11 @@ pub fn request(input: Value) -> StorageResult<Value> {
     let parse_config = || -> StorageResult<Config> {
         let config: Config = serde_json::from_value(input["config"].clone())
             .map_err(|_| invalid("Invalid Foundry settings."))?;
-        let _ = config.endpoint()?;
+        config.endpoint()?;
         Ok(config)
     };
     if action == "validate" {
-        let _ = parse_config()?;
+        parse_config()?;
         return Ok(Value::Null);
     }
     let folder = PathBuf::from(
@@ -527,8 +526,8 @@ pub fn request(input: Value) -> StorageResult<Value> {
                 ..Worker::default()
             });
             let background = worker.clone();
-            let _ = active.take();
-            let _ = std::thread::Builder::new()
+            active.take();
+            std::thread::Builder::new()
                 .name("Foundry events".into())
                 .spawn(move || run(config, &background, || None))?;
             *active = Some(Connection {
@@ -539,7 +538,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         }
         "disconnect" => {
             if matches {
-                let _ = active.take();
+                active.take();
             }
         }
         "drain" => {
@@ -706,7 +705,7 @@ mod tests {
             parsed.endpoint()?.to_string(),
             "wss://relay.example.org:8443/prefix/v1/events"
         );
-        let _ = request(json!({"action":"save","folder":folder,"config":config}))?;
+        request(json!({"action":"save","folder":folder,"config":config}))?;
         assert_eq!(request(json!({"action":"load","folder":folder}))?, config);
         assert!(
             request(json!({"action":"load","folder":tmp.path().join("Other/.callnotes")}))?
@@ -720,7 +719,7 @@ mod tests {
                 0
             );
         }
-        let _ = request(json!({"action":"save","folder":folder,"config":null}))?;
+        request(json!({"action":"save","folder":folder,"config":null}))?;
         assert!(!folder.join(FILE).exists());
         Ok(())
     }

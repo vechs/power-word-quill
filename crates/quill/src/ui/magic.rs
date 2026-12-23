@@ -61,7 +61,7 @@ impl Sequence {
             .iter()
             .any(|(word, _)| word.starts_with(&self.prefix))
         {
-            let _ = self.prefix.remove(0);
+            self.prefix.remove(0);
         }
         if let Some((_, spell)) = SPELLS.iter().find(|(word, _)| *word == self.prefix) {
             self.prefix.clear();
@@ -181,7 +181,7 @@ impl Magic {
         if self.active == Some(Spell::Quill) {
             if !self.reduced {
                 if self.ink.len() >= 48 {
-                    let _ = self.ink.pop_front();
+                    self.ink.pop_front();
                 }
                 self.ink.push_back((position, Instant::now()));
             }
@@ -208,7 +208,7 @@ impl Magic {
             .front()
             .is_some_and(|(_, t)| t.elapsed().as_millis() > 420)
         {
-            let _ = self.ink.pop_front();
+            self.ink.pop_front();
         }
         if self.timer.is_some() {
             return;
@@ -406,7 +406,7 @@ mod tests {
         let mut state = Magic::default();
         let now = Instant::now();
         for key in ["d", "i", "s"] {
-            let _ = state.sequence.advance(key, now);
+            state.sequence.advance(key, now);
         }
         state.reset_input();
         for key in ["c", "o", "r", "o"] {

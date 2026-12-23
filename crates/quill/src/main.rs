@@ -290,6 +290,6 @@ fn icons() -> Icons {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v5a4 4 0 0 0 4 4h5m-3-3 3 3-3 3"/></svg>"#,
         ),
     ].into_iter().map(|(path,svg)| (path,svg.as_bytes())).collect();
-    let _ = assets.insert("raven.png", include_bytes!("../assets/raven.png"));
+    assets.insert("raven.png", include_bytes!("../assets/raven.png"));
     Icons(assets)
 }

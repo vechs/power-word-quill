@@ -96,10 +96,10 @@ mod tests {
             .expect("capture incident");
         assert_eq!(missing.offset, 91.);
         assert!(m.observe(101., true, true, true, false).is_none());
-        let _ = m.observe(102., true, true, true, true);
-        let _ = m.observe(103., true, true, true, false);
+        m.observe(102., true, true, true, true);
+        m.observe(103., true, true, true, false);
         assert!(m.observe(107., true, true, true, false).is_some());
-        let _ = m.observe(108., false, false, false, false);
+        m.observe(108., false, false, false, false);
         let mic = m
             .observe(111., false, false, false, false)
             .expect("capture incident");

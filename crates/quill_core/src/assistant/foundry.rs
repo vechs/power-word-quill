@@ -137,7 +137,7 @@ fn nearby_events_support_speech_only_and_never_apply_changes() -> StorageResult<
     let tmp = tempfile::tempdir()?;
     let folder = tmp.path().join("Table/.callnotes");
     let session = Uuid::new_v4();
-    let _ = archive::prepare_package(&folder, session)?;
+    archive::prepare_package(&folder, session)?;
     let event_id = Uuid::new_v4();
     let speech = Uuid::new_v4();
     let other = Uuid::new_v4();
@@ -173,7 +173,7 @@ fn nearby_events_support_speech_only_and_never_apply_changes() -> StorageResult<
         0
     );
     let mut called = false;
-    let _ = assistant::ask(
+    assistant::ask(
         &folder,
         &json!({"review":true,"reviewIds":[event_id,speech],"session":session}),
         |_, body| {

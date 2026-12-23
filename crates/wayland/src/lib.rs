@@ -141,7 +141,7 @@ impl Capture {
         let revoked = async {
             let mut closed = self.session.receive_closed().await?;
             ready();
-            let _ = closed.next().await;
+            closed.next().await;
             Ok::<(), ashpd::Error>(())
         };
         match tokio::select! { _ = stop => None, result = revoked => Some(result) } {

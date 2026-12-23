@@ -325,9 +325,9 @@ fn copy_tree(source: &Path, target: &Path) -> StorageResult<()> {
             .ok_or_else(|| invalid("A storage file has no enclosing folder."))?;
         archive::directory(folder)?;
         let mut temporary = tempfile::NamedTempFile::new_in(folder)?;
-        let _ = io::copy(&mut File::open(source)?, temporary.as_file_mut())?;
+        io::copy(&mut File::open(source)?, temporary.as_file_mut())?;
         temporary.as_file_mut().sync_all()?;
-        let _ = temporary.persist_noclobber(target)?;
+        temporary.persist_noclobber(target)?;
     } else {
         return Err(invalid(format!(
             "Transcript migration cannot copy {}.",
@@ -446,7 +446,7 @@ fn recover_feed(archive_folder: &Path, file: &Path) -> StorageResult<()> {
     let package = archive::prepare_package(archive_folder, id)?;
     let mut temporary = tempfile::NamedTempFile::new_in(&package)?;
     temporary.write_all(&contents)?;
-    let _ = temporary.persist_noclobber(package.join("feed-journal.jsonl"))?;
+    temporary.persist_noclobber(package.join("feed-journal.jsonl"))?;
     Ok(())
 }
 
@@ -465,7 +465,7 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 .as_u64()
                 .ok_or_else(|| invalid("Legacy transcript sequence is missing."))?;
             let line_id = Uuid::new_v4();
-            let _ = ids.insert(sequence, line_id);
+            ids.insert(sequence, line_id);
             let offset = if let Some(manual) = manual {
                 let targets = if record["after_type"] == "manual" {
                     &manual_times
@@ -477,7 +477,7 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                     .and_then(|after| targets.get(&after))
                     .copied()
                     .ok_or_else(|| invalid("Manual transcript entry has no preceding record."))?;
-                let _ = manual_times.insert(manual, time);
+                manual_times.insert(manual, time);
                 time
             } else {
                 record["start_ms"].as_i64().unwrap_or(0)
@@ -487,7 +487,7 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 .unwrap_or(offset)
                 .saturating_sub(offset)
                 .max(0);
-            let _ = end_times.insert(sequence, offset.saturating_add(duration));
+            end_times.insert(sequence, offset.saturating_add(duration));
             let mut line = json!({
                 "id": line_id, "session": id, "sessionStart": start,
                 "time": start + offset as f64 / 1000.0, "speaker": record["speaker"],
@@ -567,7 +567,7 @@ pub(crate) fn install_import(
         let suffix = format!(" ({number})");
         let mut name = base.clone();
         while name.encode_utf16().count() + suffix.len() > 160 || name.len() + suffix.len() > 255 {
-            let _ = name.pop();
+            name.pop();
         }
         campaign.name = name + &suffix;
     }

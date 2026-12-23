@@ -250,8 +250,8 @@ mod tests {
         let [archive_id, delete, keep, live] = [(); 4].map(|_| Uuid::new_v4());
         fs::create_dir(&vault)?;
         for (number, id) in [archive_id, delete, keep, live].into_iter().enumerate() {
-            let _ = archive::prepare_package(&folder, id)?;
-            let _ = chapters::request(json!({"action":"live","folder":folder,"session":id,
+            archive::prepare_package(&folder, id)?;
+            chapters::request(json!({"action":"live","folder":folder,"session":id,
                 "vault":vault,"campaign":"Game","number":number+1,"start":3.0,"date":"2026-12-03"}))?;
             if id != live {
                 archive::move_session(&folder, id, true)?;
