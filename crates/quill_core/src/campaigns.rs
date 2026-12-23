@@ -570,16 +570,21 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                     .and_then(|after| targets.get(&after))
                     .copied()
                     .ok_or_else(|| invalid("Manual transcript entry has no preceding record."))?;
+                let time = record["timeline_ms"].as_i64().unwrap_or(time);
                 manual_times.insert(manual, time);
                 time
             } else {
                 record["start_ms"].as_i64().unwrap_or(0)
             };
-            let duration = record["end_ms"]
-                .as_i64()
-                .unwrap_or(offset)
-                .saturating_sub(offset)
-                .max(0);
+            let duration = if manual.is_some() {
+                record["duration_ms"].as_i64().unwrap_or(0).max(0)
+            } else {
+                record["end_ms"]
+                    .as_i64()
+                    .unwrap_or(offset)
+                    .saturating_sub(offset)
+                    .max(0)
+            };
             end_times.insert(sequence, offset.saturating_add(duration));
             let mut line = json!({
                 "id": line_id, "session": id, "sessionStart": start,
@@ -590,6 +595,9 @@ pub(crate) fn recover_records(id: Uuid, start: f64, lines: Vec<String>) -> Stora
                 "audioSessionID": record["audio_session_id"],
                 "recordingOffset": record["recording_offset_ms"].as_f64().map(|ms| ms / 1000.0)
             });
+            if let Some(words) = record.get("words") {
+                line["words"] = words.clone();
+            }
             if record["type"] == "foundry" {
                 let event: crate::foundry::Event =
                     serde_json::from_value(record["foundry"].clone())?;

@@ -287,6 +287,26 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                         line["durationMs"] = correction["merged_duration_ms"].clone();
                     }
                 }
+                if let Some(start) = correction["timeline_ms"].as_u64() {
+                    line["time"] = serde_json::json!(
+                        line["sessionStart"].as_f64().unwrap_or_default() + start as f64 / 1000.
+                    );
+                    line["durationMs"] = correction["duration_ms"].clone();
+                    line["recordingOffset"] = correction["recording_offset_ms"]
+                        .as_u64()
+                        .map_or(Value::Null, |ms| serde_json::json!(ms as f64 / 1000.));
+                    if !folds.contains_key(&id) {
+                        original_durations.insert(id, line["durationMs"].clone());
+                    }
+                }
+                if let Some(words) = correction.get("words").filter(|words| words.is_array()) {
+                    line["words"] = words.clone();
+                } else if correction
+                    .get("text")
+                    .is_some_and(|text| *text != line["text"])
+                {
+                    line["words"] = Value::Array(vec![]);
+                }
                 if let Some(text) = correction.get("text").filter(|value| value.is_string()) {
                     if line["originalText"].is_null() {
                         line["originalText"] = line["text"].clone();

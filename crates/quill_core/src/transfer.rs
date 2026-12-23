@@ -152,6 +152,12 @@ fn speech(seq: usize, line: &Value) -> Value {
         "end_ms":start.saturating_add(line["durationMs"].as_u64().unwrap_or_default()),
         "speaker":line["speaker"],"actor":line["actor"],"text":line["text"]})
     };
+    if let Some(words) = line
+        .get("words")
+        .filter(|words| line["source"] != "Foundry" && words.is_array())
+    {
+        record["words"] = words.clone();
+    }
     if let Some(offset) = line["recordingOffset"].as_f64() {
         record["recording_offset_ms"] = json!((offset * 1000.).round() as u64);
     }
@@ -603,6 +609,7 @@ fn valid_line(line: &Value, id: Uuid, session: Uuid) -> bool {
                 .as_u64()
                 .is_some_and(|n| n < i64::MAX as u64))
         && durations(&line["speakerDurationsMs"])
+        && crate::timing::valid_words(line)
 }
 
 fn durations(value: &Value) -> bool {
@@ -641,6 +648,8 @@ fn journal(
                 "start_ms",
                 "end_ms",
                 "recording_offset_ms",
+                "duration_ms",
+                "timeline_ms",
             ]
             .iter()
             .all(|k| {
@@ -648,7 +657,13 @@ fn journal(
             })
             && (record["audio_session_id"].is_null()
                 || archive::line_id(&record, "audio_session_id").is_some())
+            && record.get("timeline_ms").is_none_or(|t| {
+                t.as_u64().is_some_and(|ms| ms < 250_000_000_000_000)
+                    && record["type"] == "correction"
+                    && record.get("duration_ms").is_some()
+            })
             && durations(&record["speaker_durations_ms"])
+            && crate::timing::valid_words(&record)
             && (record["edit_source"].is_null() || record["edit_source"].is_string())
             && record.get("merged_refs").is_none_or(|refs| {
                 event.line.is_none()

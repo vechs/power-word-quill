@@ -70,6 +70,12 @@ pub struct Version {
     pub merged_refs: Vec<u64>,
     /// Combined playback duration in milliseconds when merged.
     pub merged_duration_ms: Option<u64>,
+    /// Wall offset, playback offset and duration in milliseconds.
+    #[serde(default)]
+    pub timing: (u64, Option<u64>, Option<u64>),
+    /// Optional word alignment at this revision.
+    #[serde(default)]
+    pub words: Vec<crate::timing::Word>,
     /// Origin of the edit.
     pub source: String,
     /// Identifier shared by edits that undo together.
@@ -82,6 +88,14 @@ impl Version {
         let mut patch = json!({"edit_source":source});
         if self.text != previous.text {
             patch["text"] = json!(self.text);
+        }
+        if self.timing != previous.timing {
+            patch["timeline_ms"] = json!(self.timing.0);
+            patch["recording_offset_ms"] = json!(self.timing.1);
+            patch["duration_ms"] = json!(self.timing.2);
+        }
+        if self.words != previous.words {
+            patch["words"] = json!(self.words);
         }
         if self.actor != previous.actor {
             patch["actor"] = json!(self.actor);
@@ -113,6 +127,7 @@ struct Journal {
     versions: Vec<Version>,
     refs: HashMap<Uuid, u64>,
     latest: HashMap<Uuid, u64>,
+    split_tails: HashMap<u64, Uuid>,
 }
 
 fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
@@ -132,6 +147,16 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
         }
         state.latest.insert(line, seq);
         if line != id {
+            // Each split journals its insertion immediately after the patch.
+            if record["edit_source"] == "Split"
+                && record["manual"].is_u64()
+                && state
+                    .versions
+                    .last()
+                    .is_some_and(|v| v.source == "Split" && v.seq.checked_add(1) == Some(seq))
+            {
+                state.split_tails.insert(seq, line);
+            }
             continue;
         }
         if record["type"] == "foundry" {
@@ -148,6 +173,18 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
                 text: String::new(),
                 merged_refs: vec![],
                 merged_duration_ms: None,
+                timing: (
+                    record["start_ms"].as_u64().unwrap_or_else(|| {
+                        let line = &entry["line"];
+                        ((line["time"].as_f64().unwrap_or_default()
+                            - line["sessionStart"].as_f64().unwrap_or_default())
+                            * 1000.)
+                            .round() as u64
+                    }),
+                    record["recording_offset_ms"].as_u64(),
+                    entry["line"]["durationMs"].as_u64(),
+                ),
+                words: vec![],
                 source: String::new(),
                 batch: None,
             }
@@ -168,6 +205,9 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
             })
             .to_owned();
         if let Some(s) = record["text"].as_str() {
+            if s != v.text {
+                v.words.clear();
+            }
             v.text = s.into();
         }
         if let Some(s) = record["speaker"].as_str() {
@@ -179,6 +219,16 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
         if let Some(children) = record.get("merged_refs") {
             v.merged_refs = serde_json::from_value(children.clone())?;
             v.merged_duration_ms = record["merged_duration_ms"].as_u64();
+        }
+        if let Some(start) = record["timeline_ms"].as_u64() {
+            v.timing = (
+                start,
+                record["recording_offset_ms"].as_u64(),
+                record["duration_ms"].as_u64(),
+            );
+        }
+        if let Some(words) = record.get("words") {
+            v.words = serde_json::from_value(words.clone())?;
         }
         state.versions.push(v);
     }
@@ -292,6 +342,41 @@ pub fn restore(
         .iter()
         .find(|v| v.seq == seq)
         .ok_or_else(|| invalid("The chosen version no longer exists."))?;
+    // Restore a pre-split version by folding its untouched right-hand
+    // entries. The same append-only merge mechanism lets Redo release them.
+    let mut restored = desired.clone();
+    let mut block_ids = vec![id];
+    for split in state
+        .versions
+        .iter()
+        .rev()
+        .filter(|v| v.seq > seq && v.source == "Split")
+    {
+        let child_seq = split.seq.saturating_add(1);
+        let Some(child) = state
+            .split_tails
+            .get(&child_seq)
+            .filter(|child| state.latest.get(child) == Some(&child_seq))
+        else {
+            return Err(invalid(
+                "A split entry changed. Select the entries and merge again.",
+            ));
+        };
+        if !current.merged_refs.contains(&child_seq) {
+            block_ids.push(*child);
+        }
+        if !restored.merged_refs.contains(&child_seq) {
+            restored.merged_refs.push(child_seq);
+            // Legacy speech may have no known length. Its feed already
+            // represents that as a zero-length clip.
+            restored
+                .merged_duration_ms
+                .get_or_insert_with(|| restored.timing.2.unwrap_or_default());
+        }
+    }
+    if block_ids.len() > 1 {
+        block(folder, session, &block_ids)?;
+    }
     if !current.merged_refs.starts_with(&desired.merged_refs) {
         let extra = desired
             .merged_refs
@@ -312,7 +397,7 @@ pub fn restore(
         }
         block(folder, session, &ids)?;
     }
-    Ok(desired.clone())
+    Ok(restored)
 }
 
 /// Group identity is private journal metadata. External consumers still get
