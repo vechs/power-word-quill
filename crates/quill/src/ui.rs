@@ -50,6 +50,7 @@ use quill_core::{
     campaigns::{self, Campaign},
 };
 mod fields;
+mod highlights;
 use fields::{Field, TextChanged, field, field_view, input};
 use serde_json::json;
 use std::{
@@ -84,6 +85,8 @@ enum Page {
 enum Menu {
     Seat(usize),
     RoomInput,
+    NoteColour(Uuid, Uuid),
+    HighlightSort,
     Language,
     Campaigns,
     EditCampaign,
@@ -183,6 +186,13 @@ enum Dialog {
         id: Uuid,
         name: Field,
     },
+    HighlightNote {
+        campaign: Uuid,
+        session: Uuid,
+        id: Uuid,
+        text: Field,
+        quote: String,
+    },
     RenameReference {
         document: Uuid,
         title: Field,
@@ -263,6 +273,7 @@ pub struct Desktop {
     bin: Option<Transcript>,
     references: ReferenceLibrary,
     vault_scan: vault::Monitor,
+    highlight_view: highlights::View,
     expanded_references: BTreeSet<Uuid>,
     reference_reader: references::Reader,
     importing_references: bool,
@@ -421,6 +432,25 @@ fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> 
         .child(label.into())
 }
 
+// Some palettes use the same colour for both parts of the logo.
+fn reference_fill() -> gpui::Rgba {
+    let die = u32::from(color(DIE)) >> 8;
+    let quill = u32::from(color(QUILL)) >> 8;
+    if palette::contrast(die, quill) >= 4.5 {
+        color(QUILL)
+    } else {
+        color(QUILL).alpha(0.16)
+    }
+}
+
+fn collapse_button(id: &'static str, collapsed: bool) -> Stateful<Div> {
+    if collapsed {
+        tool_button(id, "expand-vertical.svg", tr("Expand All"))
+    } else {
+        tool_button(id, "collapse-vertical.svg", tr("Collapse All"))
+    }
+}
+
 fn heading_style() -> Div {
     div()
         .font_family(if cfg!(target_os = "linux") {
@@ -505,6 +535,7 @@ impl Desktop {
             bin: None,
             references: ReferenceLibrary::default(),
             vault_scan: Default::default(),
+            highlight_view: Default::default(),
             expanded_references: BTreeSet::new(),
             reference_reader: Default::default(),
             importing_references: false,
@@ -694,6 +725,7 @@ impl Desktop {
                 .or_else(|| self.campaigns.first().map(|campaign| campaign.id));
             if self.active != active {
                 self.collapsed_actor_sections.clear();
+                self.highlight_view.collapsed.clear();
                 self.active = active;
             }
             self.update_vision_configuration();
@@ -752,6 +784,7 @@ impl Desktop {
         self.selection = Default::default();
         if self.active != Some(campaign) {
             self.collapsed_actor_sections.clear();
+            self.highlight_view.collapsed.clear();
             self.active = Some(campaign);
         }
         self.session = None;
@@ -3535,7 +3568,9 @@ impl Desktop {
             .child(
                 div()
                     .id(SharedString::from(format!("passage-{id}")))
+                    .relative()
                     .child(field_view(&selected_text, "", true, true))
+                    .children(self.passage_colours(line, &selected_text))
                     .text_size(px(14. * self.timeline.text_scale()))
                     .line_height(px(19. * self.timeline.text_scale()))
                     .w_full()
@@ -3565,12 +3600,9 @@ impl Desktop {
                 |row| {
                     row.child(
                         button("save-highlight", tr("Highlight selection")).on_click(cx.listener(
-                            move |view, _, _, cx| {
-                                if let (Some((_, range)), Some(line), Some(library)) =
-                                    (view.highlight_menu.take(), view.line(id), view.library())
-                                {
-                                    view.result(library.add_highlight(line, range), cx);
-                                    view.reload(cx);
+                            move |view, _, window, cx| {
+                                if let Some((_, range)) = view.highlight_menu.take() {
+                                    view.save_highlight(id, range, window, cx);
                                 }
                             },
                         )),
@@ -3593,7 +3625,13 @@ impl Desktop {
                         );
                         Some(
                             button(id, section.label().to_owned())
-                                .text_color(color(ACCENT))
+                                .rounded_full()
+                                .px_3()
+                                .py(px(2.))
+                                .border_1()
+                                .border_color(color(QUILL).alpha(0.55))
+                                .bg(reference_fill())
+                                .text_color(color(DIE))
                                 .tooltip(move |_, cx| {
                                     cx.new(|_| ReferenceTooltip(preview.clone())).into()
                                 })
@@ -3898,62 +3936,7 @@ impl Desktop {
             Page::Transcript => {
                 return scroll.flex().flex_col().child(self.transcript_list(cx));
             }
-            Page::Highlights => {
-                let mut panel = div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(self.section_title(tr("Highlights")));
-                if let Some(data) = &self.transcript {
-                    for (session, highlight) in &data.highlights {
-                        let Some(line) = data.lines.iter().find(|line| {
-                            line.id == highlight.line && !data.binned.contains(&line.id)
-                        }) else {
-                            continue;
-                        };
-                        let Some(quote) = highlight.excerpt(line) else {
-                            continue;
-                        };
-                        let id = highlight.id;
-                        let session = *session;
-                        panel =
-                            panel.child(
-                                card()
-                                    .px_3()
-                                    .py_2()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_between()
-                                            .child(label(format!(
-                                                "{} · {}",
-                                                line.speaker,
-                                                store::clock(line.time)
-                                            )))
-                                            .child(
-                                                tool_button(
-                                                    SharedString::from(id.to_string()),
-                                                    "remove.svg",
-                                                    tr("Remove highlight"),
-                                                )
-                                                .on_click(cx.listener(move |view, _, _, cx| {
-                                                    if let Some(library) = view.library() {
-                                                        view.result(
-                                                            library.remove_highlight(session, id),
-                                                            cx,
-                                                        );
-                                                        view.reload(cx);
-                                                    }
-                                                })),
-                                            ),
-                                    )
-                                    .child(div().text_color(color(ACCENT)).child(quote)),
-                            );
-                    }
-                }
-                panel
-            }
+            Page::Highlights => self.highlights_page(cx),
             Page::Actors => self.actors_page(cx),
             Page::Chapters => self.chapters_page(cx),
             Page::Bin => {
@@ -4376,6 +4359,15 @@ impl Desktop {
                     button("save-session-name", tr("Save"))
                         .on_click(cx.listener(|view, _, _, cx| view.rename_session(cx))),
                 ),
+            ),
+            Dialog::HighlightNote { text, quote,.. } => (
+                tr("Highlight note").into(),
+                div().flex().flex_col().gap_2()
+                    .child(label(quote.clone()).whitespace_normal())
+                    .child(div().id("highlight-note-editor").bg(color(BACKGROUND))
+                        .border_1().border_color(color(BORDER)).rounded_md().p_2()
+                        .child(fields::highlight_note(text))),
+                Some(button("save-note",tr("Save")).on_click(cx.listener(|v,_,_,cx|v.save_note(cx)))),
             ),
             Dialog::RenameReference { title, .. } => (
                 tr("Rename reference").into(),

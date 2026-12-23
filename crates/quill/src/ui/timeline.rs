@@ -21,6 +21,7 @@ pub(super) struct Timeline {
     session: Option<Uuid>,
     query: String,
     zoom: u16,
+    pub notes: HashMap<Uuid, Vec<usize>>,
     day: Option<chrono::NaiveDate>,
     source_len: usize,
     previous: Option<usize>,
@@ -95,12 +96,16 @@ impl Timeline {
         self.dirty = false;
         self.rows.clear();
         self.by_id.clear();
+        self.notes.clear();
         self.source_len = 0;
         self.day = None;
         self.previous = None;
         self.turn_break = true;
         let Some(data) = data else { return };
         self.source_len = data.lines.len();
+        for (i, (_, note)) in data.highlights.iter().enumerate() {
+            self.notes.entry(note.line).or_default().push(i);
+        }
         self.by_id
             .extend(data.lines.iter().enumerate().map(|(i, l)| (l.id, i)));
         let query = self.query.to_lowercase();

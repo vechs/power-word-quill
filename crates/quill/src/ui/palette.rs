@@ -134,7 +134,7 @@ pub(super) struct Palette {
     pub highlight: u32,
 }
 
-fn mix(a: u32, b: u32, amount: u32) -> u32 {
+pub(super) fn mix(a: u32, b: u32, amount: u32) -> u32 {
     let blend = |shift: u32| {
         (((a >> shift & 255) * (100 - amount) + (b >> shift & 255) * amount + 50) / 100) << shift
     };
@@ -153,7 +153,7 @@ fn luminance(c: u32) -> f32 {
     linear(c >> 16) * 0.2126 + linear(c >> 8) * 0.7152 + linear(c) * 0.0722
 }
 
-fn contrast(a: u32, b: u32) -> f32 {
+pub(super) fn contrast(a: u32, b: u32) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }

@@ -125,7 +125,25 @@ impl Desktop {
                         })),
                     )
                 })
-                .child(self.section_title(tr("References")).flex_1())
+                .child(self.section_title(tr("References")).min_w_0().flex_1())
+                .when(selected.is_none(), |bar| {
+                    bar.child(
+                        collapse_button(
+                            "collapse-references",
+                            self.expanded_references.is_empty()
+                                && !self.references.documents.is_empty(),
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            if v.expanded_references.is_empty() {
+                                v.expanded_references
+                                    .extend(v.references.documents.iter().map(|d| d.id));
+                            } else {
+                                v.expanded_references.clear();
+                            }
+                            cx.notify();
+                        })),
+                    )
+                })
                 .child(
                     tool_button("import-reference", "import.svg", tr("Import documents"))
                         .on_click(cx.listener(|v, _, _, cx| v.import_references(cx))),

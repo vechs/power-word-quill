@@ -68,6 +68,13 @@ impl FieldState {
         }
     }
 
+    pub(super) fn passage(&self) -> Option<&Entity<TextareaState>> {
+        match &self.editor {
+            Some(Editor::Multi(e)) => Some(e),
+            _ => None,
+        }
+    }
+
     pub(super) fn selected_range(
         &self,
         window: &mut Window,
@@ -189,6 +196,13 @@ pub(super) fn field_view(
         multiline,
         readonly,
         rows: (1, if readonly { 1000 } else { 12 }),
+    }
+}
+
+pub(super) fn highlight_note(state: &Field) -> FieldView {
+    FieldView {
+        rows: (3, 12),
+        ..field_view(state, tr("Add a note…"), true, false)
     }
 }
 

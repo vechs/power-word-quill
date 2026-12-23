@@ -146,12 +146,30 @@ impl Desktop {
         let Some(cast) = &self.cast else {
             return label(tr("Select a campaign to manage actors."));
         };
-        let mut panel = div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(self.actor_heading(ActorSection::Current, cast.current.len(), cx));
+        let mut panel = div().flex_none().flex().flex_col().gap_1().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    self.actor_heading(ActorSection::Current, cast.current.len(), cx)
+                        .min_w_0()
+                        .flex_1(),
+                )
+                .child(
+                    collapse_button(
+                        "collapse-current",
+                        self.collapsed_actor_sections
+                            .contains(&ActorSection::Current),
+                    )
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        if !v.collapsed_actor_sections.remove(&ActorSection::Current) {
+                            v.collapsed_actor_sections.insert(ActorSection::Current);
+                        }
+                        cx.notify();
+                    })),
+                ),
+        );
         if !self
             .collapsed_actor_sections
             .contains(&ActorSection::Current)
@@ -189,9 +207,35 @@ impl Desktop {
                         )
                 }));
         }
+        let groups = catalogue(cast);
+        let collapsed = groups
+            .iter()
+            .all(|(section, _)| self.collapsed_actor_sections.contains(section));
         panel = panel
             .child(div().h(px(1.)).bg(color(BORDER)).my_2())
-            .child(self.section_title(tr("All Actors")).mb_1())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .mb_1()
+                    .child(self.section_title(tr("All Actors")).flex_1().min_w_0())
+                    .child(
+                        collapse_button("collapse-catalogue", collapsed).on_click(cx.listener(
+                            move |v, _, _, cx| {
+                                v.collapsed_actor_sections
+                                    .retain(|s| *s == ActorSection::Current);
+                                if !collapsed && let Some(cast) = &v.cast {
+                                    v.collapsed_actor_sections.extend(
+                                        cast.groups.keys().cloned().map(ActorSection::Group),
+                                    );
+                                    v.collapsed_actor_sections.insert(ActorSection::Ungrouped);
+                                }
+                                cx.notify();
+                            },
+                        )),
+                    ),
+            )
             .child(
                 div()
                     .flex()
@@ -216,7 +260,7 @@ impl Desktop {
                         ),
                     ),
             );
-        for (section, members) in catalogue(cast) {
+        for (section, members) in groups {
             let collapsed = self.collapsed_actor_sections.contains(&section);
             panel = panel.child(self.actor_heading(section, members.len(), cx));
             if collapsed {

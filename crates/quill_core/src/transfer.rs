@@ -97,6 +97,10 @@ struct Highlight {
     location: u32,
     length: u32,
     quote: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colour: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]

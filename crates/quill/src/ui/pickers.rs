@@ -9,7 +9,32 @@ use quill_core::assistant::PROVIDERS;
 
 const ROW_HEIGHT: f32 = 26.;
 const VISIBLE_ROWS: usize = 10;
+const SWATCH_COLUMNS: usize = 5;
+const SWATCH_SIZE: f32 = 32.;
 const PREFIX_TIMEOUT: Duration = Duration::from_millis(800);
+
+// Choice zero follows the theme and sits below the two rows of fixed colours.
+fn swatch_destination(index: usize, key: &str) -> usize {
+    const LAST: usize = 2 * SWATCH_COLUMNS;
+    match key {
+        "home" | "pageup" => 1,
+        "end" | "pagedown" => 0,
+        "left" => {
+            if index == 0 {
+                LAST
+            } else {
+                index - 1
+            }
+        }
+        "right" => (index + 1) % (LAST + 1),
+        "up" if index == 0 => SWATCH_COLUMNS + 1,
+        "up" => index.saturating_sub(SWATCH_COLUMNS),
+        "down" if index == 0 => 1,
+        "down" if index <= SWATCH_COLUMNS => index + SWATCH_COLUMNS,
+        "down" => 0,
+        _ => index,
+    }
+}
 
 type Pick = Box<dyn FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>)>;
 
@@ -235,6 +260,9 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let choices = self.choices(&menu, cx);
+        if matches!(menu, Menu::NoteColour(..)) && choices.is_empty() {
+            return;
+        }
         let actor_filter = matches!(menu, Menu::Actor(_) | Menu::EditActor | Menu::BatchActor)
             .then(|| ActorFilter::new(&choices));
         let index = choices
@@ -322,7 +350,7 @@ impl Desktop {
                 self.close_picker(window, cx);
                 self.move_focus(event.keystroke.modifiers.shift, window, cx);
             }
-            "enter" => {
+            "space" | "enter" if key == "enter" || matches!(picker.menu, Menu::NoteColour(..)) => {
                 let (index, bin) = (cursor.index, cursor.bin);
                 if !event.is_held {
                     self.choose(index, bin, window, cx);
@@ -334,10 +362,15 @@ impl Desktop {
                 cx.notify();
             }
             "up" | "down" | "home" | "end" | "pageup" | "pagedown" | "left" | "right" => {
-                cursor.navigate(key, &picker.choices);
-                picker
-                    .scroll
-                    .scroll_to_item(cursor.index, ScrollStrategy::Nearest);
+                if matches!(picker.menu, Menu::NoteColour(..)) {
+                    cursor.index = swatch_destination(cursor.index, key);
+                    cursor.prefix.clear();
+                } else {
+                    cursor.navigate(key, &picker.choices);
+                    picker
+                        .scroll
+                        .scroll_to_item(cursor.index, ScrollStrategy::Nearest);
+                }
                 cx.notify();
             }
             _ => {
@@ -357,6 +390,62 @@ impl Desktop {
         window.prevent_default();
         cx.stop_propagation();
         true
+    }
+
+    fn highlight_grid(picker: &Picker, cx: &Context<Self>) -> Div {
+        let item = |index: usize| {
+            let choice = &picker.choices[index];
+            div()
+                .id(("note-ink", index))
+                .role(Role::MenuItem)
+                .aria_label(choice.title.clone())
+                .aria_selected(choice.current)
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .when(index == picker.cursor.index, |item| {
+                    item.border_color(color(TEXT)).aria_active_descendant()
+                })
+                .hover(|style| style.border_color(color(ACCENT)))
+                .on_click(cx.listener(move |v, _, window, cx| v.choose(index, false, window, cx)))
+        };
+        let mut grid = div().flex().flex_col();
+        for row in 0..2 {
+            let start = 1 + row * SWATCH_COLUMNS;
+            grid = grid.child(div().flex().children((start..start + SWATCH_COLUMNS).map(
+                |index| {
+                    item(index).size(px(SWATCH_SIZE)).child(
+                        div()
+                            .size(px(SWATCH_SIZE - 6.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(highlights::ink(Some((index - 1) as u8)))
+                            .when(picker.choices[index].current, |swatch| {
+                                swatch
+                                    .child(glyph("check.svg", 18., TEXT).text_color(rgb(0x18181b)))
+                            }),
+                    )
+                },
+            )));
+        }
+        grid.child(div().my_1().h(px(1.)).bg(color(BORDER))).child(
+            item(0)
+                .h(px(ROW_HEIGHT))
+                .gap_1()
+                .text_size(px(12.))
+                .text_color(color(TEXT))
+                .child(glyph("note.svg", 15., QUILL))
+                .child(tr("Reset"))
+                .when(picker.choices[0].current, |reset| {
+                    reset.child(glyph("check.svg", 14., TEXT))
+                }),
+        )
     }
 
     fn picker_row(&self, index: usize, cx: &Context<Self>) -> Option<Div> {
@@ -414,8 +503,11 @@ impl Desktop {
     pub(super) fn render_picker(&self, cx: &Context<Self>) -> Option<Div> {
         let picker = self.menu.as_ref()?;
         let count = picker.cursor.count(&picker.choices);
+        let swatches = matches!(picker.menu, Menu::NoteColour(..));
         let width = match picker.menu {
+            Menu::NoteColour(..) => SWATCH_SIZE * SWATCH_COLUMNS as f32 + 10.,
             Menu::Sessions => 350.,
+            Menu::HighlightSort => 150.,
             Menu::Campaigns
             | Menu::EditCampaign
             | Menu::TranscriptActions
@@ -458,7 +550,10 @@ impl Desktop {
                 };
                 list.child(label(message).p_2().whitespace_normal())
             })
-            .when(count > 0, |list| {
+            .when(swatches && count > 0, |list| {
+                list.child(Self::highlight_grid(picker, cx))
+            })
+            .when(!swatches && count > 0, |list| {
                 // An actor catalogue or a campaign's session list can span hundreds of entries.
                 list.child(
                     uniform_list(
@@ -612,6 +707,39 @@ impl Desktop {
                         choice.bin_session = Some(id);
                     }
                     choices.push(choice);
+                }
+            }
+            Menu::HighlightSort => {
+                for mode in highlights::Sort::ALL {
+                    choices.push(
+                        Choice::new(mode.label(), move |v, _, cx| {
+                            v.highlight_view.sort = mode;
+                            cx.notify();
+                        })
+                        .current(self.highlight_view.sort == mode),
+                    );
+                }
+            }
+            Menu::NoteColour(session, id) => {
+                let (session, id) = (*session, *id);
+                let Some((_, note)) = self.transcript.as_ref().and_then(|t| {
+                    t.highlights
+                        .iter()
+                        .find(|(s, h)| *s == session && h.id == id)
+                }) else {
+                    return choices;
+                };
+                for (index, title) in highlights::colours().into_iter().enumerate() {
+                    let colour = index.checked_sub(1).map(|i| i as u8);
+                    choices.push(
+                        Choice::new(title, move |v, _, cx| {
+                            if let Some(library) = v.library() {
+                                v.result(library.colour_highlight(session, id, colour), cx);
+                                v.reload(cx);
+                            }
+                        })
+                        .current(colour == note.colour),
+                    );
                 }
             }
             Menu::RoomInput => {
@@ -924,6 +1052,23 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn highlight_arrows_follow_two_rows_of_five_and_a_theme_reset() {
+        assert_eq!(highlights::colours().len(), 1 + 2 * SWATCH_COLUMNS);
+        for column in 1..=SWATCH_COLUMNS {
+            let below = swatch_destination(column, "down");
+            assert_eq!(below, column + SWATCH_COLUMNS);
+            assert_eq!(swatch_destination(below, "up"), column);
+            assert_eq!(swatch_destination(below, "down"), 0);
+        }
+        assert_eq!(swatch_destination(0, "right"), 1);
+        assert_eq!(swatch_destination(0, "left"), 10);
+        assert_eq!(swatch_destination(5, "right"), 6);
+        assert_eq!(swatch_destination(6, "left"), 5);
+        assert_eq!(swatch_destination(0, "home"), 1);
+        assert_eq!(swatch_destination(10, "end"), 0);
+    }
 
     fn options() -> Vec<Choice> {
         ["No actor", "Cassandra", "Cyril", "Cyrene", "Émile"]

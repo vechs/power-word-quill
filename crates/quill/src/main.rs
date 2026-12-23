@@ -153,6 +153,10 @@ fn icons() -> Icons {
     }
     let mut assets: std::collections::HashMap<_,_> = [
         outline!("broadcast.svg", r#"<circle cx="12" cy="12" r="2.7" fill="black" stroke="none"/><path stroke-width="2.2" d="M7.5 7.5a6.4 6.4 0 0 0 0 9m9-9a6.4 6.4 0 0 1 0 9M4.4 4.4a10.8 10.8 0 0 0 0 15.2m15.2-15.2a10.8 10.8 0 0 1 0 15.2"/>"#),
+        outline!("collapse-vertical.svg", r#"<path d="M4 12h16M12 2v7m-4-4 4 4 4-4M12 22v-7m-4 4 4-4 4 4"/>"#),
+        outline!("expand-vertical.svg", r#"<path d="M4 12h16M12 9V2M8 6l4-4 4 4M12 15v7m-4-4 4 4 4-4"/>"#),
+        outline!("arrow-down-short-wide.svg", r#"<path d="M5 4v16m-3-3 3 3 3-3M11 6h3m-3 6h6m-6 6h10"/>"#),
+        outline!("arrow-down-wide-short.svg", r#"<path d="M5 4v16m-3-3 3 3 3-3M11 6h10m-10 6h6m-6 6h3"/>"#),
         outline!("chevron-down.svg", r#"<path d="m4 8 8 8 8-8"/>"#),
         outline!("chevron-right.svg", r#"<path d="m8 4 8 8-8 8"/>"#),
         outline!(
@@ -272,6 +276,10 @@ fn icons() -> Icons {
         (
             "history.svg",
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3 9a9 9 0 1 1 0 6m9-8v5l3 2"/></svg>"#,
+        ),
+        (
+            "note.svg",
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="black" d="M5 2h14a3 3 0 0 1 3 3v8h-6a3 3 0 0 0-3 3v6H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Zm10 19.5V16a1 1 0 0 1 1-1h5.5Z"/></svg>"#,
         ),
         (
             "edit.svg",

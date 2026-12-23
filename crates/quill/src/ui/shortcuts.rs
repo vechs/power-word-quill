@@ -44,6 +44,7 @@ shortcuts! {
         Follow: "Toggle Follow live", "cmd-shift-l", "ctrl-shift-l";
         Jump: "Jump to playback position", "cmd-shift-j", "ctrl-shift-j";
         Assistant: "Toggle Assistant", "cmd-shift-a", "ctrl-shift-a";
+        Highlight: "Highlight selection", "h", "h";
         Select: "Start Multi-Select", "cmd-shift-m", "ctrl-shift-m";
     }
     "Navigation" {
@@ -606,6 +607,9 @@ impl Desktop {
             return false;
         };
         let command = binding.command;
+        if command == Command::Highlight {
+            return !event.is_held && self.highlight_selected(window, cx);
+        }
         let m = k.modifiers;
         if in_input
             && (binding.group != "Workspace"
@@ -647,7 +651,7 @@ impl Desktop {
             return false;
         }
         match command {
-            Command::Help => unreachable!(),
+            Command::Help | Command::Highlight => unreachable!(),
             Command::Find => {
                 self.page = Page::Transcript;
                 self.search

@@ -334,9 +334,34 @@ pub struct Highlight {
     pub location: usize,
     pub length: usize,
     pub quote: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl Highlight {
+    // Stored offsets are UTF-16. GPUI's rendered layout uses UTF-8 byte offsets.
+    // Following edits or a merge, only relocate a uniquely identifiable quote.
+    pub fn bytes(&self, line: &Line) -> Option<std::ops::Range<usize>> {
+        let quote = self.excerpt(line)?;
+        if quote.trim().is_empty() {
+            return None;
+        }
+        let mut units = 0;
+        for (i, c) in line.text.char_indices() {
+            if units >= self.location {
+                if units == self.location && line.text[i..].starts_with(&quote) {
+                    return Some(i..i + quote.len());
+                }
+                break;
+            }
+            units += c.len_utf16();
+        }
+        let start = line.text.find(&quote)?;
+        (line.text.rfind(&quote) == Some(start)).then_some(start..start + quote.len())
+    }
+
     pub fn excerpt(&self, line: &Line) -> Option<String> {
         if let Some(quote) = &self.quote {
             return Some(quote.clone());
@@ -746,13 +771,55 @@ impl Library {
         }
         let file = self.package(line.session)?.join("highlights.json");
         let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
+        if values.iter().any(|h| {
+            h.line == line.id
+                && h.location == range.start
+                && h.length == range.len()
+                && h.quote.as_deref() == Some(&quote)
+        }) {
+            return Ok(());
+        }
         values.push(Highlight {
             id: Uuid::new_v4(),
             line: line.id,
             location: range.start,
             length: range.len(),
             quote: Some(quote),
+            colour: None,
+            note: None,
         });
+        write(&file, &values)
+    }
+
+    pub fn colour_highlight(
+        &self,
+        session: Uuid,
+        id: Uuid,
+        colour: Option<u8>,
+    ) -> StorageResult<()> {
+        self.edit_highlight(session, id, |item| item.colour = colour)
+    }
+
+    pub fn note_highlight(&self, session: Uuid, id: Uuid, text: &str) -> StorageResult<()> {
+        let text = text.trim();
+        self.edit_highlight(session, id, |item| {
+            item.note = (!text.is_empty()).then(|| text.to_owned())
+        })
+    }
+
+    fn edit_highlight(
+        &self,
+        session: Uuid,
+        id: Uuid,
+        edit: impl FnOnce(&mut Highlight),
+    ) -> StorageResult<()> {
+        let file = self.package(session)?.join("highlights.json");
+        let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
+        let item = values
+            .iter_mut()
+            .find(|item| item.id == id)
+            .ok_or_else(|| io::Error::other(crate::i18n::tr("Highlight no longer exists.")))?;
+        edit(item);
         write(&file, &values)
     }
 
@@ -985,15 +1052,21 @@ pub fn markdown(
     let known: BTreeMap<_, _> = lines.iter().map(|line| (line.id, *line)).collect();
     let highlights: Vec<_> = highlights
         .iter()
-        .filter_map(|(_, h)| h.excerpt(known.get(&h.line)?))
+        .filter_map(|(_, h)| Some((h.excerpt(known.get(&h.line)?)?, h.note.as_deref())))
         .collect();
     if !highlights.is_empty() {
         result.push_str("## Highlights\n\n");
-        for quote in highlights {
+        for (quote, note) in highlights {
             for line in quote.lines() {
                 result.push_str(&format!("> {}\n", markdown_text(line)));
             }
             result.push('\n');
+            if let Some(note) = note {
+                for line in note.lines() {
+                    result.push_str(&format!("{}\n", markdown_text(line)));
+                }
+                result.push('\n');
+            }
         }
     }
     let mut cited = BTreeMap::new();
@@ -1442,6 +1515,23 @@ mod tests {
     }
 
     #[test]
+    fn notes_use_utf16_and_only_relocate_unambiguous_quotes() {
+        let mut entry = line(Uuid::new_v4());
+        entry.text = "🦜aaa".into();
+        let note: Highlight = serde_json::from_value(json!({
+            "lineID":entry.id, "id":Uuid::new_v4(), "location":3,"length":2,"quote":"aa"
+        }))
+        .expect("legacy highlight");
+        assert_eq!(note.colour, None);
+        assert_eq!(note.note, None);
+        assert_eq!(note.bytes(&entry), Some(5..7));
+        entry.text = "edited aaa".into();
+        assert_eq!(note.bytes(&entry), None);
+        entry.text = "edited aa".into();
+        assert_eq!(note.bytes(&entry), Some(7..9));
+    }
+
+    #[test]
     fn old_dialogue_preference_and_zoom_limits() {
         let mut old: Settings =
             serde_json::from_value(json!({"largeDialogue":true})).expect("legacy settings");
@@ -1763,6 +1853,9 @@ mod tests {
         feed.publish_due(now())?;
         source.set_line_bin(&hidden, true)?;
         source.add_highlight(&first, 0..7)?;
+        let note = source.load(false)?.highlights[0].1.id;
+        source.note_highlight(id, note, "  Check map\nNext session  ")?;
+        source.colour_highlight(id, note, Some(8))?;
         archive::rename_session(&source.folder, id, "Opening night")?;
         let package = source.package(id)?;
         write(&package.join("recording-start.json"), &first.session_start)?;
@@ -1810,6 +1903,15 @@ mod tests {
         assert_eq!(data.lines[0].text, "Edited");
         assert!(data.binned.contains(&hidden.id));
         assert_eq!(data.highlights[0].1.line, first.id);
+        assert_eq!(data.highlights[0].1.colour, Some(8));
+        assert_eq!(
+            data.highlights[0].1.note.as_deref(),
+            Some("Check map\nNext session")
+        );
+        let export = markdown("Notes", &[&data.lines[0]], &data.highlights, &references);
+        assert!(export.contains("Check map\nNext session"));
+        imported.note_highlight(id, note, "  ")?;
+        assert!(imported.load(false)?.highlights[0].1.note.is_none());
         assert_eq!(
             imported
                 .audio_location(&data.lines[0], false)?
