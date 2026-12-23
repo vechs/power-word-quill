@@ -53,6 +53,8 @@ debug_summary!(ContextLine, "relative_seconds" => relative_seconds);
 pub struct Review {
     /// Alternative text for the targeted entry, when available.
     pub text: Option<String>,
+    /// Word timing and confidence from the selected pass for the targeted entry.
+    pub words: Vec<crate::timing::Word>,
     /// Separate draft for previously missed speech.
     pub gap: Option<GapDraft>,
 }
@@ -112,6 +114,7 @@ fn surrounding_text(lines: &[ContextLine]) -> (String, String) {
 
 #[cfg(any(feature = "whisper", test))]
 pub(crate) struct Pass {
+    pub words: Vec<crate::timing::Word>,
     pub text: String,
     pub confidence: f32,
 }
@@ -141,7 +144,7 @@ fn spoken_text(text: &str) -> Option<String> {
 }
 
 #[cfg(any(feature = "whisper", test))]
-fn choose_pass(passes: &[Pass], seconds: f64) -> Option<&str> {
+fn choose_pass(passes: &[Pass], seconds: f64) -> Option<usize> {
     let words: Vec<_> = passes.iter().map(|pass| spoken_text(&pass.text)).collect();
     if words.iter().filter(|words| words.is_none()).count() >= 2 {
         return None;
@@ -152,12 +155,13 @@ fn choose_pass(passes: &[Pass], seconds: f64) -> Option<&str> {
     let candidates: Vec<_> = passes
         .iter()
         .zip(&words)
-        .filter_map(|(pass, wording)| {
+        .enumerate()
+        .filter_map(|(index, (pass, wording))| {
             let wording = wording.as_ref()?;
             (pass.confidence.is_finite()
                 && pass.confidence >= -1.0
                 && wording.split_whitespace().count() <= max_words)
-                .then_some((pass, wording))
+                .then_some((index, wording))
         })
         .collect();
     let majority = candidates.iter().find_map(|(_, wording)| {
@@ -171,8 +175,36 @@ fn choose_pass(passes: &[Pass], seconds: f64) -> Option<&str> {
     candidates
         .into_iter()
         .filter(|(_, wording)| majority.is_none_or(|majority| *wording == majority))
-        .max_by(|(a, _), (b, _)| a.confidence.total_cmp(&b.confidence))
-        .map(|(pass, _)| pass.text.as_str())
+        .max_by(|(a, _), (b, _)| passes[*a].confidence.total_cmp(&passes[*b].confidence))
+        .map(|(pass, _)| pass)
+}
+
+#[cfg(any(feature = "whisper", test))]
+fn decode_pcm(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32_768.)
+        .collect()
+}
+
+// Validated PWQ WAV and RF64 tracks are already 16 kHz mono PCM. Read the
+// requested samples directly, without a process and temporary file per row.
+#[cfg(any(feature = "whisper", test))]
+fn read_track(
+    file: &mut std::fs::File,
+    size: u64,
+    offset: f64,
+    duration: f64,
+) -> std::io::Result<Vec<f32>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let skip = ((offset * 16_000.).round() as u64).min(size / 2) * 2;
+    file.seek(SeekFrom::Current(skip as i64))?;
+    let length = ((duration * 16_000.).round() as u64).min((size - skip) / 2) * 2;
+    let mut bytes = Vec::new();
+    file.take(length).read_to_end(&mut bytes)?;
+    Ok(decode_pcm(&bytes))
 }
 
 #[cfg(feature = "whisper")]
@@ -220,12 +252,7 @@ fn read_samples(
             String::from_utf8_lossy(&decode.stderr).trim()
         )));
     }
-    Ok(std::fs::read(pcm)?
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32_768.)
-        .collect())
+    Ok(decode_pcm(&std::fs::read(pcm)?))
 }
 
 /// Evaluate repeated transcription passes and return candidates for review.
@@ -235,34 +262,80 @@ fn read_samples(
 /// loaded for review.
 #[cfg(feature = "whisper")]
 pub fn review(
-    mut ffmpeg: impl FnMut() -> Command,
+    ffmpeg: impl FnMut() -> Command,
     model: &Path,
     acceleration: Acceleration,
     clip: &Clip,
     review_gap: bool,
 ) -> StorageResult<Review> {
+    let model = CString::new(model.as_os_str().as_encoded_bytes())?;
+    let mut whisper = Whisper::open_with(&model, acceleration).ok_or_else(|| {
+        invalid(format!(
+            "Whisper could not open the model with {}.",
+            acceleration.label()
+        ))
+    })?;
+    review_with(ffmpeg, &mut whisper, clip, review_gap, Default::default())
+}
+
+/// Reuse an already-loaded model across multiple review clips. Each pass
+/// still receives only the context associated with its own clip.
+///
+/// # Errors
+/// Returns an error when the target recording cannot be decoded or none of
+/// the passes produces reliable speech.
+#[cfg(feature = "whisper")]
+pub fn review_with(
+    mut ffmpeg: impl FnMut() -> Command,
+    whisper: &mut Whisper,
+    clip: &Clip,
+    review_gap: bool,
+    processing: crate::processing::Channels,
+) -> StorageResult<Review> {
+    if !clip.offset.is_finite() || clip.offset < 0. {
+        return Err(invalid("This entry has an invalid recording offset."));
+    }
     let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
     // Isolate the known input for this phrase. A following gap can contain
     // someone else, so keep scanning the complete mix for recovery drafts.
     let mut isolated = Vec::new();
+    let mut have_source = false;
     if let Some(microphone) = clip.microphone {
-        if matches!(crate::recording::open_tracks(&clip.recording), Ok(Some(_))) {
-            let tracks = crate::recording::track_paths(&clip.recording);
-            isolated = read_samples(
-                ffmpeg(),
-                &tracks[usize::from(!microphone)],
+        if let Ok(Some((mut tracks, size))) = crate::recording::open_tracks(&clip.recording) {
+            isolated = read_track(
+                &mut tracks[usize::from(!microphone)],
+                size,
                 clip.offset,
                 duration,
             )
             .unwrap_or_default();
+            have_source = isolated.iter().any(|sample| *sample != 0.);
+            if microphone && processing.suppress_echo && !isolated.is_empty() {
+                let preroll = clip.offset.min(0.18);
+                if let Ok(reference) = read_track(
+                    &mut tracks[1],
+                    size,
+                    clip.offset - preroll,
+                    duration + preroll,
+                ) {
+                    let mut echo = crate::processing::Echo::default();
+                    let start = (preroll * 16_000.).round() as usize;
+                    if let Some((before, concurrent)) = reference.split_at_checked(start) {
+                        echo.observe(before);
+                        for (mic, remote) in isolated.chunks_mut(320).zip(concurrent.chunks(320)) {
+                            echo.observe(remote);
+                            echo.suppress(mic);
+                        }
+                    }
+                }
+            }
         }
     }
     let mut combined = |offset: f64, length: f64| -> StorageResult<Vec<f32>> {
-        if crate::recording::is_microphone(&clip.recording)
-            && crate::recording::solo_bytes(&clip.recording)?.is_none()
-        {
-            if !offset.is_finite() || offset < 0. {
-                return Err(invalid("This entry has an invalid recording offset."));
+        if crate::recording::is_microphone(&clip.recording) {
+            if crate::recording::solo_bytes(&clip.recording)?.is_some() {
+                let (mut mic, bytes) = crate::recording::open_mono(&clip.recording)?;
+                return Ok(read_track(&mut mic, bytes, offset, length)?);
             }
             let mut bytes = Vec::new();
             crate::recording::mix_pcm(
@@ -271,22 +344,21 @@ pub fn review(
                 (length * 16000.).round() as u64,
                 &mut bytes,
             )?;
-            return Ok(bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.)
-                .collect());
+            return Ok(decode_pcm(&bytes));
         }
         read_samples(ffmpeg(), &clip.recording, offset, length)
     };
-    let mut audio = if isolated.iter().any(|sample| *sample != 0.) {
+    let mut audio = if have_source {
         isolated
     } else {
         combined(clip.offset, duration)?
     };
     if clip.microphone == Some(true) && !clip.speaker.is_empty() {
         crate::spatial::focus(&clip.recording, &clip.speaker, clip.offset, &mut audio)?;
+    }
+    // Do not process the following mixed gap as either individual source.
+    if let Some(microphone) = clip.microphone {
+        processing.source(microphone).apply(&mut audio);
     }
     let gap_length = (clip.seconds_to_next.unwrap_or_default() - duration).min(8.);
     let gap_audio = if review_gap && clip.duration_ms.is_some_and(|ms| ms > 0) && gap_length >= 0.65
@@ -300,15 +372,11 @@ pub fn review(
             "There is no audible recording at this entry’s timestamp.",
         ));
     }
-    let model = CString::new(model.as_os_str().as_encoded_bytes())?;
-    let mut whisper = Whisper::open_with(&model, acceleration).ok_or_else(|| {
-        invalid(format!(
-            "Whisper could not open the model with {}.",
-            acceleration.label()
-        ))
-    })?;
-    let text = transcribe(&mut whisper, &audio, &clip.context)?;
-    let gap = transcribe(&mut whisper, &gap_audio, &[])?
+    let (text, words) = transcribe(whisper, &audio, &clip.context)?
+        .map(|pass| (Some(pass.text), pass.words))
+        .unwrap_or_default();
+    let gap = transcribe(whisper, &gap_audio, &[])?
+        .map(|pass| pass.text)
         .filter(|candidate| text.as_deref().and_then(spoken_text) != spoken_text(candidate))
         .map(|text| GapDraft {
             text,
@@ -319,7 +387,7 @@ pub fn review(
             "Whisper could not find a reliable replacement or additional speech.",
         ));
     }
-    Ok(Review { text, gap })
+    Ok(Review { text, words, gap })
 }
 
 #[cfg(any(feature = "whisper", test))]
@@ -368,7 +436,7 @@ fn transcribe(
     whisper: &mut Whisper,
     samples: &[f32],
     context: &[ContextLine],
-) -> StorageResult<Option<String>> {
+) -> StorageResult<Option<Pass>> {
     if !samples.iter().any(|sample| *sample != 0.) {
         return Ok(None);
     }
@@ -390,16 +458,37 @@ fn transcribe(
             &whisper.tokenize(c"Later dialogue: "),
         )
     };
-    let passes: Vec<_> = [(1, &[][..]), (3, &prompt[..]), (5, &prompt[..])]
+    let mut passes: Vec<_> = [(1, &[][..]), (3, &prompt[..]), (5, &prompt[..])]
         .into_iter()
         .filter_map(|(width, prefix)| whisper.rewhisper_pass(samples, prefix, width, limit))
         .collect();
-    Ok(choose_pass(&passes, samples.len() as f64 / 16_000.).map(str::to_owned))
+    Ok(choose_pass(&passes, samples.len() as f64 / 16_000.).map(|index| passes.swap_remove(index)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn chosen_text(passes: &[Pass], seconds: f64) -> Option<&str> {
+        choose_pass(passes, seconds).map(|index| passes[index].text.as_str())
+    }
+
+    #[test]
+    fn review_seeks_on_the_original_sample_clock_and_stops_at_track_end() -> std::io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let stem = folder.path().join("recording.wav");
+        let mut recorder = crate::recording::Recorder::new(stem.clone(), 0.)?;
+        recorder.ingest(&[0.25; 320], true, 0.);
+        recorder.ingest(&[0.5; 320], true, 0.02);
+        recorder.ingest(&[-0.5; 640], false, 0.);
+        recorder.finish()?;
+        let (mut tracks, bytes) = crate::recording::open_tracks(&stem)?.expect("paired recording");
+        let mic = read_track(&mut tracks[0], bytes, 0.02, 1.)?;
+        let remote = read_track(&mut tracks[1], bytes, 0., 0.01)?;
+        assert_eq!(mic, vec![0.5; 320]);
+        assert_eq!(remote, vec![-0.5; 160]);
+        Ok(())
+    }
 
     #[test]
     fn prompt_fits_clip_and_model_and_keeps_nearest_words() {
@@ -423,55 +512,69 @@ mod tests {
         let pass = |text: &str, confidence| Pass {
             text: text.into(),
             confidence,
+            words: vec![],
         };
-        let passes = [
+        let mut passes = [
             pass("A saving throw.", -0.7),
             pass("A sailing boat.", -0.1),
             pass("A saving throw!", -0.5),
         ];
-        assert_eq!(choose_pass(&passes, 2.), Some("A saving throw!"));
+        passes[2].words.push(crate::timing::Word {
+            text: "A".into(),
+            start_ms: 10,
+            end_ms: 200,
+            confidence: 0.94,
+        });
+        let chosen = choose_pass(&passes, 2.).expect("matching pair");
+        assert_eq!(passes[chosen].text, "A saving throw!");
+        assert_eq!(passes[chosen].words[0].start_ms, 10);
         let passes = [
             pass("Saving throw.", -0.7),
             pass("Sailing boat.", -0.1),
             pass("A saving throw.", -0.5),
         ];
-        assert_eq!(choose_pass(&passes, 2.), Some("Sailing boat."));
+        assert_eq!(chosen_text(&passes, 2.), Some("Sailing boat."));
         let passes = [
             pass("", -1.),
             pass("A saving throw.", -0.7),
             pass("[BLANK_AUDIO]", -1.),
         ];
-        assert_eq!(choose_pass(&passes, 2.), None);
+        assert_eq!(chosen_text(&passes, 2.), None);
     }
 
     #[test]
     fn short_clip_rejects_an_impossible_majority() {
         let passes = [
             Pass {
+                words: vec![],
                 text: "Right.".into(),
                 confidence: -0.27,
             },
             Pass {
+                words: vec![],
                 text: "You can go to the next one right now.".into(),
                 confidence: -0.1,
             },
             Pass {
+                words: vec![],
                 text: "You can go to the next one right now.".into(),
                 confidence: -0.1,
             },
         ];
-        assert_eq!(choose_pass(&passes, 0.61), Some("Right."));
+        assert_eq!(chosen_text(&passes, 0.61), Some("Right."));
         let passes = [
             Pass {
+                words: vec![],
                 text: "Right.".into(),
                 confidence: -3.6,
             },
             Pass {
+                words: vec![],
                 text: "Let go now.".into(),
                 confidence: -3.8,
             },
         ];
-        assert_eq!(choose_pass(&passes, 0.61), None);
+        assert_eq!(chosen_text(&passes, 0.61), None);
     }
 
     #[test]

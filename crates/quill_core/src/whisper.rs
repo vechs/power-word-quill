@@ -10,8 +10,18 @@ struct NativeGpu {
     integrated: bool,
 }
 
+#[derive(Default)]
+#[repr(C)]
+struct NativeToken {
+    start: i64,
+    end: i64,
+    id: i32,
+    logp: f32,
+}
+
 // SAFETY: Signatures match CallWhisper.h and the bundled whisper.h.
-// NativeGpu mirrors the C adapter's call_whisper_gpu layout.
+// NativeGpu and NativeToken mirror the C adapter's call_whisper_gpu and
+// call_whisper_token_data layouts.
 #[allow(unsafe_code)]
 unsafe extern "C" {
     fn call_whisper_gpu_info(index: i32, gpu: *mut NativeGpu) -> bool;
@@ -25,8 +35,12 @@ unsafe extern "C" {
         beam_size: i32,
         max_tokens: i32,
     ) -> bool;
-    fn call_whisper_token_logp(context: *mut c_void, segment: i32, index: i32, id: *mut i32)
-        -> f32;
+    fn call_whisper_token(
+        context: *mut c_void,
+        segment: i32,
+        index: i32,
+        data: *mut NativeToken,
+    ) -> *const c_char;
 
     // Stable C functions exported with the bundled whisper.cpp library. The
     // adapter above handles parameters and return types involving native structs.
@@ -208,6 +222,14 @@ impl Whisper {
         CString::new(text.trim()).ok()
     }
 
+    /// Transcribe a single 16 kHz phrase with word estimates relative to its first sample.
+    pub fn decode_timed(&mut self, audio: &[f32]) -> Option<(String, Vec<crate::timing::Word>)> {
+        let text = self.decode(audio)?.into_string().ok()?;
+        let (tokens, _, _) = self.token_data();
+        let words = tokens.words(&text, (audio.len() / 16) as u64);
+        Some((text, words))
+    }
+
     /// Index a campaign vault for transcription hints and return the vocabulary size.
     ///
     /// # Errors
@@ -316,36 +338,52 @@ impl Whisper {
         limit: i32,
     ) -> Option<crate::rewhisper::Pass> {
         let bytes = self.run(audio, prompt, width, limit)?;
-        let context = self.context.as_ptr();
-        let end = self.end_token();
-        let mut total = 0.0;
-        let mut tokens = 0;
-        for segment in 0..self.segment_count() {
-            #[expect(unsafe_code)]
-            // SAFETY: The segment index is bounded by this decode's result.
-            let count = unsafe { whisper_full_n_tokens(context, segment) };
-            for index in 0..count {
-                let mut id = 0;
-                #[expect(unsafe_code)]
-                // SAFETY: Both indices are in range and id is a writable i32.
-                let logp = unsafe { call_whisper_token_logp(context, segment, index, &mut id) };
-                if id < end && logp.is_finite() {
-                    total += f64::from(logp);
-                    tokens += 1;
-                }
-            }
-        }
+        let (pieces, total, tokens) = self.token_data();
         if tokens >= limit {
             return None; // likely cut off mid-sentence
         }
+        let text = String::from_utf8_lossy(&bytes).trim().to_owned();
         Some(crate::rewhisper::Pass {
-            text: String::from_utf8_lossy(&bytes).trim().to_owned(),
+            words: pieces.words(&text, (audio.len() / 16) as u64),
+            text,
             confidence: if tokens == 0 {
                 f32::NEG_INFINITY
             } else {
                 (total / f64::from(tokens)) as f32
             },
         })
+    }
+
+    fn token_data(&self) -> (crate::timing::Tokens, f64, i32) {
+        let context = self.context.as_ptr();
+        let end = self.end_token();
+        let mut total = 0.0;
+        let mut tokens = 0;
+        let mut pieces = crate::timing::Tokens::default();
+        for segment in 0..self.segment_count() {
+            #[expect(unsafe_code)]
+            // SAFETY: The segment index is bounded by this decode's result.
+            let count = unsafe { whisper_full_n_tokens(context, segment) };
+            for index in 0..count {
+                let mut data = NativeToken::default();
+                #[expect(unsafe_code)]
+                // SAFETY: Both indices are in range and data matches the adapter's writable struct.
+                let bytes = unsafe { call_whisper_token(context, segment, index, &mut data) };
+                if data.id >= end || bytes.is_null() {
+                    continue;
+                }
+                #[expect(unsafe_code)]
+                // SAFETY: The vocabulary owns the terminated string. Copy the bytes
+                // into Rust memory before another decode can mutate the context.
+                let piece = unsafe { CStr::from_ptr(bytes) }.to_bytes();
+                pieces.push(piece, data.start, data.end, data.logp);
+                if data.logp.is_finite() {
+                    total += f64::from(data.logp);
+                    tokens += 1;
+                }
+            }
+        }
+        (pieces, total, tokens)
     }
 }
 

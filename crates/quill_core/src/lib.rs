@@ -27,6 +27,7 @@ pub mod foundry;
 pub mod health;
 pub mod intelligence;
 pub mod obsidian;
+pub mod processing;
 /// Reference document import and citation lookup.
 pub mod references;
 pub mod replace;
@@ -37,6 +38,7 @@ pub mod revisions;
 pub mod rewhisper;
 /// Voice activity gating and speaker attribution.
 pub mod speech;
+pub mod timing;
 pub mod transfer;
 pub mod vault;
 pub mod vault_refs;

@@ -186,7 +186,7 @@ pub fn track_paths(mix: &Path) -> [PathBuf; 2] {
     ]
 }
 
-fn open_mono(path: &Path) -> io::Result<(File, u64)> {
+pub(crate) fn open_mono(path: &Path) -> io::Result<(File, u64)> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
     let mut tag = [0; 4];

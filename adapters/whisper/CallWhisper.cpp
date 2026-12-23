@@ -52,7 +52,8 @@ bool call_whisper_run(struct whisper_context *context, const float *audio, int32
     params.language = "en";
     params.n_threads = std::clamp(std::thread::hardware_concurrency(), 1u, 6u);
     params.no_context = true;
-    params.no_timestamps = true;
+    params.no_timestamps = false;
+    params.token_timestamps = true;
     params.print_progress = false;
     params.print_realtime = false;
     params.print_timestamps = false;
@@ -70,8 +71,9 @@ bool call_whisper_run(struct whisper_context *context, const float *audio, int32
 }
 
 // Keep the version-specific whisper_token_data layout out of the Rust bindings.
-float call_whisper_token_logp(struct whisper_context *context, int32_t segment, int32_t index, int32_t *id) {
+const char *call_whisper_token(struct whisper_context *context, int32_t segment,
+                               int32_t index, struct call_whisper_token_data *out) {
     const auto token = whisper_full_get_token_data(context, segment, index);
-    *id = token.id;
-    return token.plog;
+    *out = {token.t0, token.t1, token.id, token.plog};
+    return whisper_full_get_token_text(context, segment, index);
 }

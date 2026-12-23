@@ -3,7 +3,7 @@ EXPORTS
     call_whisper_gpu_info
     call_whisper_open
     call_whisper_run
-    call_whisper_token_logp
+    call_whisper_token
     whisper_free
     whisper_n_text_ctx
     whisper_token_eot
