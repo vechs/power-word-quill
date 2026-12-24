@@ -23,7 +23,7 @@ Each speech entry has six equal tabs at the top right. The strip stays the same 
 
 Click a tab to apply the classification from here to the end of the same speaker and actor block. To change a single entry, double-click its text, choose a classification and save. **Suggest classification** fills in the draft using English phrases, the actor and the campaign GM. You can change it or cancel. Existing dialogue starts as Unclassified. Foundry events have no classification.
 
-Regenerate session notes after retagging. Out-of-character speech, rules and table talk stay out of narrative recaps. [Campaign knowledge](knowledge.md) keeps character statements separate from confirmed facts.
+[Curate](knowledge.md) sends classifications to the selected model and asks it to leave rules, table talk and out-of-character discussion out of the narrative. Check its suggestions before confirming.
 
 [![Transcript with a left-side insertion control and classification tabs](../images/classification.png)](../images/classification.png)
 

@@ -86,7 +86,7 @@ enum Page {
     Highlights,
     Reference,
     Actors,
-    Chapters,
+    Curate,
     Bin,
 }
 
@@ -125,6 +125,7 @@ enum Menu {
 
 enum Dialog {
     Room(Box<room::Editor>),
+    Obsidian(chapters::Popup),
     Shortcuts(shortcuts::Guide),
     Replace(Box<replace::Form>),
     Marker {
@@ -229,7 +230,6 @@ struct ActiveRecording {
     table_input: Option<String>,
     control: Recording,
     foundry: foundry::Link,
-    vault_refresh: Option<(f64, Instant)>,
     id: Uuid,
     library: Library,
     started: bool,
@@ -694,7 +694,6 @@ impl Desktop {
                             view.publish_feeds(cx);
                             view.poll_suggestions(cx);
                             view.poll_vault(cx);
-                            view.refresh_live_notes(cx);
                         })
                         .is_err()
                     {
@@ -879,7 +878,7 @@ impl Desktop {
             self.apply_find(cx);
             self.collapsed_actor_sections.clear();
             self.highlight_view.collapsed.clear();
-            self.chapters.close_knowledge();
+            self.chapters.clear_drafts();
             self.active = Some(campaign);
         }
         self.batch.retain_campaign(self.library().as_ref());
@@ -1113,7 +1112,6 @@ impl Desktop {
             library,
             control,
             foundry: Default::default(),
-            vault_refresh: None,
             started: false,
             stopping: false,
         });
@@ -1181,10 +1179,7 @@ impl Desktop {
                     .active
                     .is_some_and(|id| self.settings.whisper_vaults.contains_key(&id))
                 {
-                    if let Some(live) = &mut self.live {
-                        live.vault_refresh = Some((start, Instant::now()));
-                    }
-                    self.refresh_live_notes(cx);
+                    self.create_session_notes(id, start, cx);
                 }
             }
             media::Event::Status(status) if !live.stopping => self.status = status,
@@ -1308,7 +1303,7 @@ impl Desktop {
                 } else if self.session.is_none() && self.review_queue.is_none() {
                     self.ensure_recording(cx);
                 }
-                self.summarize_on_stop(id, cx);
+                self.finish_chapters(id, cx);
                 if hybrid && self.error.is_none() {
                     self.rewhisper_session(id, cx);
                 }
@@ -2036,6 +2031,7 @@ impl Desktop {
             {
                 // Pending records remain in the journal while the feed is in the Bin.
                 if binned {
+                    self.chapters.drop_review(&library, id);
                     self.feeds.remove(&id);
                 } else if archive::package(&library.folder, id)
                     .join("feed-journal.jsonl")
@@ -3526,7 +3522,7 @@ impl Desktop {
             (Page::Reference, tr("References")),
             (Page::Highlights, tr("Highlights")),
             (Page::Actors, tr("Actors")),
-            (Page::Chapters, tr("Chapters")),
+            (Page::Curate, tr("Curate")),
         ];
         div()
             .flex()
@@ -3562,7 +3558,7 @@ impl Desktop {
                             })
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.inspector = page;
-                                if page == Page::Chapters {
+                                if page == Page::Curate {
                                     view.load_chapters(cx);
                                 }
                                 view.menu = None;
@@ -4229,7 +4225,7 @@ impl Desktop {
         let scroll = div()
             .id(match page {
                 Page::Actors => "actors-scroll",
-                Page::Chapters => "chapters-scroll",
+                Page::Curate => "curate-scroll",
                 Page::Reference => "reference-scroll",
                 Page::Highlights => "highlights-scroll",
                 Page::Bin => "bin-scroll",
@@ -4254,7 +4250,7 @@ impl Desktop {
             }
             Page::Highlights => self.highlights_page(cx),
             Page::Actors => self.actors_page(cx),
-            Page::Chapters => self.chapters_page(cx),
+            Page::Curate => self.chapters_page(cx),
             Page::Bin => {
                 let session_rows = self
                     .bin
@@ -4379,7 +4375,9 @@ impl Desktop {
             | Dialog::RenameSession { .. }
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
-            Dialog::Settings { .. } | Dialog::Room(_) | Dialog::About(_) => 720.,
+            Dialog::Settings { .. } | Dialog::Room(_) | Dialog::About(_) | Dialog::Obsidian(_) => {
+                720.
+            }
             Dialog::Foundry { .. } => 580.,
             _ => 520.,
         };
@@ -4391,6 +4389,7 @@ impl Desktop {
                     .on_click(cx.listener(|v, _, window, cx| v.save_room(true, window, cx)))),
             ),
             Dialog::About(about) => (tr("About").into(), about.form(cx), None),
+            Dialog::Obsidian(popup) => self.obsidian_dialog(popup, cx),
             Dialog::Shortcuts(guide) => (tr("Keyboard shortcuts").into(), self.shortcut_guide(guide,cx), None),
             Dialog::Replace(form) => (tr("Find and Replace").into(), self.replace_form(form,cx), None),
             Dialog::Marker { line, title, scene, marker, .. } => (

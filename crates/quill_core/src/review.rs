@@ -233,7 +233,6 @@ pub fn scan(
     }
     let learned = learning::Matcher::load(
         folder,
-        sessions.keys().copied(),
         roster
             .iter()
             .chain(actors)

@@ -18,18 +18,27 @@ fn both_legacy_layouts_recover_nested_corrections_and_recordings() -> StorageRes
     let mac = Uuid::new_v4().to_string().to_uppercase();
     let linux = Uuid::new_v4();
     let source = Uuid::new_v4();
-    let records=format!(concat!(
-        "{{\"type\":\"speech\",\"seq\":1,\"start_ms\":100,\"end_ms\":600,\"text\":\"First\",\"speaker\":\"You\",\"audio_session_id\":\"{}\",\"recording_offset_ms\":150}}\n",
-        "{{\"type\":\"correction\",\"seq\":2,\"manual\":1,\"after_type\":\"seq\",\"after\":1,\"speaker\":\"A\",\"text\":\"Second\"}}\n",
-        "{{\"type\":\"correction\",\"seq\":3,\"manual\":2,\"after_type\":\"manual\",\"after\":1,\"speaker\":\"B\",\"text\":\"\"}}\n",
-        "{{\"type\":\"correction\",\"seq\":4,\"ref\":3,\"text\":\"Third\",\"actor\":\"Mira\"}}\n"
-    ),source);
-    fixture(&path,&[
-        (&format!("{mac}/{mac}.jsonl"),&records),
-        (&format!("{mac}/{source}.aiff"),"shared"),
-        (&format!("{linux}/Transcript.jsonl"),"{\"type\":\"speech\",\"seq\":1,\"start_ms\":1000,\"end_ms\":1500,\"text\":\"Hello\",\"speaker\":\"Player\"}\n"),
-        (&format!("{linux}/Recording.mp3"),"audio"),
-    ])?;
+    let records = format!(
+        concat!(
+            "{{\"type\":\"speech\",\"seq\":1,\"start_ms\":100,\"end_ms\":600,\"text\":\"First\",\"speaker\":\"You\",\"audio_session_id\":\"{}\",\"recording_offset_ms\":150}}\n",
+            "{{\"type\":\"correction\",\"seq\":2,\"manual\":1,\"after_type\":\"seq\",\"after\":1,\"speaker\":\"A\",\"text\":\"Second\"}}\n",
+            "{{\"type\":\"correction\",\"seq\":3,\"manual\":2,\"after_type\":\"manual\",\"after\":1,\"speaker\":\"B\",\"text\":\"\"}}\n",
+            "{{\"type\":\"correction\",\"seq\":4,\"ref\":3,\"text\":\"Third\",\"actor\":\"Mira\"}}\n"
+        ),
+        source
+    );
+    fixture(
+        &path,
+        &[
+            (&format!("{mac}/{mac}.jsonl"), &records),
+            (&format!("{mac}/{source}.aiff"), "shared"),
+            (
+                &format!("{linux}/Transcript.jsonl"),
+                "{\"type\":\"speech\",\"seq\":1,\"start_ms\":1000,\"end_ms\":1500,\"text\":\"Hello\",\"speaker\":\"Player\"}\n",
+            ),
+            (&format!("{linux}/Recording.mp3"), "audio"),
+        ],
+    )?;
     let result = import(dir.path(), &path)?;
     assert!(result.legacy);
     assert_eq!(result.sessions, 2);
@@ -69,7 +78,7 @@ fn bad_archives_leave_no_campaign_or_partial_files() -> StorageResult<()> {
     let original = campaigns::create(&root, "Local", "Server")?;
     let a = format!("{}/Transcript.jsonl", Uuid::from_u128(1));
     let b = format!("{}/Transcript.jsonl", Uuid::from_u128(2));
-    let valid="{\"type\":\"speech\",\"seq\":1,\"start_ms\":0,\"end_ms\":10,\"speaker\":\"A\",\"text\":\"Hi\"}\n";
+    let valid = "{\"type\":\"speech\",\"seq\":1,\"start_ms\":0,\"end_ms\":10,\"speaker\":\"A\",\"text\":\"Hi\"}\n";
     for (name, body) in [
         ("../outside", "unexpected"),
         (INDEX, "{}"),
@@ -93,7 +102,7 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     let folder = dir.path().join("Table/.callnotes");
     let id = Uuid::new_v4();
     let package = archive::prepare_package(&folder, id)?;
-    let feed="{\"seq\":1,\"type\":\"speech\",\"start_ms\":0,\"end_ms\":200,\"speaker\":\"A\",\"text\":\"One\"}\n";
+    let feed = "{\"seq\":1,\"type\":\"speech\",\"start_ms\":0,\"end_ms\":200,\"speaker\":\"A\",\"text\":\"One\"}\n";
     let records = campaigns::recover_records(id, 50., vec![feed.into()])?;
     let event: Event = serde_json::from_slice(&records)?;
     fs::write(package.join("feed-journal.jsonl"), records)?;
@@ -111,7 +120,6 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     crate::chapters::request(
         json!({"folder":folder,"session":id,"action":"save","kind":"scene","title":"Arrival","lineID":line["id"]}),
     )?;
-    crate::chapters::request(json!({"folder":folder,"session":id,"action":"generate"}))?;
     let path = dir.path().join("test.zip");
     export(Export {
         destination: path.clone(),
@@ -130,7 +138,7 @@ fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> Storage
     )?;
     assert_eq!(notes["markers"][0]["title"], "Arrival");
     assert_eq!(notes["markers"][0]["lineID"], line["id"]);
-    assert_eq!(notes["stale"], false);
+    assert!(notes.get("report").is_none());
     assert_eq!(imported, [line]);
     let records = fs::read_to_string(target.join(filename))?;
     assert!(records.starts_with(feed));

@@ -1,12 +1,12 @@
 //! Shared, opt-in assistant. Neither providers nor MCP clients have a write
 //! path into the journal. Only the desktop's normal correction UI has one.
 mod checkpoint;
+pub(crate) mod curate;
 pub(crate) mod foundry;
 mod mcp;
 pub(crate) mod ollama;
 mod proposals;
 mod provider;
-pub(crate) use provider::local_summary;
 use proposals::propose;
 pub use proposals::{HighlightSuggestion, Suggestion};
 mod review;

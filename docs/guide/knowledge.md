@@ -1,40 +1,29 @@
-# Campaign knowledge
+# Curate an Obsidian export
 
-Open **Chapters → Campaign knowledge**. The index spans all sessions in the selected campaign, even while you have a single session open. You can use it offline without Obsidian or an assistant account.
+Use **Curate** to turn one finished session into notes you can review file by file. **Chapters** and scenes are below the export controls and work without a vault or a model.
 
-[![Campaign knowledge with categories, review states and links to recorded dialogue](../images/knowledge.png)](../images/knowledge.png)
+## Prepare a review
 
-## Collect evidence
+1. [Link the campaign’s vault](../assistant/obsidian.md). Choose a provider and model in **Settings → Assistant**. A [local inference server](../assistant/local.md) works too.
+2. Select one finished session. Check names, [classifications](editing.md#classify-dialogue) and [chapter markers](notebook.md#mark-scenes-and-generate-notes) before you begin.
+3. Open **Curate → Obsidian Export**. Check the model and sharing notice, then choose **Use Assistant to Review**.
 
-When a recording finishes, Power Word Quill extracts representative passages from the transcript. For older games, select **Index past sessions**. This scans completed sessions locally without calling a model, rewriting your summaries or publishing to a vault. Use **Refresh** to reload saved claims.
+This sends the visible session transcript, including public game events, together with the campaign name, roster, cast, tags and markers. **Include active references** adds relevant excerpts from active documents. A long session takes several requests and a cloud provider may charge for each one. This review is independent of the Review Queue, the Ask tool limit and the MCP listener. It does not send recordings, player pages or the entire vault.
 
-Automatic extraction samples the dialogue. It uses English wording and can miss names, details and events. **Out of Character**, **Rules** and **Table Talk** stay out of generated narrative summaries. An explicit out-of-character theory can still be indexed as a player theory. To include an observation of your own, click a transcript entry’s bookmark, choose **Add to campaign knowledge**, fill in the claim and save. This action leaves the original dialogue untouched.
+## Decide what to keep
 
-[Generating session notes](notebook.md#mark-scenes-and-generate-notes) with a local model can also add proposals. **Local AI** identifies model-derived wording. The source is always a transcript entry, and an entry can support more than one category.
+Choose a section to open its proposed Markdown files. **Session** is the recap. **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
 
-## Find and check a claim
+- Expand one file or use the collapse and expand controls for the whole section. Check the proposed text against its source times, speakers and entry IDs. A citation identifies the evidence the model selected. Check whether the speaker was speculating or speaking in character.
+- Double-click a suggestion or use the pencil to edit its prose. Save the edit and approve it again. An edit clears the earlier decision.
+- Use the check mark to approve or the cross to reject. Repeat a decision to return the file to pending. Close the dialog to review another section. All decisions and edits stay in memory.
 
-1. Search for words in the subject, aliases, claim, transcript, speaker, actor, session name or date. Multiple words must all match. Order does not matter.
-2. Choose a category, a status or both. Click an active filter again to clear it. Results run from earliest to latest across sessions.
-3. Click a timestamp to jump to that entry. Choose **Play** to hear it if the recording is available.
-4. Choose the pencil to review the original dialogue, edit the claim, add a subject or aliases, change category or assign a status. Save your decision.
+For example, if a guard claims that the lighthouse is empty, write “The guard said the lighthouse was empty.” Keep that distinction even if the model suggested a stronger claim.
 
-| Category | What you can record |
-| --- | --- |
-| Characters | Names, aliases, relationships, affiliations, appearances |
-| Locations | Settlements, buildings, regions, events at each place |
-| Factions | Membership, leadership, allies, enemies |
-| Items | Owners, acquisition, properties, disposition |
-| Quests | Objectives, progress, rewards, completion |
-| Timeline | Significant events in transcript order |
-| Lore | Historical details and world knowledge |
+[![Curate. Two proposed character files awaiting individual decisions, each with its source time and entry ID.](../images/knowledge.png)](../images/knowledge.png)
 
-A **Character statement** records what someone said. A **Player theory** records an interpretation. Other proposals start as **Unverified**. Only a reviewer can mark a claim **Confirmed**. Mark a claim **Contradictory** if it clashes with another account. The app preserves each account separately. **Dismissed** claims are hidden until you select that filter, so you can restore one later.
+## Write approved files
 
-For example, a guard says the east gate is sealed. Keep that as a character statement even if you trust the guard. If the group later walks through the gate, cite that moment separately and mark the earlier account contradictory.
+Choose **Confirm** below the sections to write only the approved files. Unapproved files are skipped. **Discard review** abandons the draft. Finish reviewing before quitting. If the transcript or destination files have changed, check those changes and run a new review.
 
-## Storage and changes
-
-Claims live in each session’s private `chapters.json` and travel with [session ZIPs](library.md). Each carries the session ID, entry ID and original timestamp. Reloading or indexing again preserves reviews for unchanged sources. Editing the source dialogue, speaker, actor, tag or timestamp hides the old claim. Index again to collect proposals for the new wording.
-
-Binning a source hides its claims. Restoring the unchanged entry restores the claims. Permanently emptying the Bin also removes claims tied to the purged evidence.
+The Session file includes the approved recap, cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. To keep a full copy of the dialogue instead, use [Export to Obsidian Markdown](library.md).

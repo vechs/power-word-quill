@@ -18,9 +18,9 @@
 
 ## Mark scenes and generate notes
 
-1. Select a session and open **Chapters**. Use **Add** or select the bookmark beside playback on an entry.
+1. Select a session and open **Curate → Chapters**. Use **Add** or select the bookmark beside playback on an entry.
 2. Choose chapter or scene and enter a title. Markers appear in transcript order. Use scenes for events within a chapter. Select a marker to jump, or use the edit and remove controls. A marker follows its entry through transcript merges and undo. Session merges copy the markers onto the new timeline.
-3. When recording ends, Power Word Quill automatically selects representative excerpts across the session and identifies possible **NPCs**, **Lore** and **Quests** from dialogue. This works offline without a model download. Each finding points back to the source. These are drafts and can miss context or misclassify characters.
-4. Generate notes for older sessions or refresh them after edits and binning. Old results are hidden when the visible dialogue changes. Generating notes leaves transcript text and JSONL untouched. Chapter markers and session notes travel with the session in a ZIP.
+3. After recording, choose **Use Assistant to Review** above the chapters to [prepare an Obsidian export](knowledge.md). You can still use chapter markers and include them in a ZIP without generating any notes.
+
 
 [Publish to your campaign vault](../assistant/obsidian.md) or [export Markdown and recordings](library.md).

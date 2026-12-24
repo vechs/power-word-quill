@@ -21,7 +21,7 @@ Record a game, find a line weeks later and play back the moment someone said it.
 | Set up a physical table | [Array requirements, placement and calibration](guide/table.md) |
 | Look something up | [Find and replace](guide/shortcuts.md) · [References, highlights and chapters](guide/notebook.md) |
 | Fix a missed line | [Listen back](guide/playback.md) · [Review and Rewhisper](guide/review.md) · [Edit safely](guide/editing.md) |
-| Share the session | [ZIP and Markdown](guide/library.md) · [Obsidian](assistant/obsidian.md) |
+| Share the session | [ZIP and Markdown](guide/library.md) · [Curate an export](guide/knowledge.md) · [Obsidian](assistant/obsidian.md) |
 | Connect an assistant | [Sharing scope](assistant/overview.md) · [Local models](assistant/local.md) · [MCP](assistant/mcp.md) |
 | Bring in rolls | [Foundry setup by role](foundry/index.md) |
 | Build an integration | [JSONL contract](reference/feed.md) · [Storage](reference/storage.md) · [Source build](development/build.md) |

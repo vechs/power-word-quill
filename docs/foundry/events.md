@@ -10,7 +10,7 @@ PF2E cards use a short category label, including attacks, damage, saves, initiat
 
 ## Review and storage
 
-**Corrections.** When Power Word Quill first generates session notes, it looks for likely character or user name misspellings and misheard Hero Point phrases within 20 seconds of public events. Open the **Assistant** to accept or reject suggestions. This offline pass needs no provider key. Optional Review Queue requests can include nearby public event excerpts as evidence. Events cannot be edited as speech, merged into dialogue or targeted by an assistant correction. Their timestamps and public descriptions travel with Markdown, Obsidian notes and session ZIP files.
+**Corrections.** When Power Word Quill finishes recording, it looks for likely character or user name misspellings and misheard Hero Point phrases within 20 seconds of public events. Open the **Assistant** to accept or reject suggestions. This offline pass needs no provider key. Optional Review Queue requests can include nearby public event excerpts as evidence. Events cannot be edited as speech, merged into dialogue or targeted by an assistant correction. Their timestamps and public descriptions travel with Markdown and session ZIP files and can inform an approved Obsidian recap.
 
 **Credentials.** Power Word Quill stores the URL, player token and event exclusions in the owner-only file `<campaign>/.callnotes/.foundry.json`. The public relay URL is a Foundry world setting. The player’s User document holds a verifier. The module saves the key in a hidden client setting for this browser profile, world, user and role. Use separate trusted profiles for GM and player. A hidden setting is accessible to scripts on the same Foundry site.
 

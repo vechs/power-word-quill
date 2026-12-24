@@ -1,5 +1,6 @@
-mod knowledge;
+mod export;
 use super::*;
+pub(super) use export::Popup;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -9,18 +10,32 @@ type Scope = (PathBuf, Uuid);
 #[derive(Default)]
 pub(super) struct Chapters {
     snapshot: Option<(Scope, Snapshot)>,
-    knowledge: Option<knowledge::Pane>,
+    drafts: BTreeMap<Scope, export::Stage>,
     jobs: BTreeMap<Scope, Pending>,
 }
 
 struct Pending {
     message: &'static str,
-    summarize_after: bool,
+    reviewing: bool,
+    finish_after: bool,
 }
 
 impl Chapters {
-    pub(super) fn close_knowledge(&mut self) {
-        self.knowledge = None;
+    pub(super) fn chapter_names(&self) -> impl Iterator<Item = &str> {
+        self.snapshot
+            .iter()
+            .flat_map(|(_, snapshot)| &snapshot.markers)
+            .filter(|m| m.kind == "chapter")
+            .map(|m| m.title.as_str())
+    }
+
+    pub(super) fn clear_drafts(&mut self) {
+        self.drafts.clear();
+        self.snapshot = None;
+    }
+
+    pub(super) fn drop_review(&mut self, library: &Library, id: Uuid) {
+        self.drafts.remove(&(library.folder.clone(), id));
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -44,47 +59,47 @@ struct Marker {
 #[derive(Deserialize)]
 struct Snapshot {
     markers: Vec<Marker>,
-    report: quill_core::intelligence::Report,
-    stale: bool,
-    model: Option<String>,
-    provider: Option<String>,
-    exported: Option<String>,
-    #[serde(rename = "publicationWarning")]
-    publication_warning: Option<String>,
 }
 
 impl Desktop {
     pub(super) fn load_chapters(&mut self, cx: &mut Context<Self>) {
-        self.chapters.snapshot = None;
+        if self
+            .chapters
+            .snapshot
+            .as_ref()
+            .is_some_and(|((_, id), _)| Some(*id) != self.session)
+        {
+            self.chapters.snapshot = None;
+        }
         if let Some(id) = self.session {
             self.chapter_request(id, json!({"action":"load"}), cx);
         }
     }
 
-    pub(super) fn refresh_live_notes(&mut self, cx: &mut Context<Self>) {
-        let Some(live) = &mut self.live else { return };
-        let Some((start, due)) = live.vault_refresh else {
-            return;
-        };
-        if Instant::now() < due || self.chapters.pending(&live.library, live.id) {
-            return;
+    pub(super) fn create_session_notes(&mut self, id: Uuid, start: f64, cx: &mut Context<Self>) {
+        if let Some(mut input) = self.vault_input(id, Some(start)) {
+            input["action"] = json!("live");
+            self.chapter_request(id, input, cx);
         }
-        let id = live.id;
-        live.vault_refresh = Some((start, Instant::now() + Duration::from_secs(60)));
-        self.chapter_request(id, json!({"action":"live","start":start}), cx);
     }
 
-    pub(super) fn summarize_on_stop(&mut self, id: Uuid, cx: &mut Context<Self>) {
-        let linked = self
-            .active
-            .is_some_and(|id| self.settings.whisper_vaults.contains_key(&id));
-        if self.transcript.as_ref().is_some_and(|t| {
-            (linked && t.sessions.iter().any(|item| item.id == id))
-                || t.display_rows(Some(id))
-                    .any(|line| !t.binned.contains(&line.id))
-        }) {
-            self.chapter_request(id, json!({"action":"generate"}), cx);
-        }
+    pub(super) fn finish_chapters(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        // Preserve local Foundry correction checks, without generating notes.
+        self.chapter_request(id, json!({"action":"finish"}), cx);
+    }
+
+    fn vault_input(&self, id: Uuid, starting: Option<f64>) -> Option<Value> {
+        let campaign = self.current_campaign()?;
+        let vault = self.settings.whisper_vaults.get(&campaign.id)?;
+        let items = self
+            .transcript
+            .as_ref()
+            .map_or(&[][..], |data| data.sessions.as_slice());
+        let (number, start) = store::Session::vault_position(items, id, starting)?;
+        Some(json!({
+            "vault":vault, "campaign":campaign.name, "number":number,
+            "date":store::day(start).to_string(), "start":start
+        }))
     }
 
     fn chapter_request(&mut self, id: Uuid, mut input: Value, cx: &mut Context<Self>) {
@@ -92,35 +107,11 @@ impl Desktop {
             return;
         };
         let scope = (library.folder, id);
-        if matches!(
-            input["action"].as_str(),
-            Some("live" | "generate" | "export")
-        ) && let Some(campaign) = self.current_campaign()
-            && let Some(vault) = self.settings.whisper_vaults.get(&campaign.id)
-        {
-            let items = self
-                .transcript
-                .as_ref()
-                .map_or(&[][..], |data| data.sessions.as_slice());
-            if let Some((number, start)) =
-                store::Session::vault_position(items, id, input["start"].as_f64())
-            {
-                input["vault"] = json!(vault);
-                input["campaign"] = json!(campaign.name);
-                input["number"] = json!(number);
-                input["date"] = json!(store::day(start).to_string());
-                input["start"] = json!(start);
-            }
-        }
-        if input["action"] == "live" && input["vault"].is_null() {
-            return;
-        }
-        let is_live = input["action"] == "live";
         let action = input["action"].as_str().unwrap_or_default();
         if let Some(job) = self.chapters.jobs.get_mut(&scope) {
             // Closing a recording can coincide with the final live marker save.
-            if action == "generate" && input["model"].is_null() {
-                job.summarize_after = true;
+            if action == "finish" {
+                job.finish_after = true;
             } else if action != "load" {
                 self.error =
                     Some(tr("Wait for this session’s chapter operation to finish.").into());
@@ -130,9 +121,8 @@ impl Desktop {
         }
         let changed_markers = matches!(action, "save" | "remove");
         let message = match action {
-            "load" => tr("Loading chapters…"),
-            "generate" => tr("Preparing session notes…"),
-            "export" | "live" => tr("Writing to Obsidian…"),
+            "load" | "finish" => tr("Loading chapters…"),
+            "live" => tr("Writing to Obsidian…"),
             _ => tr("Saving markers…"),
         };
         input["folder"] = json!(scope.0);
@@ -141,7 +131,8 @@ impl Desktop {
             scope.clone(),
             Pending {
                 message,
-                summarize_after: false,
+                reviewing: false,
+                finish_after: false,
             },
         );
         cx.notify();
@@ -162,20 +153,14 @@ impl Desktop {
                             if changed_markers {
                                 view.timeline.invalidate();
                             }
-                            if let Some(warning) = &snapshot.publication_warning {
-                                view.error = Some(warning.clone());
-                            }
-                            if let Some(path) = snapshot.exported.as_ref().filter(|_| !is_live) {
-                                view.inform(crate::i18n::tr_format!("Saved to {path}", [path]), cx);
-                            }
                             if view.session == Some(id) {
                                 view.chapters.snapshot = Some((scope, snapshot));
                             }
                         }
-                        Err(error) => view.error = Some(error),
+                        Err(error) => view.error = Some(i18n::diagnostic(&error)),
                     }
-                    if pending.is_some_and(|p| p.summarize_after) {
-                        view.summarize_on_stop(id, cx);
+                    if pending.is_some_and(|p| p.finish_after) {
+                        view.finish_chapters(id, cx);
                     }
                 }
                 cx.notify();
@@ -249,15 +234,6 @@ impl Desktop {
                 ),
             )
             .child(input("marker-title", title, tr("Title")))
-            .when(
-                self.line(line).is_some_and(|l| l.foundry.is_none()),
-                |form| {
-                    form.child(
-                        button("cite-in-knowledge", tr("Add to campaign knowledge"))
-                            .on_click(cx.listener(move |v, _, _, cx| v.cite_entry(line, cx))),
-                    )
-                },
-            )
     }
 
     pub(super) fn save_marker(&mut self, cx: &mut Context<Self>) {
@@ -398,38 +374,34 @@ impl Desktop {
     }
 
     pub(super) fn chapters_page(&self, cx: &Context<Self>) -> Div {
-        if let Some(pane) = &self.chapters.knowledge
-            && self
-                .library()
-                .is_some_and(|library| library.folder == pane.folder)
-        {
-            return pane.render(self, cx);
-        }
         let panel = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.section_title(tr("Chapters")))
-            .when(self.library().is_some(), |panel| {
-                panel.child(
-                    button("open-knowledge", tr("Campaign knowledge"))
-                        .text_color(color(ACCENT))
-                        .on_click(cx.listener(|v, _, _, cx| v.open_knowledge(cx))),
-                )
-            });
+            .child(self.section_title(tr("Obsidian Export")));
         let (Some(session), Some(library), Some(campaign), Some(data)) = (
             self.session,
             self.library(),
             self.current_campaign(),
             &self.transcript,
         ) else {
-            return panel.child(label(tr(
-                "Choose one session to see its chapters and session notes.",
-            )));
+            return panel
+                .child(
+                    label(tr("Choose one session to review its notes and chapters."))
+                        .whitespace_normal(),
+                )
+                .child(self.section_title(tr("Chapters")));
         };
         let scope = (library.folder, session);
         let busy = self.chapters.jobs.get(&scope);
-        let panel = panel.when_some(busy, |p, job| p.child(label(job.message)));
+        let panel = panel
+            .child(self.obsidian_export(&scope, campaign.id, cx))
+            .when_some(busy, |p, job| {
+                p.child(label(job.message)).when(job.reviewing, |p| {
+                    p.children(self.assistant_activity("stop-obsidian-review", cx))
+                })
+            })
+            .child(self.section_title(tr("Chapters")));
         let Some((_, snapshot)) = self
             .chapters
             .snapshot
@@ -449,7 +421,7 @@ impl Desktop {
             .rev()
             .find(|row| row.session == session && !data.binned.contains(&row.id))
             .map(|row| row.id);
-        let panel = panel
+        panel
             .child(label(tr("Use the bookmark beside a transcript timestamp to start a chapter or scene there.")).whitespace_normal())
             .when_some(latest.filter(|_| busy.is_none()), |panel, id| {
                 panel.child(
@@ -458,135 +430,6 @@ impl Desktop {
                 )
             })
             .children(snapshot.markers.iter().map(|marker| self.marker_row(marker, session, busy.is_none(), cx)))
-            .child(div().mt_3().text_lg().child(tr("Session notes")));
-        if self.live.as_ref().is_some_and(|live| live.id == session) {
-            return panel.child(label(
-                if self.settings.whisper_vaults.contains_key(&campaign.id) {
-                    tr("Open Player Notes/Sessions in Obsidian. Offline excerpts refresh every minute during recording.")
-                } else {
-                    tr("An offline summary will be prepared when recording ends.")
-                },
-            ));
-        }
-        let (provider, model) =
-            if quill_core::assistant::is_local(&self.settings.assistant_provider) {
-                (
-                    self.settings.assistant_provider.clone(),
-                    self.settings.assistant_model.clone(),
-                )
-            } else {
-                ("ollama".to_string(), "qwen3:1.7b".to_string())
-            };
-        let local_port = self.settings.local_ports.get(&provider).copied();
-        let provider_label = |id: &str| match id {
-            "llama.cpp" => "llama.cpp",
-            "vllm" => "vLLM",
-            _ => "Ollama",
-        };
-        let name = provider_label(&provider);
-        let campaign_id = campaign.id;
-        let vault = self.settings.whisper_vaults.get(&campaign_id).cloned();
-        let mut panel = panel
-            .when(snapshot.stale, |p| {
-                p.child(
-                    label(tr(
-                        "Generate up-to-date notes for this transcript before sharing them.",
-                    ))
-                    .text_color(color(DANGER))
-                    .whitespace_normal(),
-                )
-            })
-            .when(!snapshot.stale, |p| {
-                p.child(label(match &snapshot.model {
-                    Some(model) => {
-                        let name = provider_label(snapshot.provider.as_deref().unwrap_or("ollama"));
-                        crate::i18n::tr_format!("Generated with {name} · {model}", [name, model])
-                    }
-                    None => tr("Offline extracts · select a timestamp to check its source").into(),
-                }))
-            })
-            .when(vault.is_none(), |p| {
-                p.child(
-                    button("choose-vault", tr("Choose vault in Campaign Settings")).on_click(
-                        cx.listener(move |v, _, window, cx| {
-                            v.campaign_dialog(Some(campaign_id), window, cx)
-                        }),
-                    ),
-                )
-            })
-            .when(busy.is_none() && latest.is_some(), |p| {
-                p.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(button("offline-notes", tr("Generate offline")).on_click(
-                            cx.listener(move |v, _, _, cx| {
-                                v.chapter_request(session, json!({"action":"generate"}), cx)
-                            }),
-                        ))
-                        .when(self.live.is_none(), |row| {
-                            row.child(
-                                button(
-                                    "local-model-notes",
-                                    crate::i18n::tr_format!(
-                                        "Generate with {name} · {model}",
-                                        [name,model]
-                                    ),
-                                )
-                                .on_click(cx.listener(
-                                    move |v, _, _, cx| {
-                                        v.chapter_request(
-                                            session,
-                                            json!({"action":"generate","model":model,"provider":provider,"localPort":local_port}),
-                                            cx,
-                                        )
-                                    },
-                                )),
-                            )
-                        })
-                        .when_some(vault.filter(|_| !snapshot.stale), |row, _| {
-                            row.child(button("vault-notes", tr("Publish to Obsidian")).on_click(
-                                cx.listener(move |v, _, _, cx| {
-                                    v.chapter_request(session, json!({"action":"export"}), cx)
-                                }),
-                            ))
-                        }),
-                )
-            });
-        if !snapshot.stale {
-            let report = &snapshot.report;
-            for (title, items) in [
-                (tr("Summary"), &report.summary),
-                (tr("NPCs"), &report.npcs),
-                (tr("Locations"), &report.locations),
-                (tr("Factions"), &report.factions),
-                (tr("Items"), &report.items),
-                (tr("Lore"), &report.lore),
-                (tr("Quests"), &report.quests),
-            ] {
-                if items.is_empty() {
-                    continue;
-                }
-                panel = panel.child(div().text_lg().child(title)).children(
-                    items.iter().enumerate().map(|(index, item)| {
-                        card()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .p_2()
-                            .child(self.source_button(
-                                format!("source-{title}-{index}"),
-                                item.line_id,
-                                cx,
-                            ))
-                            .child(div().flex_1().whitespace_normal().child(item.text.clone()))
-                    }),
-                );
-            }
-        }
-        panel
     }
 }
 
@@ -595,7 +438,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chapter_actions_round_trip_with_offline_sources() -> StorageResult<()> {
+    fn chapter_markers_round_trip_without_generating_notes() -> StorageResult<()> {
         let tmp = tempfile::tempdir()?;
         let folder = tmp.path().join("Game/.callnotes");
         archive::directory(&folder)?;
@@ -623,14 +466,11 @@ mod tests {
         request(
             json!({"action":"save","id":marker,"kind":"scene","lineID":line,"title":"Rescue"}),
         )?;
-        request(json!({"action":"generate"}))?;
+        request(json!({"action":"finish"}))?;
         let loaded = request(json!({"action":"load"}))?;
         assert_eq!(loaded.markers[0].title, "Rescue");
         assert_eq!(loaded.markers[0].line, line);
         assert_eq!(loaded.markers[0].kind, "scene");
-        assert!(!loaded.stale);
-        assert!(loaded.model.is_none());
-        assert_eq!(loaded.report.summary[0].line_id, line);
         assert!(
             request(json!({"action":"remove","id":marker}))?
                 .markers

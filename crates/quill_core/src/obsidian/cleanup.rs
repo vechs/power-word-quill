@@ -25,7 +25,7 @@ pub enum NoteAction {
 // Obsidian can reorder properties, change quoting or normalize line endings.
 // Only accept a single top-level UUID in a closed frontmatter block. A link,
 // filename, copied embed or mention in the body is never evidence of ownership.
-fn owner(path: &Path) -> StorageResult<Option<Uuid>> {
+pub(super) fn owner(path: &Path) -> StorageResult<Option<Uuid>> {
     let mut lines = BufReader::new(fs::File::open(path)?.take(64 * 1024)).lines();
     let Some(first) = lines.next().transpose()? else {
         return Ok(None);

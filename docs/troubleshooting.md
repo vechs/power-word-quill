@@ -16,9 +16,9 @@ Keep the voice roster and speaking indicators visible to the selected source. Fo
 - If the actor picker is empty, select the row’s session and import the character into **Current Actors**. Batch selections need actors common to all selected sessions.
 - After a crash, keep the session folder intact and [check recovery](guide/playback.md). Check free disk space before retrying.
 
-## Generated notes stopped updating
+## A generated file conflicts with my edits
 
-Back up any manual edits to a managed file. If the app reports a changed generated transcript, move the edited copy out of the managed location before publishing again. Put personal writing in [Player Notes](assistant/obsidian.md). Confirm the selected campaign still points to the right vault.
+Back up any manual edits to a managed file. If the app reports a changed generated file, move the edited copy out of the managed location before publishing again. Put personal writing in [Player Notes](assistant/obsidian.md). Confirm the selected campaign still points to the right vault.
 
 ## An integration is offline
 

@@ -21,7 +21,7 @@ Pending suggestions are temporary. Finish reviewing before leaving the campaign 
 Enable **Learn from corrections** in Campaign Settings. If you correct “Silver Shore” to “Silvershore” in two separate entries, the local Review Queue can suggest that spelling elsewhere. You still decide whether to change each line.
 
 - The single-entry editor learns short spelling changes of up to three words. Each transcript entry contributes at most one example. Two explicit approvals in the local queue count as much as one independent edit. A dismissal offsets one edit. Competing replacements suspend suggestions for that spelling.
-- The **Spelling score** ranks suggestions. It increases with supporting examples and decreases after dismissals. The queue gives extra weight to the session cast, actors and dialogue within a minute of the line, campaign terms, active references and confirmed knowledge subjects in the selected sessions. The score is separate from Whisper's audio confidence.
+- The **Spelling score** ranks suggestions. It increases with supporting examples and decreases after dismissals. The queue gives extra weight to the session cast, actors and dialogue within a minute of the line, campaign terms and active references. The score is separate from Whisper's audio confidence.
 - Exact matches take priority. A close English sound-alike also needs support from nearby speech or a scene participant. An unfamiliar word alone is insufficient.
 
 Open **Learned spellings** to see edit, acceptance and dismissal counts. Pause a rule to keep its examples, resume it later, remove a pair or choose **Forget all**. Save the campaign to apply changes. Disabling learning keeps existing examples and stops collecting and suggesting learned spellings.

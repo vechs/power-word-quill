@@ -1,6 +1,6 @@
 # Connect an Obsidian vault
 
-Set **Obsidian Vault** in **New Campaign** or use the pencil beside the campaign name to open **Campaign Settings**. To edit an inactive campaign, use **Settings → General → Edit campaign…**. Click **Choose folder…** under **Obsidian Vault** or enter an absolute path. The choice takes effect when you save the campaign. Each campaign starts with no vault. Whisper hints, live session notes and the References tab share that campaign’s choice on this device. Use a separate vault for each campaign so their references and session filenames stay independent.
+Set **Obsidian Vault** in **New Campaign** or use the pencil beside the campaign name to open **Campaign Settings**. To edit an inactive campaign, use **Settings → General → Edit campaign…**. Click **Choose folder…** under **Obsidian Vault** or enter an absolute path. The choice takes effect when you save the campaign. Each campaign starts with no vault. Whisper hints, paired session notes and the References tab share that campaign’s choice on this device. Use a separate vault for each campaign so their references and session filenames stay independent.
 
 ## Optional vocabulary hints
 
@@ -17,7 +17,10 @@ Power Word Quill/
   Highlights/
   References/
   Generated/
-    NPCs/
+    Characters/
+    Monsters/
+    Items/
+    Timeline/
     Locations/
     Factions/
     Quests/
@@ -38,12 +41,12 @@ Attachments/
 
 **Write in Player Notes.** Starting a recording creates two linked files before the first transcript entry. For example, a campaign’s first session on December 3 would create both of these files.
 
-- `Player Notes/Sessions/Session 001 - 2026-12-03.md` is yours. It starts with YAML frontmatter, the embedded summary, a link to the full transcript, a horizontal rule and a **Player notes** heading. Power Word Quill never rewrites an existing player file. You can add your own properties and keep typing while the summary refreshes.
-- `Power Word Quill/Sessions/Session 001 - 2026-12-03.md` is managed by Power Word Quill. It contains the summary, NPCs, lore, quests, chapters, transcript, cited references and a link back to the player note. Its frontmatter includes the session UUID, campaign, alias, UTC start, actors, speakers and tag. Timestamps link to the supporting transcript blocks. Keep your own edits on the player page. Power Word Quill refuses to replace unrelated files or a manually changed generated page.
+- `Player Notes/Sessions/Session 001 - 2026-12-03.md` is yours. Power Word Quill creates it once with frontmatter, an embedded summary, a horizontal rule and space for your notes. Even if you remove the embed, the export will leave the file alone.
+- `Power Word Quill/Sessions/Session 001 - 2026-12-03.md` starts as a placeholder with a link back to your player note. Recording never calls a model. After recording, use [Curate → Obsidian Export](../guide/knowledge.md) to review and confirm a recap and related subject files.
 
-In Obsidian’s Reading view or Live Preview, the player page uses a [native note embed](https://help.obsidian.md/embeds) such as `![[Power Word Quill/Sessions/Session 001 - 2026-12-03#Session summary]]`. Invisible HTML comments delimit the embed in the Markdown source. The next top-level heading keeps the transcript out of the embed. No plugin is required. Even if an editor saves an older copy of the player file, that copy contains only a link to the latest summary.
+In Reading view or Live Preview, Obsidian shows the summary using a [native note embed](https://help.obsidian.md/embeds) such as `![[Power Word Quill/Sessions/Session 001 - 2026-12-03#Session summary]]`. No plugin or comment markers are needed. The source citations stay outside the embed.
 
-During capture the generated page refreshes about once a minute using offline excerpts. Recording never starts an LLM. After recording drains, Power Word Quill refreshes the page with the final dialogue and matches related vault notes by unambiguous names and aliases. Generating new notes from **Chapters**, including with a local model, also updates the linked page. To publish an older session or retry a failed write, select that session, generate current notes and choose **Chapters → Publish to Obsidian**. If Power Word Quill reports a conflict, preserve your edits by moving the conflicting generated file aside before retrying.
+Approved subject files live under `Power Word Quill/Generated/<section>/`. The campaign stores relative paths and content hashes locally to detect changes to generated files. Keep your own writing outside this tree. If a destination contains edits or a file the app cannot verify, preserve that copy elsewhere and review again. Older vaults keep their existing folder names and player pages. Updating a verified legacy session page retains its original transcript appendix. New pages contain source citations instead of the full transcript.
 
 The filename uses the session’s local start date and reverse position in the full campaign picker at first publication, starting at `001`. This number is independent of JSONL sequences. Later imports, merges and renames leave published filenames and links in place. Moving a session to the Bin leaves both pages in place. When you empty the Bin, you can [keep, archive or delete the paired notes](../guide/library.md#obsidian-notes-when-emptying-the-bin). **Transcript actions → Export to Obsidian Markdown** saves a standalone copy without updating either linked note.
 

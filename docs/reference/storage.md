@@ -28,6 +28,7 @@ The default root is the platform Documents directory followed by `Transcripts`. 
       Cast.json                          named groups and casts keyed by session UUID
       References.json
       ReviewedEntries.json
+      obsidian-exports.json             generated file paths and content hashes
       <session-UUID>.session/            journal, recording, metadata, highlights, binned IDs
       Bin/                               recoverable session packages
       SharedAudio/<UUID>.session/        audio retained for surviving text-only merges

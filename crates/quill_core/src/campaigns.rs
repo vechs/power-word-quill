@@ -158,7 +158,7 @@ pub fn rename_actor(
     Ok((campaign, state))
 }
 
-fn validate_name(name: &str) -> StorageResult<()> {
+pub(crate) fn validate_name(name: &str) -> StorageResult<()> {
     if name.trim() != name
         || name.is_empty()
         || name.ends_with('.')

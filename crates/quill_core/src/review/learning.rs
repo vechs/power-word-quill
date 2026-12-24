@@ -314,11 +314,7 @@ pub(super) struct Matcher {
 }
 
 impl Matcher {
-    pub(super) fn load<'a>(
-        folder: &Path,
-        sessions: impl Iterator<Item = Uuid>,
-        vocabulary: impl Iterator<Item = &'a str>,
-    ) -> Self {
+    pub(super) fn load<'a>(folder: &Path, vocabulary: impl Iterator<Item = &'a str>) -> Self {
         // A broken optional sidecar must not block ordinary local review.
         // Opening the campaign editor surfaces the read error.
         let memory = Memory::load(folder).unwrap_or_default();
@@ -357,18 +353,7 @@ impl Matcher {
             .retain(|from| !lookup.exact.contains_key(from));
         lookup.seen.extend(memory.examples.into_keys());
         if !lookup.exact.is_empty() {
-            use crate::chapters::knowledge;
             lookup.known.extend(vocabulary.map(str::to_lowercase));
-            // The read-only path checks that a cited row still exists and
-            // matches. Never use a theory or an unverified model extraction.
-            if let Ok(facts) = knowledge::collect(folder, &sessions.collect::<Vec<_>>(), false) {
-                for fact in facts
-                    .iter()
-                    .filter(|f| f.status == knowledge::Status::Confirmed)
-                {
-                    lookup.known.extend(super::tokens(&fact.subject));
-                }
-            }
             if let Ok(Some(cast)) = archive::read_json(&folder.join("Cast.json"))
                 .and_then(|v| Ok(serde_json::from_value::<Option<crate::actors::Cast>>(v)?))
             {

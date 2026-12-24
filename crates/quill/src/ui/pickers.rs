@@ -1279,7 +1279,7 @@ impl Desktop {
         self.session = id;
         self.select_recording(cx);
         self.page = Page::Transcript;
-        if self.inspector == Page::Chapters {
+        if self.inspector == Page::Curate {
             self.load_chapters(cx);
         }
     }

@@ -307,6 +307,12 @@ impl Client {
         Ok(result)
     }
 
+    // Curate is a structured completion. Never offer tools or expose the vault path.
+    pub(super) fn curate(&self, instructions: &str, body: &Value) -> StorageResult<String> {
+        let payload = self.payload(instructions, body);
+        self.text(&self.send(&payload)?)
+    }
+
     fn payload(&self, system: &str, body: &Value) -> Value {
         if self.provider == "ollama" {
             let json_mode = body["entries"].is_array();
@@ -506,26 +512,6 @@ impl Client {
     }
 }
 
-pub(crate) fn local_summary(
-    provider: &str,
-    port: Option<u16>,
-    model: &str,
-    system: &str,
-    evidence: &Value,
-) -> StorageResult<String> {
-    if !super::is_local(provider) {
-        return Err(invalid("Choose a local model for session notes."));
-    }
-    let client = Client::new(&json!({"provider":provider, "model":model, "localPort":port}))?;
-    let mut payload = client.payload(system, evidence);
-    if provider == "ollama" {
-        payload["format"] = json!("json");
-    } else {
-        payload["response_format"] = json!({"type":"json_object"});
-    }
-    client.text(&client.send(&payload)?)
-}
-
 #[test]
 fn extract_only_visible_provider_text() -> StorageResult<()> {
     let presets = super::request(&json!({"action":"models"}))?;
@@ -646,7 +632,7 @@ mod conversations {
     }
 
     #[test]
-    fn grok_requires_a_key_and_chapter_generation_stays_local() {
+    fn grok_requires_a_key_and_ignores_local_port() {
         let mut input = json!({"provider":"grok","model":"grok-4.7","localPort":1234});
         assert!(Client::new(&input).is_err());
         input["key"] = json!("example");
@@ -654,7 +640,6 @@ mod conversations {
             .expect("configured Grok")
             .local_port
             .is_none());
-        assert!(local_summary("grok", None, "grok-4.7", "", &Value::Null).is_err());
     }
 
     fn answer(provider: &str) -> Value {

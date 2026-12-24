@@ -155,8 +155,7 @@ fn nearby_events_support_speech_only_and_never_apply_changes() -> StorageResult<
     for row in &visible {
         archive::append_line(&folder, session, row)?;
     }
-    let _ =
-        crate::chapters::request(json!({"action":"generate","folder":folder,"session":session}))?;
+    let _ = crate::chapters::request(json!({"action":"finish","folder":folder,"session":session}))?;
     let suggestions = assistant::request(&json!({"action":"suggestions","folder":folder}))?;
     assert_eq!(suggestions.as_array().expect("JSON array").len(), 2);
     assert_eq!(suggestions[0]["after"], "I will use a Hero Point.");

@@ -1,6 +1,6 @@
 # Local inference servers
 
-Use automatic offline excerpts during play to keep memory use low. For local Ask, Review Queue and session notes, start a server on `127.0.0.1`, choose it under **Settings → Assistant**, enter its model ID and save. Each server has its own **Local model port**. Changing this field tells Power Word Quill where to connect. Configure the server itself to listen on the same port.
+For local Ask, Review Queue and session notes, start a server on `127.0.0.1`, choose it under **Settings → Assistant**, enter its model ID and save. Each server has its own **Local model port**. Changing this field tells Power Word Quill where to connect. Configure the server itself to listen on the same port.
 
 | Provider | Default port | Setup |
 | --- | ---: | --- |
@@ -10,6 +10,6 @@ Use automatic offline excerpts during play to keep memory use low. For local Ask
 
 Use a trusted local server. Power Word Quill sends no provider key, bypasses proxies and follows no redirects for local inference. It checks Ollama for local GGUF weights or matches the model ID against `/v1/models` on llama.cpp and vLLM before sending dialogue. If the server or model lacks tool calling, set **Tool calls per question** to **0**.
 
-Local inference shares memory and GPU resources with Whisper. The Ollama adapter requests one inference at a time, two CPU threads, a 4,096-token context, up to 768 output tokens, thinking off and immediate unloading. Local reviews batch up to 12 entries. When capture is idle, **Chapters** offers generation with the selected local model, defaulting to Ollama when Assistant uses a cloud provider. Long sessions use a sample of relevant excerpts. Check the linked evidence before relying on the results.
+Local inference shares memory and GPU resources with Whisper. The Ollama adapter requests one inference at a time, two CPU threads, a 4,096-token context, up to 768 output tokens, thinking off and immediate unloading. Local reviews batch up to 12 entries. [Curate](../guide/knowledge.md) uses the configured Assistant provider and model. Choose a local provider before starting the review to keep the session on your machine. The model must return structured JSON with valid citations.
 
 The desktop [MCP listener](mcp.md) defaults to 8800 and runs independently of these inference servers.
