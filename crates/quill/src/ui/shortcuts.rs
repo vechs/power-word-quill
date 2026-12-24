@@ -834,13 +834,23 @@ mod tests {
             "enter",
             "shift-enter",
             "escape",
-            "cmd-v",
+            "ctrl-v",
             "ctrl-c",
             "backspace",
             "alt-f4",
         ] {
             let parsed = Keystroke::parse(key).expect("valid shortcut");
-            assert!(reserved(&parsed, &normalize(&parsed)));
+            assert!(reserved(&parsed, &normalize(&parsed)), "{key}");
+        }
+        // GPUI translates the platform modifier to Super or Win off macOS.
+        // Check native paste across all hosts, even when CI runs on just one.
+        for (os, paste) in [
+            (OperatingSystem::Mac, "cmd-v"),
+            (OperatingSystem::Linux, "ctrl-v"),
+            (OperatingSystem::Windows, "ctrl-v"),
+        ] {
+            let parsed = Keystroke::parse(paste).expect("valid paste shortcut");
+            assert!(reserved(&parsed, &parsed.unparse(os)), "{paste}");
         }
         assert_eq!(
             normalize(&Keystroke::parse("?").expect("valid shortcut")),
