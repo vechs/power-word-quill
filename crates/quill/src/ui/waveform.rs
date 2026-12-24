@@ -101,6 +101,7 @@ pub(super) struct Waveform {
     // Keep a single clip in memory and at most one lookup in flight when
     // scrubbing. Changing the segments also invalidates any pending request.
     cue: Option<Line>,
+    cue_segment: Option<Uuid>,
     cue_request: Option<Uuid>,
     pub(super) selected: Option<Uuid>,
     span: f64,
@@ -124,6 +125,7 @@ impl Default for Waveform {
             segments: Default::default(),
             latest_end: Vec::new(),
             cue: None,
+            cue_segment: None,
             cue_request: None,
             selected: None,
             span: 30.,
@@ -157,6 +159,7 @@ impl Waveform {
             .collect();
         self.segments = Rc::new(segments);
         self.cue = None;
+        self.cue_segment = None;
         self.cue_request = None;
         self.drag = None;
     }
@@ -328,16 +331,16 @@ impl Desktop {
         };
         let mut lookup = library.audio_lookup(false);
         let mut segments: Vec<_> = data
-            .display_rows(Some(p.session))
-            .filter(|l| l.foundry.is_none() && !data.binned.contains(&l.id))
+            .headers()
+            .filter(|l| l.session == p.session && !l.foundry && !data.binned.contains(&l.id))
             .filter_map(|l| {
-                let (path, start) = lookup.locate(l).ok()??;
+                let (path, start) = lookup.locate_header(&l).ok()??;
                 let duration = l.duration_ms.unwrap_or(0) as f64 / 1000.;
                 (path == p.path).then_some(Segment {
                     id: l.id,
                     start,
                     end: start + duration,
-                    lane: usize::from(p.separated && l.source == "Discord"),
+                    lane: usize::from(p.separated && l.discord),
                 })
             })
             .collect();
@@ -444,7 +447,7 @@ impl Desktop {
             || line.session != p.session
             || line.foundry.is_some()
             || !library
-                .audio_location(line, false)
+                .audio_location(&line, false)
                 .ok()
                 .flatten()
                 .is_some_and(|(path, offset)| path == p.path && (offset - seg.start).abs() < 0.001)
@@ -453,7 +456,7 @@ impl Desktop {
         }
         let session = line.session;
         let result = library.edit_clip(
-            line,
+            &line,
             seg.start,
             start,
             end,
@@ -843,25 +846,37 @@ impl Desktop {
         let Some(segment) = self.active_segment() else {
             return;
         };
-        if wave.cue.as_ref().is_some_and(|cue| cue.id == segment.id) {
+        if wave.cue_segment == Some(segment.id) {
             return;
         }
-        let Some(line) = self.line(segment.id).cloned() else {
+        let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
             return;
         };
-        let library = self.library();
+        let session = playback.session;
+        let id = segment.id;
+        let cached = self
+            .timeline
+            .by_id
+            .get(&id)
+            .and_then(|&i| data.cached(i))
+            .filter(|line| line.session == session && line.id == id);
         let Some(playback) = &mut self.playback else {
             return;
         };
-        playback.wave.cue = Some(line.clone());
-        let Some(library) = library.filter(|_| line.indexed_confidence.is_some()) else {
+        playback.wave.cue_segment = Some(id);
+        playback.wave.cue = cached.cloned();
+        if cached.is_some_and(|line| line.indexed_confidence.is_none()) {
             return;
-        };
+        }
+        // Never load an evicted transcript synchronously during a render. Keep
+        // the compact cue visible while the worker resolves its word timings.
+        let line = cached.cloned();
+        let revision = data.revisions.get(&session).cloned();
         let request = Uuid::new_v4();
         playback.wave.cue_request = Some(request);
         let job = self
             .runtime
-            .spawn_blocking(move || library.timed_line(&line).ok().map(|cue| cue.into_owned()));
+            .spawn_blocking(move || load_cue(&library, session, id, revision, line));
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |v, cx| {
@@ -894,7 +909,6 @@ impl Desktop {
             .as_ref()
             .and_then(|p| p.wave.cue.as_ref())
             .filter(|line| line.id == seg.id)
-            .or_else(|| self.line(seg.id))
         {
             strip = strip.child(
                 label(line.speaker.clone())
@@ -1083,9 +1097,68 @@ impl Desktop {
     }
 }
 
+fn load_cue(
+    library: &Library,
+    session: Uuid,
+    id: Uuid,
+    revision: Option<String>,
+    cached: Option<Line>,
+) -> Option<Line> {
+    let line = cached
+        .or_else(|| {
+            let revisions = [(session, revision?)].into();
+            library.read_page(&[id], &revisions).ok()?.pop()
+        })
+        .or_else(|| {
+            let data = library.load_session_view(session).ok()?;
+            data.lines
+                .into_iter()
+                .find(|line| line.id == id && !data.binned.contains(&id))
+        })?;
+    if line.session != session || line.id != id {
+        return None;
+    }
+    match library.timed_line(&line) {
+        Ok(std::borrow::Cow::Owned(timed)) => Some(timed),
+        _ => Some(line),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uncached_word_cue_loads_only_the_requested_session_and_row() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = Library {
+            folder: dir.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        library.package(session)?;
+        archive::append_line(
+            &library.folder,
+            session,
+            &json!({
+                "id": id, "session": session, "sessionStart": 1., "time": 2.,
+                "speaker": "Taylor", "source": "Discord", "text": "Harbour",
+                "words": [{"text": "Harbour", "confidence": 0.9, "start_ms": 50, "end_ms": 920}]
+            }),
+        )?;
+        let revision = library
+            .load_session_view(session)?
+            .revisions
+            .remove(&session);
+        assert!(revision.is_some());
+        let cue = load_cue(&library, session, id, revision, None).expect("indexed cue");
+        assert_eq!(cue.words[0].start_ms, 50);
+        let replayed = load_cue(&library, session, id, None, None).expect("session fallback");
+        assert_eq!(replayed.words, cue.words);
+        assert!(load_cue(&library, Uuid::new_v4(), id, None, None).is_none());
+        assert!(load_cue(&library, session, Uuid::new_v4(), None, Some(cue)).is_none());
+        Ok(())
+    }
 
     #[test]
     fn merge_uses_both_lanes_and_only_strictly_overlapping_clips() {

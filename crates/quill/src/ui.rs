@@ -353,7 +353,8 @@ pub struct Desktop {
     session: Option<Uuid>,
     transcript: Option<Transcript>,
     archive_load: Option<Uuid>,
-    bin: Option<Transcript>,
+    archive_preview: Vec<Line>,
+    bin: bin::State,
     references: ReferenceLibrary,
     vault_scan: vault::Monitor,
     highlight_view: highlights::View,
@@ -620,7 +621,8 @@ impl Desktop {
             session: None,
             transcript: None,
             archive_load: None,
-            bin: None,
+            archive_preview: Vec::new(),
+            bin: Default::default(),
             references: ReferenceLibrary::default(),
             vault_scan: Default::default(),
             highlight_view: Default::default(),
@@ -845,6 +847,10 @@ impl Desktop {
     // Opening a campaign can require a complete index rebuild. Keep disk
     // work off GPUI and reject late snapshots after a switch or local edit.
     fn load_archive(&mut self, cx: &mut Context<Self>) {
+        self.start_archive_load(false, cx);
+    }
+
+    fn start_archive_load(&mut self, fallback: bool, cx: &mut Context<Self>) {
         self.recover_feeds(cx);
         self.recover_audio(cx);
         let Some(library) = self.library() else {
@@ -853,20 +859,39 @@ impl Desktop {
             return;
         };
         let request = Uuid::new_v4();
+        self.archive_preview.clear();
         self.archive_load = Some(request);
         self.insert_hover = None;
         self.tag_hover = None;
         self.timeline.invalidate();
         self.transcript = None;
-        self.bin = None;
+        self.bin = Default::default();
         self.load_cast(None, cx);
         let campaign = self.active;
         let folder = library.folder.clone();
+        let (send, receive) = oneshot::channel();
         let task = self.runtime.spawn_blocking(move || {
-            let data = library.load_view().map_err(|e| e.to_string());
-            let bin = library.load(true).map_err(|e| e.to_string());
-            (data, bin)
+            if fallback {
+                return library.load_view().map_err(|e| e.to_string());
+            }
+            library
+                .open_timeline(|first| {
+                    // Never expose a partial campaign to edits, recording or search.
+                    let _ = send.send(first.iter().take(32).cloned().collect::<Vec<_>>());
+                })
+                .map_err(|e| e.to_string())
         });
+        cx.spawn(async move |this, cx| {
+            if let Ok(first) = receive.await {
+                let _ = this.update(cx, |view, cx| {
+                    if view.archive_load == Some(request) && view.active == campaign {
+                        view.archive_preview = first;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
@@ -874,15 +899,13 @@ impl Desktop {
                     return;
                 }
                 view.archive_load = None;
+                view.archive_preview.clear();
                 if view.active != campaign || view.library().is_none_or(|lib| lib.folder != folder)
                 {
                     return;
                 }
                 match result {
-                    Ok((data, bin)) => {
-                        view.transcript = view.result(data.map_err(Into::into), cx);
-                        view.bin = view.result(bin.map_err(Into::into), cx);
-                    }
+                    Ok(data) => view.transcript = view.result(data.map_err(Into::into), cx),
                     Err(error) => view.error = Some(error.to_string()),
                 }
                 view.timeline.invalidate();
@@ -897,17 +920,17 @@ impl Desktop {
 
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.archive_load = None;
+        self.archive_preview.clear();
+        self.bin = Default::default();
         self.insert_hover = None;
         self.tag_hover = None;
         self.timeline.invalidate();
         if let Some(library) = self.library() {
-            self.transcript = self.result(library.load_view(), cx);
+            self.transcript = self.result(library.open_timeline(|_| {}), cx);
             self.load_cast(None, cx);
-            self.bin = self.result(library.load(true), cx);
         } else {
             self.transcript = None;
             self.cast = None;
-            self.bin = None;
         }
         self.refresh_segments();
         cx.notify();
@@ -1836,12 +1859,14 @@ impl Desktop {
         choices
     }
 
-    fn line(&self, id: Uuid) -> Option<&Line> {
-        self.transcript
-            .as_ref()?
-            .lines
-            .iter()
-            .find(|line| line.id == id)
+    fn line(&self, id: Uuid) -> Option<std::borrow::Cow<'_, Line>> {
+        let data = self.transcript.as_ref()?;
+        if let Some(i) = self.timeline.by_id.get(&id)
+            && let Some(line) = data.cached(*i).filter(|l| l.id == id)
+        {
+            return Some(std::borrow::Cow::Borrowed(line));
+        }
+        data.lookup(id)
     }
 
     fn open_edit(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
@@ -1853,7 +1878,7 @@ impl Desktop {
         }
         self.edit_entry(
             id,
-            EntryContent::for_line(line, line.text.clone()),
+            EntryContent::for_line(&line, line.text.clone()),
             EditTarget::Entry,
             window,
             cx,
@@ -1931,9 +1956,9 @@ impl Desktop {
             return;
         };
         let session = line.session;
-        let patch = draft.patch(line);
+        let patch = draft.patch(&line);
         let content = draft.text.as_str();
-        let result = library.correct_entry(line, patch).map(|edit| {
+        let result = library.correct_entry(&line, patch).map(|edit| {
             let learned = review::learning::record_edit(
                 &library.folder,
                 line.session,
@@ -1975,7 +2000,19 @@ impl Desktop {
         let (Some(transcript), Some(library)) = (&self.transcript, self.library()) else {
             return;
         };
-        let lines: Vec<_> = transcript.display_rows(self.session).collect();
+        let Some(session) = self.line(id).map(|l| l.session) else {
+            return;
+        };
+        let snapshot = match transcript.scope(Some(session)) {
+            Ok(value) => value,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                return;
+            }
+        };
+        // An All Sessions cascade stops at an intervening session and
+        // must not edit merged copies hidden by their original entries.
+        let lines = transcript.turn_context(&snapshot, self.session, session, id);
         let Some(index) = lines.iter().position(|line| line.id == id) else {
             return;
         };
@@ -2015,10 +2052,10 @@ impl Desktop {
         self.refresh_sessions([session], cx);
     }
 
-    fn bin_entry(&mut self, id: Uuid, binned: bool, cx: &mut Context<Self>) {
+    fn bin_entry(&mut self, id: Uuid, cx: &mut Context<Self>) {
         if let (Some(line), Some(library)) = (self.line(id), self.library()) {
             let session = line.session;
-            self.result(library.set_line_bin(line, binned), cx);
+            self.result(library.set_line_bin(&line, true), cx);
             self.refresh_sessions([session], cx);
         }
     }
@@ -2119,7 +2156,8 @@ impl Desktop {
                 .map(Line::review_entry)
                 .collect::<Vec<_>>()
         };
-        let pending = (self.live.is_some() || data.lines.len() < 512).then(|| collect(data));
+        let pending = (data.pages.is_none() && (self.live.is_some() || data.lines.len() < 512))
+            .then(|| collect(data));
         let speakers = self
             .current_campaign()
             .map(|campaign| campaign.channel_members.clone())
@@ -2202,7 +2240,7 @@ impl Desktop {
                 .live
                 .as_ref()
                 .is_some_and(|live| live.id == line.session)
-            && let Ok(Some((path, offset))) = library.audio_location(line, false)
+            && let Ok(Some((path, offset))) = library.audio_location(&line, false)
         {
             self.set_recording(line.session, path, cx);
             self.seek_recording(offset);
@@ -2230,17 +2268,18 @@ impl Desktop {
         else {
             return;
         };
-        let Some(line) = data
-            .display_rows(queue.session)
-            .find(|line| line.id == id && line.foundry.is_none() && !data.binned.contains(&id))
-        else {
+        let Some(line) = self.line(id).filter(|line| {
+            queue.session.is_none_or(|s| s == line.session)
+                && line.foundry.is_none()
+                && !data.binned.contains(&id)
+        }) else {
             self.error =
                 Some(tr("This entry is no longer visible. Refresh the Review Queue.").into());
             cx.notify();
             return;
         };
         let session = line.session;
-        let result = library.resolve_local_review(line, suggestion, accept);
+        let result = library.resolve_local_review(&line, suggestion, accept);
         if self.result(result, cx).is_some() {
             self.error = None;
             if accept {
@@ -2451,11 +2490,15 @@ impl Desktop {
         )
     }
 
-    fn review_item(&self, index: usize, cx: &Context<Self>) -> Option<AnyElement> {
+    fn review_item(&mut self, index: usize, cx: &Context<Self>) -> Option<AnyElement> {
         let queue = self.review_queue.as_ref()?;
         let finding = queue.findings.get(index)?;
+        let data = self.transcript.as_ref()?;
         let source = *self.timeline.by_id.get(&finding.id)?;
-        let line = self.transcript.as_ref()?.lines.get(source)?;
+        let Some(line) = data.cached(source) else {
+            self.request_review_page(index, cx);
+            return Some(div().h(px(96.)).into_any_element());
+        };
         let id = line.id;
         Some(
             div()
@@ -2611,6 +2654,13 @@ impl Desktop {
         if transcript.binned.contains(&id) {
             return;
         }
+        let transcript = match transcript.scope(Some(line.session)) {
+            Ok(value) => value,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                return;
+            }
+        };
         let context: Vec<_> = transcript
             .lines
             .iter()
@@ -2630,7 +2680,7 @@ impl Desktop {
             .lines
             .iter()
             .find(|other| other.session == line.session && other.time > line.time);
-        let audio = library.audio_location(line, false).and_then(|audio| {
+        let audio = library.audio_location(&line, false).and_then(|audio| {
             audio.ok_or_else(|| {
                 io::Error::other(tr("No audio recording is available for this entry.")).into()
             })
@@ -2667,7 +2717,7 @@ impl Desktop {
                 row.duration_ms,
             )
         };
-        let original_timing = timing(line);
+        let original_timing = timing(&line);
         let Some(clip) = self.result(clip, cx) else {
             return;
         };
@@ -2722,7 +2772,7 @@ impl Desktop {
                             .filter(|text| *text != current.text)
                             .map(|text| {
                                 library.correct(
-                                    current,
+                                    &current,
                                     json!({"text": text,"edit_source":"Rewhisper","words": result.words}),
                                 )
                             });
@@ -3663,6 +3713,16 @@ impl Desktop {
         let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
             return false;
         };
+        let Some(session) = self.line(id).map(|l| l.session) else {
+            return false;
+        };
+        let data = match data.scope(Some(session)) {
+            Ok(value) => value,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                return false;
+            }
+        };
         let Some(index) = data.lines.iter().position(|line| line.id == id) else {
             return false;
         };
@@ -3911,7 +3971,7 @@ impl Desktop {
                                     tr("Bin transcript entry"),
                                 )
                                 .on_click(
-                                    cx.listener(move |view, _, _, cx| view.bin_entry(id, true, cx)),
+                                    cx.listener(move |view, _, _, cx| view.bin_entry(id, cx)),
                                 ),
                             ),
                     ),
@@ -3997,6 +4057,34 @@ impl Desktop {
 
     fn transcript_list(&self, cx: &Context<Self>) -> AnyElement {
         if self.timeline.rows.is_empty() {
+            if self.archive_load.is_some() {
+                let mut preview = div().flex_1().overflow_hidden().flex().flex_col().gap_1();
+                if self.find.applied.is_empty() && self.session.is_none() {
+                    for line in &self.archive_preview {
+                        preview = preview.child(
+                            card()
+                                .flex_none()
+                                .p_3()
+                                .child(
+                                    label(format!(
+                                        "{}  ·  {}",
+                                        line.speaker,
+                                        store::clock(line.time)
+                                    ))
+                                    .text_color(color(ACCENT)),
+                                )
+                                .child(div().whitespace_normal().child(line.text.clone())),
+                        );
+                    }
+                }
+                if self.archive_preview.is_empty()
+                    || !self.find.applied.is_empty()
+                    || self.session.is_some()
+                {
+                    preview = preview.child(label(tr("Loading sessions…")));
+                }
+                return preview.into_any_element();
+            }
             if self.active.is_none() {
                 return div()
                     .flex_1()
@@ -4054,11 +4142,12 @@ impl Desktop {
         let Some(line) = self
             .transcript
             .as_ref()
-            .and_then(|t| t.lines.get(source))
+            .and_then(|t| t.cached(source))
             .filter(|l| l.id == id)
             .cloned()
         else {
-            return div();
+            self.request_pages(index, cx);
+            return div().h(px(86.)).w_full().bg(color(PANEL));
         };
         // Keep selectable text state for nearby rows, not for every line ever visited.
         if self.passages.len() >= 128 && !self.passages.contains_key(&id) {
@@ -4090,7 +4179,7 @@ impl Desktop {
             && self
                 .transcript
                 .as_ref()
-                .and_then(|t| t.lines.get(self.timeline.rows[index - 1].index))
+                .and_then(|t| t.cached(self.timeline.rows[index - 1].index))
                 .is_some_and(|prev| prev.tag != line.tag);
         let selected = self.selection.contains(id);
         let found = !multi && self.find_result == Some(id);
@@ -4329,69 +4418,7 @@ impl Desktop {
             Page::Highlights => self.highlights_page(cx),
             Page::Actors => self.actors_page(cx),
             Page::Curate => self.chapters_page(cx),
-            Page::Bin => {
-                let session_rows = self
-                    .bin
-                    .iter()
-                    .flat_map(|data| &data.sessions)
-                    .map(|session| {
-                        let id = session.id;
-                        card()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .p_3()
-                            .child(session.label())
-                            .child(
-                                button(SharedString::from(id.to_string()), tr("Restore session"))
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.bin_session(id, false, cx)
-                                    })),
-                            )
-                    });
-                let entries = self
-                    .transcript
-                    .iter()
-                    .flat_map(|data| {
-                        data.lines
-                            .iter()
-                            .filter(|line| data.binned.contains(&line.id))
-                    })
-                    .map(|line| {
-                        let id = line.id;
-                        card()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .p_3()
-                            .child(line.text.clone())
-                            .child(
-                                button(SharedString::from(id.to_string()), tr("Restore entry"))
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.bin_entry(id, false, cx)
-                                    })),
-                            )
-                    });
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(self.section_title(tr("Bin")))
-                            .child(
-                                button("empty-bin", tr("Empty"))
-                                    .text_color(color(DANGER))
-                                    .on_click(cx.listener(|v, _, _, cx| v.empty_bin(false, cx))),
-                            ),
-                    )
-                    .children(session_rows)
-                    .children(entries)
-            }
+            Page::Bin => self.bin_panel(cx),
         };
         scroll.child(panel)
     }
@@ -4942,6 +4969,7 @@ impl Render for Desktop {
             self.insert_hover = None;
             self.tag_hover = None;
         }
+        self.sync_bin(cx);
         self.sync_timeline(cx);
         self.sync_wave_words(cx);
         let content = self.content(self.page, cx);

@@ -136,7 +136,7 @@ impl Desktop {
             return;
         }
         let session = line.session;
-        let result = library.add_highlight(line, range);
+        let result = library.add_highlight(&line, range);
         if let Some(editor) = field.read(cx).passage().cloned() {
             editor.update(cx, |e, cx| e.unselect(window, cx));
         }
@@ -310,7 +310,8 @@ pub(super) struct View {
 }
 
 struct Entry<'a> {
-    line: &'a Line,
+    time: f64,
+    name: &'a str,
     mark: &'a store::Highlight,
     quote: String,
     session: &'a store::Session,
@@ -356,7 +357,7 @@ impl View {
             let order = group
                 .then_with(|| a.session.start.total_cmp(&b.session.start))
                 .then_with(|| a.session.id.cmp(&b.session.id))
-                .then_with(|| a.line.time.total_cmp(&b.line.time))
+                .then_with(|| a.time.total_cmp(&b.time))
                 .then_with(|| a.mark.location.cmp(&b.mark.location))
                 .then_with(|| a.mark.id.cmp(&b.mark.id));
             if self.descending {
@@ -369,7 +370,11 @@ impl View {
 }
 
 impl Desktop {
-    fn highlight_source(&self, session: Uuid, id: Uuid) -> Option<(&Line, &store::Highlight)> {
+    fn highlight_source(
+        &self,
+        session: Uuid,
+        id: Uuid,
+    ) -> Option<(std::borrow::Cow<'_, Line>, &store::Highlight)> {
         let data = self.transcript.as_ref()?;
         let (_, mark) = data
             .highlights
@@ -400,7 +405,7 @@ impl Desktop {
             Some(current) => current != session,
             None => line.origin_line_id.is_some(),
         };
-        let location = highlight_location(&library, line, mark);
+        let location = highlight_location(&library, &line, mark);
         let Some((path, offset)) = self.result(location, cx) else {
             cx.notify();
             return;
@@ -430,7 +435,7 @@ impl Desktop {
         else {
             return;
         };
-        let Some(quote) = mark.excerpt(line) else {
+        let Some(quote) = mark.excerpt(&line) else {
             return;
         };
         let text = field(mark.note.as_deref().unwrap_or_default(), cx);
@@ -478,16 +483,34 @@ impl Desktop {
         if let Some(data) = &self.transcript {
             let sessions: BTreeMap<_, _> = data.sessions.iter().map(|s| (s.id, s)).collect();
             entries.extend(data.highlights.iter().filter_map(|(session, mark)| {
-                let line = data.lines.get(*self.timeline.by_id.get(&mark.line)?)?;
-                if line.session != *session || data.binned.contains(&line.id) {
+                let i = *self.timeline.by_id.get(&mark.line)?;
+                if data.binned.contains(&mark.line) {
                     return None;
                 }
+                let (name, time, quote) = if let Some(line) = data.cached(i) {
+                    if line.session != *session {
+                        return None;
+                    }
+                    (line.speaker.as_str(), line.time, mark.excerpt(line)?)
+                } else {
+                    let pages = data.pages.as_ref()?;
+                    let h = pages.directory.get(i)?;
+                    if h.session != *session {
+                        return None;
+                    }
+                    (
+                        pages.speakers.get(&mark.line)?.as_str(),
+                        h.time,
+                        mark.quote.clone()?,
+                    )
+                };
                 Some(Entry {
-                    line,
+                    time,
+                    name,
                     mark,
-                    quote: mark.excerpt(line)?,
+                    quote,
                     session: sessions.get(session)?,
-                    speaker: line.speaker.to_lowercase(),
+                    speaker: name.to_lowercase(),
                 })
             }));
         }
@@ -573,13 +596,14 @@ impl Desktop {
 
     fn highlight_card(&self, entry: Entry<'_>, cx: &Context<Self>) -> Stateful<Div> {
         let Entry {
-            line,
+            name,
+            time,
             mark,
             quote,
             session: source,
             ..
         } = entry;
-        let (session, id) = (line.session, mark.id);
+        let (session, id) = (source.id, mark.id);
         let key = (session, id);
         let opened = !self.highlight_view.collapsed.contains(&key);
         let ink = ink(mark.colour);
@@ -599,7 +623,7 @@ impl Desktop {
             colours()[number.unwrap_or(0)]
         );
         let help = tr("Double-click to edit the highlight note");
-        let mut caption = format!("{} · {}", line.speaker, store::clock(line.time));
+        let mut caption = format!("{} · {}", name, store::clock(time));
         if self
             .transcript
             .as_ref()
@@ -816,7 +840,8 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, line)| Entry {
-                line,
+                name: &line.speaker,
+                time: line.time,
                 mark: &marks[i],
                 quote: String::new(),
                 session: &sessions[samples[i].0],
@@ -839,10 +864,7 @@ mod tests {
                 if descending {
                     wanted.reverse();
                 }
-                assert_eq!(
-                    entries.iter().map(|e| e.line.time).collect::<Vec<_>>(),
-                    wanted
-                );
+                assert_eq!(entries.iter().map(|e| e.time).collect::<Vec<_>>(), wanted);
             }
         }
     }

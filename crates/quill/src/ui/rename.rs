@@ -128,6 +128,7 @@ impl Desktop {
         let loaded;
         let data = if self.active == Some(campaign.id)
             && let Some(data) = &self.transcript
+            && data.pages.is_none()
         {
             data
         } else {

@@ -18,11 +18,9 @@ impl Desktop {
             return None;
         }
         let (transcript, library) = (self.transcript.as_ref()?, self.library()?);
-        let rows: Vec<_> = transcript
-            .display_rows(session)
-            .filter(|row| ids.contains(&row.id) && !transcript.binned.contains(&row.id))
-            .collect();
-        let anchor = *rows.first()?;
+        let selected = transcript.selected_rows(session, ids);
+        let rows = self.result(selected, cx)?;
+        let anchor = rows.first()?;
         if rows.len() < 2
             || rows.len() != ids.len()
             || rows.iter().any(|line| !line.shares_panel(anchor))
@@ -34,7 +32,8 @@ impl Desktop {
         }
         let id = anchor.id;
         let session = anchor.session;
-        let edit = self.result(library.merge_entries(&rows), cx)?;
+        let entries: Vec<_> = rows.iter().collect();
+        let edit = self.result(library.merge_entries(&entries), cx)?;
         self.record_revision(edit);
         self.selection = Default::default();
         self.error = None;
@@ -126,7 +125,7 @@ impl Desktop {
         let session = line.session;
         let result =
             revisions::restore(&library.folder, session, id, seq, current.seq).and_then(|next| {
-                library.correct(line, next.patch(current, &format!("{action} #{seq}")))
+                library.correct(&line, next.patch(current, &format!("{action} #{seq}")))
             });
         if self.result(result, cx).is_some() {
             self.refresh_sessions([session], cx);

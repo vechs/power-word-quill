@@ -551,7 +551,7 @@ impl Desktop {
                                 "bin.svg",
                                 tr("Bin Foundry event"),
                             )
-                            .on_click(cx.listener(move |v, _, _, cx| v.bin_entry(id, true, cx))),
+                            .on_click(cx.listener(move |v, _, _, cx| v.bin_entry(id, cx))),
                         )
                     }),
             )

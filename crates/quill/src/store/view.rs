@@ -15,6 +15,64 @@ struct Package {
 }
 
 impl Library {
+    pub fn open_timeline(&self, preview: impl FnOnce(&[Line])) -> StorageResult<Transcript> {
+        self.window(None, preview)
+            .or_else(|_| Self::from_archive(&self.folder, None))
+    }
+
+    pub(crate) fn window(
+        &self,
+        scope: Option<Uuid>,
+        preview: impl FnOnce(&[Line]),
+    ) -> StorageResult<Transcript> {
+        use pages::{PAGE_SIZE, Pages};
+        let index = match scope {
+            Some(id) => Index::open_session(&self.folder, id)?,
+            None => Index::open(&self.folder)?,
+        };
+        let packages: Vec<Package> = serde_json::from_value(Value::Array(index.sessions()?))?;
+        // Scoped refreshes replace the directory only. The viewport can
+        // be anywhere in the session, so don't read page zero on every edit.
+        let mut first = if scope.is_some() {
+            Vec::new()
+        } else {
+            index
+                .page(None, 0, PAGE_SIZE + 1)?
+                .into_iter()
+                .map(pages::compact)
+                .collect::<StorageResult<Vec<_>>>()?
+        };
+        let mut pages = None;
+        if scope.is_some() || first.len() > PAGE_SIZE {
+            first.truncate(PAGE_SIZE);
+            // Preview only the unambiguous prefix. Merged copies may be
+            // hidden by an original later in the global directory.
+            let hidden = packages
+                .iter()
+                .flat_map(|p| p.binned.iter().copied())
+                .collect::<BTreeSet<_>>();
+            first.retain(|l| !hidden.contains(&l.id));
+            if let Some(pos) = first.iter().position(|l| l.origin_line_id.is_some()) {
+                first.truncate(pos);
+            }
+            if !first.is_empty() {
+                preview(&first);
+            }
+            let mut window = Pages::new(self.clone(), index.directory()?);
+            if first.len() == PAGE_SIZE {
+                window.insert(first[0].id, std::mem::take(&mut first));
+            }
+            first.clear();
+            pages = Some(Box::new(window));
+        }
+        let mut data = Transcript::assemble(packages, first, pages);
+        if let Some(pages) = data.pages.as_mut() {
+            pages.hydrate_labels(&index, &mut data.highlights)?;
+        }
+        data.revisions.extend(index.revisions()?);
+        Ok(data)
+    }
+
     // Merges and exports need complete rows, including the original words.
     pub fn load(&self, in_bin: bool) -> StorageResult<Transcript> {
         if in_bin {
@@ -47,17 +105,14 @@ impl Library {
             index.visit_pages(scope, 512, |page| {
                 lines.reserve(page.len());
                 for value in page {
-                    let confidence = value["indexedConfidence"].as_f64();
-                    let mut line: Line = serde_json::from_value(value)?;
-                    line.indexed_confidence = confidence.map(|c| c as f32);
-                    lines.push(line);
+                    lines.push(pages::compact(value)?);
                 }
                 Ok(())
             })?;
         } else {
             lines = serde_json::from_value(Value::Array(index.load(scope)?))?;
         }
-        let mut data = Transcript::assemble(packages, lines);
+        let mut data = Transcript::assemble(packages, lines, None);
         if compact {
             data.revisions.extend(index.revisions()?);
         }
@@ -92,7 +147,7 @@ impl Library {
             });
         }
         let lines = serde_json::from_value(Value::Array(archive::load_scope(folder, scope)?))?;
-        Ok(Transcript::assemble(packages, lines))
+        Ok(Transcript::assemble(packages, lines, None))
     }
 
     // A line from a live feed, direct archive replay or an older untimed
@@ -126,7 +181,11 @@ impl Library {
 }
 
 impl Transcript {
-    fn assemble(packages: Vec<Package>, lines: Vec<Line>) -> Self {
+    fn assemble(
+        packages: Vec<Package>,
+        lines: Vec<Line>,
+        pages: Option<Box<pages::Pages>>,
+    ) -> Self {
         let mut sessions = BTreeMap::<Uuid, Session>::new();
         let mut binned = BTreeSet::new();
         let mut highlights = Vec::new();
@@ -162,10 +221,15 @@ impl Transcript {
             binned.extend(package.binned);
             highlights.extend(package.highlights.into_iter().map(|item| (id, item)));
         }
+        let dir = pages.as_ref().map_or(&[][..], |p| p.directory.as_slice());
         if !highlights.is_empty() {
             let parents: BTreeMap<_, _> = lines
                 .iter()
                 .flat_map(|line| line.absorbed_ids.iter().map(move |id| (*id, line.id)))
+                .chain(
+                    dir.iter()
+                        .flat_map(|h| h.absorbed_ids.iter().map(move |id| (*id, h.id))),
+                )
                 .collect();
             for (_, highlight) in &mut highlights {
                 if let Some(id) = parents.get(&highlight.line) {
@@ -173,7 +237,7 @@ impl Transcript {
                 }
             }
         }
-        for line in &lines {
+        for line in lines.iter().map(pages::header).chain(dir.iter().cloned()) {
             let session = sessions.entry(line.session).or_insert(Session {
                 id: line.session,
                 start: line.session_start,
@@ -192,6 +256,7 @@ impl Transcript {
         sessions.sort_by_key(Session::sort_key);
         Self {
             revisions: Default::default(),
+            pages,
             lines,
             sessions,
             binned,

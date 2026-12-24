@@ -273,7 +273,9 @@ impl Desktop {
 
     fn source_button(&self, key: String, id: Uuid, cx: &Context<Self>) -> Stateful<Div> {
         let time = self
-            .line(id)
+            .transcript
+            .as_ref()
+            .and_then(|data| data.header(*self.timeline.by_id.get(&id)?))
             .map(|row| store::clock(row.time))
             .unwrap_or_else(|| tr("Unavailable").into());
         button(SharedString::from(key), time)
@@ -416,8 +418,7 @@ impl Desktop {
             });
         };
         let latest = data
-            .lines
-            .iter()
+            .headers()
             .rev()
             .find(|row| row.session == session && !data.binned.contains(&row.id))
             .map(|row| row.id);

@@ -15,12 +15,22 @@ impl Desktop {
         };
         let sessions: BTreeSet<_> = sessions.into_iter().collect();
         for &session in &sessions {
-            let Ok(fresh) = library.load_session_view(session) else {
+            let Ok(fresh) = (if data.pages.is_some() {
+                library.window(Some(session), |_| {})
+            } else {
+                library.load_session_view(session)
+            }) else {
                 return self.reload(cx);
             };
             if !data.replace_session(session, fresh) {
                 return self.reload(cx);
             }
+        }
+        if data.pages.is_none()
+            && data.count() > store::pages::PAGE_SIZE
+            && !data.revisions.is_empty()
+        {
+            return self.reload(cx);
         }
         self.insert_hover = None;
         self.tag_hover = None;

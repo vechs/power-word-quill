@@ -273,10 +273,10 @@ impl Desktop {
             let result = if let Some(mark) = &item.highlight {
                 let range = mark.location..mark.location + mark.quote.encode_utf16().count();
                 library
-                    .add_coloured_highlight(line, range, mark.colour, mark.note.as_deref())
+                    .add_coloured_highlight(&line, range, mark.colour, mark.note.as_deref())
                     .map(|()| None)
             } else {
-                library.correct_entry(line, item.patch())
+                library.correct_entry(&line, item.patch())
             };
             let Some(revision) = self.result(result, cx) else {
                 return;
@@ -1120,12 +1120,10 @@ impl Desktop {
                 )
                 .children(panel.suggestions.iter().map(|item| {
                     let line = self.transcript.as_ref().and_then(|data| {
-                        let index = *self.timeline.by_id.get(&item.line)?;
-                        data.lines
-                            .get(index)
+                        self.line(item.line)
                             .filter(|l| l.id == item.line && !data.binned.contains(&item.line))
                     });
-                    self.suggestion_card(item, line, cx)
+                    self.suggestion_card(item, line.as_deref(), cx)
                 }))
             });
         div()

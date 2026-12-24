@@ -92,9 +92,10 @@ impl RevisionStack {
         let edit = &from[index];
         let (session, id) = (edit.session, edit.line);
         let target = if redo { edit.after } else { edit.before };
-        let line = visible
-            .display_rows(Some(session))
-            .find(|line| line.id == id && line.foundry.is_none() && !visible.binned.contains(&id))
+        let rows = visible.selected_rows(Some(session), &BTreeSet::from([id]))?;
+        let line = rows
+            .first()
+            .filter(|line| line.foundry.is_none())
             .ok_or_else(changed)?;
         let (current, restored) =
             revisions::restore_pair(&library.folder, session, id, target, edit.expected)?;

@@ -668,8 +668,12 @@ impl Desktop {
                 return Vec::new();
             };
             let sessions = data
-                .display_rows(self.session)
-                .filter(|line| self.selection.contains(line.id) && !data.binned.contains(&line.id))
+                .headers()
+                .filter(|line| {
+                    self.session.is_none_or(|id| id == line.session)
+                        && self.selection.contains(line.id)
+                        && !data.binned.contains(&line.id)
+                })
                 .map(|line| line.session)
                 .collect::<BTreeSet<_>>();
             return cast.picker_actors(sessions, campaign);
@@ -1097,8 +1101,12 @@ impl Desktop {
                 }
             }
             Menu::Speaker(_) | Menu::EditSpeaker | Menu::BatchSpeaker => {
+                let current;
                 let selected = match (menu, &self.dialog) {
-                    (Menu::Speaker(id), _) => self.line(*id).map(|line| &line.speaker),
+                    (Menu::Speaker(id), _) => {
+                        current = self.line(*id);
+                        current.as_ref().map(|line| &line.speaker)
+                    }
                     (Menu::EditSpeaker, Some(Dialog::Edit { speaker, .. })) => Some(speaker),
                     _ => None,
                 };
@@ -1144,11 +1152,14 @@ impl Desktop {
             }
             Menu::Actor(_) | Menu::EditActor | Menu::BatchActor => {
                 let selected = match (menu, &self.dialog) {
-                    (Menu::Actor(id), _) => self.line(*id).and_then(|line| line.actor.as_ref()),
-                    (Menu::EditActor, Some(Dialog::Edit { actor, .. })) => actor.as_ref(),
+                    (Menu::Actor(id), _) => self
+                        .line(*id)
+                        .and_then(|line| line.actor.as_deref().map(str::to_lowercase)),
+                    (Menu::EditActor, Some(Dialog::Edit { actor, .. })) => {
+                        actor.as_deref().map(str::to_lowercase)
+                    }
                     _ => None,
-                }
-                .map(|name| name.to_lowercase());
+                };
                 for actor in
                     std::iter::once(None).chain(self.actor_options(menu).into_iter().map(Some))
                 {

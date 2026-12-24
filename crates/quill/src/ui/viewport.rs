@@ -1,0 +1,519 @@
+//! The navigation directory has no transcript text. Resolve visible pages
+//! in display order, including sparse search results and merged sessions.
+use super::*;
+use quill_core::storage::Index as ArchiveIndex;
+use store::pages::PAGE_SIZE;
+
+impl Timeline {
+    pub(super) fn rebuild_directory(&mut self, data: &Transcript) {
+        let dir = data.directory();
+        for i in data.display_indices(self.session) {
+            let h = &dir[i];
+            let date = self.session.is_none().then(|| store::day(h.time));
+            self.turn_break |= self.previous.is_none_or(|p| {
+                let prev = &dir[p];
+                prev.session != h.session || prev.foundry || h.foundry || prev.panel != h.panel
+            }) || date != self.day;
+            self.previous = Some(i);
+            if data.binned.contains(&h.id)
+                || (!self.query.is_empty()
+                    && !matches!(&self.candidates,Candidates::Paged(ids) if ids.contains(&h.id)))
+            {
+                continue;
+            }
+            self.push_row(i, h.id, date);
+        }
+    }
+
+    // The index supplies candidates. Use the same Rust matcher as the live
+    // tail, including references, merged chapters and review state. Keep
+    // only the matching IDs once each batch has been checked.
+    fn matching_ids(
+        &mut self,
+        data: &Transcript,
+        refs: &ReferenceLibrary,
+    ) -> StorageResult<HashSet<Uuid>> {
+        let pages = data.pages.as_ref().expect("paged search");
+        let folder = &pages.library.folder;
+        if let Some(needs) = self.search_needs() {
+            let sessions = data.sessions.iter().map(|s| s.id).collect::<Vec<_>>();
+            self.metadata = Metadata::Ready(needs, Index::load(folder, &sessions, needs)?);
+        }
+        for (i, (_, note)) in data.highlights.iter().enumerate() {
+            self.notes.entry(note.line).or_default().push(i);
+        }
+        let index = ArchiveIndex::snapshot(folder)?;
+        let current: HashMap<_, _> = index.revisions()?.into_iter().collect();
+        if data
+            .revisions
+            .iter()
+            .any(|(id, s)| current.get(id) != Some(s))
+        {
+            return Err(io::Error::other("Transcript snapshot changed").into());
+        }
+        let candidates = if self.search_needs().is_none() {
+            let query = self
+                .compiled
+                .as_ref()
+                .and_then(|v| v.as_ref().ok())
+                .expect("valid query");
+            index.candidates(query, self.session, Some(refs))?
+        } else {
+            None
+        };
+        drop(index);
+        let session = self.session;
+        let mut matches = HashSet::new();
+        let mut batch = Vec::with_capacity(PAGE_SIZE);
+        let mut check = |batch: &mut Vec<Uuid>| -> StorageResult<()> {
+            // Release each SQLite read lock before running the Rust
+            // matcher so long searches cannot block the journal writer.
+            if batch.is_empty() {
+                return Ok(());
+            }
+            for line in pages.library.read_page(batch, &data.revisions)? {
+                if self.matches(0, &line, None, data, refs) {
+                    matches.insert(line.id);
+                }
+            }
+            batch.clear();
+            Ok(())
+        };
+        for i in data.display_indices(session) {
+            let h = &pages.directory[i];
+            if !data.binned.contains(&h.id)
+                && (h.foundry || candidates.as_ref().is_none_or(|ids| ids.contains(&h.id)))
+            {
+                batch.push(h.id);
+                if batch.len() == PAGE_SIZE {
+                    check(&mut batch)?;
+                }
+            }
+        }
+        check(&mut batch)?;
+        Ok(matches)
+    }
+}
+
+impl Desktop {
+    pub(super) fn search_directory(&mut self, query: Query, cx: &Context<Self>) {
+        let Some(data) = self.transcript.as_ref() else {
+            return;
+        };
+        let snapshot = data.search_snapshot();
+        let lists = self
+            .current_campaign()
+            .zip(self.cast.as_ref())
+            .filter(|_| query.uses_lists())
+            .map(|(c, cast)| Lists::new(c, cast));
+        let mut filter = Timeline {
+            query: self.find.applied.clone(),
+            compiled: Some(Ok(query)),
+            session: self.session,
+            lists,
+            ..Default::default()
+        };
+        let request = Uuid::new_v4();
+        self.timeline.candidates = Candidates::Loading(request);
+        let refs = self.references.clone();
+        let job = self.runtime.spawn_blocking(move || {
+            let hits = filter
+                .matching_ids(&snapshot, &refs)
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>((hits, filter.metadata, filter.chapters))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |view, cx| {
+                let t = &mut view.timeline;
+                if !matches!(t.candidates,Candidates::Loading(id) if id==request) {
+                    return;
+                }
+                if let Ok(Ok((hits, meta, chapters))) = result {
+                    t.candidates = Candidates::Paged(hits);
+                    t.metadata = meta;
+                    t.chapters = chapters;
+                    t.dirty = true;
+                } else {
+                    view.replay_timeline(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn replay_timeline(&mut self, cx: &mut Context<Self>) {
+        // Rebuild off the UI thread. The request token rejects late
+        // deliveries if the user switches campaign or edits in the meantime.
+        self.start_archive_load(true, cx);
+    }
+
+    pub(in crate::ui) fn request_pages(&mut self, index: usize, cx: &Context<Self>) {
+        let Some(data) = self.transcript.as_mut() else {
+            return;
+        };
+        let Some(pages) = data.pages.as_mut() else {
+            return;
+        };
+        if pages.pending.is_some() {
+            return;
+        }
+        if let Some((start, ids)) = self.timeline.next_page(index, pages) {
+            self.fetch_page(Some(start), ids, cx);
+            return;
+        }
+        // The virtualized review queue can show distant matches together.
+        // Share the same five slots with the main timeline.
+        if self.review_queue.is_some() {
+            self.request_review_page(self.review_scroll.logical_scroll_top().item_ix, cx);
+        }
+    }
+
+    pub(in crate::ui) fn request_review_page(&mut self, index: usize, cx: &Context<Self>) {
+        let (Some(queue), Some(data)) = (&self.review_queue, self.transcript.as_ref()) else {
+            return;
+        };
+        let Some(pages) = data.pages.as_ref() else {
+            return;
+        };
+        if pages.pending.is_some() {
+            return;
+        }
+        let mut missing = false;
+        let ids = queue
+            .findings
+            .iter()
+            .skip(index.saturating_sub(64))
+            .take(192)
+            .filter_map(|f| {
+                let source = *self.timeline.by_id.get(&f.id)?;
+                if source >= pages.directory.len() {
+                    return None;
+                }
+                missing |= data.cached(source).is_none();
+                Some(f.id)
+            })
+            .collect::<Vec<_>>();
+        if missing {
+            self.fetch_page(None, ids, cx);
+        }
+    }
+
+    fn fetch_page(&mut self, start: Option<usize>, ids: Vec<Uuid>, cx: &Context<Self>) {
+        let Some(data) = self.transcript.as_mut() else {
+            return;
+        };
+        let Some(pages) = data.pages.as_mut() else {
+            return;
+        };
+        let library = pages.library.clone();
+        let revisions = data.revisions.clone();
+        let request = Uuid::new_v4();
+        let key = if start.is_some() { ids[0] } else { request };
+        pages.pending = Some(request);
+        let job = self.runtime.spawn_blocking(move || {
+            library
+                .read_page(&ids, &revisions)
+                .map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |view, cx| {
+                let Some(pages) = view.transcript.as_mut().and_then(|t| t.pages.as_mut()) else {
+                    return;
+                };
+                if pages.pending != Some(request) {
+                    return;
+                }
+                pages.pending = None;
+                if let Ok(Ok(lines)) = result {
+                    pages.insert(key, lines);
+                    if let Some(start) = start {
+                        let end = (start + PAGE_SIZE + 1).min(view.transcript_scroll.item_count());
+                        if start < end {
+                            view.transcript_scroll.remeasure_items(start..end);
+                        }
+                    } else {
+                        let first = view
+                            .review_scroll
+                            .logical_scroll_top()
+                            .item_ix
+                            .saturating_sub(64);
+                        let end = (first + 192).min(view.review_scroll.item_count());
+                        if first < end {
+                            view.review_scroll.remeasure_items(first..end);
+                        }
+                    }
+                } else {
+                    view.replay_timeline(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+impl Timeline {
+    fn next_page(
+        &self,
+        index: usize,
+        pages: &mut store::pages::Pages,
+    ) -> Option<(usize, Vec<Uuid>)> {
+        let center = index.min(self.rows.len().saturating_sub(1)) / PAGE_SIZE;
+        for page in [Some(center), Some(center + 1), center.checked_sub(1)]
+            .into_iter()
+            .flatten()
+        {
+            let start = page * PAGE_SIZE;
+            let Some(row) = self.rows.get(start) else {
+                continue;
+            };
+            if pages.touch(row.id) {
+                continue;
+            }
+            let ids = self.rows[start..(start + PAGE_SIZE).min(self.rows.len())]
+                .iter()
+                .take_while(|r| r.index < pages.directory.len())
+                .map(|r| r.id)
+                .collect::<Vec<_>>();
+            if !ids.is_empty() {
+                return Some((start, ids));
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(rows: usize) -> StorageResult<(tempfile::TempDir, Library, Uuid)> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Table/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let mut feed = Feed::open(&library, session)?;
+        for n in 0..rows {
+            let text = if n.is_multiple_of(507) {
+                "North harbour"
+            } else {
+                "Cross the bay"
+            };
+            let line: Line = serde_json::from_value(json!({
+                "id":Uuid::from_u128(n as u128+1),"time":100.+n as f64,
+                "session":session,"sessionStart":100.,"speaker":if n==250 {"Sam"}else{"Taylor"},
+                "actor":"The Captain","source":"Discord","text":text,"durationMs":980,
+                "recordingOffset":n as f64*0.99
+            }))?;
+            feed.speech(&line, 0.)?;
+        }
+        feed.publish_due(1.)?;
+        Ok((tmp, library, session))
+    }
+
+    #[test]
+    fn paged_rows_match_resident_search_and_grouping_across_hidden_breaks() -> StorageResult<()> {
+        let (_tmp, library, session) = fixture(1030)?;
+        let mut preview = 0;
+        let data = library.open_timeline(|first| preview = first.len())?;
+        assert_eq!(preview, PAGE_SIZE);
+        assert!(data.lines.is_empty());
+        assert!(data.cached(512).is_none());
+        let eager = library.load_view()?;
+        let refs = ReferenceLibrary::default();
+        for scope in [None, Some(session)] {
+            for input in [
+                "",
+                "harbour",
+                "tag:unclassified AND (speaker:Sam OR harbour)",
+                "is:unreviewed",
+            ] {
+                let mut expected = Timeline {
+                    session: scope,
+                    query: input.into(),
+                    ..Default::default()
+                };
+                let mut actual = Timeline {
+                    session: scope,
+                    query: input.into(),
+                    ..Default::default()
+                };
+                if !input.is_empty() {
+                    actual.compiled = Some(Query::compile(input));
+                    actual.candidates = Candidates::Paged(actual.matching_ids(&data, &refs)?);
+                    if let Some(needs) = actual.search_needs() {
+                        expected.metadata = Metadata::Ready(
+                            needs,
+                            Index::load(&library.folder, &[session], needs)?,
+                        );
+                    }
+                }
+                actual.rebuild(Some(&data), &refs, None);
+                expected.rebuild(Some(&eager), &refs, None);
+                assert_eq!(actual.rows, expected.rows, "{input}");
+                assert_eq!(actual.by_id, expected.by_id);
+                if input == "harbour" {
+                    let ids = actual.rows.iter().map(|r| r.id).collect::<Vec<_>>();
+                    assert_eq!(ids.len(), 3);
+                    assert!(actual.rows[1].first);
+                    let fetched = library.read_page(&ids, &data.revisions)?;
+                    assert_eq!(fetched[2].id, eager.lines[1014].id);
+                    assert_eq!(
+                        fetched[2].recording_offset,
+                        eager.lines[1014].recording_offset
+                    );
+                }
+            }
+        }
+        assert!(data.cached(1014).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn cross_page_merge_undo_and_stale_snapshot_recovery() -> StorageResult<()> {
+        let (_tmp, library, session) = fixture(530)?;
+        let mut data = library.open_timeline(|_| {})?;
+        let ids = BTreeSet::from([Uuid::from_u128(512), Uuid::from_u128(513)]);
+        let selected = data.selected_rows(None, &ids)?;
+        assert_eq!(selected.len(), 2);
+        let mut stack = store::RevisionStack::default();
+        let campaign = Uuid::new_v4();
+        stack.record(
+            campaign,
+            library.merge_entries(&selected.iter().collect::<Vec<_>>())?,
+        );
+        let fresh = library.window(Some(session), |_| {})?;
+        assert!(
+            library
+                .read_page(&[selected[0].id], &data.revisions)
+                .is_err()
+        );
+        assert!(data.replace_session(session, fresh));
+        assert_eq!(data.count(), 529);
+        assert!(data.cached(511).is_none());
+        assert_eq!(data.directory()[511].absorbed_ids, vec![selected[1].id]);
+        assert!(
+            stack
+                .step(campaign, None, &library, &data, false)?
+                .is_some()
+        );
+        assert!(data.replace_session(session, library.window(Some(session), |_| {})?));
+        assert_eq!(data.count(), 530);
+        assert_eq!(data.directory()[512].id, selected[1].id);
+        std::fs::remove_file(library.folder.join("campaign.sqlite3"))?;
+        assert_eq!(data.selected_rows(Some(session), &ids)?.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn live_tail_continues_an_evicted_turn_and_matches_search() -> StorageResult<()> {
+        let (_tmp, library, session) = fixture(PAGE_SIZE + 1)?;
+        let mut data = library.open_timeline(|_| {})?;
+        data.pages.as_mut().expect("window").clear();
+        let refs = ReferenceLibrary::default();
+        let mut timeline = Timeline::default();
+        timeline.rebuild(Some(&data), &refs, None);
+        let mut live = data
+            .lookup(data.directory()[PAGE_SIZE].id)
+            .expect("tail")
+            .into_owned();
+        live.id = Uuid::new_v4();
+        live.time += 1.;
+        live.text = "A new harbour".into();
+        assert!(data.append_live(live.clone()));
+        timeline.append(&data, &refs);
+        assert!(!timeline.rows[PAGE_SIZE].last);
+        assert!(!timeline.rows[PAGE_SIZE + 1].first);
+        assert_eq!(data.cached(PAGE_SIZE + 1).map(|l| l.id), Some(live.id));
+
+        timeline.query = "harbour".into();
+        timeline.compiled = Some(Query::compile(&timeline.query));
+        timeline.candidates =
+            Candidates::Paged(timeline.matching_ids(&data.search_snapshot(), &refs)?);
+        timeline.rebuild(Some(&data), &refs, None);
+        assert_eq!(timeline.rows.len(), 3);
+        assert_eq!(timeline.rows.last().map(|r| r.id), Some(live.id));
+        assert_eq!(live.session, session);
+        Ok(())
+    }
+
+    #[test]
+    fn cascade_across_pages_respects_intervening_sessions_and_hidden_copies() -> StorageResult<()> {
+        let (_tmp, library, session) = fixture(PAGE_SIZE + 3)?;
+        let mut data = library.open_timeline(|_| {})?;
+        let snapshot = library.load_session_view(session)?;
+        let pages = data.pages.as_mut().expect("window");
+        let dir = std::sync::Arc::make_mut(&mut pages.directory);
+        dir[PAGE_SIZE - 2].session = Uuid::new_v4();
+        dir[PAGE_SIZE + 1].origin_line_id = Some(dir[0].id);
+        let target = dir[PAGE_SIZE].id;
+        let visible = data.turn_context(&snapshot, None, session, target);
+        assert_eq!(
+            visible.iter().map(|l| l.id).collect::<Vec<_>>(),
+            [
+                snapshot.lines[PAGE_SIZE - 1].id,
+                target,
+                snapshot.lines[PAGE_SIZE + 2].id
+            ]
+        );
+        assert_eq!(
+            data.turn_context(&snapshot, Some(session), session, target)
+                .len(),
+            PAGE_SIZE + 3
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn jump_prioritises_target_then_prefetches_neighbour() -> StorageResult<()> {
+        let (_tmp, library, _) = fixture(PAGE_SIZE * 2 + 6)?;
+        let mut data = library.open_timeline(|_| {})?;
+        let mut timeline = Timeline::default();
+        timeline.rebuild(Some(&data), &ReferenceLibrary::default(), None);
+        let pages = data.pages.as_mut().expect("window");
+        let last = timeline.rows.len() - 1;
+        for (expected, size) in [(PAGE_SIZE * 2, 6), (PAGE_SIZE, PAGE_SIZE)] {
+            let (start, ids) = timeline.next_page(last, pages).expect("uncached page");
+            assert_eq!((start, ids.len()), (expected, size));
+            pages.insert(ids[0], library.read_page(&ids, &data.revisions)?);
+        }
+        assert!(timeline.next_page(last, pages).is_none());
+        assert!(timeline.next_page(0, pages).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn cache_evicts_the_least_recently_used_page_and_discards_pending_work() -> StorageResult<()> {
+        let (_tmp, library, _) = fixture(520)?;
+        let mut data = library.open_timeline(|_| {})?;
+        let rows = library.read_page(
+            &data.directory()[..6]
+                .iter()
+                .map(|h| h.id)
+                .collect::<Vec<_>>(),
+            &data.revisions,
+        )?;
+        let first = rows[0].id;
+        let second = rows[1].id;
+        let pages = data.pages.as_mut().expect("window");
+        pages.clear();
+        for (n, line) in rows.into_iter().enumerate() {
+            if n == 5 {
+                assert!(pages.touch(first));
+            }
+            pages.insert(line.id, vec![line]);
+        }
+        assert_eq!(pages.resident(), 5);
+        assert!(pages.cached(first).is_some());
+        assert!(pages.cached(second).is_none());
+        pages.pending = Some(Uuid::new_v4());
+        pages.clear();
+        assert!(pages.pending.is_none());
+        assert_eq!(pages.resident(), 0);
+        Ok(())
+    }
+}

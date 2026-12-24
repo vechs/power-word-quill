@@ -74,8 +74,8 @@ impl Desktop {
         self.timeline
             .rows
             .iter()
-            .filter_map(|row| data.lines.get(row.index))
-            .filter(|line| line.foundry.is_none())
+            .filter_map(|row| data.header(row.index))
+            .filter(|line| !line.foundry)
             .map(|line| line.id)
             .collect()
     }
@@ -196,11 +196,12 @@ impl Desktop {
         let (Some(transcript), Some(library)) = (&self.transcript, self.library()) else {
             return;
         };
+        let rows = transcript.selected_rows(self.session, self.selection.ids());
+        let Some(rows) = self.result(rows, cx) else {
+            return;
+        };
         let mut by_session: BTreeMap<Uuid, Vec<&Line>> = BTreeMap::new();
-        for line in transcript.display_rows(self.session) {
-            if !self.selection.contains(line.id) || transcript.binned.contains(&line.id) {
-                continue;
-            }
+        for line in rows.iter().filter(|line| line.foundry.is_none()) {
             match action {
                 Some(Menu::BatchSpeaker) if value == Some(line.speaker.as_str()) => continue,
                 Some(Menu::BatchActor) if value == line.actor.as_deref() => continue,

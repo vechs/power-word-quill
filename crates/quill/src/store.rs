@@ -1,5 +1,6 @@
 mod cuts;
 mod history;
+pub(crate) mod pages;
 mod refresh;
 mod view;
 use chrono::{DateTime, Local};
@@ -556,6 +557,13 @@ pub struct AudioLookup<'a> {
 
 impl AudioLookup<'_> {
     pub fn locate(&mut self, line: &Line) -> StorageResult<Option<(&Path, f64)>> {
+        self.locate_header(&pages::header(line))
+    }
+
+    pub fn locate_header(
+        &mut self,
+        line: &quill_core::storage::EntryHeader,
+    ) -> StorageResult<Option<(&Path, f64)>> {
         use std::collections::btree_map::Entry;
         let id = line.audio_session_id.unwrap_or(line.session);
         if line.recording_offset.is_none() && id == line.session {
@@ -589,7 +597,9 @@ impl AudioLookup<'_> {
     }
 }
 
+#[derive(Clone)]
 pub struct Transcript {
+    pub pages: Option<Box<pages::Pages>>,
     // If a session changed locally or the index was unavailable, never use
     // a stale indexed candidate set to exclude matches for that session.
     pub revisions: std::collections::HashMap<Uuid, String>,
@@ -614,7 +624,12 @@ impl Transcript {
     // A live packet normally extends the current timeline. If microphone and
     // Discord inference finish out of order, let the archive redo anchor order.
     pub fn append_live(&mut self, line: Line) -> bool {
-        if self.lines.last().is_some_and(|last| last.time >= line.time) {
+        if self
+            .headers()
+            .next_back()
+            .is_some_and(|last| last.time >= line.time)
+            || self.lines.len() == pages::PAGE_SIZE
+        {
             return false;
         }
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == line.session) {
@@ -629,7 +644,9 @@ impl Transcript {
             });
         }
         self.sessions.sort_by_key(Session::sort_key);
-        self.revisions.remove(&line.session);
+        if self.pages.is_none() {
+            self.revisions.remove(&line.session);
+        }
         self.lines.push(line);
         true
     }
@@ -730,9 +747,9 @@ impl Library {
                 return Ok(Some((session.id, path)));
             }
             if session.merged_name.is_some() {
-                for line in transcript.display_rows(Some(session.id)) {
+                for line in transcript.headers().filter(|l| l.session == session.id) {
                     if !transcript.binned.contains(&line.id)
-                        && let Some((path, _)) = lookup.locate(line)?
+                        && let Some((path, _)) = lookup.locate_header(&line)?
                     {
                         return Ok(Some((session.id, path.to_owned())));
                     }

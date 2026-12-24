@@ -6,7 +6,19 @@ impl Desktop {
     }
 
     pub(super) fn play_line_at(&mut self, id: Uuid, relative: f64, cx: &mut Context<Self>) {
-        let Some(line) = self.line(id) else { return };
+        let Some(data) = &self.transcript else {
+            return;
+        };
+        let Some(line) = self
+            .timeline
+            .by_id
+            .get(&id)
+            .and_then(|&i| data.header(i))
+            .filter(|line| line.id == id)
+            .or_else(|| data.headers().find(|line| line.id == id))
+        else {
+            return;
+        };
         let session = line.session;
         if self.live.as_ref().is_some_and(|live| live.id == session) {
             self.error = Some(tr("This recording is still being saved.").into());
@@ -17,13 +29,14 @@ impl Desktop {
             return;
         };
         let result = (|| {
-            let Some((path, offset)) = library.audio_location(line, false)? else {
+            let mut lookup = library.audio_lookup(false);
+            let Some((path, offset)) = lookup.locate_header(&line)? else {
                 return Err(io::Error::other(tr(
                     "No audio recording is available for this entry.",
                 ))
                 .into());
             };
-            Ok((path, offset))
+            Ok((path.to_owned(), offset))
         })();
         if let Some((path, offset)) = self.result(result, cx) {
             self.pause_playback();
@@ -171,14 +184,15 @@ impl Desktop {
         let position = playback.waypoint();
         let mut lookup = library.audio_lookup(false);
         let entries: Vec<_> = data
-            .display_rows(Some(playback.session))
-            .filter(|line| !data.binned.contains(&line.id))
-            .filter_map(|line| {
+            .headers()
+            .enumerate()
+            .filter(|(_, line)| line.session == playback.session && !data.binned.contains(&line.id))
+            .filter_map(|(index, line)| {
                 lookup
-                    .locate(line)
+                    .locate_header(&line)
                     .ok()
                     .flatten()
-                    .map(|(path, offset)| (line, path == playback.path, offset))
+                    .map(|(path, offset)| (index, path == playback.path, offset))
             })
             .collect();
         let current = entries
@@ -191,14 +205,15 @@ impl Desktop {
                     .position(|(_, same_recording, _)| *same_recording)
                     .map(|i| i as i32 - 1)
             });
-        let Some(&(line, _, _)) = current
+        let Some(line) = current
             .map(|index| index + direction)
             .filter(|&index| index >= 0)
             .and_then(|index| entries.get(index as usize))
+            .and_then(|(index, _, _)| data.header(*index))
         else {
             return;
         };
-        let Ok(Some((path, offset))) = lookup.locate(line) else {
+        let Ok(Some((path, offset))) = lookup.locate_header(&line) else {
             return;
         };
         let (session, id) = (line.session, line.id);
@@ -358,10 +373,10 @@ impl Desktop {
         let mut prior: Option<(Uuid, f64)> = None;
         let mut upcoming: Option<(Uuid, f64)> = None;
         for line in data
-            .display_rows(Some(audio.session))
-            .filter(|line| !data.binned.contains(&line.id))
+            .headers()
+            .filter(|line| line.session == audio.session && !data.binned.contains(&line.id))
         {
-            if let Ok(Some((path, offset))) = lookup.locate(line) {
+            if let Ok(Some((path, offset))) = lookup.locate_header(&line) {
                 if path != audio.path {
                     continue;
                 }

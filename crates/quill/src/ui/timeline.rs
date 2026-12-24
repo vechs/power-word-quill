@@ -45,6 +45,7 @@ enum Candidates {
         covered: usize,
     },
     Scan,
+    Paged(HashSet<Uuid>),
 }
 
 #[derive(Default)]
@@ -91,7 +92,8 @@ impl Timeline {
     }
 
     pub(super) fn invalidate_lists(&mut self) {
-        if self.lists.take().is_some() {
+        if self.lists.take().is_some() || matches!(self.candidates, Candidates::Loading(_)) {
+            self.candidates = Candidates::Idle;
             self.dirty = true;
         }
     }
@@ -201,24 +203,41 @@ impl Timeline {
     }
 
     fn consider(&mut self, index: usize, data: &Transcript, references: &ReferenceLibrary) {
-        let line = &data.lines[index];
+        let line = &data.lines[index - data.directory().len()];
         let date = self.session.is_none().then(|| store::day(line.time));
         // Hidden intervening speakers still separate turns under search. Keep
         // that boundary even if the last line before a live append is hidden.
-        self.turn_break |= self
-            .previous
-            .is_none_or(|i| !data.lines[i].shares_panel(line))
-            || self.day != date;
+        self.turn_break |= self.previous.is_none_or(|i| {
+            if let Some(previous) = data.cached(i) {
+                return !previous.shares_panel(line);
+            }
+            // The indexed tail can have been evicted while browsing history.
+            let Some(p) = data.pages.as_ref() else {
+                return true;
+            };
+            let h = &p.directory[i];
+            !p.tail.as_ref().is_some_and(|(id, speaker, actor)| {
+                *id == h.id
+                    && h.session == line.session
+                    && line.foundry.is_none()
+                    && line.speaker == *speaker
+                    && line.actor == *actor
+            })
+        }) || self.day != date;
         self.previous = Some(index);
         if data.binned.contains(&line.id) || !self.matches(index, line, date, data, references) {
             return;
         }
+        self.push_row(index, line.id, date);
+    }
+
+    fn push_row(&mut self, index: usize, id: Uuid, date: Option<chrono::NaiveDate>) {
         let first = std::mem::take(&mut self.turn_break);
         if !first && let Some(previous) = self.rows.last_mut() {
             previous.last = false;
         }
         self.rows.push(Row {
-            id: line.id,
+            id,
             index,
             first,
             last: true,
@@ -237,7 +256,9 @@ impl Timeline {
         self.rows.clear();
         self.by_id.clear();
         self.notes.clear();
-        self.chapters.clear();
+        if !matches!(self.candidates, Candidates::Paged(_)) {
+            self.chapters.clear();
+        }
         self.compiled = (!self.query.is_empty()).then(|| Query::compile(&self.query));
         if self
             .compiled
@@ -258,25 +279,37 @@ impl Timeline {
         self.previous = None;
         self.turn_break = true;
         let Some(data) = data else { return };
-        self.source_len = data.lines.len();
+        self.source_len = data.count();
         for (i, (_, note)) in data.highlights.iter().enumerate() {
             self.notes.entry(note.line).or_default().push(i);
         }
         self.by_id
-            .extend(data.lines.iter().enumerate().map(|(i, l)| (l.id, i)));
+            .extend(data.directory().iter().enumerate().map(|(i, h)| (h.id, i)));
+        self.by_id.extend(
+            data.lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (l.id, i + data.directory().len())),
+        );
         if matches!(self.candidates, Candidates::Loading(_)) {
             return;
         }
-        for line in data.display_rows(self.session) {
-            self.consider(self.by_id[&line.id], data, references);
+        if data.pages.is_some() {
+            self.rebuild_directory(data);
+            self.source_len = data.directory().len();
+            self.append(data, references);
+        } else {
+            for line in data.display_rows(self.session) {
+                self.consider(self.by_id[&line.id], data, references);
+            }
         }
     }
 
     // append_live accepts only new original rows in chronological order. A
     // reload (including out-of-order delivery) invalidates this shortcut.
     fn append(&mut self, data: &Transcript, references: &ReferenceLibrary) {
-        for index in self.source_len..data.lines.len() {
-            let line = &data.lines[index];
+        for index in self.source_len..data.count() {
+            let line = &data.lines[index - data.directory().len()];
             self.by_id.insert(line.id, index);
             if self.session.is_some_and(|id| id != line.session) {
                 continue;
@@ -285,7 +318,7 @@ impl Timeline {
                 self.consider(index, data, references);
             }
         }
-        self.source_len = data.lines.len();
+        self.source_len = data.count();
     }
 }
 
@@ -348,6 +381,14 @@ impl Desktop {
         self.timeline.candidates = Candidates::Scan;
         // A small in-memory search costs less than reopening a campaign index.
         let Some(data) = &self.transcript else { return };
+        if data.pages.is_some() {
+            if let Some(query) =
+                Query::parse(&self.find.applied).filter(|_| !self.find.applied.is_empty())
+            {
+                self.search_directory(query, cx);
+            }
+            return;
+        }
         let covered = data.lines.len();
         if covered < 512 || data.revisions.is_empty() {
             return;
@@ -418,7 +459,12 @@ impl Desktop {
             scroll.remeasure();
             self.review_scroll.remeasure();
         }
-        let count = self.transcript.as_ref().map_or(0, |t| t.lines.len());
+        let count = self.transcript.as_ref().map_or(0, Transcript::count);
+        if (filter_changed || (timeline.dirty && !search.is_empty()))
+            && let Some(pages) = self.transcript.as_mut().and_then(|t| t.pages.as_mut())
+        {
+            pages.clear();
+        }
         if timeline.dirty || filter_changed || count != timeline.source_len {
             let old_len = timeline.rows.len();
             if !timeline.dirty
@@ -455,7 +501,9 @@ impl Desktop {
             }
         }
         if matches!(timeline.candidates, Candidates::Loading(_)) {
-            self.ensure_search_metadata(cx);
+            if self.transcript.as_ref().is_none_or(|t| t.pages.is_none()) {
+                self.ensure_search_metadata(cx);
+            }
             return;
         }
         if let Some(target) = self.jump_target.take() {
@@ -470,6 +518,7 @@ impl Desktop {
         }
         timeline.follow_pending = false;
         self.ensure_search_metadata(cx);
+        self.request_pages(self.transcript_scroll.logical_scroll_top().item_ix, cx);
     }
 }
 
@@ -487,6 +536,7 @@ mod tests {
 
     fn archive(lines: Vec<Line>) -> Transcript {
         Transcript {
+            pages: None,
             lines,
             sessions: vec![],
             binned: Default::default(),
@@ -788,3 +838,9 @@ mod tests {
         assert_eq!(timeline.rows[0].index, 1);
     }
 }
+
+#[cfg(test)]
+#[path = "page_bench.rs"]
+mod page_bench;
+#[path = "viewport.rs"]
+mod viewport;
