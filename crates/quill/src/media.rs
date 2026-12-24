@@ -1559,28 +1559,7 @@ fn record(
             .processing
             .source(source.mic())
             .detection_level(rms);
-        if source.mic() {
-            mic_seen = block.instant;
-            mic_buffers_until = block.instant + Duration::from_millis(650);
-            if mic_error {
-                let _ = events.send(Event::MicrophoneError(None));
-                mic_error = false;
-            }
-            if rms >= quill_core::speech::threshold(true) {
-                mic_voice_until = Instant::now() + Duration::from_millis(310);
-            }
-            let voice = Instant::now() < mic_voice_until;
-            if last_mic_voice != Some(voice) {
-                last_mic_voice = Some(voice);
-                let _ = events.send(Event::Microphone(voice));
-            }
-        }
-        if !source.mic() && rms >= quill_core::speech::threshold(false) {
-            remote_voice_until = block.instant + Duration::from_millis(800);
-        }
-        if !source.mic() && activity.suppress_remote(&plan.settings) {
-            rms = 0.;
-        }
+        let suppressed = !source.mic() && activity.suppress_remote(&plan.settings);
         let packet = gates[index].ingest(
             &block.samples,
             position,
@@ -1590,9 +1569,32 @@ fn record(
             } else {
                 &activity.names
             },
-            rms,
+            if suppressed { 0. } else { rms },
             !activity.names.is_empty(),
         );
+        if source.mic() {
+            mic_seen = block.instant;
+            mic_buffers_until = block.instant + Duration::from_millis(650);
+            if mic_error {
+                let _ = events.send(Event::MicrophoneError(None));
+                mic_error = false;
+            }
+            if gates[index].last_block_voiced()
+                || (spatial && rms >= quill_core::speech::threshold(true))
+            {
+                mic_voice_until = Instant::now() + Duration::from_millis(310);
+            }
+            let voice = Instant::now() < mic_voice_until;
+            if last_mic_voice != Some(voice) {
+                last_mic_voice = Some(voice);
+                let _ = events.send(Event::Microphone(voice));
+            }
+        }
+        if !source.mic()
+            && (gates[index].last_block_voiced() || rms >= quill_core::speech::threshold(false))
+        {
+            remote_voice_until = block.instant + Duration::from_millis(800);
+        }
         if spatial {
             room_activity = activity;
         }

@@ -1,10 +1,24 @@
-"""Collect bundled crate notices from the desktop dependency graph for the requested target."""
+"""Collect source acknowledgements and crate notices for the requested desktop target."""
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def write_credits(destination):
+    # Both projects use exactly the same MIT terms as PWQ, with their own attribution.
+    template = (ROOT / "LICENSE.md").read_text(encoding="utf-8")
+    credits = json.loads((ROOT / "crates/quill/assets/acknowledgements.json").read_text(encoding="utf-8"))
+    destination.mkdir(exist_ok=True, parents=True)
+    for credit in credits:
+        if credit["license"] == "MIT":
+            text = template.replace(template.splitlines()[2], credit["copyright"], 1)
+            (destination / (credit["name"] + ".txt")).write_bytes(text.encode("utf-8"))
 
 
 def desktop_dependencies(metadata):
@@ -25,7 +39,7 @@ def desktop_dependencies(metadata):
 
 def collect(metadata, destination):
     dependencies = desktop_dependencies(metadata)
-    destination.mkdir(exist_ok=True, parents=True)
+    write_credits(destination)
     packages = []
     for crate in metadata["packages"]:
         if crate["source"] is None or crate["id"] not in dependencies:
@@ -50,6 +64,9 @@ def collect(metadata, destination):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--notices":
+        write_credits(Path(sys.argv[2]))
+        sys.exit(0)
     # Read bytes directly to avoid legacy Windows PowerShell pipeline encoding.
     metadata = json.loads(subprocess.check_output([
         os.environ.get("CARGO", "cargo"), "metadata", "--locked",

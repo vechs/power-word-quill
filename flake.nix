@@ -61,7 +61,7 @@
             root = ./.;
             fileset = lib.fileset.unions [
               ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./clippy.toml
-              ./crates ./platform/linux/pipewire ./vendor/gpui
+              ./crates ./LICENSE.md ./scripts/package-rust-licenses.py ./platform/linux/pipewire ./vendor/gpui
             ];
           };
           cargoBuildFlags = [ "-p" "power-word-quill" ];
@@ -77,6 +77,7 @@
           buildFeatures = [ "power-word-quill/live-whisper" ];
           checkFeatures = [ "power-word-quill/live-whisper" ];
           postInstall = ''
+            ${pkgs.python3}/bin/python3 scripts/package-rust-licenses.py --notices "$out/share/licenses/power-word-quill"
             install -Dm644 crates/quill/assets/power-word-quill.svg "$out/share/icons/hicolor/scalable/apps/power-word-quill.svg"
             install -Dm644 crates/quill/assets/local.callnotes.discord.desktop "$out/share/applications/local.callnotes.discord.desktop"
             bash platform/linux/pipewire/build-frames.sh "$TMPDIR/frames"

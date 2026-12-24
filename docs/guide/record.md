@@ -14,6 +14,10 @@ Set **Settings → Audio → Whisper → Transcription** and save before recordi
 
 All three use the bundled English model by default. Deferred can help if games and voice chat already occupy the GPU. The temporary speech queue needs extra disk space. An interruption can lose pending transcription work even when the [recorded tracks are recoverable](playback.md#recover-after-an-interruption). Times in the transcript and JSONL refer to when people spoke, including in Deferred mode.
 
+## How phrases are detected
+
+Each input has its own local speech detector. Power Word Quill checks audio level and uses Earshot to pick up softer speech and brief replies. A normal pause of half a second ends a phrase. After five seconds, a shorter breath can end it too. Continuous speech can run to seven seconds before the app cuts the phrase for transcription. These decisions leave the saved recording unchanged.
+
 ## Make a solo test
 
 From the arrow beside **Capture**, choose **Transcribe microphone only**. Speak for a few seconds and pause. Your words should appear under **You** using the same capture and transcription path as a Discord session. Test entries are saved in history, just like a call.

@@ -1,10 +1,58 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 const RATE: usize = 16_000;
+const NORMAL_MIN: usize = RATE / 5;
+const SHORT_MIN: usize = RATE * 80 / 1000;
+
+// One continuous detector per source. Desktop packets contain 320 samples,
+// whereas Earshot expects 256. Never pad, discard or replay a partial frame.
+struct VoiceEvidence {
+    detector: Box<earshot::Detector>,
+    frame: [f32; earshot::FRAME_SIZE],
+    used: usize,
+}
+
+impl Default for VoiceEvidence {
+    fn default() -> Self {
+        Self {
+            detector: earshot::Detector::default_boxed(),
+            frame: [0.; earshot::FRAME_SIZE],
+            used: 0,
+        }
+    }
+}
+
+impl VoiceEvidence {
+    fn detects(&mut self, mut samples: &[f32]) -> bool {
+        let mut voice = false;
+        while !samples.is_empty() {
+            let take = samples.len().min(self.frame.len() - self.used);
+            self.frame[self.used..self.used + take].copy_from_slice(&samples[..take]);
+            samples = &samples[take..];
+            self.used += take;
+            if self.used == self.frame.len() {
+                voice |= self.detector.predict(self.frame.as_slice()).as_f32() >= 0.75;
+                self.used = 0;
+            }
+        }
+        voice
+    }
+}
+
+// Prefer a breath near six seconds, with bounded latency for continuous voices.
+fn phrase_complete(samples: usize, silence: usize) -> bool {
+    silence >= RATE / 2
+        || (samples >= 5 * RATE && silence >= RATE / 5)
+        || (samples >= 6 * RATE && silence >= RATE / 10)
+        || samples >= 7 * RATE
+}
 
 /// Accumulates voiced samples for one input source.
 #[derive(Default)]
 pub struct SpeechGate {
+    evidence: VoiceEvidence,
+    last_voiced: bool,
+    confirmed: usize,
     lead: Vec<f32>,
     speech: Vec<f32>,
     start: f64,
@@ -42,6 +90,11 @@ pub struct SpeechPacket {
 debug_summary!(SpeechPacket, "metadata" => metadata, "samples" => samples.len());
 
 impl SpeechGate {
+    /// Whether the most recently ingested block contributed to voice activity.
+    pub fn last_block_voiced(&self) -> bool {
+        self.last_voiced
+    }
+
     /// Feed a block and its synchronized activity, returning a completed phrase if ready.
     pub fn ingest(
         &mut self,
@@ -52,10 +105,15 @@ impl SpeechGate {
         rms: f32,
         remote_present: bool,
     ) -> Option<SpeechPacket> {
-        let voiced = rms >= threshold(microphone);
+        // Retain the RMS path for unfamiliar voices and overlapping speech.
+        // A muted or excluded block must never be rescued by the detector.
+        let level = threshold(microphone);
+        let confirmed = self.evidence.detects(samples) && rms >= level * 0.1;
+        let voiced = rms >= level || confirmed;
+        self.last_voiced = voiced;
         let previous = if voiced
             && !microphone
-            && self.voiced >= 3_200
+            && (self.voiced >= NORMAL_MIN || self.confirmed >= SHORT_MIN)
             && self.durations.len() == 1
             && names.len() == 1
             && names.iter().all(|name| !self.durations.contains_key(name))
@@ -71,6 +129,9 @@ impl SpeechGate {
                 self.speech = std::mem::take(&mut self.lead);
             }
             self.voiced += samples.len();
+            if confirmed {
+                self.confirmed += samples.len();
+            }
             if microphone && !remote_present {
                 self.mic_without_discord += samples.len();
             }
@@ -87,7 +148,7 @@ impl SpeechGate {
             self.silence += samples.len();
         }
         self.speech.extend_from_slice(samples);
-        if self.silence >= 8_000 || self.speech.len() >= 6 * RATE {
+        if phrase_complete(self.speech.len(), self.silence) {
             return self.finish(microphone).or(previous);
         }
         previous
@@ -100,12 +161,18 @@ impl SpeechGate {
         let silence = std::mem::take(&mut self.silence);
         let durations = std::mem::take(&mut self.durations);
         let mut samples = std::mem::take(&mut self.speech);
-        if voiced < 3_200 {
+        let evidence = std::mem::take(&mut self.confirmed);
+        let minimum = if voiced < NORMAL_MIN && evidence >= SHORT_MIN {
+            SHORT_MIN
+        } else {
+            NORMAL_MIN
+        };
+        if voiced < minimum {
             return None;
         }
         samples.truncate(samples.len().saturating_sub(silence.saturating_sub(2_400)));
         let speaker = if microphone {
-            if mic_without_discord >= 3_200 {
+            if mic_without_discord >= minimum {
                 "You"
             } else {
                 "Microphone"
@@ -140,6 +207,73 @@ pub fn threshold(microphone: bool) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserves_partial_detector_frames_and_excludes_muted_blocks() {
+        let mut gate = SpeechGate::default();
+        for i in 0..4 {
+            assert!(gate
+                .ingest(
+                    &[0.1; 320],
+                    i as f64 * 0.02,
+                    true,
+                    &BTreeSet::new(),
+                    0.,
+                    false
+                )
+                .is_none());
+            assert!(!gate.last_block_voiced());
+            assert_eq!(gate.evidence.used, ((i + 1) * 320) % earshot::FRAME_SIZE);
+        }
+        assert!(gate.finish(true).is_none());
+    }
+
+    #[test]
+    fn short_replies_need_neural_evidence_and_do_not_lower_the_next_threshold() {
+        let mut gate = SpeechGate {
+            confirmed: SHORT_MIN,
+            ..Default::default()
+        };
+        let names = BTreeSet::new();
+        gate.ingest(&[0.1; SHORT_MIN], 0., true, &names, 0.1, false);
+        let reply = gate.finish(true).expect("brief reply");
+        assert_eq!(reply.metadata.speaker, "You");
+        assert_eq!(reply.samples.len(), SHORT_MIN);
+        assert_eq!(gate.confirmed, 0);
+        gate.ingest(&[0.; SHORT_MIN], 1., true, &names, 0.1, false);
+        assert!(gate.finish(true).is_none());
+    }
+
+    #[test]
+    fn waits_for_a_breath_and_preserves_next_speaker_and_clock() {
+        let mut gate = SpeechGate::default();
+        let first = BTreeSet::from(["Robin".to_owned()]);
+        let next = BTreeSet::from(["Taylor".to_owned()]);
+        for i in 0..300 {
+            assert!(gate
+                .ingest(&[0.1; 320], i as f64 * 0.02, false, &first, 0.1, false)
+                .is_none());
+        }
+        let packet = gate
+            .ingest(&[0.; 1600], 6., false, &first, 0., false)
+            .expect("100 ms pause");
+        assert_eq!(packet.metadata.speaker_counts["Robin"], RATE * 6);
+        assert_eq!(packet.samples.len(), RATE * 6 + 1600);
+        gate.ingest(&[0.1; 3200], 6.1, false, &next, 0.1, false);
+        let second = gate.finish(false).expect("new speaker");
+        assert_eq!(second.metadata.time, 6.1);
+        assert_eq!(second.metadata.speaker, "Taylor");
+    }
+
+    #[test]
+    fn early_cuts_require_a_longer_pause_and_continuous_speech_is_bounded() {
+        assert!(!phrase_complete(4 * RATE, RATE / 5));
+        assert!(phrase_complete(5 * RATE, RATE / 5));
+        assert!(!phrase_complete(5 * RATE, RATE / 10));
+        assert!(!phrase_complete(7 * RATE - 1, 0));
+        assert!(phrase_complete(7 * RATE, 0));
+        assert!(phrase_complete(RATE, RATE / 2));
+    }
 
     #[test]
     fn role_timing_excludes_the_audio_lead_in() {

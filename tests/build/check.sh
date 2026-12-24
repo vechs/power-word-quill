@@ -12,6 +12,7 @@ version=$("$python" scripts/release-version.py | tr -d '\r')
 mkdir -p .build
 scratch=$(mktemp -d .build/check-package.XXXXXX)
 trap 'rm -rf "$scratch"' EXIT
+"$python" scripts/package-rust-licenses.py --notices "$scratch/expected"
 check_digest() {
     # Only hash the expected archive, even when validating downloaded artifacts.
     "$python" - "$dist" "$1" <<'PYTHON'
@@ -63,6 +64,9 @@ if set(access) != {"microphone"} or not isinstance(access["microphone"], bool):
     raise SystemExit("Invalid microphone permission response")
 '
     cmp crates/quill/assets/PowerWordQuill.icns "$app/Contents/Resources/PowerWordQuill.icns"
+    for notice in "$scratch/expected"/{Handy,Earshot}.txt; do
+        cmp "$notice" "$app/Contents/Resources/Licenses/${notice##*/}"
+    done
     for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/power-word-quill-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
         [[ $(lipo -archs "$binary") == arm64 ]] || { echo "Expected only arm64 in $binary" >&2; exit 1; }
     done
@@ -146,6 +150,9 @@ PYTHON
         fi
     done
     cmp crates/quill/assets/power-word-quill.svg "$pkg/power-word-quill.svg"
+    for notice in "$scratch/expected"/{Handy,Earshot}.txt; do
+        cmp "$notice" "$pkg/licenses/${notice##*/}"
+    done
     cmp crates/quill/assets/local.callnotes.discord.desktop "$pkg/local.callnotes.discord.desktop"
     "$python" scripts/whisper-models.py --verify "$pkg/models"
     executable="$pkg/power-word-quill"
@@ -187,6 +194,8 @@ with ZipFile(Path(dist) / f"{name}.zip") as archive:
         licenses.append("LLVM")
     for license in licenses:
         assert archive.read(f"{name}/licenses/{license}.txt"), license
+    for notice in ["Handy.txt", "Earshot.txt"]:
+        assert archive.read(f"{name}/licenses/{notice}") == (Path(scratch) / "expected" / notice).read_bytes(), notice
 PYTHON
     "$python" scripts/whisper-models.py --verify "$dist/$name.zip"
     executable="$scratch/$name/power-word-quill.exe"
