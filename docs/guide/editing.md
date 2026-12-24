@@ -45,7 +45,11 @@ Shift-click an entry, hold its text for half a second or choose **Transcript act
 
 ## Merge transcript entries and undo changes
 
-In **Multi-Select**, select two or more consecutive entries and choose **Merge**. They must share a session, speaker, actor, classification and source recording. A search cannot hide intervening speech to make a selection contiguous. The first entry keeps its timestamp and playback position. Power Word Quill joins fragments locally, smoothing spaces and punctuation at the boundaries. For example, “Tickets.”, “and...” and “confirmations that we printed for the trip.” become “Tickets and confirmations that we printed for the trip.” Double-click to refine the result.
+In **Multi-Select**, select two or more consecutive entries and choose **Merge** or press **M**. You can also Shift-drag a waveform range and press **M**. Multi-Select takes priority when both selections exist. They must share a session, speaker, actor, classification and source recording. A search cannot hide intervening speech to make a selection contiguous. The first entry keeps its timestamp and playback position. Power Word Quill joins fragments locally, smoothing spaces and punctuation at the boundaries. For example, “Tickets.”, “and...” and “confirmations that we printed for the trip.” become “Tickets and confirmations that we printed for the trip.” Double-click to refine the result.
+
+Outside text fields, **⌘Z** on macOS or **Ctrl+Z** on Linux and Windows undoes the most recent split, trim, merge or single-entry edit. Redo with **⌘⇧Z** on macOS or **Ctrl+Shift+Z** or **Ctrl+Y** on Linux and Windows. In a selected session, these keys follow that session’s edits. **All sessions** follows edit order across sessions. A new edit clears redo for its session. Zooming and seeking leave this history alone.
+
+Power Word Quill remembers the shortcut history in memory while you work in a campaign. Switching campaigns or quitting clears that history. The session journal preserves earlier revisions, including undo and redo corrections.
 
 Open **Revision History** on the resulting entry and choose **Undo** to bring the fragments back. You can also redo the change or restore a specific saved version. For grouped speaker and actor changes, **Undo group** applies within the session and checks for later edits first. History reflects the versions saved in the session journal.
 

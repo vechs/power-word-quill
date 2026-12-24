@@ -715,7 +715,10 @@ impl Desktop {
                         )))
                         .child(
                             tool_button("listen-rewhisper", "play.svg", tr("Play entry")).on_click(
-                                cx.listener(move |v, _, _, cx| v.play_line_at(id, relative, cx)),
+                                cx.listener(move |v, _, window, cx| {
+                                    window.focus(&v.focus, cx);
+                                    v.play_line_at(id, relative, cx);
+                                }),
                             ),
                         )
                         .child(button("accept-rewhisper", title).on_click(

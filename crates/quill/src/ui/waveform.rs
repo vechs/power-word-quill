@@ -214,6 +214,44 @@ impl Waveform {
         self.range.filter(|(a, b)| self.looping && b - a >= 0.15)
     }
 
+    pub(super) fn will_resume(&self) -> bool {
+        self.resume_scroll
+            || self
+                .drag
+                .is_some_and(|d| matches!(d.gesture, Gesture::Scrub) && d.resume)
+    }
+
+    // Seeking suspends the player. A user pause must cancel that pending
+    // restart, without discarding the playhead or the delayed transcript jump.
+    pub(super) fn toggle_pending_resume(&mut self) -> bool {
+        if let Some(drag) = &mut self.drag
+            && matches!(drag.gesture, Gesture::Scrub)
+        {
+            drag.resume = !drag.resume;
+            return true;
+        }
+        std::mem::take(&mut self.resume_scroll)
+    }
+
+    fn selected_range(&self) -> Option<(f64, f64)> {
+        self.range.filter(|(a, b)| self.drag.is_none() && a < b)
+    }
+
+    // Both lanes are highlighted. Include every intersecting clip, even a long
+    // one that started off screen, but never one just touching a boundary.
+    fn selected_clips(&self) -> BTreeSet<Uuid> {
+        let Some((start, end)) = self.selected_range() else {
+            return BTreeSet::new();
+        };
+        let first = self.latest_end.partition_point(|&t| t <= start);
+        self.segments[first..]
+            .iter()
+            .take_while(|s| s.start < end)
+            .filter(|s| s.end > start && s.end > s.start)
+            .map(|s| s.id)
+            .collect()
+    }
+
     pub(super) fn reset_seek(&mut self) {
         self.drag = None;
         self.scroll_task = None;
@@ -321,6 +359,41 @@ impl Desktop {
         }
     }
 
+    pub(super) fn merge_highlighted(&mut self, cx: &mut Context<Self>) {
+        if self.selection.active() {
+            self.merge_selection(cx);
+        } else {
+            self.merge_wave_range(cx);
+        }
+    }
+
+    fn merge_wave_range(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = &self.playback else { return };
+        let session = p.session;
+        if self.live.as_ref().is_some_and(|l| l.id == session)
+            || self.session.is_some_and(|id| id != session)
+            || p.wave.selected_range().is_none()
+        {
+            return;
+        }
+        let ids = p.wave.selected_clips();
+        if ids.len() < 2 {
+            self.error = Some(tr("Select two or more entries.").into());
+            cx.notify();
+            return;
+        }
+        if let Some(id) = self.merge_entries(Some(session), &ids, cx) {
+            self.pause_playback();
+            if let Some(p) = &mut self.playback {
+                p.wave.reset_seek();
+                p.wave.selected = Some(id);
+                if let Some(seg) = p.wave.segments.iter().find(|seg| seg.id == id) {
+                    p.position = seg.start;
+                }
+            }
+        }
+    }
+
     fn apply_wave_edit(
         &mut self,
         seg: Segment,
@@ -358,9 +431,10 @@ impl Desktop {
             end,
             split.then_some(seg.end.min(p.duration)),
         );
-        let Some(id) = self.result(result, cx) else {
+        let Some((id, edit)) = self.result(result, cx) else {
             return;
         };
+        self.record_revision(edit);
         self.error = None;
         self.reload(cx);
         if let Some(p) = &mut self.playback {
@@ -487,6 +561,7 @@ impl Desktop {
         &mut self,
         event: &gpui::ScrollEvent,
         bounds: Bounds<Pixels>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.dialog.is_some() || self.review_queue.is_some() {
@@ -495,6 +570,7 @@ impl Desktop {
         let Some(action) = Wheel::from_delta(event.delta, event.modifiers.shift) else {
             return;
         };
+        window.focus(&self.focus, cx);
         cx.stop_propagation();
         let dx = match action {
             Wheel::Zoom(factor) => {
@@ -786,7 +862,7 @@ impl Desktop {
         let at = p.waypoint();
         let detail = wave.view(at, p.duration);
         let active = wave.active(at, None);
-        let range = wave.range.filter(|(a, b)| b - a >= 0.15);
+        let range = wave.selected_range();
         let bounds = Rc::new(Cell::new(Bounds::default()));
         let measure = Rc::clone(&bounds);
         let mut panel = div()
@@ -811,7 +887,7 @@ impl Desktop {
                     cx.notify();
                 }
             }))
-            .on_scroll(cx.listener(move |v, e, _, cx| v.scroll_wave(e, bounds.get(), cx)));
+            .on_scroll(cx.listener(move |v, e, w, cx| v.scroll_wave(e, bounds.get(), w, cx)));
         if open {
             let mut tools = div()
                 .flex()
@@ -835,7 +911,8 @@ impl Desktop {
                 tools = tools.child(
                     button(("wave-zoom", usize::from(factor > 1.)), name)
                         .aria_label(title)
-                        .on_click(cx.listener(move |v, _, _, cx| {
+                        .on_click(cx.listener(move |v, _, w, cx| {
+                            w.focus(&v.focus, cx);
                             if let Some(p) = &mut v.playback {
                                 p.wave.zoom(p.waypoint(), p.duration, factor, None);
                                 cx.notify();
@@ -847,27 +924,43 @@ impl Desktop {
                 tools = tools
                     .child(label(format!("{} – {}", stamp(start), stamp(end))))
                     .child(
-                        button("wave-loop", tr("Loop"))
-                            .when(wave.looping, |b| b.text_color(color(ACCENT)))
-                            .on_click(cx.listener(move |v, _, w, cx| {
+                        tool_button("wave-merge", "merge.svg", tr("Merge")).on_click(cx.listener(
+                            |v, _, w, cx| {
                                 w.focus(&v.focus, cx);
-                                let enable = v.playback.as_ref().is_some_and(|p| !p.wave.looping);
-                                if let Some(p) = &mut v.playback {
-                                    p.wave.looping = enable;
-                                }
-                                if enable {
-                                    v.pause_playback();
-                                    if let Some(p) = &mut v.playback {
-                                        p.position = start;
-                                    }
-                                    v.toggle_playback(cx);
-                                }
-                                cx.notify();
-                            })),
+                                v.merge_wave_range(cx);
+                            },
+                        )),
                     )
-                    .child(button("wave-review", tr("Rewhisper range")).on_click(
-                        cx.listener(move |v, _, _, cx| v.rewhisper_range(start, end, cx)),
-                    ));
+                    .when(end - start >= 0.15, |tools| {
+                        tools.child(
+                            button("wave-loop", tr("Loop"))
+                                .when(wave.looping, |b| b.text_color(color(ACCENT)))
+                                .on_click(cx.listener(move |v, _, w, cx| {
+                                    w.focus(&v.focus, cx);
+                                    let enable =
+                                        v.playback.as_ref().is_some_and(|p| !p.wave.looping);
+                                    if let Some(p) = &mut v.playback {
+                                        p.wave.looping = enable;
+                                    }
+                                    if enable {
+                                        v.pause_playback();
+                                        if let Some(p) = &mut v.playback {
+                                            p.position = start;
+                                        }
+                                        v.toggle_playback(cx);
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(
+                        button("wave-review", tr("Rewhisper range")).on_click(cx.listener(
+                            move |v, _, w, cx| {
+                                w.focus(&v.focus, cx);
+                                v.rewhisper_range(start, end, cx)
+                            },
+                        )),
+                    );
             } else {
                 tools = tools.child(
                     label(if wave.failed {
@@ -879,11 +972,15 @@ impl Desktop {
                 );
             }
             tools = tools.child(div().flex_1()).child(
-                button(
+                tool_button(
                     "wave-pin",
+                    "pin.svg",
                     if wave.pinned { tr("Unpin") } else { tr("Pin") },
                 )
-                .on_click(cx.listener(|v, _, _, cx| {
+                .aria_selected(wave.pinned)
+                .when(wave.pinned, |b| b.bg(color(SELECTED)))
+                .on_click(cx.listener(|v, _, w, cx| {
+                    w.focus(&v.focus, cx);
                     if let Some(p) = &mut v.playback {
                         p.wave.pinned = !p.wave.pinned;
                         cx.notify();
@@ -902,6 +999,56 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_uses_both_lanes_and_only_strictly_overlapping_clips() {
+        let clip = |id, start, end, lane| Segment {
+            id: Uuid::from_u128(id),
+            start,
+            end,
+            lane,
+        };
+        let mut wave = Waveform::default();
+        wave.set_segments(vec![
+            clip(1, 0., 6., 0),
+            clip(2, 1., 2., 1),
+            clip(3, 2., 2.8, 1),
+            clip(4, 2.8, 4., 1),
+            clip(5, 4., 5., 1),
+        ]);
+        wave.range = Some((2., 4.));
+        assert_eq!(wave.selected_clips(), [1, 3, 4].map(Uuid::from_u128).into());
+        wave.range = Some((2.79, 2.81));
+        assert_eq!(wave.selected_clips(), [1, 3, 4].map(Uuid::from_u128).into());
+        wave.range = Some((5., 5.));
+        assert!(wave.selected_clips().is_empty());
+        wave.reset_seek();
+        assert!(wave.selected_range().is_none());
+    }
+
+    #[test]
+    fn pause_during_scrubbing_cancels_the_automatic_restart() {
+        let mut wave = Waveform::default();
+        wave.resume_scroll = true;
+        assert!(wave.will_resume());
+        assert!(wave.toggle_pending_resume());
+        assert!(!wave.will_resume());
+        // A second press must now reach the actual player.
+        assert!(!wave.toggle_pending_resume());
+        wave.drag = Some(Drag {
+            origin: px(0.),
+            bounds: Bounds::default(),
+            view: View::around(0., 30., 60.),
+            gesture: Gesture::Scrub,
+            resume: true,
+        });
+        assert!(wave.toggle_pending_resume());
+        assert!(!wave.will_resume());
+        assert!(wave.toggle_pending_resume());
+        assert!(wave.will_resume());
+        wave.reset_seek();
+        assert!(!wave.will_resume());
+    }
 
     #[test]
     fn wheel_zooms_and_shift_pans_on_both_platform_axis_conventions() {

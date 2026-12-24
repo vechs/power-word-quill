@@ -25,6 +25,10 @@ impl Selection {
         self.ids.contains(&id)
     }
 
+    pub(super) fn ids(&self) -> &BTreeSet<Uuid> {
+        &self.ids
+    }
+
     fn begin(&mut self, id: Uuid) {
         if self.active() {
             return;

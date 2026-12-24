@@ -316,6 +316,33 @@ struct Entry<'a> {
     speaker: String,
 }
 
+// The mark is stored in UTF-16. Resolve it against the current text before
+// using the first overlapping word's clip-relative time. Untimed clips and
+// quotes that can't be relocated safely still have an entry waypoint.
+fn highlight_location(
+    library: &Library,
+    line: &Line,
+    mark: &store::Highlight,
+) -> StorageResult<(PathBuf, f64)> {
+    let Some((path, offset)) = library.audio_location(line, false)? else {
+        return Err(io::Error::other(tr("No audio recording is available for this entry.")).into());
+    };
+    let word = mark.bytes(line).and_then(|range| {
+        let mut tail = line.text.as_str();
+        for word in &line.words {
+            tail = tail.trim_start().strip_prefix(&word.text)?;
+            if line.text.len() - tail.len() > range.start {
+                return Some(word);
+            }
+        }
+        None
+    });
+    Ok((
+        path,
+        offset + word.map_or(0., |w| w.start_ms as f64 / 1000.),
+    ))
+}
+
 impl View {
     fn order(&self, entries: &mut [Entry<'_>]) {
         entries.sort_by(|a, b| {
@@ -340,22 +367,68 @@ impl View {
 }
 
 impl Desktop {
-    fn open_note(&mut self, session: Uuid, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(campaign), Some(data)) = (self.active, self.transcript.as_ref()) else {
-            return;
-        };
-        let Some((_, mark)) = data
+    fn highlight_source(&self, session: Uuid, id: Uuid) -> Option<(&Line, &store::Highlight)> {
+        let data = self.transcript.as_ref()?;
+        let (_, mark) = data
             .highlights
             .iter()
-            .find(|(s, h)| *s == session && h.id == id)
+            .find(|(s, h)| *s == session && h.id == id)?;
+        let line = self.line(mark.line)?;
+        (line.session == session && !data.binned.contains(&line.id)).then_some((line, mark))
+    }
+
+    fn jump_to_highlight(&mut self, session: Uuid, id: Uuid, cx: &mut Context<Self>) {
+        let (Some(library), Some((line, mark))) =
+            (self.library(), self.highlight_source(session, id))
         else {
             return;
         };
-        let Some(quote) = self
-            .line(mark.line)
-            .filter(|l| l.session == session && !data.binned.contains(&l.id))
-            .and_then(|l| mark.excerpt(l))
+        if self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.id == session || Some(live.id) == line.audio_session_id)
+        {
+            self.error = Some(tr("This recording is still being saved.").into());
+            cx.notify();
+            return;
+        }
+        let target = line.id;
+        // All Sessions can omit a merged copy of an already visible original.
+        let switch = match self.session {
+            Some(current) => current != session,
+            None => line.origin_line_id.is_some(),
+        };
+        let location = highlight_location(&library, line, mark);
+        let Some((path, offset)) = self.result(location, cx) else {
+            cx.notify();
+            return;
+        };
+        let playing = self.player.is_some();
+        self.pause_playback();
+        if switch {
+            self.session = Some(session);
+            self.selection = Default::default();
+            self.load_cast(None, cx);
+        }
+        self.set_recording(session, path, cx);
+        self.seek_recording(offset);
+        if let Some(playback) = &mut self.playback {
+            playback.wave.selected = Some(target);
+        }
+        self.page = Page::Transcript;
+        self.jump_to_entry(target, cx);
+        if playing {
+            self.toggle_playback(cx);
+        }
+    }
+
+    fn open_note(&mut self, session: Uuid, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(campaign), Some((line, mark))) =
+            (self.active, self.highlight_source(session, id))
         else {
+            return;
+        };
+        let Some(quote) = mark.excerpt(line) else {
             return;
         };
         let text = field(mark.note.as_deref().unwrap_or_default(), cx);
@@ -613,6 +686,18 @@ impl Desktop {
                     )
                     .child(
                         tool_button(
+                            SharedString::from(format!("jump-highlight-{session}-{id}")),
+                            "jump.svg",
+                            tr("Jump to playback position"),
+                        )
+                        .on_click(cx.listener(move |v, _, window, cx| {
+                            cx.stop_propagation();
+                            window.focus(&v.focus, cx);
+                            v.jump_to_highlight(session, id, cx);
+                        })),
+                    )
+                    .child(
+                        tool_button(
                             SharedString::from(id.to_string()),
                             "remove.svg",
                             tr("Remove highlight"),
@@ -652,6 +737,49 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn highlight_seeks_the_marked_word_on_the_original_recording() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = Library {
+            folder: dir.path().join(".callnotes"),
+        };
+        let source = Uuid::new_v4();
+        let package = library.package(source)?;
+        let path = package.join("recording.wav");
+        store::write(&package.join("recording-start.json"), &100.)?;
+        std::fs::write(&path, b"sample")?;
+        let mut line: Line = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "session": Uuid::new_v4(), "sessionStart": 100.,
+            "audioSessionID": source, "recordingOffset": 3.25, "time": 152.,
+            "speaker": "Taylor", "source": "Discord", "text": "🌊 tide  tide",
+            "words": [
+                {"text":"🌊", "start_ms":0, "end_ms":100, "confidence":1.},
+                {"text":"tide", "start_ms":100, "end_ms":350, "confidence":1.},
+                {"text":"tide", "start_ms":500, "end_ms":850, "confidence":1.}
+            ]
+        }))?;
+        let mut mark = store::Highlight {
+            id: Uuid::new_v4(),
+            line: line.id,
+            location: 9,
+            length: 4,
+            quote: Some("tide".into()),
+            note: None,
+            colour: None,
+        };
+        assert_eq!(highlight_location(&library, &line, &mark)?, (path, 3.75));
+        mark.location = 0; // Ambiguous repeated quote after an edit.
+        assert_eq!(highlight_location(&library, &line, &mark)?.1, 3.25);
+        mark.location = 9;
+        line.words.clear();
+        assert_eq!(highlight_location(&library, &line, &mark)?.1, 3.25);
+        line.recording_offset = None;
+        assert_eq!(highlight_location(&library, &line, &mark)?.1, 52.);
+        line.audio_session_id = None;
+        assert!(highlight_location(&library, &line, &mark).is_err());
+        Ok(())
+    }
+
     #[test]
     fn grouping_orders_sessions_before_timestamps_and_reverses_consistently() {
         let sessions = [1_u128, 2].map(|n| store::Session {

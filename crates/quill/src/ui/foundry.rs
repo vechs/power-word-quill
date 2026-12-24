@@ -539,7 +539,8 @@ impl Desktop {
                         row.child(
                             button(SharedString::from(format!("play-foundry-{id}")), "▶")
                                 .aria_label(tr("Play recording at this event"))
-                                .on_click(cx.listener(move |v, _, _, cx| {
+                                .on_click(cx.listener(move |v, _, window, cx| {
+                                    window.focus(&v.focus, cx);
                                     v.play_line(id, cx);
                                 })),
                         )

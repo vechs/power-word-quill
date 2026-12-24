@@ -1,0 +1,328 @@
+//! Inline completions leave focus, normal typing and IME composition in Find.
+use super::*;
+use gpui::{ScrollStrategy, UniformListScrollHandle};
+use quill_core::search::Query;
+
+#[derive(Default)]
+pub(super) struct Find {
+    pub(super) applied: String,
+    delay: Option<Task<()>>,
+    options: Vec<(String, String)>,
+    start: usize,
+    selected: Option<usize>,
+    scroll: UniformListScrollHandle,
+}
+
+// Work on the final unquoted term only. Completing a name must never replace a
+// preceding condition or text to the right of the caret.
+fn term(input: &str) -> Option<(&str, usize, &str)> {
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, c) in input.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if quoted && c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            quoted = !quoted;
+        } else if !quoted && (c.is_whitespace() || matches!(c, '(' | ')')) {
+            start = i + c.len_utf8();
+        }
+    }
+    let (field, value) = input[start..].trim_start_matches('-').split_once(':')?;
+    if quoted || value.contains('"') {
+        return None;
+    }
+    Some((field, input.len() - value.len(), value))
+}
+
+impl Desktop {
+    fn values(&self, field: &str) -> Vec<(String, String)> {
+        let mut rows = Vec::new();
+        let mut add = |value: &str, label: &str| rows.push((value.to_owned(), label.to_owned()));
+        match field {
+            "speaker" | "actor" => {
+                let mut names = BTreeMap::new();
+                if field == "speaker" {
+                    add("@speakers", tr("Campaign speakers"));
+                    if let Some(c) = self.current_campaign() {
+                        for name in &c.channel_members {
+                            names.insert(name.to_lowercase(), name.as_str());
+                        }
+                    }
+                } else {
+                    add("@roster", tr("Default actors"));
+                    add("@actors", tr("Current Actors"));
+                    add("*", tr("Any assigned actor"));
+                    for name in self.cast.iter().flat_map(|c| &c.actors).chain(
+                        self.current_campaign()
+                            .into_iter()
+                            .flat_map(|c| c.default_actors.values()),
+                    ) {
+                        names.entry(name.to_lowercase()).or_insert(name.as_str());
+                    }
+                }
+                for name in names.into_values() {
+                    add(&quill_core::search::quote(name), name);
+                }
+            }
+            "tag" => {
+                for tag in quill_core::classification::TAGS {
+                    add(tag, tags::name(tag));
+                }
+            }
+            "colour" | "color" => {
+                for (i, label) in highlights::colours().iter().enumerate() {
+                    let value = if i == 0 {
+                        "theme".to_owned()
+                    } else {
+                        i.to_string()
+                    };
+                    add(&value, label);
+                }
+            }
+            "is" => {
+                add("reviewed", tr("Reviewed"));
+                add("unreviewed", tr("Unreviewed"));
+            }
+            "has" => add("highlight", tr("Highlights")),
+            "confidence" => {
+                for value in ["<0.65", "<0.8", ">=0.9"] {
+                    add(value, value);
+                }
+            }
+            "before" | "after" => {
+                let today = chrono::Local::now().date_naive().to_string();
+                add(&today, "YYYY-MM-DD");
+            }
+            "chapter" => {
+                for name in self.chapters.chapter_names() {
+                    add(&quill_core::search::quote(name), name);
+                }
+            }
+            _ => {}
+        }
+        rows
+    }
+
+    pub(super) fn find_changed(&mut self, cx: &mut Context<Self>) {
+        self.find.delay = None;
+        self.find.options.clear();
+        self.find.selected = None;
+        let input = self.search.read(cx).as_str();
+        if input.trim() == self.find.applied {
+            cx.notify();
+            return;
+        }
+        if input.trim().is_empty() {
+            self.apply_find(cx);
+            return;
+        }
+        if let Some((field, start, partial)) = term(input) {
+            let partial = partial.to_lowercase();
+            self.find.start = start;
+            self.find.options = self
+                .values(&field.to_lowercase())
+                .into_iter()
+                .filter(|(value, label)| {
+                    value.to_lowercase().contains(&partial)
+                        || label.to_lowercase().contains(&partial)
+                })
+                .collect();
+            self.find.scroll = UniformListScrollHandle::new();
+        }
+        // Typing a partial filter should leave the last results in place.
+        self.find.delay = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            let _ = view.update(cx, |v, cx| {
+                let input = v.search.read(cx).as_str();
+                let partial = term(input).is_some_and(|(_, _, value)| {
+                    !v.find.options.is_empty()
+                        && !v
+                            .find
+                            .options
+                            .iter()
+                            .any(|(key, _)| key.trim_matches('"').eq_ignore_ascii_case(value))
+                });
+                if !partial && Query::parse(input).is_some() {
+                    v.apply_find(cx);
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn apply_find(&mut self, cx: &mut Context<Self>) {
+        self.find.delay = None;
+        self.find.options.clear();
+        let value = self.search.read(cx).as_str().trim();
+        if value != self.find.applied {
+            self.find.applied = value.to_owned();
+            self.find_result = None;
+            self.selection = Default::default();
+        }
+        cx.notify();
+    }
+
+    pub(super) fn set_search(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| field.emplace(value, cx));
+        self.apply_find(cx);
+    }
+
+    fn complete_find(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((value, _)) = self.find.options.get(index) else {
+            return;
+        };
+        let input = self.search.read(cx).as_str();
+        let Some(prefix) = input.get(..self.find.start) else {
+            return;
+        };
+        let query = format!("{prefix}{value}");
+        self.search
+            .update(cx, |f, cx| f.complete(query, window, cx));
+        window.focus(&self.search.focus_handle(cx), cx);
+        self.apply_find(cx);
+    }
+
+    fn offering(&self, window: &Window, cx: &Context<Self>) -> bool {
+        !self.find.options.is_empty()
+            && self.page == Page::Transcript
+            && self.dialog.is_none()
+            && self.menu.is_none()
+            && self.review_queue.is_none()
+            && self.search.focus_handle(cx).is_focused(window)
+            && self.search.read(cx).at_end(cx)
+    }
+
+    pub(super) fn dismiss_find(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        if !self.offering(window, cx) {
+            return false;
+        }
+        self.find.options.clear();
+        self.find.delay = None;
+        cx.notify();
+        true
+    }
+
+    pub(super) fn accept_find(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(i) = self.find.selected
+            && self.offering(window, cx)
+        {
+            self.complete_find(i, window, cx);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn find_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.offering(window, cx) || event.keystroke.modifiers.modified() {
+            return false;
+        }
+        let n = self.find.options.len();
+        match event.keystroke.key.as_str() {
+            "escape" => return self.dismiss_find(window, cx),
+            "enter" => return self.accept_find(window, cx),
+            "down" | "up" => {
+                let next = if event.keystroke.key == "down" {
+                    self.find.selected.map_or(0, |i| (i + 1) % n)
+                } else {
+                    (self.find.selected.unwrap_or(0) + n - 1) % n
+                };
+                self.find.selected = Some(next);
+                self.find
+                    .scroll
+                    .scroll_to_item(next, ScrollStrategy::Nearest);
+            }
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn find_suggestions(
+        &self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<gpui::Deferred> {
+        if !self.offering(window, cx) {
+            return None;
+        }
+        let n = self.find.options.len();
+        let list = gpui::uniform_list(
+            "find-values",
+            n,
+            cx.processor(|v, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .filter_map(|i| {
+                        let (value, label) = v.find.options.get(i)?;
+                        let active = v.find.selected == Some(i);
+                        Some(
+                            div()
+                                .id(("find-option", i))
+                                .role(Role::MenuItem)
+                                .aria_selected(active)
+                                .aria_label(format!("{label} {value}"))
+                                .h(px(26.))
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(color(BORDER)))
+                                .when(active, |s| s.bg(color(SELECTED)))
+                                .child(div().flex_1().truncate().child(label.clone()))
+                                .when(!value.starts_with('"') && label != value, |s| {
+                                    s.child(div().text_color(color(ACCENT)).child(value.clone()))
+                                })
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |v, _, w, cx| {
+                                        w.prevent_default();
+                                        cx.stop_propagation();
+                                        v.complete_find(i, w, cx);
+                                    }),
+                                ),
+                        )
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.find.scroll)
+        .w_full()
+        .h(px(26. * n.min(7) as f32));
+        Some(gpui::deferred(
+            card()
+                .absolute()
+                .top(px(28.))
+                .left_0()
+                .w(px(290.))
+                .p_1()
+                .occlude()
+                .shadow_lg()
+                .child(list),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn completions_preserve_groups_and_ignore_quoted_text() {
+        assert_eq!(term("(tag:ic OR -actor:@ro"), Some(("actor", 18, "@ro")));
+        assert_eq!(term("speaker:"), Some(("speaker", 8, "")));
+        assert!(term(r#"actor:"Captain Lark""#).is_none());
+        assert!(term(r#""an actor:"#).is_none());
+        assert!(term("actor:One ").is_none());
+    }
+}

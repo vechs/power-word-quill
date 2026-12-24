@@ -91,7 +91,7 @@ impl Library {
         start: f64,
         end: f64,
         split_end: Option<f64>,
-    ) -> StorageResult<Uuid> {
+    ) -> StorageResult<(Uuid, Revision)> {
         let split = split_end.is_some();
         let (offset, start, end) = (millis(offset), millis(start), millis(end));
         if original.foundry.is_some() || start >= end || (split && start != offset) {
@@ -198,6 +198,7 @@ impl Library {
             "edit_source":if split {"Split"} else {"Trim"},
             "words":left.words
         });
+        let revision = feed.revision(session, left.id)?;
         let mut target = left.id;
         if let Some(tail) = right {
             target = tail.id;
@@ -230,6 +231,6 @@ impl Library {
             write(&file, &notes)?;
         }
         feed.publish_due(now())?;
-        Ok(target)
+        Ok((target, revision))
     }
 }

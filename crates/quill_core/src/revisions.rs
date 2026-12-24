@@ -139,6 +139,7 @@ struct Journal {
 fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
     let path = archive::package(folder, session).join("feed-journal.jsonl");
     let mut state = Journal::default();
+    let mut base_duration = None;
     for bytes in archive::read_complete_lines(&path)? {
         let entry: Value = serde_json::from_str(&bytes)?;
         let Some(line) = archive::line_id(&entry, "lineID") else {
@@ -227,8 +228,18 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
             v.actor = actor.as_str().map(str::to_owned);
         }
         if let Some(children) = record.get("merged_refs") {
+            if v.merged_refs.is_empty() {
+                base_duration = v.timing.2;
+            }
             v.merged_refs = serde_json::from_value(children.clone())?;
             v.merged_duration_ms = record["merged_duration_ms"].as_u64();
+            // Match archive replay. A trim of a merged entry must undo to
+            // the full merged span, not the length of its first fragment.
+            v.timing.2 = if v.merged_refs.is_empty() {
+                base_duration
+            } else {
+                v.merged_duration_ms
+            };
         }
         if let Some(start) = record["timeline_ms"].as_u64() {
             v.timing = (
@@ -349,6 +360,25 @@ pub fn restore(
     seq: u64,
     expected: u64,
 ) -> StorageResult<Version> {
+    restore_pair(folder, session, id, seq, expected).map(|(_, restored)| restored)
+}
+
+/// Resolve both sides of a restore from a single session journal snapshot.
+///
+/// # Errors
+/// Rejects stale, missing or binned entries and unsafe changes to fragment groups.
+pub fn restore_pair(
+    folder: &Path,
+    session: Uuid,
+    id: Uuid,
+    seq: u64,
+    expected: u64,
+) -> StorageResult<(Version, Version)> {
+    if bin_cleanup::ids(&archive::package(folder, session).join("binned-entries.json"))?
+        .contains(&id)
+    {
+        return Err(invalid("This entry changed. Reopen its history."));
+    }
     let state = journal(folder, session, id)?;
     let current = state
         .versions
@@ -371,16 +401,19 @@ pub fn restore(
         .filter(|v| v.seq > seq && v.source == "Split")
     {
         let child_seq = split.seq.saturating_add(1);
-        let Some(child) = state
-            .split_tails
-            .get(&child_seq)
-            .filter(|child| state.latest.get(child) == Some(&child_seq))
-        else {
+        let Some(child) = state.split_tails.get(&child_seq) else {
             return Err(invalid(
                 "A split entry changed. Select the entries and merge again.",
             ));
         };
         if !current.merged_refs.contains(&child_seq) {
+            if state.latest.get(child) != Some(&child_seq)
+                && !reverted_since(folder, session, *child, child_seq)?
+            {
+                return Err(invalid(
+                    "A split entry changed. Select the entries and merge again.",
+                ));
+            }
             block_ids.push(*child);
         }
         if !restored.merged_refs.contains(&child_seq) {
@@ -395,10 +428,18 @@ pub fn restore(
     if block_ids.len() > 1 {
         block(folder, session, &block_ids)?;
     }
-    if !current.merged_refs.starts_with(&desired.merged_refs) {
+    // A later split folded by Undo is invisible to the earlier merge being
+    // replayed. Compare only the children that existed at the requested step.
+    let active: Vec<_> = current
+        .merged_refs
+        .iter()
+        .copied()
+        .filter(|child| *child <= seq || !state.split_tails.contains_key(child))
+        .collect();
+    if !active.starts_with(&desired.merged_refs) {
         let extra = desired
             .merged_refs
-            .strip_prefix(&current.merged_refs[..])
+            .strip_prefix(&active[..])
             .ok_or_else(|| invalid("Restore the unmerged version first."))?;
         let reverse: HashMap<_, _> = state.refs.iter().map(|(&id, &seq)| (seq, id)).collect();
         let mut ids = vec![id];
@@ -406,7 +447,7 @@ pub fn restore(
             let child = reverse
                 .get(child)
                 .ok_or_else(|| invalid("Missing merged entry."))?;
-            if state.latest[child] > seq {
+            if state.latest[child] > seq && !reverted_since(folder, session, *child, seq)? {
                 return Err(invalid(
                     "A fragment was edited. Select the entries and merge again.",
                 ));
@@ -415,7 +456,29 @@ pub fn restore(
         }
         block(folder, session, &ids)?;
     }
-    Ok(restored)
+    Ok((current.clone(), restored))
+}
+
+// An edit followed by its undo still has a newer sequence. Compare the
+// actual content before letting a parent cut hide that child again.
+fn reverted_since(folder: &Path, session: Uuid, id: Uuid, at: u64) -> StorageResult<bool> {
+    let history = journal(folder, session, id)?;
+    let Some(previous) = history.versions.iter().rev().find(|v| v.seq <= at) else {
+        return Ok(false);
+    };
+    Ok(history.versions.last().is_some_and(|v| {
+        (v.source.starts_with("Undo #") || v.source.starts_with("Redo #"))
+            && v.text == previous.text
+            && v.tag == previous.tag
+            && v.actor == previous.actor
+            && v.speaker == previous.speaker
+            && v.words == previous.words
+            && v.timing == previous.timing
+            && v.merged_refs
+                .iter()
+                .filter(|&&child| child <= at || !history.split_tails.contains_key(&child))
+                .eq(&previous.merged_refs)
+    }))
 }
 
 /// Group identity is private journal metadata. External consumers still get

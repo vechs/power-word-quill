@@ -59,8 +59,17 @@ fn word_tail(chars: &mut Peekable<Chars<'_>>, mut word: String) -> String {
     word
 }
 
-// Only consume an unquoted field followed by a complete IN or NOT IN operator.
-// This keeps ordinary phrases, quoted names and the existing unary NOT intact.
+fn name_list(word: &str) -> Option<NameList> {
+    match word {
+        "speakers" => Some(NameList::Speakers),
+        "roster" => Some(NameList::Roster),
+        "actors" => Some(NameList::Actors),
+        _ => None,
+    }
+}
+
+// Only unquoted values are special. Quoting lets a user find literal names like
+// "@roster". Keep existing IN / NOT IN queries, including saved searches.
 fn membership<'a>(
     word: &str,
     chars: &mut Peekable<Chars<'a>>,
@@ -71,6 +80,15 @@ fn membership<'a>(
         "actor" => NameField::Actor,
         _ => return Ok(None),
     };
+    if suffix == "*" {
+        return Ok(Some((false, Filter::Assigned(field))));
+    }
+    if let Some(list) = suffix.strip_prefix('@').and_then(name_list) {
+        return Ok(Some((false, Filter::Member(field, list))));
+    }
+    if !matches!(suffix, "" | "not" | "in") {
+        return Ok(None);
+    }
     let mut rest = chars.clone();
     let mut next = || {
         while rest.next_if(|c| c.is_whitespace()).is_some() {}
@@ -85,12 +103,10 @@ fn membership<'a>(
     if !(op == "in" || (negative && next() == "in")) {
         return Ok(None);
     }
-    let list = match next().as_str() {
-        "speakers" => NameList::Speakers,
-        "roster" => NameList::Roster,
-        "actors" => NameList::Actors,
-        "" if suffix == "in" => return Ok(None),
-        _ => return Err(SyntaxError::InvalidFilter),
+    let list = match name_list(&next()) {
+        Some(list) => list,
+        None if suffix == "in" => return Ok(None),
+        None => return Err(SyntaxError::InvalidFilter),
     };
     if rest.peek() == Some(&'"') {
         return Err(SyntaxError::InvalidFilter);
@@ -113,6 +129,12 @@ fn tokenize(input: &str, needs: &mut Needs) -> Result<Vec<Token>, SyntaxError> {
                 if ch != '"' {
                     word.push(ch);
                     word = word_tail(&mut chars, word);
+                    if matches!(word.as_str(), "actor:" | "speaker:") {
+                        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+                        if matches!(chars.peek(), Some('@' | '*')) {
+                            word = word_tail(&mut chars, word);
+                        }
+                    }
                 }
                 if ch == '"' || chars.next_if_eq(&'"').is_some() {
                     let literal = word.is_empty();

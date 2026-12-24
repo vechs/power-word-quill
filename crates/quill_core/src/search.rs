@@ -11,7 +11,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const COLOURS: &[&str] = &[
+pub(crate) const COLOURS: &[&str] = &[
     "yellow",
     "orange",
     "red",
@@ -28,6 +28,7 @@ enum Filter {
     Text(String),
     Speaker(String),
     Actor(String),
+    Assigned(NameField),
     Member(NameField, NameList),
     Tag(String),
     Chapter(String),
@@ -42,6 +43,16 @@ enum Filter {
 enum NameField {
     Speaker,
     Actor,
+}
+
+impl NameField {
+    fn value<'a>(&self, row: &Row<'a>) -> Option<&'a str> {
+        match self {
+            Self::Speaker => Some(row.speaker),
+            Self::Actor => row.actor,
+        }
+        .filter(|s| !s.trim().is_empty())
+    }
 }
 
 enum NameList {
@@ -242,14 +253,15 @@ impl Default for Query {
     }
 }
 
-/// Narrow Find to an actor while retaining plain phrase and Boolean semantics.
-pub fn with_actor(input: &str, actor: &str) -> String {
-    fn quote(value: &str) -> String {
-        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-    }
+/// Escape a literal actor, speaker or chapter value for a Find expression.
+pub fn quote(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
 
-    let input = input.trim();
+/// Narrow Find to an actor, quoting even names that look like list references.
+pub fn with_actor(input: &str, actor: &str) -> String {
     let filter = format!("actor:{}", quote(actor));
+    let input = input.trim();
     if input.is_empty() {
         return filter;
     }
@@ -304,14 +316,11 @@ impl Query {
             Filter::Text(needle) => text(needle),
             Filter::Speaker(name) => row.speaker.to_lowercase() == *name,
             Filter::Actor(name) => row.actor.is_some_and(|s| s.to_lowercase() == *name),
-            Filter::Member(field, list) => {
-                let name = match field {
-                    NameField::Speaker => Some(row.speaker),
-                    NameField::Actor => row.actor,
-                };
-                name.zip(row.lists)
-                    .is_some_and(|(name, lists)| lists.contains(list, row.session, name))
-            }
+            Filter::Assigned(field) => field.value(row).is_some(),
+            Filter::Member(field, list) => field
+                .value(row)
+                .zip(row.lists)
+                .is_some_and(|(name, lists)| lists.contains(list, row.session, name)),
             Filter::Chapter(name) => row.chapter == Some(name),
             Filter::Tag(tag) => row.tag == Some(tag),
             Filter::After(day) => row.day >= *day,

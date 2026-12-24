@@ -7,6 +7,7 @@ use banner::Banner;
 mod bin;
 mod chapters;
 mod devices;
+mod find;
 mod foundry;
 mod health;
 mod learning;
@@ -359,12 +360,14 @@ pub struct Desktop {
     page: Page,
     inspector: Page,
     search: Field,
+    find: find::Find,
     timeline: timeline::Timeline,
     insert_hover: Option<Uuid>,
     tag_hover: Option<(Uuid, &'static str)>,
     transcript_scroll: gpui::ListState,
     jump_target: Option<Uuid>,
     find_result: Option<Uuid>,
+    revision_stack: revisions::Stack,
     follow_live: bool,
     selection: selection::Selection,
     hold: Option<(gpui::Point<gpui::Pixels>, Task<()>)>,
@@ -595,9 +598,7 @@ impl Desktop {
         let search = field("", cx);
         let actor = field("", cx);
         let search_subscription = cx.subscribe(&search, |view, _, _: &TextChanged, cx| {
-            view.find_result = None;
-            view.selection = Default::default();
-            cx.notify()
+            view.find_changed(cx);
         });
         let mut this = Self {
             runtime,
@@ -624,12 +625,14 @@ impl Desktop {
             page: Page::Transcript,
             inspector: Page::Reference,
             search,
+            find: Default::default(),
             timeline: Default::default(),
             insert_hover: None,
             tag_hover: None,
             transcript_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, px(320.)),
             jump_target: None,
             find_result: None,
+            revision_stack: Default::default(),
             follow_live: true,
             selection: Default::default(),
             hold: None,
@@ -870,6 +873,8 @@ impl Desktop {
         self.review_queue = None;
         self.selection = Default::default();
         if self.active != Some(campaign) {
+            self.revision_stack = Default::default();
+            self.apply_find(cx);
             self.collapsed_actor_sections.clear();
             self.highlight_view.collapsed.clear();
             self.chapters.close_knowledge();
@@ -1253,7 +1258,7 @@ impl Desktop {
                     }
                     if self.follow_live
                         && self.page == Page::Transcript
-                        && self.search.read(cx).as_str().trim().is_empty()
+                        && self.find.applied.is_empty()
                         && self.session.is_none_or(|session| session == id)
                     {
                         self.timeline.follow_pending = true;
@@ -1851,10 +1856,20 @@ impl Desktop {
         };
         let patch = draft.patch(line);
         let content = draft.text.as_str();
-        let result = library.correct(line, patch).map(|()| {
-            review::learning::record_edit(&library.folder, line.session, id, &line.text, content)
+        let result = library.correct_entry(line, patch).map(|edit| {
+            let learned = review::learning::record_edit(
+                &library.folder,
+                line.session,
+                id,
+                &line.text,
+                content,
+            );
+            (edit, learned)
         });
-        if let Some(learned) = self.result(result, cx) {
+        if let Some((edit, learned)) = self.result(result, cx) {
+            if let Some(edit) = edit {
+                self.record_revision(edit);
+            }
             self.dialog = None;
             self.menu = None;
             self.error = None;
@@ -2690,7 +2705,7 @@ impl Desktop {
                         let id = imported.campaign.id;
                         view.campaigns.push(imported.campaign);
                         view.campaigns.sort_by_cached_key(|c| c.name.to_lowercase());
-                        view.search.update(cx, |text, cx| text.emplace("", cx));
+                        view.set_search("", cx);
                         view.page = Page::Transcript;
                         view.select_campaign(id, cx);
                         view.status = "Ready".into();
@@ -3223,7 +3238,7 @@ impl Desktop {
             )
     }
 
-    fn toolbar(&self, cx: &Context<Self>) -> Div {
+    fn toolbar(&self, window: &Window, cx: &Context<Self>) -> Div {
         let session = self
             .transcript
             .as_ref()
@@ -3333,6 +3348,8 @@ impl Desktop {
                             .pl_2()
                             .rounded_md()
                             .bg(color(PANEL))
+                            .relative()
+                            .children(self.find_suggestions(window, cx))
                             .child(glyph("search.svg", 14., MUTED))
                             .child(
                                 input(
@@ -3341,16 +3358,20 @@ impl Desktop {
                                     tr("Search dialogue, speakers or references"),
                                 )
                                 .capture_action(cx.listener(
-                                    |v, action: &gpui_base::input::Enter, _, cx| {
+                                    |v, action: &gpui_base::input::Enter, window, cx| {
                                         cx.stop_propagation();
-                                        v.step_find(action.shift, cx);
+                                        if action.shift || !v.accept_find(window, cx) {
+                                            v.step_find(action.shift, cx);
+                                        }
                                     },
                                 ))
                                 .capture_action(cx.listener(
                                     |v, _: &gpui_base::input::Escape, window, cx| {
                                         cx.stop_propagation();
-                                        v.search.update(cx, |s, cx| s.emplace("", cx));
-                                        window.focus(&v.focus, cx);
+                                        if !v.dismiss_find(window, cx) {
+                                            v.set_search("", cx);
+                                            window.focus(&v.focus, cx);
+                                        }
                                     },
                                 ))
                                 .bg(color(PANEL))
@@ -3361,6 +3382,18 @@ impl Desktop {
                             .when(
                                 !self.search.read(cx).as_str().trim().is_empty() && !in_bin,
                                 |row| {
+                                    if self.find.applied != self.search.read(cx).as_str().trim() {
+                                        return row.child(
+                                            tool_button(
+                                                "apply-find",
+                                                "search.svg",
+                                                tr("Apply search"),
+                                            )
+                                            .on_click(
+                                                cx.listener(|v, _, _, cx| v.step_find(false, cx)),
+                                            ),
+                                        );
+                                    }
                                     let current = self.find_result.and_then(|id| {
                                         self.timeline.rows.iter().position(|r| r.id == id)
                                     });
@@ -3392,8 +3425,7 @@ impl Desktop {
                                 row.child(
                                     tool_button("clear-search", "close.svg", tr("Clear search"))
                                         .on_click(cx.listener(|view, _, window, cx| {
-                                            view.search
-                                                .update(cx, |field, cx| field.emplace("", cx));
+                                            view.set_search("", cx);
                                             window
                                                 .focus(&view.search.read(cx).focus_handle(cx), cx);
                                         })),
@@ -3516,7 +3548,7 @@ impl Desktop {
     }
 
     fn jump_to_entry(&mut self, id: Uuid, cx: &mut Context<Self>) {
-        self.search.update(cx, |text, cx| text.emplace("", cx));
+        self.set_search("", cx);
         self.follow_live = false;
         self.jump_target = Some(id);
         cx.notify();
@@ -3891,7 +3923,7 @@ impl Desktop {
                 .p_8()
                 .child(label(if self.live.is_some() {
                     tr("Listening for speech…")
-                } else if !self.search.read(cx).as_str().trim().is_empty() {
+                } else if !self.find.applied.is_empty() {
                     tr("No matching transcript entries.")
                 } else {
                     tr("No transcript entries in this session.")
@@ -4876,6 +4908,11 @@ impl Render for Desktop {
                     cx.stop_propagation();
                     return;
                 }
+                if view.find_key(event, window, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if view.picker_key(event, window, cx) {
                     return;
                 }
@@ -4947,7 +4984,7 @@ impl Render for Desktop {
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .child(self.toolbar(cx))
+                            .child(self.toolbar(window, cx))
                             .children(permission_notice)
                             .when_some(
                                 warning.filter(|_| self.dismissed_device.is_none()),

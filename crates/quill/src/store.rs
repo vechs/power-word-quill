@@ -1,5 +1,7 @@
 mod cuts;
+mod history;
 use chrono::{DateTime, Local};
+pub use history::{Revision, RevisionStack};
 use quill_core::{
     StorageResult, archive, campaigns,
     transfer::{self, Export, Note},
@@ -916,7 +918,7 @@ impl Library {
         write(&file, &values)
     }
 
-    pub fn merge_entries(&self, lines: &[&Line]) -> StorageResult<()> {
+    pub fn merge_entries(&self, lines: &[&Line]) -> StorageResult<Revision> {
         if lines.iter().any(|line| line.foundry.is_some()) {
             return Err(io::Error::other(crate::i18n::tr(
                 "Foundry events cannot be merged with speech.",
@@ -940,12 +942,14 @@ impl Library {
         }
         let ids: Vec<_> = lines.iter().map(|line| line.id).collect();
         let next = quill_core::revisions::merge(&self.folder, session, &ids)?;
+        let revision = feed.revision(session, anchor.id)?;
         feed.correct(
             anchor.id,
             json!({"text":next.text,"merged_refs":next.merged_refs,
             "merged_duration_ms":next.merged_duration_ms,"edit_source":"Merge"}),
         )?;
-        feed.publish_due(now())
+        feed.publish_due(now())?;
+        Ok(revision)
     }
 
     // Re-read before the first write. Hidden rows, duplicate merge origins,
@@ -1024,10 +1028,30 @@ impl Library {
     }
 
     pub fn correct(&self, line: &Line, changes: Value) -> StorageResult<()> {
+        self.correct_entry(line, changes).map(|_| ())
+    }
+
+    /// Apply a single-entry correction, returning the revision for editor shortcuts.
+    ///
+    /// # Errors
+    /// Rejects Foundry events and reports journal or publication failures.
+    pub fn correct_entry(&self, line: &Line, changes: Value) -> StorageResult<Option<Revision>> {
         if changes.as_object().is_none_or(|fields| fields.is_empty()) {
-            return Ok(());
+            return Ok(None);
         }
-        self.correct_many(line.session, &[line], changes)
+        if line.foundry.is_some() {
+            return Err(
+                io::Error::other(crate::i18n::tr("Foundry events cannot be edited.")).into(),
+            );
+        }
+        let mut feed = Feed::open(self, line.session)?;
+        if !feed.contains(line.id) {
+            feed.speech(line, now())?;
+        }
+        let revision = feed.revision(line.session, line.id)?;
+        feed.correct(line.id, changes)?;
+        feed.publish_due(now())?;
+        Ok(Some(revision))
     }
 
     // One journal read and publication per session, even for hundreds of edits.
@@ -2214,7 +2238,7 @@ mod tests {
         let mut legacy = line(id);
         legacy.duration_ms = None;
         legacy.text = "Same word twice".into();
-        let child = library.edit_clip(&legacy, 3.25, 3.25, 4.25, Some(6.25))?;
+        let (child, _) = library.edit_clip(&legacy, 3.25, 3.25, 4.25, Some(6.25))?;
         let data = library.load(false)?;
         assert_eq!(data.lines[0].text, "Same");
         assert_eq!(data.lines[1].text, "word twice");
@@ -2241,7 +2265,7 @@ mod tests {
         };
         let id = Uuid::new_v4();
         let original = line(id);
-        let child = library.edit_clip(&original, 3.25, 3.25, 3.65, Some(4.2))?;
+        let (child, _) = library.edit_clip(&original, 3.25, 3.25, 3.65, Some(4.2))?;
         let versions = revisions::history(&library.folder, id, original.id)?;
         let undo = revisions::restore(&library.folder, id, original.id, 1, 2)?;
         library.correct(&original, undo.patch(&versions[1], "Undo #1"))?;
@@ -2257,6 +2281,177 @@ mod tests {
         assert_eq!(split.lines[1].id, child);
         library.correct(&split.lines[1], json!({"text":"A new ending"}))?;
         assert!(revisions::restore(&library.folder, id, original.id, 1, 5).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn timeline_undo_redo_replays_nested_cuts_and_invalidates_new_branches() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = Library {
+            folder: dir.path().join(".callnotes"),
+        };
+        let campaign = Uuid::new_v4();
+        let mut history = RevisionStack::default();
+        let session = Uuid::new_v4();
+        let step = |history: &mut RevisionStack, redo| {
+            history
+                .step(
+                    campaign,
+                    Some(session),
+                    &library,
+                    &library.load(false)?,
+                    redo,
+                )
+                .map(|key| key.map(|(_, id)| id))
+        };
+        let mut first = line(session);
+        first.recording_offset = Some(1.);
+        first.duration_ms = Some(4000);
+        first.text = "The harbour bell rang.".into();
+        let (child, edit) = library.edit_clip(&first, 1., 1., 3., Some(5.))?;
+        history.record(campaign, edit);
+        let (tail, edit) =
+            library.edit_clip(&library.load(false)?.lines[1], 3., 3., 4., Some(5.))?;
+        history.record(campaign, edit);
+        history.record(
+            campaign,
+            library
+                .edit_clip(&library.load(false)?.lines[2], 4., 4.1, 4.9, None)?
+                .1,
+        );
+        let prefix = fs::read(library.feed_path(session))?;
+        assert_eq!(step(&mut history, false)?, Some(tail));
+        assert_eq!(library.load(false)?.lines[2].duration_ms, Some(1000));
+        assert_eq!(step(&mut history, false)?, Some(child));
+        assert_eq!(step(&mut history, false)?, Some(first.id));
+        assert_eq!(step(&mut history, false)?, None);
+        let restored = library.load(false)?;
+        assert_eq!(restored.lines.len(), 1);
+        assert_eq!(restored.lines[0].duration_ms, Some(4000));
+        assert_eq!(restored.lines[0].text, first.text);
+        assert_eq!(step(&mut history, true)?, Some(first.id));
+        assert_eq!(step(&mut history, true)?, Some(child));
+        assert_eq!(step(&mut history, true)?, Some(tail));
+        assert_eq!(step(&mut history, true)?, None);
+        let current = library.load(false)?;
+        assert_eq!(current.lines.len(), 3);
+        assert_eq!(current.lines[2].recording_offset, Some(4.1));
+        assert_eq!(current.lines[2].duration_ms, Some(800));
+        assert_eq!(step(&mut history, false)?, Some(tail));
+        history.record(
+            campaign,
+            library
+                .correct_entry(&current.lines[2], json!({"text":"A new ending"}))?
+                .expect("edit"),
+        );
+        assert_eq!(step(&mut history, true)?, None);
+        assert_eq!(step(&mut history, false)?, Some(tail));
+        assert_eq!(library.load(false)?.lines[2].text, "rang.");
+        assert!(fs::read(library.feed_path(session))?.starts_with(&prefix));
+        Ok(())
+    }
+
+    #[test]
+    fn timeline_history_tracks_session_scope_and_execution_order_in_memory() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = Library {
+            folder: dir.path().join(".callnotes"),
+        };
+        let campaign = Uuid::new_v4();
+        let a = line(Uuid::new_v4());
+        let b = line(Uuid::new_v4());
+        let mut history = RevisionStack::default();
+        let edit = |line: &Line, text| {
+            library
+                .correct_entry(line, json!({"text":text}))
+                .map(|v| v.expect("edit"))
+        };
+        history.record(campaign, edit(&a, "First")?);
+        history.record(campaign, edit(&b, "Second")?);
+        let step = |history: &mut RevisionStack, scope, redo| {
+            history.step(campaign, scope, &library, &library.load(false)?, redo)
+        };
+        assert_eq!(step(&mut RevisionStack::default(), None, false)?, None);
+        assert_eq!(step(&mut history, None, false)?, Some((b.session, b.id)));
+        assert_eq!(step(&mut history, None, false)?, Some((a.session, a.id)));
+        assert_eq!(step(&mut history, None, true)?, Some((a.session, a.id)));
+        assert_eq!(step(&mut history, None, true)?, Some((b.session, b.id)));
+        assert_eq!(
+            step(&mut history, Some(a.session), false)?,
+            Some((a.session, a.id))
+        );
+        assert_eq!(step(&mut history, Some(a.session), false)?, None);
+        assert_eq!(
+            step(&mut history, Some(b.session), false)?,
+            Some((b.session, b.id))
+        );
+        history.record(campaign, edit(&b, "Another change")?);
+        assert_eq!(step(&mut history, None, true)?, Some((a.session, a.id)));
+        assert_eq!(step(&mut history, None, true)?, None);
+        assert_eq!(
+            history.step(Uuid::new_v4(), None, &library, &library.load(false)?, false)?,
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn timeline_history_preserves_merged_span_and_rejects_stale_edits() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = Library {
+            folder: dir.path().join(".callnotes"),
+        };
+        let campaign = Uuid::new_v4();
+        let mut history = RevisionStack::default();
+        let session = Uuid::new_v4();
+        let step = |history: &mut RevisionStack, redo| {
+            history
+                .step(
+                    campaign,
+                    Some(session),
+                    &library,
+                    &library.load(false)?,
+                    redo,
+                )
+                .map(|key| key.map(|(_, id)| id))
+        };
+        let first = line(session);
+        let mut second = line(session);
+        second.time += 1.;
+        history.record(campaign, library.merge_entries(&[&first, &second])?);
+        let merged = library.load(false)?;
+        let (child, split) = library.edit_clip(&merged.lines[0], 3.25, 3.25, 4.2, Some(5.2))?;
+        history.record(campaign, split);
+        for redo in [false, true] {
+            assert_eq!(step(&mut history, redo)?, Some(first.id));
+            assert_eq!(step(&mut history, redo)?, Some(first.id));
+            let rows = library.load(false)?.lines;
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[1].id, if redo { child } else { second.id });
+        }
+        assert_eq!(step(&mut history, false)?, Some(first.id));
+        history.record(
+            campaign,
+            library
+                .edit_clip(&merged.lines[0], 3.25, 3.25, 4.5, None)?
+                .1,
+        );
+        assert!(
+            history
+                .step(campaign, Some(session), &library, &merged, false)
+                .is_err()
+        );
+        assert_eq!(step(&mut history, false)?, Some(first.id));
+        assert_eq!(library.load(false)?.lines[0].duration_ms, Some(1950));
+        assert_eq!(step(&mut history, false)?, Some(first.id));
+        let original = library.load(false)?;
+        assert_eq!(original.lines.len(), 2);
+        assert_eq!(original.lines[0].duration_ms, Some(950));
+        assert_eq!(step(&mut history, true)?, Some(first.id));
+        assert_eq!(step(&mut history, true)?, Some(first.id));
+        assert_eq!(library.load(false)?.lines[0].duration_ms, Some(1250));
+        library.set_line_bin(&first, true)?;
+        assert!(step(&mut history, false).is_err());
         Ok(())
     }
 
@@ -2297,7 +2492,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read(library.feed_path(id))?, prefix);
-        let child = library.edit_clip(&first, 1.25, 1.25, 3.25, Some(4.25))?;
+        let (child, _) = library.edit_clip(&first, 1.25, 1.25, 3.25, Some(4.25))?;
         let data = library.load(false)?;
         assert_eq!(data.lines[0].text, "Long");
         assert_eq!(data.lines[1].id, child);
@@ -2305,7 +2500,7 @@ mod tests {
         assert_eq!(data.lines[1].time, 105.25);
         assert_eq!(data.lines[1].duration_ms, Some(1000));
         assert_eq!(data.highlights.len(), 2);
-        let nested = library.edit_clip(&data.lines[1], 3.25, 3.25, 3.75, Some(4.25))?;
+        let (nested, _) = library.edit_clip(&data.lines[1], 3.25, 3.25, 3.75, Some(4.25))?;
         let data = library.load(false)?;
         assert_eq!(
             data.lines.iter().map(|l| l.id).collect::<Vec<_>>(),

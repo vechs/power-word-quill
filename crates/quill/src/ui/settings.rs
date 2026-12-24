@@ -94,7 +94,7 @@ pub(super) fn action_button(
         .child(title)
 }
 
-pub(super) fn setting_group(title: &'static str) -> Div {
+pub(super) fn setting_group(title: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()

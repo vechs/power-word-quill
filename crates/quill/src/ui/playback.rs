@@ -234,6 +234,21 @@ impl Desktop {
         cx.notify();
     }
 
+    // Space and the transport button express user intent, even while a scrub
+    // has temporarily suspended the player. Internal restarts bypass this.
+    pub(super) fn toggle_transport(&mut self, cx: &mut Context<Self>) {
+        if self.player.is_none()
+            && self
+                .playback
+                .as_mut()
+                .is_some_and(|p| p.wave.toggle_pending_resume())
+        {
+            cx.notify();
+            return;
+        }
+        self.toggle_playback(cx);
+    }
+
     pub(super) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
         if self.player.is_some() {
             self.pause_playback();
@@ -484,7 +499,7 @@ impl Desktop {
         let position = playback.waypoint();
         let bounds = Rc::new(Cell::new(gpui::Bounds::default()));
         let enabled = self.review_queue.is_some() == review && self.dialog.is_none();
-        let (icon, title) = if self.player.is_some() {
+        let (icon, title) = if self.player.is_some() || playback.wave.will_resume() {
             ("pause.svg", tr("Pause recording"))
         } else {
             ("play.svg", tr("Play recording"))
@@ -514,7 +529,12 @@ impl Desktop {
                         })
                         .when(!available, |button| button.opacity(0.45).cursor_default())
                         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(help.into())).into())
-                        .on_click(cx.listener(move |view, _, _, cx| view.change_speed(delta, cx)))
+                        .on_click(cx.listener(move |view, _, w, cx| {
+                            if !review {
+                                w.focus(&view.focus, cx);
+                            }
+                            view.change_speed(delta, cx)
+                        }))
                 }),
             );
         let bar = div()
@@ -525,7 +545,12 @@ impl Desktop {
             .child(
                 tool_button("recording-play", icon, title)
                     .tab_stop(enabled)
-                    .on_click(cx.listener(|view, _, _, cx| view.toggle_playback(cx))),
+                    .on_click(cx.listener(move |view, _, w, cx| {
+                        if !review {
+                            w.focus(&view.focus, cx);
+                        }
+                        view.toggle_transport(cx)
+                    })),
             )
             .child(
                 label(if playback.separated {
@@ -573,7 +598,12 @@ impl Desktop {
             .child(
                 tool_button("jump-playback", "jump.svg", tr("Jump to playback position"))
                     .tab_stop(enabled)
-                    .on_click(cx.listener(|view, _, _, cx| view.jump_to_playback(cx))),
+                    .on_click(cx.listener(move |view, _, w, cx| {
+                        if !review {
+                            w.focus(&view.focus, cx);
+                        }
+                        view.jump_to_playback(cx)
+                    })),
             )
             .child(speed_controls);
         Some(

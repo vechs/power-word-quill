@@ -28,19 +28,23 @@ Use `AND` to require both conditions, `OR` to accept either, and `NOT` or `-` to
 
 Use `harbour AND captain` to find both words anywhere in the same entry. Plain `harbour captain` searches for the continuous phrase. Quote words and punctuation that would otherwise act as operators, such as `"fish and chips"`, `"or"` or `actor:"Captain (retired)"`. This also applies to older saved searches containing those words.
 
-Find shows a syntax message while a query is incomplete. Finish both sides of each operator and close any quotes or groups before saving. Groups can nest up to 48 levels.
+Find waits 350 ms after you stop typing. Incomplete filters keep the previous results visible. Press Enter to run the query immediately or check for syntax errors. Finish both sides of each operator and close any quotes or groups before saving. Groups can nest up to 48 levels.
 
 ## Check names against lists
 
-Use `IN` or `NOT IN` after `speaker` or `actor` to compare the full name against a list. Matching ignores case.
+Type `actor:` or `speaker:` and keep typing to narrow the suggestions. Click a value or use ↑ and ↓ followed by Enter. Escape dismisses suggestions first. Names with spaces are quoted automatically. Try `tag:`, `colour:` or `is:` to explore other values.
+
+Power Word Quill uses the [Kibana Query Language](https://www.elastic.co/docs/reference/query-languages/kql) conventions for field values, field existence and negation. The `@` shortcut for a local list is specific to Power Word Quill. Matching ignores case. Existing `IN` and `NOT IN` searches still work.
 
 | Query | Finds |
 | --- | --- |
-| `speaker NOT IN speakers` | Speaker names missing from the campaign’s **Speaker** column |
-| `actor IN roster` | Characters listed as **Default Actor** in Campaign Settings |
-| `actor NOT IN actors` | Entries without a character in that session’s **Current Actors** |
-| `actor IN actors AND actor NOT IN roster` | Active characters who aren’t a player’s default |
-| `actor IN roster OR actor IN actors` | Entries assigned to a character available in the transcript Actor dropdown |
+| `-speaker:@speakers` | Speaker names missing from the campaign’s **Speaker** column |
+| `actor:@roster` | Characters listed as **Default Actor** in Campaign Settings |
+| `-actor:@actors` | Entries without a character in that session’s **Current Actors** |
+| `actor:@actors AND -actor:@roster` | Active characters who aren’t a player’s default |
+| `actor:@roster OR actor:@actors` | Entries assigned to a character available in the transcript Actor dropdown |
+
+Use `-actor:@roster` or `NOT actor:@roster` to exclude default characters. Add `actor:*` to require an assigned character, as in `actor:* -actor:@roster`. To find a character literally named @roster, use `actor:"@roster"`.
 
 In **All sessions**, each entry uses its own session’s cast. A character in **All Actors** alone belongs to neither actor list. An entry with **No actor** matches both `actor NOT IN roster` and `actor NOT IN actors`. Saved searches use the current lists each time you run them.
 

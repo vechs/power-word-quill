@@ -737,7 +737,7 @@ impl Desktop {
                 }
                 .to_owned(),
                 "is:unreviewed confidence:<0.65".to_owned(),
-                "speaker NOT IN speakers".to_owned(),
+                "-speaker:@speakers".to_owned(),
             ]
         } else {
             saved
@@ -746,8 +746,7 @@ impl Desktop {
             let selected = current == expression;
             let mut item = Choice::new(expression.clone(), move |v, window, cx| {
                 if v.active == Some(campaign) {
-                    v.search
-                        .update(cx, |field, cx| field.emplace(&expression, cx));
+                    v.set_search(&expression, cx);
                     v.follow_live = false;
                     window.focus(&v.search.read(cx).focus_handle(cx), cx);
                     cx.notify();

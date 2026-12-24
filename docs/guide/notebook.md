@@ -10,7 +10,7 @@
 
 ## Annotate a passage
 
-**Highlight a passage.** Select text within a transcript entry and press **H**, or right-click and choose **Highlight Selection**. In **Highlights**, select the sticky note to open a 5×2 colour grid. Click a swatch or use the arrow keys and Enter. **Reset** restores the theme’s quill colour. The passage and its card share the tint. Double-click a highlight to add or edit a note. Save an empty note to remove it. The chevron hides the note below the divider and keeps the quote visible. Notes and colours travel with ZIP exports. Markdown exports include the notes beneath their quotes.
+**Highlight a passage.** Select text within a transcript entry and press **H**, or right-click and choose **Highlight Selection**. In **Highlights**, select the sticky note to open a 5×2 colour grid. Click a swatch or use the arrow keys and Enter. **Reset** restores the theme’s quill colour. The passage and its card share the tint. Use the jump icon immediately left of Remove to seek to the first highlighted word, or the entry start when word timing is unavailable. This preserves the player’s play or pause state. Double-click a highlight to add or edit a note. Save an empty note to remove it. The chevron hides the note below the divider and keeps the quote visible. Notes and colours travel with ZIP exports. Markdown exports include the notes beneath their quotes.
 
 **Organise highlights.** Use **Sort By** to group by session, speaker or colour. Within a group, entries follow session and timestamp order. Click the adjacent arrow to reverse the order. **Collapse All** and **Expand All** act on the notes in Highlights, documents in References, the current cast in Current Actors, or the catalogue groups in All Actors.
 

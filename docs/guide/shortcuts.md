@@ -1,6 +1,8 @@
 # Keyboard shortcuts and search
 
-**Settings → Hotkeys** lets you reassign workspace, navigation and playback commands. Choose a key button and press the new combination. Escape cancels recording the shortcut. Check any conflict warning, then choose **Save changes**. One custom shortcut replaces all aliases for that command. Use **Reset** on a changed command or **Reset all** to restore defaults. Tab navigation, text editing and selection commands stay contextual. The table below shows defaults.
+In **Settings → Hotkeys**, select the **Primary Hotkey** or **Alternate Hotkey** for a command and press the new combination. Select **Unassigned** to add a shortcut. A few commands have two alternates, each with its own button.
+
+Press **Backspace** to clear the selected shortcut or **Escape** to cancel. The reset icon beside a changed shortcut restores just that key. **Reset all** restores every default. Resolve any conflicts and choose **Save changes**. Tab navigation, text editing and selection commands stay contextual. The table below shows defaults.
 
 [![Keyboard shortcuts. Search the shortcut guide. The screenshot shows macOS bindings.](../images/shortcuts.png)](../images/shortcuts.png)
 
@@ -17,7 +19,10 @@ Open **Keyboard shortcuts** and type part of a command or key name to filter the
 | Settings | ⌘, | Ctrl+, |
 | Review Queue | ⌘⇧R | Ctrl+Shift+R |
 | Toggle Follow live | ⌘⇧L | Ctrl+Shift+L |
-| Jump to playback position | ⌘⇧J | Ctrl+Shift+J |
+| Jump to playback position | J or ⌘⇧J | J or Ctrl+Shift+J |
+| Merge selected lines or waveform range | M | M |
+| Undo a transcript edit, split, trim or merge | ⌘Z | Ctrl+Z |
+| Redo a transcript edit, split, trim or merge | ⌘⇧Z | Ctrl+Shift+Z or Ctrl+Y |
 | Split at playhead | S | S |
 | Edit selected clip | E | E |
 | Toggle Assistant | ⌘⇧A | Ctrl+Shift+A |
@@ -36,7 +41,7 @@ In Multi-Select, Shift and the arrow keys extend your selection. Click back into
 
 ## Find or replace dialogue
 
-**Find** selects the live transcript search field. Use [structured filters and saved searches](search.md) to narrow dialogue, speakers, actors, tags, highlights and references without changing any entries. Use **Enter** or **Shift+Enter** in a search field to step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
+**Find** selects the live transcript search field. Use [structured filters and saved searches](search.md) to narrow dialogue, speakers, actors, tags, highlights and references without changing any entries. Type a colon after a field such as `actor:` to see suggestions. Keep typing or use ↑ and ↓ to pick a suggestion and Enter to insert it. With no suggestion selected, **Enter** and **Shift+Enter** step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
 
 **Find and Replace** opens a separate dialog with a copy of the current query. It searches editable dialogue across the selected session or **All Sessions** in the current campaign, independently of the live filter. Matching is literal and ignores case unless you enable **Match case**. Check the before and after preview, then replace one occurrence or confirm **Replace All** for the displayed entry count. Binned entries and Foundry events are excluded. Each changed entry gets one text correction in JSONL, with bulk changes grouped by session for undo.
 

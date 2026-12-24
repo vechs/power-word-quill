@@ -55,6 +55,18 @@ impl FieldState {
         }
     }
 
+    pub(super) fn at_end(&self, cx: &App) -> bool {
+        matches!(&self.editor, Some(Editor::Single(e)) if e.read(cx).selected_range() == (self.value.len()..self.value.len()))
+    }
+
+    pub(super) fn complete(&mut self, value: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Editor::Single(e)) = &self.editor {
+            e.update(cx, |state, cx| state.replace_all(value.clone(), window, cx));
+            self.value = value;
+            cx.notify();
+        }
+    }
+
     pub(super) fn as_str(&self) -> &str {
         &self.value
     }

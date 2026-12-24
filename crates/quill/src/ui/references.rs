@@ -193,7 +193,7 @@ impl Desktop {
         if self.references.documents.is_empty() {
             return panel.child(label(tr("Import a PDF, DOCX or Markdown document.")));
         }
-        let query = self.search.read(cx).as_str().trim().to_lowercase();
+        let query = self.find.applied.to_lowercase();
         panel.child(
             div()
                 .id("reference-overview")

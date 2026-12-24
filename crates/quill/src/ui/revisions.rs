@@ -1,34 +1,94 @@
 use super::*;
 use quill_core::revisions::{self, Version};
+pub(super) use store::RevisionStack as Stack;
 
 impl Desktop {
     pub(super) fn merge_selection(&mut self, cx: &mut Context<Self>) {
+        let ids = self.selection.ids().clone();
+        self.merge_entries(self.session, &ids, cx);
+    }
+
+    pub(super) fn merge_entries(
+        &mut self,
+        session: Option<Uuid>,
+        ids: &BTreeSet<Uuid>,
+        cx: &mut Context<Self>,
+    ) -> Option<Uuid> {
         if self.merging || self.importing_zip {
-            return;
+            return None;
         }
-        let (Some(transcript), Some(library)) = (&self.transcript, self.library()) else {
-            return;
-        };
+        let (transcript, library) = (self.transcript.as_ref()?, self.library()?);
         let rows: Vec<_> = transcript
-            .display_rows(self.session)
-            .filter(|row| self.selection.contains(row.id) && !transcript.binned.contains(&row.id))
+            .display_rows(session)
+            .filter(|row| ids.contains(&row.id) && !transcript.binned.contains(&row.id))
             .collect();
-        let Some(&anchor) = rows.first() else { return };
-        if rows.len() < 2 || rows.iter().any(|line| !line.shares_panel(anchor)) {
+        let anchor = *rows.first()?;
+        if rows.len() < 2
+            || rows.len() != ids.len()
+            || rows.iter().any(|line| !line.shares_panel(anchor))
+        {
             self.error =
                 Some(tr("Choose consecutive entries from one session, speaker and actor.").into());
             cx.notify();
-            return;
+            return None;
         }
         let id = anchor.id;
-        let result = library.merge_entries(&rows);
-        if self.result(result, cx).is_some() {
-            self.selection = Default::default();
-            self.error = None;
-            self.menu = None;
-            self.reload(cx);
-            self.jump_to_entry(id, cx);
+        let edit = self.result(library.merge_entries(&rows), cx)?;
+        self.record_revision(edit);
+        self.selection = Default::default();
+        self.error = None;
+        self.menu = None;
+        self.reload(cx);
+        self.jump_to_entry(id, cx);
+        Some(id)
+    }
+
+    pub(super) fn record_revision(&mut self, edit: store::Revision) {
+        if let Some(campaign) = self.active {
+            self.revision_stack.record(campaign, edit);
         }
+    }
+
+    pub(super) fn step_revision(&mut self, redo: bool, cx: &mut Context<Self>) {
+        if self.merging
+            || self.importing_zip
+            || self.dialog.is_some()
+            || self.review_queue.is_some()
+        {
+            return;
+        }
+        let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
+            return;
+        };
+        let Some(campaign) = self.active else { return };
+        let result = self
+            .revision_stack
+            .step(campaign, self.session, &library, data, redo);
+        let Some(action) = self.result(result, cx) else {
+            return;
+        };
+        let Some((session, id)) = action else {
+            self.inform(
+                if redo {
+                    tr("Nothing to redo")
+                } else {
+                    tr("Nothing to undo")
+                },
+                cx,
+            );
+            return;
+        };
+        self.selection = Default::default();
+        self.error = None;
+        self.menu = None;
+        self.reload(cx);
+        if let Some(audio) = &mut self.playback
+            && audio.session == session
+        {
+            audio.wave.reset_seek();
+            audio.wave.selected = Some(id);
+        }
+        self.jump_to_entry(id, cx);
     }
 
     pub(super) fn revision_history(&mut self, id: Uuid, cx: &mut Context<Self>) {

@@ -300,7 +300,7 @@ impl Desktop {
     }
 
     pub(super) fn sync_timeline(&mut self, cx: &Context<Self>) {
-        let search = self.search.read(cx).as_str().trim();
+        let search = self.find.applied.as_str();
         let timeline = &mut self.timeline;
         let scroll = &self.transcript_scroll;
         let filter_changed = timeline.session != self.session || search != timeline.query;
@@ -558,6 +558,14 @@ mod tests {
         for (query, expected) in [
             ("speaker NOT IN speakers", vec![3]),
             ("actor IN roster", vec![0]),
+            ("actor: @roster", vec![0]),
+            (r#"actor:"@roster""#, vec![]),
+            (r#"actor:"*""#, vec![]),
+            ("-actor:@roster", vec![1, 2, 3, 4]),
+            ("actor:* NOT actor:@roster", vec![1, 2, 3]),
+            ("-actor:*", vec![4]),
+            ("speaker:@speakers actor:@actors", vec![1]),
+            ("-speaker:@speakers", vec![3]),
             ("actor in actors", vec![1]),
             ("actor NOT in roster AND actor not IN actors", vec![2, 3, 4]),
             (
