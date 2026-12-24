@@ -21,6 +21,7 @@ mod permissions;
 mod pickers;
 mod playback;
 mod references;
+mod rename;
 mod replace;
 mod revisions;
 mod room;
@@ -147,6 +148,7 @@ enum Dialog {
         session: Uuid,
         name: String,
     },
+    UpdateNames(rename::Plan),
     RenameActor {
         campaign: Uuid,
         original: String,
@@ -171,7 +173,7 @@ enum Dialog {
         server: Field,
         vault: Field,
         member: Field,
-        members: Vec<(String, Field)>,
+        members: Vec<rename::Member>,
         gm: Option<String>,
     },
     Edit {
@@ -1375,7 +1377,12 @@ impl Desktop {
                     .iter()
                     .map(|speaker| {
                         let actor = field(campaign.default_actor(speaker).unwrap_or_default(), cx);
-                        (speaker.clone(), actor)
+                        rename::Member {
+                            original: speaker.clone(),
+                            speaker: field(speaker, cx),
+                            actor,
+                            existing: true,
+                        }
                     })
                     .collect()
             })
@@ -1457,11 +1464,30 @@ impl Desktop {
             cx.notify();
             return;
         }
-        let mut names: Vec<_> = members.iter().map(|(name, _)| name.clone()).collect();
-        let default_actors: BTreeMap<_, _> = members
-            .iter()
-            .map(|(name, actor)| (name.clone(), actor.read(cx).as_str().trim().to_owned()))
-            .collect();
+        let mut names = Vec::new();
+        let mut default_actors = BTreeMap::new();
+        let mut renamed = Vec::new();
+        let mut new_gm = None;
+        let mut seen = BTreeSet::new();
+        for row in members {
+            let speaker = row.speaker.read(cx).as_str().trim().to_owned();
+            if speaker.is_empty() || !seen.insert(speaker.to_lowercase()) {
+                self.error = Some(tr("Enter a unique name for each speaker.").into());
+                cx.notify();
+                return;
+            }
+            if gm.as_ref() == Some(&row.original) {
+                new_gm = Some(speaker.clone());
+            }
+            if row.existing && speaker != row.original {
+                renamed.push((row.original.clone(), speaker.clone()));
+            }
+            default_actors.insert(
+                speaker.clone(),
+                row.actor.read(cx).as_str().trim().to_owned(),
+            );
+            names.push(speaker);
+        }
         let remaining = member.read(cx).as_str().trim();
         if !remaining.is_empty()
             && names
@@ -1480,7 +1506,7 @@ impl Desktop {
                 server,
                 names,
                 &default_actors,
-                gm.as_deref(),
+                new_gm.as_deref(),
             )
         };
         let result = if let Some(id) = existing {
@@ -1534,6 +1560,7 @@ impl Desktop {
             self.settings.set_vault(campaign.id, vault);
             self.dismiss_dialog();
             self.load_campaigns(cx);
+            self.offer_rename(&campaign, rename::Label::Speaker, renamed, cx);
             if select_created {
                 self.select_campaign(campaign.id, cx);
             } else {
@@ -4377,11 +4404,15 @@ impl Desktop {
             Dialog::History { versions, .. } => (
                 tr("Revision History").into(),self.history_form(versions,cx),None
             ),
+            Dialog::UpdateNames(plan) => (
+                tr("Update earlier transcripts?").into(), plan.form(),
+                Some(button("update-names", tr("Update labels")).on_click(cx.listener(|v,_,_,cx|v.apply_rename(cx)))),
+            ),
             Dialog::RenameActor { name, .. } => (
                 tr("Rename actor").into(),
                 div().flex().flex_col().gap_2()
                     .child(input("rename-actor-name", name, tr("Actor name")))
-                    .child(label(tr("Earlier transcript entries keep the original name.")).whitespace_normal()),
+                    .child(label(tr("After saving, you can update matching transcript labels.")).whitespace_normal()),
                 Some(button("save-actor-name", tr("Save"))
                     .on_click(cx.listener(|v, _, _, cx| v.submit_actor_name(cx)))),
             ),
@@ -4455,7 +4486,9 @@ impl Desktop {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .children(members.iter().enumerate().map(|(index, (member, actor))| {
+                            .children(members.iter().enumerate().map(|(index, row)| {
+                                let member = &row.original;
+                                let actor = &row.actor;
                                 div()
                                     .flex()
                                     .flex_none()
@@ -4476,13 +4509,14 @@ impl Desktop {
                                                 .when(selected, |b| b.child(glyph("check.svg",14.,BACKGROUND)))
                                                 .on_click(cx.listener(move |v,_,_,cx| {
                                                     if let Some(Dialog::Campaign{gm,members,..})=&mut v.dialog
-                                                        && let Some((member,_))=members.get(index) {
+                                                        && let Some(row)=members.get(index) {
+                                                        let member=&row.original;
                                                         *gm=(gm.as_ref()!=Some(member)).then(||member.clone());
                                                         cx.notify();
                                                     }
                                                 })))
                                     })
-                                    .child(div().w(px(140.)).flex_none().whitespace_normal().child(member.clone()))
+                                    .child(input(("campaign-speaker",index), &row.speaker,tr("Speaker")).w(px(140.)).flex_none().aria_label(format!("{} · {member}", tr("Speaker"))))
                                     .child(
                                         input(
                                             SharedString::from(format!("default-actor-{index}")),
@@ -4503,7 +4537,7 @@ impl Desktop {
                                                 if let Some(Dialog::Campaign { members, gm, .. }) =
                                                     &mut v.dialog
                                                 {
-                                                    let (removed,_)=members.remove(index);
+                                                    let removed=members.remove(index).original;
                                                     if gm.as_ref()==Some(&removed) { *gm=None; }
                                                 }
                                                 cx.notify();
@@ -4526,11 +4560,11 @@ impl Desktop {
                                         {
                                             let name = member.read(cx).as_str().trim().to_owned();
                                             if !name.is_empty()
-                                                && members.iter().all(|(member, _)| {
-                                                    !member.eq_ignore_ascii_case(&name)
+                                                && members.iter().all(|row| {
+                                                    !row.original.eq_ignore_ascii_case(&name) && !row.speaker.read(cx).as_str().trim().eq_ignore_ascii_case(&name)
                                                 })
                                             {
-                                                members.push((name, field("", cx)));
+                                                members.push(rename::Member{speaker:field(&name,cx),original:name,actor:field("",cx),existing:false});
                                                 member
                                                     .update(cx, |field, cx| field.emplace("", cx));
                                             }
@@ -4761,7 +4795,9 @@ impl Desktop {
                                 .child(
                                     button(
                                         "close-dialog",
-                                        if action.is_some() {
+                                        if matches!(dialog, Dialog::UpdateNames(_)) {
+                                            tr("Keep earlier labels")
+                                        } else if action.is_some() {
                                             tr("Cancel")
                                         } else {
                                             tr("Close")

@@ -1010,7 +1010,6 @@
   "Rename actor": "Figur umbenennen",
   "Change actor group": "Figurengruppe ändern",
   "Search transcripts for this actor": "Transkripte nach dieser Figur durchsuchen",
-  "Earlier transcript entries keep the original name.": "Frühere Transkripteinträge behalten den ursprünglichen Namen.",
   "An actor with that name already exists.": "Eine Figur mit diesem Namen existiert bereits.",
   "Edit suggestion": "Vorschlag bearbeiten",
   "Save suggestion": "Vorschlag speichern",
@@ -1026,5 +1025,13 @@
   "Unreviewed": "Ungeprüft",
   "Apply search": "Suche ausführen",
   "Nothing to undo": "Nichts zum Rückgängigmachen",
-  "Nothing to redo": "Nichts zum Wiederholen"
+  "Nothing to redo": "Nichts zum Wiederholen",
+  "Name saved. Updating earlier transcript labels is optional. Dialogue, the Bin and Foundry events stay unchanged.": "Name gespeichert. Frühere Zuordnungen können Sie optional aktualisieren. Dialoge, Papierkorb und Foundry-Ereignisse bleiben unverändert.",
+  "Matching entries: {count}": "Passende Einträge: {count}",
+  "Transcript labels changed. No updates were applied.": "Die Zuordnungen haben sich geändert. Keine Änderungen angewendet.",
+  "Enter a unique name for each speaker.": "Vergeben Sie für jede Person einen eindeutigen Namen.",
+  "Update earlier transcripts?": "Frühere Transkripte aktualisieren?",
+  "Update labels": "Zuordnungen aktualisieren",
+  "After saving, you can update matching transcript labels.": "Nach dem Speichern können Sie passende Zuordnungen aktualisieren.",
+  "Keep earlier labels": "Bisherige Namen behalten"
 }

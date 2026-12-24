@@ -1010,7 +1010,6 @@
   "Rename actor": "Rename actor",
   "Change actor group": "Change actor group",
   "Search transcripts for this actor": "Search transcripts for this actor",
-  "Earlier transcript entries keep the original name.": "Earlier transcript entries keep the original name.",
   "An actor with that name already exists.": "An actor with that name already exists.",
   "Edit suggestion": "Edit suggestion",
   "Save suggestion": "Save suggestion",
@@ -1026,5 +1025,13 @@
   "Unreviewed": "Unreviewed",
   "Apply search": "Apply search",
   "Nothing to undo": "Nothing to undo",
-  "Nothing to redo": "Nothing to redo"
+  "Nothing to redo": "Nothing to redo",
+  "Name saved. Updating earlier transcript labels is optional. Dialogue, the Bin and Foundry events stay unchanged.": "Name saved. Updating earlier transcript labels is optional. Dialogue, the Bin and Foundry events stay unchanged.",
+  "Matching entries: {count}": "Matching entries: {count}",
+  "Transcript labels changed. No updates were applied.": "Transcript labels changed. No updates were applied.",
+  "Enter a unique name for each speaker.": "Enter a unique name for each speaker.",
+  "Update earlier transcripts?": "Update earlier transcripts?",
+  "Update labels": "Update labels",
+  "After saving, you can update matching transcript labels.": "After saving, you can update matching transcript labels.",
+  "Keep earlier labels": "Keep earlier labels"
 }

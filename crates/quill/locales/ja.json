@@ -1010,7 +1010,6 @@
   "Rename actor": "キャラクター名を変更",
   "Change actor group": "キャラクターのグループを変更",
   "Search transcripts for this actor": "文字起こしからこのキャラクターを検索",
-  "Earlier transcript entries keep the original name.": "過去の文字起こしには元の名前が残ります。",
   "An actor with that name already exists.": "同じ名前のキャラクターがすでに存在します。",
   "Edit suggestion": "候補を編集",
   "Save suggestion": "候補を保存",
@@ -1026,5 +1025,13 @@
   "Unreviewed": "未確認",
   "Apply search": "検索を実行",
   "Nothing to undo": "元に戻せる操作はありません",
-  "Nothing to redo": "やり直せる操作はありません"
+  "Nothing to redo": "やり直せる操作はありません",
+  "Name saved. Updating earlier transcript labels is optional. Dialogue, the Bin and Foundry events stay unchanged.": "名前を保存しました。過去の表記の更新は任意です。台詞、ゴミ箱、Foundry のイベントは変更されません。",
+  "Matching entries: {count}": "一致する項目数：{count}",
+  "Transcript labels changed. No updates were applied.": "表記が変更されたため、更新しませんでした。",
+  "Enter a unique name for each speaker.": "話者ごとに異なる名前を入力してください。",
+  "Update earlier transcripts?": "過去の文字起こしを更新しますか？",
+  "Update labels": "表記を更新",
+  "After saving, you can update matching transcript labels.": "保存後に一致する表記を更新できます。",
+  "Keep earlier labels": "以前の表記を保持"
 }

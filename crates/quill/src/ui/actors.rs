@@ -235,6 +235,7 @@ impl Desktop {
             return;
         }
         let replacement = name.read(cx).as_str().trim().to_owned();
+        let changes = (original != &replacement).then(|| (original.clone(), replacement.clone()));
         let result = campaigns::rename_actor(
             &self.settings.root,
             *campaign,
@@ -253,7 +254,7 @@ impl Desktop {
             return;
         };
         if let Some(current) = self.campaigns.iter_mut().find(|c| c.id == campaign.id) {
-            *current = campaign;
+            *current = campaign.clone();
         }
         self.update_vision_configuration();
         self.cast = Some(cast);
@@ -263,6 +264,9 @@ impl Desktop {
         self.cast_changed();
         self.error = None;
         self.dialog = None;
+        if let Some(pair) = changes {
+            self.offer_rename(&campaign, rename::Label::Actor, vec![pair], cx);
+        }
     }
 
     fn search_actor(&mut self, actor: &str, window: &mut Window, cx: &mut Context<Self>) {

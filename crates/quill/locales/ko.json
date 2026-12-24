@@ -1010,7 +1010,6 @@
   "Rename actor": "캐릭터 이름 변경",
   "Change actor group": "캐릭터 그룹 변경",
   "Search transcripts for this actor": "전사 기록에서 이 캐릭터 검색",
-  "Earlier transcript entries keep the original name.": "이전 전사 기록 항목에는 원래 이름이 유지됩니다.",
   "An actor with that name already exists.": "같은 이름의 캐릭터가 이미 있습니다.",
   "Edit suggestion": "제안 수정",
   "Save suggestion": "제안 저장",
@@ -1026,5 +1025,13 @@
   "Unreviewed": "미검토",
   "Apply search": "검색 적용",
   "Nothing to undo": "실행 취소할 작업이 없습니다",
-  "Nothing to redo": "다시 실행할 작업이 없습니다"
+  "Nothing to redo": "다시 실행할 작업이 없습니다",
+  "Name saved. Updating earlier transcript labels is optional. Dialogue, the Bin and Foundry events stay unchanged.": "이름을 저장했습니다. 이전 기록의 이름 변경은 선택 사항입니다. 대화, 휴지통, Foundry 이벤트는 바뀌지 않습니다.",
+  "Matching entries: {count}": "일치하는 항목 수: {count}",
+  "Transcript labels changed. No updates were applied.": "기록의 이름이 달라져 변경하지 않았습니다.",
+  "Enter a unique name for each speaker.": "화자마다 고유한 이름을 입력하세요.",
+  "Update earlier transcripts?": "이전 기록을 업데이트할까요?",
+  "Update labels": "이름 업데이트",
+  "After saving, you can update matching transcript labels.": "저장 후 일치하는 이름을 업데이트할 수 있습니다.",
+  "Keep earlier labels": "이전 이름 유지"
 }

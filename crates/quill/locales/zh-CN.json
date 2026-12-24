@@ -1010,7 +1010,6 @@
   "Rename actor": "重命名角色",
   "Change actor group": "更改角色分组",
   "Search transcripts for this actor": "在转录中搜索此角色",
-  "Earlier transcript entries keep the original name.": "之前的转录条目将保留原名。",
   "An actor with that name already exists.": "已存在同名角色。",
   "Edit suggestion": "编辑建议",
   "Save suggestion": "保存建议",
@@ -1026,5 +1025,13 @@
   "Unreviewed": "未审核",
   "Apply search": "执行搜索",
   "Nothing to undo": "没有可撤销的操作",
-  "Nothing to redo": "没有可重做的操作"
+  "Nothing to redo": "没有可重做的操作",
+  "Name saved. Updating earlier transcript labels is optional. Dialogue, the Bin and Foundry events stay unchanged.": "名称已保存。可选择更新以前的转录标签。对话、回收站和 Foundry 事件保持不变。",
+  "Matching entries: {count}": "匹配条目数：{count}",
+  "Transcript labels changed. No updates were applied.": "转录标签已变化。未应用更新。",
+  "Enter a unique name for each speaker.": "请为每位发言者输入不同的名称。",
+  "Update earlier transcripts?": "更新以前的转录？",
+  "Update labels": "更新标签",
+  "After saving, you can update matching transcript labels.": "保存后可更新匹配的转录标签。",
+  "Keep earlier labels": "保留原标签"
 }
