@@ -2,6 +2,10 @@ use super::*;
 
 impl Desktop {
     pub(super) fn play_line(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        self.play_line_at(id, 0., cx);
+    }
+
+    pub(super) fn play_line_at(&mut self, id: Uuid, relative: f64, cx: &mut Context<Self>) {
         let Some(line) = self.line(id) else { return };
         let session = line.session;
         if self.live.as_ref().is_some_and(|live| live.id == session) {
@@ -24,8 +28,10 @@ impl Desktop {
         if let Some((path, offset)) = self.result(result, cx) {
             self.pause_playback();
             self.set_recording(session, path, cx);
-            self.seek_recording(offset);
-            if let Some(p) = &mut self.playback {
+            self.seek_recording(offset + relative);
+            if relative == 0.
+                && let Some(p) = &mut self.playback
+            {
                 p.wave.selected = Some(id);
             }
             self.toggle_playback(cx);

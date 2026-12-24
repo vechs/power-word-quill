@@ -1012,5 +1012,8 @@
   "Change actor group": "Changer le groupe du personnage",
   "Search transcripts for this actor": "Rechercher ce personnage dans les transcriptions",
   "Earlier transcript entries keep the original name.": "Les entrées précédentes conservent le nom d’origine.",
-  "An actor with that name already exists.": "Un personnage porte déjà ce nom."
+  "An actor with that name already exists.": "Un personnage porte déjà ce nom.",
+  "Edit suggestion": "Modifier la suggestion",
+  "Save suggestion": "Enregistrer la suggestion",
+  "Double-click to edit this suggestion": "Double-cliquez pour modifier cette suggestion"
 }

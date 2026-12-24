@@ -1012,5 +1012,8 @@
   "Change actor group": "キャラクターのグループを変更",
   "Search transcripts for this actor": "文字起こしからこのキャラクターを検索",
   "Earlier transcript entries keep the original name.": "過去の文字起こしには元の名前が残ります。",
-  "An actor with that name already exists.": "同じ名前のキャラクターがすでに存在します。"
+  "An actor with that name already exists.": "同じ名前のキャラクターがすでに存在します。",
+  "Edit suggestion": "候補を編集",
+  "Save suggestion": "候補を保存",
+  "Double-click to edit this suggestion": "ダブルクリックしてこの候補を編集"
 }

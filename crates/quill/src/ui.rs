@@ -179,7 +179,7 @@ enum Dialog {
         speaker: String,
         actor: Option<String>,
         tag: String,
-        recovered_offset: Option<f64>,
+        target: EditTarget,
     },
     About(about::About),
     Settings {
@@ -261,12 +261,57 @@ enum TurnEdit<'a> {
     Tag(&'static str),
 }
 
-struct ManualContent {
+#[derive(Clone, Copy)]
+enum EditTarget {
+    Entry,
+    Recovered(f64),
+    Suggestion { gap: bool },
+    ConfirmGap,
+}
+
+#[derive(Clone)]
+struct EntryContent {
     tag: String,
-    offset: f64,
     speaker: String,
     actor: Option<String>,
     text: String,
+}
+
+impl EntryContent {
+    fn for_line(line: &Line, text: String) -> Self {
+        Self {
+            speaker: line.speaker.clone(),
+            actor: line.actor.clone(),
+            tag: line.tag.clone(),
+            text,
+        }
+    }
+
+    fn recovered(text: String) -> Self {
+        Self {
+            speaker: "Discord speaker".into(),
+            actor: None,
+            tag: quill_core::classification::unclassified(),
+            text,
+        }
+    }
+
+    fn patch(&self, line: &Line) -> serde_json::Value {
+        let mut patch = json!({});
+        if self.text != line.text {
+            patch["text"] = json!(self.text);
+        }
+        if self.speaker != line.speaker {
+            patch["speaker"] = json!(self.speaker);
+        }
+        if self.tag != line.tag {
+            patch["tag"] = json!(self.tag);
+        }
+        if self.actor != line.actor {
+            patch["actor"] = json!(self.actor);
+        }
+        patch
+    }
 }
 
 impl Playback {
@@ -1725,20 +1770,34 @@ impl Desktop {
         if line.foundry.is_some() {
             return;
         }
-        let text = field(line.text.as_str(), cx);
-        let speaker = line.speaker.clone();
-        let actor = line.actor.clone();
-        let tag = line.tag.clone();
-        window.focus(&text.read(cx).focus_handle(cx), cx);
+        self.edit_entry(
+            id,
+            EntryContent::for_line(line, line.text.clone()),
+            EditTarget::Entry,
+            window,
+            cx,
+        );
+    }
+
+    fn edit_entry(
+        &mut self,
+        id: Uuid,
+        draft: EntryContent,
+        target: EditTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = field(draft.text, cx);
+        window.focus(&text.focus_handle(cx), cx);
         self.menu = None;
         self.highlight_menu = None;
         self.dialog = Some(Dialog::Edit {
             id,
             text,
-            speaker,
-            actor,
-            tag,
-            recovered_offset: None,
+            speaker: draft.speaker,
+            actor: draft.actor,
+            tag: draft.tag,
+            target,
         });
         cx.notify();
     }
@@ -1750,49 +1809,48 @@ impl Desktop {
             speaker,
             actor,
             tag,
-            recovered_offset,
+            target,
         }) = &self.dialog
         else {
             return;
         };
-        let (Some(line), Some(library)) = (self.line(*id), self.library()) else {
-            return;
-        };
+        let id = *id;
         let content = text.read(cx).as_str().trim();
         if content.is_empty() {
             self.error = Some(tr("Enter the revised transcription.").into());
             cx.notify();
             return;
         }
-        if let Some(offset) = recovered_offset {
-            let draft = ManualContent {
-                tag: tag.clone(),
-                offset: *offset,
-                speaker: speaker.clone(),
-                actor: actor.clone(),
-                text: content.into(),
-            };
-            if self.add_manual_entry(line.id, Some(draft), cx) {
-                self.dialog = None;
-                self.menu = None;
-                self.recovered_speech = None;
+        let draft = EntryContent {
+            tag: tag.clone(),
+            speaker: speaker.clone(),
+            actor: actor.clone(),
+            text: content.into(),
+        };
+        match *target {
+            EditTarget::Suggestion { gap } => {
+                self.submit_proposal((id, gap), draft, cx);
+                return;
             }
+            EditTarget::ConfirmGap => {
+                self.insert_proposal(id, draft, cx);
+                return;
+            }
+            EditTarget::Recovered(offset) => {
+                if self.add_manual_entry(id, Some((offset, draft)), cx) {
+                    self.dialog = None;
+                    self.menu = None;
+                    self.recovered_speech = None;
+                }
+                return;
+            }
+            EditTarget::Entry => {}
+        }
+        let (Some(line), Some(library)) = (self.line(id), self.library()) else {
             return;
-        }
-        let mut patch = json!({});
-        if content != line.text {
-            patch["text"] = json!(content);
-        }
-        if *speaker != line.speaker {
-            patch["speaker"] = json!(speaker);
-        }
-        if *tag != line.tag {
-            patch["tag"] = json!(tag);
-        }
-        if *actor != line.actor {
-            patch["actor"] = json!(actor);
-        }
-        let id = line.id;
+        };
+        let patch = draft.patch(line);
+        let content = draft.text.as_str();
         let result = library.correct(line, patch).map(|()| {
             review::learning::record_edit(&library.folder, line.session, id, &line.text, content)
         });
@@ -3467,7 +3525,7 @@ impl Desktop {
     fn add_manual_entry(
         &mut self,
         id: Uuid,
-        content: Option<ManualContent>,
+        content: Option<(f64, EntryContent)>,
         cx: &mut Context<Self>,
     ) -> bool {
         let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
@@ -3482,19 +3540,16 @@ impl Desktop {
         let anchor = &data.lines[index];
         let length = content.as_ref().map_or_else(
             || anchor.duration_ms.unwrap_or(0) as f64 / 1000.,
-            |draft| draft.offset,
+            |(offset, _)| *offset,
         );
         let shift = data.lines[index + 1..]
             .iter()
             .find(|line| line.session == anchor.session)
             .map_or(length, |next| length.min((next.time - anchor.time).max(0.)));
-        let content = content.unwrap_or_else(|| ManualContent {
-            tag: quill_core::classification::unclassified(),
-            offset: shift,
-            speaker: "Discord speaker".into(),
-            actor: None,
-            text: String::new(),
-        });
+        let content = content.map_or_else(
+            || EntryContent::recovered(String::new()),
+            |(_, draft)| draft,
+        );
         let line = Line {
             id: Uuid::new_v4(),
             session: anchor.session,
@@ -4208,6 +4263,45 @@ impl Desktop {
         scroll.child(panel)
     }
 
+    fn edit_text_area(&self, text: &Field, cx: &Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .id("edit-transcription")
+                    .child(field_view(text, "", true, false))
+                    // GPUI Kit handles Enter before a parent key-down listener.
+                    // Capture only the submit action. The other chord retains
+                    // the textarea's own selection, indentation and undo logic.
+                    .capture_action(cx.listener(
+                        |v, action: &gpui_base::input::Enter, window, cx| {
+                            if fields::submits_edit(action, v.settings.shift_submits) {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                                v.submit_edit(cx);
+                            } else {
+                                cx.propagate();
+                            }
+                        },
+                    ))
+                    .min_h(px(100.))
+                    .w_full()
+                    .rounded_md()
+                    .p_2()
+                    .bg(color(BACKGROUND))
+                    .border_1()
+                    .border_color(color(BORDER))
+                    .whitespace_normal(),
+            )
+            .child(label(if self.settings.shift_submits {
+                tr("Shift+Enter submits · Enter adds a newline")
+            } else {
+                tr("Enter submits · Shift+Enter adds a newline")
+            }))
+    }
+
     fn render_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let dialog = self.dialog.as_ref()?;
         let banner = match dialog {
@@ -4432,7 +4526,7 @@ impl Desktop {
                 speaker,
                 actor,
                 tag,
-                recovered_offset,
+                target,
                 ..
             } => {
                 let form = div()
@@ -4458,54 +4552,17 @@ impl Desktop {
                     .child(div().flex().items_center().gap_2()
                         .child(self.picker(Menu::EditTag, picker_button("edit-tag",tags::name(tag)).aria_label(tr("Classification")),cx))
                         .child(button("suggest-tag", tr("Suggest classification")).on_click(cx.listener(|v,_,_,cx|v.suggest_tag(cx)))))
-                    .child(
-                        div().id("edit-transcription")
-                            .child(field_view(text, "", true, false))
-                            // GPUI Kit handles Enter before a parent key-down listener.
-                            // Capture only the submit action. The other chord retains
-                            // the textarea's own selection, indentation and undo logic.
-                            .capture_action(cx.listener(|v, action: &gpui_base::input::Enter, window, cx| {
-                                if fields::submits_edit(action, v.settings.shift_submits) {
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                    v.submit_edit(cx);
-                                } else {
-                                    cx.propagate();
-                                }
-                            }))
-                            .min_h(px(100.))
-                            .w_full()
-                            .rounded_md()
-                            .p_2()
-                            .bg(color(BACKGROUND))
-                            .border_1()
-                            .border_color(color(BORDER))
-                            .whitespace_normal(),
-                    )
-                    .child(label(if self.settings.shift_submits {
-                        tr("Shift+Enter submits · Enter adds a newline")
-                    } else {
-                        tr("Enter submits · Shift+Enter adds a newline")
-                    }));
+                    .child(self.edit_text_area(text, cx));
+                let (heading, action) = match target {
+                    EditTarget::Entry => (tr("Edit transcript entry"), tr("Done")),
+                    EditTarget::Suggestion { .. } => (tr("Edit suggestion"), tr("Save suggestion")),
+                    EditTarget::Recovered(_) | EditTarget::ConfirmGap => (tr("Review recovered speech"), tr("Add Entry")),
+                };
                 (
-                    if recovered_offset.is_some() {
-                        tr("Review recovered speech")
-                    } else {
-                        tr("Edit transcript entry")
-                    }
-                    .into(),
+                    heading.into(),
                     form,
-                    Some(
-                        button(
-                            "submit-edit",
-                            if recovered_offset.is_some() {
-                                tr("Add Entry")
-                            } else {
-                                tr("Done")
-                            },
-                        )
-                        .on_click(cx.listener(|v, _, _, cx| v.submit_edit(cx))),
-                    ),
+                    Some(button("submit-edit", action)
+                        .on_click(cx.listener(|v, _, _, cx| v.submit_edit(cx)))),
                 )
             }
             Dialog::Settings { .. } => (
@@ -4937,26 +4994,23 @@ impl Render for Desktop {
                                                 "review-recovered-speech",
                                                 tr("Review recovered speech"),
                                             )
-                                            .on_click(cx.listener(|view, _, window, cx| {
-                                                let Some((id, draft)) = &view.recovered_speech
-                                                else {
-                                                    return;
-                                                };
-                                                let text = field(draft.text.clone(), cx);
-                                                window.focus(&text.read(cx).focus_handle(cx), cx);
-                                                view.dialog = Some(Dialog::Edit {
-                                                    id: *id,
-                                                    text,
-                                                    speaker: "Discord speaker".into(),
-                                                    actor: None,
-                                                    tag: quill_core::classification::unclassified(),
-                                                    recovered_offset: Some(
-                                                        draft.offset_after_entry,
-                                                    ),
-                                                });
-                                                view.menu = None;
-                                                cx.notify();
-                                            })),
+                                            .on_click(
+                                                cx.listener(|view, _, window, cx| {
+                                                    let Some((id, draft)) = &view.recovered_speech
+                                                    else {
+                                                        return;
+                                                    };
+                                                    view.edit_entry(
+                                                        *id,
+                                                        EntryContent::recovered(draft.text.clone()),
+                                                        EditTarget::Recovered(
+                                                            draft.offset_after_entry,
+                                                        ),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
+                                            ),
                                         ),
                                     )
                                 },

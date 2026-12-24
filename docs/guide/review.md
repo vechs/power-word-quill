@@ -8,7 +8,13 @@
 
 After recording, choose **Transcript actions (…) → Rewhisper session** for a specific session. For a smaller pass, use the ear in Multi-Select or beside a chapter or scene, or Shift-drag on the [waveform](playback.md#edit-on-the-waveform) and choose **Rewhisper range**. A range selects whole overlapping entries. Hybrid begins the session pass automatically.
 
-The local pass skips manual inserts and edits, reviewed versions, merged groups, binned entries and Foundry events. It can also inspect up to eight seconds of a continuous gap before the next entry. **Cancel** stops the scan between clips. Listen to the original and accept or reject each proposal. Recovered dialogue opens separately so you can check the speaker before saving. Pending suggestions are temporary. Finish reviewing before leaving the campaign or quitting.
+The local pass skips manual inserts and edits, reviewed versions, merged groups, binned entries and Foundry events. **Cancel** stops the scan between clips.
+
+- **Listen** with the play icon. For replacements, playback starts at the original entry. For recovered speech, playback starts near the detected voice in the gap. The displayed time follows the same position.
+- **Correct a suggestion** by double-clicking the proposed text or focusing it with Tab and pressing Enter. The transcript editor lets you change the speaker, actor, classification and text together. Choose a speaker from the campaign roster and an actor from the campaign defaults or that session’s **Current Actors**, or choose **No actor**. **Suggest classification** uses the draft. Choose **Save suggestion** or use your configured Enter or Shift+Enter shortcut. The changes stay in the queue until you approve them.
+- **Accept** updates only the proposed entry. **Review recovered speech** opens your saved draft for a final check. **Add Entry** inserts it at the recovered audio position. Cancelling either dialog keeps the last saved suggestion in the queue. Reject skips one proposal. The × dismisses all remaining suggestions.
+
+Pending suggestions are temporary. Finish reviewing before leaving the campaign or quitting.
 
 ## Learn spellings for one campaign
 

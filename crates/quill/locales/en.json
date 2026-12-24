@@ -1012,5 +1012,8 @@
   "Change actor group": "Change actor group",
   "Search transcripts for this actor": "Search transcripts for this actor",
   "Earlier transcript entries keep the original name.": "Earlier transcript entries keep the original name.",
-  "An actor with that name already exists.": "An actor with that name already exists."
+  "An actor with that name already exists.": "An actor with that name already exists.",
+  "Edit suggestion": "Edit suggestion",
+  "Save suggestion": "Save suggestion",
+  "Double-click to edit this suggestion": "Double-click to edit this suggestion"
 }

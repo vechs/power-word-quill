@@ -1012,5 +1012,8 @@
   "Change actor group": "更改角色分组",
   "Search transcripts for this actor": "在转录中搜索此角色",
   "Earlier transcript entries keep the original name.": "之前的转录条目将保留原名。",
-  "An actor with that name already exists.": "已存在同名角色。"
+  "An actor with that name already exists.": "已存在同名角色。",
+  "Edit suggestion": "编辑建议",
+  "Save suggestion": "保存建议",
+  "Double-click to edit this suggestion": "双击编辑此建议"
 }

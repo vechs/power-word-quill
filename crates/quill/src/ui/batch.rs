@@ -54,23 +54,69 @@ impl Scope {
 }
 
 enum Change {
-    Text(String, Vec<quill_core::timing::Word>),
-    Gap(GapDraft, Uuid, f64),
+    Text(Vec<quill_core::timing::Word>),
+    Gap { offset: f64, next: Uuid, time: f64 },
 }
 
 struct Proposal {
     before: Line,
+    draft: EntryContent,
     change: Change,
 }
 
 impl Proposal {
+    fn replacement(line: &Line, text: String, words: Vec<quill_core::timing::Word>) -> Self {
+        Self {
+            before: line.clone(),
+            draft: EntryContent::for_line(line, text),
+            change: Change::Text(words),
+        }
+    }
+
+    fn recovered(line: &Line, gap: GapDraft, next: &Line) -> Self {
+        Self {
+            before: line.clone(),
+            draft: EntryContent::recovered(gap.text),
+            change: Change::Gap {
+                offset: gap.offset_after_entry,
+                next: next.id,
+                time: next.time,
+            },
+        }
+    }
+
+    // One source line can have both a replacement and a separate gap draft.
+    fn key(&self) -> (Uuid, bool) {
+        (self.before.id, matches!(self.change, Change::Gap { .. }))
+    }
+
+    fn playback_offset(&self) -> f64 {
+        match self.change {
+            Change::Text(_) => 0.,
+            Change::Gap { offset, .. } => offset,
+        }
+    }
+
+    fn replacement_patch(&self) -> serde_json::Value {
+        let mut patch = self.draft.patch(&self.before);
+        if let Change::Text(words) = &self.change
+            && patch.get("text").is_some()
+        {
+            patch["words"] = json!(words);
+        }
+        if patch.as_object().is_some_and(|fields| !fields.is_empty()) {
+            patch["edit_source"] = json!("Rewhisper");
+        }
+        patch
+    }
+
     fn matches_archive(&self, data: &Transcript) -> bool {
         if data.binned.contains(&self.before.id)
             || !data.lines.iter().any(|line| self.unchanged(line))
         {
             return false;
         }
-        if let Change::Gap(_, next, time) = self.change {
+        if let Change::Gap { next, time, .. } = self.change {
             // Another editor may already have inserted a row in this gap.
             !data.binned.contains(&next)
                 && data.lines.iter().any(|line| {
@@ -122,6 +168,22 @@ pub(super) struct Batch {
 }
 
 impl Batch {
+    fn revise(&mut self, key: (Uuid, bool), draft: EntryContent) -> StorageResult<()> {
+        let proposal = self
+            .proposals
+            .front_mut()
+            .filter(|p| p.key() == key)
+            .ok_or_else(|| io::Error::other(tr("Entry changed while Rewhisper was running.")))?;
+        if draft.text != proposal.draft.text
+            && let Change::Text(words) = &mut proposal.change
+        {
+            // Attribution alone doesn't invalidate the decoder's word timings.
+            words.clear();
+        }
+        proposal.draft = draft;
+        Ok(())
+    }
+
     pub(super) fn retain_campaign(&mut self, library: Option<&Library>) {
         if self.folder.as_ref() != library.map(|lib| &lib.folder) {
             self.clear();
@@ -306,19 +368,13 @@ fn process(
                 if let Some(gap) = result.gap
                     && let Some(next) = sorted.get(item.index + 1)
                 {
-                    proposals.push_back(Proposal {
-                        before: line.clone(),
-                        change: Change::Gap(gap, next.id, next.time),
-                    });
+                    proposals.push_back(Proposal::recovered(line, gap, next));
                 }
                 if let Some(text) = result
                     .text
                     .filter(|value| !value.trim().is_empty() && *value != line.text)
                 {
-                    proposals.push_back(Proposal {
-                        before: line.clone(),
-                        change: Change::Text(text, result.words),
-                    });
+                    proposals.push_back(Proposal::replacement(line, text, result.words));
                 }
             }
             Err(_) => failed += 1,
@@ -471,15 +527,11 @@ impl Desktop {
                 }
                 match result {
                     Ok(proposals) => {
-                        let mut seen: BTreeSet<_> = v
-                            .batch
+                        let mut seen: BTreeSet<_> =
+                            v.batch.proposals.iter().map(Proposal::key).collect();
+                        v.batch
                             .proposals
-                            .iter()
-                            .map(|p| (p.before.id, matches!(p.change, Change::Gap(..))))
-                            .collect();
-                        v.batch.proposals.extend(proposals.into_iter().filter(|p| {
-                            seen.insert((p.before.id, matches!(p.change, Change::Gap(..))))
-                        }));
+                            .extend(proposals.into_iter().filter(|p| seen.insert(p.key())));
                         let status = &v.batch.progress;
                         if status.total == 0 {
                             v.inform(tr("No matching transcript entries."), cx);
@@ -505,52 +557,98 @@ impl Desktop {
         .detach();
     }
 
-    fn accept_proposal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(proposal), Some(library)) = (self.batch.proposals.front(), self.library()) else {
+    fn edit_proposal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.batch.proposals.front() else {
             return;
         };
-        let id = proposal.before.id;
+        let (id, gap) = item.key();
+        self.error = None;
+        self.edit_entry(
+            id,
+            item.draft.clone(),
+            EditTarget::Suggestion { gap },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn submit_proposal(
+        &mut self,
+        key: (Uuid, bool),
+        draft: EntryContent,
+        cx: &mut Context<Self>,
+    ) {
+        let result = self.batch.revise(key, draft);
+        if self.result(result, cx).is_some() {
+            self.dialog = None;
+            self.menu = None;
+            self.error = None;
+        }
+    }
+
+    // Recheck the original anchor and (for insertions) the next line immediately
+    // before publication, including edits made while the dialog was open.
+    fn proposal_library(&mut self, key: (Uuid, bool), cx: &mut Context<Self>) -> Option<Library> {
+        let proposal = self.batch.proposals.front().filter(|p| p.key() == key)?;
+        let library = self.library()?;
         let fresh = library.load(false).map(|data| {
             self.batch.folder.as_ref() == Some(&library.folder) && proposal.matches_archive(&data)
         });
-        let Some(fresh) = self.result(fresh, cx) else {
-            return;
-        };
-        if !fresh {
+        if !self.result(fresh, cx)? {
             self.batch.proposals.pop_front();
+            self.dialog = None;
             self.error = Some(tr("Entry changed while Rewhisper was running.").into());
-            cx.notify();
+            return None;
+        }
+        Some(library)
+    }
+
+    pub(super) fn insert_proposal(
+        &mut self,
+        id: Uuid,
+        draft: EntryContent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.proposal_library((id, true), cx).is_none() {
             return;
         }
         let Some(proposal) = self.batch.proposals.front() else {
             return;
         };
-        match &proposal.change {
-            Change::Text(text, words) => {
-                let saved = library.correct(
-                    &proposal.before,
-                    json!({"text":text,"words":words,"edit_source":"Rewhisper"}),
-                );
-                if self.result(saved, cx).is_none() {
-                    return;
-                }
-                self.reload(cx);
-            }
-            Change::Gap(draft, ..) => {
-                let text = field(draft.text.clone(), cx);
-                window.focus(&text.read(cx).focus_handle(cx), cx);
-                self.dialog = Some(Dialog::Edit {
-                    id,
-                    text,
-                    speaker: "Discord speaker".into(),
-                    actor: None,
-                    tag: quill_core::classification::unclassified(),
-                    recovered_offset: Some(draft.offset_after_entry),
-                });
-            }
+        if self.add_manual_entry(id, Some((proposal.playback_offset(), draft)), cx) {
+            self.batch.proposals.pop_front();
+            self.dialog = None;
+            self.menu = None;
+            self.error = None;
         }
-        self.batch.proposals.pop_front();
-        cx.notify();
+    }
+
+    fn accept_proposal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(proposal) = self.batch.proposals.front() else {
+            return;
+        };
+        if matches!(proposal.change, Change::Gap { .. }) {
+            // Cancel must leave this draft and its saved attribution in the queue.
+            self.edit_entry(
+                proposal.before.id,
+                proposal.draft.clone(),
+                EditTarget::ConfirmGap,
+                window,
+                cx,
+            );
+            return;
+        }
+        let Some(library) = self.proposal_library(proposal.key(), cx) else {
+            return;
+        };
+        let Some(proposal) = self.batch.proposals.front() else {
+            return;
+        };
+        let saved = library.correct(&proposal.before, proposal.replacement_patch());
+        if self.result(saved, cx).is_some() {
+            self.batch.proposals.pop_front();
+            self.reload(cx);
+        }
     }
 
     pub(super) fn batch_panel(&self, cx: &Context<Self>) -> Option<Div> {
@@ -582,10 +680,13 @@ impl Desktop {
         }
         let item = self.batch.proposals.front()?;
         let id = item.before.id;
-        let (title, text) = match &item.change {
-            Change::Text(text, _) => (tr("✓ Accept"), text),
-            Change::Gap(gap, ..) => (tr("Review recovered speech"), &gap.text),
+        let relative = item.playback_offset();
+        let time = item.before.time + relative;
+        let title = match &item.change {
+            Change::Text(..) => tr("✓ Accept"),
+            Change::Gap { .. } => tr("Review recovered speech"),
         };
+        let help = tr("Double-click to edit this suggestion");
         Some(
             card()
                 .flex_none()
@@ -600,16 +701,22 @@ impl Desktop {
                         .flex_wrap()
                         .gap_2()
                         .child(label(format!(
-                            "{} · {} · {} {} · {}",
+                            "{} · {} · {} {} · {} · {} · {}",
                             tr("Rewhisper"),
                             self.batch.proposals.len(),
-                            store::day(item.before.time),
-                            store::clock(item.before.time),
-                            item.before.speaker
+                            store::day(time),
+                            store::clock(time),
+                            item.draft.speaker,
+                            item.draft
+                                .actor
+                                .as_deref()
+                                .unwrap_or_else(|| tr("No actor")),
+                            tags::name(&item.draft.tag)
                         )))
                         .child(
-                            tool_button("listen-rewhisper", "play.svg", tr("Play entry"))
-                                .on_click(cx.listener(move |v, _, _, cx| v.play_line(id, cx))),
+                            tool_button("listen-rewhisper", "play.svg", tr("Play entry")).on_click(
+                                cx.listener(move |v, _, _, cx| v.play_line_at(id, relative, cx)),
+                            ),
                         )
                         .child(button("accept-rewhisper", title).on_click(
                             cx.listener(move |v, _, window, cx| v.accept_proposal(window, cx)),
@@ -637,9 +744,24 @@ impl Desktop {
                 .child(label(item.before.text.clone()).whitespace_normal())
                 .child(
                     div()
+                        .id("rewhisper-suggestion")
+                        .role(Role::Button)
+                        .aria_label(format!("{} · {}", tr("Edit suggestion"), item.draft.text))
+                        .focusable()
+                        .tab_stop(true)
+                        .cursor_pointer()
+                        .rounded_sm()
+                        .hover(|s| s.bg(color(BORDER)))
+                        .focus_visible(|s| s.bg(color(BORDER)))
+                        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(help.into())).into())
+                        .on_click(cx.listener(|v, event: &ClickEvent, window, cx| {
+                            if event.click_count() == 2 || event.is_keyboard() {
+                                v.edit_proposal(window, cx);
+                            }
+                        }))
                         .text_color(color(ACCENT))
                         .whitespace_normal()
-                        .child(text.clone()),
+                        .child(item.draft.text.clone()),
                 ),
         )
     }
@@ -670,6 +792,120 @@ mod tests {
             tag: quill_core::classification::unclassified(),
             absorbed_ids: Vec::new(),
         }
+    }
+
+    #[test]
+    fn suggestion_edits_are_local_to_the_current_draft() -> StorageResult<()> {
+        let mut row = line(Uuid::new_v4(), 5.);
+        row.actor = Some("Mira".into());
+        row.tag = "ic".into();
+        let mut batch = Batch::default();
+        batch.proposals.push_back(Proposal::recovered(
+            &row,
+            GapDraft {
+                text: "At the port.".into(),
+                offset_after_entry: 1.25,
+            },
+            &line(row.session, 10.),
+        ));
+        batch.proposals.push_back(Proposal::replacement(
+            &row,
+            "Wait.".into(),
+            vec![quill_core::timing::Word {
+                text: "Wait.".into(),
+                start_ms: 0,
+                end_ms: 320,
+                confidence: 0.98,
+            }],
+        ));
+        let gap = batch.proposals[0].key();
+        let replacement = batch.proposals[1].key();
+        let mut draft = batch.proposals[0].draft.clone();
+        assert_eq!(draft.speaker, "Discord speaker");
+        assert!(draft.actor.is_none());
+        assert_eq!(draft.tag, "unclassified");
+        draft.text = "At the fort.".into();
+        draft.speaker = "Robin".into();
+        draft.actor = Some("Lark".into());
+        draft.tag = "narration".into();
+        assert!(batch.revise(replacement, draft.clone()).is_err());
+        batch.revise(gap, draft)?;
+        assert_eq!(batch.proposals.len(), 2);
+        let saved = &batch.proposals[0];
+        assert_eq!(saved.draft.text, "At the fort.");
+        assert_eq!(saved.draft.speaker, "Robin");
+        assert_eq!(saved.draft.actor.as_deref(), Some("Lark"));
+        assert_eq!(saved.draft.tag, "narration");
+        assert_eq!(saved.playback_offset(), 1.25);
+        assert!(saved.unchanged(&row));
+        batch.proposals.pop_front();
+        let mut draft = batch.proposals[0].draft.clone();
+        assert!(batch.revise(gap, draft.clone()).is_err());
+        assert_eq!(draft.speaker, row.speaker);
+        assert_eq!(draft.actor, row.actor);
+        assert_eq!(draft.tag, row.tag);
+        draft.speaker = "Taylor".into();
+        draft.actor = None;
+        draft.tag = "rules".into();
+        batch.revise(replacement, draft.clone())?;
+        let patch = batch.proposals[0].replacement_patch();
+        assert_eq!(patch["words"][0]["text"], "Wait.");
+        draft.text = "Wait!".into();
+        batch.revise(replacement, draft.clone())?;
+        assert_eq!(
+            batch.proposals[0].replacement_patch(),
+            json!({
+                "speaker":"Taylor", "actor":null, "tag":"rules", "text":"Wait!", "words":[],
+                "edit_source":"Rewhisper"
+            })
+        );
+        assert!(batch.proposals[0].unchanged(&row));
+        draft.text.clone_from(&row.text);
+        batch.revise(replacement, draft)?;
+        assert_eq!(
+            batch.proposals[0].replacement_patch(),
+            json!({
+                "speaker":"Taylor", "actor":null, "tag":"rules", "edit_source":"Rewhisper"
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn accepted_proposal_reopens_as_a_single_local_correction() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = Library {
+            folder: dir.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let first = line(session, 1.);
+        let next = line(session, 3.);
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&first, 0.)?;
+        feed.speech(&next, 0.)?;
+        feed.publish_due(1.)?;
+        let mut proposal = Proposal::replacement(&first, "Revised.".into(), Vec::new());
+        proposal.draft.speaker = "Taylor".into();
+        proposal.draft.actor = Some("Lark".into());
+        proposal.draft.tag = "ic".into();
+        assert!(proposal.matches_archive(&library.load(false)?));
+        library.correct(&proposal.before, proposal.replacement_patch())?;
+        let data = library.load(false)?;
+        assert!(!proposal.matches_archive(&data));
+        assert_eq!(data.lines.len(), 2);
+        let updated = &data.lines[0];
+        assert_eq!(updated.speaker, "Taylor");
+        assert_eq!(updated.actor.as_deref(), Some("Lark"));
+        assert_eq!(updated.tag, "ic");
+        assert_eq!(updated.text, "Revised.");
+        assert_eq!(updated.time, first.time);
+        assert_eq!(data.lines[1].speaker, next.speaker);
+        assert_eq!(data.lines[1].actor, next.actor);
+        assert_eq!(data.lines[1].tag, next.tag);
+        let events =
+            archive::read_complete_lines(&library.package(session)?.join("feed-journal.jsonl"))?;
+        assert_eq!(events.len(), 3);
+        Ok(())
     }
 
     #[test]
@@ -772,7 +1008,7 @@ mod tests {
                     words: Vec::new(),
                     gap: gap.then(|| GapDraft {
                         text: "Missed phrase".into(),
-                        offset_after_entry: 1.,
+                        offset_after_entry: 1.75,
                     }),
                 })
             },
@@ -780,7 +1016,9 @@ mod tests {
         assert_eq!(offsets, [1., 5., 7.]);
         assert_eq!(rx.try_recv()?.total, 3);
         assert_eq!(proposals.len(), 4);
-        assert!(matches!(proposals[0].change, Change::Gap(..)));
+        assert!(matches!(proposals[0].change, Change::Gap { .. }));
+        assert_eq!(proposals[0].playback_offset(), 1.75);
+        assert_eq!(proposals[1].playback_offset(), 0.);
         let mut data = library.load(false)?;
         assert!(proposals[0].matches_archive(&data));
         data.lines.push(line(session, 2.));
