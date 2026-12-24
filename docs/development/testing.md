@@ -16,6 +16,28 @@ The documentation check validates links in the workspace APIs. The standalone Pi
 
 The default suites skip the disk-intensive 12-hour recording test and two integration tests that open local sockets. Run the accelerated recording check with `cargo test --locked -p quill_core twelve_hour_dual_capture -- --ignored` with at least 6 GB of temporary space. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
+## Compare archive reads
+
+Use a release build and Python 3. The driver starts with three synthetic sessions and grows the same campaign to five. Each completed session contains 1,000 six-word lines with word timings and 100 actor corrections. Adjust the binary path for a custom Cargo target directory or the Windows `.exe` suffix.
+
+```sh
+cargo build --release --locked -p quill_core --example archive-scale
+python3 scripts/benchmark-archive.py target/release/examples/archive-scale
+```
+
+The default run reports medians over five disposable campaigns. It adds the fourth session all at once and refreshes the fifth as the journal grows. Finally it edits one line from the first session. Each scoped refresh includes checking the source files, updating SQLite and reading all compact rows in the affected session. Journal writes happen outside the timer. During normal live capture the desktop can append a line directly to its in-memory view. The index catches up on the next read.
+
+### Stress test
+
+Add `--stress` to simulate losing the cache and rebuilding at 1, 10, 100 and 200 sessions. Allow about 2 GB of available memory and 1 GB of temporary disk space. A ZIP import creates its own campaign, so a large import can also require a cold build.
+
+Compare **raw** (direct journal replay) with **full** (indexed retrieval with all word timings). Both reconstruct the complete archive. **Cold** builds a new index and reads the first 100 compact rows once. The other modes report the median of three reads with fresh connections. Linux and macOS also report peak process memory for each mode.
+
+- **Page** reads the first 100 compact rows. **Stream** consumes the entire archive in 512-row pages and discards each page. The desktop retains typed rows for the timeline, so its total memory use will be higher.
+- **Edit** times refreshing one session and reading its last line after a new correction has been appended. **Search** finds the one edited line through the trigram index across the whole campaign.
+
+These measurements exclude rendering, recording recovery, feed verification and provider calls. The search measurement covers candidate retrieval. The desktop still validates matches against the active search, references and visible rows.
+
 ## Verify microphone capture
 
 After building `macos-arm64`, run these checks in the same shell. They use recorded speech, the Swift audio normalizer, the desktop's Rust speech gate and the packaged Whisper adapter. They require no microphone access or Discord call.
