@@ -1072,7 +1072,7 @@ fn decoder(
                 )));
             };
             processing.source(source.mic()).apply(&mut packet.samples);
-            let Some((text, words)) = whisper.decode_timed(&packet.samples) else {
+            let Some((text, words)) = whisper.decode_packet(&packet, source.mic()) else {
                 skipped("Whisper decode failed");
                 let _ = events.send(Event::Status(
                     crate::i18n::tr("Whisper could not decode a segment").into(),

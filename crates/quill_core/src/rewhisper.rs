@@ -78,7 +78,7 @@ fn clip_duration(duration_ms: Option<u64>, seconds_to_next: Option<f64>) -> f64 
         return ms as f64 / 1_000.;
     }
     // Older archives have a start time only. Stop at the next entry if it arrives
-    // within the normal six-second capture window.
+    // within the legacy six-second capture window.
     seconds_to_next
         .filter(|value| value.is_finite() && *value > 0.)
         .map_or(6., |value| value.min(6.))
@@ -120,6 +120,21 @@ pub(crate) struct Pass {
 }
 
 #[cfg(any(feature = "whisper", test))]
+impl Pass {
+    fn fits_clip(&self, wording: &str, seconds: f64) -> bool {
+        let max_words = (seconds * 6.).ceil() as usize + 1;
+        self.confidence.is_finite()
+            && self.confidence >= -1.0
+            && wording.split_whitespace().count() <= max_words
+    }
+
+    #[cfg(feature = "whisper")]
+    pub(crate) fn plausible(&self, seconds: f64) -> bool {
+        spoken_text(&self.text).is_some_and(|words| self.fits_clip(&words, seconds))
+    }
+}
+
+#[cfg(any(feature = "whisper", test))]
 fn spoken_text(text: &str) -> Option<String> {
     let text = text.trim();
     let wording = text.trim_end_matches(['.', '?', '!']);
@@ -151,17 +166,13 @@ fn choose_pass(passes: &[Pass], seconds: f64) -> Option<usize> {
     }
     // The probability of the model's own wording is meaningful only for
     // candidates that could fit in the recording.
-    let max_words = (seconds * 6.).ceil() as usize + 1;
     let candidates: Vec<_> = passes
         .iter()
         .zip(&words)
         .enumerate()
         .filter_map(|(index, (pass, wording))| {
             let wording = wording.as_ref()?;
-            (pass.confidence.is_finite()
-                && pass.confidence >= -1.0
-                && wording.split_whitespace().count() <= max_words)
-                .then_some((index, wording))
+            pass.fits_clip(wording, seconds).then_some((index, wording))
         })
         .collect();
     let majority = candidates.iter().find_map(|(_, wording)| {
@@ -431,6 +442,46 @@ fn build_prompt(
     tokens
 }
 
+// Two beam widths supplied with the same dialogue can agree simply
+// because they repeated that dialogue. Verify a copied phrase with the
+// final beam unprompted. Genuine repetitions can still win a majority.
+#[cfg(any(feature = "whisper", test))]
+fn copies_dialogue(text: &str, before: &str, after: &str) -> bool {
+    fn terms(text: &str) -> Vec<&str> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|term| !term.is_empty())
+            .collect()
+    }
+    let lowercase = text.to_lowercase();
+    let said = terms(&lowercase);
+    if said.starts_with(&["earlier", "dialogue"]) || said.starts_with(&["later", "dialogue"]) {
+        return true;
+    }
+    said.len() >= 3
+        && [before, after].into_iter().any(|context| {
+            terms(&context.to_lowercase())
+                .windows(said.len())
+                .any(|window| window == said)
+        })
+}
+
+#[cfg(any(feature = "whisper", test))]
+fn three_passes(
+    prompt: &[i32],
+    before: &str,
+    after: &str,
+    mut decode: impl FnMut(i32, &[i32]) -> Option<Pass>,
+) -> Vec<Pass> {
+    let first = decode(1, &[]);
+    let second = decode(3, prompt);
+    let verify = !prompt.is_empty()
+        && second
+            .as_ref()
+            .is_some_and(|result| copies_dialogue(&result.text, before, after));
+    let third = decode(5, if verify { &[] } else { prompt });
+    [first, second, third].into_iter().flatten().collect()
+}
+
 #[cfg(feature = "whisper")]
 fn transcribe(
     whisper: &mut Whisper,
@@ -441,27 +492,23 @@ fn transcribe(
         return Ok(None);
     }
     let (before, after) = surrounding_text(context);
-    let before = CString::new(before.replace('\0', " "))?;
-    let after = CString::new(after.replace('\0', " "))?;
     let (max_prefix, limit) = token_limits(samples.len());
-    // Tokenize once for both beam searches. The first pass and all gap passes
-    // are independent of the surrounding text.
+    // The first pass and all gap passes are independent of the surrounding text.
     let prompt = if before.is_empty() && after.is_empty() {
         Vec::new()
     } else {
         build_prompt(
             max_prefix,
             whisper.text_context(),
-            &whisper.tokenize(&before),
-            &whisper.tokenize(&after),
+            &whisper.tokenize(&CString::new(before.replace('\0', " "))?),
+            &whisper.tokenize(&CString::new(after.replace('\0', " "))?),
             &whisper.tokenize(c"\nEarlier dialogue: "),
             &whisper.tokenize(c"Later dialogue: "),
         )
     };
-    let mut passes: Vec<_> = [(1, &[][..]), (3, &prompt[..]), (5, &prompt[..])]
-        .into_iter()
-        .filter_map(|(width, prefix)| whisper.rewhisper_pass(samples, prefix, width, limit))
-        .collect();
+    let mut passes = three_passes(&prompt, &before, &after, |width, prefix| {
+        whisper.decode_pass(samples, prefix, width, limit)
+    });
     Ok(choose_pass(&passes, samples.len() as f64 / 16_000.).map(|index| passes.swap_remove(index)))
 }
 
@@ -471,6 +518,49 @@ mod tests {
 
     fn chosen_text(passes: &[Pass], seconds: f64) -> Option<&str> {
         choose_pass(passes, seconds).map(|index| passes[index].text.as_str())
+    }
+
+    #[test]
+    fn copied_dialogue_gets_an_independent_deciding_vote() {
+        let mut calls = Vec::new();
+        let passes = three_passes(&[42], "We enter the old keep.", "", |width, prefix| {
+            calls.push((width, prefix.is_empty()));
+            Some(if prefix.is_empty() {
+                Pass {
+                    words: vec![],
+                    text: "Wait here.".into(),
+                    confidence: -0.5,
+                }
+            } else {
+                Pass {
+                    words: vec![],
+                    text: "The old keep!".into(),
+                    confidence: -0.05,
+                }
+            })
+        });
+        assert_eq!(calls, [(1, true), (3, false), (5, true)]);
+        assert_eq!(chosen_text(&passes, 1.), Some("Wait here."));
+        assert!(copies_dialogue("We head east!", "", "we head east. Later."));
+        assert!(copies_dialogue("Earlier dialogue: Yes.", "", ""));
+        assert!(!copies_dialogue("the keep", "the keep", ""));
+        assert!(!copies_dialogue(
+            "We leave the old keep.",
+            "We enter the old keep.",
+            ""
+        ));
+    }
+
+    #[test]
+    fn ordinary_context_still_gets_two_prompted_votes() {
+        let passes = three_passes(&[42], "We enter the old keep.", "", |_, prefix| {
+            Some(Pass {
+                words: vec![],
+                text: if prefix.is_empty() { "Hold." } else { "Roll." }.into(),
+                confidence: -0.2,
+            })
+        });
+        assert_eq!(chosen_text(&passes, 1.), Some("Roll."));
     }
 
     #[test]

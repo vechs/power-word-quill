@@ -23,6 +23,48 @@ fn words(value: &str) -> impl Iterator<Item = String> + '_ {
         .map(str::to_lowercase)
 }
 
+// Adapted from Handy's echoes_vocabulary (MIT). PWQ supplies at most
+// three names, so require all three complete names in prompt order.
+// This is a reason to verify the audio, never a reason to discard a line.
+#[cfg(any(feature = "whisper", test))]
+pub(crate) fn echoes_hints(text: &str, names: &str) -> bool {
+    fn tokens(value: &str) -> Vec<String> {
+        value
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|token| !token.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    }
+
+    if names.split(',').count() != 3 {
+        return false;
+    }
+    let speech = tokens(text);
+    let mut rest = &speech[..];
+    let mut matched = 0;
+    for name in names.split(',') {
+        let term = tokens(name);
+        if term.is_empty() {
+            return false;
+        }
+        // Use the vault's spelling tolerance so an independent retry can
+        // corroborate a spoken list even without the exact spellings.
+        let Some(position) = rest.windows(term.len()).position(|span| {
+            span.iter().zip(&term).all(|(word, expected)| {
+                word == expected
+                    || (word.chars().count() >= 6
+                        && word.chars().next() == expected.chars().next()
+                        && similar(word, expected))
+            })
+        }) else {
+            return false;
+        };
+        matched += term.len();
+        rest = &rest[position + term.len()..];
+    }
+    matched * 4 >= speech.len() * 3
+}
+
 // A single substitution, insertion or deletion. Never replace dialogue with a
 // guessed match. These names only bias a subsequent decode.
 fn similar(a: &str, b: &str) -> bool {
@@ -234,6 +276,23 @@ impl Vocabulary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verify_whole_name_lists_but_leave_ordinary_speech_alone() {
+        let hints = "Ándora, Captain Lark, Westport";
+        assert!(echoes_hints("ándora, Captain Lark and WESTPORT!", hints));
+        assert!(echoes_hints("Ándora, Captain Lark, Westprt.", hints));
+        assert!(!echoes_hints("Ándora Lark Westport", hints));
+        assert!(!echoes_hints("Westport, Captain Lark, Ándora", hints));
+        assert!(!echoes_hints(
+            "Ándora called Captain Lark from Westport.",
+            hints
+        ));
+        assert!(!echoes_hints(
+            "Captain Lark, Westport",
+            "Captain Lark, Westport"
+        ));
+    }
 
     #[test]
     fn only_short_names_and_three_relevant_hints() {

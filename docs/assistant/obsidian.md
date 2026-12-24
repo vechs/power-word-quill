@@ -4,7 +4,7 @@ Set **Obsidian Vault** in **New Campaign** or use the pencil beside the campaign
 
 ## Optional vocabulary hints
 
-Whisper refreshes its name hints at the start of a session. Power Word Quill reads Markdown filenames and simple frontmatter fields (`name`, `title`, `alias`, `aliases`) locally. When recent unprompted speech matches a distinctive word, Whisper can use up to three related names in the next phrase. Disconnect the folder to stop using it for future sessions. Whisper reads metadata only. It skips hidden folders, generated output and symlinks, and runs no Dataview queries. The vault stays local. Names transcribed into dialogue can be shared like any other transcript text.
+Whisper refreshes its name hints at the start of a session. Power Word Quill reads Markdown filenames and simple frontmatter fields (`name`, `title`, `alias`, `aliases`) locally. When recent unprompted speech matches a distinctive word, Whisper can use up to three related names in the next phrase from the same input if the speaker label matches and less than 20 seconds have elapsed. This uses the time of speech even in Deferred mode. If the transcript looks like a copy of the full three-name list, Power Word Quill checks the audio again without the hint. Disconnect the folder to stop using it for future sessions. Whisper reads metadata only. It skips hidden folders, generated output and symlinks, and runs no Dataview queries. The vault stays local. Names transcribed into dialogue can be shared like any other transcript text.
 
 ## Vault structure
 
