@@ -1,22 +1,13 @@
 use super::*;
 
-use quill_core::assistant::{MAX_TOOL_LIMIT, PROVIDERS, is_local, request};
+use quill_core::assistant::{MAX_TOOL_LIMIT, PROVIDERS, Suggestion, is_local, request};
 use serde::Deserialize;
 use serde_json::Value;
 
 // Stable keyring service identifier shared with earlier releases. Changing
 // it would orphan saved keys. GPUI never opens this as a file or network URL.
-fn credential_id(provider: &str) -> String {
+pub(super) fn credential_id(provider: &str) -> String {
     format!("call-notes://ai/{provider}")
-}
-
-#[derive(Deserialize, PartialEq, Clone)]
-struct Suggestion {
-    id: Uuid,
-    line: Uuid,
-    before: String,
-    after: String,
-    reason: String,
 }
 
 #[derive(Deserialize)]
@@ -199,7 +190,7 @@ impl Desktop {
 
     pub(super) fn poll_suggestions(&mut self, cx: &mut Context<Self>) {
         let panel = &mut self.assistant;
-        if !panel.open || Instant::now() < panel.next_poll {
+        if (!panel.open && !panel.busy) || Instant::now() < panel.next_poll {
             return;
         }
         let Some(folder) = &panel.folder else {
@@ -214,6 +205,9 @@ impl Desktop {
         {
             panel.progress = progress;
             cx.notify();
+        }
+        if !panel.open {
+            return;
         }
         let result = request(&json!({"action":"suggestions","folder":folder}))
             .and_then(|data| Ok(serde_json::from_value::<Vec<Suggestion>>(data)?));
@@ -230,22 +224,43 @@ impl Desktop {
         }
     }
 
+    fn valid_suggestion(&self, item: &Suggestion, line: &Line) -> bool {
+        line.id == item.line
+            && line.session == item.session
+            && line.foundry.is_none()
+            && line.text == item.before
+            && line.tag == item.before_tag
+            && line.actor == item.before_actor
+            && line.speaker == item.speaker
+            && self
+                .transcript
+                .as_ref()
+                .is_some_and(|data| !data.binned.contains(&line.id))
+            && (item.actor == item.before_actor
+                || self
+                    .cast
+                    .as_ref()
+                    .zip(self.current_campaign())
+                    .zip(item.actor.as_ref())
+                    .is_some_and(|((cast, campaign), actor)| {
+                        cast.picker_actors([line.session], campaign).contains(actor)
+                    }))
+    }
+
     fn resolve_suggestion(&mut self, id: Uuid, accept: bool, cx: &mut Context<Self>) {
         let Some(library) = self.library() else {
             return;
         };
+        if self.assistant.folder.as_ref() != Some(&library.folder) {
+            return;
+        }
         let Some(item) = self.assistant.suggestions.iter().find(|item| item.id == id) else {
             return;
         };
         if accept {
             let valid = self
                 .line(item.line)
-                .filter(|line| line.text == item.before)
-                .filter(|line| {
-                    self.transcript
-                        .as_ref()
-                        .is_some_and(|t| !t.binned.contains(&line.id))
-                });
+                .filter(|line| self.valid_suggestion(item, line));
             let Some(line) = valid else {
                 self.error = Some(
                     tr("This entry changed or was deleted. Discard the outdated suggestion.")
@@ -254,10 +269,19 @@ impl Desktop {
                 cx.notify();
                 return;
             };
-            let result =
-                library.correct(line, json!({"text":item.after,"edit_source":"Assistant"}));
-            if self.result(result, cx).is_none() {
+            let result = if let Some(mark) = &item.highlight {
+                let range = mark.location..mark.location + mark.quote.encode_utf16().count();
+                library
+                    .add_coloured_highlight(line, range, mark.colour, mark.note.as_deref())
+                    .map(|()| None)
+            } else {
+                library.correct_entry(line, item.patch())
+            };
+            let Some(revision) = self.result(result, cx) else {
                 return;
+            };
+            if let Some(revision) = revision {
+                self.record_revision(revision);
             }
             self.reload(cx);
         }
@@ -393,8 +417,7 @@ impl Desktop {
             }
             .await;
             let _ = this.update(cx, |view, cx| {
-                view.assistant.busy = false;
-                view.assistant.progress = None;
+                view.finish_activity();
                 if view.assistant.folder.as_ref() == Some(&folder) {
                     let text = match result {
                         Ok(value) => {
@@ -659,7 +682,12 @@ impl Desktop {
             })
     }
 
-    fn assistant_activity(&self, id: &'static str, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn finish_activity(&mut self) {
+        self.assistant.busy = false;
+        self.assistant.progress = None;
+    }
+
+    pub(super) fn assistant_activity(&self, id: &'static str, cx: &Context<Self>) -> Option<Div> {
         let Some(progress) = self.assistant.progress.as_ref() else {
             return self.assistant.busy.then(|| label(tr("Working…")));
         };
@@ -1121,7 +1149,7 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let id = item.id;
-        let valid = line.is_some_and(|line| line.text == item.before);
+        let valid = line.is_some_and(|line| self.valid_suggestion(item, line));
         card()
             .id(SharedString::from(id.to_string()))
             .flex_none()
@@ -1144,16 +1172,79 @@ impl Desktop {
                     })),
                 )
             })
-            .child(
-                label(crate::i18n::tr_format!("Before · {}", [], item.before))
-                    .whitespace_normal()
-                    .text_color(color(DANGER)),
-            )
-            .child(
-                label(crate::i18n::tr_format!("After · {}", [], item.after))
+            .when(item.before == item.after, |card| {
+                card.child(label(item.before.clone()).whitespace_normal())
+            })
+            .when(item.before != item.after, |card| {
+                card.child(
+                    label(crate::i18n::tr_format!("Before · {}", [], item.before))
+                        .whitespace_normal()
+                        .text_color(color(DANGER)),
+                )
+                .child(
+                    label(crate::i18n::tr_format!("After · {}", [], item.after))
+                        .whitespace_normal()
+                        .text_color(color(ACCENT)),
+                )
+            })
+            .when(item.before_tag != item.tag, |card| {
+                card.child(
+                    label(format!(
+                        "{} · {} → {}",
+                        tr("Classification"),
+                        tags::name(&item.before_tag),
+                        tags::name(&item.tag)
+                    ))
                     .whitespace_normal()
                     .text_color(color(ACCENT)),
-            )
+                )
+            })
+            .when(item.before_actor != item.actor, |card| {
+                card.child(
+                    label(format!(
+                        "{} · {} → {}",
+                        tr("Actor"),
+                        item.before_actor
+                            .as_deref()
+                            .unwrap_or_else(|| tr("No actor")),
+                        item.actor.as_deref().unwrap_or_else(|| tr("No actor"))
+                    ))
+                    .whitespace_normal()
+                    .text_color(color(ACCENT)),
+                )
+            })
+            .when_some(item.highlight.as_ref(), |card, mark| {
+                let index = mark.colour.map_or(0, |i| usize::from(i) + 1);
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .when_some(mark.colour, |row, i| {
+                            row.child(
+                                highlights::sample(usize::from(i), color(PANEL)).size(px(20.)),
+                            )
+                        })
+                        .child(
+                            label(format!(
+                                "{} · {}",
+                                tr("Highlight colour"),
+                                highlights::colours()[index]
+                            ))
+                            .whitespace_normal(),
+                        ),
+                )
+                .child(
+                    label(format!("“{}”", mark.quote))
+                        .whitespace_normal()
+                        .text_color(color(ACCENT)),
+                )
+                .when_some(mark.note.as_ref(), |card, note| {
+                    card.child(
+                        label(format!("{} · {note}", tr("Highlight note"))).whitespace_normal(),
+                    )
+                })
+            })
             .child(label(item.reason.clone()).whitespace_normal())
             .child(
                 div()

@@ -1,5 +1,5 @@
 //! Paid reviews use a snapshot. Only the current batch has addressable lines.
-use super::{keywords, propose, reference_parts, Job, Row, GUIDE};
+use super::{keywords, proposals::propose_highlights, propose, reference_parts, Job, Row, GUIDE};
 use crate::{invalid, references, StorageResult};
 use serde_json::{json, Value};
 use std::{
@@ -63,7 +63,19 @@ impl Sessions {
                 self.0.push(row.session);
                 self.0.len() - 1
             });
-        json!([line, session, row.time, row.speaker, row.actor, row.text])
+        if row.tag == "unclassified" {
+            json!([line, session, row.time, row.speaker, row.actor, row.text])
+        } else {
+            json!([
+                line,
+                session,
+                row.time,
+                row.speaker,
+                row.actor,
+                row.text,
+                row.tag
+            ])
+        }
     }
 }
 
@@ -77,7 +89,13 @@ fn proposals(folder: &Path, chunk: &[&Row], first: usize, answer: &str) -> Stora
         .map_err(|_| invalid("The provider returned invalid suggestion JSON."))?;
     // Never accept a provider-supplied UUID, a neighbour or a previous batch's
     // line number. Resolve against the exact snapshot sent for this request.
-    if let Some(changes) = value["suggestions"].as_array_mut() {
+    if !value["suggestions"].is_array() || value.get("highlights").is_some_and(|v| !v.is_array()) {
+        return Err(invalid("The provider returned invalid suggestion JSON."));
+    }
+    for field in ["suggestions", "highlights"] {
+        let Some(changes) = value.get_mut(field).and_then(Value::as_array_mut) else {
+            continue;
+        };
         changes.retain_mut(|change| {
             let Some(row) = change["line"]
                 .as_u64()
@@ -91,7 +109,11 @@ fn proposals(folder: &Path, chunk: &[&Row], first: usize, answer: &str) -> Stora
             true
         });
     }
-    propose(folder, chunk, &value["suggestions"], false)
+    let mut queued = propose(folder, chunk, &value["suggestions"], false)?;
+    if let Some(marks) = value.get("highlights") {
+        queued += propose_highlights(folder, chunk, marks, false)?;
+    }
+    Ok(queued)
 }
 
 pub(super) fn run(
@@ -122,17 +144,31 @@ pub(super) fn run(
     let mut system = format!(
         r#"{GUIDE} Find likely transcription mistakes. Preserve wording and meaning.
 Queue entries may have gaps. Do not assume consecutive lines are adjacent dialogue.
-Dialogue rows are [line, zero-based index into sessions, time, speaker, actor, text].
-Propose text changes only for entries. Copy the exact integer line from each entry. Never edit context.
-Return only JSON in this format: {{"suggestions":[{{"line":1,"after":"complete replacement text","reason":"brief evidence"}}]}}.
-Return an empty suggestions array when uncertain."#
+Dialogue rows are [line, zero-based index into sessions, time, speaker, actor, text, optional tag (default unclassified)].
+Only propose changes for entries. Copy the exact integer line. Never edit context. Combine all changes to a line in one suggestion. Omit unchanged fields.
+Tag clear unclassified speech (ic = in character, ooc = out of character, narration = GM narration, rules = rules discussion, table = table talk). Preserve existing tags unless asked. For ic only, fill a missing actor if supported by evidence, using a campaign default or that session's current cast (sessionCasts indexed like sessions). Distinguish GM narration from speaking as a character.
+Return only JSON: {{"suggestions":[{{"line":1,"after":"complete replacement text","tag":"ic","actor":"actor name","reason":"brief evidence"}}],"highlights":[]}}.
+Only when requested, propose highlights as {{"line":1,"quote":"exact substring","colour":"theme","reason":"brief evidence"}} using the requested topic mapping (theme or 1 to 10: yellow, orange, red, pink, purple, indigo, blue, turquoise, green, lime). Include one-based occurrence for a repeated quote and note only if requested.
+Use empty arrays when uncertain."#
     );
     if selected.iter().any(|r| !r.nearby.is_empty()) {
         system.push_str(" Public Foundry events are context only. Each row is [session index,time,kind,user,character,description]. Use these to check names and game terms. Never assume the player spoke a roll total.");
     }
     let eligible: Vec<_> = related.iter().filter(|row| pending(row)).collect();
+    let mut context = campaign.clone();
+    let casts = if input["session"].is_null() {
+        let mut stages = crate::actors::state(folder, None, None, "", "", "")?.stages;
+        let selected_sessions: HashSet<_> = selected.iter().map(|row| row.session).collect();
+        stages.retain(|id, _| selected_sessions.contains(id));
+        if !stages.is_empty() {
+            context["sessionCasts"] = json!(stages);
+        }
+        stages
+    } else {
+        Default::default()
+    };
     let mut receipts = super::checkpoint::Checkpoint::load(
-        folder, input, &system, campaign, &selected, &eligible, library,
+        folder, input, &system, &context, &selected, &eligible, library,
     )?;
     // Keep the queue's original order for read-only boundary context on
     // resume. Only pending rows get line numbers and may receive proposals.
@@ -276,6 +312,13 @@ Return an empty suggestions array when uncertain."#
         let mut body = json!({"request":prompt,"campaign":campaign,"sessions":sessions.0,
             "entries":entries,"otherSessionExcerpts":other,"preceding":preceding,
             "following":following,"references":references});
+        if !casts.is_empty() {
+            body["sessionCasts"] = json!(sessions
+                .0
+                .iter()
+                .map(|id| casts.get(id))
+                .collect::<Vec<_>>());
+        }
         let mut evidence = Vec::new();
         for row in chunk {
             for item in &row.nearby {
@@ -335,6 +378,8 @@ mod tests {
                 session: sessions[i / 500],
                 time: 787012345.0 + i as f64 * 4.15791,
                 speaker: "June".into(),
+                tag: crate::classification::unclassified(),
+                words: Vec::new(),
                 actor: (i % 2 == 0).then(|| "Orson".into()),
                 text: format!("Line {i} — What's next?\nYes."),
                 origin: None,

@@ -847,6 +847,20 @@ impl Library {
     }
 
     pub fn add_highlight(&self, line: &Line, range: std::ops::Range<usize>) -> StorageResult<()> {
+        self.add_coloured_highlight(line, range, None, None)
+    }
+
+    /// Save a selected excerpt and its approved annotations in one write.
+    ///
+    /// # Errors
+    /// Rejects invalid UTF-16 ranges and reports highlight storage failures.
+    pub fn add_coloured_highlight(
+        &self,
+        line: &Line,
+        range: std::ops::Range<usize>,
+        colour: Option<u8>,
+        note: Option<&str>,
+    ) -> StorageResult<()> {
         let utf16: Vec<_> = line.text.encode_utf16().collect();
         let selection = utf16.get(range.clone()).ok_or_else(|| {
             io::Error::other(crate::i18n::tr(
@@ -873,8 +887,8 @@ impl Library {
             location: range.start,
             length: range.len(),
             quote: Some(quote),
-            colour: None,
-            note: None,
+            colour,
+            note: note.map(str::to_owned),
         });
         write(&file, &values)
     }
@@ -1722,6 +1736,32 @@ mod tests {
             tag: quill_core::classification::unclassified(),
             absorbed_ids: Vec::new(),
         }
+    }
+
+    #[test]
+    fn approval_can_save_a_coloured_note_without_changing_the_feed() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let mut row = line(session);
+        row.text = "🌙 High tide".into();
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&row, 0.)?;
+        feed.publish_due(now())?;
+        let path = library.feed_path(session);
+        let original = fs::read(&path)?;
+        library.add_coloured_highlight(&row, 3..12, Some(6), Some("Check at dawn"))?;
+        library.add_highlight(&row, 3..12)?;
+        let data = library.load(false)?;
+        assert_eq!(data.highlights.len(), 1);
+        let mark = &data.highlights[0].1;
+        assert_eq!(mark.quote.as_deref(), Some("High tide"));
+        assert_eq!(mark.colour, Some(6));
+        assert_eq!(mark.note.as_deref(), Some("Check at dawn"));
+        assert_eq!(fs::read(path)?, original);
+        Ok(())
     }
 
     #[test]

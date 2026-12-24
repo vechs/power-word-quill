@@ -4,8 +4,11 @@ mod checkpoint;
 pub(crate) mod foundry;
 mod mcp;
 pub(crate) mod ollama;
+mod proposals;
 mod provider;
 pub(crate) use provider::local_summary;
+use proposals::propose;
+pub use proposals::{HighlightSuggestion, Suggestion};
 mod review;
 mod tools;
 mod usage;
@@ -78,6 +81,10 @@ struct Row {
     time: f64,
     speaker: String,
     actor: Option<String>,
+    #[serde(default = "crate::classification::unclassified")]
+    tag: String,
+    #[serde(default, skip_serializing)]
+    words: Vec<crate::timing::Word>,
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     foundry: Option<crate::foundry::Event>,
@@ -117,7 +124,7 @@ fn rows(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Row>> {
     Ok(visible)
 }
 
-fn campaign(folder: &Path, session: Option<Uuid>) -> StorageResult<Value> {
+fn party(folder: &Path) -> StorageResult<Option<campaigns::Campaign>> {
     let dir = folder
         .parent()
         .ok_or_else(|| invalid("Select a campaign."))?;
@@ -125,7 +132,16 @@ fn campaign(folder: &Path, session: Option<Uuid>) -> StorageResult<Value> {
         .parent()
         .ok_or_else(|| invalid("Invalid campaign folder."))?;
     let name = dir.file_name().and_then(|v| v.to_str()).unwrap_or_default();
-    let campaign = campaigns::load(root)?.into_iter().find(|c| c.name == name);
+    Ok(campaigns::load(root)?.into_iter().find(|c| c.name == name))
+}
+
+fn campaign(folder: &Path, session: Option<Uuid>) -> StorageResult<Value> {
+    let campaign = party(folder)?;
+    let name = folder
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
     let cast = actors::state(folder, session, None, "", "", "")?;
     Ok(json!({"name":name,"party":campaign,"cast":cast,"timeUnit":"seconds since 2001-01-01 UTC"}))
 }
@@ -199,15 +215,6 @@ fn excerpts(library: &references::Library, query: &str) -> Vec<Value> {
     parts.into_iter().take(10).map(|part| json!(part)).collect()
 }
 
-#[derive(Serialize, Clone)]
-struct Suggestion {
-    id: Uuid,
-    line: Uuid,
-    before: String,
-    after: String,
-    reason: String,
-}
-
 // A paid review can span many network calls. Cancellation takes effect at the
 // next batch boundary, without discarding edits the user already approved.
 #[derive(Default, Serialize)]
@@ -274,62 +281,6 @@ impl Drop for Job<'_> {
 
 static PENDING: LazyLock<Mutex<HashMap<PathBuf, Vec<Suggestion>>>> =
     LazyLock::new(Default::default);
-
-fn propose(
-    folder: &Path,
-    rows: &[impl std::borrow::Borrow<Row>],
-    changes: &Value,
-    require_before: bool,
-) -> StorageResult<usize> {
-    let items = changes
-        .as_array()
-        .ok_or_else(|| invalid("Expected a suggestions array."))?;
-    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    let list = pending.entry(folder.into()).or_default();
-    let mut count = 0;
-    for change in items {
-        let Some(line) = archive::line_id(change, "line") else {
-            continue;
-        };
-        let Some(row) = rows
-            .iter()
-            .map(|r| r.borrow())
-            .find(|r| r.id == line && r.foundry.is_none())
-        else {
-            continue;
-        };
-        if require_before && change["before"].as_str() != Some(&row.text) {
-            continue;
-        }
-        let Some(after) = change["after"].as_str().map(str::trim) else {
-            continue;
-        };
-        if after.is_empty()
-            || after == row.text
-            || after.len() > 8192
-            || list
-                .iter()
-                .any(|s| s.line == line && s.after == after && s.before == row.text)
-        {
-            continue;
-        }
-        let reason = change["reason"]
-            .as_str()
-            .unwrap_or_default()
-            .chars()
-            .take(500)
-            .collect();
-        list.push(Suggestion {
-            id: Uuid::new_v4(),
-            line,
-            before: row.text.clone(),
-            after: after.into(),
-            reason,
-        });
-        count += 1;
-    }
-    Ok(count)
-}
 
 pub(crate) fn discard(folder: &Path, deleted: &HashSet<Uuid>) {
     if let Some(list) = PENDING

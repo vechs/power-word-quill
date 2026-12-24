@@ -12,4 +12,30 @@ Keep this token private. An authenticated client can read the entire active camp
 
 ## Read a session and propose changes
 
-The server accepts stateless JSON-RPC POST requests with `Content-Type: application/json` and `Accept: application/json, text/event-stream`. It replies with JSON or acknowledges notifications with HTTP 202. There is no standalone GET stream. For a whole session, ask the client to use `list_sessions`, `campaign_context` and `read_session` with a session UUID. Pass each `nextOffset` back as `offset` until null. Use `search_references` for relevant context. The `suggest_corrections` tool takes a session UUID and up to 150 suggestions per call. Each contains `line` (entry UUID), `before` (exact current text), `after` and `reason`. These proposals require the same approval in the Assistant panel.
+The server accepts stateless JSON-RPC POST requests with `Content-Type: application/json` and `Accept: application/json, text/event-stream`. It replies with JSON or acknowledges notifications with HTTP 202. There is no standalone GET stream. For a whole session, ask the client to use `list_sessions`, `campaign_context` and `read_session` with a session UUID. Pass each `nextOffset` back as `offset` until null. Use `search_references` for relevant context. Use `search_transcripts` with a `query`, optional `session` and optional `offset` to [filter entries](../guide/search.md). Dates in this tool use UTC. For example, search for `tag:ic -actor:*` to find in-character dialogue missing an actor. Read results include classifications, chapter context and marked passages with their colours.
+
+## Propose a change
+
+Each proposal tool accepts a `session` UUID and a `suggestions` array of up to 150 items. Copy the entry UUID into `line` and its exact full text into `before`. Include a `reason`. Use separate proposals for corrections and highlights. Re-read the entry after a correction changes the text.
+
+| Tool | Additional fields |
+| --- | --- |
+| `suggest_corrections` | Combine the changed fields in one item. Use `after` for replacement text, `tag` for classification and `actor` to fill a missing in-character role from the session cast or campaign defaults. |
+| `suggest_highlights` | Give the exact substring in `quote` and a `colour` string such as `yellow`, `1` or `theme`. Use a one-based `occurrence` when the phrase repeats. Include `note` for optional sticky-note text. |
+
+For example, a single correction can propose both a classification and a character.
+
+```json
+{
+  "session": "00000000-0000-4000-8000-000000000001",
+  "suggestions": [{
+    "line": "00000000-0000-4000-8000-000000000002",
+    "before": "Welcome aboard.",
+    "tag": "ic",
+    "actor": "Captain Lark",
+    "reason": "The previous line introduces the captain."
+  }]
+}
+```
+
+Proposals wait for approval in the Assistant panel. These tools cannot publish files to Obsidian or directly edit the transcript.

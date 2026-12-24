@@ -1,6 +1,7 @@
 //! A capability bound to a campaign by the caller, never by tool arguments.
-use super::{campaign, excerpts, propose, rows};
-use crate::{archive, invalid, references, StorageResult};
+mod transcript;
+use super::{campaign, excerpts, proposals::propose_highlights, propose, rows};
+use crate::{archive, classification, invalid, references, search::COLOURS, StorageResult};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path};
 use uuid::Uuid;
@@ -35,9 +36,22 @@ impl<'a> Registry<'a> {
 
     pub fn definitions(&self) -> Vec<Value> {
         let id = json!({"type":"string","format":"uuid"});
-        let suggestion = json!({"type":"object","required":["line","before","after","reason"],
+        let suggestion = json!({"type":"object","required":["line","before","reason"],
             "additionalProperties":false,
-            "properties":{"line":id,"before":{"type":"string"},"after":{"type":"string"},"reason":{"type":"string"}}});
+            "properties":{"line":id,"before":{"type":"string"},"after":{"type":"string"},
+                "tag":{"type":"string","enum":classification::TAGS},
+                "actor":{"type":"string","description":"Only fill a missing in-character actor. Use this session's current cast or a campaign default."},
+                "reason":{"type":"string"}}});
+        let mut colours = vec!["theme".to_string()];
+        colours.extend(COLOURS.iter().map(|c| (*c).to_owned()));
+        colours.extend((1..=COLOURS.len()).map(|n| n.to_string()));
+        let highlight = json!({"type":"object","required":["line","before","quote","colour","reason"],
+            "additionalProperties":false,
+            "properties":{"line":id,"before":{"type":"string"},"quote":{"type":"string"},
+                "occurrence":{"type":"integer","minimum":1,"description":"One-based position among repeated exact matches."},
+                "colour":{"type":"string","enum":colours},
+                "note":{"type":"string","description":"Optional sticky note text requested by the user."},
+                "reason":{"type":"string"}}});
         let schema = |name, description, properties: Value, required: Value| {
             json!({"name":name,"description":description,
                 "inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
@@ -46,8 +60,12 @@ impl<'a> Registry<'a> {
             schema("list_sessions","List available sessions in this campaign and their UUIDs.",json!({}),json!([])),
             schema("read_session","Read a page of chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("campaign_context","Get the campaign roster, actors and optional session cast.",json!({"session":id}),json!([])),
-            schema("suggest_corrections","Queue text proposals for human approval. Use the entry id as line and its exact current text as before. Never edits directly.",
+            schema("suggest_corrections","Queue one proposal per speech entry for approval. Use its id as line and exact text as before. Combine changed fields only: after (full text), tag (ic, ooc, GM narration, rules, table talk, unclassified) and missing actor. Never edits directly.",
                 json!({"session":id,"suggestions":{"type":"array","items":suggestion,"maxItems":150}}),json!(["session","suggestions"])),
+            schema("suggest_highlights","Queue exact passages for approval. Use speech id as line, entire exact text as before, and the exact substring as quote. Supply occurrence if repeated. Use the requested colour per topic, or theme.",
+                json!({"session":id,"suggestions":{"type":"array","items":highlight,"maxItems":150}}),json!(["session","suggestions"])),
+            schema("search_transcripts","Find visible entries. Use plain words, quotes, AND/OR/NOT, parentheses, speaker:, actor:, -actor:*, tag:ic, has:highlight, colour:, chapter:, confidence:<0.65, is:unreviewed, after: or before:YYYY-MM-DD (UTC). Follow nextOffset.",
+                json!({"query":{"type":"string"},"session":id,"offset":{"type":"integer","minimum":0}}),json!(["query"])),
         ];
         if self.references {
             tools.push(schema(
@@ -78,23 +96,39 @@ impl<'a> Registry<'a> {
                 }
                 Ok(results)
             }
-            "read_session" | "suggest_corrections" => {
-                let id = session.ok_or_else(|| invalid("Select a session ID."))?;
-                let lines = rows(self.folder, Some(id))?;
-                if name == "read_session" {
-                    let offset: Option<usize> = serde_json::from_value(args["offset"].clone())?;
-                    let start = offset.unwrap_or(0).min(lines.len());
-                    let page = if self.local { 4 } else { 150 };
-                    let end = (start + page).min(lines.len());
-                    Ok(
-                        json!({"entries":lines[start..end],"nextOffset":(end<lines.len()).then_some(end)}),
+            "read_session" | "search_transcripts" => {
+                let query = if name == "search_transcripts" {
+                    Some(
+                        args["query"]
+                            .as_str()
+                            .filter(|q| !q.trim().is_empty() && q.len() <= 4096)
+                            .ok_or_else(|| invalid("Missing or invalid search query."))?,
                     )
                 } else {
-                    if args["suggestions"].as_array().is_none_or(|s| s.len() > 150) {
-                        return Err(invalid("Send at most 150 proposals per call."));
-                    }
-                    Ok(json!({"queued":propose(self.folder,&lines,&args["suggestions"],true)?}))
+                    session.ok_or_else(|| invalid("Select a session ID."))?;
+                    None
+                };
+                let offset: Option<usize> = serde_json::from_value(args["offset"].clone())?;
+                transcript::page(
+                    self.folder,
+                    session.or(self.only),
+                    query,
+                    offset.unwrap_or_default(),
+                    if self.local { 4 } else { 150 },
+                )
+            }
+            "suggest_corrections" | "suggest_highlights" => {
+                let id = session.ok_or_else(|| invalid("Select a session ID."))?;
+                if args["suggestions"].as_array().is_none_or(|s| s.len() > 150) {
+                    return Err(invalid("Send at most 150 proposals per call."));
                 }
+                let lines = rows(self.folder, Some(id))?;
+                let queued = if name == "suggest_highlights" {
+                    propose_highlights(self.folder, &lines, &args["suggestions"], true)?
+                } else {
+                    propose(self.folder, &lines, &args["suggestions"], true)?
+                };
+                Ok(json!({"queued":queued}))
             }
             _ => Err(invalid("Tool unavailable.")),
         }
@@ -120,6 +154,7 @@ impl<'a> Registry<'a> {
             if self.only.is_some_and(|selected| selected != id) {
                 continue;
             }
+            let name = archive::read_json(&dir.join("session-name.json"))?;
             let merged = archive::read_json(&dir.join("merged-session.json"))?;
             if !merged.is_null() {
                 sessions.insert(
@@ -127,6 +162,9 @@ impl<'a> Registry<'a> {
                     json!({"id":id,"merged":{"name":merged["name"],
                     "start":merged["start"],"lastTranscribed":merged["lastTranscribed"]}}),
                 );
+            }
+            if let Some((label, session)) = name.as_str().zip(sessions.get_mut(&id)) {
+                session["name"] = json!(label);
             }
         }
         Ok(json!(sessions.into_values().collect::<Vec<_>>()))
@@ -154,7 +192,7 @@ mod tests {
         }
         let registry = Registry::assistant(&folder, &json!({"session":first}))?;
         let defs = registry.definitions();
-        assert_eq!(defs.len(), 4);
+        assert_eq!(defs.len(), 6);
         assert!(!defs.iter().any(|d| d["name"] == "search_references"));
         assert!(registry
             .call("search_references", &json!({"query":"secret"}))
@@ -163,7 +201,13 @@ mod tests {
             registry.call("list_sessions", &json!({}))?,
             json!([{"id":first,"first":0.0}])
         );
-        for name in ["read_session", "suggest_corrections", "campaign_context"] {
+        for name in [
+            "read_session",
+            "suggest_corrections",
+            "suggest_highlights",
+            "search_transcripts",
+            "campaign_context",
+        ] {
             assert!(registry.call(name, &json!({"session":other})).is_err());
         }
 
@@ -203,6 +247,178 @@ mod tests {
         let result = all.call("search_references", &json!({"query":"Secret"}))?;
         assert_eq!(result.as_array().expect("JSON array").len(), 1);
         assert_eq!(result[0]["document"], "Public");
+        Ok(())
+    }
+    #[test]
+    fn proposed_edits_and_marks_stay_scoped_and_unapplied() -> StorageResult<()> {
+        use crate::assistant::{request, Suggestion};
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("Game/.callnotes");
+        let session = Uuid::new_v4();
+        let package = archive::prepare_package(&folder, session)?;
+        let id = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let text = "🌙 Gate, gate, gate!";
+        archive::append_line(
+            &folder,
+            session,
+            &json!({"id":id,"session":session,"speaker":"Robin","time":10,"text":text}),
+        )?;
+        archive::append_line(
+            &folder,
+            session,
+            &json!({"id":other,"session":session,"speaker":"Taylor","time":20,"text":"First bell","tag":"ic","actor":"Mira"}),
+        )?;
+        archive::write_json(
+            &folder.join("Cast.json"),
+            &json!({"groups":{},"stages":{(session.to_string()):["Mira"], (Uuid::new_v4().to_string()):["Other"]}}),
+        )?;
+        archive::write_json(
+            &dir.path().join(".call-notes-campaigns.json"),
+            &json!({"campaigns":[{"id":Uuid::new_v4(),"name":"Game","serverName":"Table","defaultActors":{"Robin":"Wren"}}]}),
+        )?;
+        let registry = Registry::campaign(&folder);
+        let bad = json!({"session":session, "suggestions":[
+            {"line":id,"before":text,"actor":"Mira"},
+            {"line":id,"before":text,"tag":"ic","actor":"Other"},
+            {"line":id,"before":text,"tag":"nonsense","after":"Bad"},
+            {"line":other,"before":"First bell","tag":"ic","actor":"Wren"}
+        ]});
+        assert_eq!(registry.call("suggest_corrections", &bad)?["queued"], 0);
+        let edits = json!({"session":session,"suggestions":[
+            {"line":id,"before":text,"tag":"ic","actor":"wren","after":"Gate!","reason":"Warning"},
+            {"line":id,"before":text,"tag":"ic","actor":"Mira","reason":"Role"}]});
+        assert_eq!(registry.call("suggest_corrections", &edits)?["queued"], 2);
+        assert_eq!(registry.call("suggest_corrections", &edits)?["queued"], 0);
+        let marks = json!({"session":session,"suggestions":[
+            {"line":id,"before":text,"quote":"gate","colour":"red"},
+            {"line":id,"before":text,"quote":"gate","occurrence":3,"colour":"red"},
+            {"line":id,"before":text,"quote":"Gate","colour":"unknown"},
+            {"line":id,"before":text,"quote":"fabricated","colour":"blue"},
+            {"line":id,"before":"Changed","quote":"Changed","colour":"green"},
+            {"line":id,"before":text,"quote":"gate","colour":"red","occurrence":2,"note":"Check it"},
+            {"line":id,"before":text,"quote":"Gate","colour":"10"}
+        ]});
+        assert_eq!(registry.call("suggest_highlights", &marks)?["queued"], 2);
+        let pending: Vec<Suggestion> =
+            serde_json::from_value(request(&json!({"action":"suggestions","folder":folder}))?)?;
+        assert_eq!(
+            pending[0].patch(),
+            json!({"tag":"ic","actor":"Wren","text":"Gate!","edit_source":"Assistant"})
+        );
+        assert_eq!(
+            pending[1].patch(),
+            json!({"tag":"ic","actor":"Mira","edit_source":"Assistant"})
+        );
+        let mark = pending[2].highlight.as_ref().expect("second match");
+        assert_eq!(mark.location, "🌙 Gate, gate, ".encode_utf16().count());
+        assert_eq!(
+            (mark.colour, mark.note.as_deref()),
+            (Some(2), Some("Check it"))
+        );
+        assert_eq!(
+            pending[3].highlight.as_ref().expect("numbered mark").colour,
+            Some(9)
+        );
+        assert!(!package.join("highlights.json").exists());
+        let first = &rows(&folder, Some(session))?[0];
+        assert_eq!(first.text, text);
+        assert!(first.actor.is_none());
+        assert_eq!(first.tag, "unclassified");
+        Ok(())
+    }
+
+    #[test]
+    fn search_exposes_scoped_visible_marks_and_scene_context_only() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("Game/.callnotes");
+        let session = Uuid::new_v4();
+        let package = archive::prepare_package(&folder, session)?;
+        let id = Uuid::new_v4();
+        let hidden = Uuid::new_v4();
+        for (s, line, text) in [
+            (session, id, "Harbour"),
+            (session, hidden, "Deleted"),
+            (Uuid::new_v4(), Uuid::new_v4(), "Private"),
+        ] {
+            archive::append_line(
+                &folder,
+                s,
+                &json!({"id":line,"session":s,"time":11,"text":text,"tag":"ic","speaker":"Robin"}),
+            )?;
+        }
+        archive::write_json(&package.join("binned-entries.json"), &json!([hidden]))?;
+        archive::write_json(
+            &package.join("chapters.json"),
+            &json!({"markers":[
+            {"lineID":id,"id":Uuid::new_v4(),"title":"Crossing","kind":"chapter"},
+            {"lineID":id,"id":Uuid::new_v4(),"title":"Docks","kind":"scene"}]}),
+        )?;
+        archive::write_json(
+            &package.join("highlights.json"),
+            &json!([
+            {"lineID":id,"location":0,"length":7,"quote":"Harbour","colour":2,"note":"Not shared"},
+            {"lineID":id,"location":0,"length":9,"quote":"Old quote"}]),
+        )?;
+        let registry = Registry::assistant(&folder, &json!({"session":session}))?;
+        let search = |q: &str| registry.call("search_transcripts", &json!({"query":q}));
+        let found = search("tag:ic AND -actor:*")?;
+        assert_eq!(found["entries"].as_array().expect("entries").len(), 1);
+        assert_eq!(found, search("chapter:crossing has:highlight colour:3")?);
+        assert_eq!(
+            found["entries"][0]["highlights"],
+            json!([{"quote":"Harbour","colour":"red"}])
+        );
+        assert_eq!(found["entries"][0]["scene"], "Docks");
+        assert!(search("tag:invalid").is_err());
+        assert_eq!(search("colour:theme")?["entries"], json!([]));
+        Ok(())
+    }
+
+    #[test]
+    fn review_combines_attribution_and_rejects_out_of_batch_highlights() -> StorageResult<()> {
+        use crate::assistant::{ask, request, Suggestion};
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("Game/.callnotes");
+        let session = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        archive::prepare_package(&folder, session)?;
+        archive::append_line(
+            &folder,
+            session,
+            &json!({"id":id,"session":session,"speaker":"Robin","text":"A storm!","time":3,"tag":"ooc"}),
+        )?;
+        archive::write_json(
+            &folder.join("Cast.json"),
+            &json!({"groups":{},"stages":{(session.to_string()):["Mira"]}}),
+        )?;
+        ask(
+            &folder,
+            &json!({"review":true,"reviewIds":[id],"prompt":"Tag and highlight weather"}),
+            |_, body| {
+                assert_eq!(body["entries"][0][6], "ooc");
+                assert_eq!(body["sessionCasts"][0], json!(["Mira"]));
+                Ok(
+                    json!({"suggestions":[{"line":1,"actor":"Mira","tag":"ic"}],"highlights":[
+                         {"line":id,"quote":"A storm!","colour":"red"},
+                         {"line":2,"quote":"A storm!","colour":"red"},
+                         {"line":1,"quote":"storm","colour":"blue"}
+                    ]})
+                    .to_string(),
+                )
+            },
+        )?;
+        let pending: Vec<Suggestion> =
+            serde_json::from_value(request(&json!({"action":"suggestions","folder":folder}))?)?;
+        assert_eq!(pending.len(), 2);
+        assert_eq!(
+            pending[0].patch(),
+            json!({"tag":"ic","actor":"Mira","edit_source":"Assistant"})
+        );
+        assert_eq!(
+            pending[1].highlight.as_ref().expect("weather mark").colour,
+            Some(6)
+        );
         Ok(())
     }
 }

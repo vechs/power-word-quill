@@ -110,7 +110,7 @@ fn checked_chat(
 pub(super) fn compact(body: &mut Value) {
     let campaign = &body["campaign"];
     body["campaign"] = json!({
-        "name":campaign["name"], "speakers":campaign["party"]["channelMembers"],
+        "name":campaign["name"], "speakers":campaign["party"]["channelMembers"], "gm":campaign["party"]["gm"],
         "defaults":campaign["party"]["defaultActors"], "current":campaign["cast"]["current"],
         "timeUnit":campaign["timeUnit"]
     });
