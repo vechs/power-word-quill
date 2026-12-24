@@ -5,7 +5,9 @@ cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d "$PWD/.build-hosts.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/scripts" "$scratch/bin"
-cp scripts/build.sh scripts/whisper-source.sh "$scratch/scripts/"
+cp scripts/build.sh scripts/whisper-source.sh scripts/whisper-models.py "$scratch/scripts/"
+mkdir -p "$scratch/crates/quill_core/src"
+cp crates/quill_core/src/models.json "$scratch/crates/quill_core/src/"
 cd "$scratch"
 export PATH="$scratch/bin:$PATH"
 cat >bin/uname <<'STUB'
@@ -75,3 +77,41 @@ check MINGW64_NT-10.0 x86_64 reject macos-arm64
 mv bin/powershell.exe bin/pwsh.exe
 check MSYS_NT-10.0 x86_64 msvc-arm64 windows-arm64
 echo "Build host routing passed."
+
+# Simulate a Mac bundle reused between builds and a Windows ZIP. Replace
+# weights only inside this disposable checkout to keep the tests offline.
+python3 - <<'PY'
+import hashlib
+import json
+from pathlib import Path
+
+catalogue = Path("crates/quill_core/src/models.json")
+data = json.loads(catalogue.read_text())
+for model in data["models"]:
+    payload = model["name"].encode()
+    model["sha256"] = hashlib.sha256(payload).hexdigest()
+    model["bytes"] = len(payload)
+    (Path(".build") / model["file"]).write_bytes(payload)
+catalogue.write_text(json.dumps(data))
+PY
+mkdir -p package/models
+models() { python3 scripts/whisper-models.py "$@"; }
+export PWQ_WHISPER_MODELS=all
+models --stage .build package/models
+models --verify package/models
+[[ $(models | wc -l) -eq 4 ]]
+export PWQ_WHISPER_MODELS=turbo,medium
+models --stage .build package/models
+models --verify package/models
+[[ $(models | wc -l) -eq 3 ]]
+python3 -m zipfile -c package.zip package
+models --verify package.zip
+unset PWQ_WHISPER_MODELS
+models --stage .build package/models
+models --verify package/models
+[[ $(models | wc -l) -eq 1 ]]
+[[ $(cat package/models/ggml-small.en-q5_1.bin) == Small ]]
+echo damaged > package/models/ggml-small.en-q5_1.bin
+if models --verify package/models 2>/dev/null; then exit 1; fi
+if PWQ_WHISPER_MODELS=unknown models 2>/dev/null; then exit 1; fi
+echo "Whisper model packaging passed."

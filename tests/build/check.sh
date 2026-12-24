@@ -9,7 +9,6 @@ target=${2:-all}
 python=python3
 if [[ $target == windows-* ]]; then python=python; fi
 version=$("$python" scripts/release-version.py | tr -d '\r')
-model_hash=bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30
 mkdir -p .build
 scratch=$(mktemp -d .build/check-package.XXXXXX)
 trap 'rm -rf "$scratch"' EXIT
@@ -91,7 +90,7 @@ with tempfile.TemporaryDirectory() as temp:
         if len(audio) != 16000 or not any(audio):
             raise SystemExit(f"Invalid {extension} playback after seek")
 PYTHON
-    echo "$model_hash  $app/Contents/Resources/ggml-small.en-q5_1.bin" | shasum -a 256 -c -
+    "$python" scripts/whisper-models.py --verify "$app/Contents/Resources"
     executable="$app/Contents/MacOS/PowerWordQuill"
 }
 
@@ -148,21 +147,20 @@ PYTHON
     done
     cmp crates/quill/assets/power-word-quill.svg "$pkg/power-word-quill.svg"
     cmp crates/quill/assets/local.callnotes.discord.desktop "$pkg/local.callnotes.discord.desktop"
-    echo "$model_hash  $pkg/models/ggml-small.en-q5_1.bin" | shasum -a 256 -c -
+    "$python" scripts/whisper-models.py --verify "$pkg/models"
     executable="$pkg/power-word-quill"
 }
 
 check_windows() {
     local arch=$1 name=power-word-quill-windows-$1
     check_digest "$name.zip"
-    "$python" - "$name" "$arch" "$model_hash" "$dist" "$version" "$scratch" "$target" <<'PYTHON'
-import hashlib
+    "$python" - "$name" "$arch" "$dist" "$version" "$scratch" "$target" <<'PYTHON'
 from pathlib import Path
 from struct import unpack_from
 import sys
 from zipfile import ZipFile
 
-name, arch, model_hash, dist, version, scratch, target = sys.argv[1:]
+name, arch, dist, version, scratch, target = sys.argv[1:]
 with ZipFile(Path(dist) / f"{name}.zip") as archive:
     assert archive.testzip() is None, name
     assert archive.read(f"{name}/VERSION").decode().strip() == version, name
@@ -189,9 +187,8 @@ with ZipFile(Path(dist) / f"{name}.zip") as archive:
         licenses.append("LLVM")
     for license in licenses:
         assert archive.read(f"{name}/licenses/{license}.txt"), license
-    model = archive.read(f"{name}/models/ggml-small.en-q5_1.bin")
-    assert hashlib.sha256(model).hexdigest() == model_hash, name
 PYTHON
+    "$python" scripts/whisper-models.py --verify "$dist/$name.zip"
     executable="$scratch/$name/power-word-quill.exe"
 }
 

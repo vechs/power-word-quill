@@ -38,7 +38,12 @@ function Get-CheckedFile([string] $Name, [string] $Url, [string] $Sha256) {
 }
 
 Get-CheckedFile 'whisper.tar.gz' 'https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6' '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445'
-Get-CheckedFile 'ggml-small.en-q5_1.bin' 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin' 'bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30'
+$modelPlan = python scripts/whisper-models.py
+if ($LASTEXITCODE) { throw 'Invalid Whisper model selection.' }
+foreach ($entry in $modelPlan) {
+    $file, $url, $digest = $entry -split ' '
+    Get-CheckedFile $file $url $digest
+}
 & $tar -xzf "$work/whisper.tar.gz" -C $work
 if ($LASTEXITCODE) { throw 'Cannot unpack whisper.cpp' }
 $source = Join-Path $work 'whisper.cpp-1.9.6'
@@ -93,7 +98,8 @@ try {
     Copy-Item $dll $pkg
     $imports = & dumpbin.exe /nologo /dependents "$pkg/power-word-quill.exe"
     if ($LASTEXITCODE -or !($imports -match '^\s*CallWhisper\.dll\s*$')) { throw 'Missing Whisper DLL dependency' }
-    Copy-Item "$work/ggml-small.en-q5_1.bin" "$pkg/models"
+    python scripts/whisper-models.py --stage "$work" "$pkg/models"
+    if ($LASTEXITCODE) { throw 'Could not stage Whisper models.' }
     Copy-Item "$source/LICENSE" "$pkg/licenses/Whisper.txt"
     Copy-Item 'vendor/gpui/LICENSE-APACHE' "$pkg/licenses/GPUI.txt"
     Copy-Item 'README.md' $pkg

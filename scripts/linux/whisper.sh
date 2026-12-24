@@ -26,4 +26,4 @@ fi
 cp "$WORK/whisper-adapter/libCallWhisper.so" "$PKG/lib/"
 cp "$WHISPER_SOURCE/LICENSE" "$PKG/licenses/whisper-cpp.txt"
 cat "$WORK/$spirv"/{LICENSE,LICENSES/*.txt} > "$PKG/licenses/spirv-headers.txt"
-cp "$WHISPER_MODEL" "$PKG/models/"
+python3 scripts/whisper-models.py --stage "$PWD/.build" "$PKG/models"

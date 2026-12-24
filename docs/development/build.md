@@ -36,6 +36,18 @@ rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 
 Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash tests/build/check.sh` to verify the archives.
 
+## Bundle extra Whisper models for offline use
+
+Every package includes **Small**. Set `PWQ_WHISPER_MODELS` to a comma-separated selection of `medium`, `turbo` and `large`, or to `all`. This example packages Small and Turbo on the current host.
+
+```sh
+PWQ_WHISPER_MODELS=turbo ./scripts/build.sh
+```
+
+In Developer PowerShell set `$env:PWQ_WHISPER_MODELS = "medium,turbo"` before running the Windows build script. Use the same selection when running `tests/build/check.sh`. The build verifies each download against the [shared model catalogue](https://github.com/vechs/power-word-quill/blob/main/crates/quill_core/src/models.json) and reuses verified files from `.build/`. All four weights together occupy about 2.38 GB per package before compression. On macOS the build adds the selected weights before signing. Rebuilding without the variable returns the bundle to Small only.
+
+On Linux, `nix build .#all-models` includes all four. NixOS and Home Manager users can select individual extras declaratively with `programs.power-word-quill.whisperModels = [ "medium" "turbo" ];`. These pure Nix builds ignore the shell variable.
+
 ## Workspace layout
 
 | Path | Responsibility |

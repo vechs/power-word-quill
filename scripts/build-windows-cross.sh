@@ -94,7 +94,7 @@ pkg="$stage/$name"
 mkdir -p "$pkg"/{models,licenses}
 cp "$CARGO_TARGET_DIR/$target/release/power-word-quill.exe" "$pkg/"
 cp "$work/whisper-adapter/libCallWhisper.dll" "$pkg/CallWhisper.dll"
-cp "$WHISPER_MODEL" "$pkg/models/"
+python3 scripts/whisper-models.py --stage "$PWD/.build" "$pkg/models"
 cp "$WHISPER_SOURCE/LICENSE" "$pkg/licenses/Whisper.txt"
 cp "$base/$llvm/LICENSE.TXT" "$pkg/licenses/LLVM.txt"
 cp vendor/gpui/LICENSE-APACHE "$pkg/licenses/GPUI.txt"

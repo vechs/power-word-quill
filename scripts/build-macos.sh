@@ -5,7 +5,6 @@ set -euo pipefail
 unset MACOSX_DEPLOYMENT_TARGET
 build="$PWD/.build"
 upstream="$WHISPER_SOURCE"
-model="$WHISPER_MODEL"
 
 # Keep a stable path distinct from the preview's retired bundle identity.
 app="$PWD/dist/macos-arm64/Power Word Quill.app"
@@ -47,10 +46,7 @@ cp crates/quill/assets/PowerWordQuill.icns "$app/Contents/Resources/"
 cp "$build/whisper-adapter/libCallWhisper.dylib" "$app/Contents/Frameworks/"
 cp "$upstream/LICENSE" "$app/Contents/Resources/Whisper-LICENSE.txt"
 python3 scripts/package-rust-licenses.py "$app/Contents/Resources/Licenses" aarch64-apple-darwin
-if [[ ! -f "$app/Contents/Resources/ggml-small.en-q5_1.bin" ]] ||
-    ! cmp -s "$model" "$app/Contents/Resources/ggml-small.en-q5_1.bin"; then
-    cp "$model" "$app/Contents/Resources/"
-fi
+python3 scripts/whisper-models.py --stage "$build" "$app/Contents/Resources"
 rm -f -- "$app/Contents/Resources/Codex.pdf" "$app/Contents/MacOS/call-notes-media"
 
 cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"

@@ -97,7 +97,7 @@ jobs:
         if: vars.PWQ_CLEAN_BUILD != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: pwq-model-v2-${{ runner.os }}-${{ hashFiles('scripts/whisper-source.sh', 'scripts/build-windows.ps1') }}
+          key: pwq-model-v2-${{ runner.os }}-${{ hashFiles('crates/quill_core/src/models.json', 'scripts/whisper-models.py', 'scripts/whisper-source.sh', 'scripts/build-windows.ps1') }}
           path: ${{ steps.plan.outputs.model }}
       - name: Cache native libraries and toolchain downloads
         id: native

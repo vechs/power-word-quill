@@ -6,6 +6,7 @@ usage() {
     echo "Usage: ./scripts/build.sh [macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|all]"
     echo "Without a target, build for the current shell's OS and architecture."
     echo "all builds five targets on Apple Silicon, Linux and Windows on Linux/WSL, or both Windows targets on Windows."
+    echo "Small is always bundled. Set PWQ_WHISPER_MODELS to medium,turbo,large, a subset, or all for offline use."
 }
 
 if (( $# > 1 )); then usage >&2; exit 2; fi

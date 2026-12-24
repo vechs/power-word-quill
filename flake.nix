@@ -11,6 +11,8 @@
       pkgsFor = system: import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
       rustToolchain = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain;
       linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
+      catalogue = builtins.fromJSON (builtins.readFile ./crates/quill_core/src/models.json);
+      optionalModels = map (m: nixpkgs.lib.toLower m.name) (builtins.tail catalogue.models);
       perSystem = system: let
         pkgs = pkgsFor system;
         inherit (pkgs) lib;
@@ -23,10 +25,11 @@
           name = "whisper.cpp-1.9.6.tar.gz";
           sha256 = "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445";
         };
-        model = pkgs.fetchurl {
-          url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin";
-          sha256 = "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30";
+        fetchModel = m: pkgs.fetchurl {
+          url = catalogue.base + m.file;
+          inherit (m) sha256;
         };
+        model = fetchModel (builtins.head catalogue.models);
         whisper = pkgs.stdenv.mkDerivation {
           pname = "quill-whisper";
           version = "1.9.6";
@@ -51,7 +54,7 @@
         desktopInputs = libs ++ [ whisper pkgs.aws-lc ];
         tools = with pkgs; [ pipewire ffmpeg tesseract poppler-utils ];
         drivers = "/run/opengl-driver/lib:" + lib.makeLibraryPath libs;
-        app = rust.buildRustPackage {
+        withModels = requested: rust.buildRustPackage {
           pname = "power-word-quill";
           version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
           src = lib.fileset.toSource {
@@ -78,6 +81,11 @@
             install -Dm644 crates/quill/assets/local.callnotes.discord.desktop "$out/share/applications/local.callnotes.discord.desktop"
             bash platform/linux/pipewire/build-frames.sh "$TMPDIR/frames"
             install -Dm755 "$TMPDIR/frames/quill-pipewire-frames" "$out/bin/tools/quill-pipewire-frames"
+            mkdir -p "$out/bin/models"
+            ${lib.concatMapStringsSep "\n" (m:
+              lib.optionalString (m.name == "Small" || builtins.elem (lib.toLower m.name) requested)
+                ''ln -s ${fetchModel m} "$out/bin/models/${m.file}"''
+            ) catalogue.models}
             wrapProgram "$out/bin/power-word-quill" \
               --prefix PATH : "${lib.makeBinPath tools}" \
               --prefix LD_LIBRARY_PATH : "${drivers}:${whisper}/lib" \
@@ -87,8 +95,10 @@
           '';
           meta.mainProgram = "power-word-quill";
         };
+        app = withModels [ ];
       in {
         package = app;
+        inherit withModels;
         app = { type = "app"; meta.description = "Power Word Quill desktop for Wayland"; program = "${app}/bin/power-word-quill"; };
         shell = pkgs.mkShell {
           packages = tools ++ [ toolchain pkgs.pkg-config pkgs.cmake ];
@@ -130,7 +140,7 @@
       module = homeManager: { config, lib, pkgs, ... }:
         let
           cfg = config.programs.power-word-quill;
-          base = builds.${pkgs.stdenv.hostPlatform.system}.package;
+          base = builds.${pkgs.stdenv.hostPlatform.system}.withModels cfg.whisperModels;
           colors = config.lib.stylix.colors;
           palette = builtins.toJSON {
             inherit (colors) base00 base05 base08 base0D base0E;
@@ -149,6 +159,12 @@
         in {
           options.programs.power-word-quill = {
             enable = lib.mkEnableOption "Power Word Quill";
+            whisperModels = lib.mkOption {
+              type = lib.types.listOf (lib.types.enum optionalModels);
+              default = [ ];
+              example = [ "medium" "turbo" ];
+              description = "Additional Whisper models to install alongside Small for offline use.";
+            };
             useStylix = lib.mkOption {
               type = lib.types.bool;
               default = config.stylix.enable or false;
@@ -166,7 +182,10 @@
     in {
       nixosModules.default = module false;
       homeManagerModules.default = module true;
-      packages = defaults "package";
+      packages = builtins.mapAttrs (_: build: {
+        default = build.package;
+        all-models = build.withModels optionalModels;
+      }) builds;
       apps = defaults "app";
       devShells = defaults "shell" // {
         aarch64-darwin = {
