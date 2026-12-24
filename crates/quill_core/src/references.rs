@@ -141,6 +141,19 @@ pub struct Citation {
     pub section: usize,
 }
 
+/// Evidence for a particular reference link, without guessing a probability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Evidence {
+    /// Matching heading text.
+    Title,
+    /// A recognised section number or identifier.
+    Identifier,
+    /// The specific subsection was absent, so the parent matched.
+    Parent,
+    /// Multiple indexed sections share the matched key.
+    Ambiguous,
+}
+
 /// Campaign reference collection and lookup index.
 #[derive(Clone, Debug, Default)]
 pub struct Library {
@@ -383,14 +396,28 @@ impl Library {
 
     /// Find citations from documents indexed by this library (active by default).
     pub fn matches(&self, text: &str) -> Vec<Citation> {
+        self.matches_with_evidence(text)
+            .into_iter()
+            .map(|(item, _)| item)
+            .collect()
+    }
+
+    /// Resolve each link together with the first reason it was selected.
+    pub fn matches_with_evidence(&self, text: &str) -> Vec<(Citation, Evidence)> {
         let mut found = Vec::new();
         let mut seen = BTreeSet::new();
-        let mut add = |citations: &[Citation]| {
+        let mut add = |citations: &[Citation], evidence: Evidence| {
+            let evidence = if citations.len() > 1 {
+                Evidence::Ambiguous
+            } else {
+                evidence
+            };
             found.extend(
                 citations
                     .iter()
                     .filter(|item| seen.insert((*item).clone()))
-                    .cloned(),
+                    .cloned()
+                    .map(|item| (item, evidence)),
             );
         };
         for keyword in KEYWORD.find_iter(text) {
@@ -406,7 +433,7 @@ impl Library {
                         .numbers
                         .get(&format!("{kind} {}", identifier.to_ascii_lowercase()))
                     {
-                        add(items);
+                        add(items, Evidence::Identifier);
                     }
                 }
                 continue;
@@ -425,12 +452,10 @@ impl Library {
                     specific.push_str(suffix);
                     remaining = rest;
                 }
-                if let Some(items) = self
-                    .numbers
-                    .get(&specific)
-                    .or_else(|| self.numbers.get(&key))
-                {
-                    add(items);
+                if let Some(items) = self.numbers.get(&specific) {
+                    add(items, Evidence::Identifier);
+                } else if let Some(items) = self.numbers.get(&key) {
+                    add(items, Evidence::Parent);
                 }
                 let Some(separator) = JOINER.find(remaining) else {
                     break;
@@ -447,19 +472,19 @@ impl Library {
         {
             for window in tokens.windows(length) {
                 if let Some(items) = self.titles.get(&window.join(" ")) {
-                    add(items);
+                    add(items, Evidence::Title);
                 }
             }
         }
         let specific: BTreeSet<_> = found
             .iter()
-            .filter_map(|citation| {
+            .filter_map(|(citation, _)| {
                 let (_, section) = self.get(citation)?;
                 let (parent, _) = section.citation.as_deref()?.rsplit_once('.')?;
                 Some((citation.document, parent.to_owned()))
             })
             .collect();
-        found.retain(|citation| {
+        found.retain(|(citation, _)| {
             self.get(citation).is_none_or(|(_, section)| {
                 section
                     .citation
@@ -879,6 +904,18 @@ mod tests {
         assert_eq!(
             library.matches("We should check the trade routes.").len(),
             2
+        );
+        assert_eq!(
+            library.matches_with_evidence("Trade Routes")[0].1,
+            Evidence::Ambiguous
+        );
+        assert_eq!(
+            library.matches_with_evidence("Article 23.5")[0].1,
+            Evidence::Identifier
+        );
+        assert_eq!(
+            library.matches_with_evidence("Article 23.9")[0].1,
+            Evidence::Parent
         );
         let citations = library.matches("Articles twenty-three point five and sixty-four.");
         let first = library.get(&citations[0]).expect("resolvable citation").1;

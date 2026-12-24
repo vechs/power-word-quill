@@ -6,6 +6,7 @@ mod batch;
 use banner::Banner;
 mod bin;
 mod chapters;
+mod confidence;
 mod devices;
 mod find;
 mod foundry;
@@ -51,7 +52,7 @@ use gpui::{
     KeyDownEvent, MouseButton, MouseDownEvent, PathPromptOptions, Render, Role, SharedString,
     Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
 };
-use quill_core::references::{Citation, Library as ReferenceLibrary};
+use quill_core::references::{Citation, Evidence, Library as ReferenceLibrary};
 use quill_core::review::{self, Finding};
 use quill_core::rewhisper::{CONTEXT_SECONDS, Clip, ContextLine, GapDraft};
 use quill_core::{
@@ -123,6 +124,9 @@ enum Menu {
     EditActor,
     EditTag,
     VisionProfile,
+    ReviewFilter,
+    ReviewOrder,
+    Word(confidence::Target),
 }
 
 enum Dialog {
@@ -252,6 +256,10 @@ struct ReviewQueue {
     id: Uuid,
     session: Option<Uuid>,
     findings: Vec<Finding>,
+    hidden: Vec<Finding>,
+    filter: Option<review::Issue>,
+    order: review_scan::Order,
+    remaining: u64,
     review_prompt: Option<Field>,
     submitted: bool,
     selected: Option<Uuid>,
@@ -374,6 +382,7 @@ pub struct Desktop {
     transcript_scroll: gpui::ListState,
     jump_target: Option<Uuid>,
     find_result: Option<Uuid>,
+    confidence: confidence::Cache,
     revision_stack: revisions::Stack,
     follow_live: bool,
     selection: selection::Selection,
@@ -383,7 +392,7 @@ pub struct Desktop {
     actor: Field,
     cast: Option<quill_core::actors::State>,
     collapsed_actor_sections: BTreeSet<actors::ActorSection>,
-    passages: BTreeMap<Uuid, (Field, Vec<Citation>)>,
+    passages: BTreeMap<Uuid, (Field, Vec<(Citation, Evidence)>)>,
     highlight_menu: Option<(Uuid, std::ops::Range<usize>)>,
     menu: Option<pickers::Picker>,
     dialog: Option<Dialog>,
@@ -643,6 +652,7 @@ impl Desktop {
             transcript_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, px(320.)),
             jump_target: None,
             find_result: None,
+            confidence: Default::default(),
             revision_stack: Default::default(),
             follow_live: true,
             selection: Default::default(),
@@ -854,6 +864,7 @@ impl Desktop {
     }
 
     fn start_archive_load(&mut self, fallback: bool, cx: &mut Context<Self>) {
+        self.confidence = Default::default();
         self.recover_feeds(cx);
         self.recover_audio(cx);
         let Some(library) = self.library() else {
@@ -1946,7 +1957,13 @@ impl Desktop {
                 return;
             }
             EditTarget::Recovered(offset) => {
-                if self.add_manual_entry(id, Some((offset, draft)), cx) {
+                let words = self
+                    .recovered_speech
+                    .as_ref()
+                    .filter(|(anchor, gap)| *anchor == id && gap.text == draft.text)
+                    .map(|(_, gap)| gap.words.clone())
+                    .unwrap_or_default();
+                if self.add_manual_entry(id, Some((offset, draft, words)), cx) {
                     self.dialog = None;
                     self.menu = None;
                     self.recovered_speech = None;
@@ -2162,6 +2179,14 @@ impl Desktop {
             id: request,
             session: scope,
             findings: Vec::new(),
+            hidden: Vec::new(),
+            filter: self.review_queue.as_ref().and_then(|q| q.filter),
+            order: self
+                .review_queue
+                .as_ref()
+                .map(|q| q.order)
+                .unwrap_or_default(),
+            remaining: 0,
             review_prompt: None,
             submitted: false,
             selected: None,
@@ -2189,12 +2214,8 @@ impl Desktop {
                 queue.loading = false;
                 match result {
                     Ok(findings) => {
-                        view.review_scroll
-                            .reset_with_uniform_height(findings.len(), px(96.));
                         queue.findings = findings;
-                        if let Some(first) = queue.findings.first().map(|item| item.id) {
-                            view.select_review(first, false, cx);
-                        }
+                        view.arrange_queue(cx);
                     }
                     Err(error) => view.error = Some(error),
                 }
@@ -2276,7 +2297,9 @@ impl Desktop {
         let advance =
             queue.findings.first().is_some_and(|item| item.id == id) || queue.selected == Some(id);
         if let Some(index) = queue.findings.iter().position(|item| item.id == id) {
-            queue.findings.remove(index);
+            queue.remaining = queue
+                .remaining
+                .saturating_sub(queue.findings.remove(index).review_seconds);
             self.review_scroll.splice(index..index + 1, 0);
         }
         if advance {
@@ -2356,6 +2379,9 @@ impl Desktop {
                                     ),
                                 ),
                         )
+                        .when(!queue.loading && queue.review_prompt.is_none(), |panel| {
+                            panel.child(self.review_filters(queue, cx))
+                        })
                         .children(self.queue_review_status(queue, cx))
                         .children(self.recording_controls(true, cx))
                         .when(queue.selected.is_some(), |panel| {
@@ -2448,7 +2474,11 @@ impl Desktop {
                                     list.child(label(tr("Checking transcript context…")))
                                 })
                                 .when(!queue.loading && queue.findings.is_empty(), |list| {
-                                    list.child(label(tr("No entries flagged for review.")))
+                                    list.child(label(if queue.hidden.is_empty() {
+                                        tr("No entries flagged for review.")
+                                    } else {
+                                        tr("No entries match this issue.")
+                                    }))
                                 })
                                 .when(!queue.loading && !queue.findings.is_empty(), |panel| {
                                     panel.child(
@@ -2534,6 +2564,7 @@ impl Desktop {
                                     store::day_label(line.time),
                                     store::clock(line.time)
                                 )))
+                                .child(label(confidence::score(finding.confidence)))
                                 .child(
                                     tool_button(
                                         SharedString::from(format!("review-edit-{id}")),
@@ -2553,7 +2584,13 @@ impl Desktop {
                                 .text_size(px(14. * self.timeline.text_scale()))
                                 .line_height(px(19. * self.timeline.text_scale()))
                                 .whitespace_normal()
-                                .child(line.text.clone()),
+                                .child(self.scored_text(
+                                    line,
+                                    None,
+                                    &line.text,
+                                    self.displayed_words(line),
+                                    cx,
+                                )),
                         )
                         .child(
                             div()
@@ -3686,7 +3723,7 @@ impl Desktop {
     fn add_manual_entry(
         &mut self,
         id: Uuid,
-        content: Option<(f64, EntryContent)>,
+        content: Option<(f64, EntryContent, Vec<quill_core::timing::Word>)>,
         cx: &mut Context<Self>,
     ) -> bool {
         let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
@@ -3711,15 +3748,15 @@ impl Desktop {
         let anchor = &data.lines[index];
         let length = content.as_ref().map_or_else(
             || anchor.duration_ms.unwrap_or(0) as f64 / 1000.,
-            |(offset, _)| *offset,
+            |(offset, _, _)| *offset,
         );
         let shift = data.lines[index + 1..]
             .iter()
             .find(|line| line.session == anchor.session)
             .map_or(length, |next| length.min((next.time - anchor.time).max(0.)));
-        let content = content.map_or_else(
-            || EntryContent::recovered(String::new()),
-            |(_, draft)| draft,
+        let (content, words) = content.map_or_else(
+            || (EntryContent::recovered(String::new()), Vec::new()),
+            |(_, draft, words)| (draft, words),
         );
         let line = Line {
             id: Uuid::new_v4(),
@@ -3738,7 +3775,7 @@ impl Desktop {
             audio_session_id: anchor.audio_session_id,
             recording_offset: anchor.recording_offset.map(|offset| offset + shift),
             origin_line_id: None,
-            words: Vec::new(),
+            words,
             indexed_confidence: None,
             absorbed_ids: Vec::new(),
         };
@@ -3794,12 +3831,12 @@ impl Desktop {
         let (text, links) = self.passages.entry(id).or_insert_with(|| {
             (
                 field(line.text.clone(), cx),
-                self.references.matches(&line.text),
+                self.references.matches_with_evidence(&line.text),
             )
         });
         if text.read(cx).as_str() != line.text {
             text.update(cx, |text, cx| text.emplace(&line.text, cx));
-            *links = self.references.matches(&line.text);
+            *links = self.references.matches_with_evidence(&line.text);
         }
         let reference_links = links.clone();
         let selected_text = text.clone();
@@ -3880,6 +3917,9 @@ impl Desktop {
                                     move |v, _, window, cx| v.edit_marker(id, None, window, cx),
                                 )),
                             )
+                            .when(self.settings.show_confidence, |row| {
+                                row.child(self.confidence_badge(line, reference_links.len()))
+                            })
                             .children(key),
                     )
                     .child(
@@ -3961,6 +4001,9 @@ impl Desktop {
                     .relative()
                     .child(field_view(&selected_text, "", true, true))
                     .children(tint)
+                    .map(|passage| {
+                        self.decorate_passage(passage, line, &selected_text, surface, cx)
+                    })
                     .text_size(px(14. * self.timeline.text_scale()))
                     .line_height(px(19. * self.timeline.text_scale()))
                     .w_full()
@@ -4000,37 +4043,50 @@ impl Desktop {
                 },
             )
             .when(!reference_links.is_empty(), |row| {
-                row.child(div().flex().flex_wrap().gap_2().children(
-                    reference_links.into_iter().filter_map(|citation| {
-                        let (document, section) = self.references.get(&citation)?;
-                        let id = SharedString::from(format!(
-                            "reference-{}-{}",
-                            citation.document, citation.section
-                        ));
-                        let preview = format!(
-                            "{} · {}\n{}",
-                            document.title,
-                            section.heading,
-                            section.preview()
-                        );
-                        Some(
-                            button(id, section.label().to_owned())
-                                .rounded_full()
-                                .px_3()
-                                .py(px(2.))
-                                .border_1()
-                                .border_color(color(QUILL).alpha(0.55))
-                                .bg(reference_fill())
-                                .text_color(color(DIE))
-                                .tooltip(move |_, cx| {
-                                    cx.new(|_| ReferenceTooltip(preview.clone())).into()
-                                })
-                                .on_click(cx.listener(move |view, _, window, cx| {
-                                    view.open_reference(&citation, window, cx)
-                                })),
-                        )
-                    }),
-                ))
+                row.child(
+                    div().flex().flex_wrap().gap_2().children(
+                        reference_links
+                            .into_iter()
+                            .filter_map(|(citation, evidence)| {
+                                let (document, section) = self.references.get(&citation)?;
+                                let id = SharedString::from(format!(
+                                    "reference-{}-{}",
+                                    citation.document, citation.section
+                                ));
+                                let mut preview = format!(
+                                    "{} · {}\n{}",
+                                    document.title,
+                                    section.heading,
+                                    section.preview()
+                                );
+                                if self.settings.show_confidence {
+                                    let hint = match evidence {
+                                        Evidence::Title => tr("Heading match"),
+                                        Evidence::Identifier => tr("Section identifier match"),
+                                        Evidence::Parent => tr("Broader section match"),
+                                        Evidence::Ambiguous => tr("Several possible matches"),
+                                    };
+                                    preview = format!("{hint}\n{preview}");
+                                }
+                                Some(
+                                    button(id, section.label().to_owned())
+                                        .rounded_full()
+                                        .px_3()
+                                        .py(px(2.))
+                                        .border_1()
+                                        .border_color(color(QUILL).alpha(0.55))
+                                        .bg(reference_fill())
+                                        .text_color(color(DIE))
+                                        .tooltip(move |_, cx| {
+                                            cx.new(|_| ReferenceTooltip(preview.clone())).into()
+                                        })
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            view.open_reference(&citation, window, cx)
+                                        })),
+                                )
+                            }),
+                    ),
+                )
             })
     }
 
@@ -4953,6 +5009,7 @@ impl Render for Desktop {
         self.sync_timeline(cx);
         self.block_keys.begin_frame();
         self.sync_wave_words(cx);
+        self.request_confidence(cx);
         let content = self.content(self.page, cx);
         let warning = self.device_prompt();
         if self.dismissed_device != warning {
@@ -4975,6 +5032,7 @@ impl Render for Desktop {
             .id("app")
             .capture_any_mouse_down(cx.listener(|v, _, _, _| {
                 v.magic.reset_input();
+                v.confidence.pressed = None;
                 v.block_keys.cancel_prefix();
                 if let Some(p) = &mut v.playback {
                     p.wave.cancel_drag();
@@ -4992,8 +5050,9 @@ impl Render for Desktop {
                     v.gain_drag = None;
                 }),
             )
-            .capture_any_mouse_up(cx.listener(|v, event: &gpui::MouseUpEvent, _, cx| {
+            .capture_any_mouse_up(cx.listener(|v, event: &gpui::MouseUpEvent, window, cx| {
                 if event.button == MouseButton::Left {
+                    v.release_word(event.position, window, cx);
                     v.wave_drag(event.position.x, true, cx);
                     v.hold = None;
                     v.gain_drag = None;

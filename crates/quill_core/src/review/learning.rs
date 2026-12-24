@@ -535,6 +535,8 @@ mod tests {
             session: Uuid::new_v4(),
             time: 0.,
             table_overlap: false,
+            multiple_speakers: false,
+            confidence: None,
             speaker: "You".into(),
             actor: None,
             text: text.into(),

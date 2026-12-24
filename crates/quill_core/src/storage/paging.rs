@@ -106,6 +106,25 @@ impl Index {
         Ok(entries)
     }
 
+    /// Load word details for viewport IDs in this snapshot, including
+    /// alternatives. A row without timing data has an empty word list.
+    ///
+    /// # Errors
+    /// Rejects missing or out-of-scope entries and unreadable metadata.
+    pub fn words_batch(&self, ids: &[Uuid]) -> StorageResult<HashMap<Uuid, Vec<Word>>> {
+        let scope = self.scope(None)?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT words FROM entries WHERE id=?1 AND (?2 IS NULL OR session=?2)",
+        )?;
+        let mut result = HashMap::with_capacity(ids.len());
+        for &id in ids {
+            let raw: Option<String> =
+                stmt.query_row(params![id.to_string(), scope], |row| row.get(0))?;
+            result.insert(id, serde_json::from_str(raw.as_deref().unwrap_or("[]"))?);
+        }
+        Ok(result)
+    }
+
     /// Read compact rows in caller order, preserving duplicate IDs and avoiding
     /// offset scans even for widely separated hits.
     ///

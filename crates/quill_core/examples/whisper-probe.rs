@@ -48,8 +48,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     eprintln!("Whisper backend: {}", whisper.acceleration().label());
     let transcript = whisper
-        .decode(&samples)
+        .decode_timed(&samples)
         .ok_or_else(|| io::Error::other("Whisper failed to decode the audio."))?;
-    println!("{}", transcript.to_string_lossy());
+    println!("{}", serde_json::to_string(&transcript)?);
     Ok(())
 }

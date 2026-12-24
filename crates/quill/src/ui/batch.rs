@@ -1,7 +1,7 @@
 //! Local, opt-in second passes. Workers only read the archive. The UI owns
 //! proposals, checks the current revision and publishes only accepted changes.
 use super::*;
-use quill_core::rewhisper::Review;
+use quill_core::{rewhisper::Review, timing::Word};
 use std::{
     collections::VecDeque,
     sync::atomic::{AtomicBool, Ordering},
@@ -54,8 +54,13 @@ impl Scope {
 }
 
 enum Change {
-    Text(Vec<quill_core::timing::Word>),
-    Gap { offset: f64, next: Uuid, time: f64 },
+    Text(Vec<Word>),
+    Gap {
+        offset: f64,
+        next: Uuid,
+        time: f64,
+        words: Vec<Word>,
+    },
 }
 
 struct Proposal {
@@ -78,10 +83,23 @@ impl Proposal {
             before: line.clone(),
             draft: EntryContent::recovered(gap.text),
             change: Change::Gap {
+                words: gap.words,
                 offset: gap.offset_after_entry,
                 next: next.id,
                 time: next.time,
             },
+        }
+    }
+
+    fn words(&self) -> &[Word] {
+        match &self.change {
+            Change::Text(words) | Change::Gap { words, .. } => words,
+        }
+    }
+
+    fn words_mut(&mut self) -> &mut Vec<Word> {
+        match &mut self.change {
+            Change::Text(words) | Change::Gap { words, .. } => words,
         }
     }
 
@@ -168,17 +186,36 @@ pub(super) struct Batch {
 }
 
 impl Batch {
+    pub(super) fn current_words(&self, id: Uuid, gap: bool) -> Option<(&str, &[Word])> {
+        let proposal = self.proposals.front().filter(|p| p.key() == (id, gap))?;
+        Some((&proposal.draft.text, proposal.words()))
+    }
+
+    pub(super) fn replace_word(
+        &mut self,
+        id: Uuid,
+        gap: bool,
+        index: usize,
+        alternative: &str,
+    ) -> bool {
+        let Some(proposal) = self.proposals.front_mut().filter(|p| p.key() == (id, gap)) else {
+            return false;
+        };
+        let words = match &mut proposal.change {
+            Change::Text(words) | Change::Gap { words, .. } => words,
+        };
+        quill_core::timing::replace_word(&mut proposal.draft.text, words, index, alternative)
+    }
+
     fn revise(&mut self, key: (Uuid, bool), draft: EntryContent) -> StorageResult<()> {
         let proposal = self
             .proposals
             .front_mut()
             .filter(|p| p.key() == key)
             .ok_or_else(|| io::Error::other(tr("Entry changed while Rewhisper was running.")))?;
-        if draft.text != proposal.draft.text
-            && let Change::Text(words) = &mut proposal.change
-        {
+        if draft.text != proposal.draft.text {
             // Attribution alone doesn't invalidate the decoder's word timings.
-            words.clear();
+            proposal.words_mut().clear();
         }
         proposal.draft = draft;
         Ok(())
@@ -562,7 +599,7 @@ impl Desktop {
         .detach();
     }
 
-    fn edit_proposal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn edit_proposal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = self.batch.proposals.front() else {
             return;
         };
@@ -623,7 +660,12 @@ impl Desktop {
         let Some(proposal) = self.batch.proposals.front() else {
             return;
         };
-        if self.add_manual_entry(id, Some((proposal.playback_offset(), draft)), cx) {
+        let words = if draft.text == proposal.draft.text {
+            proposal.words().to_vec()
+        } else {
+            Vec::new()
+        };
+        if self.add_manual_entry(id, Some((proposal.playback_offset(), draft, words)), cx) {
             self.batch.proposals.pop_front();
             self.dialog = None;
             self.menu = None;
@@ -773,7 +815,13 @@ impl Desktop {
                         }))
                         .text_color(color(ACCENT))
                         .whitespace_normal()
-                        .child(item.draft.text.clone()),
+                        .child(self.scored_text(
+                            &item.before,
+                            Some(item.key().1),
+                            &item.draft.text,
+                            item.words(),
+                            cx,
+                        )),
                 ),
         )
     }
@@ -816,6 +864,7 @@ mod tests {
         batch.proposals.push_back(Proposal::recovered(
             &row,
             GapDraft {
+                words: vec![],
                 text: "At the port.".into(),
                 offset_after_entry: 1.25,
             },
@@ -825,6 +874,8 @@ mod tests {
             &row,
             "Wait.".into(),
             vec![quill_core::timing::Word {
+                alternatives: Vec::new(),
+                corrected: false,
                 text: "Wait.".into(),
                 start_ms: 0,
                 end_ms: 320,
@@ -882,6 +933,33 @@ mod tests {
             })
         );
         Ok(())
+    }
+
+    #[test]
+    fn batch_word_choice_changes_only_the_active_draft() {
+        let mut batch = Batch::default();
+        let row = line(Uuid::new_v4(), 1.);
+        let word = Word {
+            text: "Gate.".into(),
+            start_ms: 30,
+            end_ms: 180,
+            confidence: 0.3,
+            alternatives: vec!["Wait.".into()],
+            corrected: false,
+        };
+        batch
+            .proposals
+            .push_back(Proposal::replacement(&row, "Gate.".into(), vec![word]));
+        assert!(!batch.replace_word(row.id, true, 0, "Wait."));
+        assert!(!batch.replace_word(row.id, false, 0, "Late."));
+        assert!(batch.replace_word(row.id, false, 0, "Wait."));
+        let (text, words) = batch.current_words(row.id, false).expect("current draft");
+        assert_eq!(text, "Wait.");
+        assert!(words[0].corrected);
+        assert_eq!(words[0].start_ms, 30);
+        assert_eq!(batch.proposals[0].before.text, row.text);
+        let patch = batch.proposals[0].replacement_patch();
+        assert_eq!(patch["words"][0]["corrected"], true);
     }
 
     #[test]
@@ -1020,6 +1098,7 @@ mod tests {
                     text: Some("Revision".into()),
                     words: Vec::new(),
                     gap: gap.then(|| GapDraft {
+                        words: vec![],
                         text: "Missed phrase".into(),
                         offset_after_entry: 1.75,
                     }),

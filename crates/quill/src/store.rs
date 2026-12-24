@@ -108,6 +108,7 @@ pub struct Settings {
     pub language: String,
     pub imperial_units: bool,
     pub high_contrast: bool,
+    pub show_confidence: bool,
     pub colour_vision: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub large_dialogue: bool,
@@ -194,6 +195,7 @@ impl Default for Settings {
             language: "en".into(),
             imperial_units: false,
             high_contrast: false,
+            show_confidence: false,
             colour_vision: String::new(),
             large_dialogue: false,
             transcript_zoom: None,
@@ -394,8 +396,19 @@ fn default_tag(tag: &str) -> bool {
 }
 
 impl Line {
+    pub fn confidence(&self) -> Option<f32> {
+        self.indexed_confidence
+            .or_else(|| quill_core::timing::mean_confidence(&self.words))
+    }
+
     pub fn review_entry(&self) -> quill_core::review::Entry {
         quill_core::review::Entry {
+            confidence: self.confidence(),
+            multiple_speakers: self.source != "Microphone"
+                && self
+                    .speaker_durations_ms
+                    .as_ref()
+                    .is_some_and(|m| m.len() > 1),
             table_overlap: self.source == "Microphone"
                 && self
                     .speaker_durations_ms
@@ -1737,6 +1750,8 @@ mod tests {
         let mut row = line(session);
         row.text = "Hello!".into();
         row.words.push(quill_core::timing::Word {
+            alternatives: Vec::new(),
+            corrected: false,
             text: row.text.clone(),
             start_ms: 50,
             end_ms: 920,
@@ -2722,6 +2737,8 @@ mod tests {
         first.text = "Long 🏮 night".into();
         first.words = [("Long", 0, 2000), ("🏮", 2000, 2500), ("night", 2500, 3000)]
             .map(|(word, start_ms, end_ms)| Word {
+                alternatives: Vec::new(),
+                corrected: false,
                 text: word.into(),
                 start_ms,
                 end_ms,

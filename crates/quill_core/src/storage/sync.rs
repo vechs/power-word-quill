@@ -237,16 +237,23 @@ fn insert(
         return Err(invalid("Unexpected entry session."));
     }
     let words = line.as_object_mut().and_then(|row| row.remove("words"));
-    let confidence = words
+    let confidence = words.as_ref().and_then(Value::as_array).and_then(|items| {
+        crate::timing::mean(
+            items
+                .iter()
+                .filter(|w| w["corrected"] != true)
+                .filter_map(|w| w["confidence"].as_f64().map(|score| score as f32)),
+        )
+    });
+    // Compact rows use a mean score to signal that words must be fetched.
+    // When every word was corrected, retain its timing inline instead of
+    // inventing a confidence score or making the row appear untimed.
+    if let Some(items) = words
         .as_ref()
-        .and_then(Value::as_array)
-        .filter(|w| !w.is_empty())
-        .map(|w| {
-            (w.iter()
-                .map(|item| f64::from(item["confidence"].as_f64().unwrap_or_default() as f32))
-                .sum::<f64>()
-                / w.len() as f64) as f32
-        });
+        .filter(|v| confidence.is_none() && v.as_array().is_some_and(|a| !a.is_empty()))
+    {
+        line["words"] = items.clone();
+    }
     let text = line["text"].as_str().unwrap_or_default();
     let speaker = line["speaker"].as_str().unwrap_or_default();
     let actor = line["actor"].as_str();

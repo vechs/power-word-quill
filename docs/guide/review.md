@@ -4,6 +4,21 @@
 
 **Review Queue.** Open the queue for the current session or All Sessions. Local language analysis flags likely transcription and attribution issues using the campaign roster, actor names, references and nearby dialogue. For a suggested campaign term, use **✓** to apply the displayed replacement or **×** to keep the original. Either choice marks the current version reviewed. Only accepting writes a text correction to JSONL. Other flags still need manual review. Double-click an entry to edit. Saved reviews leave the queue and advance playback when the top entry is resolved. Refresh to include new live entries. The queue and main player share the same recording and position. **Jump to** beside playback takes you to the corresponding entry.
 
+## Inspect confidence
+
+Enable **… → Show confidence** in the transcript toolbar or **Settings → General → Accessibility → Show confidence**. The setting starts off. Older entries without word data have no score.
+
+- A blue wavy underline marks a word below 65% in the transcript, queue or batch suggestion. Its colour adapts to the selected vision preset. Hover for the score and click to see alternatives recorded by the local decoder. Use **Edit manually…** if none fit. Some words are made from smaller tokens that cannot safely be exchanged on their own.
+- Selecting an alternative in the transcript or Review Queue saves a correction. Undo and Redo preserve word timings. In a batch suggestion it changes only the draft until you accept it. The waveform word strip still seeks to the word when clicked.
+- The Whisper percentage averages words that still have decoder scores. A corrected word no longer contributes. A high score can still accompany the wrong spelling or name.
+- Hover over the score for independent evidence about speaker and actor assignments. The roster, default actor and competing speaker durations can help explain a flag. Several voices in one phrase may indicate overlap or a rapid exchange. Hover over a reference chip to see whether a heading, identifier, broader section or ambiguous key matched. None of these signals changes the Whisper score.
+
+## Prioritise the queue
+
+Use **All issues** to narrow the list to low transcription confidence, speaker, actor, references, overlapping speech or wording and spelling. The low-confidence filter uses the entry average below 65%, so a single underlined word may appear outside that filter. One entry can have several issues.
+
+Choose **Oldest first**, **Lowest confidence first** or **Highest confidence first**. Both confidence orders put unknown scores last. The remaining time estimate uses the visible entries’ audio durations plus five seconds each to decide. When the duration is missing, the estimate uses 0.4 seconds per word. Filtering hides other findings and leaves their review status unchanged.
+
 ## Review a batch
 
 After recording, choose **Transcript actions (…) → Rewhisper session** for a specific session. For a smaller pass, use the ear in Multi-Select or beside a chapter or scene, or Shift-drag on the [waveform](playback.md#edit-on-the-waveform) and choose **Rewhisper range**. A range selects whole overlapping entries. Hybrid begins the session pass automatically.

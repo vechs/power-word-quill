@@ -108,6 +108,10 @@ pub(super) fn page(
                     id: l.id,
                     session: l.session,
                     time: l.time,
+                    confidence: l
+                        .indexed_confidence
+                        .or_else(|| crate::timing::mean_confidence(&l.words)),
+                    multiple_speakers: l.source != "Microphone" && l.overlap,
                     table_overlap: l.source == "Microphone" && l.overlap,
                     speaker: l.speaker.clone(),
                     actor: l.actor.clone(),

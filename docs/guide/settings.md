@@ -58,7 +58,7 @@ The same symbol appears on the tag and beside its name. The numbered sticky note
 
 The numbers identify the original colour choices even if the display colours differ. For example, [`colour:5`](search.md#filters) and `colour:purple` find the same highlights. Switching presets leaves stored colours and saved searches intact.
 
-Use **Accessibility** in the same tab for high contrast in light or dark mode, reduced motion and persistent notices. Use **−** and **+** to preview transcript and Review Queue text at 75% to 200% in 5% steps. Save to keep the size or cancel to restore it. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
+Enable [**Show confidence**](review.md#inspect-confidence) to inspect uncertain words and their recorded alternatives. Use **Accessibility** in the same tab for high contrast in light or dark mode, reduced motion and persistent notices. Use **−** and **+** to preview transcript and Review Queue text at 75% to 200% in 5% steps. Save to keep the size or cancel to restore it. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
 
 The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [crates/quill/locales](https://github.com/vechs/power-word-quill/tree/main/crates/quill/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked -p power-word-quill i18n` and rebuild to see changes.
 

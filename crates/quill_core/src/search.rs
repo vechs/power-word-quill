@@ -650,6 +650,8 @@ mod tests {
             "confidence:(<0.3 >=0.9)",
             "ic",
             &[Word {
+                alternatives: Vec::new(),
+                corrected: false,
                 text: "Known".into(),
                 confidence: 0.95,
                 start_ms: 0,
@@ -913,6 +915,8 @@ mod tests {
     #[test]
     fn confidence_is_the_mean_of_known_words() {
         let mut word = Word {
+            alternatives: Vec::new(),
+            corrected: false,
             text: "Ship".into(),
             confidence: 0.4,
             start_ms: 0,

@@ -64,6 +64,8 @@ debug_summary!(Review, "has_text" => text.is_some(), "has_gap" => gap.is_some())
 /// Possible speech between existing entries.
 #[derive(Serialize)]
 pub struct GapDraft {
+    /// Estimates relative to the start of the recovered audio.
+    pub words: Vec<crate::timing::Word>,
     /// Proposed dialogue for manual review.
     pub text: String,
     /// Start of the draft relative to the targeted entry in seconds.
@@ -389,10 +391,10 @@ pub fn review_with(
     let gap = if let Some(range) = crate::speech::recovery_window(&gap_audio) {
         let offset_after_entry = duration + range.start as f64 / 16_000.;
         transcribe(whisper, &gap_audio[range], &[])?
-            .map(|pass| pass.text)
-            .filter(|candidate| text.as_deref().and_then(spoken_text) != spoken_text(candidate))
-            .map(|text| GapDraft {
-                text,
+            .filter(|pass| text.as_deref().and_then(spoken_text) != spoken_text(&pass.text))
+            .map(|pass| GapDraft {
+                text: pass.text,
+                words: pass.words,
                 offset_after_entry,
             })
     } else {
@@ -487,6 +489,37 @@ fn three_passes(
     [first, second, third].into_iter().flatten().collect()
 }
 
+// A word split into several tokens may have no safe single-token
+// alternatives. Take complete words actually emitted by the other passes
+// only when the neighbouring words and audio interval agree.
+#[cfg(any(feature = "whisper", test))]
+fn include_other_pass(chosen: &mut Pass, other: &Pass) {
+    use crate::timing::{valid_choice, MAX_CHOICES, UNCERTAIN};
+    if chosen.words.len() != other.words.len() {
+        return;
+    }
+    for i in 0..chosen.words.len() {
+        let aligned =
+            |n: usize| chosen.words.get(n).map(|w| &w.text) == other.words.get(n).map(|w| &w.text);
+        if (i > 0 && !aligned(i - 1)) || !aligned(i + 1) {
+            continue;
+        }
+        let word = &mut chosen.words[i];
+        let candidate = &other.words[i];
+        if word.confidence >= UNCERTAIN
+            || candidate.text == word.text
+            || candidate.start_ms >= word.end_ms
+            || candidate.end_ms <= word.start_ms
+            || !valid_choice(&candidate.text)
+            || word.alternatives.contains(&candidate.text)
+        {
+            continue;
+        }
+        word.alternatives.insert(0, candidate.text.clone());
+        word.alternatives.truncate(MAX_CHOICES);
+    }
+}
+
 #[cfg(feature = "whisper")]
 fn transcribe(
     whisper: &mut Whisper,
@@ -514,12 +547,43 @@ fn transcribe(
     let mut passes = three_passes(&prompt, &before, &after, |width, prefix| {
         whisper.decode_pass(samples, prefix, width, limit)
     });
-    Ok(choose_pass(&passes, samples.len() as f64 / 16_000.).map(|index| passes.swap_remove(index)))
+    let seconds = samples.len() as f64 / 16_000.;
+    Ok(choose_pass(&passes, seconds).map(|index| {
+        let mut chosen = passes.swap_remove(index);
+        for other in passes
+            .iter()
+            .filter(|pass| pass.plausible(seconds) && !copies_dialogue(&pass.text, &before, &after))
+        {
+            include_other_pass(&mut chosen, other);
+        }
+        chosen
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aligned_second_pass_contributes_complete_names_only() {
+        let pass = |word: &str, start_ms| Pass {
+            text: word.to_owned(),
+            confidence: -0.4,
+            words: vec![crate::timing::Word {
+                text: word.to_owned(),
+                start_ms,
+                end_ms: start_ms + 150,
+                confidence: 0.4,
+                alternatives: vec![],
+                corrected: false,
+            }],
+        };
+        let mut chosen = pass("Brightmere", 10);
+        include_other_pass(&mut chosen, &pass("Brightmoor", 20));
+        include_other_pass(&mut chosen, &pass("Bridgemoor", 250));
+        assert_eq!(chosen.words[0].alternatives, ["Brightmoor"]);
+        assert_eq!(chosen.text, "Brightmere");
+    }
 
     fn chosen_text(passes: &[Pass], seconds: f64) -> Option<&str> {
         choose_pass(passes, seconds).map(|index| passes[index].text.as_str())
@@ -615,6 +679,8 @@ mod tests {
             pass("A saving throw!", -0.5),
         ];
         passes[2].words.push(crate::timing::Word {
+            alternatives: Vec::new(),
+            corrected: false,
             text: "A".into(),
             start_ms: 10,
             end_ms: 200,

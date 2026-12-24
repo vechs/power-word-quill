@@ -89,6 +89,51 @@ fn visible_spans(spans: Vec<(Range<usize>, gpui::Rgba)>) -> Vec<(Range<usize>, g
         .collect()
 }
 
+// Paint only the actual text, even across soft wraps and hard line breaks.
+pub(super) fn visual_bounds(
+    text: &str,
+    range: Range<usize>,
+    bounds_for: impl Fn(&Range<usize>) -> Option<gpui::Bounds<gpui::Pixels>>,
+    right: gpui::Pixels,
+) -> Vec<gpui::Bounds<gpui::Pixels>> {
+    let mut result = Vec::new();
+    let mut start = range.start;
+    while start < range.end {
+        let Some(bounds) = bounds_for(&(start..range.end)) else {
+            break;
+        };
+        let Some(caret) = bounds_for(&(start..start)) else {
+            break;
+        };
+        let (end, rect) = if bounds.size.height <= caret.size.height + px(0.5) {
+            (range.end, bounds)
+        } else {
+            let mut end = range.end;
+            let mut rect = caret;
+            for (index, ch) in text[start..range.end].char_indices() {
+                let at = start + index + ch.len_utf8();
+                let Some(next) = bounds_for(&(start..at)) else {
+                    break;
+                };
+                if next.size.height > caret.size.height + px(0.5) {
+                    end = at;
+                    if ch != '\n' {
+                        rect.size.width = right - rect.left();
+                    }
+                    break;
+                }
+                rect = next;
+            }
+            (end, rect)
+        };
+        if rect.size.width > px(0.) {
+            result.push(rect);
+        }
+        start = end;
+    }
+    result
+}
+
 impl Desktop {
     pub(super) fn highlight_selected(
         &mut self,
@@ -229,49 +274,17 @@ impl Desktop {
                         let alpha = vision::tint(base, surface, text, true);
                         let underline =
                             rgb(vision::readable(base, palette::mix(surface, base, alpha)));
-                        // Split at the editor's actual visual line breaks, without
-                        // extending a highlight into the blank part of a short line.
-                        let mut start = range.start;
-                        while start < range.end {
-                            let Some(bounds) = editor.range_to_bounds(&(start..range.end)) else {
-                                break;
-                            };
-                            let Some(caret) = editor.range_to_bounds(&(start..start)) else {
-                                break;
-                            };
-                            let (end, rect) = if bounds.size.height <= caret.size.height + px(0.5) {
-                                (range.end, bounds)
-                            } else {
-                                let mut end = range.end;
-                                let mut rect = caret;
-                                for (index, ch) in state.as_str()[start..range.end].char_indices() {
-                                    let at = start + index + ch.len_utf8();
-                                    let Some(next) = editor.range_to_bounds(&(start..at)) else {
-                                        break;
-                                    };
-                                    if next.size.height > caret.size.height + px(0.5) {
-                                        end = at;
-                                        if ch != '\n' {
-                                            rect.size.width =
-                                                editor.input_bounds().right() - rect.left();
-                                        }
-                                        break;
-                                    }
-                                    rect = next;
-                                }
-                                (end, rect)
-                            };
-                            if rect.size.width > px(0.) {
-                                window.paint_quad(gpui::fill(
-                                    rect,
-                                    colour.alpha(alpha as f32 / 100.),
-                                ));
-                                let mut rule = rect;
-                                rule.origin.y = rect.bottom() - px(1.5);
-                                rule.size.height = px(1.5);
-                                window.paint_quad(gpui::fill(rule, underline));
-                            }
-                            start = end;
+                        for rect in visual_bounds(
+                            state.as_str(),
+                            range,
+                            |r| editor.range_to_bounds(r),
+                            editor.input_bounds().right(),
+                        ) {
+                            window.paint_quad(gpui::fill(rect, colour.alpha(alpha as f32 / 100.)));
+                            let mut rule = rect;
+                            rule.origin.y = rect.bottom() - px(1.5);
+                            rule.size.height = px(1.5);
+                            window.paint_quad(gpui::fill(rule, underline));
                         }
                     }
                 },

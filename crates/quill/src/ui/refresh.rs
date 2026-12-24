@@ -13,6 +13,7 @@ impl Desktop {
         else {
             return self.reload(cx);
         };
+        self.confidence = Default::default();
         let sessions: BTreeSet<_> = sessions.into_iter().collect();
         for &session in &sessions {
             let Ok(fresh) = (if data.pages.is_some() {

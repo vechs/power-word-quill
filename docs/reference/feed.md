@@ -20,7 +20,7 @@ After a pause, use `recording_offset_ms` rather than elapsed wall time for playb
 
 ## Word timing and waveform edits
 
-An optional `words` array carries `text`, `start_ms`, `end_ms` and `confidence` (0–1) for each word. Nested word times are relative to the entry. Add the recording offset to seek. Clear previous alignment on text changes without replacement words or when `words` is empty.
+An optional `words` array carries `text`, `start_ms`, `end_ms` and `confidence` (0–1) for each word. Optional `alternatives` contains decoder candidates for that word, including punctuation. A word marked `corrected: true` retains the original confidence for provenance. Omit it from current confidence calculations. A selected replacement retains timing and clears that word’s choices. Older entries can omit both fields. Nested word times are relative to the entry. Add the recording offset to seek. Clear previous alignment on text changes without replacement words or when `words` is empty.
 
 A trim appends a correction. A split appends a correction for the left portion and a manual insertion for the right. In both cases `timeline_ms` is elapsed time from session start, `duration_ms` is clip length, and `recording_offset_ms` is playback time. Apply these fields when present. Existing sequence numbers never move. For example, splitting the revised line above after 1.6 seconds could produce the following pair in a session with no pauses.
 

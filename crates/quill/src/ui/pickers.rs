@@ -333,9 +333,11 @@ impl Desktop {
         // passive focus so Space controls playback. Escape and Tab still use
         // the opener, and a modal keeps focus inside its own keyboard scope.
         match picker.menu {
-            Menu::Speaker(_) | Menu::Actor(_) | Menu::BatchActor | Menu::GmActor(_) => {
-                picker.restore = self.focus.clone()
-            }
+            Menu::Speaker(_)
+            | Menu::Actor(_)
+            | Menu::BatchActor
+            | Menu::GmActor(_)
+            | Menu::Word(_) => picker.restore = self.focus.clone(),
             Menu::EditActor | Menu::EditTag => picker.restore = self.dialog_scope.start.clone(),
             _ => {}
         }
@@ -772,6 +774,49 @@ impl Desktop {
         let mut choices = Vec::new();
         match menu {
             Menu::SavedSearches => return self.search_choices(cx),
+            Menu::ReviewFilter => {
+                if let Some(q) = &self.review_queue {
+                    for filter in review_scan::FILTERS {
+                        choices.push(
+                            Choice::new(review_scan::filter_name(filter), move |v, _, cx| {
+                                if let Some(q) = &mut v.review_queue {
+                                    q.filter = filter;
+                                    v.arrange_queue(cx);
+                                }
+                            })
+                            .current(q.filter == filter),
+                        );
+                    }
+                }
+            }
+            Menu::ReviewOrder => {
+                use review_scan::Order;
+                if let Some(q) = &self.review_queue {
+                    for order in [Order::Time, Order::Lowest, Order::Highest] {
+                        choices.push(
+                            Choice::new(order.name(), move |v, _, cx| {
+                                if let Some(q) = &mut v.review_queue {
+                                    q.order = order;
+                                    v.arrange_queue(cx);
+                                }
+                            })
+                            .current(q.order == order),
+                        );
+                    }
+                }
+            }
+            Menu::Word(target) => {
+                for alternative in self.word_choices(target) {
+                    let chosen = target.clone();
+                    choices.push(Choice::new(alternative.clone(), move |v, _, cx| {
+                        v.choose_word(&chosen, &alternative, cx)
+                    }));
+                }
+                let edit = target.clone();
+                choices.push(Choice::new(tr("Edit manually…"), move |v, window, cx| {
+                    v.edit_word(&edit, window, cx)
+                }));
+            }
             Menu::VisionProfile => {
                 if let Some(Dialog::Settings { draft, .. }) = &self.dialog {
                     for profile in vision::PROFILES {
@@ -1040,6 +1085,20 @@ impl Desktop {
                 choices.push(Choice::new(tr("Keyboard shortcuts…"), |v, window, cx| {
                     v.show_shortcuts(window, cx)
                 }));
+                if self.page == Page::Transcript {
+                    choices.push(
+                        Choice::new(tr("Show confidence"), |v, _, cx| {
+                            let mut settings = v.settings.clone();
+                            settings.show_confidence = !settings.show_confidence;
+                            if v.result(settings.save(), cx).is_some() {
+                                v.settings.show_confidence = settings.show_confidence;
+                                v.confidence = Default::default();
+                                cx.notify();
+                            }
+                        })
+                        .current(self.settings.show_confidence),
+                    );
+                }
                 if self.page == Page::Transcript && self.active.is_some() {
                     choices.push(Choice::new(tr("Find and Replace…"), |v, window, cx| {
                         v.open_replace(window, cx)

@@ -21,6 +21,12 @@ pub struct Entry {
     /// Multiple directional candidates in one microphone phrase.
     #[serde(default)]
     pub table_overlap: bool,
+    /// Multiple remote speakers contributed to the same phrase.
+    #[serde(default)]
+    pub multiple_speakers: bool,
+    /// Mean decoder confidence, when word alignment is available.
+    #[serde(default)]
+    pub confidence: Option<f32>,
     /// Attributed speaker.
     pub speaker: String,
     /// Character portrayed by the speaker, if assigned.
@@ -54,6 +60,23 @@ impl From<&Entry> for Reviewed {
     }
 }
 
+/// Independent local review signals. One finding can belong to several groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Issue {
+    /// Low mean word confidence from the decoder.
+    Confidence,
+    /// The speaker could not be identified reliably.
+    Speaker,
+    /// The assigned actor is outside the known roster.
+    Actor,
+    /// A spoken citation did not resolve.
+    Reference,
+    /// Multiple speakers contributed to the same audio.
+    Overlap,
+    /// Unusual dialogue, repeated phrases or possible spelling corrections.
+    Wording,
+}
+
 /// Reasons to revisit one entry.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Finding {
@@ -61,6 +84,18 @@ pub struct Finding {
     pub id: Uuid,
     /// Evidence presented to the reviewer.
     pub reasons: Vec<String>,
+    /// Categories independent of translated descriptions.
+    #[serde(skip)]
+    pub issues: Vec<Issue>,
+    /// Mean word confidence. Missing audio evidence stays unknown.
+    #[serde(skip)]
+    pub confidence: Option<f32>,
+    /// Stable chronological position before applying view filters.
+    #[serde(skip)]
+    pub position: usize,
+    /// Approximate time to listen and reach a decision, in seconds.
+    #[serde(skip)]
+    pub review_seconds: u64,
     // In-memory GPUI edit, separate from the legacy list of display reasons.
     /// Optional correction requiring user approval.
     #[serde(skip)]
@@ -255,22 +290,40 @@ pub fn scan(
         }
         let current = &words[index];
         let mut reasons = Vec::new();
+        let mut issues = Vec::new();
+        if entry
+            .confidence
+            .is_some_and(|c| c < crate::timing::UNCERTAIN)
+        {
+            issues.push(Issue::Confidence);
+            reasons.push("Low transcription confidence".into());
+        }
+        if entry.table_overlap || entry.multiple_speakers {
+            issues.push(Issue::Overlap);
+        }
+        if entry.multiple_speakers {
+            reasons.push("Multiple speakers detected".into());
+        }
         if entry.table_overlap {
             reasons.push("Overlapping table speech".into());
         }
         let speaker = name_key(&entry.speaker);
         if speaker == "discord speaker" || speaker == "microphone" || speaker.is_empty() {
+            issues.push(Issue::Speaker);
             reasons.push("Unidentified speaker".into());
         } else if entry.speaker.contains(" / ")
             || (!names.is_empty() && speaker != "you" && !names.contains(&speaker))
         {
+            issues.push(Issue::Speaker);
             reasons.push("Speaker attribution needs checking".into());
         }
         if let Some(actor) = &entry.actor {
             if !actor_names.is_empty() && !actor_names.contains(&name_key(actor)) {
+                issues.push(Issue::Actor);
                 reasons.push("Actor name differs from the campaign roster".into());
             }
         }
+        let before_wording = reasons.len();
         if current.is_empty() {
             reasons.push("Empty transcript".into());
         }
@@ -306,14 +359,19 @@ pub fn scan(
         if joined_tokens >= 2 {
             reasons.push("Unexpected joined words or capitalization".into());
         }
+        if reasons.len() != before_wording {
+            issues.push(Issue::Wording);
+        }
         if current.windows(2).any(|pair| {
             matches!(pair[0].as_str(), "article" | "section" | "chapter")
                 && reference_words.contains(&pair[0])
                 && pair[1].chars().all(|ch| ch.is_ascii_digit())
         }) && references.matches(&entry.text).is_empty()
         {
+            issues.push(Issue::Reference);
             reasons.push("Cited number does not match an imported reference".into());
         }
+        let before_context = reasons.len();
         let nearby = &sessions[&entry.session];
         let lower = nearby.partition_point(|&i| entries[i].time < entry.time - 60.);
         let upper = nearby.partition_point(|&i| entries[i].time <= entry.time + 60.);
@@ -397,7 +455,18 @@ pub fn scan(
             }
         }
         if !reasons.is_empty() {
+            if reasons.len() != before_context && !issues.contains(&Issue::Wording) {
+                issues.push(Issue::Wording);
+            }
+            let listening = entry
+                .duration_ms
+                .filter(|&ms| ms > 0)
+                .unwrap_or_else(|| entry.text.split_whitespace().count() as u64 * 400);
             findings.push(Finding {
+                issues,
+                position: findings.len(),
+                confidence: entry.confidence,
+                review_seconds: listening.div_ceil(1000) + 5,
                 id: entry.id,
                 reasons,
                 suggestion,
@@ -412,10 +481,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn uncertain_attribution_and_decoding_have_independent_evidence() -> StorageResult<()> {
+        let folder = tempfile::tempdir()?;
+        let entry = Entry {
+            id: Uuid::new_v4(),
+            session: Uuid::new_v4(),
+            time: 10.,
+            table_overlap: false,
+            multiple_speakers: true,
+            confidence: Some(0.42),
+            speaker: "Discord speaker".into(),
+            actor: Some("Unknown".into()),
+            text: "A quiet harbour.".into(),
+            duration_ms: Some(1100),
+        };
+        let results = scan(
+            folder.path(),
+            &[entry],
+            &[],
+            &["Keeper".into()],
+            &Library::default(),
+        )?;
+        assert_eq!(results.len(), 1);
+        let item = &results[0];
+        assert_eq!(item.confidence, Some(0.42));
+        assert_eq!(item.review_seconds, 7);
+        for kind in [
+            Issue::Confidence,
+            Issue::Overlap,
+            Issue::Speaker,
+            Issue::Actor,
+        ] {
+            assert!(item.issues.contains(&kind));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn suggestions_replace_one_exact_term_and_require_the_original_version() -> StorageResult<()> {
         let tmp = tempfile::tempdir()?;
         let mut entry = Entry {
             table_overlap: false,
+            multiple_speakers: false,
+            confidence: None,
             id: Uuid::new_v4(),
             session: Uuid::new_v4(),
             time: 100.,
@@ -461,6 +569,8 @@ mod tests {
         let session = Uuid::new_v4();
         let mut older = Entry {
             table_overlap: false,
+            multiple_speakers: false,
+            confidence: None,
             id: Uuid::new_v4(),
             session,
             time: 100.,
@@ -471,6 +581,8 @@ mod tests {
         };
         let later = Entry {
             table_overlap: false,
+            multiple_speakers: false,
+            confidence: None,
             id: Uuid::new_v4(),
             session: Uuid::new_v4(),
             time: 100. + 7. * 24. * 3600.,

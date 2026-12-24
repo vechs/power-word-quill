@@ -925,20 +925,34 @@ impl Desktop {
                 for (i, word) in line.words.iter().enumerate() {
                     let start = seg.start + word.start_ms as f64 / 1000.;
                     let end = seg.start + word.end_ms as f64 / 1000.;
-                    let help = format!(
-                        "{} – {} · {} {:.0}%",
-                        stamp(start),
-                        stamp(end),
-                        tr("Confidence"),
-                        100. * word.confidence
-                    );
+                    let mut help = format!("{} – {}", stamp(start), stamp(end));
+                    if !word.corrected {
+                        help.push_str(&format!(
+                            " · {} {:.0}%",
+                            tr("Confidence"),
+                            100. * word.confidence
+                        ));
+                    }
+                    let uncertain =
+                        !word.corrected && word.confidence < quill_core::timing::UNCERTAIN;
                     strip = strip.child(
-                        button(("wave-word", i), word.text.clone())
+                        control(("wave-word", i))
+                            .child(if uncertain && self.settings.show_confidence {
+                                gpui::StyledText::new(word.text.clone()).with_highlights([(
+                                    0..word.text.len(),
+                                    gpui::HighlightStyle {
+                                        underline: Some(confidence::rule(color(PANEL))),
+                                        ..Default::default()
+                                    },
+                                )])
+                            } else {
+                                gpui::StyledText::new(word.text.clone())
+                            })
                             .flex_none()
                             .px_1()
                             .text_size(px(12.))
                             .aria_label(format!("{} · {help}", word.text))
-                            .when(word.confidence < 0.65, |b| {
+                            .when(uncertain && !self.settings.show_confidence, |b| {
                                 b.border_b_2().border_color(color(DANGER))
                             })
                             .when((start..end).contains(&at), |b| {

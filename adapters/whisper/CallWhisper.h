@@ -13,10 +13,18 @@ struct call_whisper_gpu {
 };
 bool call_whisper_gpu_info(int32_t index, struct call_whisper_gpu *gpu);
 struct whisper_context *call_whisper_open(const char *path, int32_t gpu_index);
+// Ranked lexical tokens from the exact decoder prefix of a winning token.
+// Vocabulary strings are owned by the context, just like call_whisper_token.
+struct call_whisper_choices {
+    int32_t segment;
+    int32_t index;
+    const char *tokens[4];
+};
 // A zero beam size selects the default live decoder. The prompt is borrowed
 // for this call only. Read results from the context via the whisper C API.
-bool call_whisper_run(struct whisper_context *context, const float *audio, int32_t count,
-                      const int32_t *prompt, int32_t prompt_count, int32_t beam_size, int32_t max_tokens);
+bool call_whisper_decode(struct whisper_context *context, const float *audio, int32_t count,
+                      const int32_t *prompt, int32_t prompt_count, int32_t beam_size, int32_t max_tokens,
+                      struct call_whisper_choices *choices, int32_t capacity);
 struct call_whisper_token_data {
     int64_t start;
     int64_t end;

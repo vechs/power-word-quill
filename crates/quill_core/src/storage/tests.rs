@@ -46,6 +46,10 @@ fn incremental_rows_words_search_and_partial_tail_match_replay() -> StorageResul
         assert!(page[0].get("words").is_none());
         assert_eq!(page[0]["indexedConfidence"], 0.5);
         assert_eq!(idx.words(sid, first, "harbour")?[0].start_ms, 10);
+        let batch = idx.words_batch(&[second, first])?;
+        assert_eq!(batch[&first], idx.words(sid, first, "harbour")?);
+        assert_eq!(batch[&second], idx.words(sid, second, "harbour")?);
+        assert!(idx.words_batch(&[first, Uuid::new_v4()]).is_err());
         assert!(idx.page(Some(Uuid::new_v4()), 0, 1).is_err());
         let query = Query::parse("actor:Mara AND tag:ic AND harbour").expect("query");
         assert_eq!(

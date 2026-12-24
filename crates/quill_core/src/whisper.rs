@@ -22,14 +22,22 @@ struct NativeToken {
     logp: f32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct NativeChoices {
+    segment: i32,
+    index: i32,
+    tokens: [*const c_char; 4],
+}
+
 // SAFETY: Signatures match CallWhisper.h and the bundled whisper.h.
 // NativeGpu and NativeToken mirror the C adapter's call_whisper_gpu and
-// call_whisper_token_data layouts.
+// call_whisper_token_data layouts. NativeChoices mirrors call_whisper_choices.
 #[allow(unsafe_code)]
 unsafe extern "C" {
     fn call_whisper_gpu_info(index: i32, gpu: *mut NativeGpu) -> bool;
     fn call_whisper_open(path: *const c_char, gpu_index: i32) -> *mut c_void;
-    fn call_whisper_run(
+    fn call_whisper_decode(
         context: *mut c_void,
         audio: *const f32,
         count: i32,
@@ -37,6 +45,8 @@ unsafe extern "C" {
         prompt_count: i32,
         beam_size: i32,
         max_tokens: i32,
+        choices: *mut NativeChoices,
+        capacity: i32,
     ) -> bool;
     fn call_whisper_token(
         context: *mut c_void,
@@ -323,18 +333,26 @@ impl Whisper {
         clippy::needless_pass_by_ref_mut,
         reason = "inference requires exclusive access to the native model"
     )]
-    fn run(&mut self, audio: &[f32], prompt: &[i32], width: i32, limit: i32) -> Option<Vec<u8>> {
+    fn run(
+        &mut self,
+        audio: &[f32],
+        prompt: &[i32],
+        width: i32,
+        limit: i32,
+        choices: &mut [NativeChoices],
+    ) -> Option<Vec<u8>> {
         let context = self.context.as_ptr();
         let count = i32::try_from(audio.len()).ok()?;
         let prompt_count = i32::try_from(prompt.len()).ok()?;
+        let capacity = i32::try_from(choices.len()).ok()?;
         if count == 0 {
             return None;
         }
         #[expect(unsafe_code)]
-        // SAFETY: The exclusive model and both buffers live through this
+        // SAFETY: The model, inputs and writable choices buffer live through this
         // synchronous call. Counts above are checked against the native ABI.
         let succeeded = unsafe {
-            call_whisper_run(
+            call_whisper_decode(
                 context,
                 audio.as_ptr(),
                 count,
@@ -342,6 +360,8 @@ impl Whisper {
                 prompt_count,
                 width,
                 limit,
+                choices.as_mut_ptr(),
+                capacity,
             )
         };
         if !succeeded {
@@ -413,8 +433,11 @@ impl Whisper {
         width: i32,
         limit: i32,
     ) -> Option<Pass> {
-        let bytes = self.run(audio, prompt, width, limit)?;
-        let (pieces, total, tokens) = self.token_data();
+        // Bound candidate storage independently of recording length. The
+        // adapter skips extra alternatives without truncating the transcript.
+        let mut choices = vec![NativeChoices::default(); self.text_context().clamp(1, 1024)];
+        let bytes = self.run(audio, prompt, width, limit, &mut choices)?;
+        let (pieces, total, tokens) = self.token_data(&choices);
         if limit > 0 && tokens >= limit {
             return None; // likely cut off mid-sentence
         }
@@ -430,12 +453,16 @@ impl Whisper {
         })
     }
 
-    fn token_data(&self) -> (crate::timing::Tokens, f64, i32) {
+    fn token_data(&self, choices: &[NativeChoices]) -> (crate::timing::Tokens, f64, i32) {
         let context = self.context.as_ptr();
         let end = self.end_token();
         let mut total = 0.0;
         let mut tokens = 0;
         let mut pieces = crate::timing::Tokens::default();
+        let mut choices = choices
+            .iter()
+            .take_while(|c| !c.tokens[0].is_null())
+            .peekable();
         for segment in 0..self.segment_count() {
             #[expect(unsafe_code)]
             // SAFETY: The segment index is bounded by this decode's result.
@@ -452,7 +479,26 @@ impl Whisper {
                 // SAFETY: The vocabulary owns the terminated string. Copy the bytes
                 // into Rust memory before another decode can mutate the context.
                 let piece = unsafe { CStr::from_ptr(bytes) }.to_bytes();
-                pieces.push(piece, data.start, data.end, data.logp);
+                let alternatives = choices
+                    .next_if(|c| (c.segment, c.index) == (segment, index))
+                    .map(|row| {
+                        row.tokens
+                            .iter()
+                            .copied()
+                            .take_while(|p| !p.is_null())
+                            .filter_map(|p| {
+                                #[expect(unsafe_code)]
+                                // SAFETY: The adapter fills only vocabulary-owned, terminated
+                                // pointers for this decode. Copy each before the next decode.
+                                unsafe { CStr::from_ptr(p) }
+                                    .to_str()
+                                    .ok()
+                                    .map(str::to_owned)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                pieces.push(piece, data.start, data.end, data.logp, alternatives);
                 if data.logp.is_finite() {
                     total += f64::from(data.logp);
                     tokens += 1;
