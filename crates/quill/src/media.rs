@@ -1818,6 +1818,32 @@ mod tests {
                 .eq(review.words.iter().map(|word| word.text.as_str()))
         );
         assert_eq!(std::fs::read(&clip.recording)?, original);
+
+        // A second speaker after a quiet gap must still produce an independent
+        // draft, with its waypoint near the voice rather than the anchor.
+        let gaps = tempfile::tempdir()?;
+        let mut recorder = Recorder::new(gaps.path().join("recording.wav"), 0.)?;
+        let mut samples = vec![0.; 32_000];
+        samples.extend_from_slice(&phrase.samples[..phrase.samples.len().min(80_000)]);
+        recorder.ingest(&samples, true, 0.);
+        recorder.finish()?;
+        let recovery = Clip {
+            recording: gaps.path().join("recording.microphone.wav"),
+            duration_ms: Some(500),
+            seconds_to_next: Some(samples.len() as f64 / RATE),
+            ..clip
+        };
+        let recovered = quill_core::rewhisper::review_with(
+            || panic!("a split PCM recording needs no FFmpeg process"),
+            &mut whisper,
+            &recovery,
+            true,
+            processing,
+        )?;
+        assert!(recovered.text.is_none());
+        let draft = recovered.gap.expect("recorded speech inside the gap");
+        assert!((1.5..2.5).contains(&draft.offset_after_entry));
+        assert!(!draft.text.is_empty());
         drop(whisper);
 
         // Use the real worker on the same gated packets after capture. Only

@@ -26,7 +26,7 @@ The local campaign file `learned-corrections.json` stores short spelling pairs a
 
 Finish capture first. On a line with saved audio, choose the ear icon between Edit and Revision History. Rewhisper uses the mapped clip and up to one minute of unbinned dialogue on each side from the same session. The first pass uses audio alone. The next two can use context. If the second pass appears to repeat the supplied dialogue, the third checks the audio alone so the same prompt cannot supply two matching votes. It filters implausible outputs, prefers agreement and uses confidence to resolve disagreements.
 
-A reliable replacement can update the entry. Use **Revision History** to check the change. If a following gap contains missed speech, review the separate draft and assign its speaker before inserting it. For supported [in-person recordings](table.md), directional processing can help isolate the selected seat during overlap. It leaves playback audio unchanged.
+A reliable replacement can update the entry. Use **Revision History** to check the change. For a continuous gap before the next entry, Power Word Quill checks up to eight seconds of mixed audio for speech locally. Only audio around detected speech goes to Whisper, without written context. Very quiet or brief replies can still be missed. Review the separate draft and assign its speaker before inserting it. For supported [in-person recordings](table.md), directional processing can help isolate the selected seat during overlap. It leaves playback audio unchanged.
 
 ## Ask a model for a second opinion
 

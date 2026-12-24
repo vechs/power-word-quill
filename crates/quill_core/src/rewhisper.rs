@@ -386,13 +386,18 @@ pub fn review_with(
     let (text, words) = transcribe(whisper, &audio, &clip.context)?
         .map(|pass| (Some(pass.text), pass.words))
         .unwrap_or_default();
-    let gap = transcribe(whisper, &gap_audio, &[])?
-        .map(|pass| pass.text)
-        .filter(|candidate| text.as_deref().and_then(spoken_text) != spoken_text(candidate))
-        .map(|text| GapDraft {
-            text,
-            offset_after_entry: duration,
-        });
+    let gap = if let Some(range) = crate::speech::recovery_window(&gap_audio) {
+        let offset_after_entry = duration + range.start as f64 / 16_000.;
+        transcribe(whisper, &gap_audio[range], &[])?
+            .map(|pass| pass.text)
+            .filter(|candidate| text.as_deref().and_then(spoken_text) != spoken_text(candidate))
+            .map(|text| GapDraft {
+                text,
+                offset_after_entry,
+            })
+    } else {
+        None
+    };
     if text.is_none() && gap.is_none() {
         return Err(invalid(
             "Whisper could not find a reliable replacement or additional speech.",

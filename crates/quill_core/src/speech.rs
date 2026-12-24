@@ -39,6 +39,39 @@ impl VoiceEvidence {
     }
 }
 
+// Unlike an existing transcript, a gap has no evidence that anyone spoke.
+// Require 80 ms of detector-confirmed voice within 240 ms. A loud click,
+// steady hum or isolated positive frames must not trigger a Whisper pass.
+#[cfg(any(feature = "whisper", test))]
+pub(crate) fn recovery_window(samples: &[f32]) -> Option<std::ops::Range<usize>> {
+    const FRAME: usize = earshot::FRAME_SIZE;
+    const REQUIRED: usize = SHORT_MIN.div_ceil(FRAME);
+    const WINDOW: usize = RATE * 240 / 1000;
+    if samples.len() < SHORT_MIN || !samples.iter().any(|x| *x != 0.) {
+        return None;
+    }
+    let mut evidence = VoiceEvidence::default();
+    let mut recent = std::collections::VecDeque::with_capacity(REQUIRED);
+    let mut start = None;
+    let mut end = 0;
+    for (i, frame) in samples.as_chunks::<FRAME>().0.iter().enumerate() {
+        if !evidence.detects(frame) || crate::processing::rms(frame) < threshold(true) * 0.1 {
+            continue;
+        }
+        let offset = i * FRAME;
+        recent.push_back(offset);
+        if recent.len() == REQUIRED {
+            let first = recent.pop_front()?;
+            if offset + FRAME - first <= WINDOW {
+                start.get_or_insert(first);
+                end = offset + FRAME;
+            }
+        }
+    }
+    // Include the onset before detector confidence rose and trailing consonants.
+    Some(start?.saturating_sub(RATE / 4)..(end + RATE / 5).min(samples.len()))
+}
+
 // Prefer a breath near six seconds, with bounded latency for continuous voices.
 fn phrase_complete(samples: usize, silence: usize) -> bool {
     silence >= RATE / 2
@@ -207,6 +240,24 @@ pub fn threshold(microphone: bool) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovered_speech_needs_more_than_nonzero_pcm() {
+        let mut samples = vec![0.; RATE * 2];
+        assert_eq!(recovery_window(&samples), None);
+        samples[RATE] = 0.75;
+        assert_eq!(recovery_window(&samples), None);
+        let mut seed = 42u32;
+        for x in &mut samples {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *x = (seed as f32 / u32::MAX as f32 - 0.5) * 0.006;
+        }
+        assert_eq!(recovery_window(&samples), None);
+        for (i, x) in samples.iter_mut().enumerate() {
+            *x = 0.003 * (i as f32 * 60. * std::f32::consts::TAU / RATE as f32).sin();
+        }
+        assert_eq!(recovery_window(&samples), None);
+    }
 
     #[test]
     fn preserves_partial_detector_frames_and_excludes_muted_blocks() {
