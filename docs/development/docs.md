@@ -2,6 +2,10 @@
 
 The site uses [Zensical](https://zensical.org/docs/) and the navigation in `zensical.toml`. Edit Markdown under `docs/` and use relative links to other Markdown files. Use a temporary campaign with synthetic data for screenshots. Save PNGs under `docs/images/`, link the full-size capture and give it descriptive alt text. Keep the README to three screenshots or fewer.
 
+## Update credits
+
+Edit `crates/quill/assets/acknowledgements.json` and translate any new role in each desktop catalogue. Check each licence against its upstream source. Only reuse the MIT or Apache template if its terms match. Run `python3 scripts/package-rust-licenses.py --docs` and commit the generated `docs/reference/acknowledgements.md`. CI checks this page against the desktop credits before publishing.
+
 ## Preview locally
 
 Run from the repository root with Python 3.12. On Windows, replace the virtual environment’s `bin` directory with `Scripts`.
@@ -9,6 +13,7 @@ Run from the repository root with Python 3.12. On Windows, replace the virtual e
 ```sh
 python3 -m venv .venv-docs
 .venv-docs/bin/python -m pip install -r requirements-docs.txt
+.venv-docs/bin/python scripts/package-rust-licenses.py --check-docs
 .venv-docs/bin/zensical build --clean --strict
 .venv-docs/bin/zensical serve
 ```

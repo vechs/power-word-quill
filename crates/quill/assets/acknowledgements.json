@@ -1,5 +1,26 @@
 [
   {
+    "name": "Earshot",
+    "role": "Local voice activity detection",
+    "url": "https://github.com/pykeio/earshot",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2025-2026 pyke.io"
+  },
+  {
+    "name": "GPUI",
+    "role": "Windowing and GPU rendering",
+    "url": "https://github.com/zed-industries/gpui",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2022 - 2025 Zed Industries, Inc."
+  },
+  {
+    "name": "GPUI Kit",
+    "role": "Text editing and interface components",
+    "url": "https://github.com/longbridge/gpui-kit",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2024 - 2026 Longbridge <https://longbridge.com>"
+  },
+  {
     "name": "Handy",
     "role": "Speech detection and prompt checks",
     "url": "https://github.com/cjpais/Handy",
@@ -7,10 +28,10 @@
     "copyright": "Copyright (c) 2025 CJ Pais"
   },
   {
-    "name": "Earshot",
-    "role": "Local voice activity detection",
-    "url": "https://github.com/pykeio/earshot",
+    "name": "whisper.cpp",
+    "role": "Local speech recognition",
+    "url": "https://github.com/ggml-org/whisper.cpp",
     "license": "MIT",
-    "copyright": "Copyright (c) 2025-2026 pyke.io"
+    "copyright": "Copyright (c) 2023-2026 The ggml authors"
   }
 ]

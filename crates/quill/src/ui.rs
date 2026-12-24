@@ -1,3 +1,4 @@
+mod about;
 mod actors;
 mod assistant;
 mod banner;
@@ -175,6 +176,7 @@ enum Dialog {
         tag: String,
         recovered_offset: Option<f64>,
     },
+    About(about::About),
     Settings {
         page: SettingsPage,
         recorder: shortcuts::Recorder,
@@ -4218,7 +4220,7 @@ impl Desktop {
             | Dialog::RenameSession { .. }
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
-            Dialog::Settings { .. } | Dialog::Room(_) => 720.,
+            Dialog::Settings { .. } | Dialog::Room(_) | Dialog::About(_) => 720.,
             Dialog::Foundry { .. } => 580.,
             _ => 520.,
         };
@@ -4229,6 +4231,7 @@ impl Desktop {
                 Some(button("start-room", tr("Start transcript"))
                     .on_click(cx.listener(|v, _, window, cx| v.save_room(true, window, cx)))),
             ),
+            Dialog::About(about) => (tr("About").into(), about.form(cx), None),
             Dialog::Shortcuts(guide) => (tr("Keyboard shortcuts").into(), self.shortcut_guide(guide,cx), None),
             Dialog::Replace(form) => (tr("Find and Replace").into(), self.replace_form(form,cx), None),
             Dialog::Marker { line, title, scene, marker, .. } => (
@@ -4623,6 +4626,7 @@ impl Desktop {
                         .child(
                             div()
                                 .id(match dialog {
+                                    Dialog::About(_) => "about-fields",
                                     Dialog::Settings { page, .. } => page.id(),
                                     _ => "dialog-fields",
                                 })
@@ -4640,6 +4644,17 @@ impl Desktop {
                                 .flex_none()
                                 .justify_end()
                                 .gap_2()
+                                .when(matches!(dialog, Dialog::Settings { .. }), |row| {
+                                    row.child(
+                                        button("about", tr("About"))
+                                            .bg(color(BACKGROUND))
+                                            .text_color(color(ACCENT))
+                                            .mr_auto()
+                                            .on_click(cx.listener(|v, _, window, cx| {
+                                                v.show_about(window, cx)
+                                            })),
+                                    )
+                                })
                                 .child(
                                     button(
                                         "close-dialog",

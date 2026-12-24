@@ -1,4 +1,5 @@
 """Collect source acknowledgements and crate notices for the requested desktop target."""
+import html
 import json
 import os
 from pathlib import Path
@@ -10,15 +11,66 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def acknowledgements():
+    templates = {
+        "MIT": ((ROOT / "LICENSE.md").read_text(encoding="utf-8"), 2),
+        "Apache-2.0": ((ROOT / "vendor/gpui/LICENSE-APACHE").read_text(encoding="utf-8"), 0),
+    }
+    path = ROOT / "crates/quill/assets/acknowledgements.json"
+    for credit in json.loads(path.read_text(encoding="utf-8")):
+        template, line = templates[credit["license"]]
+        attribution = template.splitlines()[line]
+        if not attribution.startswith("Copyright ") or not credit["copyright"].startswith("Copyright "):
+            raise ValueError(f"Review the copyright notice for {credit['name']}")
+        yield credit, template.replace(attribution, credit["copyright"], 1)
+
+
 def write_credits(destination):
-    # Both projects use exactly the same MIT terms as PWQ, with their own attribution.
-    template = (ROOT / "LICENSE.md").read_text(encoding="utf-8")
-    credits = json.loads((ROOT / "crates/quill/assets/acknowledgements.json").read_text(encoding="utf-8"))
     destination.mkdir(exist_ok=True, parents=True)
-    for credit in credits:
-        if credit["license"] == "MIT":
-            text = template.replace(template.splitlines()[2], credit["copyright"], 1)
-            (destination / (credit["name"] + ".txt")).write_bytes(text.encode("utf-8"))
+    for credit, text in acknowledgements():
+        (destination / (credit["name"] + ".txt")).write_bytes(text.encode("utf-8"))
+
+
+def manual(check):
+    path = ROOT / "docs/reference/acknowledgements.md"
+    sections = ["""<!-- Generated with python3 scripts/package-rust-licenses.py --docs -->
+# Acknowledgements
+
+Power Word Quill is [MIT licensed](https://github.com/vechs/power-word-quill/blob/main/LICENSE.md). Thank you to the developers whose work makes local transcription, editing and review possible.
+
+## Projects we build on
+
+Select a project name to visit its repository. Expand the licence beneath it to read the notice offline."""]
+
+    for credit, text in acknowledgements():
+        sections.append(f"""### [{credit['name']}]({credit['url']})
+
+{credit['role']}
+
+<details>
+<summary>{credit['license']} · {html.escape(credit['copyright'])}</summary>
+<pre style="white-space: pre-wrap; overflow-wrap: anywhere">{html.escape(text.strip())}</pre>
+</details>""")
+
+    sections.append("""## Find the credits for your build
+
+Open **[Settings](../guide/settings.md) → About**. Search by project or licence, then choose an entry to read its notice. Select it again to collapse the text. The GitHub and Documentation buttons open your browser.
+
+The dependency list varies by operating system and build. Each desktop package includes a `rust-packages.txt` inventory generated from Cargo and the notices supplied by dependencies. If a package omits a licence file, About shows the declared licence and links to its project when available.
+
+| Package | Where to find the files |
+| --- | --- |
+| macOS | In Finder, choose **Show Package Contents** on the app, then open `Contents/Resources/Licenses`. Additional media notices are in `Contents/Resources/FFmpeg`. |
+| Linux and Windows | Open `licenses` beside the executable. |
+| Nix | Open `share/licenses/power-word-quill` under the package output. |
+
+Unpackaged development builds can display the built-in credits without the packaged inventory. See the [dependency lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock) for versions across the workspace.""")
+    data = ("\n\n".join(sections) + "\n").encode("utf-8")
+    if check:
+        if not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != data:
+            sys.exit("Regenerate acknowledgements with python3 scripts/package-rust-licenses.py --docs")
+    else:
+        path.write_bytes(data)
 
 
 def desktop_dependencies(metadata):
@@ -64,6 +116,9 @@ def collect(metadata, destination):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] in ("--docs", "--check-docs"):
+        manual(check=sys.argv[1] == "--check-docs")
+        sys.exit(0)
     if sys.argv[1] == "--notices":
         write_credits(Path(sys.argv[2]))
         sys.exit(0)

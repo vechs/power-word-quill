@@ -994,5 +994,18 @@
   "Similar sound": "Similar sound",
   "Nearby mention": "Nearby mention",
   "Scene participant": "Scene participant",
-  "Campaign vocabulary": "Campaign vocabulary"
+  "Campaign vocabulary": "Campaign vocabulary",
+  "About": "About",
+  "Documentation": "Documentation",
+  "Acknowledgements": "Acknowledgements",
+  "Search projects or licences…": "Search projects or licences…",
+  "Only built-in credits are available in this build.": "Only built-in credits are available in this build.",
+  "No matching projects": "No matching projects",
+  "Project website": "Project website",
+  "The package did not include a licence file.": "The package did not include a licence file.",
+  "Speech detection and prompt checks": "Speech detection and prompt checks",
+  "Local voice activity detection": "Local voice activity detection",
+  "Windowing and GPU rendering": "Windowing and GPU rendering",
+  "Text editing and interface components": "Text editing and interface components",
+  "Local speech recognition": "Local speech recognition"
 }

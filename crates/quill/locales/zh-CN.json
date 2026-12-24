@@ -994,5 +994,18 @@
   "Similar sound": "读音相近",
   "Nearby mention": "附近有提及",
   "Scene participant": "场景参与者",
-  "Campaign vocabulary": "战役词汇"
+  "Campaign vocabulary": "战役词汇",
+  "About": "关于",
+  "Documentation": "文档",
+  "Acknowledgements": "致谢",
+  "Search projects or licences…": "搜索项目或许可证…",
+  "Only built-in credits are available in this build.": "此版本仅提供内置致谢信息。",
+  "No matching projects": "没有匹配的项目",
+  "Project website": "项目网站",
+  "The package did not include a licence file.": "此软件包未包含许可证文件。",
+  "Speech detection and prompt checks": "语音检测和提示词检查",
+  "Local voice activity detection": "本地语音活动检测",
+  "Windowing and GPU rendering": "窗口管理与 GPU 渲染",
+  "Text editing and interface components": "文本编辑和界面组件",
+  "Local speech recognition": "本地语音识别"
 }

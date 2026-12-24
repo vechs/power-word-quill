@@ -84,4 +84,4 @@ See [macOS signing options](docs/development/signing.md), [Linux runtime package
 
 ## License
 
-[MIT](LICENSE.md). The speech pipeline draws on [Handy](https://github.com/cjpais/Handy) and uses [Earshot](https://github.com/pykeio/earshot) for voice detection. See the [credits](crates/quill/assets/acknowledgements.json) and [vendored GPUI notes](vendor/README.md).
+[MIT](LICENSE.md). The speech pipeline draws on [Handy](https://github.com/cjpais/Handy) and uses [Earshot](https://github.com/pykeio/earshot) for voice detection. Open **Settings → About** for bundled licences or read the [acknowledgements](https://vechs.github.io/power-word-quill/reference/acknowledgements/).

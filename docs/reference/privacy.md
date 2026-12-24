@@ -19,4 +19,4 @@ Binning an entry or correcting its text preserves published JSONL history and th
 
 ## Local speech processing
 
-Power Word Quill draws on [Handy](https://github.com/cjpais/Handy/tree/cbde284ecdd9c157a9fea81ee7459b4967f9d840) and uses [Earshot](https://github.com/pykeio/earshot/tree/6d3a4a0025cf94a20401bf55028755ad20b7b9a5) to detect speech on your device. Neither project receives your audio. Their MIT notices ship as `Handy.txt` and `Earshot.txt` in `Contents/Resources/Licenses` on macOS, `licenses` on Linux and Windows, and `share/licenses/power-word-quill` in the Nix package.
+Power Word Quill draws on [Handy](https://github.com/cjpais/Handy/tree/cbde284ecdd9c157a9fea81ee7459b4967f9d840) and uses [Earshot](https://github.com/pykeio/earshot/tree/6d3a4a0025cf94a20401bf55028755ad20b7b9a5) to detect speech on your device. Neither project receives your audio. Read their MIT notices in **Settings → About** or on the [Acknowledgements page](acknowledgements.md).

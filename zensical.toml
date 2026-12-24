@@ -46,6 +46,7 @@ nav = [
     { "Protocol and packaging" = "foundry/protocol.md" },
   ] },
   { "Technical reference" = [
+    { "Acknowledgements" = "reference/acknowledgements.md" },
     { "Privacy and sharing" = "reference/privacy.md" },
     { "Archive layout" = "reference/storage.md" },
     { "Live JSONL feed" = "reference/feed.md" },

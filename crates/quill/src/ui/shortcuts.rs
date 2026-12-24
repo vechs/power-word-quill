@@ -239,6 +239,7 @@ impl Desktop {
     pub(super) fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let previous = match &self.dialog {
             Some(Dialog::Shortcuts(guide)) => guide.previous.clone(),
+            Some(Dialog::About(about)) => about.previous.clone(),
             None => return,
             _ => None,
         };

@@ -147,6 +147,10 @@ pub(super) fn option_switch(id: &'static str, title: &'static str, enabled: bool
 
 impl Desktop {
     pub(super) fn dismiss_dialog(&mut self) {
+        if let Some(Dialog::About(about)) = &mut self.dialog {
+            self.dialog = about.parent.take().map(|p| *p);
+            return;
+        }
         if let Some(Dialog::Shortcuts(guide)) = &mut self.dialog {
             self.dialog = guide.parent.take().map(|p| *p);
             return;

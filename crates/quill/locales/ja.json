@@ -994,5 +994,18 @@
   "Similar sound": "発音が類似",
   "Nearby mention": "前後の発言に登場",
   "Scene participant": "シーンの登場人物",
-  "Campaign vocabulary": "キャンペーン用語"
+  "Campaign vocabulary": "キャンペーン用語",
+  "About": "このアプリについて",
+  "Documentation": "ドキュメント",
+  "Acknowledgements": "謝辞",
+  "Search projects or licences…": "プロジェクトやライセンスを検索…",
+  "Only built-in credits are available in this build.": "このビルドでは内蔵の謝辞のみ表示できます。",
+  "No matching projects": "該当するプロジェクトはありません",
+  "Project website": "プロジェクトサイト",
+  "The package did not include a licence file.": "パッケージにライセンスファイルが含まれていません。",
+  "Speech detection and prompt checks": "音声検出とプロンプトの確認",
+  "Local voice activity detection": "ローカル音声区間検出",
+  "Windowing and GPU rendering": "ウィンドウ管理と GPU 描画",
+  "Text editing and interface components": "テキスト編集と UI コンポーネント",
+  "Local speech recognition": "ローカル音声認識"
 }

@@ -1,6 +1,38 @@
 //! Link native platform capture and application resources.
 
+// Source archives may be built without Git. Nix supplies the resolved revision.
+fn revision() {
+    use std::process::Command;
+    println!("cargo:rerun-if-env-changed=PWQ_GIT_REVISION");
+    let git = |args: &[&str]| {
+        let out = Command::new("git").args(args).output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let revision = std::env::var("PWQ_GIT_REVISION").ok().or_else(|| {
+        for name in ["HEAD", "packed-refs"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(git(&["symbolic-ref", "-q", "HEAD"]))
+        {
+            if let Some(path) = git(&["rev-parse", "--git-path", &name])
+                && std::path::Path::new(&path).is_file()
+            {
+                println!("cargo:rerun-if-changed={path}");
+            }
+        }
+        git(&["rev-parse", "--verify", "HEAD"])
+    });
+    if let Some(sha) =
+        revision.filter(|s| (7..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        println!("cargo:rustc-env=PWQ_GIT_REVISION={sha}");
+    }
+}
+
 fn main() {
+    revision();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         mac_capture();
     }

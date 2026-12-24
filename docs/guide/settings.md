@@ -2,6 +2,8 @@
 
 Use the cog in the top bar. Save the draft to keep your choices. Keychain actions and starting or stopping the MCP listener take effect immediately.
 
+Choose **About** at the bottom left to check the version, Git revision when available and [open-source licences](../reference/acknowledgements.md). Close the popout or press Escape to return to your draft.
+
 | Tab | Where to look |
 | --- | --- |
 | General | [Campaigns and transcript folder](campaigns.md), editor submission, language, units and accessibility |

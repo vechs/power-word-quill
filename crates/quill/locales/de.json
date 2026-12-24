@@ -994,5 +994,18 @@
   "Similar sound": "Ähnlicher Klang",
   "Nearby mention": "In der Nähe erwähnt",
   "Scene participant": "In der Szene anwesend",
-  "Campaign vocabulary": "Kampagnenbegriffe"
+  "Campaign vocabulary": "Kampagnenbegriffe",
+  "About": "Über",
+  "Documentation": "Dokumentation",
+  "Acknowledgements": "Danksagungen",
+  "Search projects or licences…": "Projekte oder Lizenzen suchen…",
+  "Only built-in credits are available in this build.": "Dieser Build zeigt nur integrierte Danksagungen.",
+  "No matching projects": "Keine passenden Projekte",
+  "Project website": "Projektwebsite",
+  "The package did not include a licence file.": "Das Paket enthält keine Lizenzdatei.",
+  "Speech detection and prompt checks": "Spracherkennung und Prompt-Prüfung",
+  "Local voice activity detection": "Lokale Sprachaktivitätserkennung",
+  "Windowing and GPU rendering": "Fensterverwaltung und GPU-Rendering",
+  "Text editing and interface components": "Textbearbeitung und Bedienelemente",
+  "Local speech recognition": "Lokale Spracherkennung"
 }

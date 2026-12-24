@@ -64,6 +64,7 @@ impl PathTarget {
                 _ => None,
             },
             Dialog::Foundry { parent, .. } => self.choice_mut(parent),
+            Dialog::About(about) => self.choice_mut(about.parent.as_deref_mut()?),
             Dialog::Shortcuts(guide) => self.choice_mut(guide.parent.as_deref_mut()?),
             Dialog::Campaign { parent, .. } => self.choice_mut(parent.as_deref_mut()?),
             _ => None,
