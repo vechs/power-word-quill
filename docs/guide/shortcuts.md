@@ -79,7 +79,7 @@ Press **C**, then a number on the main keyboard or numeric keypad within one sec
 | 5 | Table Talk |
 | 6 | Unclassified |
 
-These commands use the normal [cascade rules](editing.md#cascade-edits-or-change-one-entry). Open the single-entry editor to change just one line.
+These commands use the normal [cascade rules](editing.md#cascade-edits-or-change-one-entry). Press **⌘Z** on macOS or **Ctrl+Z** on Linux and Windows to undo the whole cascade. Open the single-entry editor to change just one line.
 
 ## Find or replace dialogue
 

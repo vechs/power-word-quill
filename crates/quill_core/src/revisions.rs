@@ -467,7 +467,9 @@ fn reverted_since(folder: &Path, session: Uuid, id: Uuid, at: u64) -> StorageRes
         return Ok(false);
     };
     Ok(history.versions.last().is_some_and(|v| {
-        (v.source.starts_with("Undo #") || v.source.starts_with("Redo #"))
+        (v.source.starts_with("Undo #")
+            || v.source.starts_with("Redo #")
+            || matches!(v.source.as_str(), "Undo group" | "Redo group"))
             && v.text == previous.text
             && v.tag == previous.tag
             && v.actor == previous.actor

@@ -1006,23 +1006,31 @@ impl Library {
         Ok(Some(revision))
     }
 
-    // One journal read and publication per session, even for hundreds of edits.
+    /// Apply one field to a turn with a single journal read and publication.
+    /// Return one undo step for all the affected entries.
+    ///
+    /// # Errors
+    /// Rejects Foundry events and reports journal or publication failures.
     pub fn correct_many(
         &self,
         session: Uuid,
         lines: &[&Line],
         changes: Value,
-    ) -> StorageResult<()> {
+    ) -> StorageResult<Option<Revision>> {
         let Some((last, rest)) = lines.split_last() else {
-            return Ok(());
+            return Ok(None);
         };
+        if rest.is_empty() {
+            return self.correct_entry(last, changes);
+        }
         if lines.iter().any(|line| line.foundry.is_some()) {
             return Err(
                 io::Error::other(crate::i18n::tr("Foundry events cannot be edited.")).into(),
             );
         }
         let mut feed = Feed::open(self, session)?;
-        let group = (lines.len() > 1).then(Uuid::new_v4);
+        let start = feed.entries.len();
+        let group = Some(Uuid::new_v4());
         // The journal owns each patch. Move the original into the final row
         // so a single edit needs no clone.
         let mut correct = |line: &Line, patch| -> StorageResult<()> {
@@ -1035,7 +1043,9 @@ impl Library {
             correct(line, changes.clone())?;
         }
         correct(last, changes)?;
-        feed.publish_due(now())
+        let edit = feed.turn_revision(session, lines[0].id, start)?;
+        feed.publish_due(now())?;
+        Ok(Some(edit))
     }
 
     pub fn undo_group(&self, session: Uuid, group: Uuid, redo: bool) -> StorageResult<()> {
@@ -2374,6 +2384,153 @@ mod tests {
         assert_eq!(split.lines[1].id, child);
         library.correct(&split.lines[1], json!({"text":"A new ending"}))?;
         assert!(revisions::restore(&library.folder, id, original.id, 1, 5).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn undo_turn_restores_each_tag_before_undoing_an_earlier_edit() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join(".callnotes"),
+        };
+        let campaign = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let mut stack = RevisionStack::default();
+        let first = line(session);
+        let mut second = line(session);
+        second.time += 1.;
+        stack.record(
+            campaign,
+            library
+                .correct_entry(&first, json!({"tag":"ic"}))?
+                .expect("edit"),
+        );
+        let mut first = first;
+        first.tag = "ic".into();
+        stack.record(
+            campaign,
+            library
+                .correct_many(session, &[&first, &second], json!({"tag":"ooc"}))?
+                .expect("cascade"),
+        );
+        let prefix = fs::read(library.feed_path(session))?;
+        let step = |stack: &mut RevisionStack, redo, expected: [&str; 2]| -> StorageResult<()> {
+            let data = library.window(Some(session), |_| {})?;
+            assert_eq!(
+                stack.step(campaign, None, &library, &data, redo)?,
+                Some((session, first.id))
+            );
+            let rows = library.load(false)?.lines;
+            assert_eq!([rows[0].tag.as_str(), rows[1].tag.as_str()], expected);
+            Ok(())
+        };
+        step(&mut stack, false, ["ic", "unclassified"])?;
+        step(&mut stack, false, ["unclassified", "unclassified"])?;
+        step(&mut stack, true, ["ic", "unclassified"])?;
+        step(&mut stack, true, ["ooc", "ooc"])?;
+        assert!(fs::read(library.feed_path(session))?.starts_with(&prefix));
+        Ok(())
+    }
+
+    #[test]
+    fn overlapping_turn_edits_replay_in_order_and_refuse_a_stale_group() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join(".callnotes"),
+        };
+        let campaign = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let mut stack = RevisionStack::default();
+        let a = line(session);
+        let mut b = line(session);
+        let mut c = line(session);
+        b.time += 1.;
+        c.time += 2.;
+        for (rows, patch) in [
+            (vec![&a, &b, &c], json!({"speaker":"Robin"})),
+            (vec![&b, &c], json!({"actor":"Pilot"})),
+            (vec![&c], json!({"tag":"ic"})),
+        ] {
+            stack.record(
+                campaign,
+                library.correct_many(session, &rows, patch)?.expect("turn"),
+            );
+        }
+        let step = |stack: &mut RevisionStack, redo| {
+            stack.step(
+                campaign,
+                Some(session),
+                &library,
+                &library.load(false)?,
+                redo,
+            )
+        };
+        for id in [c.id, b.id, a.id] {
+            assert_eq!(step(&mut stack, false)?, Some((session, id)));
+        }
+        assert!(
+            library
+                .load(false)?
+                .lines
+                .iter()
+                .all(|row| row.speaker == a.speaker
+                    && row.actor.is_none()
+                    && row.tag == "unclassified")
+        );
+        for id in [a.id, b.id, c.id] {
+            assert_eq!(step(&mut stack, true)?, Some((session, id)));
+        }
+        let rows = library.load(false)?.lines;
+        assert!(rows.iter().all(|row| row.speaker == "Robin"));
+        assert!(rows[0].actor.is_none());
+        assert_eq!(rows[1].actor.as_deref(), Some("Pilot"));
+        assert_eq!(rows[2].tag, "ic");
+        assert_eq!(step(&mut stack, false)?, Some((session, c.id)));
+        // A newer change to the last member must also protect the first.
+        library.correct(&c, json!({"text":"Later correction"}))?;
+        let journal = library.package(session)?.join("feed-journal.jsonl");
+        let prefix = fs::read(&journal)?;
+        assert!(step(&mut stack, false).is_err());
+        assert_eq!(fs::read(&journal)?, prefix);
+        Ok(())
+    }
+
+    #[test]
+    fn undoing_a_turn_on_both_halves_keeps_the_split_reversible() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join(".callnotes"),
+        };
+        let campaign = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let mut stack = RevisionStack::default();
+        let first = line(session);
+        let (_, split) = library.edit_clip(&first, 3.25, 3.25, 3.65, Some(4.2))?;
+        stack.record(campaign, split);
+        let data = library.load(false)?;
+        let lines = data.lines.iter().collect::<Vec<_>>();
+        stack.record(
+            campaign,
+            library
+                .correct_many(session, &lines, json!({"tag":"ooc"}))?
+                .expect("turn"),
+        );
+        for redo in [false, true] {
+            for _ in 0..2 {
+                assert_eq!(
+                    stack.step(campaign, None, &library, &library.load(false)?, redo)?,
+                    Some((session, first.id))
+                );
+            }
+            let rows = library.load(false)?.lines;
+            if redo {
+                assert_eq!(rows.len(), 2);
+                assert!(rows.iter().all(|row| row.tag == "ooc"));
+            } else {
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].text, first.text);
+            }
+        }
         Ok(())
     }
 

@@ -2050,7 +2050,10 @@ impl Desktop {
         };
         let session = line.session;
         let result = library.correct_many(session, &affected, patch);
-        self.result(result, cx);
+        if let Some(Some(edit)) = self.result(result, cx) {
+            self.record_revision(edit);
+            self.error = None;
+        }
         self.menu = None;
         self.refresh_sessions([session], cx);
     }

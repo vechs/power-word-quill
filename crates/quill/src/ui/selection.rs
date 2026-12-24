@@ -212,12 +212,12 @@ impl Desktop {
         let result = by_session
             .into_iter()
             .try_for_each(|(session, lines)| match action {
-                Some(Menu::BatchSpeaker) => {
-                    library.correct_many(session, &lines, json!({"speaker":value}))
-                }
-                Some(Menu::BatchActor) => {
-                    library.correct_many(session, &lines, json!({"actor":value}))
-                }
+                Some(Menu::BatchSpeaker) => library
+                    .correct_many(session, &lines, json!({"speaker":value}))
+                    .map(|_| ()),
+                Some(Menu::BatchActor) => library
+                    .correct_many(session, &lines, json!({"actor":value}))
+                    .map(|_| ()),
                 _ => library.set_bin(session, lines.iter().map(|line| line.id), true),
             });
         self.result(result, cx);
