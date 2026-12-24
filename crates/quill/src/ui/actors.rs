@@ -108,7 +108,8 @@ impl Desktop {
         }
     }
 
-    fn refresh_gm_actor(&mut self) {
+    fn cast_changed(&mut self) {
+        self.timeline.invalidate_lists();
         if let Some(live) = &mut self.live
             && let Some(gm) = &mut live.gm_actor
             && let Some(actor) = gm.current()
@@ -175,7 +176,7 @@ impl Desktop {
                 cx,
             )
         });
-        self.refresh_gm_actor();
+        self.cast_changed();
     }
 
     pub(super) fn actor_action(
@@ -193,7 +194,7 @@ impl Desktop {
             cx,
         ) {
             self.cast = Some(cast);
-            self.refresh_gm_actor();
+            self.cast_changed();
             self.error = None;
             self.menu = None;
             if action == "add" {
@@ -203,6 +204,142 @@ impl Desktop {
                 self.dialog = None;
             }
         }
+    }
+
+    fn edit_actor(&mut self, original: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(campaign) = self.active else { return };
+        let name = field(original, cx);
+        window.focus(&name.focus_handle(cx), cx);
+        self.error = None;
+        self.menu = None;
+        self.dialog = Some(Dialog::RenameActor {
+            campaign,
+            original: original.to_owned(),
+            name,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn submit_actor_name(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::RenameActor {
+            campaign,
+            original,
+            name,
+        }) = &self.dialog
+        else {
+            return;
+        };
+        if self.active != Some(*campaign) {
+            self.dialog = None;
+            cx.notify();
+            return;
+        }
+        let replacement = name.read(cx).as_str().trim().to_owned();
+        let result = campaigns::rename_actor(
+            &self.settings.root,
+            *campaign,
+            self.session,
+            original,
+            &replacement,
+        );
+        let rename_gm = original != GM
+            && self
+                .live
+                .as_ref()
+                .and_then(|live| live.gm_actor.as_ref())
+                .and_then(GmActor::current)
+                == Some(original.as_str());
+        let Some((campaign, cast)) = self.result(result, cx) else {
+            return;
+        };
+        if let Some(current) = self.campaigns.iter_mut().find(|c| c.id == campaign.id) {
+            *current = campaign;
+        }
+        self.update_vision_configuration();
+        self.cast = Some(cast);
+        if rename_gm && let Some(live) = &self.live {
+            self.set_gm_actor(live.id, Some(replacement));
+        }
+        self.cast_changed();
+        self.error = None;
+        self.dialog = None;
+    }
+
+    fn search_actor(&mut self, actor: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let expression = quill_core::search::with_actor(self.search.read(cx).as_str(), actor);
+        self.search
+            .update(cx, |field, cx| field.emplace(&expression, cx));
+        self.follow_live = false;
+        window.focus(&self.search.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn actor_row(&self, name: &str, current: bool, cx: &Context<Self>) -> Div {
+        let actor = SharedString::from(name.to_owned());
+        let label = actor.clone();
+        let search = actor.clone();
+        let edit = actor.clone();
+        let id = |action: &str| SharedString::from(format!("actor-{action}-{name}"));
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .id(id("label"))
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .child(actor.clone())
+                    .on_click(cx.listener(move |v, event: &ClickEvent, window, cx| {
+                        if event.click_count() == 2 {
+                            v.edit_actor(&label, window, cx);
+                        }
+                    })),
+            )
+            .when(!current, |row| {
+                row.child(self.picker(
+                    Menu::ActorGroup(name.to_owned()),
+                    tool_button(id("group"), "group-add.svg", tr("Change actor group")),
+                    cx,
+                ))
+            })
+            .child(
+                tool_button(
+                    id("search"),
+                    "search.svg",
+                    tr("Search transcripts for this actor"),
+                )
+                .on_click(cx.listener(move |v, _, window, cx| v.search_actor(&search, window, cx))),
+            )
+            .child(
+                tool_button(id("edit"), "edit.svg", tr("Rename actor"))
+                    .on_click(cx.listener(move |v, _, window, cx| v.edit_actor(&edit, window, cx))),
+            )
+            .when(!current && self.session.is_some(), |row| {
+                let import = actor.clone();
+                row.child(
+                    tool_button(id("import"), "import.svg", tr("Import into current actors"))
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            v.actor_action("import", &import, "", cx)
+                        })),
+                )
+            })
+            .child(
+                tool_button(
+                    id("remove"),
+                    "remove.svg",
+                    if current {
+                        tr("Remove from session")
+                    } else {
+                        tr("Remove from campaign")
+                    },
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.actor_action(if current { "dismiss" } else { "remove" }, &actor, "", cx)
+                })),
+            )
     }
 
     fn actor_heading(
@@ -303,31 +440,11 @@ impl Desktop {
                 .when(self.session.is_some() && cast.current.is_empty(), |row| {
                     row.child(label(tr("Add an actor or import one from the catalogue.")))
                 })
-                .children(cast.current.iter().map(|actor| {
-                    let name = actor.clone();
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .whitespace_normal()
-                                .child(name.clone()),
-                        )
-                        .child(
-                            tool_button(
-                                SharedString::from(format!("dismiss-{name}")),
-                                "remove.svg",
-                                tr("Remove from session"),
-                            )
-                            .on_click(cx.listener(
-                                move |v, _, _, cx| v.actor_action("dismiss", &name, "", cx),
-                            )),
-                        )
-                }));
+                .children(
+                    cast.current
+                        .iter()
+                        .map(|actor| self.actor_row(actor, true, cx)),
+                );
         }
         let groups = catalogue(cast);
         let collapsed = groups
@@ -388,54 +505,11 @@ impl Desktop {
             if collapsed {
                 continue;
             }
-            for name in members {
-                let actor = name.clone();
-                let removed = name.clone();
-                panel = panel.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .whitespace_normal()
-                                .child(name.clone()),
-                        )
-                        .when(self.session.is_some(), |row| {
-                            row.child(
-                                tool_button(
-                                    SharedString::from(format!("import-actor-{name}")),
-                                    "import.svg",
-                                    tr("Import into current actors"),
-                                )
-                                .on_click(cx.listener(
-                                    move |v, _, _, cx| v.actor_action("import", &actor, "", cx),
-                                )),
-                            )
-                        })
-                        .child(self.picker(
-                            Menu::ActorGroup(name.clone()),
-                            picker_button(
-                                SharedString::from(format!("actor-group-{name}")),
-                                tr("Group"),
-                            ),
-                            cx,
-                        ))
-                        .child(
-                            tool_button(
-                                SharedString::from(format!("actor-remove-{name}")),
-                                "remove.svg",
-                                tr("Remove from campaign"),
-                            )
-                            .on_click(cx.listener(
-                                move |v, _, _, cx| v.actor_action("remove", &removed, "", cx),
-                            )),
-                        ),
-                );
-            }
+            panel = panel.children(
+                members
+                    .into_iter()
+                    .map(|actor| self.actor_row(actor, false, cx)),
+            );
         }
         panel
     }

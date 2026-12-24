@@ -27,9 +27,9 @@ Check a mention of the Lantern Guild against the Coastal Almanac. [Open guide](g
 
 ## Actors
 
-The five current characters stay separate from the harbour crew and guild catalogue. [Open guide](guide/campaigns.md)
+Search or rename characters in the current cast and manage groups in the campaign catalogue. [Open guide](guide/campaigns.md)
 
-[![Actors. The five current characters stay separate from the harbour crew and guild catalogue.](images/actors.png)](images/actors.png)
+[![Actors. Search or rename characters in the current cast and manage groups in the campaign catalogue.](images/actors.png)](images/actors.png)
 
 ## GM Actor
 

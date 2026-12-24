@@ -714,6 +714,7 @@ impl Desktop {
     pub(super) fn submit_name_field(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let focused = |f: &Field| f.focus_handle(cx).is_focused(window);
         match &self.dialog {
+            Some(Dialog::RenameActor { name, .. }) if focused(name) => self.submit_actor_name(cx),
             Some(Dialog::NewActorGroup { name }) if focused(name) => self.submit_actor_group(cx),
             Some(Dialog::Settings {
                 page: SettingsPage::Discord,

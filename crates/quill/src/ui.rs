@@ -146,6 +146,11 @@ enum Dialog {
         session: Uuid,
         name: String,
     },
+    RenameActor {
+        campaign: Uuid,
+        original: String,
+        name: Field,
+    },
     NewActorGroup {
         name: Field,
     },
@@ -4217,6 +4222,7 @@ impl Desktop {
         let width = match dialog {
             Dialog::Campaign { .. } => 470.,
             Dialog::NewActorGroup { .. }
+            | Dialog::RenameActor { .. }
             | Dialog::RenameSession { .. }
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
@@ -4244,6 +4250,14 @@ impl Desktop {
             ),
             Dialog::History { versions, .. } => (
                 tr("Revision History").into(),self.history_form(versions,cx),None
+            ),
+            Dialog::RenameActor { name, .. } => (
+                tr("Rename actor").into(),
+                div().flex().flex_col().gap_2()
+                    .child(input("rename-actor-name", name, tr("Actor name")))
+                    .child(label(tr("Earlier transcript entries keep the original name.")).whitespace_normal()),
+                Some(button("save-actor-name", tr("Save"))
+                    .on_click(cx.listener(|v, _, _, cx| v.submit_actor_name(cx)))),
             ),
             Dialog::NewActorGroup { name } => (
                 tr("New actor group").into(),

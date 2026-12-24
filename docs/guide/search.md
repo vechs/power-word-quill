@@ -2,6 +2,8 @@
 
 Press **Command+F** on macOS or **Ctrl+F** on Linux and Windows. Search within the selected session, or choose **All sessions** to search the current campaign. Press **Enter** for the next match, **Shift+Enter** for the previous match and **Escape** to clear the search.
 
+In the [Actors tab](campaigns.md), click the magnifying glass beside a name to add a filter such as `actor:"Captain Lark"` to the current search. A plain phrase stays together. For example, `harbour OR lighthouse` becomes `(harbour OR lighthouse) actor:"Captain Lark"` so both alternatives are limited to the same actor.
+
 Plain text finds a case-insensitive substring in dialogue, names, Foundry events and matching reference titles or headings. A plain multiword query keeps the words together. Combine filters with spaces to require every condition. Use double quotes for phrases or names with spaces and prefix a condition with `-` to exclude matches.
 
 | Find | Query |
@@ -27,6 +29,20 @@ Use `AND` to require both conditions, `OR` to accept either, and `NOT` or `-` to
 Use `harbour AND captain` to find both words anywhere in the same entry. Plain `harbour captain` searches for the continuous phrase. Quote words and punctuation that would otherwise act as operators, such as `"fish and chips"`, `"or"` or `actor:"Captain (retired)"`. This also applies to older saved searches containing those words.
 
 Find shows a syntax message while a query is incomplete. Finish both sides of each operator and close any quotes or groups before saving. Groups can nest up to 48 levels.
+
+## Check names against lists
+
+Use `IN` or `NOT IN` after `speaker` or `actor` to compare the full name against a list. Matching ignores case.
+
+| Query | Finds |
+| --- | --- |
+| `speaker NOT IN speakers` | Speaker names missing from the campaign’s **Speaker** column |
+| `actor IN roster` | Characters listed as **Default Actor** in Campaign Settings |
+| `actor NOT IN actors` | Entries without a character in that session’s **Current Actors** |
+| `actor IN actors AND actor NOT IN roster` | Active characters who aren’t a player’s default |
+| `actor IN roster OR actor IN actors` | Entries assigned to a character available in the transcript Actor dropdown |
+
+In **All sessions**, each entry uses its own session’s cast. A character in **All Actors** alone belongs to neither actor list. An entry with **No actor** matches both `actor NOT IN roster` and `actor NOT IN actors`. Saved searches use the current lists each time you run them.
 
 ## Filters
 

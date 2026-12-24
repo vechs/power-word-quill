@@ -1,7 +1,8 @@
 //! OR joins conjunctions. Within a conjunction, AND is optional between terms.
 //! Parse runs of operators iteratively and only recurse for bounded groups.
 
-use super::{Expression, Filter, Needs, Query, SyntaxError};
+use super::{Expression, Filter, NameField, NameList, Needs, Query, SyntaxError};
+use std::{iter::Peekable, str::Chars};
 
 const MAX_DEPTH: usize = 48;
 
@@ -31,8 +32,12 @@ pub(super) fn compile(input: &str) -> Result<Query, SyntaxError> {
         return Ok(Query {
             root: Expression::Test(Filter::Text(input)),
             needs,
+            uses_lists: false,
         });
     }
+    let uses_lists = tokens
+        .iter()
+        .any(|t| matches!(t, Token::Term(Filter::Member(..))));
     let mut parser = Parser {
         tokens: tokens.into_iter().peekable(),
     };
@@ -40,7 +45,58 @@ pub(super) fn compile(input: &str) -> Result<Query, SyntaxError> {
     if parser.tokens.next().is_some() {
         return Err(SyntaxError::Parenthesis);
     }
-    Ok(Query { root, needs })
+    Ok(Query {
+        root,
+        needs,
+        uses_lists,
+    })
+}
+
+fn word_tail(chars: &mut Peekable<Chars<'_>>, mut word: String) -> String {
+    while let Some(c) = chars.next_if(|c| !c.is_whitespace() && !matches!(c, '(' | ')' | '"')) {
+        word.push(c);
+    }
+    word
+}
+
+// Only consume an unquoted field followed by a complete IN or NOT IN operator.
+// This keeps ordinary phrases, quoted names and the existing unary NOT intact.
+fn membership<'a>(
+    word: &str,
+    chars: &mut Peekable<Chars<'a>>,
+) -> Result<Option<(bool, Filter)>, SyntaxError> {
+    let (field, suffix) = word.split_once(':').unwrap_or((word, ""));
+    let field = match field {
+        "speaker" => NameField::Speaker,
+        "actor" => NameField::Actor,
+        _ => return Ok(None),
+    };
+    let mut rest = chars.clone();
+    let mut next = || {
+        while rest.next_if(|c| c.is_whitespace()).is_some() {}
+        word_tail(&mut rest, String::new())
+    };
+    let op = if suffix.is_empty() {
+        next()
+    } else {
+        suffix.to_owned()
+    };
+    let negative = op == "not";
+    if !(op == "in" || (negative && next() == "in")) {
+        return Ok(None);
+    }
+    let list = match next().as_str() {
+        "speakers" => NameList::Speakers,
+        "roster" => NameList::Roster,
+        "actors" => NameList::Actors,
+        "" if suffix == "in" => return Ok(None),
+        _ => return Err(SyntaxError::InvalidFilter),
+    };
+    if rest.peek() == Some(&'"') {
+        return Err(SyntaxError::InvalidFilter);
+    }
+    *chars = rest;
+    Ok(Some((negative, Filter::Member(field, list))))
 }
 
 fn tokenize(input: &str, needs: &mut Needs) -> Result<Vec<Token>, SyntaxError> {
@@ -56,11 +112,7 @@ fn tokenize(input: &str, needs: &mut Needs) -> Result<Vec<Token>, SyntaxError> {
                 let mut word = String::new();
                 if ch != '"' {
                     word.push(ch);
-                    while let Some(c) =
-                        chars.next_if(|c| !c.is_whitespace() && !matches!(c, '(' | ')' | '"'))
-                    {
-                        word.push(c);
-                    }
+                    word = word_tail(&mut chars, word);
                 }
                 if ch == '"' || chars.next_if_eq(&'"').is_some() {
                     let literal = word.is_empty();
@@ -90,6 +142,12 @@ fn tokenize(input: &str, needs: &mut Needs) -> Result<Vec<Token>, SyntaxError> {
                         tokens.push(Token::Term(Filter::Text(word)));
                         continue;
                     }
+                } else if let Some((negative, filter)) = membership(&word, &mut chars)? {
+                    if negative {
+                        tokens.push(Token::Not);
+                    }
+                    tokens.push(Token::Term(filter));
+                    continue;
                 }
                 match word.as_str() {
                     "and" => Token::And,

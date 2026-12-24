@@ -120,6 +120,44 @@ fn folded(value: &str) -> String {
     value.trim().to_lowercase()
 }
 
+/// Rename a catalogue actor across casts, groups and matching speaker defaults.
+/// Existing transcript assignments retain the name recorded at the time.
+///
+/// # Errors
+/// Rejects missing campaigns or actors, invalid or duplicate names, and storage failures.
+pub fn rename_actor(
+    root: &Path,
+    id: Uuid,
+    session: Option<Uuid>,
+    original: &str,
+    replacement: &str,
+) -> StorageResult<(Campaign, crate::actors::State)> {
+    let mut catalog = Catalog::read(root)?;
+    let campaign = catalog
+        .campaigns
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or_else(|| invalid("This campaign could not be found."))?;
+    let folder = root.join(&campaign.name).join(ARCHIVE);
+    let replacement = replacement.trim();
+    let old_key = folded(original);
+    let mut changed = false;
+    for actor in campaign.default_actors.values_mut() {
+        if folded(actor) == old_key && original != replacement {
+            replacement.clone_into(actor);
+            changed = true;
+        }
+    }
+    let campaign = campaign.clone();
+    let state = crate::actors::rename(&folder, session, original, replacement, || {
+        if changed {
+            catalog.write(root)?;
+        }
+        Ok(())
+    })?;
+    Ok((campaign, state))
+}
+
 fn validate_name(name: &str) -> StorageResult<()> {
     if name.trim() != name
         || name.is_empty()

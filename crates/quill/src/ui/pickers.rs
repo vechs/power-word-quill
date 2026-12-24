@@ -660,7 +660,7 @@ impl Desktop {
     }
 
     fn actor_options(&self, menu: &Menu) -> Vec<String> {
-        let Some(cast) = &self.cast else {
+        let (Some(cast), Some(campaign)) = (&self.cast, self.current_campaign()) else {
             return Vec::new();
         };
         if *menu == Menu::BatchActor {
@@ -672,13 +672,13 @@ impl Desktop {
                 .filter(|line| self.selection.contains(line.id) && !data.binned.contains(&line.id))
                 .map(|line| line.session)
                 .collect::<BTreeSet<_>>();
-            return cast.shared_actors(sessions);
+            return cast.picker_actors(sessions, campaign);
         }
         let id = match (menu, &self.dialog) {
             (Menu::Actor(id), _) | (Menu::EditActor, Some(Dialog::Edit { id, .. })) => *id,
             _ => return Vec::new(),
         };
-        cast.shared_actors(self.line(id).map(|line| line.session))
+        cast.picker_actors(self.line(id).map(|line| line.session), campaign)
     }
 
     fn set_saved_search(
@@ -737,6 +737,7 @@ impl Desktop {
                 }
                 .to_owned(),
                 "is:unreviewed confidence:<0.65".to_owned(),
+                "speaker NOT IN speakers".to_owned(),
             ]
         } else {
             saved
@@ -1147,12 +1148,13 @@ impl Desktop {
                     (Menu::Actor(id), _) => self.line(*id).and_then(|line| line.actor.as_ref()),
                     (Menu::EditActor, Some(Dialog::Edit { actor, .. })) => actor.as_ref(),
                     _ => None,
-                };
+                }
+                .map(|name| name.to_lowercase());
                 for actor in
                     std::iter::once(None).chain(self.actor_options(menu).into_iter().map(Some))
                 {
                     let menu = menu.clone();
-                    let current = actor.as_ref() == selected;
+                    let current = actor.as_deref().map(str::to_lowercase) == selected;
                     let title = actor.clone().unwrap_or_else(|| tr("No actor").into());
                     choices.push(
                         Choice::new(title, move |v, _, cx| match menu {

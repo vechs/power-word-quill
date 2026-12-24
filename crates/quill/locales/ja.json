@@ -1007,5 +1007,10 @@
   "Local voice activity detection": "ローカル音声区間検出",
   "Windowing and GPU rendering": "ウィンドウ管理と GPU 描画",
   "Text editing and interface components": "テキスト編集と UI コンポーネント",
-  "Local speech recognition": "ローカル音声認識"
+  "Local speech recognition": "ローカル音声認識",
+  "Rename actor": "キャラクター名を変更",
+  "Change actor group": "キャラクターのグループを変更",
+  "Search transcripts for this actor": "文字起こしからこのキャラクターを検索",
+  "Earlier transcript entries keep the original name.": "過去の文字起こしには元の名前が残ります。",
+  "An actor with that name already exists.": "同じ名前のキャラクターがすでに存在します。"
 }

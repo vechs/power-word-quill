@@ -1007,5 +1007,10 @@
   "Local voice activity detection": "本地语音活动检测",
   "Windowing and GPU rendering": "窗口管理与 GPU 渲染",
   "Text editing and interface components": "文本编辑和界面组件",
-  "Local speech recognition": "本地语音识别"
+  "Local speech recognition": "本地语音识别",
+  "Rename actor": "重命名角色",
+  "Change actor group": "更改角色分组",
+  "Search transcripts for this actor": "在转录中搜索此角色",
+  "Earlier transcript entries keep the original name.": "之前的转录条目将保留原名。",
+  "An actor with that name already exists.": "已存在同名角色。"
 }

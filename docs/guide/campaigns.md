@@ -27,11 +27,15 @@ During recording, **GM Actor** appears beside **Review Queue** if the campaign h
 
 **Actors** has two lists. **Current Actors** is the cast of a single session. A new session inherits the previous session’s cast. Remove an actor here to take them out of the scene. In **All Actors**, the **+** adds an actor. Click the folder icon beside it to name a new group and press **Enter** to create it. Assign actors to groups and use **Import** to bring someone into the selected session. Current cast members are hidden from the groups and Ungrouped until you dismiss them from the cast. They return to their previous group. **All sessions** shows the full catalogue. Removing a mistaken actor from All Actors removes them from session casts while preserving past dialogue and configured member defaults.
 
+Double-click an actor’s name or click the pencil in either list. Enter a unique name and press **Enter** or click **Save**. This updates the campaign catalogue, groups, session casts, matching speaker defaults and the active GM selection. Earlier transcript entries keep the name used at the time. Search for the old name to find those entries.
+
+Use the magnifying glass to [filter the transcript](search.md) by actor. In **All Actors**, the stacked layers with a plus sign open the group picker. Choose **Ungrouped** to clear an assignment. Select a session to make **Import** available.
+
 Click **Current Actors**, any group name, or **Ungrouped** to collapse or expand just that list. Counts stay visible when collapsed. Import keeps the actor in the catalogue. Moving an actor between groups or removing them from the cast closes the gap immediately.
 
-Transcript actor dropdowns show only **Current Actors** for that entry’s session, even in **All sessions** and the Review Queue. To add a missing choice, select its session and import the actor from **All Actors**. Multi-Select offers actors shared by every selected session. **No actor** clears an assignment. An earlier assignment stays visible if the actor has since left the cast.
+Transcript actor dropdowns combine the campaign’s **Default Actors** with **Current Actors** for that entry’s session, even in **All sessions**, the Review Queue and Rewhisper. Each name appears once. Multi-Select offers the defaults plus actors shared by every selected session. To add another choice, import the actor into the session from **All Actors**. You can [search these lists separately](search.md#check-names-against-lists). **No actor** clears an assignment. An earlier assignment stays visible if the actor has since left the cast.
 
-[![Actors. The five current characters stay separate from the harbour crew and guild catalogue.](../images/actors.png)](../images/actors.png)
+[![Actors. Search or rename characters in the current cast and manage groups in the campaign catalogue.](../images/actors.png)](../images/actors.png)
 
 [Correct an assignment](editing.md) · [Link a vault](../assistant/obsidian.md) · [Register Foundry](../foundry/pairing.md)
 

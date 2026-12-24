@@ -1,7 +1,7 @@
 //! Keep archive order separate from list positions. Meter updates and playback
 //! must not rebuild turns, search the archive, or mount an editor for every line.
 use super::*;
-use quill_core::search::{self, Index, Needs, Query, SyntaxError};
+use quill_core::search::{self, Index, Lists, Needs, Query, SyntaxError};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +23,7 @@ pub(super) struct Timeline {
     query: String,
     compiled: Option<Result<Query, SyntaxError>>,
     metadata: Metadata,
+    lists: Option<Lists>,
     chapters: HashMap<Uuid, Uuid>,
     zoom: u16,
     pub notes: HashMap<Uuid, Vec<usize>>,
@@ -70,7 +71,14 @@ impl Timeline {
 
     pub fn invalidate(&mut self) {
         self.metadata = Metadata::Idle;
+        self.lists = None;
         self.dirty = true;
+    }
+
+    pub(super) fn invalidate_lists(&mut self) {
+        if self.lists.take().is_some() {
+            self.dirty = true;
+        }
     }
 
     pub(super) fn query_status(&self) -> Option<&'static str> {
@@ -135,6 +143,8 @@ impl Timeline {
             (None, None)
         };
         let row = search::Row {
+            session: line.session,
+            lists: self.lists.as_ref(),
             speaker: &line.speaker,
             actor: line.actor.as_deref(),
             tag: line.foundry.is_none().then_some(line.tag.as_str()),
@@ -183,13 +193,29 @@ impl Timeline {
         self.day = date;
     }
 
-    fn rebuild(&mut self, data: Option<&Transcript>, references: &ReferenceLibrary) {
+    fn rebuild(
+        &mut self,
+        data: Option<&Transcript>,
+        references: &ReferenceLibrary,
+        context: Option<(&Campaign, &quill_core::actors::State)>,
+    ) {
         self.dirty = false;
         self.rows.clear();
         self.by_id.clear();
         self.notes.clear();
         self.chapters.clear();
         self.compiled = (!self.query.is_empty()).then(|| Query::compile(&self.query));
+        if self
+            .compiled
+            .as_ref()
+            .is_some_and(|q| q.as_ref().is_ok_and(Query::uses_lists))
+        {
+            if self.lists.is_none() {
+                self.lists = context.map(|(campaign, cast)| Lists::new(campaign, cast));
+            }
+        } else {
+            self.lists = None;
+        }
         if self.search_needs().is_none() {
             self.metadata = Metadata::Idle;
         }
@@ -306,7 +332,12 @@ impl Desktop {
                 let top_id = timeline.rows.get(anchor.item_ix).map(|r| r.id);
                 timeline.session = self.session;
                 timeline.query = search.to_owned();
-                timeline.rebuild(self.transcript.as_ref(), &self.references);
+                let context = self
+                    .campaigns
+                    .iter()
+                    .find(|c| Some(c.id) == self.active)
+                    .zip(self.cast.as_ref());
+                timeline.rebuild(self.transcript.as_ref(), &self.references, context);
                 scroll.reset_with_uniform_height(timeline.rows.len(), px(86.));
                 if !filter_changed && !timeline.rows.is_empty() {
                     anchor.item_ix = timeline
@@ -367,7 +398,7 @@ mod tests {
             ..Default::default()
         };
         let refs = ReferenceLibrary::default();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         let positions = |t: &Timeline| {
             t.rows
                 .iter()
@@ -385,13 +416,13 @@ mod tests {
         assert_eq!(timeline.by_id[&Uuid::from_u128(2)], 1);
         data.lines[1].speaker = "A".into();
         data.binned.insert(data.lines[2].id);
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(
             positions(&timeline),
             [(0, true, false, true), (3, false, true, false)]
         );
         data.lines[3].actor = Some("Other".into());
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert!(timeline.rows[1].first);
     }
 
@@ -400,7 +431,7 @@ mod tests {
         let mut data = archive((1..=3000).map(|i| sample(i, "A", "one")).collect());
         let mut timeline = Timeline::default();
         let refs = ReferenceLibrary::default();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert!(data.append_live(sample(3001, "A", "two")));
         let mut next_day = sample(3002, "A", "three");
         next_day.time += 86400.;
@@ -411,10 +442,10 @@ mod tests {
         assert!(timeline.rows[3000].last);
         assert!(timeline.rows[3001].first && timeline.rows[3001].date);
         let appended = timeline.rows.clone();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(appended, timeline.rows);
         timeline.session = Some(Uuid::nil());
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert!(!timeline.rows[3001].first && !timeline.rows[3001].date);
     }
 
@@ -426,12 +457,12 @@ mod tests {
             ..Default::default()
         };
         let refs = ReferenceLibrary::default();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert!(data.append_live(sample(3, "A", "keep")));
         timeline.append(&data, &refs);
         assert!(timeline.rows[0].last && timeline.rows[1].first);
         let appended = timeline.rows.clone();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(appended, timeline.rows);
     }
 
@@ -442,11 +473,11 @@ mod tests {
         merged.session = Uuid::from_u128(4);
         let data = archive(vec![sample(1, "A", "source"), merged]);
         let mut timeline = Timeline::default();
-        timeline.rebuild(Some(&data), &ReferenceLibrary::default());
+        timeline.rebuild(Some(&data), &ReferenceLibrary::default(), None);
         assert_eq!(timeline.rows.len(), 1);
         assert_eq!(timeline.rows[0].index, 0);
         timeline.session = Some(Uuid::from_u128(4));
-        timeline.rebuild(Some(&data), &ReferenceLibrary::default());
+        timeline.rebuild(Some(&data), &ReferenceLibrary::default(), None);
         assert_eq!(timeline.rows[0].index, 1);
     }
     #[test]
@@ -484,13 +515,71 @@ mod tests {
             ..Default::default()
         };
         let refs = ReferenceLibrary::default();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(timeline.rows.len(), 1);
         assert_eq!(timeline.rows[0].index, 3);
         data.lines[1].text = "An edited ferry".into();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(timeline.rows.len(), 2);
         assert_eq!(timeline.rows[0].index, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn list_filters_follow_each_rows_session_and_refresh_after_cast_edits() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let mut campaign = campaigns::create(dir.path(), "Harbour", "Server")?;
+        campaign.channel_members = vec!["Robin".into(), "Taylor".into()];
+        campaign
+            .default_actors
+            .insert("Robin".into(), "Lark".into());
+        let session = Uuid::nil();
+        let other = Uuid::new_v4();
+        let change = |session, action, name| {
+            quill_core::actors::state(dir.path(), session, None, action, name, "")
+        };
+        change(None, "add", "Offstage")?;
+        let cast = change(Some(session), "add", "Mira")?;
+        let mut data = archive(vec![
+            sample(1, "ROBIN", "One"),
+            sample(2, "Taylor", "Two"),
+            sample(3, "Robin", "Three"),
+            sample(4, "Unknown", "Four"),
+            sample(5, "Taylor", "Five"),
+        ]);
+        data.lines[0].actor = Some("lark".into());
+        data.lines[1].actor = Some("MIRA".into());
+        data.lines[2].actor = Some("Mira".into());
+        data.lines[2].session = other;
+        data.lines[3].actor = Some("Offstage".into());
+        let refs = ReferenceLibrary::default();
+        let mut timeline = Timeline::default();
+        let indices = |t: &Timeline| t.rows.iter().map(|row| row.index).collect::<Vec<_>>();
+        for (query, expected) in [
+            ("speaker NOT IN speakers", vec![3]),
+            ("actor IN roster", vec![0]),
+            ("actor in actors", vec![1]),
+            ("actor NOT in roster AND actor not IN actors", vec![2, 3, 4]),
+            (
+                "speaker:IN speakers (actor IN actors OR actor IN roster)",
+                vec![0, 1],
+            ),
+            ("NOT (actor:not in actors)", vec![1]),
+        ] {
+            timeline.query = query.into();
+            timeline.rebuild(Some(&data), &refs, Some((&campaign, &cast)));
+            assert_eq!(indices(&timeline), expected, "{query}");
+        }
+        let cast = change(Some(other), "import", "Mira")?;
+        timeline.invalidate_lists();
+        assert!(timeline.dirty);
+        timeline.rebuild(Some(&data), &refs, Some((&campaign, &cast)));
+        assert_eq!(indices(&timeline), [1, 2]);
+        let mut added = sample(6, "Robin", "Six");
+        added.actor = Some("Mira".into());
+        assert!(data.append_live(added));
+        timeline.append(&data, &refs);
+        assert_eq!(indices(&timeline), [1, 2, 5]);
         Ok(())
     }
 
@@ -506,11 +595,11 @@ mod tests {
             query: "(harbour OR ferry".into(),
             ..Default::default()
         };
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert!(timeline.rows.is_empty());
         assert_eq!(timeline.query_status(), Some(tr("Unmatched parenthesis")));
         timeline.query.push_str(") AND NOT speaker:Taylor");
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(timeline.query_status(), None);
         assert!(data.append_live(sample(4, "Robin", "The ferry")));
         timeline.append(&data, &refs);
@@ -545,13 +634,13 @@ mod tests {
             ..Default::default()
         };
         let refs = ReferenceLibrary::default();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(timeline.rows.len(), 1);
         assert!(data.append_live(sample(2, "Robin", "Not tagged")));
         timeline.append(&data, &refs);
         assert_eq!(timeline.rows.len(), 1);
         timeline.query = "tag:unclassified".into();
-        timeline.rebuild(Some(&data), &refs);
+        timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(timeline.rows.len(), 1);
         assert_eq!(timeline.rows[0].index, 1);
     }

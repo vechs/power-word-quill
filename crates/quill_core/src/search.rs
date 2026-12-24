@@ -6,7 +6,7 @@ mod parser;
 use crate::{archive, chapters, review, timing::Word, StorageResult};
 use chrono::NaiveDate;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     path::Path,
 };
 use uuid::Uuid;
@@ -28,6 +28,7 @@ enum Filter {
     Text(String),
     Speaker(String),
     Actor(String),
+    Member(NameField, NameList),
     Tag(String),
     Chapter(String),
     After(NaiveDate),
@@ -36,6 +37,63 @@ enum Filter {
     Colour(Option<u8>),
     Reviewed(bool),
     Confidence(Comparison, f32),
+}
+
+enum NameField {
+    Speaker,
+    Actor,
+}
+
+enum NameList {
+    Speakers,
+    Roster,
+    Actors,
+}
+
+/// Case-insensitive name sets shared by searches and live appends in one campaign.
+#[derive(Default)]
+pub struct Lists {
+    speakers: HashSet<String>,
+    roster: HashSet<String>,
+    actors: HashMap<Uuid, HashSet<String>>,
+}
+
+debug_summary!(Lists, "speakers" => speakers.len(), "roster" => roster.len(), "sessions" => actors.len());
+
+impl Lists {
+    /// Snapshot the campaign settings and each session's independent cast.
+    pub fn new(campaign: &crate::campaigns::Campaign, cast: &crate::actors::State) -> Self {
+        fn names<'a>(values: impl IntoIterator<Item = &'a String>) -> HashSet<String> {
+            values
+                .into_iter()
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect()
+        }
+        Self {
+            speakers: names(&campaign.channel_members),
+            roster: names(campaign.default_actors.values()),
+            actors: cast
+                .stages
+                .iter()
+                .map(|(&id, members)| (id, names(members)))
+                .collect(),
+        }
+    }
+
+    fn contains(&self, list: &NameList, session: Uuid, name: &str) -> bool {
+        let names = match list {
+            NameList::Speakers => &self.speakers,
+            NameList::Roster => &self.roster,
+            NameList::Actors => {
+                let Some(cast) = self.actors.get(&session) else {
+                    return false;
+                };
+                cast
+            }
+        };
+        names.contains(&name.trim().to_lowercase())
+    }
 }
 
 enum Comparison {
@@ -169,6 +227,7 @@ impl Expression {
 pub struct Query {
     root: Expression,
     needs: Needs,
+    uses_lists: bool,
 }
 
 debug_summary!(Query, "needs" => needs);
@@ -178,8 +237,32 @@ impl Default for Query {
         Self {
             root: Expression::All(Vec::new()),
             needs: Needs::default(),
+            uses_lists: false,
         }
     }
+}
+
+/// Narrow Find to an actor while retaining plain phrase and Boolean semantics.
+pub fn with_actor(input: &str, actor: &str) -> String {
+    fn quote(value: &str) -> String {
+        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+
+    let input = input.trim();
+    let filter = format!("actor:{}", quote(actor));
+    if input.is_empty() {
+        return filter;
+    }
+    let prefix = match Query::parse(input).map(|query| query.root) {
+        Some(Expression::Any(_)) => format!("({input})"),
+        Some(Expression::Test(Filter::Text(text)))
+            if input.contains(char::is_whitespace) && text == input.to_lowercase() =>
+        {
+            quote(input)
+        }
+        _ => input.to_owned(),
+    };
+    format!("{prefix} {filter}")
 }
 
 impl Query {
@@ -196,6 +279,11 @@ impl Query {
         parser::compile(input)
     }
 
+    /// Whether matching requires a snapshot of campaign and session names.
+    pub fn uses_lists(&self) -> bool {
+        self.uses_lists
+    }
+
     /// Non-empty only if matching needs an archive lookup.
     pub fn needs(&self) -> Option<Needs> {
         (self.needs != Needs::default()).then_some(self.needs)
@@ -208,10 +296,22 @@ impl Query {
         mut text: impl FnMut(&str) -> bool,
         colours: &(impl Iterator<Item = Option<u8>> + Clone),
     ) -> bool {
+        // Missing metadata must not make a negated filter match every row.
+        if self.uses_lists && row.lists.is_none() {
+            return false;
+        }
         self.root.matches(&mut |filter| match filter {
             Filter::Text(needle) => text(needle),
             Filter::Speaker(name) => row.speaker.to_lowercase() == *name,
             Filter::Actor(name) => row.actor.is_some_and(|s| s.to_lowercase() == *name),
+            Filter::Member(field, list) => {
+                let name = match field {
+                    NameField::Speaker => Some(row.speaker),
+                    NameField::Actor => row.actor,
+                };
+                name.zip(row.lists)
+                    .is_some_and(|(name, lists)| lists.contains(list, row.session, name))
+            }
             Filter::Chapter(name) => row.chapter == Some(name),
             Filter::Tag(tag) => row.tag == Some(tag),
             Filter::After(day) => row.day >= *day,
@@ -236,6 +336,10 @@ impl Query {
 
 /// Searchable fields of one timeline row, with no copies of transcript text.
 pub struct Row<'a> {
+    /// Session owning this row, including in All Sessions.
+    pub session: Uuid,
+    /// Current campaign name sets.
+    pub lists: Option<&'a Lists>,
     /// Speaker as currently displayed.
     pub speaker: &'a str,
     /// Current character assignment.
@@ -344,6 +448,8 @@ mod tests {
 
     fn test_match(input: &str, tag: &str, words: &[Word]) -> bool {
         let row = Row {
+            session: Uuid::nil(),
+            lists: None,
             speaker: "Robin",
             actor: Some("Captain Lark"),
             tag: Some(tag),
@@ -357,6 +463,28 @@ mod tests {
             |s| "the harbour search party spoke to captain lark".contains(s),
             &[None, Some(0), Some(7)].into_iter(),
         )
+    }
+
+    #[test]
+    fn actor_button_keeps_phrases_and_limits_every_alternative() {
+        let actor = "Captain Lark";
+        assert_eq!(with_actor("", actor), r#"actor:"Captain Lark""#);
+        assert_eq!(
+            with_actor("speaker:Robin", actor),
+            r#"speaker:Robin actor:"Captain Lark""#
+        );
+        assert!(test_match(&with_actor("harbour search", actor), "ic", &[]));
+        assert!(!test_match(&with_actor("harbour party", actor), "ic", &[]));
+        assert!(!test_match(
+            &with_actor("harbour OR tower", "Mira"),
+            "ic",
+            &[]
+        ));
+        let special = r#"A \ "B" (OR)"#;
+        let query = Query::compile(&with_actor("", special)).expect("escaped actor name");
+        assert!(
+            matches!(query.root, Expression::Test(Filter::Actor(name)) if name == special.to_lowercase())
+        );
     }
 
     #[test]
@@ -384,6 +512,36 @@ mod tests {
         ] {
             assert!(!test_match(query, "ic", &[]), "{query}");
         }
+    }
+
+    #[test]
+    fn list_queries_respect_literals_and_fail_closed() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let query = "speaker NOT IN speakers OR (actor IN roster AND actor NOT IN actors)";
+        set_saved(dir.path(), query, true)?;
+        assert_eq!(saved(dir.path())?, [query]);
+        assert!(Query::compile(query).expect("valid lists").uses_lists());
+        assert!(!test_match("speaker not in speakers", "ic", &[]));
+        for bad in [
+            "speaker NOT IN",
+            "actor IN",
+            "tag:ic OR actor NOT IN missing",
+        ] {
+            assert_eq!(
+                Query::compile(bad).expect_err(bad),
+                SyntaxError::InvalidFilter
+            );
+            assert!(set_saved(dir.path(), bad, true).is_err());
+        }
+        for literal in [
+            r#""speaker not in speakers""#,
+            r#"actor:"Not in roster""#,
+            "speaker NOT tag:ic",
+            "walk in town",
+        ] {
+            assert!(!Query::compile(literal).expect(literal).uses_lists());
+        }
+        Ok(())
     }
 
     #[test]

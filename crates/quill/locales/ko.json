@@ -1007,5 +1007,10 @@
   "Local voice activity detection": "로컬 음성 활동 감지",
   "Windowing and GPU rendering": "창 관리 및 GPU 렌더링",
   "Text editing and interface components": "텍스트 편집 및 인터페이스 구성 요소",
-  "Local speech recognition": "로컬 음성 인식"
+  "Local speech recognition": "로컬 음성 인식",
+  "Rename actor": "캐릭터 이름 변경",
+  "Change actor group": "캐릭터 그룹 변경",
+  "Search transcripts for this actor": "전사 기록에서 이 캐릭터 검색",
+  "Earlier transcript entries keep the original name.": "이전 전사 기록 항목에는 원래 이름이 유지됩니다.",
+  "An actor with that name already exists.": "같은 이름의 캐릭터가 이미 있습니다."
 }

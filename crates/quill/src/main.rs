@@ -233,6 +233,10 @@ fn icons() -> Icons {
             r#"<path d="m2 7 2 2 4-5m-6 12 2 2 4-5m4-6h9m-9 9h9"/>"#
         ),
         outline!(
+            "group-add.svg",
+            r#"<path d="m2 7 10-5 10 5-10 5zM2 12l10 5 2-1M2 17l10 5 2-1m5-8v8m-4-4h8"/>"#
+        ),
+        outline!(
             "folder-add.svg",
             r#"<path d="M12 19H2V5h7l2 2h10v4M2 10h13m3 4v6m-3-3h6"/>"#
         ),

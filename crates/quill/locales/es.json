@@ -1007,5 +1007,10 @@
   "Local voice activity detection": "Detección local de actividad de voz",
   "Windowing and GPU rendering": "Gestión de ventanas y renderizado con GPU",
   "Text editing and interface components": "Edición de texto y componentes de interfaz",
-  "Local speech recognition": "Reconocimiento de voz local"
+  "Local speech recognition": "Reconocimiento de voz local",
+  "Rename actor": "Renombrar personaje",
+  "Change actor group": "Cambiar grupo del personaje",
+  "Search transcripts for this actor": "Buscar este personaje en las transcripciones",
+  "Earlier transcript entries keep the original name.": "Las transcripciones anteriores conservan el nombre original.",
+  "An actor with that name already exists.": "Ya existe un personaje con ese nombre."
 }
