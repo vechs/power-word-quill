@@ -34,3 +34,7 @@ tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
 rustls = { version = "0.23", default-features = false, features = ["std"] }
+
+[[example]]
+name = "whisper-accuracy"
+required-features = ["whisper"]
