@@ -1,98 +1,171 @@
----
-hide:
-  - toc
----
-
 # A night on the Lantern Coast
 
-The last ferry leaves Glass Harbour just as the lighthouse goes dark. Follow the party through these desktop views. All names, dialogue, documents, event data, device selections and assistant responses are fictional demonstration data. Select any image for its full resolution.
+The last ferry leaves Glass Harbour just as the lighthouse goes dark. Follow the party from the crossing to their next lead on Beacon Hill. The campaign, dialogue, reference material, rolls, audio and Assistant responses are synthetic. Select any screenshot to open it at full size.
 
-## Transcript and highlights
+## Follow the conversation
 
-Replay a line from the ferry crossing and compare it with notes in the sidebar. [Open guide](guide/playback.md)
+### Transcript and highlights
 
-[![Transcript and highlights. Replay a line from the ferry crossing and compare it with notes in the sidebar.](images/transcript.png)](images/transcript.png)
+Sam plays Finch. Replay his line at **19:00:19** and check the note about the new seal on the tide key. [Playback guide](guide/playback.md)
 
-## Sort highlights
+[![The Silent Beacon transcript with linked references, separate track levels and four annotated highlights](images/transcript.png)](images/transcript.png)
 
-Group colour-coded passages by speaker, session or colour. [Open guide](guide/notebook.md)
+### Sort highlights
 
-[![Sort highlights. Group colour-coded passages by speaker, session or colour.](images/highlights-sort.png)](images/highlights-sort.png)
+Find everyone’s clues by speaker, then switch to session or colour. [Manage highlights](guide/notebook.md)
 
-## References
+[![Highlights grouped by speaker with the Sort By dropdown open](images/highlights-sort.png)](images/highlights-sort.png)
 
-Check a mention of the Lantern Guild against the Coastal Almanac. [Open guide](guide/notebook.md)
+### References
 
-[![References. Check a mention of the Lantern Guild against the Coastal Almanac.](images/references.png)](images/references.png)
+Check the Lantern Guild entry in the Coastal Almanac without leaving the transcript. [Import references](guide/notebook.md)
 
-## Actors
+[![The Coastal Almanac expanded in References beside the conversation](images/references.png)](images/references.png)
 
-Search or rename characters in the current cast and manage groups in the campaign catalogue. [Open guide](guide/campaigns.md)
+### Search
 
-[![Actors. Search or rename characters in the current cast and manage groups in the campaign catalogue.](images/actors.png)](images/actors.png)
+Type `tag:ic actor:` to narrow in-character dialogue to a particular character or list. [Combine and save searches](guide/search.md)
 
-## GM Actor
+[![Actor suggestions include default actors, current actors and individual names](images/search.png)](images/search.png)
 
-Switch the GM from narration to Captain Lark during a scene. [Open guide](guide/campaigns.md#switch-the-gms-character)
+### Foundry timeline
 
-[![GM Actor with the live cast and a clear button](images/gm-actor.png)](images/gm-actor.png)
+A public Perception check and a Hero Point reroll appear between lines of dialogue. [Connect Foundry](foundry/index.md)
 
-## Campaign settings
+[![Two Foundry events between Mara’s question and Finch’s reply](images/foundry.png)](images/foundry.png)
 
-Robin is marked as GM. Five other speakers have default characters. [Open guide](guide/campaigns.md)
+## Check the recording
 
-[![Campaign settings. Robin is marked as GM. Five other speakers have default characters.](images/campaign.png)](images/campaign.png)
+### Waveform
 
-## In-person table
+Select a passage across the microphone and Discord tracks and listen again before editing. [Edit on the waveform](guide/playback.md#edit-on-the-waveform)
 
-Compare positions for a microphone shared by six people. [Open guide](guide/table.md)
+[![Expanded two-track waveform with a twelve-second selection and controls for splitting and merging](images/waveform.png)](images/waveform.png)
 
-[![In-person table. Compare positions for a microphone shared by six people.](images/in-person.png)](images/in-person.png)
+### Classification
 
-## Single-entry edit
+Separate Robin’s narration from the captain’s dialogue. [Classify a line](guide/editing.md#classify-dialogue)
 
-Correct Mara’s line without reassigning the rest of the turn. [Open guide](guide/editing.md)
+[![Coloured classification tabs on the right, with a green insertion line beneath Mara’s question](images/classification.png)](images/classification.png)
 
-[![Single-entry edit. Correct Mara’s line without reassigning the rest of the turn.](images/edit.png)](images/edit.png)
+### Single-entry edit
 
-## Review Queue
+Correct Mara’s line without reassigning the rest of the turn. [Edit a transcript](guide/editing.md)
 
-Listen to two flagged lines at their original positions. [Open guide](guide/review.md)
+[![Edit transcript entry showing Alex as speaker, Mara as actor and In Character as the tag](images/edit.png)](images/edit.png)
 
-[![Review Queue. Listen to two flagged lines at their original positions.](images/review.png)](images/review.png)
+### Review Queue
 
-## Foundry timeline
+Check the item and guild names against the recording. [Review and Rewhisper](guide/review.md)
 
-A public Perception check and Hero Point reroll appear between lines of dialogue. [Open guide](foundry/index.md)
+[![Two flagged lines in the Review Queue with playback controls](images/review.png)](images/review.png)
 
-[![Foundry timeline. A public Perception check and Hero Point reroll appear between lines of dialogue.](images/foundry.png)](images/foundry.png)
+## Campaign Intelligence
 
-## Assistant
+### Assistant
 
-A fictional example answer about the tide key draws on the transcript and a reference. [Open guide](assistant/overview.md)
+Ask who has the tide key and what changed on the ferry. Compare the answer with Finch’s words. [Ask about a campaign](assistant/overview.md)
 
-[![Assistant. A fictional example answer about the tide key draws on the transcript and a reference.](images/assistant.png)](images/assistant.png)
+[![Example Assistant answer about Finch, the guild seal and the Coastal Almanac](images/assistant.png)](images/assistant.png)
 
-## Assistant settings
+### Suggested edits
 
-Choose a model and limit the context shared with it. [Open guide](assistant/overview.md)
+Check whether Robin is speaking as Captain Lark. Review a proposed blue highlight on the guild seal separately. [Ask for changes](assistant/overview.md#ask-for-changes)
 
-[![Assistant settings. Choose a model and limit the context shared with it.](images/assistant-settings.png)](images/assistant-settings.png)
+[![Assistant suggests an actor and tag together, followed by a highlight and sticky note](images/suggestions.png)](images/suggestions.png)
 
-## Audio settings
+### Curate
 
-Set the input, playback output, export mix and Whisper options. [Open guide](guide/settings.md)
+[Obsidian Export](guide/knowledge.md) is still in early preview. We recommend a new vault and regular backups or Git history. The nine sections above Chapters show how many drafts you have approved.
 
-[![Audio settings. Set the input, playback output, export mix and Whisper options.](images/audio.png)](images/audio.png)
+[![Curate with five approved files, chapter markers and scenes](images/curate.png)](images/curate.png)
 
-## Keyboard shortcuts
+### Character notes
 
-Search the shortcut guide. The screenshot shows macOS bindings. [Open guide](guide/shortcuts.md)
+Review each proposed file against its sources. Closing the dialog leaves the decisions staged. [Review each file](guide/knowledge.md#decide-what-to-keep)
 
-[![Keyboard shortcuts. Search the shortcut guide. The screenshot shows macOS bindings.](images/shortcuts.png)](images/shortcuts.png)
+[![Finch’s note is approved while Mara’s awaits review](images/knowledge.png)](images/knowledge.png)
 
-## Themes
+### Session recap
 
-Preview a palette in light or dark mode, or define custom colours. [Open guide](guide/settings.md)
+Keep the crossing, the seal and the meeting at the observatory in the recap. Leave the cause of the blackout unresolved. [Confirm approved changes](guide/knowledge.md#write-approved-files)
 
-[![Themes. Preview a palette in light or dark mode, or define custom colours.](images/themes.png)](images/themes.png)
+[![Proposed Markdown recap with its destination, approval state and citation](images/recap.png)](images/recap.png)
+
+## Set up the table
+
+### Campaign settings
+
+Robin is the GM. Five other speakers have default characters. [Configure the roster](guide/campaigns.md)
+
+[![Campaign settings for The Lantern Coast showing the GM, speakers and default actors](images/campaign.png)](images/campaign.png)
+
+### Actors
+
+Find characters in earlier dialogue and organize them into groups for later sessions. [Manage the cast](guide/campaigns.md)
+
+[![Current Actors above the Harbour crew, Lantern Guild and ungrouped characters](images/actors.png)](images/actors.png)
+
+### GM Actor
+
+Switch Robin from narration to Captain Lark during a scene. [Switch the GM’s character](guide/campaigns.md#switch-the-gms-character)
+
+[![Captain Lark selected in the GM Actor control beside Review Queue](images/gm-actor.png)](images/gm-actor.png)
+
+### In-person table
+
+Compare microphone positions for six players around one table. [Place and calibrate the array](guide/table.md)
+
+[![Heatmap over a rectangular table with six seats and a central microphone](images/in-person.png)](images/in-person.png)
+
+## Configure the app
+
+### Audio settings
+
+Choose the microphone, playback output and export mix. [Audio and transcription](guide/settings.md#audio-and-transcription)
+
+[![Audio devices, skip intervals and waveform scroll delay](images/audio.png)](images/audio.png)
+
+### Whisper models
+
+Select when to transcribe and whether to use a different model for a second pass. [Choose models](guide/settings.md#whisper-models)
+
+[![Small as the main model with Rewhisper set to use the primary model](images/whisper-models.png)](images/whisper-models.png)
+
+### Assistant settings
+
+Choose a model and limit what it can look up. [Review sharing options](assistant/overview.md#provider-and-sharing-scope)
+
+[![A local Ollama model with active references enabled and other sessions excluded](images/assistant-settings.png)](images/assistant-settings.png)
+
+### Keyboard shortcuts
+
+Look up commands during a session. These examples show macOS bindings. [Platform defaults](guide/shortcuts.md)
+
+[![Searchable shortcut guide with playback, search and waveform commands](images/shortcuts.png)](images/shortcuts.png)
+
+### Hotkeys
+
+Assign a second shortcut without losing the first. [Customize hotkeys](guide/shortcuts.md)
+
+[![Separate primary and alternate bindings in Hotkeys settings](images/hotkeys.png)](images/hotkeys.png)
+
+## Themes and accessibility
+
+### Themes
+
+The earlier views use Original Gold. Here the same campaign uses Starweaver in dark mode. [Theme settings](guide/settings.md#appearance-and-window-controls)
+
+[![Starweaver selected alongside preset and custom palettes](images/themes.png)](images/themes.png)
+
+### Accessibility
+
+Preview tag symbols and numbered sticky notes before saving. [Language and accessibility](guide/settings.md#language-and-accessibility)
+
+[![Deuteranopia preview in General settings with transcript zoom and contrast controls](images/accessibility.png)](images/accessibility.png)
+
+### Numbered highlights
+
+In Deepwater light mode, the guild seal still has highlight number 7. Find it with `colour:7` in any theme. [Filter by colour](guide/search.md#filters)
+
+[![The same number on the highlighted line, sticky note and swatch](images/colour-vision.png)](images/colour-vision.png)

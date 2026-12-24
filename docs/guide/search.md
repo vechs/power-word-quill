@@ -32,6 +32,8 @@ Find waits 350 ms after you stop typing. Incomplete filters keep the previous re
 
 ## Check names against lists
 
+[![Typing tag:ic actor: brings up the roster, current actors and individual character names](../images/search.png)](../images/search.png)
+
 Type `actor:` or `speaker:` and keep typing to narrow the suggestions. Click a value or use ↑ and ↓ followed by Enter. Escape dismisses suggestions first. Names with spaces are quoted automatically. Try `tag:`, `colour:` or `is:` to explore other values.
 
 Power Word Quill uses the [Kibana Query Language](https://www.elastic.co/docs/reference/query-languages/kql) conventions for field values, field existence and negation. The `@` shortcut for a local list is specific to Power Word Quill. Matching ignores case. Existing `IN` and `NOT IN` searches still work.

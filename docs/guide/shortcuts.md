@@ -2,6 +2,8 @@
 
 In **Settings → Hotkeys**, select the **Primary Hotkey** or **Alternate Hotkey** for a command and press the new combination. Select **Unassigned** to add a shortcut. A few commands have two alternates, each with its own button.
 
+[![Hotkeys settings with separate primary and alternate bindings for each action on macOS](../images/hotkeys.png)](../images/hotkeys.png)
+
 Press **Backspace** to clear the selected shortcut or **Escape** to cancel. The reset icon beside a changed shortcut restores just that key. **Reset all** restores every default. Resolve any conflicts and choose **Save changes**. Tab navigation, text editing and selection commands stay contextual. The table below shows defaults.
 
 [![Keyboard shortcuts. Search the shortcut guide. The screenshot shows macOS bindings.](../images/shortcuts.png)](../images/shortcuts.png)

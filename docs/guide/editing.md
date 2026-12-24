@@ -25,7 +25,7 @@ Click a tab to apply the classification from here to the end of the same speaker
 
 [Curate](knowledge.md) sends classifications to the selected model and asks it to leave rules, table talk and out-of-character discussion out of the narrative. Check its suggestions before confirming.
 
-[![Transcript with a left-side insertion control and classification tabs](../images/classification.png)](../images/classification.png)
+[![Transcript with a green insertion line below Mara’s question and classification tabs on the right](../images/classification.png)](../images/classification.png)
 
 ## Split a line
 
