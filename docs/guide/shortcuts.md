@@ -1,23 +1,38 @@
 # Keyboard shortcuts and search
 
+## Look up a shortcut
+
+Press **Command+/** on macOS or **Shift+/** on Linux and Windows to open **Keyboard shortcuts**. Type a command, group or key to filter the list. **Escape** returns to the previous view.
+
+[![Keyboard shortcuts on macOS with primary and alternate keys for Workspace commands](../images/shortcuts.png)](../images/shortcuts.png)
+
+The guide shows your saved bindings, playback intervals and transcript submit key. Try searching for `navigation`. On macOS, **First entry** has **Home** as its primary key and two alternatives. Clearing a primary binding leaves its alternate in place. **Unassigned** marks a slot you can configure. Fixed controls such as Tab have a blank alternate column.
+
+[![Navigation search with Cmd+Up and Cmd+Home stacked in the Alternate Hotkey column for First entry](../images/shortcuts-nav.png)](../images/shortcuts-nav.png)
+
+## Change a shortcut
+
 In **Settings → Hotkeys**, select the **Primary Hotkey** or **Alternate Hotkey** for a command and press the new combination. Select **Unassigned** to add a shortcut. A few commands have two alternates, each with its own button.
 
 [![Hotkeys settings with separate primary and alternate bindings for each action on macOS](../images/hotkeys.png)](../images/hotkeys.png)
 
-Press **Backspace** to clear the selected shortcut or **Escape** to cancel. The reset icon beside a changed shortcut restores just that key. **Reset all** restores every default. Resolve any conflicts and choose **Save changes**. Tab navigation, text editing and selection commands stay contextual. The table below shows defaults.
+Press **Backspace** to clear the selected shortcut or **Escape** to cancel. The reset icon beside a changed shortcut restores just that key. **Reset all** restores every default. Resolve any conflicts and choose **Save changes**.
 
-[![Keyboard shortcuts. Search the shortcut guide. The screenshot shows macOS bindings.](../images/shortcuts.png)](../images/shortcuts.png)
+## Default bindings
 
-Open **Keyboard shortcuts** and type part of a command or key name to filter the list. The guide shows the current playback intervals and the configured transcript submit key. **Escape** returns to the previous view. Linux and Windows keep **?** available while typing in a text field.
+Tab navigation, text editing and selection commands stay contextual. Linux and Windows keep **?** available while typing in a text field.
 
 | Action | macOS | Linux and Windows |
 | --- | --- | --- |
 | Keyboard shortcuts | ⌘/ or F1 | Shift+/ or Ctrl+/ or F1 |
 | Find | ⌘F | Ctrl+F |
 | Find and Replace | ⌘⇧F or ⌘⌥F | Ctrl+Shift+F or Ctrl+H |
-| Next / previous match | ⌘G / ⌘⇧G | Ctrl+G / Ctrl+Shift+G |
-| Scroll a page | Page Up / Down or Fn+↑ / ↓ | Page Up / Down |
-| First / last entry | Home / End or ⌘↑ / ↓ | Home / End or Ctrl+Home / End |
+| Next match | ⌘G or F3 | Ctrl+G or F3 |
+| Previous match | ⌘⇧G or Shift+F3 | Ctrl+Shift+G or Shift+F3 |
+| Scroll up a page | Page Up or Fn+↑ | Page Up |
+| Scroll down a page | Page Down or Fn+↓ | Page Down |
+| First entry | Home, ⌘↑ or ⌘Home | Home or Ctrl+Home |
+| Last entry | End, ⌘↓ or ⌘End | End or Ctrl+End |
 | Settings | ⌘, | Ctrl+, |
 | Review Queue | ⌘⇧R | Ctrl+Shift+R |
 | Toggle Follow live | ⌘⇧L | Ctrl+Shift+L |
@@ -33,10 +48,12 @@ Open **Keyboard shortcuts** and type part of a command or key name to filter the
 | Undo a table edit | ⌘Z | Ctrl+Z |
 | Redo a table edit | ⌘⇧Z | Ctrl+Shift+Z or Ctrl+Y |
 | Play or pause | Space | Space |
-| Skip back / forward | ← / → | ← / → |
+| Skip back | ← | ← |
+| Skip forward | → | → |
 | Previous entry | Shift+← or Shift+↑ | Shift+← or Shift+↑ |
 | Next entry | Shift+→ or Shift+↓ | Shift+→ or Shift+↓ |
-| Slow down / speed up | `[` / `]` | `[` / `]` |
+| Slow down | `[` | `[` |
+| Speed up | `]` | `]` |
 | Normal speed | `=` | `=` |
 
 In Multi-Select, Shift and the arrow keys extend your selection. Click back into the workspace to use playback shortcuts after typing in a field.

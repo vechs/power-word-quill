@@ -140,9 +140,13 @@ Choose a model and limit what it can look up. [Review sharing options](assistant
 
 ### Keyboard shortcuts
 
-Look up commands during a session. These examples show macOS bindings. [Platform defaults](guide/shortcuts.md)
+Compare your saved primary and alternate keys during a session. [Look up a shortcut](guide/shortcuts.md#look-up-a-shortcut)
 
-[![Searchable shortcut guide with playback, search and waveform commands](images/shortcuts.png)](images/shortcuts.png)
+[![Keyboard shortcuts with Workspace commands and separate Primary Hotkey and Alternate Hotkey columns on macOS](images/shortcuts.png)](images/shortcuts.png)
+
+Search for `navigation` to see every way to reach the first or last entry on macOS.
+
+[![Filtered Navigation shortcuts with two alternatives each for First entry and Last entry](images/shortcuts-nav.png)](images/shortcuts-nav.png)
 
 ### Hotkeys
 

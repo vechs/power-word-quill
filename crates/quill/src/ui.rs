@@ -4375,9 +4375,11 @@ impl Desktop {
             | Dialog::RenameSession { .. }
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
-            Dialog::Settings { .. } | Dialog::Room(_) | Dialog::About(_) | Dialog::Obsidian(_) => {
-                720.
-            }
+            Dialog::Settings { .. }
+            | Dialog::Shortcuts(_)
+            | Dialog::Room(_)
+            | Dialog::About(_)
+            | Dialog::Obsidian(_) => 720.,
             Dialog::Foundry { .. } => 580.,
             _ => 520.,
         };

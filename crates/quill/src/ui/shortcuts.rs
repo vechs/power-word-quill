@@ -102,16 +102,19 @@ impl Binding {
         self.defaults().split(' ').nth(slot).unwrap_or_default()
     }
 
+    // Both views reserve a primary and an alternate, including cleared keys.
+    fn slot_count(&self, settings: &Settings) -> usize {
+        self.defaults()
+            .split(' ')
+            .count()
+            .max(self.assigned(settings).split(' ').count())
+            .max(2)
+    }
+
     fn labels(&self, settings: &Settings) -> Vec<String> {
-        let keys = self
-            .assigned(settings)
-            .split_whitespace()
-            .map(key_label)
-            .collect::<Vec<_>>();
-        if keys.is_empty() {
-            return vec![tr("Unassigned").into()];
-        }
-        keys
+        (0..self.slot_count(settings))
+            .map(|slot| slot_label(self.slot(settings, slot)))
+            .collect()
     }
 
     fn set(&self, draft: &mut Settings, slot: usize, key: Option<&str>) -> Result<(), String> {
@@ -146,6 +149,14 @@ impl Binding {
             draft.hotkeys.insert(self.id.into(), proposed);
         }
         Ok(())
+    }
+}
+
+fn slot_label(chord: &str) -> String {
+    if chord.is_empty() {
+        tr("Unassigned").to_owned()
+    } else {
+        key_label(chord)
     }
 }
 
@@ -282,6 +293,59 @@ impl Recorder {
     }
 }
 
+fn hotkey_row() -> Div {
+    div().flex().flex_none().items_center().gap_2()
+}
+
+fn hotkey_column() -> Div {
+    div().min_w_0().flex_1().whitespace_normal()
+}
+
+const RESET_WIDTH: f32 = 23.;
+
+fn hotkey_group(title: &'static str, editable: bool) -> Div {
+    let heading = |title| {
+        hotkey_column()
+            .flex()
+            .gap_1()
+            .child(label(title).flex_1().text_center().whitespace_normal())
+            .when(editable, |cell| {
+                cell.child(div().flex_none().w(px(RESET_WIDTH)))
+            })
+    };
+    setting_group(
+        hotkey_row()
+            .child(hotkey_column().child(title))
+            .child(heading(tr("Primary Hotkey")))
+            .child(heading(tr("Alternate Hotkey"))),
+    )
+}
+
+fn guide_matches(query: &str, heading: &str, title: &str, keys: &[String]) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let row = format!("{heading} {title} {}", keys.join(" ")).to_lowercase();
+    // Match literal command names before interpreting "control" as Ctrl.
+    row.contains(query)
+        || (query.contains("command") || query.contains("control"))
+            && row.contains(&query.replace("command", "cmd").replace("control", "ctrl"))
+}
+
+fn guide_slot(key: String) -> Div {
+    let empty = key == tr("Unassigned");
+    div()
+        .rounded_md()
+        .text_size(px(12.))
+        .text_center()
+        .whitespace_normal()
+        .px_2()
+        .py(px(3.))
+        .bg(color(PANEL))
+        .when(empty, |slot| slot.text_color(color(MUTED)))
+        .child(key)
+}
+
 pub(super) struct Guide {
     pub parent: Option<Box<Dialog>>,
     previous: Option<FocusHandle>,
@@ -328,28 +392,27 @@ impl Desktop {
     }
 
     pub(super) fn shortcut_guide(&self, guide: &Guide, cx: &Context<Self>) -> Div {
-        let query = guide
-            .filter
-            .read(cx)
-            .as_str()
-            .trim()
-            .to_lowercase()
-            .replace("command", "cmd")
-            .replace("control", "ctrl");
+        let query = guide.filter.read(cx).as_str().trim().to_lowercase();
         let panel = div().flex().flex_col().gap_1().child(input(
             "shortcut-query",
             &guide.filter,
             tr("Search commands or keys…"),
         ));
-        let mut rows = Vec::new();
-        let mut add_keys = |group: &'static str, title: &str, keys: Vec<String>| {
-            let group = tr(group);
-            let title = tr(title);
-            if format!("{group} {title} {}", keys.join(" "))
-                .to_lowercase()
-                .contains(&query)
-            {
-                rows.push((group, title.to_owned(), keys));
+        let mut groups: Vec<(&str, Vec<Div>)> = Vec::new();
+        let mut add_keys = |group: &'static str, title: String, keys: Vec<String>| {
+            let heading = tr(group);
+            if !guide_matches(&query, heading, &title, &keys) {
+                return;
+            }
+            let mut slots = keys.into_iter().map(guide_slot);
+            let row = hotkey_row()
+                .child(hotkey_column().child(title))
+                .child(hotkey_column().children(slots.next()))
+                .child(hotkey_column().flex().flex_col().gap_1().children(slots));
+            if let Some((_, rows)) = groups.iter_mut().find(|(name, _)| *name == group) {
+                rows.push(row);
+            } else {
+                groups.push((group, vec![row]));
             }
         };
         for binding in COMMANDS {
@@ -362,20 +425,19 @@ impl Desktop {
             if let Some(seconds) = duration {
                 title.push_str(&format!(" · {seconds}s"));
             }
-            add_keys(binding.group, &title, binding.labels(&self.settings));
+            add_keys(binding.group, title, binding.labels(&self.settings));
         }
+        // Fixed controls have no editable slots. Keep distinct actions on their
+        // own rows so, for example, Shift+Tab is never an alias for Tab.
         let mut add = |group, title: &str, keys: &[&str]| {
             add_keys(
                 group,
-                title,
+                tr(title).to_owned(),
                 keys.iter().map(|key| (*key).to_owned()).collect(),
             );
         };
-        add(
-            "Navigation",
-            "Next / previous control",
-            &["Tab / Shift+Tab"],
-        );
+        add("Navigation", "Next control", &["Tab"]);
+        add("Navigation", "Previous control", &["Shift+Tab"]);
         add("Navigation", "Close, cancel or clear search", &["Esc"]);
         add("Navigation", "Back from a reference", &["Backspace"]);
         let (submit, newline) = if self.settings.shift_submits {
@@ -385,11 +447,8 @@ impl Desktop {
         };
         add("Editing", "Save transcript edit", &[submit]);
         add("Editing", "Insert a line break", &[newline]);
-        add(
-            "Editing",
-            "Next / previous match in Find",
-            &["Enter / Shift+Enter"],
-        );
+        add("Editing", "Next match in Find", &["Enter"]);
+        add("Editing", "Previous match in Find", &["Shift+Enter"]);
         add("Editing", "Extend Multi-Select range", &["Shift+Arrow"]);
         add(
             "Editing",
@@ -397,11 +456,9 @@ impl Desktop {
             &[chords("Cmd+Enter", "Ctrl+Enter")],
         );
         add("Editing", "Select all text", &[chords("Cmd+A", "Ctrl+A")]);
-        add(
-            "Editing",
-            "Cut / copy / paste",
-            &[chords("Cmd+X / C / V", "Ctrl+X / C / V")],
-        );
+        add("Editing", "Cut", &[chords("Cmd+X", "Ctrl+X")]);
+        add("Editing", "Copy", &[chords("Cmd+C", "Ctrl+C")]);
+        add("Editing", "Paste", &[chords("Cmd+V", "Ctrl+V")]);
         for group in ["Editing", "In-person table"] {
             add(group, "Undo", &[chords("Cmd+Z", "Ctrl+Z")]);
             add(
@@ -416,55 +473,31 @@ impl Desktop {
         }
         add("Editing", "Undo typing", &[chords("Cmd+Z", "Ctrl+Z")]);
         add("Dropdowns", "Open / choose", &["Enter"]);
-        add(
-            "Dropdowns",
-            "Filter actors / shorten filter",
-            &[tr("Type / Backspace")],
-        );
-        add(
-            "Dropdowns",
-            "Navigate",
-            &[tr("↑ / ↓   ·   Home / End   ·   Page Up / Down")],
-        );
-        add(
-            "Dropdowns",
-            "Session / move to Bin",
-            &[tr("← / → then Enter")],
-        );
-        if rows.is_empty() {
+        add("Dropdowns", "Filter actors", &[tr("Type")]);
+        add("Dropdowns", "Shorten filter", &["Backspace"]);
+        add("Dropdowns", "Previous option", &["↑"]);
+        add("Dropdowns", "Next option", &["↓"]);
+        add("Dropdowns", "First option", &[tr("Home")]);
+        add("Dropdowns", "Last option", &[tr("End")]);
+        add("Dropdowns", "Scroll up a page", &[tr("Page Up")]);
+        add("Dropdowns", "Scroll down a page", &[tr("Page Down")]);
+        add("Dropdowns", "Select session", &[tr("← then Enter")]);
+        add("Dropdowns", "Move to Bin", &[tr("→ then Enter")]);
+        if groups.is_empty() {
             return panel.child(label(tr("No matching shortcuts.")));
         }
-        let mut section = "";
-        let mut list = div()
+        let list = div()
             .id(SharedString::from(format!("shortcut-list-{query}")))
-            .h(px(322.))
+            .h(px(352.))
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap_1();
-        for (group, title, keys) in rows {
-            if section != group {
-                section = group;
-                list = list.child(label(group).text_color(color(ACCENT)).mt_2().flex_none());
-            }
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().child(title))
-                    .children(keys.into_iter().map(|key| {
-                        div()
-                            .bg(color(BACKGROUND))
-                            .text_size(px(12.))
-                            .rounded_md()
-                            .px_2()
-                            .py(px(3.))
-                            .child(key)
-                    })),
+            .gap_2()
+            .children(
+                groups
+                    .into_iter()
+                    .map(|(name, rows)| hotkey_group(tr(name), false).children(rows)),
             );
-        }
         panel.child(list)
     }
 
@@ -542,10 +575,8 @@ impl Desktop {
         let chord = binding.slot(draft, slot);
         let caption = if recording {
             tr("Press a key…").to_owned()
-        } else if chord.is_empty() {
-            tr("Unassigned").to_owned()
         } else {
-            key_label(chord)
+            slot_label(chord)
         };
         let column = if slot == 0 {
             tr("Primary Hotkey")
@@ -580,26 +611,24 @@ impl Desktop {
                         }
                     })),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(23.))
-                    .when(chord != binding.default_slot(slot), |cell| {
-                        cell.child(
-                            tool_button(("reset-hotkey", id), "refresh.svg", tr("Reset"))
-                                .aria_label(format!("{} · {name}", tr("Reset")))
-                                .on_click(cx.listener(move |v, _, _, cx| {
-                                    if let Some(Dialog::Settings {
-                                        draft, recorder, ..
-                                    }) = &mut v.dialog
-                                    {
-                                        recorder.apply(target, draft, Ok(None));
-                                        cx.notify();
-                                    }
-                                })),
-                        )
-                    }),
-            )
+            .child(div().flex_none().w(px(RESET_WIDTH)).when(
+                chord != binding.default_slot(slot),
+                |cell| {
+                    cell.child(
+                        tool_button(("reset-hotkey", id), "refresh.svg", tr("Reset"))
+                            .aria_label(format!("{} · {name}", tr("Reset")))
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                if let Some(Dialog::Settings {
+                                    draft, recorder, ..
+                                }) = &mut v.dialog
+                                {
+                                    recorder.apply(target, draft, Ok(None));
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                },
+            ))
     }
 
     pub(super) fn hotkey_settings(
@@ -639,35 +668,15 @@ impl Desktop {
         );
         let mut groups = COMMANDS.iter().enumerate().peekable();
         while let Some(&(_, first)) = groups.peek() {
-            let column = || div().min_w_0().flex_1();
-            let row = || div().flex().flex_none().items_center().gap_2();
-            let heading = |title| {
-                column()
-                    .flex()
-                    .gap_1()
-                    .child(label(title).flex_1().text_center().whitespace_normal())
-                    .child(div().flex_none().w(px(23.)))
-            };
-            let mut group = setting_group(
-                row()
-                    .child(column().child(tr(first.group)))
-                    .child(heading(tr("Primary Hotkey")))
-                    .child(heading(tr("Alternate Hotkey"))),
-            );
+            let mut group = hotkey_group(tr(first.group), true);
             while let Some((index, binding)) = groups.next_if(|(_, b)| b.group == first.group) {
-                // Some platforms ship two alternates for Help or Home/End.
-                let slots = binding
-                    .defaults()
-                    .split(' ')
-                    .count()
-                    .max(binding.assigned(draft).split(' ').count())
-                    .max(2);
+                let slots = binding.slot_count(draft);
                 let cell = |slot| self.hotkey_cell(index, slot, draft, recorder, cx);
-                let row = row()
-                    .child(column().whitespace_normal().child(tr(binding.title)))
-                    .child(column().child(cell(0)))
+                let row = hotkey_row()
+                    .child(hotkey_column().child(tr(binding.title)))
+                    .child(hotkey_column().child(cell(0)))
                     .child(
-                        column()
+                        hotkey_column()
                             .flex()
                             .flex_col()
                             .gap_1()
@@ -894,6 +903,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn guide_finds_action_names_and_alternate_keys() {
+        assert!(guide_matches(
+            "next control",
+            "Navigation",
+            "Next control",
+            &["Tab".into()]
+        ));
+        let keys = ["Cmd+G".into(), "F3".into()];
+        for query in ["workspace", "next match", "command+g", "f3"] {
+            assert!(guide_matches(query, "Workspace", "Next match", &keys));
+        }
+        assert!(guide_matches(
+            "control+h",
+            "Workspace",
+            "Find and Replace",
+            &["Ctrl+Shift+F".into(), "Ctrl+H".into()]
+        ));
+        assert!(!guide_matches("f4", "Workspace", "Next match", &keys));
+    }
+
+    #[test]
     fn editing_shortcuts_keep_jump_aliases_and_existing_assignments() {
         let mut settings = Settings::default();
         for key in ["j", chords("cmd-shift-j", "ctrl-shift-j")] {
@@ -968,6 +998,7 @@ mod tests {
         let mut saved: Settings =
             serde_json::from_value(serde_json::to_value(&draft).expect("serializable settings"))
                 .expect("serializable settings");
+        assert_eq!(binding.labels(&saved), [tr("Unassigned"), "F8"]);
         assert_eq!(binding.slot(&saved, 0), "");
         assert_eq!(binding.slot(&saved, 1), "f8");
         assert_eq!(
@@ -987,6 +1018,7 @@ mod tests {
         let help = resolve(&draft, "f8").expect("saved help");
         assert_eq!(help.command, Command::Help);
         assert_eq!(help.slot(&draft, 1), "");
+        assert_eq!(&help.labels(&draft)[..2], ["F8", tr("Unassigned")]);
         assert!(resolve(&draft, "f1").is_none());
         let play = resolve(&draft, "space").expect("playback");
         play.set(&mut draft, 1, Some("f7")).expect("add alternate");
@@ -1012,6 +1044,11 @@ mod tests {
         binding
             .set(&mut draft, 2, Some("f8"))
             .expect("replace second alternate");
+        let labels = binding.labels(&draft);
+        assert_eq!(labels.len(), 3);
+        assert_eq!(labels[0], key_label(binding.default_slot(0)));
+        assert_eq!(labels[1], tr("Unassigned"));
+        assert_eq!(labels[2], "F8");
         assert!(resolve(&draft, third).is_none());
         assert_eq!(
             resolve(&draft, "f8").expect("new key").command,
