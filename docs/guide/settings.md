@@ -15,13 +15,32 @@ Use the cog in the top bar. Save the draft to keep your choices. Keychain action
 
 Both devices initially follow the system defaults. The output selector changes playback inside Power Word Quill. Change Discord’s output in Discord itself. A campaign’s [in-person array](table.md) has its own input choice.
 
-Use the bundled English model or choose a compatible Whisper model file. The interface language is independent of transcription. Keep acceleration on **Auto** unless you need to test a specific compiled backend. [Probe the available devices](../platforms/probes.md).
+[![Audio device, ZIP mix format and playback settings](../images/audio.png)](../images/audio.png)
 
-Choose [Live, Deferred or Hybrid](record.md#choose-when-to-transcribe). The optional **Rewhisper model** file applies to single-entry and batch Rewhisper, including Hybrid’s second pass. Leave it blank to reuse the primary model. A larger compatible model is optional and can increase memory use and processing time.
+Choose [Live, Deferred or Hybrid](record.md#choose-when-to-transcribe). Keep acceleration on **Auto** unless you need to test a specific compiled backend. [Probe the available devices](../platforms/probes.md).
+
+### Whisper models
+
+**Whisper model** handles initial transcription, including Deferred. **Rewhisper model** handles individual entries, batches and the second pass in Hybrid. It defaults to **Use primary model**. To keep live capture light, try Small for the first pass and a larger model for review.
+
+[![Audio settings showing the two model pickers, file controls and optional downloads](../images/whisper-models.png)](../images/whisper-models.png)
+
+| Preset | whisper.cpp weights | Download (rounded up) |
+| --- | --- | ---: |
+| Small (bundled) | `small.en-q5_1` | 191 MB |
+| Medium | `medium.en-q5_0` | 540 MB |
+| Turbo | `large-v3-turbo-q5_0` | 575 MB |
+| Large | `large-v3-q5_0` | 1,082 MB |
+
+The sizes refer to files. Memory use depends on the model and acceleration backend. PWQ decodes in English, including with the multilingual Turbo and Large weights. The interface language is independent of transcription.
+
+- Selecting a preset marked **Download** contacts [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp) for that file. No recording or transcript is sent. Click **×** during the download to cancel. PWQ checks the size and SHA-256 before making the model available to both selectors. Completed downloads stay in the device’s local app data under `power-word-quill/models`, even if you cancel the settings draft.
+- **Choose file…** accepts your own whisper.cpp GGML model. Hover over the filename for its full path. Click **×** to restore the dropdown. The original file stays on disk.
+- Click **Save changes** to keep your choices. To install offline, [bundle additional models at build time](../development/build.md#bundle-extra-whisper-models-for-offline-use).
+
+### Input processing
 
 Microphone and Discord have separate sensitivity controls. Start at 100% and raise sensitivity for quiet voices or lower it for background sounds. Try the high-pass filter for low rumble, the noise gate for steady background noise, automatic gain for uneven levels or normalization for quiet passages. Microphone echo suppression uses the Discord track. These filters are off by default. They affect transcription input and leave the recordings intact. If clipping warnings appear, lower the input level at the source.
-
-[![Audio settings. Set the input, playback output, export mix and Whisper options.](../images/audio.png)](../images/audio.png)
 
 **Settings → Audio → ZIP mix format** sets the portable mix format for new sessions. The default is AIFF on macOS and MP3 elsewhere. Power Word Quill generates the mix during ZIP export, independently of playback volume. If encoding is unavailable, the ZIP includes a WAV mix. Export needs temporary disk space on the destination volume. macOS bundles FFmpeg. Linux and Windows use the FFmpeg installation described below.
 

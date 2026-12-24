@@ -14,7 +14,7 @@
 
 [Transcribe live, after recording, or both](docs/guide/record.md#choose-when-to-transcribe). Use the [waveform](docs/guide/playback.md#edit-on-the-waveform) to replay a word, split dialogue or review a passage.
 
-The bundled Whisper model transcribes English locally. Recording, search and the local review queue work without an AI provider. The [optional assistant](docs/assistant/overview.md) can send selected campaign context to a provider you choose.
+The bundled Small Whisper model transcribes English locally. [Choose Medium, Turbo, Large or your own model](docs/guide/settings.md#whisper-models) for transcription or a separate review pass. Recording, search and the local review queue work without an AI provider. The [optional assistant](docs/assistant/overview.md) can send selected campaign context to a provider you choose.
 
 ## Find the details that matter
 

@@ -113,6 +113,10 @@ pub struct Settings {
     pub custom_theme: CustomTheme,
     pub root: PathBuf,
     pub model: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_preset: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_model_preset: Option<String>,
     pub transcription_mode: TranscriptionMode,
     pub review_model: PathBuf,
     pub whisper_vaults: BTreeMap<Uuid, PathBuf>,
@@ -137,6 +141,29 @@ pub struct Settings {
     pub playback_forward: u64,
     pub playback_backward: u64,
     pub waveform_debounce_ms: u64,
+}
+
+// CALL_NOTES_MODEL preserves the Nix/development default. Optional models
+// live alongside the packaged executable or in device-local app data.
+pub fn installed_model(model: &quill_core::models::Model) -> Option<PathBuf> {
+    if model == &quill_core::models::presets()[0]
+        && let Some(path) = std::env::var_os("CALL_NOTES_MODEL")
+            .map(PathBuf::from)
+            .filter(|path| path.is_file())
+    {
+        return Some(path);
+    }
+    let directory = if cfg!(target_os = "macos") {
+        "../Resources"
+    } else {
+        "models"
+    };
+    crate::media::packaged_file(&format!("{directory}/{}", model.file)).or_else(|| {
+        model.local_path().filter(|path| {
+            path.metadata()
+                .is_ok_and(|m| m.is_file() && m.len() == model.bytes)
+        })
+    })
 }
 
 impl Settings {
@@ -175,6 +202,8 @@ impl Default for Settings {
                     campaigns::default_root().unwrap_or_else(|_| PathBuf::from("Transcripts"))
                 }),
             model: PathBuf::new(),
+            model_preset: None,
+            review_model_preset: None,
             transcription_mode: TranscriptionMode::Live,
             review_model: PathBuf::new(),
             whisper_vaults: BTreeMap::new(),
@@ -276,19 +305,33 @@ impl Settings {
     }
 
     pub fn resolve_model(&mut self) {
-        if self.model.as_os_str().is_empty() || !self.model.is_file() {
-            let relative = if cfg!(target_os = "macos") {
-                "../Resources/ggml-small.en-q5_1.bin"
-            } else {
-                "models/ggml-small.en-q5_1.bin"
-            };
-            if let Some(path) = std::env::var_os("CALL_NOTES_MODEL")
-                .map(PathBuf::from)
-                .filter(|p| p.is_file())
-                .or_else(|| crate::media::packaged_file(relative))
-            {
+        self.resolve_presets(installed_model);
+    }
+
+    // Re-resolve names after an upgrade moves the executable (notably Nix).
+    // Never infer a preset from a user file's basename.
+    fn resolve_presets(
+        &mut self,
+        installed: impl Fn(&quill_core::models::Model) -> Option<PathBuf>,
+    ) {
+        let presets = quill_core::models::presets();
+        let locate = |name: &str| {
+            presets
+                .iter()
+                .find(|model| model.name == name)
+                .and_then(&installed)
+        };
+        if let Some(name) = &self.model_preset {
+            if let Some(path) = locate(name) {
                 self.model = path;
             }
+        } else if !self.model.is_file()
+            && let Some(path) = installed(&presets[0])
+        {
+            self.model = path;
+        }
+        if let Some(path) = self.review_model_preset.as_deref().and_then(locate) {
+            self.review_model = path;
         }
     }
 
@@ -1578,6 +1621,27 @@ mod tests {
             root.path().canonicalize()?.join(a.to_string())
         );
         assert_eq!(loaded.last_campaign, Some(a));
+        Ok(())
+    }
+
+    #[test]
+    fn whisper_presets_follow_the_package_but_custom_files_keep_their_paths() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let mut settings: Settings = serde_json::from_value(json!({
+            "model": "old/medium.bin", "modelPreset":"Medium",
+            "reviewModel":"old/turbo.bin", "reviewModelPreset":"Turbo"
+        }))?;
+        let installed = |model: &quill_core::models::Model| Some(dir.path().join(&model.file));
+        settings.resolve_presets(installed);
+        let presets = quill_core::models::presets();
+        assert_eq!(settings.model, dir.path().join(&presets[1].file));
+        assert_eq!(settings.review_model(), dir.path().join(&presets[2].file));
+        let custom = dir.path().join(&presets[3].file);
+        fs::write(&custom, b"custom")?;
+        let mut legacy: Settings = serde_json::from_value(json!({"model":custom}))?;
+        legacy.resolve_presets(|_| Some(dir.path().join("other.bin")));
+        assert_eq!(legacy.model, custom);
+        assert_eq!(legacy.review_model(), custom);
         Ok(())
     }
 

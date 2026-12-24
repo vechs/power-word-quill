@@ -27,6 +27,7 @@ pub mod classification;
 pub mod foundry;
 pub mod health;
 pub mod intelligence;
+pub mod models;
 pub mod obsidian;
 pub mod processing;
 /// Reference document import and citation lookup.

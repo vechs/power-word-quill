@@ -11,6 +11,7 @@ mod health;
 mod learning;
 mod magic;
 pub(crate) use magic::init_motion;
+mod models;
 mod navigation;
 mod palette;
 #[cfg(target_os = "macos")]
@@ -97,6 +98,7 @@ enum Menu {
     EditCampaign,
     Codec,
     Acceleration,
+    WhisperModel(PathTarget),
     SubmitKey,
     Sessions,
     SavedSearches,
@@ -177,8 +179,8 @@ enum Dialog {
         page: SettingsPage,
         recorder: shortcuts::Recorder,
         root: Field,
-        model: Field,
-        review_model: Field,
+        model: models::ModelChoice,
+        review_model: models::ModelChoice,
         ignored: Field,
         forward: Field,
         assistant_model: Field,
@@ -1514,8 +1516,8 @@ impl Desktop {
             page,
             recorder: Default::default(),
             root: field(self.settings.root.to_string_lossy(), cx),
-            model: field(self.settings.model.to_string_lossy(), cx),
-            review_model: field(self.settings.review_model.to_string_lossy(), cx),
+            model: models::ModelChoice::new(&self.settings.model, true, cx),
+            review_model: models::ModelChoice::new(&self.settings.review_model, false, cx),
             ignored: field("", cx),
             assistant_model: field(self.settings.assistant_model.clone(), cx),
             local_ports,
@@ -1563,8 +1565,13 @@ impl Desktop {
         };
         let mut settings = Settings::clone(draft);
         let root = PathBuf::from(root.read(cx).as_str().trim());
-        let model = PathBuf::from(model.read(cx).as_str().trim());
-        settings.review_model = PathBuf::from(review_model.read(cx).as_str().trim());
+        if model.busy() || review_model.busy() {
+            self.error = Some(tr("Wait for the model download or cancel it before saving.").into());
+            cx.notify();
+            return;
+        }
+        (settings.model, settings.model_preset) = model.selection(cx);
+        (settings.review_model, settings.review_model_preset) = review_model.selection(cx);
         let ignored = ignored.read(cx).as_str().trim();
         if !ignored.is_empty()
             && !settings
@@ -1610,7 +1617,7 @@ impl Desktop {
             if !root.is_absolute() {
                 return Err(io::Error::other(tr("Use an absolute transcripts path.")).into());
             }
-            if [&model, &settings.review_model]
+            if [&settings.model, &settings.review_model]
                 .iter()
                 .any(|p| !p.as_os_str().is_empty() && !p.is_file())
             {
@@ -1642,7 +1649,6 @@ impl Desktop {
                 }
             }
             settings.root = root;
-            settings.model = model;
             settings.save()?;
             settings.resolve_model();
             Ok(settings)

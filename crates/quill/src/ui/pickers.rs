@@ -802,6 +802,46 @@ impl Desktop {
                     );
                 }
             }
+            Menu::WhisperModel(target) => {
+                let target = *target;
+                let Some(Dialog::Settings {
+                    model,
+                    review_model,
+                    ..
+                }) = &self.dialog
+                else {
+                    return choices;
+                };
+                let selected = if target == PathTarget::ReviewModel {
+                    choices.push(
+                        Choice::new(tr("Use primary model"), move |v, _, cx| {
+                            v.select_model(target, None, cx)
+                        })
+                        .current(review_model.preset.is_none()),
+                    );
+                    review_model.preset
+                } else {
+                    model.preset
+                };
+                for preset in quill_core::models::presets() {
+                    let title = if store::installed_model(preset).is_some() {
+                        preset.name.clone()
+                    } else {
+                        crate::i18n::tr_format!(
+                            "{} · Download {} MB",
+                            [],
+                            preset.name,
+                            preset.bytes.div_ceil(1_000_000)
+                        )
+                    };
+                    choices.push(
+                        Choice::new(title, move |v, _, cx| {
+                            v.select_model(target, Some(preset), cx)
+                        })
+                        .current(selected == Some(preset)),
+                    );
+                }
+            }
             Menu::Codec | Menu::Acceleration | Menu::SubmitKey => {
                 let Some(Dialog::Settings { draft, .. }) = &self.dialog else {
                     return choices;

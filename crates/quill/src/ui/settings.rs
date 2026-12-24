@@ -68,8 +68,8 @@ impl PathTarget {
         match (self, dialog) {
             (Self::Vault, Dialog::Campaign { vault, .. }) => Some(vault),
             (Self::Transcripts, Dialog::Settings { root, .. }) => Some(root),
-            (Self::Model, Dialog::Settings { model, .. }) => Some(model),
-            (Self::ReviewModel, Dialog::Settings { review_model, .. }) => Some(review_model),
+            (Self::Model, Dialog::Settings { model, .. }) => Some(&model.file),
+            (Self::ReviewModel, Dialog::Settings { review_model, .. }) => Some(&review_model.file),
             _ => None,
         }
     }
@@ -167,7 +167,7 @@ impl Desktop {
         }
     }
 
-    fn choose_path(&self, target: PathTarget, cx: &Context<Self>) {
+    pub(super) fn choose_path(&self, target: PathTarget, cx: &Context<Self>) {
         let Some(field) = self.dialog.as_ref().and_then(|d| target.field(d)) else {
             return;
         };
@@ -224,25 +224,9 @@ impl Desktop {
                 tr("Optional vault folder"),
                 tr("Choose folder…"),
             ),
-            PathTarget::ReviewModel => (
-                "review-model-path",
-                tr("Use primary model"),
-                tr("Choose file…"),
-            ),
-            PathTarget::Model => (
-                "model-path",
-                tr("Bundled Whisper model"),
-                tr("Choose file…"),
-            ),
+            PathTarget::Model | PathTarget::ReviewModel => unreachable!("model picker is separate"),
         };
         let clear = value.clone();
-        let browse = if target == PathTarget::ReviewModel {
-            "browse-review-model"
-        } else if target == PathTarget::Model {
-            "browse-model"
-        } else {
-            "browse-folder"
-        };
         div()
             .flex()
             .items_center()
@@ -256,30 +240,16 @@ impl Desktop {
                 }
             }))
             .child(
-                action_button(browse, "folder.svg", title)
+                action_button("browse-folder", "folder.svg", title)
                     .on_click(cx.listener(move |v, _, _, cx| v.choose_path(target, cx))),
             )
             .when(target != PathTarget::Transcripts, |row| {
                 row.child(
-                    tool_button(
-                        if target == PathTarget::ReviewModel {
-                            "clear-review-model"
-                        } else {
-                            "clear-path"
-                        },
-                        "close.svg",
-                        if target == PathTarget::Vault {
-                            tr("Disconnect vault on save")
-                        } else if target == PathTarget::ReviewModel {
-                            tr("Use primary model")
-                        } else {
-                            tr("Use the bundled model")
-                        },
-                    )
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        clear.update(cx, |f, cx| f.emplace("", cx));
-                        cx.notify();
-                    })),
+                    tool_button("clear-path", "close.svg", tr("Disconnect vault on save"))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            clear.update(cx, |f, cx| f.emplace("", cx));
+                            cx.notify();
+                        })),
                 )
             })
     }
@@ -681,9 +651,8 @@ impl Desktop {
                                 cx,
                             ),
                         ))
-                        .child(self.path_row(PathTarget::Model, model, cx))
-                        .child(label(tr("Rewhisper model")))
-                        .child(self.path_row(PathTarget::ReviewModel, review_model, cx)),
+                        .child(setting_row(tr("Whisper model"), self.model_row(PathTarget::Model, model, cx)))
+                        .child(setting_row(tr("Rewhisper model"), self.model_row(PathTarget::ReviewModel, review_model, cx))),
                 )
                 .child(self.inference_filters(draft, true, cx))
                 .child(self.inference_filters(draft, false, cx)),
