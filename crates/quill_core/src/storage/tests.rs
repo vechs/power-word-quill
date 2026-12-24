@@ -109,6 +109,16 @@ fn scoped_refresh_preserves_manual_order_and_metadata_across_bin_moves() -> Stor
         let index = Index::open_session(folder, a)?;
         assert_eq!(index.sessions()?[0]["name"], "Voyage");
         assert_eq!(index.load(None)?.len(), 2);
+        let rows = index.directory()?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].id, rows[1].id), (first, manual));
+        assert_eq!(index.binned_entries()?, index.page(None, 0, 1)?);
+        let mut dialogue = Vec::new();
+        index.visit_dialogue(|session, id, text| {
+            dialogue.push((session, id, text.to_owned()));
+            Ok(())
+        })?;
+        assert_eq!(dialogue, vec![(a, manual, "harbour".to_owned())]);
         let q = Query::parse("has:highlight colour:red").expect("query");
         assert_eq!(
             index.candidates(&q, None, None)?,
@@ -123,6 +133,19 @@ fn scoped_refresh_preserves_manual_order_and_metadata_across_bin_moves() -> Stor
         assert_eq!(visible[0]["id"], json!(manual));
     }
     check(folder)?;
+    {
+        let index = Index::snapshot(folder)?;
+        let rows = index.directory()?;
+        // The insertion follows its anchor despite the later timestamp.
+        assert_eq!(rows[1].id, manual);
+        assert_eq!(rows[2].session, b);
+        assert_eq!(index.binned_entries()?, index.page(None, 0, 1)?);
+        let page = index.page(None, 0, 2)?;
+        assert_eq!(
+            index.entries_by_id(&[manual, first, manual])?,
+            vec![page[1].clone(), page[0].clone(), page[1].clone()]
+        );
+    }
     archive::write_json(&package.join("removed-entries.json"), &json!([first]))?;
     check(folder)?;
     archive::move_session(folder, a, true)?;
@@ -190,6 +213,7 @@ fn legacy_merges_fall_back_only_when_cross_session_inference_is_required() -> St
     line["audioSessionID"] = json!(source);
     archive::append_line(folder, merged, &line)?;
     assert!(Index::open(folder).is_err());
+    assert!(Index::snapshot(folder).is_err());
     assert_eq!(load(folder, None)?, archive::load(folder)?);
     assert_eq!(Index::open_session(folder, merged)?.load(None)?, vec![line]);
     Ok(())
@@ -227,4 +251,122 @@ fn growth_leaves_previous_sessions_and_existing_speech_rows_in_place() -> Storag
         &json!({"lineID":first,"record":{"seq":3,"type":"correction","ref":1,"actor":"Mara"}}),
     )?;
     check(folder)
+}
+
+#[test]
+fn directory_keeps_audio_identity_merge_membership_and_turns() -> StorageResult<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path();
+    let sid = Uuid::new_v4();
+    let origin = Uuid::new_v4();
+    let audio = Uuid::new_v4();
+    let path = archive::prepare_package(folder, sid)?.join("feed-journal.jsonl");
+    let ids = [(); 6].map(|()| Uuid::new_v4());
+    for (i, id) in ids.iter().enumerate() {
+        let mut entry = speech(sid, *id, i + 1, 100 + i as i64);
+        let line = &mut entry["line"];
+        line["sessionStart"] = json!(88.5);
+        match i {
+            0 => {
+                line["originLineID"] = json!(origin);
+                line["audioSessionID"] = json!(audio);
+                line["recordingOffset"] = json!(3.25);
+            }
+            1 => line["actor"] = json!("Mira"),
+            2 => line["speaker"] = json!("Robin"),
+            3 => {
+                line["source"] = json!("Foundry");
+                line["foundry"] = json!({"kind":"round"});
+            }
+            _ => {}
+        }
+        append(&path, &entry)?;
+    }
+    append(
+        &path,
+        &json!({"lineID":ids[0],"record":{"type":"correction","seq":7,"ref":1,"merged_refs":[6],"merged_duration_ms":4200}}),
+    )?;
+    let index = Index::open(folder)?;
+    let rows = index.directory()?;
+    assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), ids[..5]);
+    assert_eq!(rows[0].session, sid);
+    assert_eq!(rows[0].session_start, 88.5);
+    assert_eq!(rows[0].time, 100.);
+    assert_eq!(rows[0].audio_session_id, Some(audio));
+    assert_eq!(rows[0].recording_offset, Some(3.25));
+    assert_eq!(rows[0].duration_ms, Some(4200));
+    assert_eq!(rows[0].origin_line_id, Some(origin));
+    assert_eq!(rows[0].absorbed_ids, vec![ids[5]]);
+    assert_ne!(rows[0].panel, rows[1].panel);
+    assert_ne!(rows[0].panel, rows[2].panel);
+    assert_eq!(rows[0].panel, rows[4].panel);
+    assert!(!rows[0].foundry && rows[0].discord);
+    assert!(rows[3].foundry && !rows[3].discord);
+    assert_eq!(index.entries_by_id(&ids[..5])?, index.page(None, 0, 5)?);
+    assert!(index.entries_by_id(&ids).is_err());
+    let mut dialogue = Vec::new();
+    index.visit_dialogue(|_, id, _| {
+        dialogue.push(id);
+        Ok(())
+    })?;
+    assert_eq!(dialogue, vec![ids[0], ids[1], ids[2], ids[4]]);
+    Ok(())
+}
+
+#[test]
+fn snapshot_is_read_only_and_keeps_revisions_with_their_rows() -> StorageResult<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path();
+    let db = folder.join(DATABASE);
+    assert!(Index::snapshot(folder).is_err());
+    assert!(!db.exists());
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let path = archive::prepare_package(folder, a)?.join("feed-journal.jsonl");
+    append(&path, &speech(a, id, 1, 0))?;
+    archive::append_line(folder, b, &speech(b, other, 1, 1)["line"])?;
+    let original = Index::open(folder)?.revisions()?;
+    append(
+        &path,
+        &json!({"lineID":id,"record":{"type":"correction","ref":1,"seq":2,"actor":"Mira"}}),
+    )?;
+    {
+        let snapshot = Index::snapshot(folder)?;
+        assert!(snapshot.conn.execute("DELETE FROM sessions", []).is_err());
+        assert_eq!(snapshot.revisions()?, original);
+        assert!(snapshot.entries_by_id(&[id])?[0]["actor"].is_null());
+        assert!(snapshot.entries_by_id(&[])?.is_empty());
+    }
+    {
+        let index = Index::open_session(folder, a)?;
+        assert_eq!(index.directory()?.len(), 1);
+        assert!(index.entries_by_id(&[id, other]).is_err());
+    }
+    let snapshot = Index::snapshot(folder)?;
+    assert_ne!(snapshot.revisions()?, original);
+    assert_eq!(snapshot.entries_by_id(&[id])?[0]["actor"], "Mira");
+    Ok(())
+}
+
+#[test]
+fn upgrade_adds_paging_to_a_v1_cache_without_replaying() -> StorageResult<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path();
+    let session = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    archive::append_line(folder, session, &speech(session, id, 1, 7)["line"])?;
+    let expected = Index::open(folder)?.directory()?;
+    Connection::open(folder.join(DATABASE))?.execute_batch(
+        "DROP INDEX timeline; DROP INDEX binned; DROP INDEX needs_legacy_replay;
+         CREATE INDEX chronological ON entries(sort_time,session,position);
+         CREATE TRIGGER forbid_replay BEFORE DELETE ON sessions
+           BEGIN SELECT RAISE(ABORT,'unexpected replay'); END;
+         PRAGMA user_version=1;",
+    )?;
+    assert!(Index::snapshot(folder).is_err());
+    assert_eq!(Index::open(folder)?.directory()?, expected);
+    assert_eq!(Index::snapshot(folder)?.directory()?, expected);
+    Ok(())
 }

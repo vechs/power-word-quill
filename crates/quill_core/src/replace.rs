@@ -44,6 +44,23 @@ impl Matches {
         find: &str,
         match_case: bool,
     ) -> StorageResult<Self> {
+        Self::scan_with(find, match_case, |add| {
+            for (session, id, text) in entries {
+                add(session, id, text);
+            }
+            Ok(())
+        })
+    }
+
+    /// Stream borrowed dialogue from a cursor. Only matching rows are retained.
+    ///
+    /// # Errors
+    /// Fails on invalid search patterns or if the cursor cannot finish.
+    pub fn scan_with(
+        find: &str,
+        match_case: bool,
+        visit: impl FnOnce(&mut dyn FnMut(Uuid, Uuid, &str)) -> StorageResult<()>,
+    ) -> StorageResult<Self> {
         let mut result = Self::default();
         if find.is_empty() {
             return Ok(result);
@@ -51,7 +68,7 @@ impl Matches {
         let pattern = RegexBuilder::new(&regex::escape(find))
             .case_insensitive(!match_case)
             .build()?;
-        for (session, id, text) in entries {
+        visit(&mut |session, id, text| {
             let start = result.hits.len();
             let index = result.rows.len();
             result
@@ -65,7 +82,7 @@ impl Matches {
                     hits: start..result.hits.len(),
                 });
             }
-        }
+        })?;
         Ok(result)
     }
 
@@ -126,7 +143,9 @@ impl Matches {
                 continue;
             }
             if after.trim().is_empty() {
-                return Err(crate::invalid("A replacement would empty a transcript entry. Edit or bin that entry separately."));
+                return Err(crate::invalid(
+                    "A replacement would empty a transcript entry. Edit or bin that entry separately.",
+                ));
             }
             changes.push(Change {
                 session: row.session,
@@ -142,6 +161,15 @@ impl Matches {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_errors_discard_partial_replace_previews() {
+        let result = Matches::scan_with("lamp", false, |add| {
+            add(Uuid::nil(), Uuid::nil(), "Lamp");
+            Err(crate::invalid("interrupted scan"))
+        });
+        assert!(result.is_err());
+    }
 
     #[test]
     fn occurrences_are_literal_unicode_safe_and_consolidated() -> StorageResult<()> {

@@ -3,9 +3,15 @@
 use crate::{archive, invalid, timing::Word, StorageResult};
 use rusqlite::{params, Connection, ErrorCode, OpenFlags};
 use serde_json::Value;
-use std::{fs, path::Path, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use uuid::Uuid;
 
+mod paging;
+pub use paging::EntryHeader;
 mod search;
 mod sync;
 #[cfg(test)]
@@ -13,7 +19,7 @@ mod tests;
 
 const DATABASE: &str = "campaign.sqlite3";
 const APPLICATION: i64 = 0x50575149;
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 /// A read snapshot refreshed from the source files when opened. Keep it short-lived.
 /// An index opened for one session is restricted to that session.
@@ -26,6 +32,30 @@ impl std::fmt::Debug for Index {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Index").finish_non_exhaustive()
     }
+}
+
+fn database_path(folder: &Path) -> StorageResult<PathBuf> {
+    if folder.is_symlink() || !folder.is_dir() {
+        return Err(invalid("Unavailable campaign directory."));
+    }
+    let path = folder.canonicalize()?.join(DATABASE);
+    for name in [
+        DATABASE,
+        "campaign.sqlite3-journal",
+        "campaign.sqlite3-wal",
+        "campaign.sqlite3-shm",
+    ] {
+        if folder.join(name).is_symlink() {
+            return Err(invalid("Refusing a linked campaign index."));
+        }
+    }
+    Ok(path)
+}
+
+fn version(conn: &Connection) -> StorageResult<(i64, i64)> {
+    let app = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
+    let version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    Ok((app, version))
 }
 
 fn connect(path: &Path) -> StorageResult<Connection> {
@@ -41,8 +71,7 @@ fn connect(path: &Path) -> StorageResult<Connection> {
     conn.execute_batch(
         "PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA cache_size=-8192;",
     )?;
-    let app: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let (app, version) = version(&conn)?;
     if app == 0
         && version == 0
         && !conn
@@ -51,6 +80,7 @@ fn connect(path: &Path) -> StorageResult<Connection> {
     {
         let tx = conn.transaction()?;
         tx.execute_batch(include_str!("schema.sql"))?;
+        paging::install(&tx)?;
         tx.execute_batch(search::SCHEMA)?;
         tx.execute_batch(search::TRIGGERS)?;
         tx.pragma_update(None, "application_id", APPLICATION)?;
@@ -58,10 +88,29 @@ fn connect(path: &Path) -> StorageResult<Connection> {
         tx.commit()?;
     } else if app != APPLICATION || version > VERSION {
         return Err(invalid("Unrecognized campaign database. Using JSONL."));
+    } else if version == 1 {
+        // The journal projection did not change. Upgrade only the indexes.
+        let tx = conn.transaction()?;
+        tx.execute_batch("DROP INDEX IF EXISTS chronological")?;
+        paging::install(&tx)?;
+        tx.pragma_update(None, "user_version", VERSION)?;
+        tx.commit()?;
     } else if version != VERSION {
         return Err(invalid("Obsolete campaign index."));
     }
     Ok(conn)
+}
+
+fn decode(record: &rusqlite::Row<'_>, full: bool) -> StorageResult<Value> {
+    let mut row: Value = serde_json::from_str(record.get_ref(0)?.as_str()?)?;
+    if full {
+        if let Some(words) = record.get_ref(1)?.as_str_or_null()? {
+            row["words"] = serde_json::from_str(words)?;
+        }
+    } else if let Some(mean) = record.get::<_, Option<f64>>(1)? {
+        row["indexedConfidence"] = Value::from(mean);
+    }
+    Ok(row)
 }
 
 impl Index {
@@ -81,30 +130,43 @@ impl Index {
         Self::refresh(folder, Some(session))
     }
 
+    /// Pin the existing cache for a viewport read without scanning source files.
+    /// Compare [`Self::revisions`] against the directory's revisions before using
+    /// the result. Use [`Self::open`] to discover changes to source files.
+    ///
+    /// # Errors
+    /// Fails if the cache is missing, locked, obsolete or unreadable.
+    pub fn snapshot(folder: &Path) -> StorageResult<Self> {
+        let conn = Connection::open_with_flags(
+            database_path(folder)?,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        conn.busy_timeout(Duration::from_millis(250))?;
+        conn.execute_batch("PRAGMA trusted_schema=OFF;")?;
+        Self::pin(conn, None)
+    }
+
+    fn pin(conn: Connection, scope: Option<Uuid>) -> StorageResult<Self> {
+        // Pin the same snapshot for metadata, rows and candidate IDs.
+        conn.execute_batch("BEGIN DEFERRED")?;
+        if version(&conn)? != (APPLICATION, VERSION) {
+            return Err(invalid("Unavailable campaign index snapshot."));
+        }
+        if scope.is_none() && conn
+            .prepare("SELECT 1 FROM sessions WHERE json_extract(metadata,'$.inferOrigins')=1 LIMIT 1")?
+            .exists([])?
+        {
+            return Err(invalid("Legacy merged sessions require cross-session replay."));
+        }
+        Ok(Self { conn, scope })
+    }
+
     fn refresh(folder: &Path, scope: Option<Uuid>) -> StorageResult<Self> {
-        if folder.is_symlink() || !folder.is_dir() {
-            return Err(invalid("Unavailable campaign directory."));
-        }
-        let path = folder.canonicalize()?.join(DATABASE);
-        for name in [
-            DATABASE,
-            "campaign.sqlite3-journal",
-            "campaign.sqlite3-wal",
-            "campaign.sqlite3-shm",
-        ] {
-            if folder.join(name).is_symlink() {
-                return Err(invalid("Refusing a linked campaign index."));
-            }
-        }
+        let path = database_path(folder)?;
         let open = || -> StorageResult<Self> {
             let mut conn = connect(&path)?;
             sync::refresh(&mut conn, folder, scope)?;
-            // Pin the same snapshot for metadata, rows and candidate IDs.
-            conn.execute_batch("BEGIN DEFERRED; SELECT 1 FROM sessions LIMIT 1")?;
-            if scope.is_none() && conn.prepare("SELECT 1 FROM sessions WHERE json_extract(metadata,'$.inferOrigins')=1 LIMIT 1")?.exists([])? {
-                return Err(invalid("Legacy merged sessions require cross-session replay."));
-            }
-            Ok(Self { conn, scope })
+            Self::pin(conn, scope)
         };
         match open() {
             // Never replace an unrelated database or a busy writer's files.
@@ -244,15 +306,7 @@ impl Index {
         let mut stmt = self.conn.prepare(&sql)?;
         let mut rows = stmt.query(params![id, limit, i64::try_from(offset)?])?;
         while let Some(record) = rows.next()? {
-            let mut row: Value = serde_json::from_str(record.get_ref(0)?.as_str()?)?;
-            if full {
-                if let Some(words) = record.get_ref(1)?.as_str_or_null()? {
-                    row["words"] = serde_json::from_str(words)?;
-                }
-            } else if let Some(mean) = record.get::<_, Option<f64>>(1)? {
-                row["indexedConfidence"] = Value::from(mean);
-            }
-            visit(row)?;
+            visit(decode(record, full)?)?;
         }
         Ok(())
     }

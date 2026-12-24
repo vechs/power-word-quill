@@ -12,7 +12,6 @@ CREATE TABLE entries(
  text TEXT NOT NULL, confidence REAL, binned INTEGER NOT NULL,
  data TEXT NOT NULL, words TEXT, UNIQUE(session, position)
 );
-CREATE INDEX chronological ON entries(sort_time,session,position);
 CREATE TABLE highlights(
  session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
  line_id TEXT NOT NULL, colour INTEGER
