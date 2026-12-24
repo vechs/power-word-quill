@@ -21,6 +21,7 @@ mod permissions;
 mod pickers;
 mod playback;
 mod references;
+mod refresh;
 mod rename;
 mod replace;
 mod revisions;
@@ -351,6 +352,7 @@ pub struct Desktop {
     active: Option<Uuid>,
     session: Option<Uuid>,
     transcript: Option<Transcript>,
+    archive_load: Option<Uuid>,
     bin: Option<Transcript>,
     references: ReferenceLibrary,
     vault_scan: vault::Monitor,
@@ -400,6 +402,7 @@ pub struct Desktop {
     live: Option<ActiveRecording>,
     writer: store::LiveWriter,
     feeds: BTreeMap<Uuid, Library>,
+    feed_scans: BTreeSet<PathBuf>,
     player: Option<media::Player>,
     mixer: media::Mixer,
     gain_focus: [FocusHandle; 2],
@@ -616,6 +619,7 @@ impl Desktop {
             active: None,
             session: None,
             transcript: None,
+            archive_load: None,
             bin: None,
             references: ReferenceLibrary::default(),
             vault_scan: Default::default(),
@@ -665,6 +669,7 @@ impl Desktop {
             live: None,
             writer: Default::default(),
             feeds: BTreeMap::new(),
+            feed_scans: BTreeSet::new(),
             player: None,
             mixer: Default::default(),
             gain_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
@@ -716,7 +721,7 @@ impl Desktop {
 
     pub fn request_close(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         if self.live.is_none()
-            && self.feeds.is_empty()
+            && self.feeds_idle()
             && !self.chapters.busy()
             && !self.merging
             && !self.emptying_bin
@@ -738,7 +743,7 @@ impl Desktop {
                 if this
                     .read_with(cx, |view, _| {
                         view.live.is_none()
-                            && view.feeds.is_empty()
+                            && view.feeds_idle()
                             && !view.chapters.busy()
                             && !view.merging
                             && !view.emptying_bin
@@ -819,17 +824,7 @@ impl Desktop {
             self.update_vision_configuration();
             self.sync_assistant(cx);
             self.load_references(cx);
-            self.reload(cx);
-            self.ensure_recording(cx);
-            self.recover_audio(cx);
-            if let Some(library) = self.library() {
-                match library.recover_feeds() {
-                    Ok(ids) => self
-                        .feeds
-                        .extend(ids.into_iter().map(|id| (id, library.clone()))),
-                    Err(error) => self.error = Some(error.to_string()),
-                }
-            }
+            self.load_archive(cx);
         }
     }
 
@@ -847,12 +842,66 @@ impl Desktop {
             .unwrap_or_default();
     }
 
+    // Opening a campaign can require a complete index rebuild. Keep disk
+    // work off GPUI and reject late snapshots after a switch or local edit.
+    fn load_archive(&mut self, cx: &mut Context<Self>) {
+        self.recover_feeds(cx);
+        self.recover_audio(cx);
+        let Some(library) = self.library() else {
+            self.reload(cx);
+            self.ensure_recording(cx);
+            return;
+        };
+        let request = Uuid::new_v4();
+        self.archive_load = Some(request);
+        self.insert_hover = None;
+        self.tag_hover = None;
+        self.timeline.invalidate();
+        self.transcript = None;
+        self.bin = None;
+        self.load_cast(None, cx);
+        let campaign = self.active;
+        let folder = library.folder.clone();
+        let task = self.runtime.spawn_blocking(move || {
+            let data = library.load_view().map_err(|e| e.to_string());
+            let bin = library.load(true).map_err(|e| e.to_string());
+            (data, bin)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.archive_load != Some(request) {
+                    return;
+                }
+                view.archive_load = None;
+                if view.active != campaign || view.library().is_none_or(|lib| lib.folder != folder)
+                {
+                    return;
+                }
+                match result {
+                    Ok((data, bin)) => {
+                        view.transcript = view.result(data.map_err(Into::into), cx);
+                        view.bin = view.result(bin.map_err(Into::into), cx);
+                    }
+                    Err(error) => view.error = Some(error.to_string()),
+                }
+                view.timeline.invalidate();
+                view.refresh_segments();
+                view.ensure_recording(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.archive_load = None;
         self.insert_hover = None;
         self.tag_hover = None;
         self.timeline.invalidate();
         if let Some(library) = self.library() {
-            self.transcript = self.result(library.load(false), cx);
+            self.transcript = self.result(library.load_view(), cx);
             self.load_cast(None, cx);
             self.bin = self.result(library.load(true), cx);
         } else {
@@ -889,9 +938,7 @@ impl Desktop {
         self.result(self.settings.save(), cx);
         self.sync_assistant(cx);
         self.load_references(cx);
-        self.reload(cx);
-        self.ensure_recording(cx);
-        self.recover_audio(cx);
+        self.load_archive(cx);
     }
 
     fn recover_audio(&self, cx: &Context<Self>) {
@@ -1065,6 +1112,12 @@ impl Desktop {
         #[cfg(target_os = "macos")]
         if !self.permissions.allows_microphone() {
             self.recheck_permissions(cx);
+            return;
+        }
+        // The original session order and cast must be known before a new
+        // recording can inherit the cast and assign a vault note number.
+        if self.archive_load.is_some() {
+            self.inform(tr("Loading sessions…"), cx);
             return;
         }
         let Some(library) = self.library() else {
@@ -1246,12 +1299,13 @@ impl Desktop {
                 });
                 if self.result(result, cx).is_some() {
                     self.feeds.insert(id, library);
-                    if !self
-                        .transcript
-                        .as_mut()
-                        .is_some_and(|data| data.append_live(*line))
+                    if self.archive_load.is_some()
+                        || !self
+                            .transcript
+                            .as_mut()
+                            .is_some_and(|data| data.append_live(*line))
                     {
-                        self.reload(cx);
+                        self.refresh_sessions([id], cx);
                     }
                     if self.follow_live
                         && self.page == Page::Transcript
@@ -1289,7 +1343,7 @@ impl Desktop {
                 if self.error.is_none() {
                     self.inform(tr("Recording saved"), cx);
                 }
-                self.reload(cx);
+                self.refresh_sessions([id], cx);
                 if self.session == Some(id)
                     && !self
                         .transcript
@@ -1713,7 +1767,7 @@ impl Desktop {
                     .into());
                 }
                 if self.live.is_some()
-                    || !self.feeds.is_empty()
+                    || !self.feeds_idle()
                     || self.merging
                     || self.importing_zip
                     || self.importing_references
@@ -1876,6 +1930,7 @@ impl Desktop {
         let (Some(line), Some(library)) = (self.line(id), self.library()) else {
             return;
         };
+        let session = line.session;
         let patch = draft.patch(line);
         let content = draft.text.as_str();
         let result = library.correct_entry(line, patch).map(|edit| {
@@ -1895,7 +1950,7 @@ impl Desktop {
             self.dialog = None;
             self.menu = None;
             self.error = None;
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
             if self
                 .review_queue
                 .as_ref()
@@ -1953,16 +2008,18 @@ impl Desktop {
             TurnEdit::Actor(actor) => json!({"actor":actor}),
             TurnEdit::Speaker(name) => json!({"speaker":name}),
         };
-        let result = library.correct_many(line.session, &affected, patch);
+        let session = line.session;
+        let result = library.correct_many(session, &affected, patch);
         self.result(result, cx);
         self.menu = None;
-        self.reload(cx);
+        self.refresh_sessions([session], cx);
     }
 
     fn bin_entry(&mut self, id: Uuid, binned: bool, cx: &mut Context<Self>) {
         if let (Some(line), Some(library)) = (self.line(id), self.library()) {
+            let session = line.session;
             self.result(library.set_line_bin(line, binned), cx);
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
         }
     }
 
@@ -2054,11 +2111,15 @@ impl Desktop {
             .review_queue
             .as_ref()
             .map_or(self.session, |queue| queue.session);
-        let entries: Vec<_> = data
-            .display_rows(scope)
-            .filter(|line| line.foundry.is_none() && !data.binned.contains(&line.id))
-            .map(Line::review_entry)
-            .collect();
+        // Live rows can be ahead of the last indexed snapshot. For a large
+        // saved campaign, do both retrieval and analysis off the UI thread.
+        let collect = move |data: &Transcript| {
+            data.display_rows(scope)
+                .filter(|line| line.foundry.is_none() && !data.binned.contains(&line.id))
+                .map(Line::review_entry)
+                .collect::<Vec<_>>()
+        };
+        let pending = (self.live.is_some() || data.lines.len() < 512).then(|| collect(data));
         let speakers = self
             .current_campaign()
             .map(|campaign| campaign.channel_members.clone())
@@ -2081,6 +2142,17 @@ impl Desktop {
         self.menu = None;
         cx.notify();
         let worker = self.runtime.spawn_blocking(move || {
+            let entries = match pending {
+                Some(entries) => entries,
+                None => {
+                    let snapshot = match scope {
+                        Some(session) => library.load_session_view(session),
+                        None => library.load_view(),
+                    }
+                    .map_err(|e| e.to_string())?;
+                    collect(&snapshot)
+                }
+            };
             review::scan(&library.folder, &entries, &speakers, &actors, &references)
                 .map_err(|error| error.to_string())
         });
@@ -2167,11 +2239,12 @@ impl Desktop {
             cx.notify();
             return;
         };
+        let session = line.session;
         let result = library.resolve_local_review(line, suggestion, accept);
         if self.result(result, cx).is_some() {
             self.error = None;
             if accept {
-                self.reload(cx);
+                self.refresh_sessions([session], cx);
             }
             self.finish_review(id, cx);
         }
@@ -2642,6 +2715,7 @@ impl Desktop {
                 };
                 match result {
                     Ok(result) => {
+                        let session = current.session;
                         let saved = result
                             .text
                             .as_deref()
@@ -2658,7 +2732,7 @@ impl Desktop {
                         if let Some(saved) = saved {
                             if view.result(saved, cx).is_some() {
                                 view.inform(tr("Transcription updated."), cx);
-                                view.reload(cx);
+                                view.refresh_sessions([session], cx);
                             }
                         } else if result.text.is_some() {
                             view.inform(tr("Rewhisper matched this entry."), cx);
@@ -2680,7 +2754,7 @@ impl Desktop {
         self.menu = None;
         if self.importing_zip
             || self.live.is_some()
-            || !self.feeds.is_empty()
+            || !self.feeds_idle()
             || self.merging
             || self.rewhispering.is_some()
             || self.importing_references
@@ -2753,8 +2827,7 @@ impl Desktop {
     }
 
     fn export(&mut self, zip: bool, cx: &mut Context<Self>) {
-        if zip
-            && (self.live.is_some() || !self.feeds.is_empty() || self.merging || self.importing_zip)
+        if zip && (self.live.is_some() || !self.feeds_idle() || self.merging || self.importing_zip)
         {
             self.error = Some(tr("Finish recording and saving before exporting a ZIP.").into());
             self.menu = None;
@@ -2786,7 +2859,10 @@ impl Desktop {
             };
             let job = runtime.spawn_blocking(move || {
                 (|| -> StorageResult<()> {
-                    let data = library.load(false)?;
+                    let data = match visible {
+                        Some(id) => library.load_session_view(id)?,
+                        None => library.load_view()?,
+                    };
                     if zip {
                         return library.export_zip(
                             destination,
@@ -2889,10 +2965,11 @@ impl Desktop {
         else {
             return;
         };
-        let result = archive::rename_session(&library.folder, *id, name.read(cx).as_str());
+        let session = *id;
+        let result = archive::rename_session(&library.folder, session, name.read(cx).as_str());
         if self.result(result, cx).is_some() {
             self.dialog = None;
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
         }
     }
 
@@ -3623,6 +3700,7 @@ impl Desktop {
             recording_offset: anchor.recording_offset.map(|offset| offset + shift),
             origin_line_id: None,
             words: Vec::new(),
+            indexed_confidence: None,
             absorbed_ids: Vec::new(),
         };
         let result = (|| {
@@ -3645,7 +3723,7 @@ impl Desktop {
             if pending {
                 self.feeds.insert(line.session, library);
             }
-            self.reload(cx);
+            self.refresh_sessions([line.session], cx);
             if self.session.is_some_and(|session| session != line.session) {
                 self.session = Some(line.session);
                 self.select_recording(cx);
@@ -4865,6 +4943,7 @@ impl Render for Desktop {
             self.tag_hover = None;
         }
         self.sync_timeline(cx);
+        self.sync_wave_words(cx);
         let content = self.content(self.page, cx);
         let warning = self.device_prompt();
         if self.dismissed_device != warning {
@@ -5125,6 +5204,9 @@ impl Render for Desktop {
                                             )
                                         {
                                             tr("Paused")
+                                        } else if self.archive_load.is_some() && self.live.is_none()
+                                        {
+                                            tr("Loading sessions…")
                                         } else {
                                             tr(&self.status)
                                         }

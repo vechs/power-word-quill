@@ -62,7 +62,7 @@ fn targets(
 
 impl Plan {
     fn apply(&self) -> StorageResult<()> {
-        let data = self.library.load(false)?;
+        let data = self.library.load_view()?;
         // Revalidate the entire batch before appending anything. In particular,
         // swapped speaker names must be resolved against the original snapshot.
         if targets(&data, self.label, &self.changes) != self.targets {
@@ -131,7 +131,7 @@ impl Desktop {
         {
             data
         } else {
-            let Some(data) = self.result(library.load(false), cx) else {
+            let Some(data) = self.result(library.load_view(), cx) else {
                 return;
             };
             loaded = data;

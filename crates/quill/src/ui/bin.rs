@@ -14,7 +14,7 @@ impl Desktop {
             return;
         }
         if self.live.is_some()
-            || !self.feeds.is_empty()
+            || !self.feeds_idle()
             || self.merging
             || self.importing_zip
             || self.rewhispering.is_some()

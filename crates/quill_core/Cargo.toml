@@ -16,6 +16,7 @@ name = "whisper-probe"
 required-features = ["whisper"]
 
 [dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
 earshot = "2.0.0"
 dirs.workspace = true
 serde.workspace = true

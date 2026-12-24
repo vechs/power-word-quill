@@ -297,6 +297,7 @@
   "Delete permanently removes both notes, including anything you wrote in Player Notes.": "'삭제'를 선택하면 Player Notes에 작성한 내용을 포함해 두 노트가 영구 삭제됩니다.",
   "Wait for this session’s chapter operation to finish.": "이 세션의 챕터 처리가 완료될 때까지 기다려 주세요.",
   "Loading chapters…": "챕터 불러오는 중…",
+  "Loading sessions…": "세션 불러오는 중…",
   "Writing to Obsidian…": "Obsidian에 쓰는 중…",
   "Saving markers…": "마커 저장 중…",
   "Saved to {path}": "{path}에 저장했습니다",

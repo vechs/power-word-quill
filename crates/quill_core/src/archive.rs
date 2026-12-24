@@ -163,13 +163,22 @@ pub fn load(folder: &Path) -> StorageResult<Vec<Value>> {
     load_scope(folder, None)
 }
 
-/// Assistant session queries should not decode every other session in the campaign.
-/// Replay private journals after legacy records so corrections always win.
-pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Value>> {
+/// Replay private journals after legacy records, optionally for just one session.
+///
+/// # Errors
+/// Returns an error if records cannot be read or replayed.
+pub fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Value>> {
+    replay(&children(folder)?, session, &mut HashMap::new())
+}
+
+pub(crate) fn replay(
+    items: &[PathBuf],
+    session: Option<Uuid>,
+    anchors: &mut HashMap<Uuid, f64>,
+) -> StorageResult<Vec<Value>> {
     let mut lines = HashMap::<Uuid, Value>::new();
-    let items = children(folder)?;
     let mut packages = Vec::new();
-    for item in &items {
+    for item in items {
         if let Some(id) = session {
             if item
                 .file_stem()
@@ -299,29 +308,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
                         original_durations.insert(id, line["durationMs"].clone());
                     }
                 }
-                if let Some(words) = correction.get("words").filter(|words| words.is_array()) {
-                    line["words"] = words.clone();
-                } else if correction
-                    .get("text")
-                    .is_some_and(|text| *text != line["text"])
-                {
-                    line["words"] = Value::Array(vec![]);
-                }
-                if let Some(text) = correction.get("text").filter(|value| value.is_string()) {
-                    if line["originalText"].is_null() {
-                        line["originalText"] = line["text"].clone();
-                    }
-                    line["text"] = text.clone();
-                }
-                if let Some(speaker) = correction.get("speaker").filter(|value| value.is_string()) {
-                    line["speaker"] = speaker.clone();
-                }
-                if correction.get("tag").is_some() && crate::classification::valid(correction) {
-                    line["tag"] = correction["tag"].clone();
-                }
-                if let Some(actor) = correction.get("actor") {
-                    line["actor"] = actor.clone();
-                }
+                apply_fields(line, correction);
             }
         }
         let children: HashSet<_> = folds.values().flatten().copied().collect();
@@ -371,7 +358,7 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
         ordered.retain(visible);
         return Ok(ordered);
     }
-    let inserted: HashSet<_> = insertions.values().flatten().cloned().collect();
+    let inserted: HashSet<_> = insertions.values().flatten().copied().collect();
     let mut by_id = HashMap::with_capacity(inserted.len());
     let mut positioned = Vec::with_capacity(ordered.len());
     ordered.retain_mut(|line| {
@@ -383,10 +370,12 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
     });
     for line in ordered {
         let id = line_id(&line, "id").unwrap_or_default();
+        let anchor_time = line["time"].as_f64().unwrap_or_default();
         positioned.push(line);
         let mut pending = insertions.remove(&id).unwrap_or_default();
         while let Some(id) = pending.pop() {
             if let Some(line) = by_id.remove(&id) {
+                anchors.insert(id, anchor_time);
                 positioned.push(line);
                 pending.extend(insertions.remove(&id).unwrap_or_default());
             }
@@ -394,6 +383,33 @@ pub(crate) fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<
     }
     positioned.retain(visible);
     Ok(positioned)
+}
+
+/// Shared by authoritative replay and incremental projection.
+pub(crate) fn apply_fields(line: &mut Value, correction: &Value) {
+    if let Some(words) = correction.get("words").filter(|words| words.is_array()) {
+        line["words"] = words.clone();
+    } else if correction
+        .get("text")
+        .is_some_and(|text| *text != line["text"])
+    {
+        line["words"] = Value::Array(vec![]);
+    }
+    if let Some(text) = correction.get("text").filter(|value| value.is_string()) {
+        if line["originalText"].is_null() {
+            line["originalText"] = line["text"].clone();
+        }
+        line["text"] = text.clone();
+    }
+    if let Some(speaker) = correction.get("speaker").filter(|value| value.is_string()) {
+        line["speaker"] = speaker.clone();
+    }
+    if correction.get("tag").is_some() && crate::classification::valid(correction) {
+        line["tag"] = correction["tag"].clone();
+    }
+    if let Some(actor) = correction.get("actor") {
+        line["actor"] = actor.clone();
+    }
 }
 
 fn identify_legacy_copies(lines: &mut [Value], merged: &HashSet<Uuid>) {

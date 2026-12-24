@@ -40,6 +40,7 @@ pub mod rewhisper;
 pub mod search;
 /// Voice activity gating and speaker attribution.
 pub mod speech;
+pub mod storage;
 pub mod timing;
 pub mod transfer;
 pub mod vault;

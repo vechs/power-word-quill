@@ -297,6 +297,7 @@
   "Delete permanently removes both notes, including anything you wrote in Player Notes.": "Eliminar borra definitivamente ambas notas, incluido todo lo que hayas escrito en Player Notes.",
   "Wait for this session’s chapter operation to finish.": "Espera a que termine la operación de capítulos de esta sesión.",
   "Loading chapters…": "Cargando capítulos…",
+  "Loading sessions…": "Cargando sesiones…",
   "Writing to Obsidian…": "Escribiendo en Obsidian…",
   "Saving markers…": "Guardando marcadores…",
   "Saved to {path}": "Guardado en {path}",

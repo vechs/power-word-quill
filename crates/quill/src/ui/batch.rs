@@ -316,7 +316,12 @@ fn process(
     progress: &mpsc::UnboundedSender<Progress>,
     mut decode: impl FnMut(&Clip, bool) -> StorageResult<Review>,
 ) -> StorageResult<VecDeque<Proposal>> {
-    let transcript = library.load(false)?;
+    let transcript = match scope {
+        Scope::Session(id) | Scope::Section(id, ..) | Scope::Range(id, ..) => {
+            library.load_session_view(*id)?
+        }
+        Scope::Selection(_) => library.load_view()?,
+    };
     let mut sorted: Vec<_> = transcript.lines.iter().collect();
     sorted.sort_by(|a, b| {
         a.session
@@ -591,9 +596,12 @@ impl Desktop {
     fn proposal_library(&mut self, key: (Uuid, bool), cx: &mut Context<Self>) -> Option<Library> {
         let proposal = self.batch.proposals.front().filter(|p| p.key() == key)?;
         let library = self.library()?;
-        let fresh = library.load(false).map(|data| {
-            self.batch.folder.as_ref() == Some(&library.folder) && proposal.matches_archive(&data)
-        });
+        let fresh = library
+            .load_session_view(proposal.before.session)
+            .map(|data| {
+                self.batch.folder.as_ref() == Some(&library.folder)
+                    && proposal.matches_archive(&data)
+            });
         if !self.result(fresh, cx)? {
             self.batch.proposals.pop_front();
             self.dialog = None;
@@ -644,10 +652,11 @@ impl Desktop {
         let Some(proposal) = self.batch.proposals.front() else {
             return;
         };
+        let session = proposal.before.session;
         let saved = library.correct(&proposal.before, proposal.replacement_patch());
         if self.result(saved, cx).is_some() {
             self.batch.proposals.pop_front();
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
         }
     }
 
@@ -793,6 +802,7 @@ mod tests {
             recording_offset: None,
             origin_line_id: None,
             tag: quill_core::classification::unclassified(),
+            indexed_confidence: None,
             absorbed_ids: Vec::new(),
         }
     }

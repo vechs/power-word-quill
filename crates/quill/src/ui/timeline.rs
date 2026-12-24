@@ -2,7 +2,7 @@
 //! must not rebuild turns, search the archive, or mount an editor for every line.
 use super::*;
 use quill_core::search::{self, Index, Lists, Needs, Query, SyntaxError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Row {
@@ -23,6 +23,7 @@ pub(super) struct Timeline {
     query: String,
     compiled: Option<Result<Query, SyntaxError>>,
     metadata: Metadata,
+    candidates: Candidates,
     lists: Option<Lists>,
     chapters: HashMap<Uuid, Uuid>,
     zoom: u16,
@@ -31,6 +32,19 @@ pub(super) struct Timeline {
     source_len: usize,
     previous: Option<usize>,
     turn_break: bool,
+}
+
+#[derive(Default)]
+enum Candidates {
+    #[default]
+    Idle,
+    Loading(Uuid),
+    Ready {
+        ids: HashSet<Uuid>,
+        verified: HashSet<Uuid>,
+        covered: usize,
+    },
+    Scan,
 }
 
 #[derive(Default)]
@@ -70,6 +84,7 @@ impl Timeline {
     }
 
     pub fn invalidate(&mut self) {
+        self.candidates = Candidates::Idle;
         self.metadata = Metadata::Idle;
         self.lists = None;
         self.dirty = true;
@@ -90,6 +105,7 @@ impl Timeline {
                 SyntaxError::Quote => tr("Unclosed quote"),
                 SyntaxError::NestingLimit => tr("Too many nested groups"),
             }),
+            Ok(_) if matches!(self.candidates, Candidates::Loading(_)) => Some(tr("Searching…")),
             Ok(query) if query.needs().is_some() => match self.metadata {
                 Metadata::Loading(..) => Some(tr("Searching…")),
                 Metadata::Failed(_) => Some(tr("Search unavailable")),
@@ -105,6 +121,7 @@ impl Timeline {
 
     fn matches(
         &mut self,
+        position: usize,
         line: &Line,
         date: Option<chrono::NaiveDate>,
         data: &Transcript,
@@ -142,6 +159,22 @@ impl Timeline {
         } else {
             (None, None)
         };
+        // The UI can be newer than SQLite during recording or older after
+        // external edits. Only skip rows from a verified, unchanged snapshot.
+        // Event labels participate in desktop Find but aren't transcript text.
+        if let Candidates::Ready {
+            ids,
+            verified,
+            covered,
+        } = &self.candidates
+            && position < *covered
+            && line.foundry.is_none()
+            && verified.contains(&line.session)
+            && data.revisions.contains_key(&line.session)
+            && !ids.contains(&line.id)
+        {
+            return false;
+        }
         let row = search::Row {
             session: line.session,
             lists: self.lists.as_ref(),
@@ -150,6 +183,7 @@ impl Timeline {
             tag: line.foundry.is_none().then_some(line.tag.as_str()),
             day: date.unwrap_or_else(|| store::day(line.time)),
             words: &line.words,
+            indexed_confidence: line.indexed_confidence,
             chapter,
             reviewed,
         };
@@ -176,7 +210,7 @@ impl Timeline {
             .is_none_or(|i| !data.lines[i].shares_panel(line))
             || self.day != date;
         self.previous = Some(index);
-        if data.binned.contains(&line.id) || !self.matches(line, date, data, references) {
+        if data.binned.contains(&line.id) || !self.matches(index, line, date, data, references) {
             return;
         }
         let first = std::mem::take(&mut self.turn_break);
@@ -230,6 +264,9 @@ impl Timeline {
         }
         self.by_id
             .extend(data.lines.iter().enumerate().map(|(i, l)| (l.id, i)));
+        if matches!(self.candidates, Candidates::Loading(_)) {
+            return;
+        }
         for line in data.display_rows(self.session) {
             self.consider(self.by_id[&line.id], data, references);
         }
@@ -244,7 +281,9 @@ impl Timeline {
             if self.session.is_some_and(|id| id != line.session) {
                 continue;
             }
-            self.consider(index, data, references);
+            if !matches!(self.candidates, Candidates::Loading(_)) {
+                self.consider(index, data, references);
+            }
         }
         self.source_len = data.lines.len();
     }
@@ -299,7 +338,73 @@ impl Desktop {
         .detach();
     }
 
+    fn ensure_candidates(&mut self, cx: &Context<Self>) {
+        if self.timeline.session != self.session || self.timeline.query != self.find.applied {
+            self.timeline.candidates = Candidates::Idle;
+        }
+        if !matches!(self.timeline.candidates, Candidates::Idle) {
+            return;
+        }
+        self.timeline.candidates = Candidates::Scan;
+        // A small in-memory search costs less than reopening a campaign index.
+        let Some(data) = &self.transcript else { return };
+        let covered = data.lines.len();
+        if covered < 512 || data.revisions.is_empty() {
+            return;
+        }
+        let Some(plan) =
+            Query::parse(&self.find.applied).and_then(|q| q.index_plan(Some(&self.references)))
+        else {
+            return;
+        };
+        let Some(library) = self.library() else {
+            return;
+        };
+        let session = self.session;
+        let request = Uuid::new_v4();
+        self.timeline.candidates = Candidates::Loading(request);
+        let worker = self.runtime.spawn_blocking(move || {
+            use quill_core::storage::Index;
+            let index = match session {
+                Some(id) => Index::open_session(&library.folder, id),
+                None => Index::open(&library.folder),
+            }
+            .ok()?;
+            let revisions = index.revisions().ok()?;
+            let ids = index.run_plan(plan, session).ok()?;
+            Some((ids, revisions))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = worker.await.ok().flatten();
+            let _ = this.update(cx, |view, cx| {
+                if !matches!(view.timeline.candidates, Candidates::Loading(id) if id == request) {
+                    return;
+                }
+                view.timeline.candidates =
+                    if let (Some((ids, revisions)), Some(data)) = (result, &view.transcript) {
+                        let verified = revisions
+                            .into_iter()
+                            .filter_map(|(id, stamp)| {
+                                (data.revisions.get(&id) == Some(&stamp)).then_some(id)
+                            })
+                            .collect();
+                        Candidates::Ready {
+                            ids,
+                            verified,
+                            covered,
+                        }
+                    } else {
+                        Candidates::Scan
+                    };
+                view.timeline.dirty = true;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn sync_timeline(&mut self, cx: &Context<Self>) {
+        self.ensure_candidates(cx);
         let search = self.find.applied.as_str();
         let timeline = &mut self.timeline;
         let scroll = &self.transcript_scroll;
@@ -349,6 +454,10 @@ impl Desktop {
                 }
             }
         }
+        if matches!(timeline.candidates, Candidates::Loading(_)) {
+            self.ensure_search_metadata(cx);
+            return;
+        }
         if let Some(target) = self.jump_target.take() {
             if let Some(index) = timeline.rows.iter().position(|r| r.id == target) {
                 scroll.scroll_to(gpui::ListOffset {
@@ -382,7 +491,33 @@ mod tests {
             sessions: vec![],
             binned: Default::default(),
             highlights: vec![],
+            revisions: Default::default(),
         }
+    }
+
+    #[test]
+    fn candidate_filter_only_applies_to_verified_rows_and_preserves_live_appends() {
+        let mut data = archive(vec![sample(1, "A", "needle"), sample(2, "B", "needle")]);
+        let session = data.lines[0].session;
+        data.revisions.insert(session, "version".into());
+        let mut timeline = Timeline {
+            query: "needle".into(),
+            candidates: Candidates::Ready {
+                ids: HashSet::from([data.lines[1].id]),
+                verified: HashSet::from([session]),
+                covered: 2,
+            },
+            ..Default::default()
+        };
+        let refs = ReferenceLibrary::default();
+        timeline.rebuild(Some(&data), &refs, None);
+        assert_eq!(timeline.rows.len(), 1);
+        data.lines.push(sample(3, "A", "needle"));
+        timeline.append(&data, &refs);
+        assert_eq!(timeline.rows.len(), 2);
+        data.revisions.clear();
+        timeline.rebuild(Some(&data), &refs, None);
+        assert_eq!(timeline.rows.len(), 3);
     }
 
     #[test]

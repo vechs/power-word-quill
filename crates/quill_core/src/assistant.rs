@@ -85,6 +85,8 @@ struct Row {
     tag: String,
     #[serde(default, skip_serializing)]
     words: Vec<crate::timing::Word>,
+    #[serde(skip)]
+    indexed_confidence: Option<f32>,
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     foundry: Option<crate::foundry::Event>,
@@ -97,6 +99,14 @@ struct Row {
 }
 
 fn rows(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Row>> {
+    matching_rows(folder, session, None)
+}
+
+fn matching_rows(
+    folder: &Path,
+    session: Option<Uuid>,
+    query: Option<&crate::search::Query>,
+) -> StorageResult<Vec<Row>> {
     let mut hidden = HashSet::new();
     let packages = if let Some(id) = session {
         vec![archive::package(folder, id)]
@@ -106,13 +116,40 @@ fn rows(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Row>> {
     for pkg in packages {
         hidden.extend(bin_cleanup::ids(&pkg.join("binned-entries.json"))?);
     }
-    let mut visible: Vec<Row> = Vec::new();
-    for value in archive::load_scope(folder, session)? {
-        let row: Row = serde_json::from_value(value)?;
-        if !hidden.contains(&row.id) && session.is_none_or(|id| id == row.session) {
-            visible.push(row);
+    // Keep the archive Bin and scope checks independent of the cache. A
+    // failure halfway through the cursor must discard that entire result.
+    let allowed =
+        |row: &Row| !hidden.contains(&row.id) && session.is_none_or(|id| id == row.session);
+    let indexed = || -> StorageResult<Vec<Row>> {
+        use crate::storage::Index;
+        let index = match session {
+            Some(id) => Index::open_session(folder, id)?,
+            None => Index::open(folder)?,
+        };
+        let mut visible = Vec::new();
+        index.visit_matches(query, |data, mean| {
+            let mut row: Row = serde_json::from_str(data)?;
+            row.indexed_confidence = mean;
+            if allowed(&row) {
+                visible.push(row);
+            }
+            Ok(())
+        })?;
+        Ok(visible)
+    };
+    let mut visible = match indexed() {
+        Ok(visible) => visible,
+        Err(_) => {
+            let mut visible = Vec::new();
+            for value in archive::load_scope(folder, session)? {
+                let row: Row = serde_json::from_value(value)?;
+                if allowed(&row) {
+                    visible.push(row);
+                }
+            }
+            visible
         }
-    }
+    };
     if session.is_none() {
         let mut shown: HashSet<_> = visible
             .iter()

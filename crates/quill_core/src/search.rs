@@ -2,6 +2,8 @@
 //! Chapter anchors and review decisions are loaded only for queries that use them.
 
 mod parser;
+mod plan;
+pub use plan::Plan;
 
 use crate::{archive, chapters, review, timing::Word, StorageResult};
 use chrono::NaiveDate;
@@ -328,17 +330,18 @@ impl Query {
             Filter::Highlight => colours.clone().next().is_some(),
             Filter::Colour(colour) => colours.clone().any(|c| c == *colour),
             Filter::Reviewed(done) => row.reviewed == Some(*done),
-            Filter::Confidence(op, limit) => {
-                !row.words.is_empty()
-                    && op.test(
+            Filter::Confidence(op, limit) => row
+                .indexed_confidence
+                .or_else(|| {
+                    (!row.words.is_empty()).then(|| {
                         (row.words
                             .iter()
                             .map(|w| f64::from(w.confidence))
                             .sum::<f64>()
-                            / row.words.len() as f64) as f32,
-                        *limit,
-                    )
-            }
+                            / row.words.len() as f64) as f32
+                    })
+                })
+                .is_some_and(|value| op.test(value, *limit)),
         })
     }
 }
@@ -361,6 +364,8 @@ pub struct Row<'a> {
     pub chapter: Option<&'a str>,
     /// Whether the current version was reviewed, absent for events.
     pub reviewed: Option<bool>,
+    /// Precomputed word mean for lightweight rows without individual timings.
+    pub indexed_confidence: Option<f32>,
     /// Original or updated word confidences.
     pub words: &'a [Word],
 }
@@ -392,10 +397,32 @@ impl Index {
         if needs.reviews {
             index.reviewed = review::reviewed(folder)?;
         }
-        if needs.chapters {
+        if needs.chapters && !sessions.is_empty() {
+            let cached = match sessions {
+                [session] => crate::storage::Index::open_session(folder, *session),
+                _ => crate::storage::Index::open(folder),
+            }
+            .and_then(|idx| idx.markers());
+            let mut markers = match cached {
+                Ok(data) => data.into_iter().collect::<HashMap<_, _>>(),
+                Err(_) => {
+                    let mut result = HashMap::new();
+                    for &id in sessions {
+                        result.insert(
+                            id,
+                            chapters::Notes::read(&archive::package(folder, id))?.markers,
+                        );
+                    }
+                    result
+                }
+            };
             for &session in sessions {
-                let notes = chapters::Notes::read(&archive::package(folder, session))?;
-                for marker in notes.markers.into_iter().filter(|m| m.kind == "chapter") {
+                for marker in markers
+                    .remove(&session)
+                    .into_iter()
+                    .flatten()
+                    .filter(|m| m.kind == "chapter")
+                {
                     index
                         .chapters
                         .insert((session, marker.line), marker.title.to_lowercase());
@@ -465,6 +492,7 @@ mod tests {
             day: "2026-10-01".parse().expect("date"),
             chapter: Some("the crossing"),
             reviewed: Some(false),
+            indexed_confidence: None,
             words,
         };
         Query::parse(input).expect("valid expression").matches(

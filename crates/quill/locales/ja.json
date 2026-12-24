@@ -297,6 +297,7 @@
   "Delete permanently removes both notes, including anything you wrote in Player Notes.": "「削除」は Player Notes に書いた内容を含め、両方のノートを完全に削除します。",
   "Wait for this session’s chapter operation to finish.": "このセッションのチャプター処理が完了するまでお待ちください。",
   "Loading chapters…": "チャプターを読み込み中…",
+  "Loading sessions…": "セッションを読み込み中…",
   "Writing to Obsidian…": "Obsidian に書き込み中…",
   "Saving markers…": "マーカーを保存中…",
   "Saved to {path}": "{path} に保存しました",

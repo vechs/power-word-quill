@@ -135,6 +135,30 @@ impl<'a> Registry<'a> {
     }
 
     fn sessions(&self) -> StorageResult<Value> {
+        use crate::storage::Index;
+        let index = match self.only {
+            Some(id) => Index::open_session(self.folder, id),
+            None => Index::open(self.folder),
+        };
+        if let Ok(packages) = index.and_then(|index| index.first_visible()) {
+            let mut result = Vec::new();
+            for (id, first, meta) in packages {
+                let merged = &meta["merged"];
+                let mut item = if !merged.is_null() {
+                    json!({"id":id,"merged":{"name":merged["name"],
+                    "start":merged["start"],"lastTranscribed":merged["lastTranscribed"]}})
+                } else if let Some(time) = first {
+                    json!({"id":id,"first":time})
+                } else {
+                    continue;
+                };
+                if let Some(name) = meta["name"].as_str() {
+                    item["name"] = json!(name);
+                }
+                result.push(item);
+            }
+            return Ok(Value::Array(result));
+        }
         let mut sessions = BTreeMap::new();
         for r in rows(self.folder, self.only)?
             .into_iter()
@@ -329,6 +353,40 @@ mod tests {
     }
 
     #[test]
+    fn indexed_pages_skip_hidden_rows_and_keep_marker_context() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("Demo/.callnotes");
+        let session = Uuid::new_v4();
+        let package = archive::prepare_package(&folder, session)?;
+        let ids: Vec<_> = (0..7).map(|_| Uuid::new_v4()).collect();
+        for (i, id) in ids.iter().enumerate() {
+            archive::append_line(
+                &folder,
+                session,
+                &json!({"id":id,"session":session,
+                "time":i,"speaker":"Alex","text":format!("Line {i}")}),
+            )?;
+        }
+        archive::write_json(&package.join("binned-entries.json"), &json!([ids[1]]))?;
+        let page = |offset| transcript::page(&folder, Some(session), None, offset, 4);
+        let first = page(0)?;
+        assert_eq!(first["nextOffset"], 4);
+        assert_eq!(first["entries"][1]["id"], json!(ids[2]));
+        let last = page(4)?;
+        assert!(last["nextOffset"].is_null());
+        assert_eq!(last["entries"][0]["id"], json!(ids[5]));
+        archive::write_json(
+            &package.join("chapters.json"),
+            &json!({"markers":[
+            {"lineID":ids[0],"id":Uuid::new_v4(),"title":"Crossing","kind":"chapter"}]}),
+        )?;
+        let last = page(4)?;
+        assert_eq!(last["entries"][0]["chapter"], "Crossing");
+        assert_eq!(last["entries"][0]["id"], json!(ids[5]));
+        Ok(())
+    }
+
+    #[test]
     fn search_exposes_scoped_visible_marks_and_scene_context_only() -> StorageResult<()> {
         let dir = tempfile::tempdir()?;
         let folder = dir.path().join("Game/.callnotes");
@@ -365,6 +423,10 @@ mod tests {
         let found = search("tag:ic AND -actor:*")?;
         assert_eq!(found["entries"].as_array().expect("entries").len(), 1);
         assert_eq!(found, search("chapter:crossing has:highlight colour:3")?);
+        assert_eq!(found, search("arb")?);
+        assert_eq!(search("Deleted OR Private")?["entries"], json!([]));
+        assert_eq!(search("NOT colour:theme")?, found);
+        assert!(!found.to_string().contains("indexedConfidence"));
         assert_eq!(
             found["entries"][0]["highlights"],
             json!([{"quote":"Harbour","colour":"red"}])

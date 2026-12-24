@@ -943,7 +943,7 @@ impl Desktop {
                         Choice::new(title, move |v, _, cx| {
                             if let Some(library) = v.library() {
                                 v.result(library.colour_highlight(session, id, colour), cx);
-                                v.reload(cx);
+                                v.refresh_sessions([session], cx);
                             }
                         })
                         .current(colour == note.colour),

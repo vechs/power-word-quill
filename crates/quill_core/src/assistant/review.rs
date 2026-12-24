@@ -380,6 +380,7 @@ mod tests {
                 speaker: "June".into(),
                 tag: crate::classification::unclassified(),
                 words: Vec::new(),
+                indexed_confidence: None,
                 actor: (i % 2 == 0).then(|| "Orson".into()),
                 text: format!("Line {i} — What's next?\nYes."),
                 origin: None,

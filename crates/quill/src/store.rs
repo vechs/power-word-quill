@@ -1,5 +1,7 @@
 mod cuts;
 mod history;
+mod refresh;
+mod view;
 use chrono::{DateTime, Local};
 pub use history::{Revision, RevisionStack};
 use quill_core::{
@@ -365,6 +367,9 @@ pub struct Line {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<quill_core::timing::Word>,
+    // Only set on compact desktop rows whose word timings are indexed separately.
+    #[serde(skip)]
+    pub indexed_confidence: Option<f32>,
     pub duration_ms: Option<u64>,
     pub actor: Option<String>,
     #[serde(
@@ -585,6 +590,9 @@ impl AudioLookup<'_> {
 }
 
 pub struct Transcript {
+    // If a session changed locally or the index was unavailable, never use
+    // a stale indexed candidate set to exclude matches for that session.
+    pub revisions: std::collections::HashMap<Uuid, String>,
     pub lines: Vec<Line>,
     pub sessions: Vec<Session>,
     pub binned: BTreeSet<Uuid>,
@@ -621,6 +629,7 @@ impl Transcript {
             });
         }
         self.sessions.sort_by_key(Session::sort_key);
+        self.revisions.remove(&line.session);
         self.lines.push(line);
         true
     }
@@ -640,97 +649,6 @@ impl Transcript {
 }
 
 impl Library {
-    pub fn load(&self, in_bin: bool) -> StorageResult<Transcript> {
-        let folder = if in_bin {
-            self.folder.join("Bin")
-        } else {
-            self.folder.clone()
-        };
-        let mut sessions = BTreeMap::<Uuid, Session>::new();
-        let mut binned = BTreeSet::new();
-        let mut highlights = Vec::new();
-        let mut names = BTreeMap::new();
-        for package in archive::list_packages(&folder)? {
-            let Some(id) = package
-                .file_stem()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.parse().ok())
-            else {
-                continue;
-            };
-            if let Some(name) = read::<String>(&package.join("session-name.json"))? {
-                names.insert(id, name);
-            }
-            if let Some(merged) = read::<MergeMetadata>(&package.join("merged-session.json"))? {
-                sessions.insert(
-                    id,
-                    Session {
-                        id,
-                        start: merged.start,
-                        latest: merged.last_transcribed,
-                        custom_name: None,
-                        merged_name: Some(merged.name),
-                    },
-                );
-            } else if let Some(start) = read(&package.join("recording-start.json"))? {
-                sessions.insert(
-                    id,
-                    Session {
-                        id,
-                        start,
-                        latest: start,
-                        custom_name: None,
-                        merged_name: None,
-                    },
-                );
-            }
-            binned.extend(
-                read::<BTreeSet<Uuid>>(&package.join("binned-entries.json"))?.unwrap_or_default(),
-            );
-            highlights.extend(
-                read::<Vec<Highlight>>(&package.join("highlights.json"))?
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|item| (id, item)),
-            );
-        }
-        let lines: Vec<Line> = serde_json::from_value(Value::Array(archive::load(&folder)?))?;
-        if !highlights.is_empty() {
-            let parents: BTreeMap<_, _> = lines
-                .iter()
-                .flat_map(|line| line.absorbed_ids.iter().map(move |id| (*id, line.id)))
-                .collect();
-            for (_, highlight) in &mut highlights {
-                if let Some(id) = parents.get(&highlight.line) {
-                    highlight.line = *id;
-                }
-            }
-        }
-        for line in &lines {
-            let session = sessions.entry(line.session).or_insert(Session {
-                id: line.session,
-                start: line.session_start,
-                latest: line.time,
-                custom_name: None,
-                merged_name: None,
-            });
-            session.latest = session.latest.max(line.time);
-        }
-        for (id, name) in names {
-            if let Some(session) = sessions.get_mut(&id) {
-                session.custom_name = Some(name);
-            }
-        }
-        let mut sessions: Vec<_> = sessions.into_values().collect();
-        sessions.sort_by_key(Session::sort_key);
-        Ok(Transcript {
-            lines,
-            sessions,
-            binned,
-            highlights,
-        })
-    }
-
     pub fn package(&self, id: Uuid) -> StorageResult<PathBuf> {
         archive::prepare_package(&self.folder, id)
     }
@@ -976,7 +894,10 @@ impl Library {
         if changes.is_empty() {
             return Ok(());
         }
-        let data = self.load(false)?;
+        let data = match scope {
+            Some(session) => self.load_session_view(session)?,
+            None => self.load_view()?,
+        };
         let visible: BTreeMap<_, _> = data
             .display_rows(scope)
             .filter(|line| line.foundry.is_none() && !data.binned.contains(&line.id))
@@ -1121,9 +1042,15 @@ impl Library {
                     .and_then(|name| name.to_str())
                     .and_then(|name| name.parse().ok())
             {
-                let mut feed = Feed::open(self, id)?;
-                feed.publish_due(now())?;
-                if feed.pending() {
+                // A writer may append between reading the journal and
+                // comparing the published prefix. Recheck discrepancies and
+                // report persistent conflicts on the serialized writer path.
+                let complete =
+                    Feed::read(self, id, package.join("feed-journal.jsonl")).is_ok_and(|feed| {
+                        feed.read_cursor()
+                            .is_ok_and(|(seen, _)| seen == feed.entries.len())
+                    });
+                if !complete {
                     pending.push(id);
                 }
             }
@@ -1306,6 +1233,7 @@ impl LiveWriter {
 }
 
 pub struct Feed {
+    library: Library,
     journal: PathBuf,
     output: PathBuf,
     entries: Vec<JournalEntry>,
@@ -1366,6 +1294,10 @@ impl Feed {
 
     pub fn open(library: &Library, id: Uuid) -> StorageResult<Self> {
         let journal = library.package(id)?.join("feed-journal.jsonl");
+        Self::read(library, id, journal)
+    }
+
+    fn read(library: &Library, id: Uuid, journal: PathBuf) -> StorageResult<Self> {
         let output = library.feed_path(id);
         let entries: Vec<JournalEntry> = archive::read_complete_lines(&journal)?
             .iter()
@@ -1388,6 +1320,7 @@ impl Feed {
         // Carry over any earlier journal-backed records when present. A missing
         // public feed is recreated from the journal without touching other copies.
         Ok(Self {
+            library: library.clone(),
             journal,
             output,
             entries,
@@ -1415,6 +1348,7 @@ impl Feed {
         publish_at: f64,
         seq: usize,
     ) -> StorageResult<JournalEntry> {
+        let line = &*self.library.timed_line(line)?;
         let anchor_seq = self.references.get(&anchor).ok_or_else(|| {
             io::Error::other(crate::i18n::tr(
                 "The preceding entry is missing from the feed",
@@ -1452,6 +1386,7 @@ impl Feed {
         if self.references.contains_key(&line.id) {
             return Ok(());
         }
+        let line = &*self.library.timed_line(line)?;
         let seq = self.entries.len() + 1;
         let entry = JournalEntry {
             line_id: line.id,
@@ -1734,6 +1669,7 @@ mod tests {
             origin_line_id: None,
             words: Vec::new(),
             tag: quill_core::classification::unclassified(),
+            indexed_confidence: None,
             absorbed_ids: Vec::new(),
         }
     }
@@ -1956,6 +1892,106 @@ mod tests {
             assert_eq!(rules[0].rejections, usize::from(!accept));
             assert_eq!(rules[0].active, accept);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn feed_discovery_does_not_publish_or_modify_an_unexpected_tail() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let mut writer = Feed::open(&library, session)?;
+        writer.speech(&line(session), 0.)?;
+        let path = library.feed_path(session);
+        assert_eq!(library.recover_feeds()?, vec![session]);
+        assert!(!path.exists());
+        Feed::open(&library, session)?.publish_due(now())?;
+        assert!(library.recover_feeds()?.is_empty());
+
+        let bytes = fs::read(&path)?;
+        fs::write(&path, &bytes[..10])?;
+        assert_eq!(library.recover_feeds()?, vec![session]);
+        assert_eq!(fs::read(&path)?, &bytes[..10]);
+        Feed::open(&library, session)?.publish_due(now())?;
+        assert_eq!(fs::read(&path)?, bytes);
+
+        fs::write(&path, b"{}\n")?;
+        assert_eq!(library.recover_feeds()?, vec![session]);
+        assert!(Feed::open(&library, session)?.publish_due(now()).is_err());
+        assert_eq!(fs::read(&path)?, b"{}\n");
+        Ok(())
+    }
+
+    #[test]
+    fn scoped_refresh_preserves_anchors_and_unrelated_session_metadata() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let first = line(session);
+        let mut second = line(session);
+        second.time += 5.;
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&first, 0.)?;
+        feed.speech(&second, 0.)?;
+        let mut other = line(Uuid::new_v4());
+        other.session_start += 100.;
+        other.time += 100.;
+        Feed::open(&library, other.session)?.speech(&other, 0.)?;
+        library.set_line_bin(&other, true)?;
+        library.add_highlight(&other, 0..2)?;
+        let mut view = library.load(false)?;
+        let mut manual = line(session);
+        manual.time += 10.;
+        feed.insert(&manual, first.id, 0.)?;
+        feed.correct(first.id, json!({"actor":"Lark"}))?;
+        library.set_line_bin(&second, true)?;
+        library.add_highlight(&first, 0..2)?;
+
+        assert!(view.replace_session(session, library.load_session_view(session)?));
+        assert_eq!(
+            view.lines.iter().map(|line| line.id).collect::<Vec<_>>(),
+            [first.id, manual.id, second.id, other.id]
+        );
+        assert_eq!(view.lines[0].actor.as_deref(), Some("Lark"));
+        assert_eq!(view.highlights.len(), 2);
+        assert_eq!(view.binned, BTreeSet::from([second.id, other.id]));
+        library.set_line_bin(&second, false)?;
+        assert!(view.replace_session(session, library.load_session_view(session)?));
+        assert_eq!(view.binned, BTreeSet::from([other.id]));
+        assert_eq!(view.highlights.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn scoped_refresh_falls_back_before_splicing_interleaved_sessions() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let first = line(session);
+        let mut second = line(session);
+        second.time += 10.;
+        let mut other = line(Uuid::new_v4());
+        other.time += 5.;
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&first, 0.)?;
+        feed.speech(&second, 0.)?;
+        Feed::open(&library, other.session)?.speech(&other, 0.)?;
+        let mut view = library.load(false)?;
+        feed.correct(first.id, json!({"actor":"Lark"}))?;
+        assert!(view.replace_session(session, library.load_session_view(session)?));
+        assert_eq!(view.lines[0].actor.as_deref(), Some("Lark"));
+        feed.insert(&line(session), first.id, 0.)?;
+        assert!(!view.replace_session(session, library.load_session_view(session)?));
+        assert_eq!(
+            view.lines.iter().map(|line| line.id).collect::<Vec<_>>(),
+            [first.id, other.id, second.id]
+        );
         Ok(())
     }
 
@@ -2532,7 +2568,12 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read(library.feed_path(id))?, prefix);
-        let (child, _) = library.edit_clip(&first, 1.25, 1.25, 3.25, Some(4.25))?;
+        let view = library.load_session_view(id)?;
+        assert!(view.lines[0].words.is_empty());
+        assert_eq!(view.lines[0].indexed_confidence, Some(0.91));
+        assert_eq!(library.timed_line(&view.lines[0])?.words, first.words);
+        assert_eq!(view.highlights.len(), 1);
+        let (child, _) = library.edit_clip(&view.lines[0], 1.25, 1.25, 3.25, Some(4.25))?;
         let data = library.load(false)?;
         assert_eq!(data.lines[0].text, "Long");
         assert_eq!(data.lines[1].id, child);

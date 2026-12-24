@@ -369,6 +369,7 @@ impl Link {
             origin_line_id: None,
             words: Vec::new(),
             tag: quill_core::classification::unclassified(),
+            indexed_confidence: None,
             absorbed_ids: Vec::new(),
         })
     }

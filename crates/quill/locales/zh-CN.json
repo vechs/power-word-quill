@@ -297,6 +297,7 @@
   "Delete permanently removes both notes, including anything you wrote in Player Notes.": "选择“删除”将永久删除两篇笔记，包括你在 Player Notes 中写下的所有内容。",
   "Wait for this session’s chapter operation to finish.": "请等待此场次的章节操作完成。",
   "Loading chapters…": "正在加载章节…",
+  "Loading sessions…": "正在加载会话…",
   "Writing to Obsidian…": "正在写入 Obsidian…",
   "Saving markers…": "正在保存标记…",
   "Saved to {path}": "已保存到 {path}",

@@ -269,6 +269,7 @@ impl Desktop {
                 cx.notify();
                 return;
             };
+            let session = line.session;
             let result = if let Some(mark) = &item.highlight {
                 let range = mark.location..mark.location + mark.quote.encode_utf16().count();
                 library
@@ -283,7 +284,7 @@ impl Desktop {
             if let Some(revision) = revision {
                 self.record_revision(revision);
             }
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
         }
         if self
             .result(

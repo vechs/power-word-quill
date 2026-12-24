@@ -207,6 +207,7 @@ impl Desktop {
                 _ => by_session.entry(line.session).or_default().push(line),
             }
         }
+        let sessions = by_session.keys().copied().collect::<Vec<_>>();
         let result = by_session
             .into_iter()
             .try_for_each(|(session, lines)| match action {
@@ -223,7 +224,7 @@ impl Desktop {
         if action.is_none() {
             self.selection = Default::default();
         }
-        self.reload(cx);
+        self.refresh_sessions(sessions, cx);
         self.sync_timeline(cx);
         let visible = self.visible_ids();
         self.selection.ids.retain(|id| visible.contains(id));

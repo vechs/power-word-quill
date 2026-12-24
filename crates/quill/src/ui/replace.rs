@@ -149,7 +149,7 @@ impl Desktop {
             index + inserted
         };
         let result = library.replace_dialogue(form.session, &changes);
-        self.reload(cx);
+        self.refresh_sessions(changes.iter().map(|change| change.session), cx);
         self.scan_replacements(next, cx);
         if let Err(error) = result {
             self.error = Some(error.to_string());

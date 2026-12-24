@@ -106,6 +106,7 @@ impl Library {
         {
             return Err(invalid_cut().into());
         }
+        let original = &*self.timed_line(original)?;
         let session = original.session;
         let package = self.package(session)?;
         let mut feed = Feed::open(self, session)?;

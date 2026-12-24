@@ -33,12 +33,13 @@ impl Desktop {
             return None;
         }
         let id = anchor.id;
+        let session = anchor.session;
         let edit = self.result(library.merge_entries(&rows), cx)?;
         self.record_revision(edit);
         self.selection = Default::default();
         self.error = None;
         self.menu = None;
-        self.reload(cx);
+        self.refresh_sessions([session], cx);
         self.jump_to_entry(id, cx);
         Some(id)
     }
@@ -81,7 +82,7 @@ impl Desktop {
         self.selection = Default::default();
         self.error = None;
         self.menu = None;
-        self.reload(cx);
+        self.refresh_sessions([session], cx);
         if let Some(audio) = &mut self.playback
             && audio.session == session
         {
@@ -122,12 +123,13 @@ impl Desktop {
         {
             return;
         }
-        let result = revisions::restore(&library.folder, line.session, id, seq, current.seq)
-            .and_then(|next| {
+        let session = line.session;
+        let result =
+            revisions::restore(&library.folder, session, id, seq, current.seq).and_then(|next| {
                 library.correct(line, next.patch(current, &format!("{action} #{seq}")))
             });
         if self.result(result, cx).is_some() {
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
             self.revision_history(id, cx);
         }
     }
@@ -143,9 +145,10 @@ impl Desktop {
         if self.merging || self.importing_zip {
             return;
         }
-        let result = library.undo_group(line.session, group, redo);
+        let session = line.session;
+        let result = library.undo_group(session, group, redo);
         if self.result(result, cx).is_some() {
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
             self.revision_history(id, cx);
         }
     }

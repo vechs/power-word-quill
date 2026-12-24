@@ -297,6 +297,7 @@
   "Delete permanently removes both notes, including anything you wrote in Player Notes.": "Delete permanently removes both notes, including anything you wrote in Player Notes.",
   "Wait for this session’s chapter operation to finish.": "Wait for this session’s chapter operation to finish.",
   "Loading chapters…": "Loading chapters…",
+  "Loading sessions…": "Loading sessions…",
   "Writing to Obsidian…": "Writing to Obsidian…",
   "Saving markers…": "Saving markers…",
   "Saved to {path}": "Saved to {path}",

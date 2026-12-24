@@ -135,6 +135,7 @@ impl Desktop {
         if field.read(cx).as_str() != line.text {
             return;
         }
+        let session = line.session;
         let result = library.add_highlight(line, range);
         if let Some(editor) = field.read(cx).passage().cloned() {
             editor.update(cx, |e, cx| e.unselect(window, cx));
@@ -142,7 +143,7 @@ impl Desktop {
         self.highlight_menu = None;
         window.focus(&self.focus, cx);
         self.result(result, cx);
-        self.reload(cx);
+        self.refresh_sessions([session], cx);
     }
 
     pub(super) fn passage_marks(&self, line: &Line) -> Vec<(Range<usize>, &store::Highlight)> {
@@ -327,6 +328,7 @@ fn highlight_location(
     let Some((path, offset)) = library.audio_location(line, false)? else {
         return Err(io::Error::other(tr("No audio recording is available for this entry.")).into());
     };
+    let line = &*library.timed_line(line)?;
     let word = mark.bytes(line).and_then(|range| {
         let mut tail = line.text.as_str();
         for word in &line.words {
@@ -467,7 +469,7 @@ impl Desktop {
         if self.result(result, cx).is_some() {
             self.highlight_view.collapsed.remove(&(session, id));
             self.dialog = None;
-            self.reload(cx);
+            self.refresh_sessions([session], cx);
         }
     }
 
@@ -709,7 +711,7 @@ impl Desktop {
                                     .is_some()
                             {
                                 v.highlight_view.collapsed.remove(&key);
-                                v.reload(cx);
+                                v.refresh_sessions([session], cx);
                             }
                         })),
                     ),

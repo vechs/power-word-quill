@@ -98,6 +98,10 @@ pub(super) struct Waveform {
     cancel: Arc<AtomicBool>,
     segments: Rc<Vec<Segment>>,
     latest_end: Vec<f64>,
+    // Keep a single clip in memory and at most one lookup in flight when
+    // scrubbing. Changing the segments also invalidates any pending request.
+    cue: Option<Line>,
+    cue_request: Option<Uuid>,
     pub(super) selected: Option<Uuid>,
     span: f64,
     center: Option<f64>,
@@ -119,6 +123,8 @@ impl Default for Waveform {
             cancel: Default::default(),
             segments: Default::default(),
             latest_end: Vec::new(),
+            cue: None,
+            cue_request: None,
             selected: None,
             span: 30.,
             center: None,
@@ -150,6 +156,8 @@ impl Waveform {
             })
             .collect();
         self.segments = Rc::new(segments);
+        self.cue = None;
+        self.cue_request = None;
         self.drag = None;
     }
 
@@ -443,6 +451,7 @@ impl Desktop {
         {
             return;
         }
+        let session = line.session;
         let result = library.edit_clip(
             line,
             seg.start,
@@ -455,7 +464,7 @@ impl Desktop {
         };
         self.record_revision(edit);
         self.error = None;
-        self.reload(cx);
+        self.refresh_sessions([session], cx);
         if let Some(p) = &mut self.playback {
             p.wave.reset_seek();
             p.position = ((if split { end } else { start }) * 1000.).round() / 1000.;
@@ -823,6 +832,53 @@ impl Desktop {
         lane
     }
 
+    pub(super) fn sync_wave_words(&mut self, cx: &Context<Self>) {
+        let Some(playback) = self.playback.as_ref() else {
+            return;
+        };
+        let wave = &playback.wave;
+        if !(wave.hovered || wave.pinned || wave.drag.is_some()) || wave.cue_request.is_some() {
+            return;
+        }
+        let Some(segment) = self.active_segment() else {
+            return;
+        };
+        if wave.cue.as_ref().is_some_and(|cue| cue.id == segment.id) {
+            return;
+        }
+        let Some(line) = self.line(segment.id).cloned() else {
+            return;
+        };
+        let library = self.library();
+        let Some(playback) = &mut self.playback else {
+            return;
+        };
+        playback.wave.cue = Some(line.clone());
+        let Some(library) = library.filter(|_| line.indexed_confidence.is_some()) else {
+            return;
+        };
+        let request = Uuid::new_v4();
+        playback.wave.cue_request = Some(request);
+        let job = self
+            .runtime
+            .spawn_blocking(move || library.timed_line(&line).ok().map(|cue| cue.into_owned()));
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |v, cx| {
+                if let Some(p) = &mut v.playback
+                    && p.wave.cue_request == Some(request)
+                {
+                    p.wave.cue_request = None;
+                    if let Ok(Some(cue)) = result {
+                        p.wave.cue = Some(cue);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn word_strip(&self, seg: Segment, at: f64, cx: &Context<Self>) -> Div {
         let mut strip = div()
             .id("word-cues")
@@ -833,7 +889,13 @@ impl Desktop {
             .overflow_x_scroll()
             .h(px(26.))
             .flex_none();
-        if let Some(line) = self.line(seg.id) {
+        if let Some(line) = self
+            .playback
+            .as_ref()
+            .and_then(|p| p.wave.cue.as_ref())
+            .filter(|line| line.id == seg.id)
+            .or_else(|| self.line(seg.id))
+        {
             strip = strip.child(
                 label(line.speaker.clone())
                     .flex_none()

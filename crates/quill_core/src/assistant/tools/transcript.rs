@@ -1,7 +1,7 @@
 //! The session reader and search tool share scoping, visibility and pagination.
 use crate::{
     actors, archive,
-    assistant::{party, rows, Row},
+    assistant::{matching_rows, party, Row},
     chapters, invalid, search, StorageResult,
 };
 use serde::Deserialize;
@@ -34,6 +34,21 @@ impl Mark {
     }
 }
 
+fn read_page(folder: &Path, session: Uuid, offset: usize, limit: usize) -> StorageResult<Vec<Row>> {
+    let index = crate::storage::Index::open_session(folder, session)?;
+    let data = index.visible_page(offset, limit + 1)?;
+    let rows: Vec<Row> = serde_json::from_value(Value::Array(data))?;
+    let hidden =
+        crate::bin_cleanup::ids(&archive::package(folder, session).join("binned-entries.json"))?;
+    if rows
+        .iter()
+        .any(|row| row.session != session || hidden.contains(&row.id))
+    {
+        return Err(invalid("Session changed while reading."));
+    }
+    Ok(rows)
+}
+
 pub(super) fn page(
     folder: &Path,
     session: Option<Uuid>,
@@ -43,7 +58,16 @@ pub(super) fn page(
 ) -> StorageResult<Value> {
     let filter = search::Query::compile(query.unwrap_or_default())
         .map_err(|_| invalid("Invalid search syntax."))?;
-    let lines = rows(folder, session)?;
+    let page = session
+        .filter(|_| query.is_none())
+        .and_then(|id| read_page(folder, id, offset, limit).ok());
+    let (lines, mut skip) = match page {
+        Some(lines) => (lines, 0),
+        None => (
+            matching_rows(folder, session, query.map(|_| &filter))?,
+            offset,
+        ),
+    };
     let sessions: BTreeSet<_> = lines.iter().map(|r| r.session).collect();
     let lists = if filter.uses_lists() {
         let cast = actors::state(folder, None, None, "", "", "")?;
@@ -72,7 +96,7 @@ pub(super) fn page(
     }
     let mut titles = HashMap::<Uuid, (Option<String>, Option<String>)>::new();
     let mut entries = Vec::new();
-    let mut skip = offset;
+
     for row in lines {
         let (chapter, scene) = titles.entry(row.session).or_default();
         for id in std::iter::once(&row.id).chain(&row.absorbed) {
@@ -111,6 +135,7 @@ pub(super) fn page(
                     .is_none()
                     .then(|| index.reviewed(row.id, &row.speaker, row.actor.as_deref(), &row.text)),
                 words: &row.words,
+                indexed_confidence: row.indexed_confidence,
             };
             if !filter.matches(
                 &fields,

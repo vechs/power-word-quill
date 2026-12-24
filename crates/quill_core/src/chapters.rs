@@ -130,7 +130,7 @@ pub(crate) fn visible(folder: &Path, session: Uuid) -> StorageResult<Vec<Value>>
         return Err(invalid("This session is no longer available."));
     }
     let binned = bin_cleanup::ids(&package.join("binned-entries.json"))?;
-    let mut rows = archive::load_scope(folder, Some(session))?;
+    let mut rows = crate::storage::load(folder, Some(session))?;
     rows.retain(|r| archive::line_id(r, "id").is_some_and(|id| !binned.contains(&id)));
     Ok(rows)
 }

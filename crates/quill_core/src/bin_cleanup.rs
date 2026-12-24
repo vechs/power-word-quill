@@ -201,6 +201,7 @@ fn purge(folder: &Path, targets: Vec<(Uuid, PathBuf)>) -> StorageResult<()> {
             }
         }
     }
+    crate::storage::after_purge(folder);
     Ok(())
 }
 
