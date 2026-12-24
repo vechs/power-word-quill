@@ -1,0 +1,105 @@
+//! A self-contained, offline transcript. Only fixed code is executable.
+//! Keep campaign content in escaped text nodes and timings in numeric attributes.
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use std::io::Read;
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+pub(super) fn write(
+    out: &mut impl Write,
+    title: &str,
+    rows: &[Row],
+    sources: &[PathBuf],
+) -> StorageResult<()> {
+    let title = escape(title);
+    writeln!(
+        out,
+        r#"<!doctype html>
+<html lang="{}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<title>{title} · Power Word Quill</title>
+<style>{}</style></head>
+<body><header><small>POWER WORD QUILL</small><h1>{title}</h1>
+<div><input type="search" id="query" aria-label="{2}" placeholder="{2}"><output id="count" aria-live="polite"></output></div>"#,
+        crate::i18n::language(),
+        include_str!("transcript.css"),
+        escape(tr("Search transcript"))
+    )?;
+    if !sources.is_empty() {
+        writeln!(out, r#"<audio controls preload="none"></audio>"#)?;
+    }
+    writeln!(
+        out,
+        r#"</header><main><p id="empty" hidden>{}</p>"#,
+        escape(tr("No matches"))
+    )?;
+    let mut previous = None;
+    for row in rows {
+        if previous != Some(row.line.session) {
+            if previous.is_some() {
+                writeln!(out, "</section>")?;
+            }
+            writeln!(out, "<section><h2>{}</h2>", escape(row.session))?;
+            previous = Some(row.line.session);
+        }
+        let time = clock(row.line.time);
+        write!(out, "<article>")?;
+        if let Some(track) = row.track {
+            write!(
+                out,
+                r#"<button data-source="{track}" data-ms="{}">▶ {time}</button>"#,
+                row.offset
+            )?;
+        } else {
+            write!(out, "<time>{time}</time>")?;
+        }
+        writeln!(
+            out,
+            "<strong>{}</strong><p>{}</p></article>",
+            escape(&row.speaker()),
+            escape(&row.line.text)
+        )?;
+    }
+    writeln!(out, "</section></main>")?;
+    embed_tracks(out, sources)?;
+    writeln!(
+        out,
+        "<script>{}</script></body></html>",
+        include_str!("transcript.js")
+    )?;
+    Ok(())
+}
+
+fn embed_tracks(out: &mut impl Write, sources: &[PathBuf]) -> StorageResult<()> {
+    if !sources.is_empty() {
+        let staging = tempfile::tempdir()?;
+        let mut buf = vec![0; 3 * 512 * 1024];
+        for (index, path) in sources.iter().enumerate() {
+            let temporary = staging.path().join(format!("{index}.mp3"));
+            audio::mp3(path, &temporary)?;
+            let mut file = fs::File::open(&temporary)?;
+            loop {
+                let n = file.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                writeln!(
+                    out,
+                    r#"<script type="application/octet-stream" data-part="{index}">{}</script>"#,
+                    STANDARD.encode(&buf[..n])
+                )?;
+            }
+            drop(file);
+            fs::remove_file(temporary)?;
+        }
+    }
+    Ok(())
+}

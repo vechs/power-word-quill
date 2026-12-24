@@ -31,8 +31,45 @@ fn revision() {
     }
 }
 
+// Resolve the stored ZIP members once at build time. The HTTP server can then
+// borrow the corresponding slices of the embedded bytes on every request.
+fn web_assets(path: &std::path::Path) {
+    use std::fmt::Write;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).expect("editor bundle"))
+        .expect("valid editor bundle");
+    let mut code = String::from("match name {\n");
+    for i in 0..archive.len() {
+        let file = archive
+            .by_index(i)
+            .expect("stored asset. Run ./scripts/build.sh web again");
+        assert_eq!(
+            file.compression(),
+            zip::CompressionMethod::Stored,
+            "Rebuild the uncompressed editor with ./scripts/build.sh web"
+        );
+        let start = file.data_start();
+        let end = start + file.size();
+        writeln!(code, "{:?} => Some(&EDITOR[{start}..{end}]),", file.name()).expect("asset table");
+    }
+    code.push_str("_ => None,\n}");
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("build directory"));
+    std::fs::write(out.join("web_assets.rs"), code).expect("write asset table");
+}
+
 fn main() {
     revision();
+    // Never run nested Cargo builds. Release jobs supply the same browser
+    // editor to every native target. Native-only cargo builds remain usable.
+    let web = std::path::Path::new("../../dist/pwq-web.zip");
+    println!("cargo:rustc-check-cfg=cfg(pwq_web)");
+    println!("cargo:rerun-if-changed={}", web.display());
+    println!("cargo:rerun-if-env-changed=PWQ_REQUIRE_WEB");
+    if web.is_file() {
+        web_assets(web);
+        println!("cargo:rustc-cfg=pwq_web");
+    } else if std::env::var_os("PWQ_REQUIRE_WEB").is_some() {
+        panic!("Missing PWQ editor template. Run ./scripts/build.sh web first.");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         mac_capture();
     }

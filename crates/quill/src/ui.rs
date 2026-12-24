@@ -8,6 +8,7 @@ mod bin;
 mod chapters;
 mod confidence;
 mod devices;
+mod exports;
 mod find;
 mod foundry;
 mod health;
@@ -110,6 +111,12 @@ enum Menu {
     SavedSearches,
     Sources,
     TranscriptActions,
+    Export,
+    ExportMarkdown,
+    OpenBrowser,
+    ExportWeb,
+    ExportLan,
+    ExportAudio,
     Provider,
     AssistantModel,
     BatchSpeaker,
@@ -355,6 +362,7 @@ pub struct Desktop {
     review_scope: navigation::FocusScope,
     focus_layer: (bool, bool),
     settings: Settings,
+    web_share: Option<exports::WebShare>,
     assistant: assistant::Panel,
     chapters: chapters::Chapters,
     campaigns: Vec<Campaign>,
@@ -625,6 +633,7 @@ impl Desktop {
             review_scope: navigation::FocusScope::new(cx),
             focus_layer: (false, false),
             settings,
+            web_share: None,
             assistant: assistant::Panel::new(cx),
             chapters: Default::default(),
             campaigns: Vec::new(),
@@ -2892,83 +2901,6 @@ impl Desktop {
         }).detach();
     }
 
-    fn export(&mut self, zip: bool, cx: &mut Context<Self>) {
-        if zip && (self.live.is_some() || !self.feeds_idle() || self.merging || self.importing_zip)
-        {
-            self.error = Some(tr("Finish recording and saving before exporting a ZIP.").into());
-            self.menu = None;
-            cx.notify();
-            return;
-        }
-        let (Some(library), Some(campaign)) = (self.library(), self.current_campaign()) else {
-            return;
-        };
-        let campaign = campaign.clone();
-        let title = campaign.name.clone();
-        let references = self.references.clone();
-        let visible = self.session;
-        self.menu = None;
-        let home = self.settings.root.clone();
-        let filename = if zip {
-            "Power Word Quill.zip"
-        } else {
-            "Power Word Quill.md"
-        };
-        let prompt = cx.prompt_for_new_path(&home, Some(filename));
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(destination))) = prompt.await else {
-                return;
-            };
-            let runtime = this.read_with(cx, |view, _| view.runtime.clone());
-            let Ok(runtime) = runtime else {
-                return;
-            };
-            let job = runtime.spawn_blocking(move || {
-                (|| -> StorageResult<()> {
-                    let data = match visible {
-                        Some(id) => library.load_session_view(id)?,
-                        None => library.load_view()?,
-                    };
-                    if zip {
-                        return library.export_zip(
-                            destination,
-                            &data,
-                            visible,
-                            campaign,
-                            &references,
-                        );
-                    }
-                    let lines: Vec<_> = data
-                        .lines
-                        .iter()
-                        .filter(|line| {
-                            visible.is_none_or(|id| id == line.session)
-                                && !data.binned.contains(&line.id)
-                        })
-                        .collect();
-                    std::fs::write(
-                        destination,
-                        store::markdown(&title, &lines, &data.highlights, &references),
-                    )?;
-                    Ok(())
-                })()
-                .map_err(|error| error.to_string())
-            });
-            let result = job
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|result| result);
-            let _ = this.update(cx, |view, cx| {
-                match result {
-                    Ok(()) => view.inform(tr("Export finished"), cx),
-                    Err(error) => view.error = Some(error),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     fn import_references(&mut self, cx: &mut Context<Self>) {
         if self.importing_references {
             return;
@@ -3478,6 +3410,13 @@ impl Desktop {
                         ),
                         cx,
                     ))
+                    .when(!in_bin && self.active.is_some(), |row| {
+                        row.child(self.picker(
+                            Menu::Export,
+                            tool_button("export", "export.svg", tr("Export")),
+                            cx,
+                        ))
+                    })
                     .child(
                         tool_button(
                             "toggle-bin",
@@ -4987,6 +4926,7 @@ impl Focusable for Desktop {
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_focus(window, cx);
+        self.clear_stale_share();
         self.magic.frame(window, cx);
         theme::sync(
             match &self.dialog {
@@ -5170,6 +5110,7 @@ impl Render for Desktop {
                             .flex_1()
                             .min_w_0()
                             .child(self.toolbar(window, cx))
+                            .children(self.web_banner(cx))
                             .children(permission_notice)
                             .when_some(
                                 warning.filter(|_| self.dismissed_device.is_none()),

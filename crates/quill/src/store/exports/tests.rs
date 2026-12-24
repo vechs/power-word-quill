@@ -1,0 +1,375 @@
+use super::*;
+use quill_core::{chapters, recording};
+use tempfile::TempDir;
+
+struct Fixture {
+    root: TempDir,
+    library: Library,
+    campaign: campaigns::Campaign,
+    session: Uuid,
+    entries: Vec<Line>,
+}
+
+impl Fixture {
+    fn new() -> StorageResult<Self> {
+        let root = tempfile::tempdir()?;
+        let campaign = campaigns::create(root.path(), "Ferry Night", "Test")?;
+        let library = Library {
+            folder: root.path().join(&campaign.name).join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let mut feed = Feed::open(&library, session)?;
+        let mut entries = Vec::new();
+        for (index, text) in [
+            "=1+2, \"hello\"\n</script><img onerror=x>",
+            "Hidden meeting",
+            "Café 船旅",
+            "A safe arrival",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let line: Line = serde_json::from_value(json!({
+                "id":Uuid::new_v4(),"session":session,"sessionStart":100.,"time":150.+index as f64,
+                "speaker":"Taylor","actor":"Sailor","source":"Discord","text":text,
+                "recordingOffset":0.125+0.25*index as f64,"durationMs":100
+            }))?;
+            feed.speech(&line, 0.)?;
+            entries.push(line);
+        }
+        feed.publish_due(1.)?;
+        library.set_line_bin(&entries[1], true)?;
+        let package = library.package(session)?;
+        write(&package.join("recording-start.json"), &100.)?;
+        let mut recorder = recording::Recorder::new(package.join("recording.wav"), 0.)?;
+        recorder.ingest(&vec![0.25; 16000], true, 0.);
+        recorder.ingest(&vec![0.5; 16000], false, 0.);
+        assert!(recorder.finish()?);
+        Ok(Self {
+            root,
+            library,
+            campaign,
+            session,
+            entries,
+        })
+    }
+
+    fn export(&self, format: Format, selected: &[usize]) -> StorageResult<PathBuf> {
+        let request = Request {
+            format,
+            session: Some(self.session),
+            clips: selected.iter().map(|&i| self.entries[i].id).collect(),
+            multi_track: false,
+        };
+        let path = self
+            .root
+            .path()
+            .join(format!("Shared.{}", request.extension()));
+        request.save(
+            &self.library,
+            path.clone(),
+            self.campaign.clone(),
+            &quill_core::references::Library::default(),
+        )?;
+        Ok(path)
+    }
+}
+
+#[test]
+fn share_formats_use_recording_time_escape_data_and_exclude_the_bin() -> StorageResult<()> {
+    let fixture = Fixture::new()?;
+    for format in [
+        Format::Srt,
+        Format::WebVtt,
+        Format::Text,
+        Format::Markdown,
+        Format::Html(false),
+        Format::Csv,
+    ] {
+        let text = fs::read_to_string(fixture.export(format, &[])?)?;
+        assert!(!text.contains("Hidden meeting"));
+        assert!(text.contains("Taylor"));
+        match format {
+            Format::Srt => assert!(text.starts_with("1\n00:00:00,125 --> 00:00:00,225")),
+            Format::WebVtt => {
+                assert!(text.starts_with("WEBVTT\n\n1\n00:00:00.125 --> 00:00:00.225"));
+                assert!(!text.contains("<img"));
+            }
+            Format::Csv => assert!(text.contains("\"'=1+2, \"\"hello\"\"")),
+            Format::Html(_) => {
+                assert!(text.contains("&lt;/script&gt;&lt;img onerror=x&gt;"));
+                assert!(!text.contains("<img"));
+                assert!(!text.contains("<audio"));
+            }
+            _ => assert!(text.contains("Café 船旅")),
+        }
+    }
+    assert_eq!(stamp(44_013_014, false), "12:13:33,014");
+    Ok(())
+}
+
+#[test]
+fn pdf_paginates_and_preserves_unicode_text_maps() -> StorageResult<()> {
+    let fixture = Fixture::new()?;
+    let row = Row {
+        line: &fixture.entries[2],
+        session: "Le voyage",
+        offset: 625,
+        track: None,
+    };
+    let mut pdf = std::io::Cursor::new(Vec::new());
+    let rows = std::iter::repeat_with(|| Row { ..row })
+        .take(80)
+        .collect::<Vec<_>>();
+    pdf::write(&mut pdf, "Northbound", &rows)?;
+    let bytes = pdf.into_inner();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.starts_with("%PDF-1.7") && text.ends_with("%%EOF\n"));
+    assert!(text.matches("/Type /Page ").count() > 1);
+    assert!(text.contains("<00E9>") && text.contains("<8239>"));
+    let offset = text
+        .lines()
+        .rev()
+        .nth(1)
+        .expect("xref offset")
+        .parse::<usize>()?;
+    assert!(bytes[offset..].starts_with(b"xref\n"));
+    Ok(())
+}
+
+#[test]
+fn audio_uses_compact_clock_for_clips_and_ignores_scenes_for_chapter_ends() -> StorageResult<()> {
+    let fixture = Fixture::new()?;
+    let single = fs::read(fixture.export(Format::Clips, &[0])?)?;
+    assert_eq!(single.len(), 80 + 3200);
+    assert_eq!(&single[72..76], b"data");
+    assert!(i16::from_le_bytes([single[80], single[81]]) > 16_000);
+    let zip = fs::read(fixture.export(Format::Clips, &[0, 2])?)?;
+    assert!(zip.starts_with(b"PK"));
+    assert!(fixture.export(Format::Clips, &[0, 1]).is_err());
+    let marker = |index: usize, kind: &str| {
+        chapters::request(json!({
+            "action":"save","folder":fixture.library.folder, "session":fixture.session,
+            "kind":kind,"title":"Route","lineID":fixture.entries[index].id
+        }))
+    };
+    let snapshot = marker(0, "chapter")?;
+    let id = serde_json::from_value(snapshot["markers"][0]["id"].clone())?;
+    marker(2, "scene")?;
+    marker(3, "chapter")?;
+    let chapter = fs::read(fixture.export(Format::Chapter(id), &[])?)?;
+    assert_eq!(chapter.len(), 80 + 24_000);
+    assert_eq!(
+        fs::metadata(fixture.export(Format::Recording, &[])?)?.len(),
+        80 + 32_000
+    );
+    Ok(())
+}
+
+#[test]
+fn html_can_embed_one_local_mp3_and_seek_multiple_rows() -> StorageResult<()> {
+    if crate::media::command("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_err()
+    {
+        return Ok(());
+    }
+    let fixture = Fixture::new()?;
+    let text = fs::read_to_string(fixture.export(Format::Html(true), &[])?)?;
+    assert_eq!(text.matches("data-part=\"0\"").count(), 1);
+    assert!(text.contains("data-ms=\"625\""));
+    assert_eq!(text.matches("data-source=\"0\"").count(), 3);
+    assert!(!text.contains("Hidden meeting"));
+    assert!(!text.contains(fixture.root.path().to_string_lossy().as_ref()));
+    Ok(())
+}
+
+#[cfg(pwq_web)]
+#[test]
+fn web_share_is_scoped_read_only_and_stops() -> StorageResult<()> {
+    use std::{io::Read, net::TcpStream, time::Duration};
+    let fixture = Fixture::new()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (share, publish) = web::Share::start(runtime.handle(), false)?;
+    let (host, key) = share
+        .url
+        .trim_start_matches("http://")
+        .split_once('/')
+        .expect("private URL");
+    let host = host.to_owned();
+    let addr = host.parse::<std::net::SocketAddr>()?;
+    assert!(addr.ip().is_loopback());
+    assert!((49152..=65535).contains(&addr.port()));
+    let request = |method: &str, path: &str, authority: &str, extra: &str| -> io::Result<Vec<u8>> {
+        let mut client = TcpStream::connect(addr)?;
+        client.set_read_timeout(Some(Duration::from_secs(5)))?;
+        write!(
+            client,
+            "{method} /{path} HTTP/1.1\r\nHost: {authority}\r\n{extra}\r\n"
+        )?;
+        let mut result = Vec::new();
+        client.read_to_end(&mut result)?;
+        Ok(result)
+    };
+    let text = |method: &str, path: &str, authority: &str| -> StorageResult<String> {
+        Ok(String::from_utf8(request(method, path, authority, "")?)?)
+    };
+    let feed = format!("{key}session.jsonl");
+    // Static resources must be fully available even when session preparation
+    // has not started yet.
+    let page = text("GET", key, &host)?;
+    assert!(page.contains("data-hosted"));
+    assert!(!page.contains("onerror=x"));
+    assert!(page.contains("Cache-Control: no-store"));
+    assert!(
+        text("HEAD", &format!("{key}quill_web_bg.wasm"), &host)?
+            .contains("Content-Type: application/wasm")
+    );
+    let chunk = request(
+        "GET",
+        &format!("{key}quill_web_bg.wasm"),
+        &host,
+        "Range: bytes=0-3\r\n",
+    )?;
+    assert!(chunk.starts_with(b"HTTP/1.1 206"));
+    assert!(chunk.ends_with(b"\r\n\r\n\0asm"));
+    assert!(page.contains("id=\"splash\""));
+    assert!(!page.contains("id=\"vision\""));
+    for asset in ["snapshot.js", "editor.js", "find.js"] {
+        let script = text("HEAD", &format!("{key}{asset}"), &host)?;
+        assert!(script.contains("Content-Type: text/javascript"));
+        assert!(!script.contains("Content-Encoding:"));
+    }
+    assert!(!page.contains("Content-Encoding:"));
+    publish.ready(web::SnapshotCache::default().prepare(
+        &fixture.library,
+        fixture.session,
+        false,
+        web::SearchContext::default(),
+    )?);
+    let data = text("GET", &feed, &host)?;
+    let (_, body) = data.split_once("\r\n\r\n").expect("complete response");
+    assert!(!body.contains("Hidden meeting"));
+    assert!(!body.contains("original_text"));
+    assert!(!body.contains(fixture.root.path().to_string_lossy().as_ref()));
+    let rows = body
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["text"], fixture.entries[0].text);
+    assert_eq!(rows[1]["text"], "Café 船旅");
+    assert_eq!(rows[1]["recording_offset_ms"], 625);
+    assert_eq!(rows[1]["seq"], 2);
+    for name in ["search.json", "flags.json"] {
+        let path = format!("{key}{name}");
+        let payload = text("GET", &path, &host)?;
+        assert!(payload.starts_with("HTTP/1.1 200"));
+        assert!(payload.contains("Content-Type: application/json"));
+        assert!(!payload.contains("Hidden meeting"));
+        assert!(!payload.contains(&fixture.session.to_string()));
+        assert!(text("GET", name, &host)?.starts_with("HTTP/1.1 404"));
+        assert!(text("POST", &path, &host)?.starts_with("HTTP/1.1 405"));
+    }
+    let words = text("GET", &format!("{key}confidence.jsonl"), &host)?;
+    assert!(words.starts_with("HTTP/1.1 200"));
+    assert!(words.contains("Content-Length: 0\r\n"));
+    assert!(text("GET", &feed, "unknown.example")?.starts_with("HTTP/1.1 404"));
+    assert!(text("POST", &feed, &host)?.starts_with("HTTP/1.1 405"));
+    for path in [
+        "",
+        "session.jsonl",
+        "confidence.jsonl",
+        &format!("{key}../session.jsonl"),
+        &format!("{key}audio/0.wav"),
+    ] {
+        assert!(text("GET", path, &host)?.starts_with("HTTP/1.1 404"));
+    }
+    drop(share);
+    for _ in 0..100 {
+        if TcpStream::connect(addr).is_err() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("server still accepting connections")
+}
+
+#[cfg(pwq_web)]
+#[test]
+#[ignore = "synthetic four-hour audio and 3,600 timed transcript entries"]
+fn measure_browser_preparation() -> StorageResult<()> {
+    let fixture = Fixture::new()?;
+    let package = fixture.library.package(fixture.session)?;
+    let size = 4u64 * 3600 * 32000;
+    for path in recording::track_paths(&package.join("recording.wav")) {
+        let mut sparse = fs::File::create(path)?;
+        let header = recording::wav_header(size);
+        sparse.write_all(&header)?;
+        sparse.set_len(size + header.len() as u64)?;
+    }
+    let mut feed = Feed::open(&fixture.library, fixture.session)?;
+    let mut line = fixture.entries[0].clone();
+    line.text = "The harbour gates open and a ship is sailing into the bay.".into();
+    line.duration_ms = Some(3400);
+    line.words = line
+        .text
+        .split_whitespace()
+        .enumerate()
+        .map(|(n, text)| quill_core::timing::Word {
+            text: text.to_owned(),
+            start_ms: n as u64 * 250,
+            end_ms: n as u64 * 250 + 210,
+            confidence: 0.88,
+            alternatives: vec![],
+            corrected: false,
+        })
+        .collect();
+    for n in 3..3600 {
+        line.id = Uuid::new_v4();
+        line.time = 154. + 4. * n as f64;
+        line.recording_offset = Some(n as f64 * 4.);
+        feed.speech(&line, 0.)?;
+    }
+    feed.publish_due(1.)?;
+    drop(feed);
+    let runtime = tokio::runtime::Runtime::new()?;
+    let start = std::time::Instant::now();
+    let (_share, publish) = web::Share::start(runtime.handle(), false)?;
+    eprintln!("4h bound {:?}", start.elapsed());
+    let cache = web::SnapshotCache::default();
+    let site = cache.prepare(
+        &fixture.library,
+        fixture.session,
+        true,
+        web::SearchContext::default(),
+    )?;
+    publish.ready(site);
+    eprintln!("4h synthetic share data ready {:?}", start.elapsed());
+    let again = std::time::Instant::now();
+    let reopened = cache.prepare(
+        &fixture.library,
+        fixture.session,
+        true,
+        web::SearchContext::default(),
+    )?;
+    eprintln!("4h unchanged session reopened {:?}", again.elapsed());
+    drop(reopened);
+    // Model an already-browsed desktop session. Exclude index construction
+    // and use a fresh cache so this measures the read-only projection.
+    drop(quill_core::storage::Index::open_session(
+        &fixture.library.folder,
+        fixture.session,
+    )?);
+    let indexed = std::time::Instant::now();
+    let prepared = web::SnapshotCache::default().prepare(
+        &fixture.library,
+        fixture.session,
+        true,
+        web::SearchContext::default(),
+    )?;
+    eprintln!("4h indexed projection ready {:?}", indexed.elapsed());
+    drop(prepared);
+    Ok(())
+}

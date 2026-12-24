@@ -257,19 +257,25 @@ pub fn mix_pcm(path: &Path, start: u64, frames: u64, mut sink: impl Write) -> io
         let n = remaining.min(mic.len() as u64) as usize;
         tracks[0].read_exact(&mut mic[..n])?;
         tracks[1].read_exact(&mut remote[..n])?;
-        for (a, b) in mic[..n]
-            .as_chunks_mut::<2>()
-            .0
-            .iter_mut()
-            .zip(remote[..n].as_chunks::<2>().0)
-        {
-            let sum = i32::from(i16::from_le_bytes(*a)) + i32::from(i16::from_le_bytes(*b));
-            *a = ((sum * 70 / 100).clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes();
-        }
+        mix_block(&mut mic[..n], &remote[..n]);
         sink.write_all(&mic[..n])?;
         remaining -= n as u64;
     }
     Ok(())
+}
+
+/// Mix matching little-endian PCM16 samples at the same default gains as
+/// playback. Only complete samples present in both buffers are combined.
+pub fn mix_block(mic: &mut [u8], remote: &[u8]) {
+    for (a, b) in mic
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(remote.as_chunks::<2>().0)
+    {
+        let sum = i32::from(i16::from_le_bytes(*a)) + i32::from(i16::from_le_bytes(*b));
+        *a = ((sum * 70 / 100).clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes();
+    }
 }
 
 pub(crate) fn mix_wav(input: &Path, output: &Path) -> io::Result<()> {
@@ -344,7 +350,9 @@ pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
     Ok(true)
 }
 
-fn wav_header(bytes: u64) -> Vec<u8> {
+/// Build a RIFF or RF64 header for the given payload length in bytes
+/// of 16 kHz mono signed 16-bit little-endian audio.
+pub fn wav_header(bytes: u64) -> Vec<u8> {
     let size = u32::try_from(bytes)
         .ok()
         .filter(|n| *n <= u32::MAX - 36)

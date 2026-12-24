@@ -10,14 +10,27 @@
     let
       pkgsFor = system: import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
       rustToolchain = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain;
+      # The CLI and the wasm-bindgen crate must agree on the exact schema version.
+      cargoLock = builtins.fromTOML (builtins.readFile ./Cargo.lock);
+      bindgenVersion = (nixpkgs.lib.findSingle (p: p.name == "wasm-bindgen")
+        (throw "Missing wasm-bindgen in Cargo.lock")
+        (throw "Expected one wasm-bindgen version in Cargo.lock")
+        cargoLock.package).version;
+      webTools = pkgs: [
+        pkgs.python3
+        pkgs."wasm-bindgen-cli_${builtins.replaceStrings [ "." ] [ "_" ] bindgenVersion}"
+      ];
+      webTarget = "wasm32-unknown-unknown";
       linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
       catalogue = builtins.fromJSON (builtins.readFile ./crates/quill_core/src/models.json);
       optionalModels = map (m: nixpkgs.lib.toLower m.name) (builtins.tail catalogue.models);
       perSystem = system: let
         pkgs = pkgsFor system;
         inherit (pkgs) lib;
-        toolchain = pkgs.rust-bin.stable.${rustToolchain.channel}.minimal.override {
+        minimal = pkgs.rust-bin.stable.${rustToolchain.channel}.minimal;
+        toolchain = minimal.override {
           extensions = rustToolchain.components;
+          targets = [ webTarget ];
         };
         rust = pkgs.makeRustPlatform { cargo = toolchain; rustc = toolchain; };
         whisperSource = pkgs.fetchurl {
@@ -61,7 +74,7 @@
             root = ./.;
             fileset = lib.fileset.unions [
               ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./clippy.toml
-              ./crates ./LICENSE.md ./scripts/package-rust-licenses.py ./platform/linux/pipewire ./vendor/gpui
+              ./crates ./LICENSE.md ./scripts ./platform/linux/pipewire ./vendor/gpui
             ];
           };
           PWQ_GIT_REVISION = self.rev or "";
@@ -71,7 +84,9 @@
             lockFile = ./Cargo.lock;
             outputHashes."zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
           };
-          nativeBuildInputs = with pkgs; [ pkg-config cmake makeWrapper ];
+          nativeBuildInputs = (with pkgs; [ pkg-config cmake makeWrapper ]) ++ webTools pkgs;
+          preBuild = "bash scripts/build-web.sh";
+          PWQ_REQUIRE_WEB = "1";
           dontUseCmakeConfigure = true;
           buildInputs = desktopInputs;
           CALL_NOTES_WHISPER_LIB_DIR = "${whisper}/lib";
@@ -103,7 +118,7 @@
         inherit withModels;
         app = { type = "app"; meta.description = "Power Word Quill desktop for Wayland"; program = "${app}/bin/power-word-quill"; };
         shell = pkgs.mkShell {
-          packages = tools ++ [ toolchain pkgs.pkg-config pkgs.cmake ];
+          packages = tools ++ webTools pkgs ++ [ toolchain pkgs.pkg-config pkgs.cmake ];
           buildInputs = desktopInputs;
           LD_LIBRARY_PATH = "${drivers}:${whisper}/lib";
           XKB_CONFIG_ROOT = "${pkgs.xkeyboard-config}/share/X11/xkb";
@@ -120,14 +135,13 @@
         let
           rust = macPkgs.rust-bin.stable.${rustToolchain.channel}.minimal.override {
             extensions = rustToolchain.components ++ [ "rust-src" "rust-analyzer" ];
-            inherit targets;
+            targets = [ webTarget ] ++ targets;
           };
         in macPkgs.mkShellNoCC {
           name = "power-word-quill-dev";
-          packages = (with macPkgs; [
+          packages = webTools macPkgs ++ (with macPkgs; [
             cmake
             pkg-config
-            python3
             (lib.getBin ffmpeg) # Playback tests run outside the app bundle.
           ]) ++ extraTools;
           # Expose Rust directly to avoid rust-overlay's compiler wrapper.

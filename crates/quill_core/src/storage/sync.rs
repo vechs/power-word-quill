@@ -59,6 +59,18 @@ fn sources(folder: &Path, scope: Option<Uuid>) -> StorageResult<BTreeMap<Uuid, S
     Ok(sources)
 }
 
+/// Fingerprint the selected private archive and its metadata using the same
+/// rules as [`Index::revisions`], without refreshing or creating a database.
+///
+/// # Errors
+/// Fails if the session is missing or its sources cannot be inspected.
+pub fn session_revision(folder: &Path, session: Uuid) -> StorageResult<String> {
+    sources(folder, Some(session))?
+        .get(&session)
+        .ok_or_else(|| invalid("This session is no longer available."))?
+        .stamp()
+}
+
 fn stamp(path: &Path) -> StorageResult<String> {
     let meta = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(String::new()),

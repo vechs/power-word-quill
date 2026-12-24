@@ -78,8 +78,12 @@ impl Library {
         if in_bin {
             return Self::from_archive(&self.folder.join("Bin"), None);
         }
-        self.indexed(None, false)
-            .or_else(|_| Self::from_archive(&self.folder, None))
+        self.load_with_words(None)
+    }
+
+    pub(super) fn load_with_words(&self, scope: Option<Uuid>) -> StorageResult<Transcript> {
+        self.indexed(scope, false)
+            .or_else(|_| Self::from_archive(&self.folder, scope))
     }
 
     pub fn load_view(&self) -> StorageResult<Transcript> {
@@ -97,6 +101,14 @@ impl Library {
             Some(session) => Index::open_session(&self.folder, session)?,
             None => Index::open(&self.folder)?,
         };
+        Self::from_index(&index, scope, compact)
+    }
+
+    pub(super) fn from_index(
+        index: &Index,
+        scope: Option<Uuid>,
+        compact: bool,
+    ) -> StorageResult<Transcript> {
         let packages = serde_json::from_value(Value::Array(index.sessions()?))?;
         let mut lines = Vec::new();
         if compact {
@@ -119,7 +131,7 @@ impl Library {
         Ok(data)
     }
 
-    fn from_archive(folder: &Path, scope: Option<Uuid>) -> StorageResult<Transcript> {
+    pub(super) fn from_archive(folder: &Path, scope: Option<Uuid>) -> StorageResult<Transcript> {
         let mut packages = Vec::new();
         for package in archive::list_packages(folder)? {
             let Some(id) = package

@@ -1,0 +1,19 @@
+:root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif; --paper: #fcf8ef; --ink: #30212b; --accent: #7c5204; --rim: #d9cdc0; }
+@media (prefers-color-scheme:dark) {
+  :root { --paper: #271925; --ink: #fff4da; --accent: #ffdb78; --rim: #4f3e47; }
+}
+body { max-width: 54rem; padding: 0 4vw 5rem; margin: auto; background: var(--paper); color: var(--ink); overflow-wrap: anywhere; }
+header { position: sticky; top: 0; background: var(--paper); border-bottom: 2px solid var(--accent); padding: 1rem 0; }
+small { font-size: .7rem; color: var(--accent); font-weight: bold; letter-spacing: .24em; }
+h1,h2 { margin: .25rem 0 .8rem; line-height: 1.25; font-family: Georgia, serif; }
+h2 { margin: 1.75rem 0 .6rem; }
+header div { display: flex; align-items: center; gap: 1rem; }
+input,button,time { font: inherit; border-radius: .4rem; color: inherit; background: transparent; }
+input { flex: 1; min-width: 0; border: 1px solid var(--rim); padding: .4rem .7rem; }
+audio { display: block; margin-top: .7rem; width: 100%; height: 2.5rem; }
+button,time { color: var(--accent); margin-right: .8rem; font-variant-numeric: tabular-nums; }
+button { cursor: pointer; border: 1px solid currentColor; padding: 0 .4rem; }
+button:hover,button[aria-current=true] { color: var(--paper); background: var(--accent); }
+article { padding: .85rem 0; border-bottom: 1px solid var(--rim); }
+p { white-space: pre-wrap; margin: .35rem 0 0; }
+@media print { header { position: static; } header div, audio { display:none } article { break-inside: avoid; } }

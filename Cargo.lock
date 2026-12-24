@@ -4137,12 +4137,15 @@ name = "power-word-quill"
 version = "0.5.2"
 dependencies = [
  "ashpd 0.14.3",
+ "base64",
  "chrono",
  "dirs",
  "fastrand",
+ "fontdb",
  "gpui",
  "gpui-base",
  "gpui_platform",
+ "httparse",
  "libc",
  "objc2-app-kit 0.3.2",
  "png",
@@ -4153,10 +4156,12 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "ttf-parser",
  "uuid",
  "wayland-sys",
  "windows",
  "windows-core",
+ "zip",
 ]
 
 [[package]]

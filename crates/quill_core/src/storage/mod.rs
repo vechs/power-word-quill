@@ -14,6 +14,7 @@ mod paging;
 pub use paging::EntryHeader;
 mod search;
 mod sync;
+pub use sync::session_revision;
 #[cfg(test)]
 mod tests;
 
@@ -137,13 +138,34 @@ impl Index {
     /// # Errors
     /// Fails if the cache is missing, locked, obsolete or unreadable.
     pub fn snapshot(folder: &Path) -> StorageResult<Self> {
+        Self::read_only(folder, None)
+    }
+
+    /// Pin a single session at the requested [`session_revision`] without
+    /// building a missing or stale index during a read-only export.
+    ///
+    /// # Errors
+    /// Fails if the index cannot be read or does not contain this revision.
+    pub fn session_snapshot(folder: &Path, session: Uuid, revision: &str) -> StorageResult<Self> {
+        let index = Self::read_only(folder, Some(session))?;
+        if !index
+            .conn
+            .prepare("SELECT 1 FROM sessions WHERE id=? AND stamp=?")?
+            .exists(params![session.to_string(), revision])?
+        {
+            return Err(invalid("The indexed session has changed."));
+        }
+        Ok(index)
+    }
+
+    fn read_only(folder: &Path, scope: Option<Uuid>) -> StorageResult<Self> {
         let conn = Connection::open_with_flags(
             database_path(folder)?,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
         conn.busy_timeout(Duration::from_millis(250))?;
         conn.execute_batch("PRAGMA trusted_schema=OFF;")?;
-        Self::pin(conn, None)
+        Self::pin(conn, scope)
     }
 
     fn pin(conn: Connection, scope: Option<Uuid>) -> StorageResult<Self> {

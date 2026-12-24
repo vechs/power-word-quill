@@ -189,6 +189,7 @@ fn icons() -> Icons {
             "headphones.svg",
             r#"<path d="M3 15v-3a9 9 0 1 1 18 0v3M3 13h4v7H6q-3 0-3-4zm18 0h-4v7h1q3 0 3-4z"/>"#
         ),
+        outline!("export.svg", r#"<path d="M12 15V3m-5 5 5-5 5 5M3 13v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6"/>"#),
         outline!(
             "ellipsis.svg",
             r#"<circle cx="12" cy="12" r="9"/><path stroke-width="2.5" d="M8 12h.1m3.9 0h.1m3.9 0h.1"/>"#

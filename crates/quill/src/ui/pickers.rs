@@ -6,6 +6,7 @@ use gpui::{
     uniform_list,
 };
 use quill_core::assistant::PROVIDERS;
+use store::exports::Format;
 
 const ROW_HEIGHT: f32 = 26.;
 const VISIBLE_ROWS: usize = 10;
@@ -52,6 +53,10 @@ struct Choice {
 }
 
 impl Choice {
+    fn export(title: impl Into<String>, format: Format) -> Self {
+        Self::new(title, move |v, _, cx| v.export(format, cx))
+    }
+
     fn new(
         title: impl Into<String>,
         pick: impl FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
@@ -273,7 +278,10 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let choices = self.choices(&menu, cx);
+        if menu == Menu::ExportAudio {
+            self.load_chapters(cx);
+        }
+        let choices = self.choices(&menu, anchor, cx);
         if matches!(menu, Menu::NoteColour(..) | Menu::SavedSearches) && choices.is_empty() {
             return;
         }
@@ -309,6 +317,17 @@ impl Desktop {
             },
         });
         cx.notify();
+    }
+
+    // Chapters are loaded on demand even if Curate has never been opened.
+    pub(super) fn refresh_audio_picker(&mut self, cx: &mut Context<Self>) {
+        if let Some(picker) = self.menu.as_ref().filter(|p| p.menu == Menu::ExportAudio) {
+            let choices = self.choices(&Menu::ExportAudio, picker.anchor, cx);
+            if let Some(picker) = self.menu.as_mut() {
+                picker.cursor.index = picker.cursor.index.min(choices.len().saturating_sub(1));
+                picker.choices = choices;
+            }
+        }
     }
 
     fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Picker> {
@@ -567,6 +586,11 @@ impl Desktop {
             Menu::HighlightSort => 150.,
             Menu::Campaigns
             | Menu::EditCampaign
+            | Menu::Export
+            | Menu::ExportAudio
+            | Menu::OpenBrowser
+            | Menu::ExportWeb
+            | Menu::ExportLan
             | Menu::TranscriptActions
             | Menu::RoomInput
             | Menu::InputDevice
@@ -630,7 +654,16 @@ impl Desktop {
             .when(picker.menu == Menu::SavedSearches && !picker.choices.iter().any(|item| item.remove.is_some()), |list| {
                 list.child(label(tr("Try an example or type a query, then save it here.")).px_2().py_1().whitespace_normal())
             })
-            .when(picker.menu == Menu::TranscriptActions, |list| {
+            .when(matches!(picker.menu, Menu::ExportAudio | Menu::ExportWeb), |list| {
+                list.child(label(tr("Audio can include speech from hidden entries.")).px_2().py_1().whitespace_normal())
+            })
+            .when(picker.menu == Menu::OpenBrowser, |list| {
+                list.child(label(tr("Opens on this computer. Audio can include hidden dialogue.")).px_2().py_1().whitespace_normal())
+            })
+            .when(picker.menu == Menu::ExportLan, |list| {
+                list.child(label(tr("Anyone on the local network with the link can read this session over unencrypted HTTP. Audio can include hidden dialogue.")).px_2().py_1().whitespace_normal())
+            })
+            .when(picker.menu == Menu::Export, |list| {
                 list.child(
                     label(format!("{}{}",
                         tr("ZIP includes members, actors, full references, audio and JSONL history, "),
@@ -770,7 +803,12 @@ impl Desktop {
         choices
     }
 
-    fn choices(&mut self, menu: &Menu, cx: &mut Context<Self>) -> Vec<Choice> {
+    fn choices(
+        &mut self,
+        menu: &Menu,
+        anchor: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Choice> {
         let mut choices = Vec::new();
         match menu {
             Menu::SavedSearches => return self.search_choices(cx),
@@ -1081,6 +1119,60 @@ impl Desktop {
                     }));
                 }
             }
+            Menu::Export => {
+                let submenu = |label: &str, next| {
+                    Choice::new(format!("{}   ›", tr(label)), move |v, window, cx| {
+                        v.open_picker(next, anchor, window, cx)
+                    })
+                };
+                choices.push(submenu("Open in Browser", Menu::OpenBrowser));
+                choices.push(Choice::export(tr("Export to ZIP"), Format::Zip));
+                let mut markdown = submenu("Export to Markdown", Menu::ExportMarkdown);
+                markdown.separator = true;
+                choices.push(markdown);
+                choices.push(Choice::export(tr("Export to SRT"), Format::Srt));
+                choices.push(Choice::export(tr("Export to WebVTT"), Format::WebVtt));
+                choices.push(submenu("Export to Web", Menu::ExportWeb));
+                choices.push(Choice::export(tr("Export to PDF"), Format::Pdf));
+                choices.push(Choice::export(tr("Export to CSV"), Format::Csv));
+                choices.push(submenu("Export Audio", Menu::ExportAudio));
+            }
+            Menu::ExportMarkdown => {
+                choices.push(Choice::export(tr("Markdown (.md)"), Format::Markdown));
+                choices.push(Choice::export(tr("Plain text (.txt)"), Format::Text));
+            }
+            Menu::OpenBrowser | Menu::ExportLan => {
+                let lan = *menu == Menu::ExportLan;
+                for (title, audio) in [("Transcript only", false), ("Transcript with audio", true)]
+                {
+                    choices.push(Choice::new(tr(title), move |v, _, cx| {
+                        v.share_web(lan, audio, cx)
+                    }));
+                }
+                if !lan {
+                    choices.push(Choice::new(
+                        format!("{}   ›", tr("Local network")),
+                        move |v, window, cx| v.open_picker(Menu::ExportLan, anchor, window, cx),
+                    ));
+                }
+            }
+            Menu::ExportWeb => {
+                choices.push(Choice::export(tr("HTML transcript"), Format::Html(false)));
+                choices.push(Choice::export(
+                    tr("HTML transcript with audio"),
+                    Format::Html(true),
+                ));
+            }
+            Menu::ExportAudio => {
+                choices.push(Choice::export(tr("Full recording"), Format::Recording));
+                choices.push(Choice::export(tr("Selected clips"), Format::Clips));
+                for (index, (id, title)) in self.chapters.audio_chapters(self.session).enumerate() {
+                    let mut chapter =
+                        Choice::export(format!("{} · {title}", tr("Chapter")), Format::Chapter(id));
+                    chapter.separator = index == 0;
+                    choices.push(chapter);
+                }
+            }
             Menu::TranscriptActions => {
                 choices.push(Choice::new(tr("Keyboard shortcuts…"), |v, window, cx| {
                     v.show_shortcuts(window, cx)
@@ -1130,13 +1222,6 @@ impl Desktop {
                         }
                     }));
                 }
-                choices.push(Choice::new(
-                    tr("Export to Obsidian Markdown"),
-                    |v, _, cx| v.export(false, cx),
-                ));
-                choices.push(Choice::new(tr("Export to ZIP"), |v, _, cx| {
-                    v.export(true, cx)
-                }));
                 choices.push(Choice::new(tr("Import from ZIP…"), |v, _, cx| {
                     v.import_zip(cx)
                 }));

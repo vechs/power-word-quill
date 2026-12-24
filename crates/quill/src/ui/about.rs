@@ -70,6 +70,10 @@ fn featured() -> Vec<Notice> {
                 &credit.copyright,
                 1,
             ),
+            "OFL-1.1" => {
+                include_str!("../../../../vendor/gpui/assets/fonts/ibm-plex-sans/license.txt")
+                    .into()
+            }
             _ => unreachable!("unknown bundled licence"),
         };
         notices.push(Notice {

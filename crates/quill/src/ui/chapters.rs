@@ -21,6 +21,18 @@ struct Pending {
 }
 
 impl Chapters {
+    pub(super) fn audio_chapters(
+        &self,
+        session: Option<Uuid>,
+    ) -> impl Iterator<Item = (Uuid, &str)> {
+        self.snapshot
+            .iter()
+            .filter(move |((_, id), _)| Some(*id) == session)
+            .flat_map(|(_, snapshot)| &snapshot.markers)
+            .filter(|m| m.kind == "chapter")
+            .map(|m| (m.id, m.title.as_str()))
+    }
+
     pub(super) fn marker_names<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a str> {
         self.snapshot
             .iter()
@@ -155,6 +167,7 @@ impl Desktop {
                             }
                             if view.session == Some(id) {
                                 view.chapters.snapshot = Some((scope, snapshot));
+                                view.refresh_audio_picker(cx);
                             }
                         }
                         Err(error) => view.error = Some(i18n::diagnostic(&error)),

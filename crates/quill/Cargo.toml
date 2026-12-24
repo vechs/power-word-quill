@@ -12,7 +12,11 @@ workspace = true
 quill_core = { path = "../quill_core" }
 
 chrono = { workspace = true, features = ["clock"] }
+base64 = "0.23"
+httparse = "1"
 dirs.workspace = true
+fontdb = "0.23"
+ttf-parser = "0.25"
 fastrand = "2"
 gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
 gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
@@ -21,8 +25,11 @@ png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net", "io-util", "fs", "time", "macros"] }
 uuid.workspace = true
+
+[build-dependencies]
+zip = { version = "2.4.2", default-features = false }
 
 [features]
 live-whisper = ["quill_core/whisper"]

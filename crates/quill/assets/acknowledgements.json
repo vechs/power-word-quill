@@ -28,6 +28,13 @@
     "copyright": "Copyright (c) 2025 CJ Pais"
   },
   {
+    "name": "IBM Plex Sans",
+    "role": "PDF transcript typeface",
+    "url": "https://github.com/IBM/plex",
+    "license": "OFL-1.1",
+    "copyright": "Copyright © 2017 IBM Corp. with Reserved Font Name \"Plex\""
+  },
+  {
     "name": "whisper.cpp",
     "role": "Local speech recognition",
     "url": "https://github.com/ggml-org/whisper.cpp",

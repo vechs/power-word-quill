@@ -374,3 +374,43 @@ fn upgrade_adds_paging_to_a_v1_cache_without_replaying() -> StorageResult<()> {
     assert_eq!(Index::snapshot(folder)?.directory()?, expected);
     Ok(())
 }
+
+#[test]
+fn read_only_session_snapshot_requires_the_requested_source_revision() -> StorageResult<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path();
+    let session = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let package = archive::prepare_package(folder, session)?;
+    let path = package.join("feed-journal.jsonl");
+    append(&path, &speech(session, id, 1, 1))?;
+    archive::append_line(folder, other, &speech(other, Uuid::new_v4(), 1, 2)["line"])?;
+    let first = session_revision(folder, session)?;
+    assert!(Index::session_snapshot(folder, session, &first).is_err());
+    assert!(!folder.join(DATABASE).exists());
+    drop(Index::open(folder)?);
+    {
+        let index = Index::session_snapshot(folder, session, &first)?;
+        assert_eq!(index.sessions()?.len(), 1);
+        assert_eq!(index.revisions()?, vec![(session, first.clone())]);
+        assert!(index.page(Some(other), 0, 1).is_err());
+    }
+    archive::write_json(&package.join("binned-entries.json"), &json!([id]))?;
+    let second = session_revision(folder, session)?;
+    assert_ne!(first, second);
+    assert!(Index::session_snapshot(folder, session, &second).is_err());
+    drop(Index::open_session(folder, session)?);
+    assert!(Index::session_snapshot(folder, session, &first).is_err());
+    assert_eq!(
+        Index::session_snapshot(folder, session, &second)?
+            .binned_entries()?
+            .len(),
+        1
+    );
+    append(&path, &speech(session, Uuid::new_v4(), 2, 3))?;
+    assert_ne!(second, session_revision(folder, session)?);
+    archive::move_session(folder, session, true)?;
+    assert!(session_revision(folder, session).is_err());
+    Ok(())
+}
