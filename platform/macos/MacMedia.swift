@@ -144,29 +144,21 @@ struct MacMedia {
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
         try engine.start()
-        player.play()
-        // Bound queued PCM so changing a track's volume is audible promptly.
         // Read whole Int16 frames even when FFmpeg splits a sample across writes.
-        let slots = DispatchSemaphore(value: 3)
-        let drain = DispatchGroup()
         var input = [Int16](repeating: 0, count: 640)
-        while true {
+        streamPlayback(read: {
             let n = input.withUnsafeMutableBufferPointer { samples in
                 fread(samples.baseAddress!, MemoryLayout<Int16>.size, samples.count, stdin)
             }
-            if n == 0 { break }
-            slots.wait()
+            guard n > 0 else { return nil }
             let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
             pcm.frameLength = pcm.frameCapacity
             let output = pcm.floatChannelData![0]
             for i in 0..<n { output[i] = Float(Int16(littleEndian: input[i])) / 32768 }
-            drain.enter()
-            player.scheduleBuffer(pcm, completionCallbackType: .dataPlayedBack) { _ in
-                slots.signal()
-                drain.leave()
-            }
+            return pcm
+        }, start: { player.play() }) { pcm, type, complete in
+            player.scheduleBuffer(pcm, completionCallbackType: type, completionHandler: complete)
         }
-        drain.wait()
         engine.stop()
         if ferror(stdin) != 0 { throw AppError.message("Could not read playback audio.") }
     }

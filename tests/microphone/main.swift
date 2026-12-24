@@ -95,3 +95,32 @@ for offset in stride(from: 0, to: totalFrames, by: chunk) {
 try audio.withUnsafeBytes { bytes in
     try Data(bytes).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
 }
+
+// Exercise the same scheduling loop as the helper without opening a device.
+// Simulate three 40 ms slots and an extra 160 ms of output latency. Waiting
+// for device presentation to release every slot would repeatedly starve it.
+for count in [0, 1, 2, 120] {
+    var remaining = count
+    var scheduled = 0
+    var starts = [Int]()
+    var freeAt = [0, 0, 0]
+    var rendered = 0
+    streamPlayback(read: {
+        guard remaining > 0 else { return nil }
+        remaining -= 1
+        return pcm
+    }, start: {
+        starts.append(scheduled)
+    }, schedule: { _, type, done in
+        let slot = scheduled % freeAt.count
+        check(freeAt[slot] <= rendered, "No underrun on delayed output")
+        rendered += 40
+        freeAt[slot] = rendered + (type == .dataPlayedBack ? 160 : 0)
+        scheduled += 1
+        check(type == (scheduled == count ? .dataPlayedBack : .dataRendered), "Drain only the last buffer")
+        done(type)
+    })
+    check(scheduled == count, "Play every buffer")
+    check(starts == (count == 0 ? [] : [min(count, 2)]), "Prime once, including short clips")
+}
+print("PASS: playback primes and drains without waiting for device latency between buffers")

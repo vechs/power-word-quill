@@ -52,7 +52,7 @@ rm -f -- "$app/Contents/Resources/Codex.pdf" "$app/Contents/MacOS/call-notes-med
 cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
 cp "$build/gpui-desktop/release/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
 swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
-    platform/macos/MacMedia.swift platform/macos/AudioNormalizer.swift -o "$app/Contents/MacOS/power-word-quill-media"
+    platform/macos/MacMedia.swift platform/macos/AudioNormalizer.swift platform/macos/Playback.swift -o "$app/Contents/MacOS/power-word-quill-media"
 codesign --force --sign "$identity" --identifier local.powerwordquill.media "$app/Contents/MacOS/power-word-quill-media"
 codesign --force --sign "$identity" "$app/Contents/MacOS/ffmpeg"
 codesign --force --sign "$identity" "$app/Contents/Frameworks/libCallWhisper.dylib"

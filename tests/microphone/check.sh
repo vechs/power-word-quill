@@ -17,7 +17,7 @@ scratch=$(mktemp -d "$PWD/.build/mic-fixture.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export PWQ_FIXTURE_PCM="$scratch/speech.pcm"
 swiftc -target arm64-apple-macosx15.0 -module-cache-path .build/swift \
-    platform/macos/AudioNormalizer.swift tests/microphone/main.swift -o "$scratch/convert"
+    platform/macos/AudioNormalizer.swift platform/macos/Playback.swift tests/microphone/main.swift -o "$scratch/convert"
 "$scratch/convert" "$PWQ_FIXTURE_PCM"
 export DYLD_LIBRARY_PATH="$CALL_NOTES_WHISPER_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 cargo test --locked -p power-word-quill --target-dir .build/gpui-desktop \
