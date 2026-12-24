@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Power Word Quill</title>
+  <link rel="preload" href="quill_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+  <link rel="modulepreload" href="quill_web.js">
+  <link rel="icon" href="power-word-quill.svg">
+  <link rel="stylesheet" href="reader.css">
+  <script type="module" src="reader.js"></script>
+</head>
+<body>
+  <div id="splash" role="status">
+    <img src="power-word-quill.svg" alt="" width="76" height="76">
+    <strong>Power Word Quill</strong>
+    <div class="progress"></div>
+    <span data-tr>Loading…</span>
+  </div>
+  <header>
+    <h1><img src="power-word-quill.svg" alt="">Power Word Quill</h1>
+    <small data-tr>Preview</small>
+    <span class="spacer"></span>
+    <strong id="shared" hidden></strong>
+    <input id="session" type="file" accept=".jsonl,.ndjson" hidden>
+    <input id="recording" type="file" accept="audio/*" hidden>
+    <button id="open" disabled class="primary" data-tr>Open JSONL</button>
+    <button id="attach" disabled data-tr>Open audio</button>
+    <button id="download" disabled data-tr>Save copy</button>
+    <a href="./licences.zip" download target="_blank" rel="noopener" data-tr>Acknowledgements</a>
+  </header>
+  <section>
+    <h2 data-tr>Transcript</h2>
+    <output id="count"></output>
+    <div class="find">
+      <input id="find" type="search" role="combobox" aria-label="Find" placeholder="Find"
+             aria-controls="matches" aria-expanded="false" aria-autocomplete="list"
+             spellcheck="false" autocomplete="off" disabled>
+      <div id="matches" role="listbox" hidden></div>
+      <span id="search-status" role="status" hidden></span>
+    </div>
+    <select id="filter" aria-label="Classification" disabled>
+      <option value="" data-tr>Classification</option>
+    </select>
+    <label><input type="checkbox" id="confidence" disabled> <span data-tr>Confidence</span></label>
+    <audio hidden id="player" controls preload="none"></audio>
+  </section>
+  <p role="status" id="status"></p>
+  <div id="preview" hidden></div>
+  <template id="editor">
+    <dialog id="entry" aria-labelledby="edit-title">
+      <form id="edit" autocomplete="off">
+        <h2 id="edit-title" data-tr>Edit</h2>
+        <label><span data-tr>Speaker</span><input id="speaker" required pattern=".*\S.*"></label>
+        <label><span data-tr>Actor</span><input id="actor"></label>
+        <label><span data-tr>Classification</span><select id="tag"></select></label>
+        <select id="choices" aria-label="Confidence" hidden></select>
+        <label><span data-tr>Text</span><textarea id="text" rows="5" required autofocus></textarea></label>
+        <div id="error" role="alert"></div>
+        <button data-tr class="primary">Save</button>
+        <button type="button" id="cancel" data-tr>Cancel</button>
+      </form>
+    </dialog>
+  </template>
+</body>
+</html>

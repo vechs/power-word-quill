@@ -1,7 +1,8 @@
 //! OR joins conjunctions. Within a conjunction, AND is optional between terms.
 //! Parse runs of operators iteratively and only recurse for bounded groups.
 
-use super::{Expression, Filter, NameField, NameList, Needs, Query, SyntaxError, Usage, KEYWORDS};
+use super::KEYWORDS;
+use super::{Expression, Filter, NameField, NameList, Needs, Query, SyntaxError, Usage};
 use std::{iter::Peekable, str::Chars};
 
 const MAX_DEPTH: usize = 48;

@@ -1083,5 +1083,22 @@
   "Heading match": "Heading match",
   "Section identifier match": "Section identifier match",
   "Broader section match": "Broader section match",
-  "Several possible matches": "Several possible matches"
+  "Several possible matches": "Several possible matches",
+  "Open JSONL": "Open JSONL",
+  "Open audio": "Open audio",
+  "Save copy": "Save copy",
+  "Open a session JSONL file to read and edit it locally.": "Open a session JSONL file to read and edit it locally.",
+  "Choose a matching audio file to play this entry.": "Choose a matching audio file to play this entry.",
+  "This entry needs its original source recording.": "This entry needs its original source recording.",
+  "Open a complete Power Word Quill session JSONL file.": "Open a complete Power Word Quill session JSONL file.",
+  "Discard unsaved changes?": "Discard unsaved changes?",
+  "Choose a session feed up to 32 MiB.": "Choose a session feed up to 32 MiB.",
+  "Preview": "Preview",
+  "Could not start the browser renderer.": "Could not start the browser renderer.",
+  "Loading…": "Loading…",
+  "Open this session from Power Word Quill to use this filter.": "Open this session from Power Word Quill to use this filter.",
+  "Could not open the shared session. Check Power Word Quill and try again.": "Could not open the shared session. Check Power Word Quill and try again.",
+  "Could not load the editor. Check the server and try again.": "Could not load the editor. Check the server and try again.",
+  "Word confidence is unavailable. Reopen the session from Power Word Quill to retry.": "Word confidence is unavailable. Reopen the session from Power Word Quill to retry.",
+  "Save a copy without word confidence data?": "Save a copy without word confidence data?"
 }

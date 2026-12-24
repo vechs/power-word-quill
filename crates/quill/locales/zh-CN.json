@@ -1083,5 +1083,22 @@
   "Heading match": "标题匹配",
   "Section identifier match": "章节编号匹配",
   "Broader section match": "匹配到上级章节",
-  "Several possible matches": "多个可能的匹配项"
+  "Several possible matches": "多个可能的匹配项",
+  "Open JSONL": "打开 JSONL",
+  "Open audio": "打开音频",
+  "Save copy": "保存副本",
+  "Open a session JSONL file to read and edit it locally.": "打开会话的 JSONL 文件，在本地阅读和编辑。",
+  "Choose a matching audio file to play this entry.": "选择匹配的音频文件以播放此条目。",
+  "This entry needs its original source recording.": "此条目需要原始录音。",
+  "Open a complete Power Word Quill session JSONL file.": "请打开完整的 Power Word Quill 会话 JSONL 文件。",
+  "Discard unsaved changes?": "放弃未保存的更改？",
+  "Choose a session feed up to 32 MiB.": "请选择不超过 32 MiB 的会话文件。",
+  "Preview": "预览",
+  "Could not start the browser renderer.": "无法启动浏览器渲染器。",
+  "Loading…": "正在加载…",
+  "Open this session from Power Word Quill to use this filter.": "请从 Power Word Quill 打开此会话以使用此筛选条件。",
+  "Could not open the shared session. Check Power Word Quill and try again.": "无法打开共享场次。请检查 Power Word Quill 后重试。",
+  "Could not load the editor. Check the server and try again.": "无法加载编辑器。请检查服务器后重试。",
+  "Word confidence is unavailable. Reopen the session from Power Word Quill to retry.": "无法获取单词置信度。请从 Power Word Quill 重新打开此会话后重试。",
+  "Save a copy without word confidence data?": "是否保存不含单词置信度数据的副本？"
 }

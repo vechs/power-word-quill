@@ -50,7 +50,7 @@ if args.expected is not None and current != args.expected:
     parser.error(f"expected {args.expected}, found {current}")
 
 field("Cargo.toml", manifest, current, version)
-for name in ("quill_core", "power-word-quill"):
+for name in ("quill_core", "power-word-quill", "quill_web"):
     field("Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 
 plist = "platform/macos/Info.plist"

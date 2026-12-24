@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/quill", "crates/quill_core", "crates/wayland"]
+members = ["crates/quill", "crates/quill_core", "crates/wayland", "crates/quill_web"]
 # Keep the Unix-only portal probe out of default Windows builds.
 default-members = ["crates/quill", "crates/quill_core"]
 exclude = ["vendor/gpui"]

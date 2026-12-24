@@ -1083,5 +1083,22 @@
   "Heading match": "Titre correspondant",
   "Section identifier match": "Identifiant de section correspondant",
   "Broader section match": "Section parente correspondante",
-  "Several possible matches": "Plusieurs correspondances possibles"
+  "Several possible matches": "Plusieurs correspondances possibles",
+  "Open JSONL": "Ouvrir le JSONL",
+  "Open audio": "Ouvrir un fichier audio",
+  "Save copy": "Enregistrer une copie",
+  "Open a session JSONL file to read and edit it locally.": "Ouvrez le fichier JSONL d’une session pour le lire et le modifier en local.",
+  "Choose a matching audio file to play this entry.": "Choisissez le fichier audio correspondant pour écouter cette entrée.",
+  "This entry needs its original source recording.": "Cette entrée nécessite l’enregistrement d’origine.",
+  "Open a complete Power Word Quill session JSONL file.": "Ouvrez un fichier JSONL de session Power Word Quill complet.",
+  "Discard unsaved changes?": "Ignorer les modifications non enregistrées ?",
+  "Choose a session feed up to 32 MiB.": "Choisissez un fichier de session de 32 Mio maximum.",
+  "Preview": "Aperçu",
+  "Could not start the browser renderer.": "Impossible de démarrer le moteur de rendu du navigateur.",
+  "Loading…": "Chargement…",
+  "Open this session from Power Word Quill to use this filter.": "Ouvrez cette session depuis Power Word Quill pour utiliser ce filtre.",
+  "Could not open the shared session. Check Power Word Quill and try again.": "Impossible d’ouvrir la session partagée. Vérifiez Power Word Quill et réessayez.",
+  "Could not load the editor. Check the server and try again.": "Impossible de charger l’éditeur. Vérifiez le serveur et réessayez.",
+  "Word confidence is unavailable. Reopen the session from Power Word Quill to retry.": "Les scores de confiance des mots sont indisponibles. Rouvrez la session depuis Power Word Quill pour réessayer.",
+  "Save a copy without word confidence data?": "Enregistrer une copie sans les scores de confiance des mots ?"
 }

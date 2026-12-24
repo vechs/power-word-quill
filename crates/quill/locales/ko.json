@@ -1083,5 +1083,22 @@
   "Heading match": "제목 일치",
   "Section identifier match": "섹션 식별자 일치",
   "Broader section match": "상위 섹션 일치",
-  "Several possible matches": "여러 일치 항목"
+  "Several possible matches": "여러 일치 항목",
+  "Open JSONL": "JSONL 열기",
+  "Open audio": "오디오 열기",
+  "Save copy": "사본 저장",
+  "Open a session JSONL file to read and edit it locally.": "세션 JSONL 파일을 열어 기기에서 읽고 편집하세요.",
+  "Choose a matching audio file to play this entry.": "이 항목을 재생하려면 해당 오디오 파일을 선택하세요.",
+  "This entry needs its original source recording.": "이 항목에는 원본 녹음이 필요합니다.",
+  "Open a complete Power Word Quill session JSONL file.": "완전한 Power Word Quill 세션 JSONL 파일을 여세요.",
+  "Discard unsaved changes?": "저장하지 않은 변경 사항을 취소할까요?",
+  "Choose a session feed up to 32 MiB.": "32 MiB 이하의 세션 파일을 선택하세요.",
+  "Preview": "미리 보기",
+  "Could not start the browser renderer.": "브라우저 렌더러를 시작할 수 없습니다.",
+  "Loading…": "불러오는 중…",
+  "Open this session from Power Word Quill to use this filter.": "이 필터를 사용하려면 Power Word Quill에서 이 세션을 여세요.",
+  "Could not open the shared session. Check Power Word Quill and try again.": "공유 세션을 열 수 없습니다. Power Word Quill을 확인하고 다시 시도하세요.",
+  "Could not load the editor. Check the server and try again.": "편집기를 불러올 수 없습니다. 서버를 확인하고 다시 시도하세요.",
+  "Word confidence is unavailable. Reopen the session from Power Word Quill to retry.": "단어별 신뢰도를 불러올 수 없습니다. Power Word Quill에서 세션을 다시 열어 보세요.",
+  "Save a copy without word confidence data?": "단어별 신뢰도 데이터 없이 사본을 저장하시겠습니까?"
 }

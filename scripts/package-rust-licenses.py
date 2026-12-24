@@ -1,4 +1,4 @@
-"""Collect source acknowledgements and crate notices for the requested desktop target."""
+"""Collect source acknowledgements and crate notices for the requested target."""
 import html
 import json
 import os
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def acknowledgements():
     templates = {
         "MIT": ((ROOT / "LICENSE.md").read_text(encoding="utf-8"), 2),
+        "OFL-1.1": ((ROOT / "vendor/gpui/assets/fonts/ibm-plex-sans/license.txt").read_text(encoding="utf-8"), 0),
         "Apache-2.0": ((ROOT / "vendor/gpui/LICENSE-APACHE").read_text(encoding="utf-8"), 0),
     }
     path = ROOT / "crates/quill/assets/acknowledgements.json"
@@ -43,13 +44,14 @@ Power Word Quill is [MIT licensed](https://github.com/vechs/power-word-quill/blo
 Select a project name to visit its repository. Expand the licence beneath it to read the notice offline."""]
 
     for credit, text in acknowledgements():
+        cleaned = "\n".join(line.rstrip() for line in text.strip().splitlines())
         sections.append(f"""### [{credit['name']}]({credit['url']})
 
 {credit['role']}
 
 <details>
 <summary>{credit['license']} · {html.escape(credit['copyright'])}</summary>
-<pre style="white-space: pre-wrap; overflow-wrap: anywhere">{html.escape(text.strip())}</pre>
+<pre style="white-space: pre-wrap; overflow-wrap: anywhere">{html.escape(cleaned)}</pre>
 </details>""")
 
     sections.append("""## Find the credits for your build
@@ -73,13 +75,13 @@ Unpackaged development builds can display the built-in credits without the packa
         path.write_bytes(data)
 
 
-def desktop_dependencies(metadata):
+def package_dependencies(metadata, package_name):
     # Even with --filter-platform, Cargo resolves every workspace member.
-    # Follow only the desktop's edges so the portal probe stays Linux-only.
-    desktop, = (p["id"] for p in metadata["packages"]
-                if p["id"] in metadata["workspace_members"] and p["name"] == "power-word-quill")
+    # Follow only the requested package's edges so the portal probe stays Linux-only.
+    root, = (p["id"] for p in metadata["packages"]
+                if p["id"] in metadata["workspace_members"] and p["name"] == package_name)
     nodes = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
-    pending = [desktop]
+    pending = [root]
     seen = set()
     while pending:
         package = pending.pop()
@@ -89,8 +91,8 @@ def desktop_dependencies(metadata):
     return seen
 
 
-def collect(metadata, destination):
-    dependencies = desktop_dependencies(metadata)
+def collect(metadata, destination, package):
+    dependencies = package_dependencies(metadata, package)
     write_credits(destination)
     packages = []
     for crate in metadata["packages"]:
@@ -123,9 +125,12 @@ if __name__ == "__main__":
         write_credits(Path(sys.argv[2]))
         sys.exit(0)
     # Read bytes directly to avoid legacy Windows PowerShell pipeline encoding.
+    web = sys.argv[2] == "wasm32-unknown-unknown"
+    features = [] if web else ["--features", "power-word-quill/live-whisper"]
     metadata = json.loads(subprocess.check_output([
         os.environ.get("CARGO", "cargo"), "metadata", "--locked",
-        "--features", "power-word-quill/live-whisper",
+        *features,
         "--filter-platform", sys.argv[2], "--format-version", "1",
     ]))
-    collect(metadata, Path(sys.argv[1]))
+    package = "quill_web" if web else "power-word-quill"
+    collect(metadata, Path(sys.argv[1]), package)

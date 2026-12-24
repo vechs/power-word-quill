@@ -1,0 +1,64 @@
+:root {
+  color-scheme: dark;
+  --paper:#281925; --panel:#3b2b31; --ink:#fff4dc; --muted:#c6b7a9;
+  --gold:#ffd66b; --line:#59434a;
+  background:var(--paper); color:var(--ink); font:14px system-ui, sans-serif;
+}
+body { margin:0; height:100dvh; display:grid; grid-template: auto auto auto minmax(0,1fr) / minmax(0,1fr); overflow:hidden }
+body > canvas, #preview { grid-area:4/1; min-height:0; min-width:0 }
+html[data-hosted] #open { display:none }
+header,section { display:flex; flex-wrap:wrap; gap:.65rem; align-items:center; padding:.8rem 1.2rem; border-bottom:1px solid var(--line) }
+h1,h2 { margin:0; font:bold 1.55rem Georgia, serif }
+h1 { display:flex; gap:.7rem; align-items:center }
+h1 img { width:2.65rem }
+small,output,a { color:var(--muted); font-size:.92rem }
+.spacer { flex:1 }
+button,input,textarea,select { font:inherit; color:inherit; background:var(--panel); border-radius:7px; border:1px solid var(--line); padding:.45rem .72rem; accent-color:var(--gold) }
+button,select { cursor:pointer }
+button.primary { background:var(--gold); color:var(--paper); font-weight:600 }
+button:disabled,select:disabled { opacity:.6; cursor:default }
+button:hover:not(:disabled) { border-color:var(--gold); filter:brightness(1.1) }
+:focus-visible { outline:2px solid var(--gold); outline-offset:2px }
+.find { flex:1 1 16rem; min-width:9rem; position:relative; z-index:2 }
+#find { width:100% }
+#matches,#search-status {
+  position:absolute; top:calc(100% + .35rem); left:0; right:0;
+  max-height:42dvh; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere;
+  background:var(--panel); border:1px solid var(--line); border-radius:8px;
+  box-shadow:0 .5rem 1rem #10051155; padding:.25rem
+}
+#matches [role=option] { padding:.42rem .6rem; border-radius:5px; border-left:2px solid transparent; cursor:pointer }
+#matches [role=option]:hover,#matches [aria-selected=true] { background:var(--line); border-color:var(--gold) }
+#matches:not([hidden]) + #search-status { display:none }
+#search-status { color:var(--gold); padding:.45rem .72rem }
+#status { color:var(--gold); margin:.5rem 1.2rem }
+#status:empty { display:none }
+audio { height:2.5rem; max-width:100% }
+dialog { width:min(28rem,85%); color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:1.5rem }
+dialog::backdrop { background:#100511aa }
+dialog label { display:grid; gap:.4rem; margin:1rem 0 }
+textarea { resize:vertical }
+#error { color:var(--gold); margin-bottom:.7rem }
+
+#splash:not([hidden]) {
+  position:fixed; inset:0; z-index:10; display:grid; justify-items:center; align-content:center;
+  gap:1.1rem; background:var(--paper); color:var(--muted)
+}
+#splash strong { color:var(--ink); font: bold 1.9rem Georgia,serif }
+.progress { width:15rem; height:3px; background:var(--line); border-radius:3px; overflow:hidden }
+.progress::after {
+  content:""; display:block; height:100%; width:40%; background:var(--gold);
+  animation:loading 1.15s ease-in-out infinite alternate
+}
+@keyframes loading { to { transform:translateX(150%) } }
+@media (prefers-reduced-motion:reduce) { .progress::after { animation:none; width:100% } }
+#shared { max-width:28vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+
+/* Give the first page and GPUI the same viewport during the handoff. */
+#preview { z-index:1; overflow:clip; background:var(--paper) }
+#preview article { padding:.7rem 1.2rem; margin:0 1rem; background:var(--panel); border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+#preview article:first-child { margin-top:.8rem; border-radius:8px 8px 0 0 }
+#preview button, #preview span { margin-right:1rem; color:var(--gold); font-variant-numeric:tabular-nums; border:0; padding:0 }
+#preview button:hover { text-decoration:underline }
+#preview strong { color:var(--gold) }
+#preview article div { margin-top:.4rem }

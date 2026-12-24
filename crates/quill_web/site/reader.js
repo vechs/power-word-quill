@@ -1,0 +1,273 @@
+import init, {
+    open_session, begin_session, append_session, total_rows, attach_confidence, filter, save_copy,
+    search_plan, search_values, attach_search, jump_result
+} from "./quill_web.js"
+import { bindFind, searchData } from "./find.js"
+import { snapshot, preview } from "./snapshot.js"
+
+const byId = id => document.getElementById(id)
+const session = byId("session"), recording = byId("recording"), player = byId("player")
+const find = byId("find"), tags = byId("filter"), confidence = byId("confidence")
+const download = byId("download")
+const supported = ["en", "de", "fr", "es", "ja", "ko", "zh-CN"]
+const lang = navigator.language.split("-")[0]
+const locale = lang === "zh" ? "zh-CN" : supported.includes(lang) ? lang : "en"
+const hosted = document.documentElement.hasAttribute("data-hosted")
+// Fetch the first page in parallel with locale and renderer startup.
+const data = hosted && snapshot().catch(() => null)
+const frame = () => new Promise(resolve => {
+    // Frame callbacks may be suspended when the tab loses focus.
+    if (document.hidden) return setTimeout(resolve, 0)
+    const timer = setTimeout(resolve, 100)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        clearTimeout(timer)
+        resolve()
+    }))
+})
+const compiled = hosted && typeof WebAssembly.compileStreaming === "function"
+    ? WebAssembly.compileStreaming(fetch("./quill_web_bg.wasm")).catch(() => null)
+    : null
+const words = await fetch("./locales/" + locale + ".json").then(r => r.json()).catch(() => ({}))
+const tr = key => words[key] || key
+const status = key => { byId("status").textContent = key ? tr(key) : "" }
+document.documentElement.lang = locale
+for (const e of document.querySelectorAll("[data-tr]")) e.textContent = tr(e.textContent)
+find.placeholder = tr("Search dialogue, speakers or references") + "  ·  ?"
+find.setAttribute("aria-label", find.placeholder)
+tags.setAttribute("aria-label", tr("Classification"))
+const names = {ic:"In Character",ooc:"Out of Character",narration:"Narration",rules:"Rules",table:"Table Talk",unclassified:"Unclassified"}
+for (const [code, name] of Object.entries(names)) tags.add(new Option(tr(name), code))
+
+let total, dirty = false, loading = hosted
+let tracks = [], activeTrack
+const showCount = matches => { byId("count").value = matches + " / " + total }
+let applied = "", position = -1, ready
+const complete = new Promise(resolve => { ready = resolve })
+const refresh = () => {
+    position = -1
+    showCount(filter(applied, tags.value, confidence.checked))
+}
+const resetFind = bindFind({
+    input: find, menu: byId("matches"),
+    plan: text => JSON.parse(search_plan(text, hosted)),
+    values: field => JSON.parse(search_values(field)),
+    load: searchData(hosted, complete, attach_search),
+    apply(text) {
+        if (text === applied) return
+        applied = text
+        refresh()
+    },
+    report(key) {
+        const message = byId("search-status")
+        message.textContent = key ? tr(key) : ""
+        message.hidden = !key
+        find.setAttribute("aria-invalid", String(Boolean(key && key !== "Searching…")))
+    },
+    jump(direction) { position = jump_result(position, direction) }
+})
+const loadError = "Open a complete Power Word Quill session JSONL file."
+const shareError = "Could not open the shared session. Check Power Word Quill and try again."
+const audioError = "Choose a matching audio file to play this entry."
+const unloadAudio = () => {
+    activeTrack = undefined
+    player.pause()
+    if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src)
+    player.removeAttribute("src")
+    player.load()
+    player.hidden = true
+}
+const loadTrack = track => {
+    if (activeTrack === track) return
+    unloadAudio()
+    player.src = "./audio/" + track + ".wav"
+    player.hidden = false
+    activeTrack = track
+}
+window.pwq_play = (ms, external, position) => {
+    if (tracks.length) {
+        const track = tracks[position]
+        if (!Number.isInteger(track)) return status(audioError)
+        loadTrack(track)
+    } else if (external) return status("This entry needs its original source recording.")
+    if (!player.src || ms >= player.duration * 1000) return status(audioError)
+    status("")
+    player.currentTime = ms / 1000
+    player.play().catch(() => status(audioError))
+}
+
+const firstPage = hosted && data.then(page => {
+    if (!page) throw Error()
+    const {title, audio, count, first} = page
+    total = count
+    tracks = audio
+    byId("shared").textContent = title
+    byId("shared").hidden = false
+    const track = tracks.find(Number.isInteger)
+    if (track !== undefined) {
+        byId("attach").hidden = true
+        loadTrack(track)
+    } else byId("attach").disabled = false
+    preview(byId("preview"), first, tracks, window.pwq_play)
+    byId("splash").hidden = true
+    performance.mark("pwq-first-rows")
+    return page
+}).catch(() => null)
+
+async function openShare() {
+    try {
+        const { first, rows, title, references } = await firstPage
+        showCount(begin_session(first, title, references))
+        find.disabled = tags.disabled = false
+        await frame()
+        byId("preview").remove()
+        performance.mark("pwq-searchable")
+        let turn = performance.now()
+        for await (const batch of rows) {
+            showCount(append_session(batch))
+            if (performance.now() - turn >= 8) {
+                await new Promise(resolve => setTimeout(resolve, 0))
+                turn = performance.now()
+            }
+        }
+        if (total_rows() !== total) throw Error()
+        loading = confidence.disabled = download.disabled = false
+        if (byId("status").textContent === tr("Loading…")) status("")
+        ready(true)
+        performance.mark("pwq-ready")
+    } catch {
+        // Keep incomplete downloads read-only. Never save a truncated copy.
+        ready(false)
+        status(shareError)
+    } finally {
+        byId("splash").hidden = true
+    }
+}
+window.pwq_translate = tr
+window.pwq_ready = ok => {
+    performance.mark("pwq-renderer")
+    byId("open").disabled = !ok || hosted
+    byId("open").hidden = hosted
+    if (!ok) status("Could not start the browser renderer.")
+    if (ok && hosted) void openShare()
+    else byId("splash").hidden = true
+}
+
+let editor, editRequest = 0
+window.pwq_editor = async (...args) => {
+    if (loading) return status("Loading…")
+    const request = ++editRequest
+    try {
+        const {createEditor} = await import("./editor.js")
+        if (request !== editRequest || loading) return
+        editor ??= createEditor(tr, names, () => {
+            dirty = true
+            refresh()
+        })
+        editor(...args)
+    } catch {
+        status("Could not load the editor. Check the server and try again.")
+    }
+}
+byId("open").onclick = () => session.click()
+byId("attach").onclick = () => recording.click()
+session.onchange = async () => {
+    const file = session.files[0]
+    session.value = ""
+    if (!file || loading || hosted) return
+    if (file.size > 32 * 1024 * 1024) return status("Choose a session feed up to 32 MiB.")
+    if (dirty && !confirm(tr("Discard unsaved changes?"))) return
+    ++editRequest
+    loading = true
+    byId("open").disabled = true
+    try {
+        const text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer())
+        total = open_session(text)
+        dirty = false
+        resetFind()
+        applied = find.value = tags.value = ""
+        unloadAudio()
+        byId("attach").disabled = download.disabled = find.disabled = confidence.disabled = tags.disabled = false
+        refresh()
+        status("")
+    } catch {
+        status(loadError)
+    } finally {
+        byId("open").disabled = loading = false
+    }
+}
+recording.onchange = () => {
+    const file = recording.files[0]
+    recording.value = ""
+    if (!file) return
+    unloadAudio()
+    player.src = URL.createObjectURL(file)
+    player.hidden = false
+    status("")
+}
+player.onerror = () => { if (player.src) status(audioError) }
+
+// Share one request between Confidence and Save copy. An interrupted transfer
+// leaves the editable transcript intact and can be retried.
+let confidenceRequest
+async function loadConfidence() {
+    const response = await fetch("./confidence.jsonl")
+    if (!response.ok) throw Error()
+    attach_confidence(await response.text())
+}
+async function withConfidence() {
+    if (!hosted) return true
+    confidence.disabled = download.disabled = true
+    status("Loading…")
+    try {
+        await (confidenceRequest ??= loadConfidence())
+        status("")
+        return true
+    } catch {
+        confidenceRequest = undefined
+        status("Word confidence is unavailable. Reopen the session from Power Word Quill to retry.")
+        return false
+    } finally {
+        confidence.disabled = download.disabled = false
+    }
+}
+download.onclick = async () => {
+    if (loading) return
+    if (!await withConfidence() && !confirm(tr("Save a copy without word confidence data?"))) return
+    const a = document.createElement("a")
+    a.href = URL.createObjectURL(new Blob([save_copy()], {type:"application/x-ndjson"}))
+    a.download = "transcript-copy.jsonl"
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+    dirty = false
+}
+confidence.onchange = async () => {
+    if (confidence.checked && !await withConfidence()) confidence.checked = false
+    refresh()
+}
+tags.onchange = refresh
+window.addEventListener("keydown", event => {
+    if (event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !find.disabled) {
+        event.preventDefault()
+        find.select()
+    }
+})
+window.addEventListener("beforeunload", event => {
+    if (dirty) {
+        event.preventDefault()
+        event.returnValue = true
+    }
+})
+try {
+    // Start streaming compilation immediately. Give the initial transcript a
+    // paint opportunity before the browser's synchronous graphics setup, even
+    // on software WebGL. Slow networks must never block renderer startup.
+    const painted = hosted
+        ? Promise.race([firstPage.then(frame), new Promise(resolve => setTimeout(resolve, 150))])
+        : frame()
+    const [module] = await Promise.all([compiled, painted])
+    performance.mark("pwq-init")
+    await init(module ? {module_or_path: module} : undefined)
+} catch {
+    byId("splash").hidden = true
+    status("Could not start the browser renderer.")
+}

@@ -1083,5 +1083,22 @@
   "Heading match": "Überschrift stimmt überein",
   "Section identifier match": "Abschnittskennung stimmt überein",
   "Broader section match": "Übergeordneter Abschnitt gefunden",
-  "Several possible matches": "Mehrere mögliche Treffer"
+  "Several possible matches": "Mehrere mögliche Treffer",
+  "Open JSONL": "JSONL öffnen",
+  "Open audio": "Audio öffnen",
+  "Save copy": "Kopie speichern",
+  "Open a session JSONL file to read and edit it locally.": "Öffne die JSONL-Datei einer Sitzung, um sie lokal zu lesen und zu bearbeiten.",
+  "Choose a matching audio file to play this entry.": "Wähle die passende Audiodatei, um diesen Eintrag abzuspielen.",
+  "This entry needs its original source recording.": "Dieser Eintrag erfordert die Originalaufnahme.",
+  "Open a complete Power Word Quill session JSONL file.": "Öffne eine vollständige JSONL-Sitzungsdatei von Power Word Quill.",
+  "Discard unsaved changes?": "Ungespeicherte Änderungen verwerfen?",
+  "Choose a session feed up to 32 MiB.": "Wähle eine Sitzungsdatei mit höchstens 32 MiB.",
+  "Preview": "Vorschau",
+  "Could not start the browser renderer.": "Die Browserdarstellung konnte nicht gestartet werden.",
+  "Loading…": "Wird geladen…",
+  "Open this session from Power Word Quill to use this filter.": "Öffne diese Sitzung über Power Word Quill, um diesen Filter zu verwenden.",
+  "Could not open the shared session. Check Power Word Quill and try again.": "Die geteilte Sitzung konnte nicht geöffnet werden. Prüfe Power Word Quill und versuche es erneut.",
+  "Could not load the editor. Check the server and try again.": "Der Editor konnte nicht geladen werden. Prüfe den Server und versuche es erneut.",
+  "Word confidence is unavailable. Reopen the session from Power Word Quill to retry.": "Die Konfidenzwerte für Wörter sind nicht verfügbar. Öffne die Sitzung erneut über Power Word Quill.",
+  "Save a copy without word confidence data?": "Eine Kopie ohne Konfidenzwerte für Wörter speichern?"
 }

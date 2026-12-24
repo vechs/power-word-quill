@@ -3,14 +3,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-    echo "Usage: ./scripts/build.sh [macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|all]"
+    echo "Usage: ./scripts/build.sh [macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|web|all]"
     echo "Without a target, build for the current shell's OS and architecture."
     echo "all builds five targets on Apple Silicon, Linux and Windows on Linux/WSL, or both Windows targets on Windows."
-    echo "Small is always bundled. Set PWQ_WHISPER_MODELS to medium,turbo,large, a subset, or all for offline use."
+    echo "web builds the browser editor separately with wasm-bindgen. It does not bundle Whisper."
+    echo "Desktop builds always bundle Small. Set PWQ_WHISPER_MODELS to medium,turbo,large, a subset, or all for offline use."
 }
 
 if (( $# > 1 )); then usage >&2; exit 2; fi
-case "${1-}" in -h|--help) usage; exit 0 ;; esac
+case "${1-}" in
+    -h|--help) usage; exit 0 ;;
+    web) exec bash scripts/build-web.sh ;;
+esac
 case "$(uname -s)" in
     Darwin) host=macos ;;
     Linux) host=linux ;; # Includes WSL.
@@ -32,6 +36,19 @@ case "$target" in
     macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|all) ;;
     *) usage >&2; exit 2 ;;
 esac
+
+# Release jobs reuse one version-matched editor on all hosts. Local Nix
+# shells provide the tools automatically. Keep native-only checkouts usable.
+if [[ -z ${PWQ_REQUIRE_WEB:-} && -f scripts/package-web.py ]] && command -v wasm-bindgen >/dev/null; then
+    wasm_lib=$(rustc --print target-libdir --target wasm32-unknown-unknown)
+    if compgen -G "$wasm_lib/libstd-*.rlib" >/dev/null; then
+        CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/.build/web}" bash scripts/build-web.sh
+        export PWQ_REQUIRE_WEB=1
+    fi
+fi
+if [[ ! -f dist/pwq-web.zip && -f scripts/package-web.py ]]; then
+    echo "WebAssembly hosting unavailable. To include it, build ./scripts/build.sh web first." >&2
+fi
 
 if [[ "$host" == windows ]]; then
     case "$target" in
