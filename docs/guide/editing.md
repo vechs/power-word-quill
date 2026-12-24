@@ -1,12 +1,32 @@
 # Correct the transcript
 
-Consecutive sequences from the same speaker and actor share a panel. Speaker corrections can join adjacent matching panels. Each sequence keeps its timestamp, actor, edit, Rewhisper, revision history and Bin controls. Use the Bin button at the far right to hide just that entry from Power Word Quill and Obsidian exports. Open **Bin** and choose **Restore entry** to bring it back.
+## Cascade edits or change one entry
 
-## Edit one entry or a turn
+Use the controls in the transcript to **cascade** a correction across a turn. For a single exception, **double-click the text or click the pencil**. The direct editor bypasses the cascade for all three fields.
 
-Changing the actor from the main view applies it to the remaining entries in that speaker’s turn. The chevron beside a speaker name lets you reassign the whole turn. Double-click transcript text or use its pencil to edit the speaker, actor and text for that one entry. By default **Enter** saves and **Shift+Enter** inserts a newline. Swap these in Settings. The speaker name identifies the person whose voice was captured. The actor identifies the character they are playing.
+A **turn** is a run of consecutive entries with the same speaker (the person talking) and actor (the character they play). A change of speaker or actor, a Foundry event or a session boundary ends the turn. **All sessions** also breaks turns at local date boundaries. A classification change alone keeps the turn together.
 
-[![Single-entry edit. Correct Mara’s line without reassigning the rest of the turn.](../images/edit.png)](../images/edit.png)
+| Field | Control in the transcript | Where the change applies |
+| --- | --- | --- |
+| **Speaker** | Chevron beside the speaker’s name | The whole turn, including earlier entries |
+| **Actor** | Actor dropdown on an entry | That entry through the end of the turn |
+| **Classification** | [Coloured tab](#classify-dialogue) on the right edge | That entry through the end of the turn, even across existing tags |
+
+Each control changes only its own field. For example, changing the speaker leaves the actor and classification in place.
+
+!!! tip "Check the whole turn when searching"
+
+    A cascade can reach entries hidden by your search. Clear the search to see the full turn, or use the pencil to change only the matching entry.
+
+### When the GM switches roles
+
+Robin narrates the ferry crossing for two entries, then speaks as Captain Lark for three. On the third entry, choose **Captain Lark** from the Actor dropdown and click **In Character**. Both changes apply to entries three through five. The first two keep their narration.
+
+If the fourth entry was a quick rules question, double-click its text, choose **Rules** and save. The third and fifth entries stay **In Character**. You can also correct the speaker, actor and wording in the same dialog. By default **Enter** saves and **Shift+Enter** inserts a newline. Swap these in Settings.
+
+[![The single-entry editor shows Alex as speaker, Mara as actor, the In Character classification and editable dialogue](../images/edit.png)](../images/edit.png)
+
+Changing a speaker or actor can split a panel or join adjacent matching panels. Each entry keeps its own timestamp, Rewhisper, revision history and Bin controls. Use the Bin button to hide one entry from Power Word Quill and Obsidian exports. Open **Bin** and choose **Restore entry** to bring it back.
 
 ## Classify dialogue
 
@@ -21,7 +41,7 @@ Each speech entry has six equal tabs at the top right. The strip stays the same 
 | Table Talk | Violet | `tag:table` |
 | Unclassified | White | `tag:unclassified` |
 
-Click a tab to apply the classification from here to the end of the same speaker and actor block. To change a single entry, double-click its text, choose a classification and save. **Suggest classification** fills in the draft using English phrases, the actor and the campaign GM. You can change it or cancel. Existing dialogue starts as Unclassified. Foundry events have no classification.
+Click a tab to [cascade the classification](#cascade-edits-or-change-one-entry) or use the pencil for one entry. **Suggest classification** fills in the draft using English phrases, the actor and the campaign GM. You can change it or cancel. Existing dialogue starts as Unclassified. Foundry events have no classification.
 
 [Curate](knowledge.md) sends classifications to the selected model and asks it to leave rules, table talk and out-of-character discussion out of the narrative. Check its suggestions before confirming.
 

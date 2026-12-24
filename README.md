@@ -38,6 +38,12 @@ The bundled Small Whisper model transcribes English locally. [Choose Medium, Tur
 - **Which rule applies?** Import a PDF, DOCX or Markdown file. [Reference links](docs/images/references.png) open the relevant section beside the conversation.
 - **Who was in the scene?** Keep players separate from [the characters they play](docs/images/actors.png). Use [GM Actor](docs/guide/campaigns.md#switch-the-gms-character) to follow the GM as they switch roles. Mark chapters, correct speakers and merge fragments without losing the audio position.
 
+### Cascade edits or change one line
+
+If the GM switches from narration to Captain Lark halfway through a speech, choose **Captain Lark** on the first line of dialogue. The **Actor** change cascades through the rest of that turn. **Classification** tabs work the same way. If the whole turn belongs to another **Speaker**, use the chevron beside the speaker’s name.
+
+For a one-line aside, **double-click the text or click the pencil**. Change the speaker, actor, classification or wording together. [Direct edits stay on that line](docs/guide/editing.md#cascade-edits-or-change-one-entry).
+
 ### Check a questionable line
 
 The [Review Queue](docs/guide/review.md) brings [flagged passages and their audio](docs/images/review.png) together. Replay a line, run Rewhisper with nearby context or edit it yourself. Suggested changes wait for your approval.

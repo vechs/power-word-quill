@@ -50,7 +50,7 @@ Separate Robin’s narration from the captain’s dialogue. [Classify a line](gu
 
 ### Single-entry edit
 
-Correct Mara’s line without reassigning the rest of the turn. [Edit a transcript](guide/editing.md)
+Double-click Mara’s line or click its pencil to change the speaker, actor or classification for that entry alone. [Compare direct and cascading edits](guide/editing.md#cascade-edits-or-change-one-entry)
 
 [![Edit transcript entry showing Alex as speaker, Mara as actor and In Character as the tag](images/edit.png)](images/edit.png)
 
