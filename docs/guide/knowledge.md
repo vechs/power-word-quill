@@ -1,8 +1,26 @@
-# Curate an Obsidian export
+# Campaign Intelligence
+
+!!! warning "Obsidian Export is still in early preview"
+
+    We recommend starting with a new, separate Obsidian vault. Back it up regularly or use Git to track changes and restore earlier versions of your notes.
+
+## Trace a clue to its source
+
+In the [Lantern Coast demo](../gallery.md), the lighthouse goes dark as the last ferry leaves port. A few seconds later, Finch notices a new seal on the tide key. How much can the party actually prove?
+
+1. [Search the transcript](search.md) for `(tag:ic OR tag:narration) AND "key"`. Replay Finch’s line at **19:00:19** to hear what he saw. Search and playback work without an Assistant or vault.
+2. Open the [Assistant](../assistant/overview.md) and ask “Who has the tide key? What did they notice on the ferry? Cite the speaker and time.” To compare the answer with the Coastal Almanac, enable **Include active references**. Check [what the provider receives](../assistant/overview.md#provider-and-sharing-scope) before asking.
+3. Ask a tool-capable model to “Mark investigation clues in blue and suggest missing actors.” Check each passage and suggested role before accepting. Find accepted blue highlights later with `colour:7`.
+
+[![The Assistant proposes Captain Lark and an In Character tag for Robin’s line, plus a blue highlight on the seal](../images/suggestions.png)](../images/suggestions.png)
+
+The seal links the key to the Lantern Guild. Nobody saw who put out the light. Keep that question open when reviewing the recap.
+
+## Curate an Obsidian export
 
 Use **Curate** to turn one finished session into notes you can review file by file. **Chapters** and scenes are below the export controls and work without a vault or a model.
 
-## Prepare a review
+### Prepare a review
 
 1. [Link the campaign’s vault](../assistant/obsidian.md). Choose a provider and model in **Settings → Assistant**. A [local inference server](../assistant/local.md) works too.
 2. Select one finished session. Check names, [classifications](editing.md#classify-dialogue) and [chapter markers](notebook.md#mark-scenes-and-generate-notes) before you begin.
@@ -10,7 +28,9 @@ Use **Curate** to turn one finished session into notes you can review file by fi
 
 This sends the visible session transcript, including public game events, together with the campaign name, roster, cast, tags and markers. **Include active references** adds relevant excerpts from active documents. A long session takes several requests and a cloud provider may charge for each one. This review is independent of the Review Queue, the Ask tool limit and the MCP listener. It does not send recordings, player pages or the entire vault.
 
-## Decide what to keep
+[![Curate shows nine export sections, five approved files and chapter and scene markers underneath](../images/curate.png)](../images/curate.png)
+
+### Decide what to keep
 
 Choose a section to open its proposed Markdown files. **Session** is the recap. **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
 
@@ -18,12 +38,10 @@ Choose a section to open its proposed Markdown files. **Session** is the recap. 
 - Double-click a suggestion or use the pencil to edit its prose. Save the edit and approve it again. An edit clears the earlier decision.
 - Use the check mark to approve or the cross to reject. Repeat a decision to return the file to pending. Close the dialog to review another section. All decisions and edits stay in memory.
 
-For example, if a guard claims that the lighthouse is empty, write “The guard said the lighthouse was empty.” Keep that distinction even if the model suggested a stronger claim.
+[![Finch’s character note is approved and Mara’s is pending. Each includes a source time, speaker and entry ID.](../images/knowledge.png)](../images/knowledge.png)
 
-[![Curate. Two proposed character files awaiting individual decisions, each with its source time and entry ID.](../images/knowledge.png)](../images/knowledge.png)
-
-## Write approved files
+### Write approved files
 
 Choose **Confirm** below the sections to write only the approved files. Unapproved files are skipped. **Discard review** abandons the draft. Finish reviewing before quitting. If the transcript or destination files have changed, check those changes and run a new review.
 
-The Session file includes the approved recap, cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. To keep a full copy of the dialogue instead, use [Export to Obsidian Markdown](library.md).
+The Session file includes the [approved recap](../images/recap.png), cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. Keep your own writing in **Player Notes**. For a full copy of the dialogue, use [Export to Obsidian Markdown](library.md).

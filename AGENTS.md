@@ -2,6 +2,8 @@
 
 This file applies to the whole repository. Keep [README.md](README.md) focused on the product, with at most three screenshots and Build near the bottom. Read [the manual](docs/index.md) for workflows, configuration, integrations and platform setup. Update the relevant guides and contributor rules with behaviour, format or build changes. Keep the Zensical navigation current and run the [strict documentation build](docs/development/docs.md). Use only synthetic screenshots. Check relay examples against the separate connector checkout.
 
+Use Original Gold for README screenshots except when demonstrating themes or accessibility. While Obsidian Export is in early preview, keep that warning in both Campaign Intelligence sections and recommend a new vault with regular backups or Git history.
+
 ## What we are building
 
 Power Word Quill is a local, searchable record of Discord calls and in-person games, particularly long-running tabletop campaigns. A player should be able to follow a live call, look up a cited rule, distinguish a person from the characters they play, and revisit the exact audio behind a line weeks later. Other programs may be reading the transcript as it is written.

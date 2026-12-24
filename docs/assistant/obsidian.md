@@ -1,5 +1,9 @@
 # Connect an Obsidian vault
 
+!!! warning "Obsidian Export is still in early preview"
+
+    Start with a new, separate vault for [Campaign Intelligence](../guide/knowledge.md). Back up the vault regularly or use Git to keep a revision history you can restore.
+
 Set **Obsidian Vault** in **New Campaign** or use the pencil beside the campaign name to open **Campaign Settings**. To edit an inactive campaign, use **Settings → General → Edit campaign…**. Click **Choose folder…** under **Obsidian Vault** or enter an absolute path. The choice takes effect when you save the campaign. Each campaign starts with no vault. Whisper hints, paired session notes and the References tab share that campaign’s choice on this device. Use a separate vault for each campaign so their references and session filenames stay independent.
 
 ## Optional vocabulary hints

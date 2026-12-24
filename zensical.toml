@@ -20,7 +20,7 @@ nav = [
     { "Playback and recovery" = "guide/playback.md" },
     { "Editing and undo" = "guide/editing.md" },
     { "Search and saved queries" = "guide/search.md" },
-    { "Curate an Obsidian export" = "guide/knowledge.md" },
+    { "Campaign Intelligence" = "guide/knowledge.md" },
     { "References, highlights and chapters" = "guide/notebook.md" },
     { "Review and Rewhisper" = "guide/review.md" },
     { "Manage, merge and transfer" = "guide/library.md" },
@@ -82,6 +82,7 @@ toggle.icon = "lucide/moon"
 toggle.name = "Use dark mode"
 
 [project.markdown_extensions]
+admonition = {}
 attr_list = {}
 tables = {}
 toc.permalink = true

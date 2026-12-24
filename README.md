@@ -6,6 +6,21 @@
 
 [![A transcript of The Lantern Coast with separate microphone and Discord volume controls, linked references and annotated highlights](docs/images/transcript.png)](docs/images/transcript.png)
 
+## Campaign Intelligence
+
+> [!WARNING]
+> **Obsidian Export is still in early preview.** We recommend starting with a new, separate Obsidian vault. Back it up regularly or use Git to track changes and restore earlier versions of your notes.
+
+**Who has the tide key?** In this demo, the [Assistant](docs/assistant/overview.md) finds the moment Finch spots the Lantern Guild’s seal on the key. The Coastal Almanac says the guild maintains the lights. Did someone from the guild put out the beacon? That’s still an open question.
+
+[![Original Gold demo showing the Assistant’s answer beside Finch’s line at 19:00:19 and a link to the Lantern Guild](docs/images/assistant.png)](docs/images/assistant.png)
+
+- **Follow a clue across sessions.** Ask for the speaker and timestamp, then replay the line. Choose which sessions and active references the Assistant can consult.
+- **Review suggested edits.** Ask a tool-capable model to [mark clues in blue](docs/images/suggestions.png), add sticky notes or suggest a missing character together with an in-character tag. Accept or reject each suggestion.
+- **Bring the story into Obsidian.** Open [Curate → Obsidian Export](docs/guide/knowledge.md) to draft a recap and linked notes about people, places, quests and more. [Check each draft against its sources](docs/images/knowledge.png), edit it and approve it. **Confirm** writes the approved drafts. Your own session notes stay in a separate file.
+
+Choose a [local model](docs/assistant/local.md) or a cloud provider in **Settings → Assistant**. Cloud requests share selected text with your provider. Recordings stay on your computer. You can record, search and review transcripts without an Assistant or vault.
+
 ## Record your first session
 
 1. [Install the desktop app](docs/install.md) for Apple Silicon macOS 15+, Linux Wayland or Windows 11. Linux and Windows support both AMD64 and ARM64. Windows support is experimental.
@@ -14,27 +29,28 @@
 
 [Transcribe live, after recording, or both](docs/guide/record.md#choose-when-to-transcribe). Use the [waveform](docs/guide/playback.md#edit-on-the-waveform) to replay a word, split dialogue or review a passage.
 
-The bundled Small Whisper model transcribes English locally. [Choose Medium, Turbo, Large or your own model](docs/guide/settings.md#whisper-models) for transcription or a separate review pass. Recording, search and the local review queue work without an AI provider. The [optional assistant](docs/assistant/overview.md) can send selected campaign context to a provider you choose.
+The bundled Small Whisper model transcribes English locally. [Choose Medium, Turbo, Large or your own model](docs/guide/settings.md#whisper-models) for transcription or a separate review pass.
 
 ## Find the details that matter
 
-- **Who had the key?** [Combine and save filters](docs/guide/search.md) such as `(tag:ic OR tag:narration) AND "key"` across weeks of dialogue. Play a line, slow it down and adjust the microphone and Discord tracks independently.
-- **Was the guard telling the truth?** [Tag dialogue](docs/guide/editing.md#classify-dialogue) and [review a proposed recap](docs/guide/knowledge.md) against the original lines before adding characters, clues and events to Obsidian.
-- **What did we agree on?** Select a passage and press **H**. Add a note, choose a colour and [sort highlights](docs/images/highlights-sort.png) by session, speaker or colour. [Colour vision settings](docs/guide/settings.md#language-and-accessibility) add symbols to tags and matching numbers to highlights.
+- **When did we hear about the key?** [Combine and save filters](docs/guide/search.md) such as `(tag:ic OR tag:narration) AND "key"` across weeks of dialogue. Play a line, slow it down and adjust the microphone and Discord tracks independently.
+- **What did we agree on?** Select a passage and press **H**. Add a note, choose a colour and [sort highlights](docs/images/highlights-sort.png) by session, speaker or colour.
 - **Which rule applies?** Import a PDF, DOCX or Markdown file. [Reference links](docs/images/references.png) open the relevant section beside the conversation.
 - **Who was in the scene?** Keep players separate from [the characters they play](docs/images/actors.png). Use [GM Actor](docs/guide/campaigns.md#switch-the-gms-character) to follow the GM as they switch roles. Mark chapters, correct speakers and merge fragments without losing the audio position.
 
 ### Check a questionable line
 
-The [Review Queue](docs/guide/review.md) brings flagged passages and their audio together. Replay a line, run Rewhisper with nearby context or edit it yourself. Suggested changes wait for your approval.
-
-[![Review Queue with two flagged passages, playback speed and separate audio levels](docs/images/review.png)](docs/images/review.png)
+The [Review Queue](docs/guide/review.md) brings [flagged passages and their audio](docs/images/review.png) together. Replay a line, run Rewhisper with nearby context or edit it yourself. Suggested changes wait for your approval.
 
 ### Play around one table
 
-The experimental [in-person editor](docs/guide/table.md) lets you draw the table, place players and use a heatmap to find a microphone position. The supported setup targets a **reSpeaker XVF3800 with XIAO ESP32-S3** using six-channel 16 kHz USB firmware. Check the channel routing before your game.
+The experimental [in-person editor](docs/guide/table.md) lets you draw the table, place players and use a [heatmap](docs/images/in-person.png) to find a microphone position. The supported setup targets a **reSpeaker XVF3800 with XIAO ESP32-S3** using six-channel 16 kHz USB firmware. Check the channel routing before your game.
 
-[![Six seats around a rectangular table with a microphone placement heatmap](docs/images/in-person.png)](docs/images/in-person.png)
+## Themes and accessibility
+
+Switch between light and dark, [pick a theme](docs/images/themes.png) or create your own palette. Adjust transcript text size, increase contrast, reduce motion and [customize shortcuts](docs/guide/shortcuts.md). [Colour vision settings](docs/guide/settings.md#language-and-accessibility) add symbols to dialogue tags and matching numbers to highlights. In the Deepwater light theme below, you can find the blue clue again by typing `colour:7`.
+
+[![Deepwater in light mode with distinct tag symbols and number 7 on the selected swatch, highlighted line and sticky note](docs/images/colour-vision.png)](docs/images/colour-vision.png)
 
 ## Take your campaign with you
 
