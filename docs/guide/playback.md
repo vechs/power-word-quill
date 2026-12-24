@@ -8,12 +8,14 @@
 
 [![Waveform with separate microphone and Discord lanes and timed words](../images/waveform.png)](../images/waveform.png)
 
-Choose a finished recording. The narrow overview spans the whole recording. Hover to open the detail view, then **Pin** to keep it open. On split recordings the microphone is above Discord. Older mixed recordings have one lane.
+Choose a finished recording. The narrow overview spans the whole recording. Hover to open the detail view, then click the pin icon to keep it open. Press **J** to reveal the transcript at the current playback position. On split recordings the microphone is above Discord. Older mixed recordings have one lane.
+
+The first time you open a recording, Power Word Quill scans its audio and saves a small `waveform.png` in the [session package](../reference/storage.md#session-packages). When you return, the overview shows that preview while the detailed waveform loads. You can seek immediately. The app rebuilds missing or damaged previews and refreshes them when the recording changes.
 
 - Click or drag the playhead to seek. Scroll up over the waveform to zoom in or down to zoom out. The **−** and **+** buttons also adjust zoom. Hold **Shift** and scroll to scrub left or right. The transcript jumps when scrolling stops. Set **Settings → Audio → Playback → Waveform scroll delay** from 100 to 2,000 ms. The default is 500 ms.
 - Click a word to listen from its estimated start. Hover for its times and Whisper confidence. A coloured underline flags estimates below 65%. Confidence is a model estimate, not a guarantee. Older or manually edited lines may have no word alignment.
 - Click inside a speech clip and press **S** or click the scissors. The right half becomes a separate entry. Press **E** to edit it or double-click a clip. Drag either bright edge of the active clip to adjust its start or end. These actions leave the audio files intact. See [editing](editing.md#split-a-line).
-- Shift-drag to select a range. Choose **Loop** to repeat it or **Rewhisper range** to [review overlapping entries](review.md#review-a-batch) after capture. Click elsewhere on the waveform to clear the range.
+- Shift-drag to select a range. Press **M** or use the merge icon to join compatible clips that overlap the selection on either track. The merge includes whole entries. [Undo and redo](editing.md#merge-transcript-entries-and-undo-changes) also work for splits and edge trims. Choose **Loop** to repeat it or **Rewhisper range** to [review overlapping entries](review.md#review-a-batch) after capture. Click elsewhere on the waveform to clear the range.
 
 ## Listen to individual sources
 

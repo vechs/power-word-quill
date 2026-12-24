@@ -1,5 +1,6 @@
 //! 20 ms peak envelopes and successively coarser overviews. Memory is
 //! proportional to playback time, never the size of the decoded recording.
+mod cache;
 use crate::media;
 use quill_core::recording;
 use std::{
@@ -13,7 +14,11 @@ use std::{
 const BLOCK: usize = 320;
 
 #[derive(Default)]
-pub(super) struct Peaks(Vec<Vec<[u8; 2]>>);
+pub(super) struct Peaks {
+    levels: Vec<Vec<[u8; 2]>>,
+    // A PNG starts at a coarser power-of-four level of the same envelope.
+    base_level: u32,
+}
 
 fn scan(
     input: impl Read,
@@ -103,7 +108,10 @@ impl Peaks {
                 .collect();
             levels.push(next);
         }
-        Self(levels)
+        Self {
+            levels,
+            base_level: 0,
+        }
     }
 
     pub fn columns(
@@ -113,18 +121,19 @@ impl Peaks {
         count: usize,
         mut emit: impl FnMut(usize, [u8; 2]),
     ) {
-        if count == 0 || self.0.is_empty() {
+        if count == 0 || self.levels.is_empty() {
             return;
         }
-        let mut from = start * 50.;
-        let mut stride = width * 50. / count as f64;
+        let rate = 50. / f64::from(4_u32.pow(self.base_level));
+        let mut from = start * rate;
+        let mut stride = width * rate / count as f64;
         let mut level = 0;
-        while stride >= 4. && level + 1 < self.0.len() {
+        while stride >= 4. && level + 1 < self.levels.len() {
             from /= 4.;
             stride /= 4.;
             level += 1;
         }
-        let data = &self.0[level];
+        let data = &self.levels[level];
         for x in 0..count {
             let i = from as usize;
             from += stride;

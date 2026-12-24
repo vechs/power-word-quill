@@ -42,6 +42,7 @@ The private archive replays session data and corrections by line UUID. The [JSON
 | `feed-journal.jsonl` | Pending and published records for append recovery |
 | `recording.microphone.wav`, `recording.discord.wav` | Synchronized mono 16 kHz audio, using RF64 beyond ordinary WAV limits |
 | `recording.solo` | Marks a microphone-only recording |
+| `waveform.png` | Rebuildable overview of the recording, stored with the source audio and excluded from ZIP exports |
 | `recording.spatial` | Local array delays, seat names and retained multichannel overlap data, excluded from ZIP |
 | `capture-health.jsonl` | Local capture warnings with offsets into the recording |
 | `withdrawn-feed.jsonl` | Session feed preserved in the Bin until restore or permanent removal |

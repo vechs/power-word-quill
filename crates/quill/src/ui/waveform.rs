@@ -94,6 +94,7 @@ pub(super) struct Waveform {
     hovered: bool,
     pinned: bool,
     peaks: Arc<Peaks>,
+    preview: Option<Arc<Peaks>>,
     cancel: Arc<AtomicBool>,
     segments: Rc<Vec<Segment>>,
     latest_end: Vec<f64>,
@@ -114,6 +115,7 @@ impl Default for Waveform {
             hovered: false,
             pinned: false,
             peaks: Default::default(),
+            preview: None,
             cancel: Default::default(),
             segments: Default::default(),
             latest_end: Vec::new(),
@@ -270,18 +272,35 @@ impl Desktop {
             return;
         };
         let path = p.path.clone();
-        let cancel = Arc::clone(&p.wave.cancel);
-        let load = self
-            .runtime
-            .spawn_blocking(move || (Peaks::load(&path, &cancel), cancel));
+        let token = Arc::clone(&p.wave.cancel);
+        let cancel = Arc::clone(&token);
+        let (send, preview) = tokio::sync::oneshot::channel();
+        let load = self.runtime.spawn_blocking(move || {
+            Peaks::load_with_preview(&path, &cancel, |image| {
+                let _ = send.send(image);
+            })
+        });
         cx.spawn(async move |this, cx| {
-            if let Ok((result, token)) = load.await {
+            if let Ok(Some(image)) = preview.await {
+                let _ = this.update(cx, |v, cx| {
+                    if let Some(p) = &mut v.playback
+                        && Arc::ptr_eq(&p.wave.cancel, &token)
+                    {
+                        p.wave.preview = Some(Arc::new(image));
+                        cx.notify();
+                    }
+                });
+            }
+            if let Ok(result) = load.await {
                 let _ = this.update(cx, |v, cx| {
                     if let Some(p) = &mut v.playback
                         && Arc::ptr_eq(&p.wave.cancel, &token)
                     {
                         match result {
-                            Ok(peaks) => p.wave.peaks = Arc::new(peaks),
+                            Ok(peaks) => {
+                                p.wave.peaks = Arc::new(peaks);
+                                p.wave.preview = None;
+                            }
                             Err(_) => p.wave.failed = true,
                         }
                         cx.notify();
@@ -640,7 +659,13 @@ impl Desktop {
         } else {
             detail
         };
-        let peaks = Arc::clone(&p.wave.peaks);
+        // Keep the playhead, viewport and selected range interactive over the
+        // cached image. Only full, separate lanes can supply the detail view.
+        let peaks = Arc::clone(if overview {
+            p.wave.preview.as_ref().unwrap_or(&p.wave.peaks)
+        } else {
+            &p.wave.peaks
+        });
         let clips = Rc::clone(&p.wave.segments);
         let first = p.wave.latest_end.partition_point(|&t| t <= view.start);
         let at = p.waypoint();

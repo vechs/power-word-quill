@@ -4121,6 +4121,7 @@ dependencies = [
  "gpui_platform",
  "libc",
  "objc2-app-kit 0.3.2",
+ "png",
  "quill-wayland",
  "quill_core",
  "rustix",

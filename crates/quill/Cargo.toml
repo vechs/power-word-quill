@@ -17,6 +17,7 @@ fastrand = "2"
 gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
 gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
 gpui-base = "=1.1.0"
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
