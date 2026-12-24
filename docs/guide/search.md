@@ -8,7 +8,7 @@ Plain text finds a case-insensitive substring in dialogue, names, Foundry events
 | --- | --- |
 | A player speaking as a specific character | `speaker:"Robin" actor:"Captain Lark"` |
 | Mentions of the harbour in October and November | `after:2026-10-01 before:2026-12-01 "harbour"` |
-| Entries with a yellow sticky note | `has:highlight colour:yellow` |
+| Entries with sticky note 3 (red) | `has:highlight colour:3` or `has:highlight colour:red` |
 | Low-confidence speech awaiting review | `is:unreviewed confidence:<0.65` |
 | A chapter, excluding one speaker | `chapter:"The Crossing" -speaker:"Taylor"` |
 | In-character dialogue about the ferry | `tag:ic "ferry"` |
@@ -32,7 +32,7 @@ Find shows a syntax message while a query is incomplete. Finish both sides of ea
 
 - **Speaker**, **actor** and **chapter** use full names, ignoring case. A chapter includes its starting entry and continues through scene changes until the next chapter in that session.
 - **After** includes the specified local calendar day. **Before** excludes that day. Use `YYYY-MM-DD`.
-- **Colour** matches a sticky note's stored choice. Use `yellow`, `orange`, `red`, `pink`, `purple`, `indigo`, `blue`, `turquoise`, `green`, `lime` or `theme`. A change to colour vision settings leaves those names intact.
+- **Colour** or **color** matches a sticky note by number or name. The picker runs left to right across the top row (1 yellow, 2 orange, 3 red, 4 pink, 5 purple), then the bottom row (6 indigo, 7 blue, 8 turquoise, 9 green, 10 lime). [Colour vision presets](settings.md#language-and-accessibility) show these numbers. Both forms work in every palette. Use `colour:theme` for notes that follow the theme.
 - **Tag** accepts `ic`, `ooc`, `narration`, `rules`, `table` and `unclassified`. For example, `-tag:rules -tag:table` hides rules discussions and table talk.
 - **Review** accepts `is:reviewed` and `is:unreviewed` for speech. The review must match the current speaker, actor and text. A line can be unreviewed even when the Review Queue has no concerns about it.
 - **Confidence** compares the mean of Whisper's saved word probabilities against a number from 0 to 1. Use `<`, `<=`, `=`, `>=` or `>`. Rows without word scores are omitted from positive confidence searches.

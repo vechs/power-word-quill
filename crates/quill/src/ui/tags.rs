@@ -2,6 +2,15 @@
 use super::*;
 use quill_core::classification::{TAGS, suggest};
 
+// Keep the same six hit targets even on a short, selected passage. Reserve
+// the outline and bottom corner up front so selection never resizes a row.
+pub(super) const MIN_ROW_HEIGHT: f32 = 70.;
+const CORNER_RADIUS: f32 = 8.;
+const STRIP_HEIGHT: f32 = MIN_ROW_HEIGHT - 2. - CORNER_RADIUS;
+const TAB_HEIGHT: f32 = STRIP_HEIGHT / TAGS.len() as f32;
+const TAB_WIDTH: f32 = 12.;
+const EXTENSION: f32 = 6.;
+
 // Keep the order in classification::TAGS. The presets are display palettes,
 // checked for separation under simulated colour vision deficiencies in tests.
 pub(super) const TABS: [[u32; 6]; vision::PROFILES.len()] = [
@@ -46,11 +55,9 @@ fn symbol(index: usize, ink: gpui::Rgba) -> Div {
 
 pub(super) fn tab(index: usize, surface: gpui::Rgba) -> Div {
     let fill = rgb(TABS[vision_profile()][index]);
-    vision::swatch(fill, surface)
-        .rounded(px(2.))
-        .when(vision_profile() != 0, |tab| {
-            tab.child(symbol(index, vision::on_fill(fill)))
-        })
+    vision::swatch(fill, surface).when(vision_profile() != 0, |tab| {
+        tab.child(symbol(index, vision::on_fill(fill)))
+    })
 }
 
 pub(super) fn status(tag: &str, surface: gpui::Rgba) -> Div {
@@ -94,20 +101,29 @@ impl Desktop {
         }
     }
 
-    pub(super) fn tag_strip(&self, line: &Line, surface: gpui::Rgba, cx: &Context<Self>) -> Div {
+    pub(super) fn tag_strip(
+        &self,
+        line: &Line,
+        surface: gpui::Rgba,
+        rounded_top: bool,
+        inset: gpui::Point<f32>,
+        cx: &Context<Self>,
+    ) -> Div {
         let id = line.id;
         let enabled = !self.selection.active();
         div()
             .absolute()
-            .top(px(3.))
-            .bottom(px(3.))
-            .right(px(-5.))
-            .w(px(18.))
+            .top(px(inset.y))
+            // Include the extension in the hit area so the pointer stays on
+            // the same button when following a tab into the right gutter.
+            .right(px(-EXTENSION))
+            .w(px(TAB_WIDTH + inset.x + EXTENSION))
+            .h(px(STRIP_HEIGHT))
             .flex()
             .flex_col()
-            .gap(px(1.))
             .children(TAGS.into_iter().enumerate().map(|(index, tag)| {
                 let active = line.tag == tag;
+                let hovered = enabled && self.tag_hover == Some((id, tag));
                 let title = name(tag);
                 div()
                     .id(SharedString::from(format!("tag-{id}-{tag}")))
@@ -115,17 +131,22 @@ impl Desktop {
                     .aria_label(title)
                     .aria_selected(active)
                     .aria_disabled(!enabled)
-                    .flex_1()
+                    .flex_none()
+                    .h(px(TAB_HEIGHT))
                     .relative()
                     .child(
                         tab(index, surface)
                             .absolute()
                             .inset_0()
+                            .when(active || hovered, |s| s.rounded_r(px(2.)))
+                            .when(index == 0 && rounded_top, |s| {
+                                s.rounded_tr(px(CORNER_RADIUS - inset.x))
+                            })
                             .when(!active, |swatch| {
-                                if enabled && self.tag_hover == Some((id, tag)) {
-                                    swatch.left(px(1.)).right(px(2.))
+                                if hovered {
+                                    swatch.right(px(EXTENSION / 2.))
                                 } else {
-                                    swatch.left(px(2.)).right(px(4.))
+                                    swatch.right(px(EXTENSION + inset.x))
                                 }
                             }),
                     )

@@ -88,6 +88,7 @@ pub(super) fn preview() -> Div {
                     .map(|(index, tag)| {
                         let title = tags::name(tag);
                         tags::tab(index, surface)
+                            .rounded(px(2.))
                             .id(("tag-sample", index))
                             .w(px(32.))
                             .h(px(18.))

@@ -3898,12 +3898,26 @@ impl Desktop {
                 .and_then(|t| t.lines.get(self.timeline.rows[index - 1].index))
                 .is_some_and(|prev| prev.tag != line.tag);
         let selected = self.selection.contains(id);
-        let surface = if selected || (!multi && self.find_result == Some(id)) {
+        let found = !multi && self.find_result == Some(id);
+        let surface = if selected || found {
             color(SELECTED)
         } else {
             color(PANEL)
         };
         let (above, below) = self.selection.adjacent(&self.timeline.rows, index);
+        // The divider belongs to the preceding list item. Its lower half
+        // is the top of the next passage inside a speaker panel.
+        const HALF_DIVIDER: f32 = 5.;
+        let rounded_top = if selected { !above } else { first };
+        let start = if first { 1. } else { -HALF_DIVIDER };
+        let inset = if selected {
+            // Selection adds its outline inside the existing panel sides.
+            gpui::point(3., if above { start } else { 2. })
+        } else if found {
+            gpui::point(2., 2.)
+        } else {
+            gpui::point(1., start)
+        };
         let body = if let Some(event) = &line.foundry {
             self.foundry_card(line, event, cx)
         } else {
@@ -3931,7 +3945,7 @@ impl Desktop {
                         .flex_none()
                         .relative()
                         .bg(surface)
-                        .when(speech && vision_profile() != 0, |row| row.min_h(px(71.)))
+                        .when(speech, |row| row.min_h(px(tags::MIN_ROW_HEIGHT)))
                         .border_x_1()
                         .when(first, |row| {
                             // Keep the group inset without breaking the selection outline.
@@ -3946,7 +3960,7 @@ impl Desktop {
                         } else {
                             color(BORDER)
                         })
-                        .when(!multi && self.find_result == Some(id), |row| {
+                        .when(found, |row| {
                             row.bg(color(SELECTED))
                                 .border_2()
                                 .border_color(color(ACCENT))
@@ -3997,7 +4011,9 @@ impl Desktop {
                             )
                         }),
                 )
-                .when(speech, |row| row.child(self.tag_strip(line, surface, cx))),
+                .when(speech, |row| {
+                    row.child(self.tag_strip(line, surface, rounded_top, inset, cx))
+                }),
         );
         if index + 1 < self.timeline.rows.len() {
             let joins = selected && below;
@@ -4005,7 +4021,7 @@ impl Desktop {
             rows.push(
                 div()
                     .flex_none()
-                    .h(px(10.))
+                    .h(px(HALF_DIVIDER * 2.))
                     .when(!last && !joins, |row| {
                         row.bg(color(PANEL))
                             .border_x_1()
@@ -4034,7 +4050,7 @@ impl Desktop {
                                 .absolute()
                                 .left_0()
                                 .right_0()
-                                .top(px(4.))
+                                .top(px(HALF_DIVIDER - 1.))
                                 .h(px(1.))
                                 .bg(color(BORDER)),
                         )
@@ -4045,7 +4061,7 @@ impl Desktop {
                                 .absolute()
                                 .left_0()
                                 .right_0()
-                                .top(px(3.))
+                                .top(px(HALF_DIVIDER - 2.))
                                 .h(px(4.))
                                 .bg(rgb(0x399661)),
                         )

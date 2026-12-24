@@ -541,7 +541,7 @@ mod tests {
             },
         ));
         let mut timeline = Timeline {
-            query: "tag:ic has:highlight colour:yellow".into(),
+            query: "tag:ic has:highlight colour:1".into(),
             ..Default::default()
         };
         let refs = ReferenceLibrary::default();

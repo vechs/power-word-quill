@@ -104,9 +104,18 @@ impl Filter {
             "before" => Filter::Before(value.parse().ok()?),
             "has" if value == "highlight" => Filter::Highlight,
             "colour" | "color" if value == "theme" => Filter::Colour(None),
-            "colour" | "color" => Filter::Colour(Some(
-                u8::try_from(COLOURS.iter().position(|&c| c == value)?).ok()?,
-            )),
+            "colour" | "color" => {
+                // Picker numbers start at one. Stored colours and named filters start at zero.
+                let index = if value.starts_with(|c: char| c.is_ascii_digit() && c != '0') {
+                    let number = value.parse::<usize>().ok()?;
+                    (1..=COLOURS.len())
+                        .contains(&number)
+                        .then_some(number - 1)?
+                } else {
+                    COLOURS.iter().position(|&c| c == value)?
+                };
+                Filter::Colour(Some(u8::try_from(index).ok()?))
+            }
             "is" if matches!(value, "reviewed" | "unreviewed") => {
                 needs.reviews = true;
                 Filter::Reviewed(value == "reviewed")
@@ -512,6 +521,32 @@ mod tests {
             &words
         ));
         assert!(!test_match("confidence:<0.5", "ic", &words));
+    }
+
+    #[test]
+    fn picker_numbers_and_names_find_the_same_stored_swatches() {
+        for (index, name) in COLOURS.iter().enumerate() {
+            for field in [format!("colour:{}", index + 1), format!("color:{name}")] {
+                let query = Query::parse(&field).expect("valid swatch");
+                assert!(
+                    query.root.matches(&mut |filter| {
+                        matches!(filter, Filter::Colour(Some(id)) if usize::from(*id) == index)
+                    }),
+                    "{field}"
+                );
+            }
+        }
+        assert!(test_match(
+            "has:highlight (colour:1 AND color:8) -colour:10",
+            "ic",
+            &[]
+        ));
+        for bad in ["0", "11", "01", "+1", "-1", "1.5", "256"] {
+            assert!(
+                Query::parse(&format!("colour:{bad} OR tag:ic")).is_none(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

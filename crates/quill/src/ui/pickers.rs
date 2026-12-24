@@ -730,7 +730,12 @@ impl Desktop {
         let searches = if examples {
             vec![
                 "tag:ic OR tag:narration".to_owned(),
-                "has:highlight colour:yellow".to_owned(),
+                if vision_profile() == 0 {
+                    "has:highlight colour:yellow"
+                } else {
+                    "has:highlight colour:1"
+                }
+                .to_owned(),
                 "is:unreviewed confidence:<0.65".to_owned(),
             ]
         } else {

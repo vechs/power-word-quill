@@ -54,7 +54,7 @@ Under **Accessibility → Colour vision**, try **Deuteranopia**, **Tritanopia**,
 
 The same symbol appears on the tag and beside its name. The numbered sticky notes match the picker, the transcript and the Highlights panel. Each line shows up to three markers in reading order and a count for any others. Hover over a marker to read its colour name and passage. A plain note icon means the highlight follows the theme. All modes underline highlighted passages.
 
-The numbers identify the original colour choices even if the display colours differ. For example, number 5 always matches [`colour:purple`](search.md). Switching presets leaves stored colours and saved searches intact.
+The numbers identify the original colour choices even if the display colours differ. For example, [`colour:5`](search.md#filters) and `colour:purple` find the same highlights. Switching presets leaves stored colours and saved searches intact.
 
 Use **Accessibility** in the same tab for high contrast in light or dark mode, reduced motion and persistent notices. Use **−** and **+** to preview transcript and Review Queue text at 75% to 200% in 5% steps. Save to keep the size or cancel to restore it. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
 
