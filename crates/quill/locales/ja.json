@@ -1050,5 +1050,12 @@
   "The assistant did not return valid Obsidian suggestions. Try another model.": "Obsidian の提案が無効です。別のモデルをお試しください。",
   "Invalid note, title or section in the assistant response.": "応答のノート、タイトルまたはセクションが無効です。",
   "The assistant cited a line outside the reviewed passage.": "アシスタントが確認範囲外の行を引用しました。",
-  "The assistant returned no session recap. No changes were made.": "セッションの要約がなく、変更は行われませんでした。"
+  "The assistant returned no session recap. No changes were made.": "セッションの要約がなく、変更は行われませんでした。",
+  "Previous speaker block": "前の話者ブロック",
+  "Next speaker block": "次の話者ブロック",
+  "Change speaker": "話者を変更",
+  "Change actor": "キャラクターを変更",
+  "Classify block (then 1–6)": "ブロックを分類（続けて1～6）",
+  "Split at playhead (waveform editor)": "再生位置で分割（波形エディター）",
+  "Flagged": "要確認"
 }

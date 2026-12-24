@@ -56,6 +56,10 @@ impl<'a> Registry<'a> {
             json!({"name":name,"description":description,
                 "inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
         };
+        let mut search_help = String::from("Find visible entries. Use plain words, quotes, AND/OR/NOT, parentheses, speaker: (including @gm), actor:, -actor:*, source:microphone or source:speaker, tag:(ic ooc), has:highlight, has:tag, has:actor, colour:, session:, chapter:, scene:, confidence:<0.65, is:flagged, is:unreviewed, after: or before:YYYY-MM-DD (UTC). Follow nextOffset.");
+        if self.references {
+            search_help.push_str(" Use has:reference or reference: for active citations.");
+        }
         let mut tools = vec![
             schema("list_sessions","List available sessions in this campaign and their UUIDs.",json!({}),json!([])),
             schema("read_session","Read a page of chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
@@ -64,7 +68,7 @@ impl<'a> Registry<'a> {
                 json!({"session":id,"suggestions":{"type":"array","items":suggestion,"maxItems":150}}),json!(["session","suggestions"])),
             schema("suggest_highlights","Queue exact passages for approval. Use speech id as line, entire exact text as before, and the exact substring as quote. Supply occurrence if repeated. Use the requested colour per topic, or theme.",
                 json!({"session":id,"suggestions":{"type":"array","items":highlight,"maxItems":150}}),json!(["session","suggestions"])),
-            schema("search_transcripts","Find visible entries. Use plain words, quotes, AND/OR/NOT, parentheses, speaker:, actor:, -actor:*, tag:ic, has:highlight, colour:, chapter:, confidence:<0.65, is:unreviewed, after: or before:YYYY-MM-DD (UTC). Follow nextOffset.",
+            schema("search_transcripts",search_help.as_str(),
                 json!({"query":{"type":"string"},"session":id,"offset":{"type":"integer","minimum":0}}),json!(["query"])),
         ];
         if self.references {
@@ -115,6 +119,7 @@ impl<'a> Registry<'a> {
                     query,
                     offset.unwrap_or_default(),
                     if self.local { 4 } else { 150 },
+                    self.references,
                 )
             }
             "suggest_corrections" | "suggest_highlights" => {
@@ -368,7 +373,7 @@ mod tests {
             )?;
         }
         archive::write_json(&package.join("binned-entries.json"), &json!([ids[1]]))?;
-        let page = |offset| transcript::page(&folder, Some(session), None, offset, 4);
+        let page = |offset| transcript::page(&folder, Some(session), None, offset, 4, true);
         let first = page(0)?;
         assert_eq!(first["nextOffset"], 4);
         assert_eq!(first["entries"][1]["id"], json!(ids[2]));
@@ -423,6 +428,11 @@ mod tests {
         let found = search("tag:ic AND -actor:*")?;
         assert_eq!(found["entries"].as_array().expect("entries").len(), 1);
         assert_eq!(found, search("chapter:crossing has:highlight colour:3")?);
+        assert_eq!(found, search("scene:(beach docks) has:tag")?);
+        assert_eq!(
+            crate::search::marker_names(&folder, &[session], "scene")?,
+            ["Docks"]
+        );
         assert_eq!(found, search("arb")?);
         assert_eq!(search("Deleted OR Private")?["entries"], json!([]));
         assert_eq!(search("NOT colour:theme")?, found);
@@ -434,6 +444,59 @@ mod tests {
         assert_eq!(found["entries"][0]["scene"], "Docks");
         assert!(search("tag:invalid").is_err());
         assert_eq!(search("colour:theme")?["entries"], json!([]));
+        Ok(())
+    }
+
+    #[test]
+    fn search_obeys_visibility_gm_flags_and_grouped_fields() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("Game/.callnotes");
+        let session = Uuid::new_v4();
+        let package = archive::prepare_package(&folder, session)?;
+        let id = Uuid::new_v4();
+        archive::write_json(
+            &dir.path().join(".call-notes-campaigns.json"),
+            &json!({"campaigns":[{"id":Uuid::new_v4(),"name":"Game","serverName":"Server",
+                "channelMembers":["Mira","Sam"],"gm":"Mira"}]}),
+        )?;
+        archive::write_json(&package.join("session-name.json"), &json!("Low Tide"))?;
+        archive::append_line(
+            &folder,
+            session,
+            &json!({
+                "id":id,"session":session,"time":6,"speaker":"Mira","source":"Microphone",
+                "speakerDurationsMs":{"Mira":300,"Sam":250},"text":"Beyond the lighthouse"
+            }),
+        )?;
+        let doc = |active, title| {
+            json!({"id":Uuid::new_v4(),"active":active,"title":title,
+            "sections":[{"title":"Lighthouse","heading":"Lighthouse","body":"Story","depth":0}]})
+        };
+        archive::write_json(
+            &folder.join("References.json"),
+            &json!([doc(false, "Hidden"), doc(true, "Map")]),
+        )?;
+        let tool = Registry::campaign(&folder);
+        let search = |q: &str| tool.call("search_transcripts", &json!({"query":q}));
+        let found = search(r#"speaker:(@gm Sam) source:microphone is:flagged session:"low tide""#)?;
+        assert_eq!(found["entries"][0]["id"], json!(id));
+        assert_eq!(found, search("has:reference reference:(map legend)")?);
+        assert!(!found.to_string().contains("speakerDurationsMs"));
+        for q in [
+            "reference:hidden",
+            "source:speaker",
+            "has:actor",
+            "has:tag",
+            r#"speaker:"@gm""#,
+        ] {
+            assert_eq!(search(q)?["entries"], json!([]), "{q}");
+        }
+        let disabled = Registry::assistant(&folder, &json!({"session":session}))?;
+        for q in ["has:reference", "speaker:Sam OR -reference:Map"] {
+            assert!(disabled
+                .call("search_transcripts", &json!({"query":q}))
+                .is_err());
+        }
         Ok(())
     }
 

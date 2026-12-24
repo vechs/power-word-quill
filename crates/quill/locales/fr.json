@@ -1050,5 +1050,12 @@
   "The assistant did not return valid Obsidian suggestions. Try another model.": "Propositions Obsidian non valides. Essayez un autre modèle.",
   "Invalid note, title or section in the assistant response.": "Note, titre ou section non valide dans la réponse.",
   "The assistant cited a line outside the reviewed passage.": "L’assistant a cité une ligne hors du passage analysé.",
-  "The assistant returned no session recap. No changes were made.": "Aucun résumé de session reçu. Aucune modification effectuée."
+  "The assistant returned no session recap. No changes were made.": "Aucun résumé de session reçu. Aucune modification effectuée.",
+  "Previous speaker block": "Bloc de parole précédent",
+  "Next speaker block": "Bloc de parole suivant",
+  "Change speaker": "Changer d’interlocuteur",
+  "Change actor": "Changer de personnage",
+  "Classify block (then 1–6)": "Classer le bloc (puis 1 à 6)",
+  "Split at playhead (waveform editor)": "Scinder à la tête de lecture (éditeur de forme d’onde)",
+  "Flagged": "À vérifier"
 }

@@ -80,6 +80,17 @@ struct Row {
     session: Uuid,
     time: f64,
     speaker: String,
+    #[serde(default, skip_serializing)]
+    source: String,
+    #[serde(rename = "durationMs", skip_serializing)]
+    duration_ms: Option<u64>,
+    #[serde(
+        rename = "speakerDurationsMs",
+        default,
+        skip_serializing,
+        deserialize_with = "multiple_speakers"
+    )]
+    overlap: bool,
     actor: Option<String>,
     #[serde(default = "crate::classification::unclassified")]
     tag: String,
@@ -96,6 +107,13 @@ struct Row {
     origin: Option<Uuid>,
     #[serde(rename = "absorbedIDs", default, skip_serializing)]
     absorbed: Vec<Uuid>,
+}
+
+// Preserve only the overlap indicator required by the local review scanner.
+// Neither the speaker-duration map nor the source metadata is sent to a model.
+fn multiple_speakers<'de, D: serde::Deserializer<'de>>(de: D) -> Result<bool, D::Error> {
+    let map = Option::<std::collections::HashMap<String, serde::de::IgnoredAny>>::deserialize(de)?;
+    Ok(map.is_some_and(|m| m.len() > 1))
 }
 
 fn rows(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Row>> {

@@ -2,12 +2,12 @@
 use crate::{
     actors, archive,
     assistant::{matching_rows, party, Row},
-    chapters, invalid, search, StorageResult,
+    chapters, invalid, references, review, search, StorageResult,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     path::Path,
 };
 use uuid::Uuid;
@@ -55,36 +55,91 @@ pub(super) fn page(
     query: Option<&str>,
     offset: usize,
     limit: usize,
+    allow_references: bool,
 ) -> StorageResult<Value> {
     let filter = search::Query::compile(query.unwrap_or_default())
         .map_err(|_| invalid("Invalid search syntax."))?;
+    if filter.uses_references() && !allow_references {
+        return Err(invalid("Reference access is disabled."));
+    }
     let page = session
         .filter(|_| query.is_none())
         .and_then(|id| read_page(folder, id, offset, limit).ok());
     let (lines, mut skip) = match page {
         Some(lines) => (lines, 0),
         None => (
-            matching_rows(folder, session, query.map(|_| &filter))?,
+            // A review finding depends on surrounding dialogue and term frequency.
+            // Keep all in-scope rows for this scan, even with other filters.
+            matching_rows(
+                folder,
+                session,
+                query.filter(|_| !filter.uses_flags()).map(|_| &filter),
+            )?,
             offset,
         ),
     };
     let sessions: BTreeSet<_> = lines.iter().map(|r| r.session).collect();
-    let lists = if filter.uses_lists() {
-        let cast = actors::state(folder, None, None, "", "", "")?;
-        party(folder)?.map(|c| search::Lists::new(&c, &cast))
+    let refs = if allow_references && (filter.uses_references() || filter.uses_flags()) {
+        references::Library::load(folder)?
     } else {
-        None
+        references::Library::default()
     };
+    let mut lists = None;
+    let mut flagged = HashSet::new();
+    if filter.uses_lists() || filter.uses_flags() {
+        let cast = actors::state(folder, session, None, "", "", "")?;
+        let campaign = party(folder)?;
+        if filter.uses_lists() {
+            lists = campaign.as_ref().map(|c| search::Lists::new(c, &cast));
+        }
+        if filter.uses_flags() {
+            let mut names = cast.actors;
+            let mut speakers = Vec::new();
+            if let Some(campaign) = campaign {
+                speakers = campaign.channel_members;
+                names.extend(campaign.default_actors.into_values());
+            }
+            names.sort_by_key(|name| (!cast.current.contains(name), name.to_lowercase()));
+            names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            let entries = lines
+                .iter()
+                .filter(|l| l.foundry.is_none())
+                .map(|l| review::Entry {
+                    id: l.id,
+                    session: l.session,
+                    time: l.time,
+                    table_overlap: l.source == "Microphone" && l.overlap,
+                    speaker: l.speaker.clone(),
+                    actor: l.actor.clone(),
+                    text: l.text.clone(),
+                    duration_ms: l.duration_ms,
+                })
+                .collect::<Vec<_>>();
+            flagged.extend(
+                review::scan(folder, &entries, &speakers, &names, &refs)?
+                    .into_iter()
+                    .map(|f| f.id),
+            );
+        }
+    }
     // Load chapter and scene names together so returned matches include their context.
     let index = filter
         .needs()
         .map(|needs| search::Index::load(folder, &[], needs))
         .transpose()?
         .unwrap_or_default();
+    let mut session_names = HashMap::new();
     let mut markers = HashMap::<_, Vec<_>>::new();
     let mut marks = HashMap::<_, Vec<_>>::new();
     for id in sessions {
         let package = archive::package(folder, id);
+        if filter.uses_sessions() {
+            let name = archive::read_json(&package.join("session-name.json"))?;
+            let merged = archive::read_json(&package.join("merged-session.json"))?;
+            if let Some(name) = name.as_str().or_else(|| merged["name"].as_str()) {
+                session_names.insert(id, name.to_owned());
+            }
+        }
         for marker in chapters::Notes::read(&package)?.markers {
             markers.entry((id, marker.line)).or_default().push(marker);
         }
@@ -122,7 +177,12 @@ pub(super) fn page(
             .ok_or_else(|| invalid("Invalid transcript date."))?
             .date_naive();
             let title = chapter.as_deref().map(str::to_lowercase);
+            let scene_title = scene.as_deref().map(str::to_lowercase);
             let fields = search::Row {
+                source: &row.source,
+                session_name: session_names.get(&row.session).map_or("", String::as_str),
+                scene: scene_title.as_deref(),
+                flagged: flagged.contains(&row.id),
                 session: row.session,
                 lists: lists.as_ref(),
                 speaker: &row.speaker,
@@ -137,7 +197,7 @@ pub(super) fn page(
                 words: &row.words,
                 indexed_confidence: row.indexed_confidence,
             };
-            if !filter.matches(
+            if !filter.matches_with_references(
                 &fields,
                 |needle| {
                     [
@@ -149,6 +209,7 @@ pub(super) fn page(
                     .any(|s| s.to_lowercase().contains(needle))
                 },
                 &marked.iter().map(|(_, c)| *c),
+                |name| refs.matches_reference(&row.text, name),
             ) {
                 continue;
             }

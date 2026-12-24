@@ -24,6 +24,7 @@ mod references;
 mod refresh;
 mod rename;
 mod replace;
+mod review_scan;
 mod revisions;
 mod room;
 mod selection;
@@ -369,6 +370,7 @@ pub struct Desktop {
     timeline: timeline::Timeline,
     insert_hover: Option<Uuid>,
     tag_hover: Option<(Uuid, &'static str)>,
+    block_keys: shortcuts::BlockKeys,
     transcript_scroll: gpui::ListState,
     jump_target: Option<Uuid>,
     find_result: Option<Uuid>,
@@ -637,6 +639,7 @@ impl Desktop {
             timeline: Default::default(),
             insert_hover: None,
             tag_hover: None,
+            block_keys: Default::default(),
             transcript_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, px(320.)),
             jump_target: None,
             find_result: None,
@@ -2141,28 +2144,13 @@ impl Desktop {
     }
 
     fn open_review_queue(&mut self, cx: &mut Context<Self>) {
-        let (Some(data), Some(library)) = (&self.transcript, self.library()) else {
-            return;
-        };
         let scope = self
             .review_queue
             .as_ref()
             .map_or(self.session, |queue| queue.session);
-        // Live rows can be ahead of the last indexed snapshot. For a large
-        // saved campaign, do both retrieval and analysis off the UI thread.
-        let collect = move |data: &Transcript| {
-            data.display_rows(scope)
-                .filter(|line| line.foundry.is_none() && !data.binned.contains(&line.id))
-                .map(Line::review_entry)
-                .collect::<Vec<_>>()
+        let Some(scan) = self.review_scan(scope) else {
+            return;
         };
-        let pending = (data.pages.is_none() && (self.live.is_some() || data.lines.len() < 512))
-            .then(|| collect(data));
-        let speakers = self
-            .current_campaign()
-            .map(|campaign| campaign.channel_members.clone())
-            .unwrap_or_default();
-        let actors = self.review_actor_names();
         let references = self.references.clone();
         let request = Uuid::new_v4();
         self.pause_playback();
@@ -2179,21 +2167,9 @@ impl Desktop {
         self.error = None;
         self.menu = None;
         cx.notify();
-        let worker = self.runtime.spawn_blocking(move || {
-            let entries = match pending {
-                Some(entries) => entries,
-                None => {
-                    let snapshot = match scope {
-                        Some(session) => library.load_session_view(session),
-                        None => library.load_view(),
-                    }
-                    .map_err(|e| e.to_string())?;
-                    collect(&snapshot)
-                }
-            };
-            review::scan(&library.folder, &entries, &speakers, &actors, &references)
-                .map_err(|error| error.to_string())
-        });
+        let worker = self
+            .runtime
+            .spawn_blocking(move || scan.run(&references).map_err(|error| error.to_string()));
         cx.spawn(async move |this, cx| {
             let result = worker
                 .await
@@ -4125,6 +4101,7 @@ impl Desktop {
             cx.processor(|view, index, _, cx| view.transcript_item(index, cx).into_any_element()),
         )
         .size_full()
+        .pb(self.block_padding())
         .into_any_element()
     }
 
@@ -4971,6 +4948,7 @@ impl Render for Desktop {
         }
         self.sync_bin(cx);
         self.sync_timeline(cx);
+        self.block_keys.begin_frame();
         self.sync_wave_words(cx);
         let content = self.content(self.page, cx);
         let warning = self.device_prompt();
@@ -4994,6 +4972,7 @@ impl Render for Desktop {
             .id("app")
             .capture_any_mouse_down(cx.listener(|v, _, _, _| {
                 v.magic.reset_input();
+                v.block_keys.cancel_prefix();
                 if let Some(p) = &mut v.playback {
                     p.wave.cancel_drag();
                 }

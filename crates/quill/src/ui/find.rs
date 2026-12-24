@@ -1,7 +1,7 @@
 //! Inline completions leave focus, normal typing and IME composition in Find.
 use super::*;
 use gpui::{ScrollStrategy, UniformListScrollHandle};
-use quill_core::search::Query;
+use quill_core::search::{KEYWORDS, Query, quote};
 
 #[derive(Default)]
 pub(super) struct Find {
@@ -11,12 +11,23 @@ pub(super) struct Find {
     start: usize,
     selected: Option<usize>,
     scroll: UniformListScrollHandle,
+    markers: Option<MarkerOptions>,
+}
+
+// All Sessions may need hundreds of sidecars. Fetch once per field, then
+// narrow the result locally while the user keeps typing.
+struct MarkerOptions {
+    campaign: Uuid,
+    field: String,
+    request: Uuid,
+    names: Vec<String>,
 }
 
 // Work on the final unquoted term only. Completing a name must never replace a
 // preceding condition or text to the right of the caret.
 fn term(input: &str) -> Option<(&str, usize, &str)> {
     let mut start = 0;
+    let mut grouped = None;
     let mut quoted = false;
     let mut escaped = false;
     for (i, c) in input.char_indices() {
@@ -27,17 +38,93 @@ fn term(input: &str) -> Option<(&str, usize, &str)> {
         } else if c == '"' {
             quoted = !quoted;
         } else if !quoted && (c.is_whitespace() || matches!(c, '(' | ')')) {
+            if c == '(' {
+                grouped = input[start..i].trim_start_matches('-').strip_suffix(':');
+            } else if c == ')' {
+                grouped = None;
+            }
             start = i + c.len_utf8();
         }
     }
-    let (field, value) = input[start..].trim_start_matches('-').split_once(':')?;
+    let (field, value) = match grouped {
+        Some(field) => (field, &input[start..]),
+        None => input[start..].trim_start_matches('-').split_once(':')?,
+    };
     if quoted || value.contains('"') {
         return None;
     }
     Some((field, input.len() - value.len(), value))
 }
 
+fn keywords() -> Vec<(String, String)> {
+    KEYWORDS
+        .iter()
+        .map(|field| {
+            let syntax = format!("{field}:");
+            (syntax.clone(), syntax)
+        })
+        .collect()
+}
+
+fn completion(input: &str, start: usize, value: &str) -> Option<String> {
+    if input.trim() == "?" {
+        return Some(value.to_string());
+    }
+    let prefix = input.get(..start)?;
+    // Keep an open list ready for another choice or its closing parenthesis.
+    let separator = if prefix.ends_with(':') { "" } else { " " };
+    Some(format!("{prefix}{value}{separator}"))
+}
+
 impl Desktop {
+    fn load_marker_options(&mut self, field: &str, cx: &Context<Self>) {
+        if self.session.is_some() || !matches!(field, "chapter" | "scene") {
+            self.find.markers = None;
+            return;
+        }
+        let (Some(campaign), Some(library), Some(data)) =
+            (self.active, self.library(), self.transcript.as_ref())
+        else {
+            self.find.markers = None;
+            return;
+        };
+        if self
+            .find
+            .markers
+            .as_ref()
+            .is_some_and(|m| m.campaign == campaign && m.field == field)
+        {
+            return;
+        }
+        let sessions: Vec<_> = data.sessions.iter().map(|s| s.id).collect();
+        let request = Uuid::new_v4();
+        self.find.markers = Some(MarkerOptions {
+            campaign,
+            field: field.to_owned(),
+            request,
+            names: Vec::new(),
+        });
+        let field = field.to_owned();
+        let folder = library.folder;
+        let worker = self.runtime.spawn_blocking(move || {
+            quill_core::search::marker_names(&folder, &sessions, &field).unwrap_or_default()
+        });
+        cx.spawn(async move |view, cx| {
+            let Ok(names) = worker.await else { return };
+            let _ = view.update(cx, |v, cx| {
+                if v.active == Some(campaign)
+                    && v.session.is_none()
+                    && let Some(markers) = v.find.markers.as_mut()
+                    && markers.request == request
+                {
+                    markers.names = names;
+                    v.find_changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     fn values(&self, field: &str) -> Vec<(String, String)> {
         let mut rows = Vec::new();
         let mut add = |value: &str, label: &str| rows.push((value.to_owned(), label.to_owned()));
@@ -46,6 +133,7 @@ impl Desktop {
                 let mut names = BTreeMap::new();
                 if field == "speaker" {
                     add("@speakers", tr("Campaign speakers"));
+                    add("@gm", tr("GM"));
                     if let Some(c) = self.current_campaign() {
                         for name in &c.channel_members {
                             names.insert(name.to_lowercase(), name.as_str());
@@ -64,7 +152,7 @@ impl Desktop {
                     }
                 }
                 for name in names.into_values() {
-                    add(&quill_core::search::quote(name), name);
+                    add(&quote(name), name);
                 }
             }
             "tag" => {
@@ -85,8 +173,29 @@ impl Desktop {
             "is" => {
                 add("reviewed", tr("Reviewed"));
                 add("unreviewed", tr("Unreviewed"));
+                add("flagged", tr("Flagged"));
             }
-            "has" => add("highlight", tr("Highlights")),
+            "has" => {
+                add("highlight", tr("Highlights"));
+                add("actor", tr("Actor"));
+                add("tag", tr("Classification"));
+                add("reference", tr("References"));
+            }
+            "source" => {
+                add("microphone", tr("Microphone"));
+                add("speaker", tr("Speaker"));
+            }
+            "session" => {
+                for session in self.transcript.iter().flat_map(|t| &t.sessions) {
+                    let name = session.label();
+                    add(&quote(&name), &name);
+                }
+            }
+            "reference" => {
+                for doc in &self.references.documents {
+                    add(&quote(&doc.title), &doc.title);
+                }
+            }
             "confidence" => {
                 for value in ["<0.65", "<0.8", ">=0.9"] {
                     add(value, value);
@@ -96,9 +205,18 @@ impl Desktop {
                 let today = chrono::Local::now().date_naive().to_string();
                 add(&today, "YYYY-MM-DD");
             }
-            "chapter" => {
-                for name in self.chapters.chapter_names() {
-                    add(&quill_core::search::quote(name), name);
+            "chapter" | "scene" => {
+                let mut seen = BTreeSet::new();
+                let cached = self
+                    .find
+                    .markers
+                    .iter()
+                    .flat_map(|m| &m.names)
+                    .map(String::as_str);
+                for name in self.chapters.marker_names(field).chain(cached) {
+                    if seen.insert(name.to_lowercase()) {
+                        add(&quote(name), name);
+                    }
                 }
             }
             _ => {}
@@ -111,6 +229,14 @@ impl Desktop {
         self.find.options.clear();
         self.find.selected = None;
         let input = self.search.read(cx).as_str();
+        if input.trim() == "?" {
+            self.find.start = 0;
+            self.find.options = keywords();
+            self.find.markers = None;
+            self.find.scroll = UniformListScrollHandle::new();
+            cx.notify();
+            return;
+        }
         if input.trim() == self.find.applied {
             cx.notify();
             return;
@@ -121,9 +247,11 @@ impl Desktop {
         }
         if let Some((field, start, partial)) = term(input) {
             let partial = partial.to_lowercase();
+            let field = field.to_lowercase();
             self.find.start = start;
+            self.load_marker_options(&field, cx);
             self.find.options = self
-                .values(&field.to_lowercase())
+                .values(&field)
                 .into_iter()
                 .filter(|(value, label)| {
                     value.to_lowercase().contains(&partial)
@@ -131,6 +259,8 @@ impl Desktop {
                 })
                 .collect();
             self.find.scroll = UniformListScrollHandle::new();
+        } else {
+            self.find.markers = None;
         }
         // Typing a partial filter should leave the last results in place.
         self.find.delay = Some(cx.spawn(async move |view, cx| {
@@ -158,8 +288,9 @@ impl Desktop {
     pub(super) fn apply_find(&mut self, cx: &mut Context<Self>) {
         self.find.delay = None;
         self.find.options.clear();
+        self.find.markers = None;
         let value = self.search.read(cx).as_str().trim();
-        if value != self.find.applied {
+        if value != "?" && value != self.find.applied {
             self.find.applied = value.to_owned();
             self.find_result = None;
             self.selection = Default::default();
@@ -177,14 +308,18 @@ impl Desktop {
             return;
         };
         let input = self.search.read(cx).as_str();
-        let Some(prefix) = input.get(..self.find.start) else {
+        let Some(query) = completion(input, self.find.start, value) else {
             return;
         };
-        let query = format!("{prefix}{value}");
+        let complete = Query::parse(&query).is_some();
         self.search
             .update(cx, |f, cx| f.complete(query, window, cx));
         window.focus(&self.search.focus_handle(cx), cx);
-        self.apply_find(cx);
+        if complete {
+            self.apply_find(cx);
+        } else {
+            self.find_changed(cx);
+        }
     }
 
     fn offering(&self, window: &Window, cx: &Context<Self>) -> bool {
@@ -202,6 +337,7 @@ impl Desktop {
             return false;
         }
         self.find.options.clear();
+        self.find.markers = None;
         self.find.delay = None;
         cx.notify();
         true
@@ -269,7 +405,11 @@ impl Desktop {
                                 .id(("find-option", i))
                                 .role(Role::MenuItem)
                                 .aria_selected(active)
-                                .aria_label(format!("{label} {value}"))
+                                .aria_label(if label == value {
+                                    label.clone()
+                                } else {
+                                    format!("{label} {value}")
+                                })
                                 .h(px(26.))
                                 .w_full()
                                 .flex()
@@ -324,5 +464,64 @@ mod tests {
         assert!(term(r#"actor:"Captain Lark""#).is_none());
         assert!(term(r#""an actor:"#).is_none());
         assert!(term("actor:One ").is_none());
+    }
+    #[test]
+    fn question_mark_offers_only_keyword_stems_then_value_completions() {
+        let options = keywords();
+        assert_eq!(options.len(), KEYWORDS.len());
+        for (value, _) in options {
+            let input = completion("  ? ", 0, &value).expect("replace question mark");
+            let (field, at, partial) = term(&input).expect("keyword stem");
+            assert!(KEYWORDS.contains(&field));
+            assert_eq!(at, input.len());
+            assert!(partial.is_empty());
+            assert!(Query::parse(&input).is_none(), "{input}");
+        }
+        assert_eq!(completion("?", 0, "source:").as_deref(), Some("source:"));
+        assert_eq!(
+            completion("source:", 7, "speaker").as_deref(),
+            Some("source:speaker")
+        );
+        assert!(term(r#""?""#).is_none());
+    }
+
+    #[test]
+    fn grouped_completions_keep_previous_values_and_leave_room_for_more() {
+        for (input, keyword, partial, choice, expected) in [
+            ("-tag:(ic oo", "tag", "oo", "ooc", "-tag:(ic ooc "),
+            (
+                "speaker:(@gm OR ",
+                "speaker",
+                "",
+                r#""Robin Lee""#,
+                r#"speaker:(@gm OR "Robin Lee" "#,
+            ),
+            (
+                r#"actor:("The (Captain)" D"#,
+                "actor",
+                "D",
+                r#""Dorian""#,
+                r#"actor:("The (Captain)" "Dorian" "#,
+            ),
+            (
+                r#"scene:("湾" 海"#,
+                "scene",
+                "海",
+                r#""海岸""#,
+                r#"scene:("湾" "海岸" "#,
+            ),
+        ] {
+            let (field, offset, value) = term(input).expect("grouped term");
+            assert_eq!((field, value), (keyword, partial));
+            let selection = completion(input, offset, choice).expect("valid boundary");
+            assert_eq!(selection, expected);
+            assert_eq!(term(&selection), Some((keyword, selection.len(), "")));
+            assert!(Query::parse(&selection).is_none());
+            let closed = format!("{selection})");
+            assert!(Query::parse(&closed).is_some(), "{closed}");
+            assert!(term(&closed).is_none());
+        }
+        assert!(term(r#"session:("Unfinished"#).is_none());
+        assert_eq!(term("tag:(ic ooc) actor:"), Some(("actor", 19, "")));
     }
 }

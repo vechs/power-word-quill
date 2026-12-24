@@ -40,7 +40,11 @@ Tab navigation, text editing and selection commands stay contextual. Linux and W
 | Merge selected lines or waveform range | M | M |
 | Undo a transcript edit, split, trim or merge | ⌘Z | Ctrl+Z |
 | Redo a transcript edit, split, trim or merge | ⌘⇧Z | Ctrl+Shift+Z or Ctrl+Y |
-| Split at playhead | S | S |
+| Previous or next speaker block | ↑ or ↓ | ↑ or ↓ |
+| Open the speaker dropdown | S | S |
+| Open the actor dropdown | A | A |
+| Classify the speaker block | C then 1–6 | C then 1–6 |
+| Split at playhead in the expanded waveform editor | S | S |
 | Edit selected clip | E | E |
 | Toggle Assistant | ⌘⇧A | Ctrl+Shift+A |
 | Start Multi-Select | ⌘⇧M | Ctrl+Shift+M |
@@ -58,9 +62,28 @@ Tab navigation, text editing and selection commands stay contextual. Linux and W
 
 In Multi-Select, Shift and the arrow keys extend your selection. Click back into the workspace to use playback shortcuts after typing in a field.
 
+## Work through speaker blocks
+
+With the transcript focused, press **↓** to put the next speaker block at the top of the view, or **↑** to return to the previous block. These keys follow the filtered list, skip read-only Foundry events and leave audio playback where it is.
+
+**S** and **A** open the speaker and actor dropdowns for the top visible block, even when only part of it is visible. Type to narrow the actor choices and press **Enter** to apply one. **Escape** closes the menu. When the waveform editor is expanded, **S** splits at the playhead. Move the pointer away and unpin the editor to return to speaker selection.
+
+Press **C**, then a number on the main keyboard or numeric keypad within one second. The same block must still be at the top.
+
+| Key | Classification |
+| --- | --- |
+| 1 | In Character |
+| 2 | Out of Character |
+| 3 | Narration |
+| 4 | Rules |
+| 5 | Table Talk |
+| 6 | Unclassified |
+
+These commands use the normal [cascade rules](editing.md#cascade-edits-or-change-one-entry). Open the single-entry editor to change just one line.
+
 ## Find or replace dialogue
 
-**Find** selects the live transcript search field. Use [structured filters and saved searches](search.md) to narrow dialogue, speakers, actors, tags, highlights and references without changing any entries. Type a colon after a field such as `actor:` to see suggestions. Keep typing or use ↑ and ↓ to pick a suggestion and Enter to insert it. With no suggestion selected, **Enter** and **Shift+Enter** step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
+**Find** selects the live transcript search field. Use [structured filters and saved searches](search.md) to narrow dialogue, speakers, actors, tags, highlights and references without changing any entries. Type `?` alone to choose a keyword. Type a colon after a field such as `actor:` to see suggestions. Keep typing or use ↑ and ↓ to pick a suggestion and Enter to insert it. With no suggestion selected, **Enter** and **Shift+Enter** step through matches. **F3** and **Shift+F3** also work. Page and boundary keys scroll the transcript or the open Review Queue. Navigating the transcript this way turns off Follow live.
 
 **Find and Replace** opens a separate dialog with a copy of the current query. It searches editable dialogue across the selected session or **All Sessions** in the current campaign, independently of the live filter. Matching is literal and ignores case unless you enable **Match case**. Check the before and after preview, then replace one occurrence or confirm **Replace All** for the displayed entry count. Binned entries and Foundry events are excluded. Each changed entry gets one text correction in JSONL, with bulk changes grouped by session for undo.
 

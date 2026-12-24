@@ -1050,5 +1050,12 @@
   "The assistant did not return valid Obsidian suggestions. Try another model.": "올바른 Obsidian 제안이 없습니다. 다른 모델을 사용해 보세요.",
   "Invalid note, title or section in the assistant response.": "응답의 노트, 제목 또는 섹션이 잘못되었습니다.",
   "The assistant cited a line outside the reviewed passage.": "도우미가 검토 범위 밖의 줄을 인용했습니다.",
-  "The assistant returned no session recap. No changes were made.": "세션 요약이 없어 변경하지 않았습니다."
+  "The assistant returned no session recap. No changes were made.": "세션 요약이 없어 변경하지 않았습니다.",
+  "Previous speaker block": "이전 화자 블록",
+  "Next speaker block": "다음 화자 블록",
+  "Change speaker": "화자 변경",
+  "Change actor": "캐릭터 변경",
+  "Classify block (then 1–6)": "블록 분류 (이어서 1~6)",
+  "Split at playhead (waveform editor)": "재생 위치에서 분할 (파형 편집기)",
+  "Flagged": "검토 필요"
 }

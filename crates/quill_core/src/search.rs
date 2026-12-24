@@ -13,6 +13,24 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Canonical field names shown in Find. The alias `color` is also accepted.
+pub const KEYWORDS: &[&str] = &[
+    "speaker",
+    "actor",
+    "tag",
+    "source",
+    "session",
+    "chapter",
+    "scene",
+    "reference",
+    "has",
+    "is",
+    "colour",
+    "confidence",
+    "before",
+    "after",
+];
+
 pub(crate) const COLOURS: &[&str] = &[
     "yellow",
     "orange",
@@ -34,6 +52,12 @@ enum Filter {
     Member(NameField, NameList),
     Tag(String),
     Chapter(String),
+    Scene(String),
+    Session(String),
+    Microphone(bool),
+    Tagged,
+    Reference(Option<String>),
+    Flagged,
     After(NaiveDate),
     Before(NaiveDate),
     Highlight,
@@ -58,6 +82,7 @@ impl NameField {
 }
 
 enum NameList {
+    Gm,
     Speakers,
     Roster,
     Actors,
@@ -66,6 +91,7 @@ enum NameList {
 /// Case-insensitive name sets shared by searches and live appends in one campaign.
 #[derive(Default)]
 pub struct Lists {
+    gm: Option<String>,
     speakers: HashSet<String>,
     roster: HashSet<String>,
     actors: HashMap<Uuid, HashSet<String>>,
@@ -84,6 +110,10 @@ impl Lists {
                 .collect()
         }
         Self {
+            gm: campaign
+                .gm
+                .as_deref()
+                .map(|name| name.trim().to_lowercase()),
             speakers: names(&campaign.channel_members),
             roster: names(campaign.default_actors.values()),
             actors: cast
@@ -96,6 +126,12 @@ impl Lists {
 
     fn contains(&self, list: &NameList, session: Uuid, name: &str) -> bool {
         let names = match list {
+            NameList::Gm => {
+                return self
+                    .gm
+                    .as_ref()
+                    .is_some_and(|gm| *gm == name.trim().to_lowercase())
+            }
             NameList::Speakers => &self.speakers,
             NameList::Roster => &self.roster,
             NameList::Actors => {
@@ -174,6 +210,15 @@ impl Filter {
             "after" => Filter::After(value.parse().ok()?),
             "before" => Filter::Before(value.parse().ok()?),
             "has" if value == "highlight" => Filter::Highlight,
+            "has" if value == "actor" => Filter::Assigned(NameField::Actor),
+            "has" if value == "tag" => Filter::Tagged,
+            "has" if value == "reference" => Filter::Reference(None),
+            "reference" if !value.is_empty() => Filter::Reference(Some(value.into())),
+            "source" if matches!(value, "microphone" | "speaker") => {
+                Filter::Microphone(value == "microphone")
+            }
+            "session" if !value.is_empty() => Filter::Session(value.into()),
+            "is" if value == "flagged" => Filter::Flagged,
             "colour" | "color" if value == "theme" => Filter::Colour(None),
             "colour" | "color" => {
                 // Picker numbers start at one. Stored colours and named filters start at zero.
@@ -191,12 +236,16 @@ impl Filter {
                 needs.reviews = true;
                 Filter::Reviewed(value == "reviewed")
             }
-            "chapter" if !value.is_empty() => {
+            "chapter" | "scene" if !value.is_empty() => {
                 needs.chapters = true;
-                Filter::Chapter(value.into())
+                if field == "chapter" {
+                    Filter::Chapter(value.into())
+                } else {
+                    Filter::Scene(value.into())
+                }
             }
             "confidence" => Comparison::parse(value)?,
-            "speaker" | "actor" | "has" | "is" | "chapter" => return None,
+            _ if KEYWORDS.contains(&field) => return None,
             _ => Filter::Text(text.into()),
         };
         Some(filter)
@@ -240,7 +289,15 @@ impl Expression {
 pub struct Query {
     root: Expression,
     needs: Needs,
-    uses_lists: bool,
+    usage: Usage,
+}
+
+#[derive(Default)]
+struct Usage {
+    lists: bool,
+    flags: bool,
+    references: bool,
+    sessions: bool,
 }
 
 debug_summary!(Query, "needs" => needs);
@@ -250,7 +307,7 @@ impl Default for Query {
         Self {
             root: Expression::All(Vec::new()),
             needs: Needs::default(),
-            uses_lists: false,
+            usage: Usage::default(),
         }
     }
 }
@@ -295,7 +352,22 @@ impl Query {
 
     /// Whether matching requires a snapshot of campaign and session names.
     pub fn uses_lists(&self) -> bool {
-        self.uses_lists
+        self.usage.lists
+    }
+
+    /// Whether the complete Review Queue should be scanned before matching.
+    pub fn uses_flags(&self) -> bool {
+        self.usage.flags
+    }
+
+    /// Whether this expression uses a named reference or a citation predicate.
+    pub fn uses_references(&self) -> bool {
+        self.usage.references
+    }
+
+    /// Whether this expression uses a session name.
+    pub fn uses_sessions(&self) -> bool {
+        self.usage.sessions
     }
 
     /// Non-empty only if matching needs an archive lookup.
@@ -307,11 +379,23 @@ impl Query {
     pub fn matches(
         &self,
         row: &Row<'_>,
-        mut text: impl FnMut(&str) -> bool,
+        text: impl FnMut(&str) -> bool,
         colours: &(impl Iterator<Item = Option<u8>> + Clone),
     ) -> bool {
+        !self.uses_references() && self.matches_with_references(row, text, colours, |_| false)
+    }
+
+    /// Test a visible row, resolving citations on demand. The callback receives
+    /// None for an active chip and a lower-case document title for a named query.
+    pub fn matches_with_references(
+        &self,
+        row: &Row<'_>,
+        mut text: impl FnMut(&str) -> bool,
+        colours: &(impl Iterator<Item = Option<u8>> + Clone),
+        mut reference: impl FnMut(Option<&str>) -> bool,
+    ) -> bool {
         // Missing metadata must not make a negated filter match every row.
-        if self.uses_lists && row.lists.is_none() {
+        if self.uses_lists() && row.lists.is_none() {
             return false;
         }
         self.root.matches(&mut |filter| match filter {
@@ -324,6 +408,14 @@ impl Query {
                 .zip(row.lists)
                 .is_some_and(|(name, lists)| lists.contains(list, row.session, name)),
             Filter::Chapter(name) => row.chapter == Some(name),
+            Filter::Scene(name) => row.scene == Some(name),
+            Filter::Session(name) => row.session_name.trim().to_lowercase() == name.trim(),
+            Filter::Microphone(mic) => row.tag.is_some() && (row.source == "Microphone") == *mic,
+            Filter::Tagged => row
+                .tag
+                .is_some_and(|tag| !tag.is_empty() && tag != "unclassified"),
+            Filter::Reference(name) => row.tag.is_some() && reference(name.as_deref()),
+            Filter::Flagged => row.flagged,
             Filter::Tag(tag) => row.tag == Some(tag),
             Filter::After(day) => row.day >= *day,
             Filter::Before(day) => row.day < *day,
@@ -350,6 +442,10 @@ impl Query {
 pub struct Row<'a> {
     /// Session owning this row, including in All Sessions.
     pub session: Uuid,
+    /// Display name of the session.
+    pub session_name: &'a str,
+    /// Capture source as stored in the transcript, e.g. Microphone or Discord.
+    pub source: &'a str,
     /// Current campaign name sets.
     pub lists: Option<&'a Lists>,
     /// Speaker as currently displayed.
@@ -362,6 +458,10 @@ pub struct Row<'a> {
     pub day: NaiveDate,
     /// Active lower-case chapter title.
     pub chapter: Option<&'a str>,
+    /// Active lower-case scene title.
+    pub scene: Option<&'a str>,
+    /// Whether the Review Queue currently flags this entry.
+    pub flagged: bool,
     /// Whether the current version was reviewed, absent for events.
     pub reviewed: Option<bool>,
     /// Precomputed word mean for lightweight rows without individual timings.
@@ -383,6 +483,7 @@ impl std::fmt::Debug for Row<'_> {
 pub struct Index {
     reviewed: BTreeMap<Uuid, review::Reviewed>,
     chapters: HashMap<(Uuid, Uuid), String>,
+    scenes: HashMap<(Uuid, Uuid), String>,
 }
 
 debug_summary!(Index, "reviewed" => reviewed.len(), "chapters" => chapters.len());
@@ -398,35 +499,13 @@ impl Index {
             index.reviewed = review::reviewed(folder)?;
         }
         if needs.chapters && !sessions.is_empty() {
-            let cached = match sessions {
-                [session] => crate::storage::Index::open_session(folder, *session),
-                _ => crate::storage::Index::open(folder),
-            }
-            .and_then(|idx| idx.markers());
-            let mut markers = match cached {
-                Ok(data) => data.into_iter().collect::<HashMap<_, _>>(),
-                Err(_) => {
-                    let mut result = HashMap::new();
-                    for &id in sessions {
-                        result.insert(
-                            id,
-                            chapters::Notes::read(&archive::package(folder, id))?.markers,
-                        );
-                    }
-                    result
-                }
-            };
-            for &session in sessions {
-                for marker in markers
-                    .remove(&session)
-                    .into_iter()
-                    .flatten()
-                    .filter(|m| m.kind == "chapter")
-                {
-                    index
-                        .chapters
-                        .insert((session, marker.line), marker.title.to_lowercase());
-                }
+            for (session, marker) in markers(folder, sessions)? {
+                let titles = match marker.kind.as_str() {
+                    "chapter" => &mut index.chapters,
+                    "scene" => &mut index.scenes,
+                    _ => continue,
+                };
+                titles.insert((session, marker.line), marker.title.to_lowercase());
             }
         }
         Ok(index)
@@ -437,12 +516,59 @@ impl Index {
         self.chapters.get(&(session, id)).map(String::as_str)
     }
 
+    /// Return the scene beginning at this anchor, if any.
+    pub fn scene(&self, session: Uuid, id: Uuid) -> Option<&str> {
+        self.scenes.get(&(session, id)).map(String::as_str)
+    }
+
     /// A decision applies only to the exact speaker, actor and text version.
     pub fn reviewed(&self, id: Uuid, speaker: &str, actor: Option<&str>, text: &str) -> bool {
         self.reviewed
             .get(&id)
             .is_some_and(|r| r.matches(speaker, actor, text))
     }
+}
+
+fn markers(folder: &Path, sessions: &[Uuid]) -> StorageResult<Vec<(Uuid, chapters::Marker)>> {
+    if sessions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cached = match sessions {
+        [session] => crate::storage::Index::open_session(folder, *session),
+        _ => crate::storage::Index::open(folder),
+    }
+    .and_then(|idx| idx.markers());
+    let mut by_session = match cached {
+        Ok(data) => data.into_iter().collect::<HashMap<_, _>>(),
+        Err(_) => {
+            let mut result = HashMap::new();
+            for &id in sessions {
+                result.insert(
+                    id,
+                    chapters::Notes::read(&archive::package(folder, id))?.markers,
+                );
+            }
+            result
+        }
+    };
+    let mut result = Vec::new();
+    for &id in sessions {
+        if let Some(markers) = by_session.remove(&id) {
+            result.extend(markers.into_iter().map(|marker| (id, marker)));
+        }
+    }
+    Ok(result)
+}
+
+/// Collect chapter or scene titles for Find suggestions in the selected sessions.
+///
+/// # Errors
+/// Returns a storage error if both the index and the marker file are unavailable.
+pub fn marker_names(folder: &Path, sessions: &[Uuid], kind: &str) -> StorageResult<Vec<String>> {
+    Ok(markers(folder, sessions)?
+        .into_iter()
+        .filter_map(|(_, m)| (m.kind == kind).then_some(m.title))
+        .collect())
 }
 
 /// Read a campaign's own saved expressions, newest first.
@@ -485,6 +611,10 @@ mod tests {
     fn test_match(input: &str, tag: &str, words: &[Word]) -> bool {
         let row = Row {
             session: Uuid::nil(),
+            session_name: "Moonrise",
+            source: "Discord",
+            scene: Some("the harbour"),
+            flagged: true,
             lists: None,
             speaker: "Robin",
             actor: Some("Captain Lark"),
@@ -500,6 +630,87 @@ mod tests {
             |s| "the harbour search party spoke to captain lark".contains(s),
             &[None, Some(0), Some(7)].into_iter(),
         )
+    }
+
+    #[test]
+    fn grouped_values_are_alternatives_within_their_own_field() {
+        for query in [
+            "tag:(ic ooc narration) -tag:(rules table)",
+            "source:(microphone speaker) has:(actor tag)",
+            "is:(reviewed flagged) after:(2026-11-30 2026-01-02)",
+            "before:(2026-01-01 2026-12-31) colour:(red OR theme)",
+            "actor:(Mira \"Captain Lark\") speaker:(Robin Taylor)",
+            r#"session:(Moonrise "The Docks") scene:("The Harbour" tower)"#,
+            r#"chapter:("The Crossing" "Act 2") (tag:rules OR tag:(ic ooc))"#,
+            r#"NOT (source:microphone OR session:("Night shift" Sunday))"#,
+        ] {
+            assert!(test_match(query, "ic", &[]), "{query}");
+        }
+        assert!(test_match(
+            "confidence:(<0.3 >=0.9)",
+            "ic",
+            &[Word {
+                text: "Known".into(),
+                confidence: 0.95,
+                start_ms: 0,
+                end_ms: 250,
+            }]
+        ));
+        for query in [
+            "source:microphone",
+            "tag:(table rules)",
+            "session:(midday sunrise)",
+            "-speaker:(Robin Taylor)",
+            "NOT has:actor",
+            "scene:docks",
+            "speaker:(Robin Taylor) tag:(rules table)",
+        ] {
+            assert!(!test_match(query, "ic", &[]), "{query}");
+        }
+        assert!(!test_match("has:tag", "unclassified", &[]));
+        for keyword in KEYWORDS {
+            assert!(Query::parse(&format!("{keyword}:")).is_none());
+        }
+        for query in [
+            "tag:()",
+            "tag:(ic ooc",
+            "tag:(ic OR)",
+            "tag:(ic actor:fox)",
+            "tag:(ic unknown)",
+            "actor:(A (B C))",
+            r#"session:(day "unfinished)"#,
+            "source:headphones",
+            "source:(microphone wrong)",
+            "has:(tag mystery)",
+            "scene:()",
+            "is:(flagged stale)",
+        ] {
+            assert!(Query::parse(query).is_none(), "{query}");
+        }
+    }
+
+    #[test]
+    fn lookup_requirements_are_collected_across_groups() {
+        let query = Query::compile(r#"speaker:(@gm Sam) OR (reference:("Book A" B) AND is:(reviewed flagged)) OR (session:summer scene:docks)"#).expect("groups");
+        assert!(
+            query.uses_lists()
+                && query.uses_flags()
+                && query.uses_sessions()
+                && query.uses_references()
+        );
+        assert_eq!(
+            query.needs(),
+            Some(Needs {
+                chapters: true,
+                reviews: true
+            })
+        );
+        assert!(!Query::compile(r#"speaker:("@gm" "@speakers")"#)
+            .expect("literals")
+            .uses_lists());
+        assert!(Query::compile("has:(tag reference)")
+            .expect("has")
+            .uses_references());
     }
 
     #[test]

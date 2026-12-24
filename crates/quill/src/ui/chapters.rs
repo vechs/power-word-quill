@@ -21,11 +21,11 @@ struct Pending {
 }
 
 impl Chapters {
-    pub(super) fn chapter_names(&self) -> impl Iterator<Item = &str> {
+    pub(super) fn marker_names<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a str> {
         self.snapshot
             .iter()
             .flat_map(|(_, snapshot)| &snapshot.markers)
-            .filter(|m| m.kind == "chapter")
+            .filter(move |m| m.kind == kind)
             .map(|m| m.title.as_str())
     }
 

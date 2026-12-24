@@ -14,6 +14,8 @@ Keep this token private. An authenticated client can read the entire active camp
 
 The server accepts stateless JSON-RPC POST requests with `Content-Type: application/json` and `Accept: application/json, text/event-stream`. It replies with JSON or acknowledges notifications with HTTP 202. There is no standalone GET stream. For a whole session, ask the client to use `list_sessions`, `campaign_context` and `read_session` with a session UUID. Pass each `nextOffset` back as `offset` until null. Use `search_references` for relevant context. Use `search_transcripts` with a `query`, optional `session` and optional `offset` to [filter entries](../guide/search.md). Dates in this tool use UTC. For example, search for `tag:ic -actor:*` to find in-character dialogue missing an actor. Read results include classifications, chapter context and marked passages with their colours.
 
+You can combine grouped values and campaign roles, for example `speaker:@gm tag:(narration ic)`. Use `session:` for a saved session name or a merged session title. To restrict results to an unnamed session, pass its UUID in the tool’s `session` argument. The tool can search active citations with `has:reference` and `reference:"Harbour Guide"`. Inactive references are available only in desktop Find. The built-in Assistant also needs reference access enabled to use citation filters. Its `is:flagged` scan uses only the context it can access.
+
 ## Propose a change
 
 Each proposal tool accepts a `session` UUID and a `suggestions` array of up to 150 items. Copy the entry UUID into `line` and its exact full text into `before`. Include a `reason`. Use separate proposals for corrections and highlights. Re-read the entry after a correction changes the text.

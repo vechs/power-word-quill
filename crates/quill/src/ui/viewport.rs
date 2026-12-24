@@ -100,6 +100,11 @@ impl Desktop {
         let Some(data) = self.transcript.as_ref() else {
             return;
         };
+        let scan = query
+            .uses_flags()
+            .then(|| self.review_scan(self.session))
+            .flatten();
+        let count = data.count();
         let snapshot = data.search_snapshot();
         let lists = self
             .current_campaign()
@@ -114,28 +119,52 @@ impl Desktop {
             ..Default::default()
         };
         let request = Uuid::new_v4();
-        self.timeline.candidates = Candidates::Loading(request);
+        if self.timeline.flagged.is_some() {
+            self.timeline.flag_refresh = Some(request);
+        } else {
+            self.timeline.candidates = Candidates::Loading(request);
+        }
         let refs = self.references.clone();
         let job = self.runtime.spawn_blocking(move || {
-            let hits = filter
-                .matching_ids(&snapshot, &refs)
-                .map_err(|e| e.to_string())?;
-            Ok::<_, String>((hits, filter.metadata, filter.chapters))
+            if let Some(scan) = scan {
+                let findings = scan.run(&refs).map_err(|e| e.to_string())?;
+                filter.flagged = Some((count, findings.into_iter().map(|f| f.id).collect()));
+            }
+            filter.candidates = if snapshot.pages.is_some() {
+                match filter.matching_ids(&snapshot, &refs) {
+                    Ok(ids) => Candidates::Paged(ids),
+                    Err(_) => return Ok(None),
+                }
+            } else {
+                Candidates::Scan
+            };
+            Ok::<_, String>(Some(filter))
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |view, cx| {
                 let t = &mut view.timeline;
-                if !matches!(t.candidates,Candidates::Loading(id) if id==request) {
+                if t.flag_refresh == Some(request) {
+                    t.flag_refresh = None;
+                } else if !matches!(t.candidates, Candidates::Loading(id) if id == request) {
                     return;
                 }
-                if let Ok(Ok((hits, meta, chapters))) = result {
-                    t.candidates = Candidates::Paged(hits);
-                    t.metadata = meta;
-                    t.chapters = chapters;
-                    t.dirty = true;
-                } else {
-                    view.replay_timeline(cx);
+                match result {
+                    Ok(Ok(Some(done))) => {
+                        t.candidates = done.candidates;
+                        t.metadata = done.metadata;
+                        t.chapters = done.chapters;
+                        t.scenes = done.scenes;
+                        t.flagged = done.flagged;
+                        t.all_references = done.all_references;
+                        t.dirty = true;
+                    }
+                    Ok(Ok(None)) => view.replay_timeline(cx),
+                    _ => {
+                        t.flagged = None;
+                        t.candidates = Candidates::Failed;
+                        t.dirty = true;
+                    }
                 }
                 cx.notify();
             });
@@ -319,11 +348,14 @@ mod tests {
     fn paged_rows_match_resident_search_and_grouping_across_hidden_breaks() -> StorageResult<()> {
         let (_tmp, library, session) = fixture(1030)?;
         let mut preview = 0;
-        let data = library.open_timeline(|first| preview = first.len())?;
+        let mut data = library.open_timeline(|first| preview = first.len())?;
         assert_eq!(preview, PAGE_SIZE);
         assert!(data.lines.is_empty());
         assert!(data.cached(512).is_none());
-        let eager = library.load_view()?;
+        let mut eager = library.load_view()?;
+        for snapshot in [&mut eager, &mut data] {
+            snapshot.sessions[0].custom_name = Some("Last Crossing".into());
+        }
         let refs = ReferenceLibrary::default();
         for scope in [None, Some(session)] {
             for input in [
@@ -331,6 +363,10 @@ mod tests {
                 "harbour",
                 "tag:unclassified AND (speaker:Sam OR harbour)",
                 "is:unreviewed",
+                r#"session:"Last Crossing" source:speaker has:actor"#,
+                "source:microphone OR has:tag",
+                "tag:(ic ooc unclassified) speaker:(Taylor Sam)",
+                "has:(actor highlight) -source:microphone",
             ] {
                 let mut expected = Timeline {
                     session: scope,
@@ -356,6 +392,9 @@ mod tests {
                 expected.rebuild(Some(&eager), &refs, None);
                 assert_eq!(actual.rows, expected.rows, "{input}");
                 assert_eq!(actual.by_id, expected.by_id);
+                if input.starts_with("session:") {
+                    assert_eq!(actual.rows.len(), 1030);
+                }
                 if input == "harbour" {
                     let ids = actual.rows.iter().map(|r| r.id).collect::<Vec<_>>();
                     assert_eq!(ids.len(), 3);
@@ -406,6 +445,39 @@ mod tests {
         assert_eq!(data.directory()[512].id, selected[1].id);
         std::fs::remove_file(library.folder.join("campaign.sqlite3"))?;
         assert_eq!(data.selected_rows(Some(session), &ids)?.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn flagged_uses_queue_findings_with_live_and_evicted_rows() -> StorageResult<()> {
+        let (_tmp, library, session) = fixture(PAGE_SIZE + 1)?;
+        let mut data = library.open_timeline(|_| {})?;
+        let mut live = data
+            .lookup(data.directory()[PAGE_SIZE].id)
+            .expect("tail")
+            .into_owned();
+        live.id = Uuid::new_v4();
+        live.time += 1.;
+        live.speaker = "Discord speaker".into();
+        let id = live.id;
+        assert!(data.append_live(live));
+        data.pages.as_mut().expect("paged").clear();
+        let refs = ReferenceLibrary::default();
+        let mut timeline = Timeline {
+            query: "is:flagged".into(),
+            compiled: Some(Query::compile("is:flagged")),
+            ..Default::default()
+        };
+        let entries = review_scan::entries(&data, Some(session))?;
+        assert_eq!(entries.len(), PAGE_SIZE + 2);
+        let flagged = review::scan(&library.folder, &entries, &["Taylor".into()], &[], &refs)?;
+        timeline.flagged = Some((data.count(), flagged.iter().map(|f| f.id).collect()));
+        timeline.candidates = Candidates::Paged(timeline.matching_ids(&data, &refs)?);
+        timeline.rebuild(Some(&data), &refs, None);
+        assert_eq!(
+            timeline.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [Uuid::from_u128(251), id]
+        );
         Ok(())
     }
 

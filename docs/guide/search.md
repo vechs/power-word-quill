@@ -2,6 +2,8 @@
 
 Press **Command+F** on macOS or **Ctrl+F** on Linux and Windows. Search within the selected session, or choose **All sessions** to search the current campaign. Press **Enter** for the next match, **Shift+Enter** for the previous match and **Escape** to clear the search.
 
+Type `?` by itself in Find to browse the available keywords. Pick one with a click or use ↑ and ↓ followed by Enter. The keyword replaces `?` and its suggested values appear. You can also keep typing. To find a literal question mark, enter `"?"`.
+
 In the [Actors tab](campaigns.md), click the magnifying glass beside a name to add a filter such as `actor:"Captain Lark"` to the current search. A plain phrase stays together. For example, `harbour OR lighthouse` becomes `(harbour OR lighthouse) actor:"Captain Lark"` so both alternatives are limited to the same actor.
 
 Plain text finds a case-insensitive substring in dialogue, names, Foundry events and matching reference titles or headings. A plain multiword query keeps the words together. Combine filters with spaces to require every condition. Use double quotes for phrases or names with spaces and prefix a condition with `-` to exclude matches.
@@ -14,6 +16,11 @@ Plain text finds a case-insensitive substring in dialogue, names, Foundry events
 | Low-confidence speech awaiting review | `is:unreviewed confidence:<0.65` |
 | A chapter, excluding one speaker | `chapter:"The Crossing" -speaker:"Taylor"` |
 | In-character dialogue about the ferry | `tag:ic "ferry"` |
+| The campaign GM narrating | `speaker:@gm tag:narration` |
+| A scene in a named session | `session:"The Ferry" scene:"Night Watch"` |
+| Microphone speech in the Review Queue | `source:microphone is:flagged` |
+| Tagged lines missing a character | `has:tag -has:actor` |
+| Citations from a particular document | `reference:"Harbour Guide"` |
 
 ## Combine conditions
 
@@ -25,6 +32,8 @@ Use `AND` to require both conditions, `OR` to accept either, and `NOT` or `-` to
 | Dialogue or narration without a highlight | `(tag:ic OR tag:narration) NOT has:highlight` |
 | Mentions of a ferry outside rules discussions and table talk | `"ferry" -(tag:rules OR tag:table)` |
 | Robin discussing rules or speaking out of character, plus anyone's low-confidence lines | `(speaker:Robin AND (tag:rules OR tag:ooc)) OR confidence:<0.5` |
+
+To match **any value** for one keyword, group the values in parentheses. For example, `tag:(ic ooc narration)` means `(tag:ic OR tag:ooc OR tag:narration)`. This works for every keyword, including names with spaces and campaign lists. Try `speaker:(@gm "Robin Lee") -tag:(rules table)`. Use separate conditions to require both, as in `has:tag has:actor`.
 
 Use `harbour AND captain` to find both words anywhere in the same entry. Plain `harbour captain` searches for the continuous phrase. Quote words and punctuation that would otherwise act as operators, such as `"fish and chips"`, `"or"` or `actor:"Captain (retired)"`. This also applies to older saved searches containing those words.
 
@@ -40,6 +49,7 @@ Power Word Quill uses the [Kibana Query Language](https://www.elastic.co/docs/re
 
 | Query | Finds |
 | --- | --- |
+| `speaker:@gm` | The current GM designated in Campaign Settings, including earlier entries with that speaker name |
 | `-speaker:@speakers` | Speaker names missing from the campaign’s **Speaker** column |
 | `actor:@roster` | Characters listed as **Default Actor** in Campaign Settings |
 | `-actor:@actors` | Entries without a character in that session’s **Current Actors** |
@@ -52,11 +62,14 @@ In **All sessions**, each entry uses its own session’s cast. A character in **
 
 ## Filters
 
-- **Speaker**, **actor** and **chapter** use full names, ignoring case. A chapter includes its starting entry and continues through scene changes until the next chapter in that session.
+- **Speaker**, **actor**, **session**, **chapter** and **scene** use full names, ignoring case. Use the session name shown in the session picker. A chapter includes its starting entry and continues through scene changes until the next chapter in that session. A scene starts at its own marker and ends at the next scene or chapter.
+- **Source** matches the audio icon on the transcript. Use `source:microphone` for the microphone and `source:speaker` for headphones. Foundry events have no audio source.
+- **Has** accepts `highlight`, `tag`, `actor` or `reference`. An unclassified line has no assigned tag. Use `tag:unclassified` to find those lines. `has:reference` requires a visible citation chip from an active document.
+- **Reference** matches the full document name, including inactive references. For example, `reference:"Harbour Guide" -has:reference` finds matching lines with no active chips. Searching leaves the document’s activation setting unchanged.
 - **After** includes the specified local calendar day. **Before** excludes that day. Use `YYYY-MM-DD`.
 - **Colour** or **color** matches a sticky note by number or name. The picker runs left to right across the top row (1 yellow, 2 orange, 3 red, 4 pink, 5 purple), then the bottom row (6 indigo, 7 blue, 8 turquoise, 9 green, 10 lime). [Colour vision presets](settings.md#language-and-accessibility) show these numbers. Both forms work in every palette. Use `colour:theme` for notes that follow the theme.
 - **Tag** accepts `ic`, `ooc`, `narration`, `rules`, `table` and `unclassified`. For example, `-tag:rules -tag:table` hides rules discussions and table talk.
-- **Review** accepts `is:reviewed` and `is:unreviewed` for speech. The review must match the current speaker, actor and text. A line can be unreviewed even when the Review Queue has no concerns about it.
+- **Review** accepts `is:reviewed` and `is:unreviewed` for speech. The review must match the current speaker, actor and text. Use `is:flagged` for the entries identified by the local Review Queue in the same session scope. This runs a review scan, so it can take longer than a text search. A line can be unreviewed even when the Review Queue has no concerns about it.
 - **Confidence** compares the mean of Whisper's saved word probabilities against a number from 0 to 1. Use `<`, `<=`, `=`, `>=` or `>`. Rows without word scores are omitted from positive confidence searches.
 
 Filter names and fixed values use the same English keywords in every interface language. To search for literal text that looks like a filter, put the entire phrase in double quotes.

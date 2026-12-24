@@ -164,11 +164,25 @@ pub(crate) fn writer() -> StorageResult<std::sync::MutexGuard<'static, ()>> {
 impl Library {
     /// Build a lookup index for the supplied documents.
     pub fn new(documents: Vec<Document>) -> Self {
+        Self::build(documents, false)
+    }
+
+    /// Build a separate citation index for named searches without changing
+    /// active flags or enabling inactive chips in the original library.
+    pub fn including_inactive(&self) -> Self {
+        Self::build(self.documents.clone(), true)
+    }
+
+    fn build(documents: Vec<Document>, include_inactive: bool) -> Self {
         let mut library = Self {
             documents,
             ..Self::default()
         };
-        for document in library.documents.iter().filter(|doc| doc.active) {
+        for document in library
+            .documents
+            .iter()
+            .filter(|doc| include_inactive || doc.active)
+        {
             for (index, section) in document.sections.iter().enumerate() {
                 let citation = Citation {
                     document: document.id,
@@ -357,7 +371,17 @@ impl Library {
         Some((document, document.sections.get(citation.section)?))
     }
 
-    /// Find citations from active references in a passage.
+    /// Check for an active chip (None) or a named document in the current index.
+    /// Supply the lower-case title from Find, using [Self::including_inactive]
+    /// for local named searches that may include disabled documents.
+    pub fn matches_reference(&self, text: &str, name: Option<&str>) -> bool {
+        self.matches(text)
+            .iter()
+            .filter_map(|item| self.get(item))
+            .any(|(doc, _)| name.map_or(doc.active, |title| doc.title.to_lowercase() == title))
+    }
+
+    /// Find citations from documents indexed by this library (active by default).
     pub fn matches(&self, text: &str) -> Vec<Citation> {
         let mut found = Vec::new();
         let mut seen = BTreeSet::new();
@@ -876,6 +900,17 @@ mod tests {
         );
         let inactive = Library::toggle(&folders, citations[0].document)?;
         assert!(inactive.matches("Article 64").is_empty());
+        let searchable = inactive.including_inactive();
+        let title = inactive
+            .get(&citations[0])
+            .expect("book")
+            .0
+            .title
+            .to_lowercase();
+        assert!(searchable.matches_reference("Article 64", Some(&title)));
+        assert!(!searchable.matches_reference("Article 64", None));
+        assert!(!inactive.matches_reference("Article 64", Some(&title)));
+        assert!(searchable.matches_reference("Trade routes", None));
         assert!(Library::load(&folders)?.get(&citations[0]).is_some());
         Library::toggle(&folders, citations[0].document)?;
         let renamed = Library::rename(&folders, citations[0].document, "  Campaign Handbook  ")?;

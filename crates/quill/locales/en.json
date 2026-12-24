@@ -1050,5 +1050,12 @@
   "The assistant did not return valid Obsidian suggestions. Try another model.": "The assistant did not return valid Obsidian suggestions. Try another model.",
   "Invalid note, title or section in the assistant response.": "Invalid note, title or section in the assistant response.",
   "The assistant cited a line outside the reviewed passage.": "The assistant cited a line outside the reviewed passage.",
-  "The assistant returned no session recap. No changes were made.": "The assistant returned no session recap. No changes were made."
+  "The assistant returned no session recap. No changes were made.": "The assistant returned no session recap. No changes were made.",
+  "Previous speaker block": "Previous speaker block",
+  "Next speaker block": "Next speaker block",
+  "Change speaker": "Change speaker",
+  "Change actor": "Change actor",
+  "Classify block (then 1–6)": "Classify block (then 1–6)",
+  "Split at playhead (waveform editor)": "Split at playhead (waveform editor)",
+  "Flagged": "Flagged"
 }

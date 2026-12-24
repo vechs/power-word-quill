@@ -4,6 +4,8 @@
 use super::*;
 use crate::i18n::tr;
 use gpui::{Keystroke, OperatingSystem};
+mod blocks;
+pub(super) use blocks::BlockKeys;
 
 struct Binding {
     command: Command,
@@ -42,7 +44,10 @@ shortcuts! {
         Settings: "Settings", "cmd-,", "ctrl-,";
         Review: "Review Queue", "cmd-shift-r", "ctrl-shift-r";
         Follow: "Toggle Follow live", "cmd-shift-l", "ctrl-shift-l";
-        Split: "Split at playhead", "s", "s";
+        Speaker: "Change speaker", "s", "s";
+        Actor: "Change actor", "a", "a";
+        Classify: "Classify block (then 1–6)", "c", "c";
+        Split: "Split at playhead (waveform editor)", "s", "s";
         EditClip: "Edit selected clip", "e", "e";
         Merge: "Merge", "m", "m";
         Jump: "Jump to playback position", "j cmd-shift-j", "j ctrl-shift-j";
@@ -51,6 +56,8 @@ shortcuts! {
         Select: "Start Multi-Select", "cmd-shift-m", "ctrl-shift-m";
     }
     "Navigation" {
+        PreviousBlock: "Previous speaker block", "up", "up";
+        NextBlock: "Next speaker block", "down", "down";
         PageUp: "Scroll up a page", "pageup", "pageup";
         PageDown: "Scroll down a page", "pagedown", "pagedown";
         First: "First entry", "home cmd-up cmd-home", "home ctrl-home";
@@ -65,6 +72,23 @@ shortcuts! {
         Slower: "Slow down", "[", "[";
         Faster: "Speed up", "]", "]";
         Normal: "Normal speed", "=", "=";
+    }
+}
+
+impl Command {
+    // These bindings are mutually exclusive, including after reassignment.
+    fn available(self, waveform: bool) -> bool {
+        match self {
+            Self::Split => waveform,
+            Self::Speaker => !waveform,
+            _ => true,
+        }
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        [false, true]
+            .into_iter()
+            .any(|wave| self.available(wave) && other.available(wave))
     }
 }
 
@@ -122,10 +146,11 @@ impl Binding {
         let mut keys: Vec<_> = self.assigned(draft).split(' ').collect();
         if !chord.is_empty()
             && let Some(used) = COMMANDS.iter().find(|b| {
-                b.assigned(draft)
-                    .split(' ')
-                    .enumerate()
-                    .any(|(i, k)| (b.id != self.id || i != slot) && k == chord)
+                self.command.overlaps(b.command)
+                    && b.assigned(draft)
+                        .split(' ')
+                        .enumerate()
+                        .any(|(i, k)| (b.id != self.id || i != slot) && k == chord)
             })
         {
             return Err(format!(
@@ -218,15 +243,16 @@ fn normalize(key: &Keystroke) -> String {
     key.unparse(OS)
 }
 
-fn resolve(settings: &Settings, chord: &str) -> Option<&'static Binding> {
+fn resolve(settings: &Settings, chord: &str, waveform: bool) -> Option<&'static Binding> {
     // An existing user binding takes precedence over defaults added by an update.
     COMMANDS
         .iter()
         .filter(|binding| {
-            binding
-                .assigned(settings)
-                .split_whitespace()
-                .any(|s| s == chord)
+            binding.command.available(waveform)
+                && binding
+                    .assigned(settings)
+                    .split_whitespace()
+                    .any(|s| s == chord)
         })
         .max_by_key(|binding| {
             settings.hotkeys.contains_key(binding.id)
@@ -424,6 +450,11 @@ impl Desktop {
             let mut title = tr(binding.title).to_owned();
             if let Some(seconds) = duration {
                 title.push_str(&format!(" · {seconds}s"));
+            }
+            if binding.command == Command::Classify {
+                for (i, tag) in quill_core::classification::TAGS.iter().enumerate() {
+                    title.push_str(&format!(" · {} {}", i + 1, tags::name(tag)));
+                }
             }
             add_keys(binding.group, title, binding.labels(&self.settings));
         }
@@ -706,6 +737,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let prefix = self.block_keys.prefix.take();
         if self.menu.is_some() {
             return false;
         }
@@ -750,7 +782,26 @@ impl Desktop {
                 _ => {}
             }
         }
-        let Some(binding) = resolve(&self.settings, &chord) else {
+        let block_scope = !in_input
+            && !contexts.iter().any(|c| c.contains("PickerTrigger"))
+            && self.dialog.is_none()
+            && self.review_queue.is_none()
+            && self.highlight_menu.is_none()
+            && self.page == Page::Transcript;
+        if block_scope
+            && !self.selection.active()
+            && !event.is_held
+            && let Some(prefix) = prefix
+            && let Some(tag) = prefix.finish(k, Instant::now(), self.top_block())
+        {
+            self.change_turn(prefix.id, TurnEdit::Tag(tag), cx);
+            return true;
+        }
+        let waveform = self
+            .playback
+            .as_ref()
+            .is_some_and(|p| p.wave.editor_open() && p.duration.is_finite() && p.duration > 0.);
+        let Some(binding) = resolve(&self.settings, &chord, waveform) else {
             return false;
         };
         let command = binding.command;
@@ -817,7 +868,20 @@ impl Desktop {
             _ if self.page != Page::Transcript => return false,
             Command::Next | Command::Previous => self.step_find(command == Command::Previous, cx),
             Command::Replace => self.open_replace(window, cx),
-            Command::Split if self.playback.is_some() => self.split_wave(cx),
+            Command::PreviousBlock | Command::NextBlock if block_scope => {
+                self.step_block(command == Command::NextBlock, window, cx);
+            }
+            Command::Speaker | Command::Actor | Command::Classify
+                if block_scope && !self.selection.active() =>
+            {
+                self.edit_block(command, window, cx);
+            }
+            Command::PreviousBlock
+            | Command::NextBlock
+            | Command::Speaker
+            | Command::Actor
+            | Command::Classify => return false,
+            Command::Split if block_scope => self.split_wave(cx),
             Command::EditClip if self.playback.is_some() => self.edit_wave_entry(window, cx),
             Command::Split | Command::EditClip => return false,
             Command::Merge => self.merge_highlighted(cx),
@@ -874,7 +938,7 @@ impl Desktop {
         true
     }
     pub(super) fn step_find(&mut self, previous: bool, cx: &mut Context<Self>) {
-        if self.search.read(cx).as_str().trim().is_empty() {
+        if matches!(self.search.read(cx).as_str().trim(), "" | "?") {
             return;
         }
         self.apply_find(cx);
@@ -901,6 +965,46 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn resolve(settings: &Settings, chord: &str) -> Option<&'static Binding> {
+        super::resolve(settings, chord, false)
+    }
+
+    #[test]
+    fn speaker_and_split_share_only_mutually_exclusive_bindings() {
+        let mut settings = Settings::default();
+        let speaker = super::resolve(&settings, "s", false).expect("speaker");
+        let split = super::resolve(&settings, "s", true).expect("split");
+        assert_eq!(speaker.command, Command::Speaker);
+        assert_eq!(split.command, Command::Split);
+        speaker
+            .set(&mut settings, 1, Some("f8"))
+            .expect("alternate");
+        split.set(&mut settings, 1, Some("f8")).expect("disjoint");
+        assert_eq!(
+            super::resolve(&settings, "f8", true).map(|b| b.command),
+            Some(Command::Split)
+        );
+        assert_eq!(
+            super::resolve(&settings, "f8", false).map(|b| b.command),
+            Some(Command::Speaker)
+        );
+        let actor = resolve(&settings, "a").expect("actor");
+        assert!(actor.set(&mut settings, 1, Some("f8")).is_err());
+        for (chord, command) in [
+            ("up", Command::PreviousBlock),
+            ("down", Command::NextBlock),
+            ("a", Command::Actor),
+            ("c", Command::Classify),
+        ] {
+            let binding = resolve(&settings, chord).expect("block binding");
+            assert_eq!(binding.command, command);
+            binding.set(&mut settings, 0, Some("f9")).expect("remap");
+            assert!(resolve(&settings, chord).is_none());
+            assert_eq!(resolve(&settings, "f9").map(|b| b.command), Some(command));
+            binding.set(&mut settings, 0, None).expect("reset");
+        }
+    }
 
     #[test]
     fn guide_finds_action_names_and_alternate_keys() {
@@ -960,7 +1064,7 @@ mod tests {
             OperatingSystem::Linux,
             OperatingSystem::Windows,
         ] {
-            let mut seen = BTreeSet::new();
+            let mut seen = [BTreeSet::new(), BTreeSet::new()];
             for b in COMMANDS {
                 for chord in (if os == OperatingSystem::Mac {
                     b.mac
@@ -972,7 +1076,11 @@ mod tests {
                     let key = gpui::Keystroke::parse(chord).expect("valid shortcut");
                     assert_eq!(key.unparse(os), chord);
                     assert!(!reserved(&key, chord));
-                    assert!(seen.insert(chord));
+                    for (keys, wave) in seen.iter_mut().zip([false, true]) {
+                        if b.command.available(wave) {
+                            assert!(keys.insert(chord), "duplicate shortcut {chord}");
+                        }
+                    }
                 }
             }
         }

@@ -26,6 +26,11 @@ pub(super) struct Timeline {
     candidates: Candidates,
     lists: Option<Lists>,
     chapters: HashMap<Uuid, Uuid>,
+    scenes: HashMap<Uuid, Uuid>,
+    session_names: HashMap<Uuid, String>,
+    all_references: std::cell::OnceCell<Option<ReferenceLibrary>>,
+    flagged: Option<(usize, HashSet<Uuid>)>,
+    flag_refresh: Option<Uuid>,
     zoom: u16,
     pub notes: HashMap<Uuid, Vec<usize>>,
     day: Option<chrono::NaiveDate>,
@@ -45,6 +50,7 @@ enum Candidates {
         covered: usize,
     },
     Scan,
+    Failed,
     Paged(HashSet<Uuid>),
 }
 
@@ -88,11 +94,19 @@ impl Timeline {
         self.candidates = Candidates::Idle;
         self.metadata = Metadata::Idle;
         self.lists = None;
+        self.flagged = None;
+        self.flag_refresh = None;
+        self.all_references.take();
         self.dirty = true;
     }
 
     pub(super) fn invalidate_lists(&mut self) {
-        if self.lists.take().is_some() || matches!(self.candidates, Candidates::Loading(_)) {
+        if self.lists.take().is_some()
+            || self.flagged.is_some()
+            || matches!(self.candidates, Candidates::Loading(_))
+        {
+            self.flag_refresh = None;
+            self.flagged = None;
             self.candidates = Candidates::Idle;
             self.dirty = true;
         }
@@ -108,6 +122,9 @@ impl Timeline {
                 SyntaxError::NestingLimit => tr("Too many nested groups"),
             }),
             Ok(_) if matches!(self.candidates, Candidates::Loading(_)) => Some(tr("Searching…")),
+            Ok(_) if matches!(self.candidates, Candidates::Failed) => {
+                Some(tr("Search unavailable"))
+            }
             Ok(query) if query.needs().is_some() => match self.metadata {
                 Metadata::Loading(..) => Some(tr("Searching…")),
                 Metadata::Failed(_) => Some(tr("Search unavailable")),
@@ -135,7 +152,10 @@ impl Timeline {
         let Some(Ok(filter)) = &self.compiled else {
             return false;
         };
-        let (chapter, reviewed) = if let Some(needs) = filter.needs() {
+        if matches!(self.candidates, Candidates::Failed) {
+            return false;
+        }
+        let (chapter, scene, reviewed) = if let Some(needs) = filter.needs() {
             let Metadata::Ready(loaded, index) = &self.metadata else {
                 return false;
             };
@@ -147,19 +167,27 @@ impl Timeline {
             for &id in std::iter::once(&line.id).chain(&line.absorbed_ids) {
                 if index.chapter(line.session, id).is_some() {
                     self.chapters.insert(line.session, id);
+                    self.scenes.remove(&line.session);
+                }
+                if index.scene(line.session, id).is_some() {
+                    self.scenes.insert(line.session, id);
                 }
             }
             let title = self
                 .chapters
                 .get(&line.session)
                 .and_then(|&id| index.chapter(line.session, id));
+            let scene = self
+                .scenes
+                .get(&line.session)
+                .and_then(|&id| index.scene(line.session, id));
             let reviewed = line
                 .foundry
                 .is_none()
                 .then(|| index.reviewed(line.id, &line.speaker, line.actor.as_deref(), &line.text));
-            (title, reviewed)
+            (title, scene, reviewed)
         } else {
-            (None, None)
+            (None, None, None)
         };
         // The UI can be newer than SQLite during recording or older after
         // external edits. Only skip rows from a verified, unchanged snapshot.
@@ -177,7 +205,28 @@ impl Timeline {
         {
             return false;
         }
+        let session_name = if filter.uses_sessions() {
+            self.session_names
+                .entry(line.session)
+                .or_insert_with(|| {
+                    data.sessions
+                        .iter()
+                        .find(|s| s.id == line.session)
+                        .map(store::Session::label)
+                        .unwrap_or_default()
+                })
+                .as_str()
+        } else {
+            ""
+        };
         let row = search::Row {
+            session_name,
+            source: &line.source,
+            scene,
+            flagged: self
+                .flagged
+                .as_ref()
+                .is_some_and(|(_, ids)| ids.contains(&line.id)),
             session: line.session,
             lists: self.lists.as_ref(),
             speaker: &line.speaker,
@@ -195,10 +244,27 @@ impl Timeline {
             .into_iter()
             .flatten()
             .map(|&i| data.highlights[i].1.colour);
-        filter.matches(
+        filter.matches_with_references(
             &row,
             |needle| matches_text(line, needle, references),
             &colours,
+            |name| {
+                let library = if name.is_some() {
+                    self.all_references
+                        .get_or_init(|| {
+                            references
+                                .documents
+                                .iter()
+                                .any(|d| !d.active)
+                                .then(|| references.including_inactive())
+                        })
+                        .as_ref()
+                        .unwrap_or(references)
+                } else {
+                    references
+                };
+                library.matches_reference(&line.text, name)
+            },
         )
     }
 
@@ -256,8 +322,10 @@ impl Timeline {
         self.rows.clear();
         self.by_id.clear();
         self.notes.clear();
+        self.session_names.clear();
         if !matches!(self.candidates, Candidates::Paged(_)) {
             self.chapters.clear();
+            self.scenes.clear();
         }
         self.compiled = (!self.query.is_empty()).then(|| Query::compile(&self.query));
         if self
@@ -373,7 +441,22 @@ impl Desktop {
 
     fn ensure_candidates(&mut self, cx: &Context<Self>) {
         if self.timeline.session != self.session || self.timeline.query != self.find.applied {
+            self.timeline.flagged = None;
+            self.timeline.flag_refresh = None;
             self.timeline.candidates = Candidates::Idle;
+        }
+        // Nearby new speech can change earlier findings. Keep the current
+        // list usable while one scan catches up, even during a long call.
+        if self.timeline.flag_refresh.is_none()
+            && let Some((len, _)) = &self.timeline.flagged
+            && self.transcript.as_ref().is_some_and(|t| t.count() != *len)
+            && self
+                .session
+                .is_none_or(|id| self.live.as_ref().is_none_or(|live| live.id == id))
+            && let Some(query) = Query::parse(&self.find.applied)
+        {
+            self.search_directory(query, cx);
+            return;
         }
         if !matches!(self.timeline.candidates, Candidates::Idle) {
             return;
@@ -381,21 +464,20 @@ impl Desktop {
         self.timeline.candidates = Candidates::Scan;
         // A small in-memory search costs less than reopening a campaign index.
         let Some(data) = &self.transcript else { return };
-        if data.pages.is_some() {
-            if let Some(query) =
-                Query::parse(&self.find.applied).filter(|_| !self.find.applied.is_empty())
-            {
-                self.search_directory(query, cx);
-            }
+        let Some(query) =
+            Query::parse(&self.find.applied).filter(|_| !self.find.applied.is_empty())
+        else {
+            return;
+        };
+        if data.pages.is_some() || query.uses_flags() {
+            self.search_directory(query, cx);
             return;
         }
         let covered = data.lines.len();
         if covered < 512 || data.revisions.is_empty() {
             return;
         }
-        let Some(plan) =
-            Query::parse(&self.find.applied).and_then(|q| q.index_plan(Some(&self.references)))
-        else {
+        let Some(plan) = query.index_plan(Some(&self.references)) else {
             return;
         };
         let Some(library) = self.library() else {
@@ -707,6 +789,20 @@ mod tests {
         timeline.rebuild(Some(&data), &refs, None);
         assert_eq!(timeline.rows.len(), 2);
         assert_eq!(timeline.rows[0].index, 1);
+        timeline.query = r#"scene:"At sea" chapter:"The Crossing""#.into();
+        let needs = Query::compile(&timeline.query)
+            .expect("valid query")
+            .needs()
+            .expect("markers");
+        timeline.metadata = Metadata::Ready(
+            needs,
+            Index::load(folder, &[Uuid::nil(), data.lines[2].session], needs)?,
+        );
+        timeline.rebuild(Some(&data), &refs, None);
+        assert_eq!(
+            timeline.rows.iter().map(|r| r.index).collect::<Vec<_>>(),
+            [1, 3]
+        );
         Ok(())
     }
 
@@ -715,6 +811,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut campaign = campaigns::create(dir.path(), "Harbour", "Server")?;
         campaign.channel_members = vec!["Robin".into(), "Taylor".into()];
+        campaign.gm = Some("Robin".into());
         campaign
             .default_actors
             .insert("Robin".into(), "Lark".into());
@@ -741,6 +838,8 @@ mod tests {
         let mut timeline = Timeline::default();
         let indices = |t: &Timeline| t.rows.iter().map(|row| row.index).collect::<Vec<_>>();
         for (query, expected) in [
+            ("speaker:@gm", vec![0, 2]),
+            ("speaker:(@gm Taylor) has:actor", vec![0, 1, 2]),
             ("speaker NOT IN speakers", vec![3]),
             ("actor IN roster", vec![0]),
             ("actor: @roster", vec![0]),
@@ -773,6 +872,41 @@ mod tests {
         assert!(data.append_live(added));
         timeline.append(&data, &refs);
         assert_eq!(indices(&timeline), [1, 2, 5]);
+        Ok(())
+    }
+
+    #[test]
+    fn document_name_can_find_inactive_citations_without_adding_chips() -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("Harbour Guide.md");
+        std::fs::write(
+            &path,
+            "# Night Watch\nThe guard lights the signal lantern at sunset.\n",
+        )?;
+        let mut document = quill_core::references::Document::import(&path, None)?;
+        let data = archive(vec![
+            sample(1, "Taylor", "Night Watch"),
+            sample(2, "Taylor", "The docks"),
+        ]);
+        for active in [false, true] {
+            document.active = active;
+            let refs = ReferenceLibrary::new(vec![document.clone()]);
+            let mut timeline = Timeline::default();
+            for (query, expected) in [
+                (r#"reference:"harbour guide""#, 1),
+                ("has:reference", usize::from(active)),
+                (
+                    r#"reference:"Harbour Guide" -has:reference"#,
+                    usize::from(!active),
+                ),
+                ("reference:other", 0),
+            ] {
+                timeline.query = query.into();
+                timeline.rebuild(Some(&data), &refs, None);
+                assert_eq!(timeline.rows.len(), expected, "{query}");
+            }
+            assert_eq!(!refs.matches("Night Watch").is_empty(), active);
+        }
         Ok(())
     }
 

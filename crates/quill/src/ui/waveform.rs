@@ -146,6 +146,10 @@ impl Drop for Waveform {
 }
 
 impl Waveform {
+    pub(super) fn editor_open(&self) -> bool {
+        self.hovered || self.pinned || self.drag.is_some()
+    }
+
     fn set_segments(&mut self, segments: Vec<Segment>) {
         // Prefix maxima bound both the hit test and the visible drawing
         // window, even when a long entry contains several short replies.
@@ -840,7 +844,7 @@ impl Desktop {
             return;
         };
         let wave = &playback.wave;
-        if !(wave.hovered || wave.pinned || wave.drag.is_some()) || wave.cue_request.is_some() {
+        if !wave.editor_open() || wave.cue_request.is_some() {
             return;
         }
         let Some(segment) = self.active_segment() else {
@@ -959,7 +963,7 @@ impl Desktop {
 
     pub(super) fn waveform(&self, p: &Playback, cx: &Context<Self>) -> Stateful<Div> {
         let wave = &p.wave;
-        let open = wave.hovered || wave.pinned || wave.drag.is_some();
+        let open = wave.editor_open();
         let at = p.waypoint();
         let detail = wave.view(at, p.duration);
         let active = wave.active(at, None);

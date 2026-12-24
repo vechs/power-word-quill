@@ -236,10 +236,12 @@ impl Desktop {
         // GPUI's mouse ClickEvent supplies a pointer position, not the control's bounds.
         // Measure the control, so a keyboard activation has the exact same anchor.
         let bounds = Rc::new(Cell::new(Bounds::default()));
+        self.block_keys.measure(&menu, &bounds);
         let measure = Rc::clone(&bounds);
         let key_bounds = Rc::clone(&bounds);
         let key_menu = menu.clone();
         trigger
+            .key_context("PickerTrigger")
             .aria_expanded(self.menu.as_ref().is_some_and(|picker| picker.menu == menu))
             .relative()
             .child(
@@ -264,7 +266,7 @@ impl Desktop {
             }))
     }
 
-    fn open_picker(
+    pub(super) fn open_picker(
         &mut self,
         menu: Menu,
         anchor: Bounds<Pixels>,
@@ -327,11 +329,11 @@ impl Desktop {
         else {
             return;
         };
-        // A committed actor choice ends interaction with the button. Restore
+        // A committed speaker or actor choice ends interaction with the button. Restore
         // passive focus so Space controls playback. Escape and Tab still use
         // the opener, and a modal keeps focus inside its own keyboard scope.
         match picker.menu {
-            Menu::Actor(_) | Menu::BatchActor | Menu::GmActor(_) => {
+            Menu::Speaker(_) | Menu::Actor(_) | Menu::BatchActor | Menu::GmActor(_) => {
                 picker.restore = self.focus.clone()
             }
             Menu::EditActor | Menu::EditTag => picker.restore = self.dialog_scope.start.clone(),

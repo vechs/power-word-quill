@@ -71,7 +71,7 @@ impl Sequence {
         (
             None,
             (self.prefix.starts_with("↑↑↓↓") && matches!(symbol, '←' | '→'))
-                || (self.prefix.len() > 1 && matches!(symbol, 's' | 'e' | 'm')),
+                || (self.prefix.len() > 1 && matches!(symbol, 's' | 'e' | 'm' | 'a' | 'c')),
         )
     }
 }

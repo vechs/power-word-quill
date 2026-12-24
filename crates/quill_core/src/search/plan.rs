@@ -76,6 +76,11 @@ fn compile(expr: &Expression, refs: Option<&Library>, negative: bool) -> Option<
                     bindings.push(Value::Text(name.clone()));
                     format!("{column} IS ?")
                 }
+                Filter::Microphone(mic) => {
+                    let comparison = if *mic { "=" } else { "<>" };
+                    format!("tag IS NOT NULL AND source {comparison} 'Microphone'")
+                }
+                Filter::Tagged => "tag IS NOT NULL AND tag NOT IN ('', 'unclassified')".into(),
                 Filter::Confidence(op, limit) => {
                     let cmp = match op {
                         Comparison::Less => "<",

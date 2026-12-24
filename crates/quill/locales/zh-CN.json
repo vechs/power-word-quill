@@ -1050,5 +1050,12 @@
   "The assistant did not return valid Obsidian suggestions. Try another model.": "助手未返回有效的 Obsidian 建议。请尝试其他模型。",
   "Invalid note, title or section in the assistant response.": "助手回复中的笔记、标题或部分无效。",
   "The assistant cited a line outside the reviewed passage.": "助手引用了审阅段落以外的内容。",
-  "The assistant returned no session recap. No changes were made.": "助手未返回场次摘要。未做任何更改。"
+  "The assistant returned no session recap. No changes were made.": "助手未返回场次摘要。未做任何更改。",
+  "Previous speaker block": "上一个发言块",
+  "Next speaker block": "下一个发言块",
+  "Change speaker": "更改发言人",
+  "Change actor": "更改角色",
+  "Classify block (then 1–6)": "分类发言块（然后按 1–6）",
+  "Split at playhead (waveform editor)": "在播放头处拆分（波形编辑器）",
+  "Flagged": "已标记待审阅"
 }
