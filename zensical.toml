@@ -56,6 +56,7 @@ nav = [
   ] },
   { "Development" = [
     { "Build from source" = "development/build.md" },
+    { "Browser editor preview" = "development/browser.md" },
     { "Signing on macOS" = "development/signing.md" },
     { "Testing" = "development/testing.md" },
     { "CI and releases" = "development/release.md" },

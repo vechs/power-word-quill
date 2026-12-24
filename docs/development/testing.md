@@ -14,7 +14,7 @@ cargo test --locked --workspace
 
 The documentation check validates links in the workspace APIs. The standalone PipeWire reader is built separately on Linux.
 
-The default suites skip the disk-intensive 12-hour recording test and two integration tests that open local sockets. Run the accelerated recording check with `cargo test --locked -p quill_core twelve_hour_dual_capture -- --ignored` with at least 6 GB of temporary space. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
+The default suites skip the disk-intensive 12-hour recording test and three integration tests that open local sockets. Run the accelerated recording check with `cargo test --locked -p quill_core twelve_hour_dual_capture -- --ignored` with at least 6 GB of temporary space. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
 ## Compare archive reads
 
@@ -64,6 +64,10 @@ bash tests/microphone/check.sh --metal
 ```
 
 [Capture and inference probes](../platforms/probes.md)
+
+## Verify confidence and alternatives
+
+Rebuild the native Whisper adapter and the desktop app together after changing the decoder interface. With a synthetic recording, use **Show confidence** in the transcript menu. Compare the highlighted span with the actual spelling, click it, choose an alternative and verify that Undo and Redo preserve the audio waypoint. In a Rewhisper batch, changing a draft must leave the saved transcript alone until approval. Test the [browser build](browser.md) separately.
 
 ## Compare transcription accuracy
 

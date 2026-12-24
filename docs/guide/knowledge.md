@@ -44,4 +44,4 @@ Choose a section to open its proposed Markdown files. **Session** is the recap. 
 
 Choose **Confirm** below the sections to write only the approved files. Unapproved files are skipped. **Discard review** abandons the draft. Finish reviewing before quitting. If the transcript or destination files have changed, check those changes and run a new review.
 
-The Session file includes the [approved recap](../images/recap.png), cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. Keep your own writing in **Player Notes**. For a full copy of the dialogue, use [Export to Obsidian Markdown](library.md).
+The Session file includes the [approved recap](../images/recap.png), cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. Keep your own writing in **Player Notes**. For a full copy of the dialogue, use [Export to Markdown](library.md#export-transcripts-and-audio).

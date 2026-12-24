@@ -1,0 +1,74 @@
+# Browser editor preview
+
+Review a single Power Word Quill session locally in a browser. The `quill_web` crate runs GPUI and the transcript reader in WebAssembly. It uses the browser's file picker, audio player and editing controls. The desktop app still handles capture, Whisper, campaigns, ZIP transfers and integrations.
+
+## Open from Power Word Quill
+
+With one finished session selected, choose [Export → Open in Browser](../guide/library.md#share-one-session-in-a-browser). PWQ starts a temporary static server and opens a loading screen while preparing a session snapshot. Skip the build steps and **Open JSONL** below. Browser edits affect the in-memory copy only.
+
+The default listener binds to `127.0.0.1`. The explicit local network option binds to the private IPv4 address selected by the operating system’s default route. Each share binds a free port in **49152–65535** and generates a new random URL. The listener accepts only GET and HEAD for the editor, the selected session snapshot and optional uncompressed WAV streams. It serves the separate WebAssembly module with `application/wasm` and supports byte ranges for audio seeking. It runs independently of MCP.
+
+The release build compiles the GPUI editor once and stores its assets without compression. The desktop build records the byte ranges of the assets so PWQ serves them directly from the executable. The build strips Rust function names and producer metadata from the served WebAssembly module. The original Cargo artifact retains the function names for debugging. Browser startup overlaps the first transcript request, localisation and streaming compilation. No session-specific code is generated.
+
+### How the hosted reader starts
+
+- PWQ prepares a compact snapshot of visible rows. It uses a current SQLite index if available and otherwise replays the selected archive. One snapshot stays in desktop memory while the session remains selected. Reopening checks the session revision, Bin, audio option and recording locations. Each new share gets a fresh link and recording handles.
+- The browser shows up to 32 rows with playback links while GPUI starts. It passes complete UTF-8 lines to WebAssembly in batches of up to 512. Search includes newly loaded rows. Editing and **Save copy** become available after the row count matches the snapshot. An interrupted download cannot be saved as a complete session.
+- The desktop and WebAssembly builds compile the same Find grammar and predicates from `crates/quill_core/src/search/query.rs`. The browser evaluates the query locally against the current text. Source, the host’s calendar day and available mean confidence travel with each visible row. At first use, `search.json` supplies campaign and annotation matches and `flags.json` supplies the results of the desktop Review Queue scan. Each response follows the original visible row order, independent of filtering. A changed archive can prevent a late request. Reopen the share to refresh it.
+- The edit dialog loads on the first edit. **Confidence** and **Save copy** request word data on first use. Keep the desktop share running for these features. PWQ checks the original revision before loading the words. If it has changed, reopen the session to get fresh data or save the text and edits without word data when prompted.
+
+The browser requests audio on playback. PWQ mixes only the requested range from paired tracks or reads the corresponding microphone samples. Older mixed recordings are decoded to a temporary WAV on first use. Allow space for the decoded recording when sharing legacy audio.
+
+## Build and serve
+
+**With Nix** on Linux or Apple Silicon macOS, enter the development shell from the repository root. If you already have a shell open from before this change, exit it and enter again. The flake supplies Python 3, Rust with the `wasm32-unknown-unknown` standard library and the `wasm-bindgen-cli` version selected by `Cargo.lock`. Both Mac shells include these tools. Skip the rustup and Cargo installation steps.
+
+```sh
+nix develop .
+```
+
+**With rustup**, use Python 3 and the repository toolchain. Install the WebAssembly target and matching CLI once.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --locked --version 0.2.130
+```
+
+**Build and serve** from the repository root in your chosen shell.
+
+```sh
+./scripts/build.sh web
+python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web
+```
+
+Open [the local editor](http://127.0.0.1:8000/) in a browser with WebGPU or WebGL 2 enabled. Keep the server running until you close the page. If port 8000 is busy, change it in the command and the address. Use a trusted server that serves `.wasm` as `application/wasm`. Opening the HTML file directly can block module loading.
+
+The build creates the standalone editor in `dist/web` and its session-free desktop bundle in `dist/pwq-web.zip`. Both include the runtime, fonts, translations and licence notices. The desktop build embeds the bundle when present. Rebuild the desktop app after generating it. The browser editor needs no media helpers or Whisper models.
+
+The standalone editor prompts for a local file. Keep that directory free of transcripts and recordings. PWQ’s hosted mode serves session data separately, without copying it to `dist/web`.
+
+## Review a session
+
+1. Choose **Open JSONL** and select a completed [session feed](../reference/feed.md) up to 32 MiB. Use the public feed in the campaign directory. The editor reads a snapshot and replays corrections, manual insertions and merges.
+2. Press Ctrl+F or ⌘F for [Advanced Search](../guide/search.md#search-in-a-browser). Type `?` to explore keywords. **Classification** narrows the results further.
+3. Optionally choose **Open audio** and select the matching recording in a format your browser can play. Click a timestamp to seek. Playback uses recorded offsets where available, including after pauses. Entries linked to a separate source recording cannot play from the selected track.
+4. Enable **Confidence** to underline uncorrected words with confidence below 65% when the feed includes matching word data. The browser displays classification names beside the dialogue. Colour vision presets remain available in [desktop Settings](../guide/settings.md). Hover to see the score. Click an underline to inspect the score and choose an alternative when one was recorded. You can also correct the wording by hand.
+5. Choose **Edit** to change the speaker, actor, classification or text of a single entry. **Save** updates the in-memory copy. Foundry events are read-only.
+6. Choose **Save copy** to download `transcript-copy.jsonl` before closing the tab. Reopen it in the browser to continue editing.
+
+!!! warning "Treat the entire feed as private"
+    The editor processes the files on your device. Keep recordings and feeds outside the served directory. When you open a public JSONL file yourself, the downloaded copy retains the original history and appends corrections, so it can contain earlier wording and entries hidden on the desktop. Review it before sharing. Never replace a desktop feed with a browser copy. The desktop archive has [separate storage](../reference/storage.md), and browser edits do not sync back.
+
+## Verify changes
+
+```sh
+node --test tests/web/*.test.mjs
+cargo test --locked -p quill_web
+cargo clippy --locked -p quill_web --target wasm32-unknown-unknown --no-deps -- -D warnings
+```
+
+Run `cargo test --locked -p power-word-quill store::exports` after building the web target to exercise loopback hosting. For a repeatable startup measurement, run `cargo test --locked -p power-word-quill measure_browser_preparation -- --ignored --nocapture`. It reports time to bind, prepare a 3,600-entry transcript with four hours of synthetic audio, and reopen the unchanged snapshot. The indexed case measures a fresh snapshot with a current SQLite index and excludes index creation.
+
+In browser developer tools, check the Performance timeline. `pwq-first-rows` records when the preview enters the DOM. Use the `pwq-first-line` element timing entry where supported to measure when text actually paints. `pwq-searchable` marks the GPUI handoff and `pwq-ready` marks the complete transcript. In Network, verify that `editor.js`, `confidence.jsonl`, `search.json` and `flags.json` arrive only on demand. Try a grouped tag filter, a chapter search and `is:flagged` in order. No request should contain the search string. Check the uncompressed module and transcript sizes separately.
+
+Serve the release build and open a synthetic session. Check that filtering updates the count, timestamps seek to the right audio and an edit survives downloading and reopening a copy. Confirm that an incomplete feed leaves the previous session intact.

@@ -22,7 +22,7 @@ Record a game, find a line weeks later and play back the moment someone said it.
 | Look something up | [Find and replace](guide/shortcuts.md) · [References, highlights and chapters](guide/notebook.md) |
 | Correct the transcript | [Cascade edits or change one entry](guide/editing.md#cascade-edits-or-change-one-entry) · [Listen back](guide/playback.md) · [Review and Rewhisper](guide/review.md) |
 | Follow a clue or draft a recap | [Campaign Intelligence](guide/knowledge.md) · [Obsidian vault setup](assistant/obsidian.md) |
-| Share the session | [ZIP and Markdown](guide/library.md) |
+| Share the session | [Transcript, subtitle, audio and ZIP exports](guide/library.md) · [Browser editor preview](development/browser.md) |
 | Connect an assistant | [Sharing scope](assistant/overview.md) · [Local models](assistant/local.md) · [MCP](assistant/mcp.md) |
 | Bring in rolls | [Foundry setup by role](foundry/index.md) |
 | Build an integration | [JSONL contract](reference/feed.md) · [Storage](reference/storage.md) · [Source build](development/build.md) |

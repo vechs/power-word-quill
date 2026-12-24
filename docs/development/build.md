@@ -48,10 +48,15 @@ In Developer PowerShell set `$env:PWQ_WHISPER_MODELS = "medium,turbo"` before ru
 
 On Linux, `nix build .#all-models` includes all four. NixOS and Home Manager users can select individual extras declaratively with `programs.power-word-quill.whisperModels = [ "medium" "turbo" ];`. These pure Nix builds ignore the shell variable.
 
+## Browser build
+
+Build the [WebAssembly editor](browser.md) with `nix develop . --command ./scripts/build.sh web` on Linux or Apple Silicon macOS. The shell supplies the target and matching CLI. The desktop build script prepares the editor automatically when both tools are installed. With raw Cargo or native PowerShell, build the web target first so the desktop binary embeds `dist/pwq-web.zip`. Native-only builds without this bundle still support standalone HTML. Set `PWQ_REQUIRE_WEB=1` to fail a desktop build if the bundle is absent.
+
 ## Workspace layout
 
 | Path | Responsibility |
 | --- | --- |
+| [crates/quill_web](https://github.com/vechs/power-word-quill/tree/main/crates/quill_web) | GPUI WebAssembly session editor and local browser file controls |
 | [crates/quill](https://github.com/vechs/power-word-quill/tree/main/crates/quill) | Shared GPUI app, media pipeline, platform bindings, assets and translations |
 | [crates/quill_core](https://github.com/vechs/power-word-quill/tree/main/crates/quill_core) | Portable transcription, campaign storage, review and integrations |
 | [crates/wayland](https://github.com/vechs/power-word-quill/tree/main/crates/wayland) | Linux screen sharing through the desktop portal and its command-line probe |
@@ -63,6 +68,6 @@ On Linux, `nix build .#all-models` includes all four. NixOS and Home Manager use
 
 The desktop package is `power-word-quill`. Its portable library is `quill_core`, which also provides the `quill-migrate` utility for legacy archives. The `quill-wayland` probe and the `quill-pipewire-frames` helper run separately from the desktop. Existing settings, campaign catalogues, keyring entries, ZIP archives and relay connections keep their original identifiers for compatibility.
 
-The three crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
+The four crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop, browser editor and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
 
 [Signing on macOS](signing.md) · [Run tests](testing.md) · [Release process](release.md) · [Maintain this site](docs.md)

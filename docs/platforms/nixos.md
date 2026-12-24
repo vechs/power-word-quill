@@ -14,6 +14,8 @@ nix develop
 cargo test --locked -p power-word-quill
 ```
 
+For the [browser editor](../development/browser.md), run `./scripts/build.sh web` inside the same shell. Nix supplies the WebAssembly standard library and matching `wasm-bindgen-cli` without rustup.
+
 The running desktop still provides the Wayland socket, fonts, GPU driver, D-Bus session, PipeWire, WirePlumber and a portal backend matching the compositor. Enable `hardware.graphics`, `services.pipewire` and `xdg.portal` in the NixOS configuration if the desktop module hasn't already enabled them. GNOME normally supplies its own portal. On a tiling desktop configure the backend for the actual compositor. If it only advertises display capture, select the screen with the Discord roster visible.
 
 ## Stylix

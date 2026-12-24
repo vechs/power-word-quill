@@ -6,7 +6,29 @@
 - **Move a session to the Bin.** Use the bin icon beside a finished session in the session picker. Check the session name and confirm **Move to Bin**, or cancel with **Escape**. Open **Bin** on the transcript toolbar and choose **Restore session** to put a session back in the history. Binning an entire session immediately withdraws its public JSONL. The Bin keeps its exact bytes, highlights, notes and recording until you restore or empty it. Restore puts the file back and resumes publication. Binning individual entries preserves the public feed.
 - **Empty the Bin.** Confirming **Empty** permanently removes all binned entries and sessions in this campaign from Power Word Quill. For individual entries, published JSONL and the underlying recording remain intact. Their words can still appear in the complete JSONL included in ZIP exports. For whole sessions the feed and session files are deleted. Audio still used by a surviving text-only merge is kept. This action cannot be undone.
 - **Merge sessions.** Choose **Merge** beside **Sessions**, name the new session and select at least two source sessions. Select **Merge audio** to join their recordings in capture order, with gaps between sessions removed. The new session keeps original entry timestamps and uses the latest original transcription date for sorting. It appears above regular sessions from that date. The originals stay in the campaign. Merging separate tracks preserves both sources, with silence on Discord during microphone-only sections. Merging only microphone recordings keeps just the microphone. Including an older mixed-only source produces a mixed-only recording. A text-only merge can still play entries from their source recordings.
-- **Export to Obsidian Markdown.** Choose a specific session or **All sessions**, then select **Transcript actions → Export to Obsidian Markdown**. Save the Markdown file in your Obsidian vault. The export includes every entry in the selected sessions, with timestamps, speaker names, audio sources, and links to cited reference excerpts in the same note. The search field filters the view.
+
+## Export transcripts and audio
+
+Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.
+
+| Choose | What you get |
+| --- | --- |
+| **Open in Browser** | [Review one finished session in a browser](#share-one-session-in-a-browser), with optional audio. |
+| **Export to ZIP** | A [transfer archive](#transfer-sessions-between-computers) with session data, history and available recordings. |
+| **Export to Markdown** | Choose **Markdown (.md)** for timestamps, speakers, highlights and linked reference excerpts, or **Plain text (.txt)** for a readable transcript with session headings. Save Markdown anywhere, including a vault, independently of Curate. |
+| **Export to SRT** or **Export to WebVTT** | Subtitles with speaker names, aligned to the recording clock so pauses don’t move the cues. All sessions and text-only merges use a ZIP with separate subtitle files for the source recordings. For older entries with no duration, cues last until the next cue or up to three seconds. |
+| **Export to Web** | Save **HTML transcript** or **HTML transcript with audio** for a standalone, searchable offline page. |
+| **Export to PDF** | A paginated, searchable transcript. For uncommon scripts, install an embeddable font that covers the characters before exporting. If a character is missing or the script needs complex text shaping, try HTML instead. |
+| **Export to CSV** | UTF-8 rows with session, entry and recording IDs, timestamps, playback offsets and durations in milliseconds, sources, speakers, actors, tags and dialogue. Potential spreadsheet formulas have a leading apostrophe. |
+| **Export Audio** | A mixed WAV of the full recording, selected clips or a named chapter. |
+
+**Export Audio** offers three ways to choose the span.
+
+- **Full recording** uses one session. Select a specific session in the picker first.
+- **Selected clips** uses entries selected with Shift-click, or a selected segment in the waveform when no entries are selected. One clip produces a WAV. Multiple clips produce a ZIP of individual WAVs. For older entries without a duration, clips run up to five seconds or until the next entry from that source.
+- Choose a **Chapter** by name to start at its marker and stop at the next chapter or the recording’s end. Scenes don’t interrupt chapters. Add chapter markers under **Curate**.
+
+**Before sharing audio**, finish recording and let pending writes complete. Binning transcript entries leaves the original sound intact. Audio exports can include hidden conversations or other voices speaking at the same time. An HTML page with audio contains the complete referenced recordings as embedded MP3s. For long campaigns, export one session at a time to keep the page within browser memory limits.
 
 ## Obsidian notes when emptying the Bin
 
@@ -20,11 +42,23 @@ In the GPUI desktop, open **Bin → Empty** in a campaign with a linked vault. C
 
 Power Word Quill checks the session UUID in Markdown frontmatter under `Power Word Quill/Sessions/`, the legacy `Call Notes/Sessions/` and `Player Notes/Sessions/`. Files without a matching ID stay in place. Duplicate matches or an existing archive destination stop the operation. Choose **Keep** or resolve the conflict and retry. Archive preserves the file contents exactly, so embedded links to the old locations may need updating. The vault index skips `Archived/`.
 
+## Share one session in a browser
+
+1. Select one finished session. Choose **Export → Open in Browser → Transcript only** to open it on this computer. Choose **Transcript with audio** if you want clickable timestamps with playback. The browser opens immediately. You can read the first entries and play shared audio while the rest loads. Current recordings stream on demand. Older recordings may need time to decode on the first play.
+2. To share with other devices, choose **Open in Browser → Local network** and select a transcript option there. Click **Copy link** and send it privately. Keep PWQ running with that session selected. **Open in Browser** reopens the same link.
+3. Use the [browser editor](../development/browser.md) for [Advanced Search](search.md#search-in-a-browser), confidence and editing. Editing unlocks when the full transcript arrives. Keep the share running for searches, the first edit, **Confidence** and **Save copy**. Saving downloads an independent JSONL file with your edits and available word timings. If timing data is unavailable, you can choose to save without it.
+4. Click **Stop sharing** to revoke the link. Starting a new share, switching sessions or campaigns, or closing PWQ also stops the server. Recipients can still have loaded or downloaded copies.
+
+The editor shows a snapshot of the session when sharing began. It includes current entries and excludes the Bin and previous revisions. Search filters do not restrict it. Restart sharing to reflect subsequent changes. The transcript limit is 32 MiB. Audio streams separately and includes complete referenced recordings, including speech that you hid in the transcript.
+
+!!! warning "Use a trusted network"
+    Local network sharing uses unencrypted HTTP. Anyone who obtains the link and can reach this computer can access the session. Use it only on a trusted private network. Avoid public Wi-Fi and port forwarding. VPNs, firewalls and Wi-Fi client isolation can prevent another device from connecting.
+
 ## Transfer sessions between computers
 
 1. Finish recording and let pending JSONL writes complete. Choose one session or **All sessions** in the campaign.
-2. Open **Transcript actions (…)** beside **Follow live**. Choose **Export to ZIP**.
-3. Send the intact ZIP to the other computer. In the same menu on that computer, choose **Import from ZIP** and select the file. No existing campaign is required.
+2. Choose **Export → Export to ZIP**.
+3. Send the intact ZIP to the other computer. On that computer, choose **Transcript actions (…) → Import from ZIP** and select the file. No existing campaign is required.
 
 Power Word Quill opens a new campaign under the configured transcript folder. If the name is taken, the new copy gets a suffix such as ` (2)`. Importing again keeps both copies, including edits made on the destination computer.
 

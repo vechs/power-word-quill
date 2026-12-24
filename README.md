@@ -46,7 +46,7 @@ For a one-line aside, **double-click the text or click the pencil**. Change the 
 
 ### Check a questionable line
 
-The [Review Queue](docs/guide/review.md) brings [flagged passages and their audio](docs/images/review.png) together. Replay a line, run Rewhisper with nearby context or edit it yourself. Suggested changes wait for your approval.
+The [Review Queue](docs/guide/review.md) brings [flagged passages and their audio](docs/images/review.png) together. Sort by confidence, replay a line or click an underlined word to see alternatives from Whisper. Run Rewhisper with nearby context or edit the passage yourself. Suggested changes wait for your approval.
 
 ### Play around one table
 
@@ -62,9 +62,11 @@ Switch between light and dark, [pick a theme](docs/images/themes.png) or create 
 
 - [Obsidian](docs/assistant/obsidian.md) keeps generated recaps separate from player notes in a campaign vault.
 - [Foundry VTT 14](docs/foundry/index.md) adds player-visible rolls, chat and encounter markers to the timeline through the optional [connector and relay](https://github.com/vechs/power-word-quill-connector).
-- [Export and import](docs/guide/library.md) a session ZIP with recordings, or export Markdown. Other tools can follow the [live JSONL feed](docs/reference/feed.md).
+- [Export and import](docs/guide/library.md) a session ZIP with recordings. [Share a session in the browser](docs/guide/library.md#share-one-session-in-a-browser) on this computer or a trusted local network. Export searchable offline HTML with optional audio, subtitles, print-ready PDF, Markdown, plain text, CSV or individual audio clips and chapters. Other tools can follow the [live JSONL feed](docs/reference/feed.md).
 
 ## Build
+
+For the experimental [GPUI browser editor](docs/development/browser.md), run `nix develop . --command ./scripts/build.sh web` on Linux or Apple Silicon macOS, or follow the guide for rustup. Open a local session feed, attach audio and save edits to a copy. Recording and transcription require the desktop app.
 
 Run these Bash commands at the repository root. Use a path without spaces on macOS and Linux. The first build downloads the pinned dependencies and English Whisper model. Optimized archives and SHA-256 checksums go to `dist/`.
 

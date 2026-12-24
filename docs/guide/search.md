@@ -74,6 +74,14 @@ In **All sessions**, each entry uses its own session’s cast. A character in **
 
 Filter names and fixed values use the same English keywords in every interface language. To search for literal text that looks like a filter, put the entire phrase in double quotes.
 
+## Search in a browser
+
+Choose [Open in Browser](library.md#share-one-session-in-a-browser) to use these filters on one shared session. For example, try `speaker:@gm tag:(ic narration) -has:highlight`. The **Classification** dropdown further narrows the results. Type `?` to explore fields, or type a field such as `actor:` and pick a suggestion. Press **Enter** to check an unfinished expression. While typing, the previous results stay visible until the new query is valid.
+
+Keep PWQ running for the first search involving campaign data. The browser checks names against the shared session’s visible speakers and actors. It searches only matching **active** reference titles and headings. A named search on the desktop can also find inactive documents. **Save copy** contains the transcript and edits. To search campaign lists, reviews, notes and markers again, reopen the session from PWQ.
+
+When using **Open JSONL** independently, you can search the fields present in the file, including dialogue, names, classifications and available confidence scores. When a filter needs missing campaign information, the browser explains how to open the full session.
+
 ## Saved searches
 
 Open the bookmark dropdown at the right of Find. Choose **Save current search** to keep the query in this campaign. Selecting a saved query runs it against your current session selection. The examples in an empty menu are suggestions. Choose an example and save it to keep it.
