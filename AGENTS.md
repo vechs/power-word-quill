@@ -89,6 +89,7 @@ Preserve the existing settings and campaign paths, ZIP index, legacy vault marke
     <session-UUID>.jsonl                 public live feed
     .callnotes/
       .foundry.json                      device-local relay URL, token and event exclusions
+      campaign.sqlite3                   disposable per-campaign index
       actors.json
       Cast.json                          named groups and casts keyed by session UUID
       References.json
@@ -99,6 +100,10 @@ Preserve the existing settings and campaign paths, ZIP index, legacy vault marke
 ```
 
 The private archive reconstructs entries from legacy transcript files and the session journal, replaying corrections by line UUID. The public JSONL file is an output for consumers. Never rebuild the UI by concatenating those two sources. Preserve Swift-compatible archive dates in seconds since 2001-01-01 UTC, camelCase field names, UUIDs and UTF-16 highlight ranges.
+
+Use `crates/quill_core/src/storage/` for the disposable SQLite projection. Session JSONL and the original JSON sidecars remain authoritative. Preserve the public writer and never read the public feed into the index. Keep caches out of transfers. Every indexed application read needs a replay fallback. Bump the schema version on incompatible changes. Test cold creation, warm opens, a changed prefix, partial tails, manual anchors, merges, Bin membership, lock contention and index loss against direct replay. Use the [synthetic archive benchmark](docs/development/testing.md#compare-archive-reads) to separate cold build, complete reads, bounded pages and search.
+
+The desktop streams compact pages into the resident timeline. Resolve lazy words with `Library::timed_line` before audio edits or word-level seeking. Invalidate affected session revisions when the in-memory view changes. Apply FTS candidates only to matching revision snapshots, run the Rust matcher for final results and preserve chapter and merge context. Keep background feed discovery read-only and recheck on the serialized publisher path. Never hold an index snapshot across UI waits, network requests or recording.
 
 Keep these three kinds of ordering distinct.
 

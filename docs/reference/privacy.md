@@ -6,6 +6,7 @@ Tell everyone before a sound check or recording. Agree on whether the group want
 | --- | --- |
 | Capture, Whisper, speaker detection | The app processes speech and on-screen indicators locally. Captured frames are processed in memory. Recordings and campaign history remain on disk. |
 | Ignore a Discord name | Matching speech can be excluded from attribution and text. Anyone audible on the Discord track can still be heard on playback and export. |
+| [Campaign index](storage.md#campaign-index) | SQLite stores a local copy of transcript content, including binned text. Your file sync or backup service may copy it. |
 | Local review and chapters | These work offline. Rewhisper runs on the saved clip. |
 | [Assistant](../assistant/overview.md) | Ask and model review share context with your chosen provider. Check the session scope, reference switch and tool limit first. A [local server](../assistant/local.md) controls its own logging and forwarding. |
 | [MCP](../assistant/mcp.md) | A trusted external client with the bearer token can access campaign-wide data and may forward it. Stop the server to revoke access. |

@@ -24,6 +24,7 @@ The default root is the platform Documents directory followed by `Transcripts`. 
     .callnotes/
       .foundry.json                      device-local relay URL, token and event exclusions
       room-layout.json                  device-local table and seat calibration
+      campaign.sqlite3                   rebuildable local index
       actors.json
       Cast.json                          named groups and casts keyed by session UUID
       References.json
@@ -33,6 +34,14 @@ The default root is the platform Documents directory followed by `Transcripts`. 
       Bin/                               recoverable session packages
       SharedAudio/<UUID>.session/        audio retained for surviving text-only merges
 ```
+
+## Campaign index
+
+Opening a campaign builds a local SQLite index in `.callnotes/campaign.sqlite3`. It contains transcript text, word timings, search data and session metadata, including highlights and Bin membership. Audio stays in the session packages. Large campaigns may take a few seconds to index the first time. Allow extra disk space for the index and temporary SQLite files. The [synthetic benchmark](../development/testing.md#compare-archive-reads) used about as much space for the index as for the private journals.
+
+Power Word Quill checks for changed files when opening an index. It verifies the previous journal prefix before applying an append. A rewrite, split or merge can require replaying that session. The original private journals, legacy transcripts and JSON metadata remain the source of truth. The app can read them directly if the index is unavailable. Other programs can continue following the public JSONL feed.
+
+To force a rebuild, quit all copies of Power Word Quill, move only `.callnotes/campaign.sqlite3` out of the campaign and reopen it. Leave the session packages, JSON files and public feeds in place. The app can also move a corrupt database aside as `campaign-<UUID>.invalid`. Treat both files as private. They can contain earlier versions of text. Exclude them from synchronisation and backups if you want to avoid copying redundant transcript data. Session ZIPs omit them automatically.
 
 ## Session packages
 
