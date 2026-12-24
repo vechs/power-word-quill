@@ -33,10 +33,26 @@ Add `--stress` to simulate losing the cache and rebuilding at 1, 10, 100 and 200
 
 Compare **raw** (direct journal replay) with **full** (indexed retrieval with all word timings). Both reconstruct the complete archive. **Cold** builds a new index and reads the first 100 compact rows once. The other modes report the median of three reads with fresh connections. Linux and macOS also report peak process memory for each mode.
 
-- **Page** reads the first 100 compact rows. **Stream** consumes the entire archive in 512-row pages and discards each page. The desktop retains typed rows for the timeline, so its total memory use will be higher.
+- **Page** reads the first 100 compact rows. **Stream** consumes the entire archive in 512-row pages and discards each page. Use the desktop benchmark below to include the navigation directory and page cache.
 - **Edit** times refreshing one session and reading its last line after a new correction has been appended. **Search** finds the one edited line through the trigram index across the whole campaign.
 
 These measurements exclude rendering, recording recovery, feed verification and provider calls. The search measurement covers candidate retrieval. The desktop still validates matches against the active search, references and visible rows.
+
+## Measure desktop paging
+
+Run this from the workspace root with the desktop build dependencies installed.
+
+```sh
+python3 scripts/benchmark-desktop.py
+```
+
+The script creates synthetic campaigns of 5, 50 and 200 sessions with 1,000 lines and 100 corrections per session. It warms the index in a separate process and reports medians from three fresh desktop test processes per size. Use `--release` for an optimised build or `--binary PATH` to reuse a desktop test executable containing the benchmark. Compare like build profiles on the same machine.
+
+- **Preview** measures when the first page becomes available. **Open time** includes building the navigation directory and grouping the All Sessions timeline.
+- **Page** measures fetching and caching a page by ID over eight jumps. The test checks that each requested page reaches the cache and that at most 2,560 archived rows remain resident.
+- **Peak RSS** on macOS and Linux covers the entire test process, including jumps. Navigation metadata still grows with the archive.
+
+This measures desktop data handling. It excludes drawing the window, playing audio, opening the Bin and building the initial index.
 
 ## Verify microphone capture
 

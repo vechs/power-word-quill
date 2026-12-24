@@ -41,6 +41,10 @@ Opening a campaign builds a local SQLite index in `.callnotes/campaign.sqlite3`.
 
 Power Word Quill checks for changed files when opening an index. It verifies the previous journal prefix before applying an append. A rewrite, split or merge can require replaying that session. The original private journals, legacy transcripts and JSON metadata remain the source of truth. The app can read them directly if the index is unavailable. Other programs can continue following the public JSONL feed.
 
+For large campaigns the desktop can show a read-only preview while it prepares a directory of row IDs, turn boundaries and playback positions. Scrolling loads transcript text in pages of 512 rows and prefetches neighbouring pages. The timeline and Review Queue share up to five cached pages. Live lines are kept separately. Opening the Bin loads deleted entries on demand.
+
+The directory grows with the number of entries. Bulk operations such as exports and direct archive recovery can temporarily use more memory. The first open of an older index adds navigation indexes in place. No session files need conversion.
+
 To force a rebuild, quit all copies of Power Word Quill, move only `.callnotes/campaign.sqlite3` out of the campaign and reopen it. Leave the session packages, JSON files and public feeds in place. The app can also move a corrupt database aside as `campaign-<UUID>.invalid`. Treat both files as private. They can contain earlier versions of text. Exclude them from synchronisation and backups if you want to avoid copying redundant transcript data. Session ZIPs omit them automatically.
 
 ## Session packages
