@@ -2,20 +2,114 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 mod segments;
+mod speakers;
 use segments::Segments;
 pub use segments::{pending, recover};
+pub use speakers::{speaker_tracks, SpeakerTrack};
 
 const RATE: u32 = 16_000;
 const BLOCK: i64 = 1_600;
 
-/// Checkpoints sample-aligned microphone and optional Discord audio.
+type Channel = [f32; BLOCK as usize];
+
+// Keep the common microphone + screen-share path compact. An inactive
+// participant occupies no sample buffer while waiting for late packets.
+struct Block {
+    primary: [Channel; 2],
+    speakers: BTreeMap<usize, Box<Channel>>,
+}
+
+impl Block {
+    fn new() -> Self {
+        Self {
+            primary: [[0.; BLOCK as usize]; 2],
+            speakers: BTreeMap::new(),
+        }
+    }
+
+    fn channel(&mut self, source: usize) -> &mut Channel {
+        if source < 2 {
+            &mut self.primary[source]
+        } else {
+            self.speakers
+                .entry(source)
+                .or_insert_with(|| Box::new([0.; BLOCK as usize]))
+        }
+    }
+
+    fn interleave(&mut self, bytes: &mut [u8], stride: usize) {
+        // A speaker contributes once to the compatibility mix. Sum in f32
+        // before clipping, while retaining each unchanged isolated channel.
+        for (source, samples) in &self.speakers {
+            for ((frame, total), sample) in bytes
+                .chunks_exact_mut(stride)
+                .zip(&mut self.primary[1])
+                .zip(samples.iter())
+            {
+                *total += sample;
+                frame[source * 2..source * 2 + 2].copy_from_slice(&pcm(*sample));
+            }
+        }
+        for (index, frame) in bytes.chunks_exact_mut(stride).enumerate() {
+            for (output, samples) in frame.as_chunks_mut::<2>().0.iter_mut().zip(&self.primary) {
+                *output = pcm(samples[index]);
+            }
+        }
+    }
+}
+
+fn pcm(sample: f32) -> [u8; 2] {
+    ((sample.clamp(-1., 1.) * f32::from(i16::MAX)).round() as i16).to_le_bytes()
+}
+
+/// A physical capture input or an already identified remote audio stream.
+/// Only a provider with separate audio for each participant may supply a
+/// speaker stream. A speaking indicator on mixed playback is insufficient.
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Input {
+    /// Local raw microphone array after spatial processing.
+    Array,
+    /// Local microphone.
+    Microphone,
+    /// Shared remote playback, attributed from the captured window.
+    Discord,
+    /// A stable recording identity and the campaign label at capture time.
+    Speaker(Uuid, std::sync::Arc<str>),
+}
+
+impl std::fmt::Debug for Input {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl Input {
+    /// Whether this source feeds the local microphone channel.
+    pub fn mic(&self) -> bool {
+        matches!(self, Self::Microphone | Self::Array)
+    }
+
+    /// Existing transcript source category, independent of speaker identity.
+    pub fn name(&self) -> &'static str {
+        if self.mic() {
+            "Microphone"
+        } else {
+            "Discord"
+        }
+    }
+}
+
+/// Checkpoints a microphone, optional combined remote audio and independent speakers.
 pub struct Recorder {
     path: PathBuf,
     segments: Option<Segments>,
     host_start: f64,
-    blocks: BTreeMap<i64, [[f32; BLOCK as usize]; 2]>,
-    source_ends: [Option<i64>; 2],
+    blocks: BTreeMap<i64, Block>,
+    speaker_ids: BTreeMap<Uuid, usize>,
+    source_ends: Vec<Option<i64>>,
+    pcm: Vec<u8>,
     written: i64,
     end: i64,
 }
@@ -45,7 +139,9 @@ impl Recorder {
             path,
             host_start,
             blocks: BTreeMap::new(),
-            source_ends: [None; 2],
+            speaker_ids: BTreeMap::new(),
+            source_ends: vec![None; 2],
+            pcm: Vec::new(),
             written: 0,
             end: 0,
         })
@@ -67,12 +163,82 @@ impl Recorder {
         self.source_frame(0, host_time).max(0) as u64
     }
 
-    /// Queue mono 16 kHz samples for one source at the given host time in seconds.
+    /// Number of private speaker tracks, including currently silent sources.
+    pub fn speaker_count(&self) -> usize {
+        self.speaker_ids.len()
+    }
+
+    /// Route a 16 kHz capture block using the pause-adjusted recording clock.
+    ///
+    /// # Errors
+    /// Rejects invalid or conflicting speaker inputs, as in [Self::ingest_speaker].
+    pub fn record(&mut self, source: &Input, samples: &[f32], host_time: f64) -> io::Result<()> {
+        match source {
+            Input::Speaker(id, label) => self.ingest_speaker(*id, label, samples, host_time),
+            input => {
+                self.ingest(samples, input.mic(), host_time);
+                Ok(())
+            }
+        }
+    }
+
+    /// Queue mono 16 kHz microphone or already mixed remote samples.
+    /// Times are in seconds on the common clock with pauses removed.
     pub fn ingest(&mut self, input: &[f32], microphone: bool, host_time: f64) {
         if !host_time.is_finite() {
             return;
         }
-        let source = if microphone { 0 } else { 1 };
+        self.ingest_channel(input, usize::from(!microphone), host_time);
+    }
+
+    /// Add a mono 16 kHz stream to both a private speaker track and the
+    /// combined remote channel. Give each independent source a stable ID.
+    /// Pass the same pause-adjusted host times used for [Self::ingest].
+    /// Do not feed the same audio to the combined channel again.
+    ///
+    /// # Errors
+    /// Rejects invalid IDs, empty names, changes of identity on a stream,
+    /// invalid timestamps, solo sessions and completed recordings.
+    pub fn ingest_speaker(
+        &mut self,
+        id: Uuid,
+        speaker: &str,
+        input: &[f32],
+        host_time: f64,
+    ) -> io::Result<()> {
+        if !host_time.is_finite() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let end = self.frame_at(host_time).saturating_add(input.len() as i64);
+        let segments = self
+            .segments
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Recording has ended"))?;
+        if input.is_empty() {
+            return Ok(());
+        }
+        let speaker = speaker.trim();
+        let source = if let Some(&source) = self.speaker_ids.get(&id) {
+            if segments.speaker(source) != speaker {
+                return Err(io::Error::other("Speaker stream already assigned"));
+            }
+            source
+        } else {
+            // Do not create an empty stem for a late packet whose entire
+            // window was committed before this input became available.
+            if end <= self.written {
+                return Ok(());
+            }
+            let source = segments.register(id, speaker, self.written as u64)?;
+            self.speaker_ids.insert(id, source);
+            self.source_ends.push(None);
+            source
+        };
+        self.ingest_channel(input, source, host_time);
+        Ok(())
+    }
+
+    fn ingest_channel(&mut self, input: &[f32], source: usize, host_time: f64) {
         let start = self.source_frame(source, host_time);
         let end = start.saturating_add(input.len() as i64);
         let mut position = start
@@ -89,14 +255,10 @@ impl Recorder {
             let block = self
                 .blocks
                 .entry(position / BLOCK)
-                .or_insert([[0.0; BLOCK as usize]; 2]);
+                .or_insert_with(Block::new);
             let from = (position - start) as usize;
-            for (output, sample) in block[source][offset as usize..(offset + count) as usize]
-                .iter_mut()
-                .zip(&input[from..from + count as usize])
-            {
-                *output = *sample;
-            }
+            block.channel(source)[offset as usize..(offset + count) as usize]
+                .copy_from_slice(&input[from..from + count as usize]);
             position += count;
         }
     }
@@ -106,21 +268,13 @@ impl Recorder {
             .segments
             .as_mut()
             .ok_or_else(|| io::Error::other("Recording has ended"))?;
-        let samples = self.blocks.get(&(self.written / BLOCK));
-        let mut bytes = [0; 4 * BLOCK as usize];
         let stride = 2 * segments.channels();
-        let bytes = &mut bytes[..count as usize * stride];
-        if let Some(samples) = samples {
-            for (index, frame) in bytes.chunks_exact_mut(stride).enumerate() {
-                for (pcm, channel) in frame.as_chunks_mut::<2>().0.iter_mut().zip(samples) {
-                    let value =
-                        (channel[index].clamp(-1., 1.) * f32::from(i16::MAX)).round() as i16;
-                    pcm.copy_from_slice(&value.to_le_bytes());
-                }
-            }
+        self.pcm.clear();
+        self.pcm.resize(count as usize * stride, 0);
+        if let Some(mut samples) = self.blocks.remove(&(self.written / BLOCK)) {
+            samples.interleave(&mut self.pcm, stride);
         }
-        segments.append(bytes)?;
-        self.blocks.remove(&(self.written / BLOCK));
+        segments.append(&self.pcm)?;
         self.written += count;
         Ok(())
     }
@@ -346,6 +500,8 @@ pub fn merge_tracks(mix: &Path, parts: &[(PathBuf, u64)]) -> io::Result<bool> {
     }
     if solo {
         mark_solo(mix)?;
+    } else {
+        speakers::merge(mix, parts, total)?;
     }
     Ok(true)
 }

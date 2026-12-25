@@ -2,13 +2,13 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[cfg(feature = "whisper")]
-use crate::{
-    invalid,
-    whisper::{Acceleration, Whisper},
-    StorageResult,
-};
+use crate::whisper::{Acceleration, Whisper};
+#[cfg(any(feature = "whisper", test))]
+use crate::{invalid, StorageResult};
 #[cfg(feature = "whisper")]
-use std::{ffi::CString, path::Path, process::Command};
+use std::ffi::CString;
+#[cfg(any(feature = "whisper", test))]
+use std::{path::Path, process::Command};
 
 /// Maximum written context on either side of a clip in seconds.
 pub const CONTEXT_SECONDS: f64 = 60.;
@@ -18,7 +18,7 @@ const CONTEXT_CHARACTERS: usize = 4_096;
 /// Recording segment and context for a second transcription.
 #[derive(Deserialize)]
 pub struct Clip {
-    /// Current speaker for local table overlap separation.
+    /// Current speaker for an isolated remote track or local table overlap separation.
     #[serde(default)]
     pub speaker: String,
     /// Path to the session mix.
@@ -220,7 +220,7 @@ fn read_track(
     Ok(decode_pcm(&bytes))
 }
 
-#[cfg(feature = "whisper")]
+#[cfg(any(feature = "whisper", test))]
 fn read_samples(
     mut ffmpeg: Command,
     path: &Path,
@@ -291,29 +291,45 @@ pub fn review(
     review_with(ffmpeg, &mut whisper, clip, review_gap, Default::default())
 }
 
-/// Reuse an already-loaded model across multiple review clips. Each pass
-/// still receives only the context associated with its own clip.
-///
-/// # Errors
-/// Returns an error when the target recording cannot be decoded or none of
-/// the passes produces reliable speech.
-#[cfg(feature = "whisper")]
-pub fn review_with(
+// The label is the only identity on legacy clips. A rename, collision,
+// missing file or silence at this waypoint must leave the shared track usable.
+#[cfg(any(feature = "whisper", test))]
+fn remote_stem(clip: &Clip, duration: f64) -> Option<Vec<f32>> {
+    if clip.microphone != Some(false) || clip.speaker.is_empty() {
+        return None;
+    }
+    let mut matches = crate::recording::speaker_tracks(&clip.recording)
+        .ok()?
+        .into_iter()
+        .filter(|track| track.speaker == clip.speaker);
+    let track = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    let (mut file, bytes) = crate::recording::open_mono(&track.path).ok()?;
+    let samples = read_track(&mut file, bytes, clip.offset, duration).ok()?;
+    samples
+        .iter()
+        .any(|sample| *sample != 0.)
+        .then_some(samples)
+}
+
+#[cfg(any(feature = "whisper", test))]
+fn review_audio(
     mut ffmpeg: impl FnMut() -> Command,
-    whisper: &mut Whisper,
     clip: &Clip,
+    duration: f64,
     review_gap: bool,
     processing: crate::processing::Channels,
-) -> StorageResult<Review> {
+) -> StorageResult<(Vec<f32>, Vec<f32>)> {
     if !clip.offset.is_finite() || clip.offset < 0. {
         return Err(invalid("This entry has an invalid recording offset."));
     }
-    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
     // Isolate the known input for this phrase. A following gap can contain
     // someone else, so keep scanning the complete mix for recovery drafts.
-    let mut isolated = Vec::new();
-    let mut have_source = false;
-    if let Some(microphone) = clip.microphone {
+    let mut isolated = remote_stem(clip, duration).unwrap_or_default();
+    let mut have_source = !isolated.is_empty();
+    if let Some(microphone) = clip.microphone.filter(|_| !have_source) {
         if let Ok(Some((mut tracks, size))) = crate::recording::open_tracks(&clip.recording) {
             isolated = read_track(
                 &mut tracks[usize::from(!microphone)],
@@ -385,6 +401,25 @@ pub fn review_with(
             "There is no audible recording at this entry’s timestamp.",
         ));
     }
+    Ok((audio, gap_audio))
+}
+
+/// Reuse an already-loaded model across multiple review clips. Each pass
+/// still receives only the context associated with its own clip.
+///
+/// # Errors
+/// Returns an error when the target recording cannot be decoded or none of
+/// the passes produces reliable speech.
+#[cfg(feature = "whisper")]
+pub fn review_with(
+    ffmpeg: impl FnMut() -> Command,
+    whisper: &mut Whisper,
+    clip: &Clip,
+    review_gap: bool,
+    processing: crate::processing::Channels,
+) -> StorageResult<Review> {
+    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
+    let (audio, gap_audio) = review_audio(ffmpeg, clip, duration, review_gap, processing)?;
     let (text, words) = transcribe(whisper, &audio, &clip.context)?
         .map(|pass| (Some(pass.text), pass.words))
         .unwrap_or_default();
@@ -646,6 +681,69 @@ mod tests {
         let remote = read_track(&mut tracks[1], bytes, 0., 0.01)?;
         assert_eq!(mic, vec![0.5; 320]);
         assert_eq!(remote, vec![-0.5; 160]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_remote_stem_is_used_only_for_the_target_and_only_when_unambiguous() -> StorageResult<()> {
+        let folder = tempfile::tempdir()?;
+        let stem = folder.path().join("recording.wav");
+        let mut recorder = crate::recording::Recorder::new(stem.clone(), 0.)?;
+        let river = uuid::Uuid::new_v4();
+        recorder.ingest(&[0.125; 16_000], true, 0.);
+        recorder.ingest_speaker(river, "River", &[0.25; 1_600], 0.1)?;
+        // These independent inputs share a label and must never be guessed apart.
+        for _ in 0..2 {
+            recorder.ingest_speaker(uuid::Uuid::new_v4(), "Sky", &[0.0625; 16_000], 0.)?;
+        }
+        recorder.finish()?;
+        let mut clip = Clip {
+            speaker: "River".into(),
+            recording: crate::recording::track_paths(&stem)[0].clone(),
+            microphone: Some(false),
+            offset: 0.1,
+            duration_ms: Some(100),
+            seconds_to_next: Some(0.9),
+            context: vec![],
+        };
+        let read = |target: &Clip| {
+            review_audio(
+                || panic!("native tracks require no FFmpeg"),
+                target,
+                0.1,
+                true,
+                Default::default(),
+            )
+        };
+        let check = |samples: &[f32], frames, level: f32| {
+            assert_eq!(samples.len(), frames);
+            for &sample in samples {
+                assert!((sample - level).abs() < 1. / 32_768., "{sample} != {level}");
+            }
+        };
+        let (target, gap) = read(&clip)?;
+        check(&target, 1_600, 0.25);
+        // River has stopped speaking. Gap recovery still hears both the mic
+        // and the other speakers at the ordinary 70% playback gains.
+        check(&gap, 12_800, 0.7 * (0.125 + 0.125));
+        clip.microphone = Some(true);
+        check(&read(&clip)?.0, 1_600, 0.125);
+        clip.microphone = None;
+        check(&read(&clip)?.0, 1_600, 0.7 * (0.125 + 0.375));
+        clip.microphone = Some(false);
+        clip.offset = 0.;
+        check(&read(&clip)?.0, 1_600, 0.125); // Silent stem at this offset.
+        clip.offset = 0.1;
+        for name in ["Sky", "river", "Renamed", ""] {
+            clip.speaker = name.into();
+            check(&read(&clip)?.0, 1_600, 0.375);
+        }
+        clip.speaker = "River".into();
+        let path = stem.with_extension(format!("speaker-{river}.wav"));
+        std::fs::write(&path, b"truncated")?;
+        check(&read(&clip)?.0, 1_600, 0.375);
+        std::fs::remove_file(path)?;
+        check(&read(&clip)?.0, 1_600, 0.375);
         Ok(())
     }
 

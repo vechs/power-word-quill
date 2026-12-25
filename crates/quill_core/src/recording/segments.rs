@@ -1,13 +1,17 @@
 //! Each file contains 5 minutes of interleaved s16le PCM (mono for solo).
 //! A single write order makes a torn tail recoverable to the last whole frame.
-use super::{track_paths, wav_header, RATE};
+use super::{
+    speakers::{self, Speaker},
+    track_paths, wav_header, RATE,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, TryLockError},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
+use uuid::Uuid;
 
 const FRAMES: u64 = RATE as u64 * 300;
 const MANIFEST: &str = "recording-manifest.json";
@@ -21,6 +25,106 @@ struct Manifest {
     solo: bool,
     sealed: u64,
     published_frames: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    streams: Vec<Stream>,
+}
+
+// A v2 checkpoint records exactly where each channel joins the interleaved
+// stream. Previous five-minute parts never have to be rewritten or padded.
+#[derive(Serialize, Deserialize)]
+struct Stream {
+    first_frame: u64,
+    #[serde(flatten)]
+    source: Speaker,
+}
+
+impl Manifest {
+    fn validate(&self) -> io::Result<()> {
+        let expected_version = if self.streams.is_empty() { 1 } else { 2 };
+        if self.sealed > 1_000_000 || self.version != expected_version {
+            return Err(io::Error::other("Invalid audio checkpoint"));
+        }
+        let max = (self.sealed + 1) * FRAMES;
+        let mut previous = 0;
+        let mut seen = std::collections::BTreeSet::new();
+        for stream in &self.streams {
+            stream.source.validate()?;
+            if self.solo
+                || !seen.insert(stream.source.id)
+                || stream.first_frame < previous
+                || stream.first_frame > max
+                || !stream.first_frame.is_multiple_of(super::BLOCK as u64)
+            {
+                return Err(io::Error::other("Invalid speaker checkpoint"));
+            }
+            previous = stream.first_frame;
+        }
+        if self
+            .published_frames
+            .is_some_and(|end| end < previous.max(self.sealed * FRAMES) || end > max)
+        {
+            return Err(io::Error::other("Invalid published recording length"));
+        }
+        Ok(())
+    }
+
+    fn primary(&self) -> usize {
+        if self.solo {
+            1
+        } else {
+            2
+        }
+    }
+
+    fn bytes(&self, start: u64, end: u64) -> u64 {
+        let primary = (end - start) * self.primary() as u64;
+        let extra: u64 = self
+            .streams
+            .iter()
+            .map(|stream| end.saturating_sub(stream.first_frame.max(start)))
+            .sum();
+        (primary + extra) * 2
+    }
+
+    fn tail_frames(&self, length: u64) -> io::Result<u64> {
+        let start = self.sealed * FRAMES;
+        let last = self
+            .streams
+            .last()
+            .map_or(start, |stream| start.max(stream.first_frame));
+        let prefix = self.bytes(start, last);
+        if length < prefix || length > self.bytes(start, start + FRAMES) {
+            return Err(io::Error::other("Invalid audio tail"));
+        }
+        // Only the last layout may have a torn final frame.
+        let stride = 2 * (self.primary() + self.streams.len()) as u64;
+        Ok(last - start + (length - prefix) / stride)
+    }
+
+    fn split_part(
+        &self,
+        input: &mut File,
+        mut start: u64,
+        end: u64,
+        outputs: &mut [NamedTempFile],
+    ) -> io::Result<()> {
+        while start < end {
+            let active = self
+                .streams
+                .partition_point(|stream| stream.first_frame <= start);
+            let next = self
+                .streams
+                .get(active)
+                .map_or(end, |stream| stream.first_frame.min(end));
+            split(
+                input,
+                (next - start) as usize,
+                &mut outputs[..self.primary() + active],
+            )?;
+            start = next;
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct Segments {
@@ -30,6 +134,11 @@ pub(super) struct Segments {
     active: Option<File>,
     frames: u64,
     failed: bool,
+    layout_changed: bool,
+}
+
+pub(super) fn staging(dir: &Path) -> io::Result<NamedTempFile> {
+    tempfile::Builder::new().prefix(STAGING).tempfile_in(dir)
 }
 
 fn part(dir: &Path, index: u64) -> PathBuf {
@@ -70,10 +179,12 @@ impl Segments {
                 solo,
                 sealed: 0,
                 published_frames: None,
+                streams: Vec::new(),
             },
             active: None,
             frames: 0,
             failed: false,
+            layout_changed: false,
         };
         segments.checkpoint()?;
         sync_directory(package)?;
@@ -81,9 +192,7 @@ impl Segments {
     }
 
     fn checkpoint(&self) -> io::Result<()> {
-        let mut temp = tempfile::Builder::new()
-            .prefix(STAGING)
-            .tempfile_in(&self.dir)?;
+        let mut temp = staging(&self.dir)?;
         serde_json::to_writer(&mut temp, &self.state)?;
         temp.as_file().sync_all()?;
         temp.persist(self.dir.join(MANIFEST))?;
@@ -91,11 +200,35 @@ impl Segments {
     }
 
     pub(super) fn channels(&self) -> usize {
+        self.state.primary() + self.state.streams.len()
+    }
+
+    pub(super) fn speaker(&self, channel: usize) -> &str {
+        &self.state.streams[channel - 2].source.speaker
+    }
+
+    pub(super) fn register(
+        &mut self,
+        id: Uuid,
+        speaker: &str,
+        first_frame: u64,
+    ) -> io::Result<usize> {
         if self.state.solo {
-            1
-        } else {
-            2
+            return Err(io::Error::other("Cannot add a speaker to a solo recording"));
         }
+        let source = Speaker {
+            id,
+            speaker: speaker.to_owned(),
+        };
+        source.validate()?;
+        let channel = self.channels();
+        self.state.streams.push(Stream {
+            first_frame,
+            source,
+        });
+        self.state.version = 2;
+        self.layout_changed = true;
+        Ok(channel)
     }
 
     pub(super) fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -107,6 +240,13 @@ impl Segments {
             ));
         }
         self.failed = true;
+        if self.layout_changed {
+            // Persist the old stride's complete data first, then the new
+            // layout, before writing even one sample in the new stride.
+            self.sync()?;
+            self.checkpoint()?;
+            self.layout_changed = false;
+        }
         let frames = (bytes.len() / (self.channels() * 2)) as u64;
         if self.active.is_none() {
             self.active = Some(File::create_new(part(&self.dir, self.state.sealed))?);
@@ -140,27 +280,43 @@ impl Segments {
         }
         self.sync()?;
         self.active = None;
-        let channels = self.channels();
-        let stride = channels as u64 * 2;
+        self.state.validate()?;
         let tail = part(&self.dir, self.state.sealed);
-        let tail_frames = if tail.try_exists()? {
-            regular(&tail)?.metadata()?.len() / stride
-        } else {
+        let tail_frames = if self.state.published_frames.is_some() {
             0
+        } else {
+            let length = if tail.try_exists()? {
+                regular(&tail)?.metadata()?.len()
+            } else {
+                0
+            };
+            self.state.tail_frames(length)?
         };
-        // A full final part can exist before its checkpoint is published.
-        if tail_frames > FRAMES || self.state.sealed > 1_000_000 {
-            return Err(io::Error::other("Invalid audio checkpoint"));
-        }
         let frames = self.state.sealed * FRAMES + tail_frames;
-        let paths = track_paths(mix);
         if self.state.published_frames.is_none() && frames > 0 {
             let mut outputs = Vec::new();
-            for _ in 0..channels {
-                let mut file = tempfile::Builder::new()
-                    .prefix(STAGING)
-                    .tempfile_in(&self.dir)?;
-                file.write_all(&wav_header(frames * 2))?;
+            let header = wav_header(frames * 2);
+            let mut paths = track_paths(mix)
+                .into_iter()
+                .take(self.state.primary())
+                .collect::<Vec<_>>();
+            paths.extend(
+                self.state
+                    .streams
+                    .iter()
+                    .map(|stream| stream.source.path(mix)),
+            );
+            for channel in 0..self.channels() {
+                let mut file = staging(&self.dir)?;
+                file.write_all(&header)?;
+                if channel >= self.state.primary() {
+                    let first = self.state.streams[channel - self.state.primary()].first_frame;
+                    // Late joiners share the same clock, with sparse leading silence.
+                    file.seek(SeekFrom::Current((first * 2) as i64))?;
+                    if first == frames {
+                        file.as_file().set_len(header.len() as u64 + frames * 2)?;
+                    }
+                }
                 outputs.push(file);
             }
             for index in 0..=self.state.sealed {
@@ -173,14 +329,27 @@ impl Segments {
                     continue;
                 }
                 let mut file = regular(&part(&self.dir, index))?;
-                if index < self.state.sealed && file.metadata()?.len() != count * stride {
+                let start = index * FRAMES;
+                if index < self.state.sealed
+                    && file.metadata()?.len() != self.state.bytes(start, start + count)
+                {
                     return Err(io::Error::other("A sealed audio segment changed length"));
                 }
-                split(&mut file, count as usize, &mut outputs)?;
+                self.state
+                    .split_part(&mut file, start, start + count, &mut outputs)?;
             }
             for (output, path) in outputs.into_iter().zip(&paths) {
                 publish(output, path)?;
             }
+            speakers::publish_index(
+                mix,
+                &self.dir,
+                self.state
+                    .streams
+                    .iter()
+                    .map(|stream| stream.source.clone())
+                    .collect(),
+            )?;
             if self.state.solo {
                 super::mark_solo(mix)?;
             }
@@ -202,6 +371,17 @@ impl Segments {
             if bytes.is_none() || bytes != frames.checked_mul(2) {
                 return Err(io::Error::other("Missing or incomplete final audio"));
             }
+            let published = super::speaker_tracks(mix)?;
+            if published.len() != self.state.streams.len()
+                || published
+                    .iter()
+                    .zip(&self.state.streams)
+                    .any(|(track, stream)| {
+                        track.id != stream.source.id || track.speaker != stream.source.speaker
+                    })
+            {
+                return Err(io::Error::other("Missing or incomplete speaker tracks"));
+            }
         }
         for index in 0..=self.state.sealed {
             let path = part(&self.dir, index);
@@ -220,11 +400,11 @@ impl Segments {
 }
 
 fn split(input: &mut File, mut frames: usize, outputs: &mut [NamedTempFile]) -> io::Result<()> {
-    let mut bytes = vec![0; 64 * 1024];
-    let mut mono = vec![0; 32 * 1024];
     let stride = 2 * outputs.len();
+    let mut bytes = vec![0; (64 * 1024).max(stride)];
+    let mut mono = vec![0; 32 * 1024];
     while frames > 0 {
-        let chunk = frames.min(mono.len() / 2);
+        let chunk = frames.min(mono.len() / 2).min(bytes.len() / stride);
         let data = &mut bytes[..chunk * stride];
         input.read_exact(data)?;
         for (i, output) in outputs.iter_mut().enumerate() {
@@ -245,8 +425,7 @@ fn split(input: &mut File, mut frames: usize, outputs: &mut [NamedTempFile]) -> 
 
 // Restart after a crash between the two publishes. Never replace an
 // unrelated output or silently accept a file with merely the same size.
-fn publish(mut output: NamedTempFile, path: &Path) -> io::Result<()> {
-    use std::io::Seek;
+pub(super) fn publish(mut output: NamedTempFile, path: &Path) -> io::Result<()> {
     output.as_file().sync_all()?;
     if !path.try_exists()? {
         output.persist_noclobber(path)?;
@@ -318,9 +497,7 @@ pub fn recover(package: &Path) -> io::Result<bool> {
         return Ok(false);
     }
     let state: Manifest = serde_json::from_reader(regular(&dir.join(MANIFEST))?)?;
-    if state.version != 1 {
-        return Err(io::Error::other("Unknown audio checkpoint version"));
-    }
+    state.validate()?;
     for entry in fs::read_dir(&dir)? {
         let path = entry?.path();
         if path == dir.join(MANIFEST) {
@@ -343,6 +520,7 @@ pub fn recover(package: &Path) -> io::Result<bool> {
         active: None,
         frames: 0,
         failed: false,
+        layout_changed: false,
     }
     .finish(&package.join("recording.wav"))
 }

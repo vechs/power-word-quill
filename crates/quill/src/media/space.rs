@@ -29,8 +29,15 @@ fn available(path: &Path) -> Option<u64> {
     Some(bytes)
 }
 
-fn minutes(bytes: u64, seconds: f64, solo: bool, spatial: bool, deferred: bool) -> u64 {
-    let rate = if solo { 32_000 } else { 64_000 };
+fn minutes(
+    bytes: u64,
+    seconds: f64,
+    solo: bool,
+    spatial: bool,
+    deferred: bool,
+    speakers: usize,
+) -> u64 {
+    let rate = 32_000 * (if solo { 1 } else { 2 } + speakers as u64);
     // Current segments already occupy disk. Budget the final copy of those
     // samples, two copies of future samples and some room for metadata.
     // Deferred also spools gated f32 audio (twice the WAV byte rate).
@@ -46,8 +53,16 @@ pub(super) fn remaining(
     solo: bool,
     spatial: bool,
     deferred: bool,
+    speakers: usize,
 ) -> Option<u64> {
-    Some(minutes(available(path)?, seconds, solo, spatial, deferred))
+    Some(minutes(
+        available(path)?,
+        seconds,
+        solo,
+        spatial,
+        deferred,
+        speakers,
+    ))
 }
 
 #[cfg(test)]
@@ -55,10 +70,11 @@ mod tests {
     #[test]
     fn reserves_space_for_finalizing_existing_and_future_audio() {
         let free = (64 << 20) + 64_000 * 3600;
-        assert_eq!(super::minutes(free, 0., false, false, false), 30);
-        assert_eq!(super::minutes(free, 0., false, false, true), 15);
-        assert_eq!(super::minutes(free, 0., true, false, false), 60);
-        assert_eq!(super::minutes(free, 1800., false, false, false), 15);
-        assert_eq!(super::minutes(10, 43200., false, false, false), 0);
+        assert_eq!(super::minutes(free, 0., false, false, false, 0), 30);
+        assert_eq!(super::minutes(free, 0., false, false, false, 4), 10);
+        assert_eq!(super::minutes(free, 0., false, false, true, 0), 15);
+        assert_eq!(super::minutes(free, 0., true, false, false, 0), 60);
+        assert_eq!(super::minutes(free, 1800., false, false, false, 0), 15);
+        assert_eq!(super::minutes(10, 43200., false, false, false, 0), 0);
     }
 }

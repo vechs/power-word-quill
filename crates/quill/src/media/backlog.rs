@@ -110,7 +110,7 @@ impl Backlog {
         job: DecodeJob,
     ) {
         let at = job.1.metadata.time - job.3;
-        let source = job.0;
+        let source = job.0.name();
         let stalled = self.head.is_some();
         let result = self.push(job, folder).and_then(|()| match tx {
             Some(tx) => self.drain(tx, false),
@@ -119,13 +119,13 @@ impl Backlog {
         if let Err(error) = result {
             let _ = events.send(Event::Incident(Incident::new(
                 at,
-                format!("{} · {error}", source.name()),
+                format!("{source} · {error}"),
             )));
             let _ = events.send(Event::Warning(error.to_string()));
         } else if tx.is_some() && !stalled && self.head.is_some() {
             let _ = events.send(Event::Incident(Incident::new(
                 at,
-                format!("{} · Whisper backlog", source.name()),
+                format!("{source} · Whisper backlog"),
             )));
             let _ = events.send(Event::Status(
                 crate::i18n::tr(

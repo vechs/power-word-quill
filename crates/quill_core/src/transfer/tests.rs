@@ -191,7 +191,7 @@ fn event_feed_roundtrip_rejects_hidden_fields_and_event_edits() -> StorageResult
 #[test]
 fn generated_mix_only_lives_in_zip_and_sources_survive_roundtrip() -> StorageResult<()> {
     use crate::recording::{open_tracks, solo_bytes, track_paths, Recorder};
-    for solo in [false, true] {
+    for (solo, independent) in [(false, false), (true, false), (false, true)] {
         let root = tempfile::tempdir()?;
         let id = Uuid::new_v4();
         let campaign = campaigns::create(root.path(), "Test", "Local")?;
@@ -204,10 +204,18 @@ fn generated_mix_only_lives_in_zip_and_sources_survive_roundtrip() -> StorageRes
         fs::write(folder.join("room-layout.json"), b"private layout")?;
         let mut recorder = Recorder::start(path.clone(), 0., solo)?;
         recorder.ingest(&[0.5; 1600], true, 0.);
-        if !solo {
+        if independent {
+            for speaker in ["River", "Sky"] {
+                recorder.ingest_speaker(Uuid::new_v4(), speaker, &[-0.125; 1600], 0.)?;
+            }
+        } else if !solo {
             recorder.ingest(&[-0.25; 1600], false, 0.);
         }
         assert!(recorder.finish()?);
+        assert_eq!(
+            package.join("recording.speakers.json").exists(),
+            independent
+        );
         let zip = root.path().join("out.zip");
         export(Export {
             destination: zip.clone(),
@@ -221,9 +229,9 @@ fn generated_mix_only_lives_in_zip_and_sources_survive_roundtrip() -> StorageRes
         let prefix = id.to_string().to_uppercase();
         assert!(!path.exists());
         let mut files = ZipArchive::new(File::open(&zip)?)?;
-        assert!(!files
-            .file_names()
-            .any(|n| n.contains("recording.spatial") || n.contains("room-layout")));
+        assert!(!files.file_names().any(|n| n.contains("recording.spatial")
+            || n.contains("recording.speaker")
+            || n.contains("room-layout")));
         let mut bytes = Vec::new();
         files
             .by_name(&format!("{prefix}/recording.wav"))?
