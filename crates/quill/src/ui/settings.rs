@@ -10,6 +10,7 @@ pub(super) enum SettingsPage {
     Audio,
     Discord,
     Assistant,
+    Devices,
 }
 
 impl SettingsPage {
@@ -21,6 +22,7 @@ impl SettingsPage {
             Self::Audio => tr("Audio"),
             Self::Discord => "Discord",
             Self::Assistant => tr("Assistant"),
+            Self::Devices => tr("Connected Devices"),
         }
     }
     pub fn id(self) -> &'static str {
@@ -31,6 +33,7 @@ impl SettingsPage {
             Self::Audio => "audio-fields",
             Self::Discord => "discord-fields",
             Self::Assistant => "assistant-fields",
+            Self::Devices => "connected-fields",
         }
     }
 }
@@ -147,6 +150,7 @@ pub(super) fn option_switch(id: &'static str, title: &'static str, enabled: bool
 
 impl Desktop {
     pub(super) fn dismiss_dialog(&mut self) {
+        self.connected.cancel();
         if let Some(Dialog::UpdateNames(plan)) = &mut self.dialog {
             self.dialog = plan.parent.take().map(|p| *p);
             return;
@@ -286,6 +290,7 @@ impl Desktop {
                             SettingsPage::Audio,
                             SettingsPage::Discord,
                             SettingsPage::Assistant,
+                            SettingsPage::Devices,
                         ]
                         .into_iter()
                         .map(|tab| {
@@ -303,6 +308,7 @@ impl Desktop {
                                 .on_click(cx.listener(move |v, _, _, cx| {
                                     if let Some(Dialog::Settings { page, .. }) = &mut v.dialog {
                                         *page = tab;
+                                        v.devices_tab(tab, cx);
                                         v.cancel_recording_key(cx);
                                         cx.notify();
                                     }
@@ -556,6 +562,7 @@ impl Desktop {
         };
         let form = div().flex().flex_col().gap_2();
         match page {
+            SettingsPage::Devices => self.connected_settings(cx),
             SettingsPage::Hotkeys => self.hotkey_settings(draft, recorder, cx),
             SettingsPage::Theme => self.theme_settings(draft, custom_fields, cx),
             SettingsPage::General => form

@@ -1,0 +1,28 @@
+# Read transcripts on Android
+
+[Power Word Quill for Android](../development/android.md) is an experimental ARM64 reader. Pair once to browse **all current and future campaigns and sessions** on a computer, including live transcripts. Only authorise a phone you trust with that entire library. To share just one session, use [Open in Browser](library.md#share-one-session-in-a-browser).
+
+## Pair your phone
+
+1. Put both devices on the same trusted local network. On the computer open **Settings → Connected Devices**, enable **Share on local network** and select **Pair Device**. Keep the tab open.
+2. On the phone open **Local Sync → Scan QR code**. Allow camera access and point the phone at the computer’s code. If you cannot use the camera, choose **Copy pairing code** on the computer and **Enter pairing code** on the phone. Keep that code private. It works once and expires after three minutes.
+3. Compare the device ID on the phone with the pending request on the computer. If they match, click **Authorise** on the computer. Reject any unexpected request. Scanning alone gives no access to the library.
+4. Tap **View campaigns**, choose a campaign and open a session. The computer can stay on a different campaign. No further approvals are needed for new sessions.
+
+## Read and revisit a session
+
+Swipe right from the left edge or tap the menu icon. **Actors** and **Highlights** jump to the relevant dialogue. **References** lists reference and article titles. The cog opens **Settings** for text size, live following and colour vision options.
+
+Long-press a highlight to pick one of ten sticky note colours from the two-row grid. Your choice stays on this phone. **Use desktop colour** restores the shared appearance. Transcript edits and recording remain on the computer.
+
+The phone saves sessions as you open them. Look for **Saved offline** before disconnecting. The reader keeps an encrypted copy on the device and refreshes when the desktop is available again. It receives text, speaker and actor labels, timestamps, classifications and highlights with their notes. Audio, previous revisions, binned entries, full reference documents and credentials stay off this connection.
+
+## Stop sharing or change computers
+
+- **Share on local network** takes effect immediately, starts off and remembers your choice across desktop launches. Turning it off disconnects everyone while keeping pairings.
+- **Revoke** in **Connected Devices** disconnects one phone and blocks future access. It cannot remotely erase downloaded sessions.
+- **Forget desktop** under **Local Sync** clears the phone’s pairing and saved data. The phone pairs with one computer at a time. To remove both ends, also revoke the phone on the computer.
+
+## If the computer is missing
+
+Keep the desktop app open and check that sharing is enabled. Allow local network access if prompted. Guest Wi-Fi can block connections between devices. Discovery uses Bonjour or mDNS and the connection uses a private IPv4 address with a TCP port in the range 49152–65535. A QR code includes the current address, so you can pair even if discovery is unavailable. After a network change, restart sharing and retry on the same network. Avoid public port forwarding.

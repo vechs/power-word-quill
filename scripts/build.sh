@@ -3,10 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-    echo "Usage: ./scripts/build.sh [macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|web|all]"
+    echo "Usage: ./scripts/build.sh [macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|web|android-arm64|all]"
     echo "Without a target, build for the current shell's OS and architecture."
     echo "all builds five targets on Apple Silicon, Linux and Windows on Linux/WSL, or both Windows targets on Windows."
     echo "web builds the browser editor separately with wasm-bindgen. It does not bundle Whisper."
+    echo "android-arm64 builds the standalone GPUI prototype with the Android SDK and NDK."
     echo "Desktop builds always bundle Small. Set PWQ_WHISPER_MODELS to medium,turbo,large, a subset, or all for offline use."
 }
 
@@ -14,6 +15,7 @@ if (( $# > 1 )); then usage >&2; exit 2; fi
 case "${1-}" in
     -h|--help) usage; exit 0 ;;
     web) exec bash scripts/build-web.sh ;;
+    android-arm64) exec bash scripts/build-android.sh ;;
 esac
 case "$(uname -s)" in
     Darwin) host=macos ;;

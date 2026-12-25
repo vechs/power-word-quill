@@ -10,6 +10,8 @@ workspace = true
 
 [dependencies]
 quill_core = { path = "../quill_core" }
+quill_sync = { path = "../quill_sync", features = ["host"] }
+qrcode = { version = "0.14", default-features = false }
 
 chrono = { workspace = true, features = ["clock"] }
 base64 = "0.23"

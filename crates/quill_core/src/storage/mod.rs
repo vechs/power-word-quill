@@ -14,7 +14,7 @@ mod paging;
 pub use paging::EntryHeader;
 mod search;
 mod sync;
-pub use sync::session_revision;
+pub use sync::{reference_revision, session_revision, session_revisions};
 #[cfg(test)]
 mod tests;
 

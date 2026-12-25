@@ -1,0 +1,31 @@
+[package]
+name = "quill_sync"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+host = ["dep:mdns-sd", "dep:if-addrs"]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tempfile.workspace = true
+ring = "0.17"
+base64 = "0.23"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tungstenite = "0.28"
+mdns-sd = { version = "0.17", optional = true }
+if-addrs = { version = "0.14", optional = true }
+
+# Keep a single implicit provider for desktop TLS consumers (including Foundry).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }

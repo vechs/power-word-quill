@@ -138,12 +138,6 @@ impl Snapshot {
         Ok(true)
     }
 
-    fn transcript(library: &Library, session: Uuid, revision: &str) -> StorageResult<Transcript> {
-        Index::session_snapshot(&library.folder, session, revision)
-            .and_then(|index| Library::from_index(&index, Some(session), true))
-            .or_else(|_| Library::from_archive(&library.folder, Some(session)))
-    }
-
     fn build(
         library: &Library,
         session: Uuid,
@@ -152,7 +146,7 @@ impl Snapshot {
     ) -> StorageResult<Self> {
         // On a cold open replay just the chosen session. Creating a searchable
         // SQLite projection would decode and persist every word before paint.
-        let data = Self::transcript(library, session, &revision)?;
+        let data = library.session_snapshot(session, &revision)?;
         let mut lookup = library.audio_lookup(false);
         let mut sources = Vec::new();
         let mut indexes = BTreeMap::new();

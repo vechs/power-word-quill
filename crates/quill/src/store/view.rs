@@ -91,6 +91,18 @@ impl Library {
             .or_else(|_| Self::from_archive(&self.folder, None))
     }
 
+    // Network reads must not refresh, create or repair a database. Pin a
+    // matching index if one exists, otherwise replay only this private journal.
+    pub(crate) fn session_snapshot(
+        &self,
+        session: Uuid,
+        revision: &str,
+    ) -> StorageResult<Transcript> {
+        Index::session_snapshot(&self.folder, session, revision)
+            .and_then(|index| Self::from_index(&index, Some(session), true))
+            .or_else(|_| Self::from_archive(&self.folder, Some(session)))
+    }
+
     pub fn load_session_view(&self, session: Uuid) -> StorageResult<Transcript> {
         self.indexed(Some(session), true)
             .or_else(|_| Self::from_archive(&self.folder, Some(session)))

@@ -1,0 +1,398 @@
+//! A read-only GPUI companion for a paired Power Word Quill campaign.
+use gpui::{
+    DispatchPhase, Div, FollowMode, FontWeight, HitboxBehavior, KeyDownEvent, ListAlignment,
+    ListOffset, ListState, LongPressEvent, ScrollDelta, ScrollEvent, TouchPhase, Window,
+    accesskit::Role, canvas, div, list, prelude::*, px, rgb, rgba, svg,
+};
+use quill_sync::{Client, ClientState, Note, Session, Status};
+use std::{sync::Arc, time::Duration};
+
+#[cfg(target_os = "android")]
+mod android;
+mod library;
+mod navigation;
+mod settings;
+pub use settings::Preferences;
+
+// Original Gold, matching the desktop dark palette.
+const PAGE: u32 = 0x281925;
+const INK: u32 = 0xfff4dc;
+const GOLD: u32 = 0xffd66b;
+const QUILL: u32 = 0xffefac;
+const PANEL: u32 = 0x3b2b33;
+const RULE: u32 = 0x544149;
+const MUTED: u32 = 0xcdbeaf;
+const MINT: u32 = 0x8fdfb7;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Sync,
+    Campaigns,
+    Sessions,
+    Transcript,
+    Actors,
+    Highlights,
+    References,
+    Settings,
+}
+
+impl Page {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Sync => "Local Sync",
+            Self::Campaigns => "Campaigns",
+            Self::Sessions => "Sessions",
+            Self::Transcript => "Transcript",
+            Self::Highlights => "Highlights",
+            Self::Actors => "Actors",
+            Self::References => "References",
+            Self::Settings => "Settings",
+        }
+    }
+
+    fn needs_session(self) -> bool {
+        matches!(self, Self::Transcript | Self::Actors | Self::Highlights)
+    }
+}
+
+enum Dialog {
+    Forget,
+    Colour(String),
+}
+
+/// One panel at a time. Retain the transcript scroll anchor across view changes.
+pub struct Reader {
+    page: Page,
+    client: Option<Arc<Client>>,
+    state: Arc<ClientState>,
+    transcript: ListState,
+    selected: Option<String>,
+    opening: Option<String>,
+    campaign: Option<String>,
+    prefs: Preferences,
+    drawer: bool,
+    swipe: Option<f32>,
+    dialog: Option<Dialog>,
+    reference: Option<usize>,
+    invitation_error: bool,
+}
+
+impl std::fmt::Debug for Reader {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.debug_struct("Reader")
+            .field("page", &self.page)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Reader {
+    /// Create a reader and observe the client's immutable state snapshots.
+    pub fn start(client: Option<Arc<Client>>, prefs: Preferences, cx: &Context<Self>) -> Self {
+        let mut reader = Self::new(prefs);
+        if let Some(c) = client.as_ref() {
+            reader.apply(c.state());
+        }
+        reader.client = client;
+        // Only wake GPUI to repaint when a different snapshot was published.
+        cx.spawn(async move |view, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+                if view
+                    .update(cx, |reader, cx| {
+                        if let Some(c) = &reader.client {
+                            let next = c.state();
+                            if !Arc::ptr_eq(&reader.state, &next) {
+                                reader.apply(next);
+                                cx.notify();
+                            }
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        reader
+    }
+
+    fn new(prefs: Preferences) -> Self {
+        Self {
+            page: Page::Sync,
+            client: None,
+            state: Arc::default(),
+            transcript: ListState::new(0, ListAlignment::Top, px(180.)),
+            selected: None,
+            opening: None,
+            campaign: None,
+            prefs,
+            drawer: false,
+            swipe: None,
+            dialog: None,
+            reference: None,
+            invitation_error: false,
+        }
+    }
+
+    fn apply(&mut self, next: Arc<ClientState>) {
+        let paired = next.paired && !self.state.paired;
+        let switched = self.state.session != next.session;
+        let old_live = self.session().is_some_and(|s| s.live);
+        let old = std::mem::replace(&mut self.state, next);
+        if !self.state.paired && old.paired {
+            self.campaign = None;
+            self.goto(Page::Sync);
+        } else if paired || (self.campaign.is_some() && self.campaign_name().is_none()) {
+            self.campaign = None;
+            self.goto(Page::Campaigns);
+        } else if self.session().is_none() && self.page.needs_session() {
+            self.goto(Page::Sessions);
+        } else if let Some(id) = &self.opening {
+            if self.state.session.as_ref() == Some(id) {
+                self.goto(Page::Transcript);
+            } else if !self
+                .state
+                .catalog
+                .as_ref()
+                .is_some_and(|c| c.sessions.iter().any(|s| s.id == *id))
+            {
+                self.opening = None;
+            }
+        }
+        if old.catalog.as_ref().map(|c| &c.references)
+            != self.state.catalog.as_ref().map(|c| &c.references)
+        {
+            self.reference = None;
+        }
+        let lines = &self.state.lines;
+        let live = self.session().is_some_and(|s| s.live);
+        if switched {
+            self.selected = None;
+            self.dialog = None;
+            self.transcript.reset(lines.len());
+        } else if !Arc::ptr_eq(lines, &old.lines) {
+            // Preserve the first visible entry across corrections and insertions.
+            let anchor = self.transcript.logical_scroll_top();
+            let prefix = old
+                .lines
+                .iter()
+                .zip(lines.iter())
+                .take_while(|(a, b)| a == b)
+                .count();
+            if prefix < lines.len() || prefix < old.lines.len() {
+                self.transcript
+                    .splice(prefix..old.lines.len(), lines.len() - prefix);
+                if !self.transcript.is_following_tail()
+                    && prefix <= anchor.item_ix
+                    && let Some(before) = old.lines.get(anchor.item_ix)
+                    && let Some(index) = lines.iter().position(|line| line.id == before.id)
+                {
+                    self.transcript.scroll_to(ListOffset {
+                        item_ix: index,
+                        ..anchor
+                    });
+                }
+            }
+            if let Some(Dialog::Colour(id)) = &self.dialog
+                && !lines.iter().flat_map(|l| &l.notes).any(|n| &n.id == id)
+            {
+                self.dialog = None;
+            }
+        }
+        if switched || live != old_live {
+            self.transcript
+                .set_follow_mode(if live && self.prefs.follow {
+                    FollowMode::Tail
+                } else {
+                    FollowMode::Normal
+                });
+        }
+    }
+
+    fn session(&self) -> Option<&Session> {
+        let id = self.state.session.as_ref()?;
+        self.state
+            .catalog
+            .as_ref()?
+            .sessions
+            .iter()
+            .find(|s| &s.id == id && Some(&s.campaign_id) == self.campaign.as_ref())
+    }
+
+    fn goto(&mut self, page: Page) {
+        self.drawer = false;
+        self.opening = None;
+        self.swipe = None;
+        self.dialog = None;
+        self.page = page;
+    }
+
+    fn back(&mut self) -> bool {
+        if self.dialog.take().is_some() {
+            return true;
+        }
+        if self.drawer {
+            self.drawer = false;
+            return true;
+        }
+        self.goto(match self.page {
+            Page::Settings | Page::Actors | Page::Highlights | Page::References
+                if self.session().is_some() =>
+            {
+                Page::Transcript
+            }
+            Page::Campaigns => return false,
+            Page::Sessions => Page::Campaigns,
+            Page::Sync if !self.state.paired => return false,
+            _ if !self.state.paired => Page::Sync,
+            _ if self.campaign.is_none() => Page::Campaigns,
+            _ => Page::Sessions,
+        });
+        true
+    }
+
+    fn reveal(&mut self, index: usize) {
+        if let Some(line) = self.state.lines.get(index) {
+            self.selected = Some(line.id.clone());
+            self.goto(Page::Transcript);
+            self.transcript.pause_following_tail();
+            self.transcript.scroll_to(ListOffset {
+                item_ix: index,
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
+    fn button(
+        id: &'static str,
+        title: &'static str,
+        primary: bool,
+        cx: &Context<Self>,
+        action: impl Fn(&mut Self) + 'static,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(title)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .min_h(px(48.))
+            .rounded_lg()
+            .px_3()
+            .font_weight(FontWeight::SEMIBOLD)
+            .bg(rgb(if primary { GOLD } else { PANEL }))
+            .text_color(rgb(if primary { PAGE } else { INK }))
+            .child(title)
+            .on_click(cx.listener(move |reader, _, _, cx| {
+                action(reader);
+                cx.notify();
+            }))
+    }
+}
+
+fn label(text: impl Into<gpui::SharedString>) -> Div {
+    div()
+        .text_size(px(14.))
+        .text_color(rgb(MUTED))
+        .child(text.into())
+}
+
+fn title(text: impl Into<gpui::SharedString>) -> Div {
+    div()
+        .font_family("Noto Serif")
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(22.))
+        .child(text.into())
+}
+
+fn card() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_1()
+        .bg(rgb(PANEL))
+        .border_1()
+        .border_color(rgb(RULE))
+        .rounded_lg()
+        .p_3()
+}
+
+impl Render for Reader {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let safe = window.insets().safe_area;
+        div()
+            .size_full()
+            .pt(safe.top)
+            .pb(safe.bottom)
+            .pl(safe.left)
+            .pr(safe.right)
+            .bg(rgb(PAGE))
+            .text_color(rgb(INK))
+            .font_family("Roboto")
+            .text_size(px(16.))
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .on_key_down(cx.listener(|reader, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" && reader.back() {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
+                    .child(self.header(cx))
+                    .map(|root| {
+                        if self.page == Page::Transcript {
+                            root.child(self.transcript_panel(cx))
+                        } else {
+                            root.child(
+                                div()
+                                    .id(("page", self.page as usize))
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .px_3()
+                                    .pb_3()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_2()
+                                            .pt_3()
+                                            .child(title(self.page.title()))
+                                            .child(match self.page {
+                                                Page::Sync => self.sync_page(cx),
+                                                Page::Campaigns => self.campaigns(cx),
+                                                Page::Sessions => self.sessions(cx),
+                                                Page::Highlights | Page::Actors => {
+                                                    self.notebook(cx)
+                                                }
+                                                Page::References => self.references(cx),
+                                                Page::Settings => self.settings(cx),
+                                                Page::Transcript => unreachable!(),
+                                            }),
+                                    ),
+                            )
+                        }
+                    })
+                    .child(self.swipe_target(cx))
+                    .when(self.drawer, |root| root.child(self.drawer(cx)))
+                    .when_some(self.dialog.as_ref(), |root, dialog| {
+                        root.child(self.modal(dialog, cx))
+                    }),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests;

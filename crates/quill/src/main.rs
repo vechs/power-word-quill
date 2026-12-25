@@ -10,6 +10,7 @@ mod merge;
 mod platform;
 mod reference_files;
 mod store;
+mod sync_archive;
 mod ui;
 mod visual;
 #[cfg(windows)]

@@ -12,6 +12,8 @@ Use **Settings** for changes and quit before making an offline backup. The legac
 
 The settings file holds presentation preferences, paths, device choices, the selected provider and model, sharing options, per-provider ports, MCP preferences, shortcut overrides and ignore rules. Cloud keys use the operating system’s credential store. A campaign’s device-local vault mapping is keyed by UUID. For isolated tests set `CALL_NOTES_PREVIEW_HOME` to a fresh directory before opening the executable. It supplies a separate settings file and Transcripts folder. Avoid entering real credentials during tests.
 
+[Local Sync](../guide/local-sync.md) stores the computer’s private TLS key and approved device certificates in `connected-devices/trust.json` next to the settings file. Protect this directory like a credential. Keep it out of campaign transfers and shared folders. The Android reader keeps its own encrypted cache in app-private storage with a key protected by Android Keystore.
+
 ## Campaign root
 
 The default root is the platform Documents directory followed by `Transcripts`. Change it in **Settings → General**. Allow relocation to finish before opening another copy. This is a representative tree. Files appear as features are used.
@@ -54,6 +56,7 @@ The private archive replays session data and corrections by line UUID. The [JSON
 | File | Purpose |
 | --- | --- |
 | `feed-journal.jsonl` | Pending and published records for append recovery |
+| `recording.speaker-<uuid>.wav`, `recording.speakers.json` | Optional private per-stream audio and UUID-to-speaker mapping. Only the combined remote track and microphone are shared as source tracks in ZIPs. |
 | `recording.microphone.wav`, `recording.discord.wav` | Synchronized mono 16 kHz audio, using RF64 beyond ordinary WAV limits |
 | `recording.solo` | Marks a microphone-only recording |
 | `waveform.png` | Rebuildable overview of the recording, stored with the source audio and excluded from ZIP exports |

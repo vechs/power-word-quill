@@ -25,6 +25,7 @@ nav = [
     { "Review and Rewhisper" = "guide/review.md" },
     { "Manage, merge and transfer" = "guide/library.md" },
     { "Settings" = "guide/settings.md" },
+    { "Local Sync on Android" = "guide/local-sync.md" },
     { "Shortcuts and search" = "guide/shortcuts.md" },
   ] },
   { "Assistant and vaults" = [
@@ -56,6 +57,7 @@ nav = [
   ] },
   { "Development" = [
     { "Build from source" = "development/build.md" },
+    { "Android ARM64 prototype" = "development/android.md" },
     { "Browser editor preview" = "development/browser.md" },
     { "Signing on macOS" = "development/signing.md" },
     { "Testing" = "development/testing.md" },

@@ -1,6 +1,6 @@
 # Desktop settings
 
-Use the cog in the top bar. Save the draft to keep your choices. Keychain actions and starting or stopping the MCP listener take effect immediately.
+Use the cog in the top bar. Save the draft to keep your choices. Keychain actions, connected device changes and starting or stopping the MCP listener take effect immediately.
 
 Choose **About** at the bottom left to check the version, Git revision when available and [open-source licences](../reference/acknowledgements.md). Close the popout or press Escape to return to your draft.
 
@@ -12,6 +12,7 @@ Choose **About** at the bottom left to check the version, Git revision when avai
 | Audio | Devices, playback skips, ZIP format and local Whisper model |
 | Discord | [Ignored speakers and unidentified speech](record.md) |
 | Assistant | [Provider, model, scope and tools](../assistant/overview.md), [local model ports](../assistant/local.md) and [MCP](../assistant/mcp.md) |
+| Connected Devices | [Pair an Android reader, stop sharing or revoke access](local-sync.md) |
 
 ## Audio and transcription
 

@@ -56,6 +56,8 @@ Build the [WebAssembly editor](browser.md) with `nix develop . --command ./scrip
 
 | Path | Responsibility |
 | --- | --- |
+| `crates/quill_sync` | Read-only library protocol, desktop host, client and encrypted offline cache |
+| `crates/quill_mobile` | [Android ARM64 reader](android.md) with its own workspace and lockfile |
 | [crates/quill_web](https://github.com/vechs/power-word-quill/tree/main/crates/quill_web) | GPUI WebAssembly session editor and local browser file controls |
 | [crates/quill](https://github.com/vechs/power-word-quill/tree/main/crates/quill) | Shared GPUI app, media pipeline, platform bindings, assets and translations |
 | [crates/quill_core](https://github.com/vechs/power-word-quill/tree/main/crates/quill_core) | Portable transcription, campaign storage, review and integrations |
@@ -68,6 +70,6 @@ Build the [WebAssembly editor](browser.md) with `nix develop . --command ./scrip
 
 The desktop package is `power-word-quill`. Its portable library is `quill_core`, which also provides the `quill-migrate` utility for legacy archives. The `quill-wayland` probe and the `quill-pipewire-frames` helper run separately from the desktop. Existing settings, campaign catalogues, keyring entries, ZIP archives and relay connections keep their original identifiers for compatibility.
 
-The four crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop, browser editor and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
+The five root workspace crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop, browser editor, sync library and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
 
 [Signing on macOS](signing.md) · [Run tests](testing.md) · [Release process](release.md) · [Maintain this site](docs.md)

@@ -1,0 +1,382 @@
+//! Virtualized transcript and read-only campaign data.
+use super::*;
+use std::collections::BTreeSet;
+
+fn heading(name: &str, time: &str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(GOLD))
+                .child(name.to_owned()),
+        )
+        .child(label(time.to_owned()).flex_none())
+}
+
+impl Reader {
+    fn campaign_items(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.state.catalog.iter().flat_map(|c| {
+            c.sessions
+                .iter()
+                .map(|s| (&s.campaign, &s.campaign_id))
+                .chain(c.references.iter().map(|r| (&r.campaign, &r.campaign_id)))
+        })
+    }
+
+    pub(super) fn campaign_name(&self) -> Option<&String> {
+        let id = self.campaign.as_ref()?;
+        self.campaign_items()
+            .find_map(|(name, key)| (id == key).then_some(name))
+    }
+
+    pub(super) fn campaigns(&self, cx: &Context<Self>) -> Div {
+        let items: BTreeSet<_> = self.campaign_items().collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .when(items.is_empty(), |p| {
+                p.child(label(if self.state.catalog.is_some() {
+                    "No sessions or references to display yet."
+                } else {
+                    "Waiting for a shared campaign…"
+                }))
+            })
+            .children(items.into_iter().enumerate().map(|(index, (name, id))| {
+                let key = id.clone();
+                div()
+                    .id(("campaign", index))
+                    .role(Role::Button)
+                    .aria_label(name.clone())
+                    .child(
+                        card()
+                            .child(name.clone())
+                            .child(label("Browse sessions").text_color(rgb(GOLD))),
+                    )
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        if s.campaign.as_ref() != Some(&key) {
+                            if let Some(c) = &s.client {
+                                c.close_session();
+                            }
+                            s.campaign = Some(key.clone());
+                            s.reference = None;
+                        }
+                        s.goto(Page::Sessions);
+                        cx.notify();
+                    }))
+            }))
+    }
+
+    pub(super) fn sessions(&self, cx: &Context<Self>) -> Div {
+        let body = div().flex().flex_col().gap_2();
+        let Some(catalog) = &self.state.catalog else {
+            return body
+                .child(label("Waiting for a shared campaign…"))
+                .child(Self::button("manage-sync", "Local Sync", false, cx, |s| {
+                    s.goto(Page::Sync)
+                }));
+        };
+        let selected = |s: &&Session| Some(&s.campaign_id) == self.campaign.as_ref();
+        body.child(label(self.campaign_name().cloned().unwrap_or_default()).text_color(rgb(GOLD)))
+            .when(!catalog.sessions.iter().any(|s| selected(&s)), |body| {
+                body.child(label("No sessions to read yet."))
+            })
+            .children(
+                catalog
+                    .sessions
+                    .iter()
+                    .filter(selected)
+                    .enumerate()
+                    .map(|(i, session)| {
+                        let saved = self.state.cached.contains(&session.id);
+                        let online = self.state.status == Status::Connected;
+                        let id = session.id.clone();
+                        let status = if self.opening.as_ref() == Some(&id) {
+                            "Opening…"
+                        } else if !online && !saved {
+                            "Connect to download"
+                        } else if session.live && online {
+                            "●  Live transcript"
+                        } else if saved {
+                            "Saved offline"
+                        } else {
+                            "Open session"
+                        };
+                        div()
+                            .id(("session", i))
+                            .role(Role::Button)
+                            .aria_label(format!("{}. {status}", session.name))
+                            .child(card().child(session.name.clone()).child(
+                                label(status).text_color(rgb(if session.live && online {
+                                    MINT
+                                } else {
+                                    MUTED
+                                })),
+                            ))
+                            .when(online || saved, |button| {
+                                button.on_click(cx.listener(move |reader, _, _, cx| {
+                                    if let Some(client) = &reader.client {
+                                        if reader.state.session.as_ref() == Some(&id) {
+                                            reader.goto(Page::Transcript);
+                                        } else {
+                                            client.open(&id);
+                                            reader.opening = Some(id.clone());
+                                        }
+                                        cx.notify();
+                                    }
+                                }))
+                            })
+                    }),
+            )
+    }
+
+    pub(super) fn references(&self, cx: &Context<Self>) -> Div {
+        let body = div().flex().flex_col().gap_2();
+        let Some(catalog) = &self.state.catalog else {
+            return body;
+        };
+        let refs = catalog
+            .references
+            .iter()
+            .filter(|r| Some(&r.campaign_id) == self.campaign.as_ref());
+        body.child(label("Article titles only"))
+            .when(refs.clone().next().is_none(), |p| {
+                p.child(label("No references in this campaign."))
+            })
+            .children(refs.enumerate().map(|(index, book)| {
+                let expanded = self.reference == Some(index);
+                div()
+                    .id(("book", index))
+                    .role(Role::Button)
+                    .aria_label(book.name.clone())
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.reference = (!expanded).then_some(index);
+                        cx.notify();
+                    }))
+                    .child(
+                        card()
+                            .child(heading(
+                                &book.name,
+                                if book.active { "Active" } else { "Inactive" },
+                            ))
+                            .child(label(format!(
+                                "{} article titles  ·  {}",
+                                book.articles.len(),
+                                if expanded { "Hide" } else { "Show" }
+                            )))
+                            .when(expanded, |d| {
+                                d.children(book.articles.iter().map(|name| {
+                                    label(name.clone())
+                                        .border_t_1()
+                                        .border_color(rgb(RULE))
+                                        .py_2()
+                                }))
+                            }),
+                    )
+            }))
+    }
+
+    fn note(note: &Note, prefs: Preferences, owner: &gpui::Entity<Self>) -> Div {
+        let number = note.colour;
+        let color = prefs.colour(number);
+        let text = if prefs.vision != 0 && number != 0 {
+            format!("[{number}]  {}", note.text)
+        } else {
+            note.text.clone()
+        };
+        div()
+            .relative()
+            .mt_1()
+            .border_l_2()
+            .border_color(rgb(color))
+            .bg(rgba((color << 8) | 0x19))
+            .p_2()
+            .text_size(px(prefs.text_size() - 1.))
+            .child(text)
+            .child(Self::hold(note.id.clone(), owner.clone()))
+    }
+
+    pub(super) fn transcript_panel(&self, cx: &Context<Self>) -> Div {
+        let entries = Arc::clone(&self.state.lines);
+        let selected = self.selected.clone();
+        let prefs = self.prefs;
+        let owner = cx.entity();
+        let live = self.session().is_some_and(|s| s.live) && self.state.status == Status::Connected;
+        let loading = self.state.loading;
+        let header = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .p_3()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        title(
+                            self.session()
+                                .map_or_else(|| "Transcript".to_owned(), |s| s.name.clone()),
+                        )
+                        .truncate(),
+                    )
+                    .child(label(if loading {
+                        "Updating…".to_owned()
+                    } else {
+                        format!("{} entries  ·  Read only", entries.len())
+                    })),
+            )
+            .when(live, |d| {
+                d.child(Self::button("follow", "Live", true, cx, |reader| {
+                    reader.transcript.set_follow_mode(FollowMode::Tail);
+                }))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(header)
+            .when(entries.is_empty(), |body| {
+                body.child(
+                    label(if loading {
+                        "Loading transcript…"
+                    } else {
+                        "No transcript entries available."
+                    })
+                    .px_3(),
+                )
+            })
+            .child(
+                list(self.transcript.clone(), move |index, _, _| {
+                    let Some(line) = entries.get(index) else {
+                        return div().into_any_element();
+                    };
+                    let tag = match line.tag.as_str() {
+                        "ic" => "In Character",
+                        "ooc" => "Out of Character",
+                        "rules" => "Rules",
+                        "table" => "Table Talk",
+                        "narration" => "Narration",
+                        _ => "",
+                    };
+                    let details = [line.actor.as_deref().unwrap_or_default(), tag]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("  ·  ");
+                    div()
+                        .px_3()
+                        .pb_2()
+                        .child(
+                            card()
+                                .when(selected.as_ref() == Some(&line.id), |row| {
+                                    row.border_color(rgb(GOLD))
+                                })
+                                .child(heading(&line.speaker, &line.time))
+                                .when(!details.is_empty(), |row| row.child(label(details)))
+                                .child(
+                                    div()
+                                        .text_size(px(prefs.text_size()))
+                                        .child(line.text.clone()),
+                                )
+                                .children(
+                                    line.notes
+                                        .iter()
+                                        .map(|note| Self::note(note, prefs, &owner)),
+                                ),
+                        )
+                        .into_any_element()
+                })
+                .w_full()
+                .flex_1()
+                .min_h_0(),
+            )
+    }
+
+    fn jump(
+        &self,
+        index: usize,
+        content: Div,
+        id: usize,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        div()
+            .id(("jump", id))
+            .role(Role::Button)
+            .aria_label(format!("Jump to {}", self.state.lines[index].time))
+            .on_click(cx.listener(move |reader, _, _, cx| {
+                reader.reveal(index);
+                cx.notify();
+            }))
+            .child(content)
+    }
+
+    pub(super) fn notebook(&self, cx: &Context<Self>) -> Div {
+        let mut body = div().flex().flex_col().gap_2();
+        let mut actors = BTreeSet::new();
+        let mut count = 0;
+        if self.page == Page::Highlights {
+            body = body.child(label("Tap to jump. Hold to choose a sticky note colour."));
+        }
+        for (index, line) in self.state.lines.iter().enumerate() {
+            if self.page == Page::Actors {
+                if let Some(actor) = &line.actor
+                    && actors.insert(actor)
+                {
+                    let content = card()
+                        .child(heading(actor, &line.time))
+                        .child(label(line.speaker.clone()));
+                    body = body.child(self.jump(index, content, count, cx));
+                    count += 1;
+                }
+            } else {
+                for note in &line.notes {
+                    let content = card()
+                        .relative()
+                        .child(heading(&line.speaker, &line.time))
+                        .child(Self::note(note, self.prefs, &cx.entity()))
+                        .when(note.text != line.text, |d| {
+                            d.child(label(line.text.clone()))
+                        })
+                        .child(Self::hold(note.id.clone(), cx.entity()));
+                    body = body.child(self.jump(index, content, count, cx));
+                    count += 1;
+                }
+            }
+        }
+        body.when(count == 0, |d| {
+            d.child(label("Nothing here in this session yet."))
+        })
+    }
+
+    fn hold(id: String, view: gpui::Entity<Self>) -> impl IntoElement {
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hit, window, _| {
+                window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Bubble
+                        && event.phase == TouchPhase::Started
+                        && hit.is_hovered_at(event.start_position, window)
+                    {
+                        window.capture_long_press(&view);
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        view.update(cx, |reader, cx| {
+                            reader.dialog = Some(Dialog::Colour(id.clone()));
+                            cx.notify();
+                        });
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full()
+    }
+}

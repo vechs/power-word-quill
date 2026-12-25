@@ -7,6 +7,7 @@ use banner::Banner;
 mod bin;
 mod chapters;
 mod confidence;
+mod connected;
 mod devices;
 mod exports;
 mod find;
@@ -363,6 +364,7 @@ pub struct Desktop {
     focus_layer: (bool, bool),
     settings: Settings,
     web_share: Option<exports::WebShare>,
+    connected: connected::Devices,
     assistant: assistant::Panel,
     chapters: chapters::Chapters,
     campaigns: Vec<Campaign>,
@@ -634,6 +636,7 @@ impl Desktop {
             focus_layer: (false, false),
             settings,
             web_share: None,
+            connected: Default::default(),
             assistant: assistant::Panel::new(cx),
             chapters: Default::default(),
             campaigns: Vec::new(),
@@ -723,6 +726,7 @@ impl Desktop {
                             view.publish_feeds(cx);
                             view.poll_suggestions(cx);
                             view.poll_vault(cx);
+                            view.poll_pairing(cx);
                         })
                         .is_err()
                     {
@@ -846,9 +850,13 @@ impl Desktop {
             }
             self.batch.retain_campaign(self.library().as_ref());
             self.update_vision_configuration();
+            self.sync_devices(cx);
             self.sync_assistant(cx);
             self.load_references(cx);
             self.load_archive(cx);
+        } else {
+            // A failed catalogue cannot establish which library can be shared.
+            self.connected = Default::default();
         }
     }
 
@@ -1249,6 +1257,8 @@ impl Desktop {
                 // Only switch sessions and persist the inherited cast once
                 // the worker has confirmed the audio sources are ready.
                 live.started = true;
+                self.connected
+                    .recording(self.active.map(|campaign| (campaign, id)));
                 live.gm_actor = campaign()
                     .and_then(|c| c.gm.as_ref())
                     .map(|_| actors::GmActor::new(anchor));
@@ -1371,6 +1381,7 @@ impl Desktop {
                     live.disconnect_foundry();
                 }
                 self.live = None;
+                self.connected.recording(None);
                 self.writer = Default::default();
                 self.mic_error = None;
                 self.mic_voice = None;
@@ -1707,10 +1718,12 @@ impl Desktop {
             custom_fields: Box::new(theme::ColourFields::new(self.settings.custom_theme, cx)),
             draft: Box::new(self.settings.clone()),
         });
+        self.devices_tab(page, cx);
         cx.notify();
     }
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
+        self.connected.cancel();
         if let Some(Dialog::Settings {
             custom_fields,
             draft,
@@ -5221,6 +5234,17 @@ impl Render for Desktop {
                                             tr(&self.status)
                                         }
                                     )))
+                                    .when(self.connected.running(), |row| {
+                                        row.child(
+                                            button("sharing-devices", tr("Device sharing on"))
+                                                .py_0()
+                                                .text_size(px(12.))
+                                                .text_color(color(ACCENT))
+                                                .on_click(cx.listener(|v, _, _, cx| {
+                                                    v.settings_at(SettingsPage::Devices, cx);
+                                                })),
+                                        )
+                                    })
                                     .when_some(self.foundry_button(cx), |row, button| {
                                         row.child(button)
                                     })

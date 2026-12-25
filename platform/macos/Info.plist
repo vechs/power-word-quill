@@ -13,6 +13,8 @@
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>NSMicrophoneUsageDescription</key><string>Power Word Quill transcribes and records your microphone and Discord audio locally during a session you start.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Power Word Quill transcribes and records the audio played by your Discord call.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Power Word Quill shares transcripts over your local network with devices you authorise in Connected Devices.</string>
+    <key>NSBonjourServices</key><array><string>_pwq._tcp</string></array>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

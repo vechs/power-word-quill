@@ -93,7 +93,11 @@ def package_dependencies(metadata, package_name):
 
 def collect(metadata, destination, package):
     dependencies = package_dependencies(metadata, package)
-    write_credits(destination)
+    if package == "quill_mobile":
+        destination.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(ROOT / "LICENSE.md", destination / "PowerWordQuill.txt")
+    else:
+        write_credits(destination)
     packages = []
     for crate in metadata["packages"]:
         if crate["source"] is None or crate["id"] not in dependencies:
@@ -126,11 +130,14 @@ if __name__ == "__main__":
         sys.exit(0)
     # Read bytes directly to avoid legacy Windows PowerShell pipeline encoding.
     web = sys.argv[2] == "wasm32-unknown-unknown"
-    features = [] if web else ["--features", "power-word-quill/live-whisper"]
+    android = sys.argv[2] == "aarch64-linux-android"
+    features = [] if web or android else ["--features", "power-word-quill/live-whisper"]
+    if android:
+        features = ["--manifest-path", str(ROOT / "crates/quill_mobile/Cargo.toml")]
     metadata = json.loads(subprocess.check_output([
         os.environ.get("CARGO", "cargo"), "metadata", "--locked",
         *features,
         "--filter-platform", sys.argv[2], "--format-version", "1",
     ]))
-    package = "quill_web" if web else "power-word-quill"
+    package = "quill_mobile" if android else "quill_web" if web else "power-word-quill"
     collect(metadata, Path(sys.argv[1]), package)

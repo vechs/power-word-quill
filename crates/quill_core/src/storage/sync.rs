@@ -59,6 +59,28 @@ fn sources(folder: &Path, scope: Option<Uuid>) -> StorageResult<BTreeMap<Uuid, S
     Ok(sources)
 }
 
+/// Fingerprint the campaign reference collection without reading its contents.
+/// An empty stamp means that no collection has been saved.
+///
+/// # Errors
+/// Rejects linked or inaccessible files.
+pub fn reference_revision(folder: &Path) -> StorageResult<String> {
+    stamp(&folder.join("References.json"))
+}
+
+/// Fingerprint all private sessions in a single directory walk, without
+/// refreshing or creating the index. These stamps may contain local filesystem
+/// identifiers. Keep them private when sharing session revisions.
+///
+/// # Errors
+/// Fails if the archive or its metadata cannot be inspected safely.
+pub fn session_revisions(folder: &Path) -> StorageResult<BTreeMap<Uuid, String>> {
+    sources(folder, None)?
+        .into_iter()
+        .map(|(id, source)| Ok((id, source.stamp()?)))
+        .collect()
+}
+
 /// Fingerprint the selected private archive and its metadata using the same
 /// rules as [`Index::revisions`], without refreshing or creating a database.
 ///

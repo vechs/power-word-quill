@@ -65,7 +65,9 @@ impl SearchContext {
     fn project(&self, snapshot: &Snapshot, flags: bool) -> StorageResult<Vec<u8>> {
         let session = snapshot.session.id;
         let folder = &snapshot.library.folder;
-        let data = Snapshot::transcript(&snapshot.library, session, &snapshot.revision)?;
+        let data = snapshot
+            .library
+            .session_snapshot(session, &snapshot.revision)?;
         let rows: Vec<_> = data
             .display_rows(Some(session))
             .filter(|line| !data.binned.contains(&line.id))

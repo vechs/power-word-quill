@@ -34,6 +34,7 @@ echo 'print("0.5.0")' >scripts/release-version.py
 printf 'fetch(){ :; }\nunpack(){ :; }\n' >scripts/downloads.sh
 echo 'echo macos-arm64' >scripts/build-macos.sh
 echo 'echo wasm32' >scripts/build-web.sh
+echo 'echo android-arm64' >scripts/build-android.sh
 cat >scripts/build-linux.sh <<'STUB'
 echo linux-"$1"
 STUB
@@ -59,6 +60,8 @@ check() {
     fi
 }
 cross="linux-amd64 cross-amd64 linux-arm64 cross-arm64"
+check Darwin arm64 android-arm64 android-arm64
+check Linux x86_64 android-arm64 android-arm64
 check Darwin arm64 wasm32 web
 check Linux x86_64 wasm32 web
 check MINGW64_NT-10.0 x86_64 wasm32 web

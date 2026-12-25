@@ -144,6 +144,7 @@ pub struct Settings {
     pub hotkeys: BTreeMap<String, String>,
     pub ignored: Vec<String>,
     pub last_campaign: Option<Uuid>,
+    pub connected_devices: bool,
     pub skip_unidentified: bool,
     pub playback_forward: u64,
     pub playback_backward: u64,
@@ -237,6 +238,7 @@ impl Default for Settings {
             hotkeys: BTreeMap::new(),
             ignored: Vec::new(),
             last_campaign: None,
+            connected_devices: false,
             skip_unidentified: true,
             playback_forward: 30,
             playback_backward: 10,
@@ -347,7 +349,7 @@ impl Settings {
         write(&Self::path()?, self)
     }
 
-    fn path() -> StorageResult<PathBuf> {
+    pub(crate) fn path() -> StorageResult<PathBuf> {
         if let Some(root) = std::env::var_os("CALL_NOTES_PREVIEW_HOME") {
             return Ok(PathBuf::from(root).join("settings.json"));
         }
