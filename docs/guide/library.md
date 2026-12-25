@@ -15,20 +15,31 @@ Choose a session or **All sessions**. Open **Export** (the up arrow between **�
 | --- | --- |
 | **Open in Browser** | [Review one finished session in a browser](#share-one-session-in-a-browser), with optional audio. |
 | **Export to ZIP** | A [transfer archive](#transfer-sessions-between-computers) with session data, history and available recordings. |
-| **Export to Markdown** | Choose **Markdown (.md)** for timestamps, speakers, highlights and linked reference excerpts, or **Plain text (.txt)** for a readable transcript with session headings. Save Markdown anywhere, including a vault, independently of Curate. |
-| **Export to SRT** or **Export to WebVTT** | Subtitles with speaker names, aligned to the recording clock so pauses don’t move the cues. All sessions and text-only merges use a ZIP with separate subtitle files for the source recordings. For older entries with no duration, cues last until the next cue or up to three seconds. |
-| **Export to Web** | Save **HTML transcript** or **HTML transcript with audio** for a standalone, searchable offline page. |
-| **Export to PDF** | A paginated, searchable transcript. For uncommon scripts, install an embeddable font that covers the characters before exporting. If a character is missing or the script needs complex text shaping, try HTML instead. |
-| **Export to CSV** | UTF-8 rows with session, entry and recording IDs, timestamps, playback offsets and durations in milliseconds, sources, speakers, actors, tags and dialogue. Potential spreadsheet formulas have a leading apostrophe. |
-| **Export Audio** | A mixed WAV of the full recording, selected clips or a named chapter. |
+| [**Export to File**](#export-to-file) | A transcript in Markdown, plain text, CSV, PDF or standalone HTML. |
+| [**Export to Subtitle**](#export-to-subtitle) | **SRT (.srt)** or **WebVTT (.vtt)** subtitles with speaker names. |
+| [**Export Audio**](#export-audio) | A mixed WAV of the full recording, selected clips or a named chapter. |
 
-**Export Audio** offers three ways to choose the span.
+**Before sharing audio**, finish recording and let pending writes complete. Binning transcript entries leaves the original sound intact. Audio exports can include hidden conversations or other voices speaking at the same time.
+
+### Export to File
+
+- **Markdown (.md)** includes timestamps, speakers, highlights and linked reference excerpts. Save it anywhere, including a vault, independently of Curate.
+- **Plain text (.txt)** gives you a readable transcript with session headings.
+- **CSV (.csv)** includes session, entry and recording IDs, timestamps, playback offsets and durations in milliseconds, sources, speakers, actors, tags and dialogue. The file uses UTF-8 and prefixes potential spreadsheet formulas with an apostrophe.
+- **PDF (.pdf)** creates a paginated, searchable transcript. For uncommon scripts, install an embeddable font that covers the characters before exporting. If a character is missing or the script needs complex text shaping, try HTML instead.
+- **HTML transcript** and **HTML transcript with audio** create searchable offline pages. Recipients can open the saved file after you close Power Word Quill.
+
+An HTML page with audio contains the complete referenced recordings as embedded MP3s. For long campaigns, export one session at a time to keep the page within browser memory limits.
+
+### Export to Subtitle
+
+Both formats follow the recording clock so pauses don’t move the cues. **All sessions** and text-only merges produce a ZIP with separate subtitle files for the source recordings. For older entries with no duration, cues last until the next cue or up to three seconds.
+
+### Export Audio
 
 - **Full recording** uses one session. Select a specific session in the picker first.
 - **Selected clips** uses entries selected with Shift-click, or a selected segment in the waveform when no entries are selected. One clip produces a WAV. Multiple clips produce a ZIP of individual WAVs. For older entries without a duration, clips run up to five seconds or until the next entry from that source.
 - Choose a **Chapter** by name to start at its marker and stop at the next chapter or the recording’s end. Scenes don’t interrupt chapters. Add chapter markers under **Curate**.
-
-**Before sharing audio**, finish recording and let pending writes complete. Binning transcript entries leaves the original sound intact. Audio exports can include hidden conversations or other voices speaking at the same time. An HTML page with audio contains the complete referenced recordings as embedded MP3s. For long campaigns, export one session at a time to keep the page within browser memory limits.
 
 ## Obsidian notes when emptying the Bin
 
