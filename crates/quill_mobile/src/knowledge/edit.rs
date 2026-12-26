@@ -127,6 +127,48 @@ impl Reader {
         k.source_offset = 0;
     }
 
+    pub(super) fn template_from(&mut self, id: &str) {
+        if self.page != Page::Knowledge
+            || self.knowledge.tab != Tab::Journal
+            || self.knowledge.scope != self.scope()
+            || self.knowledge.failed
+            || self.knowledge.sharing
+            || self.knowledge_dirty()
+        {
+            return;
+        }
+        let Some(entry) = self.selected_entry().filter(|e| !e.shared && e.id == id) else {
+            return;
+        };
+        // An explicit allowlist prevents private metadata or collaboration
+        // fields from being inherited as the note format evolves.
+        let category = entry.category.clone();
+        let text = entry.text.clone();
+        self.new_entry(&category, STATUSES[0]);
+        if let Some(draft) = &mut self.knowledge.draft {
+            draft.text = text;
+        }
+        self.knowledge.deleting = false;
+    }
+
+    fn insert_outline(&mut self, id: &str, category: &str) {
+        if !self.knowledge_dirty() || self.knowledge.input.is_some() {
+            return;
+        }
+        if let Some(draft) = &mut self.knowledge.draft
+            && !draft.shared
+            && draft.id == id
+            && draft.category == category
+            && draft.text.is_empty()
+        {
+            draft.text = rules::outline(category)
+                .iter()
+                .map(|heading| format!("## {}\n\n", tr(heading)))
+                .collect();
+            self.knowledge.suggestions = None;
+        }
+    }
+
     pub(super) fn search_book(&mut self, q: String) {
         let k = &mut self.knowledge;
         k.query = q;
@@ -145,11 +187,11 @@ impl Reader {
         let token = Uuid::new_v4().as_u128() as u64;
         let d = k.draft.as_ref();
         let success = match &op {
-            Input::Search => native::edit(token, "Search campaign", &k.query, false),
+            Input::Search => native::edit(token, tr("Search campaign"), &k.query, false),
             Input::RecipientQuery => {
                 native::edit(token, tr("Campaign members"), &k.recipient_query, false)
             }
-            Input::SourceQuery => native::edit(token, "Search sources", &k.source_query, false),
+            Input::SourceQuery => native::edit(token, tr("Search sources"), &k.source_query, false),
             Input::ServerTitle => k
                 .update
                 .as_ref()
@@ -160,9 +202,9 @@ impl Reader {
                 .is_some_and(|v| native::markdown(token, &v.text)),
             Input::Title => d.is_some_and(|v| native::edit(token, tr("Title"), &v.title, false)),
             Input::Body => d.is_some_and(|v| native::markdown(token, &v.text)),
-            Input::Date => {
-                d.is_some_and(|v| native::edit(token, "Event date · YYYY-MM-DD", &v.date, false))
-            }
+            Input::Date => d.is_some_and(|v| {
+                native::edit(token, tr("Event date · YYYY-MM-DD"), &v.date, false)
+            }),
             Input::Cover | Input::ServerCover | Input::Illustration => native::pick_cover(token),
             Input::Description(_) | Input::Placement(_) => self
                 .illustration_prompt(&op)
@@ -324,11 +366,11 @@ impl Reader {
             return self.link_editor(e, cx);
         }
         let mut v = stack()
-            .child(label("PRIVATE DRAFT"))
+            .child(label(tr("Private draft")))
             .child(
                 row()
-                    .child(action("save", "Save", true, cx, Self::save_draft))
-                    .child(action("discard", "Discard", false, cx, |r| {
+                    .child(action("save", tr("Save"), true, cx, Self::save_draft))
+                    .child(action("discard", tr("Discard"), false, cx, |r| {
                         r.knowledge.draft = None;
                         r.knowledge.notice.clear();
                         r.knowledge.covers.borrow_mut().clear()
@@ -337,7 +379,7 @@ impl Reader {
             .child(action(
                 "edit-title",
                 if e.title.is_empty() {
-                    "Enter title"
+                    tr("Enter title")
                 } else {
                     &e.title
                 },
@@ -345,31 +387,31 @@ impl Reader {
                 cx,
                 |r| r.prompt(Input::Title),
             ))
-            .child(label("Collection"))
+            .child(label(tr("Collection")))
             .child(row().children(CATEGORIES.iter().enumerate().map(|(i, &c)| {
-                action(("cat", i), c, e.category == c, cx, move |r| {
+                action(("cat", i), tr(c), e.category == c, cx, move |r| {
                     if let Some(d) = &mut r.knowledge.draft {
                         d.category = c.into()
                     }
                 })
             })));
         if e.category != "Notebook" {
-            v = v
-                .child(label("Status"))
-                .child(row().children(STATUSES.iter().enumerate().map(|(i, &s)| {
-                    action(("status", i), s, s == e.status, cx, move |r| {
+            v = v.child(label(tr("Status"))).child(row().children(
+                STATUSES.iter().enumerate().map(|(i, &s)| {
+                    action(("status", i), tr(s), s == e.status, cx, move |r| {
                         if let Some(d) = &mut r.knowledge.draft {
                             d.status = s.into()
                         }
                     })
-                })));
+                }),
+            ));
         }
         v.child(
             row()
                 .child(action(
                     "date",
                     if e.date.is_empty() {
-                        "Set event date"
+                        tr("Set event date")
                     } else {
                         &e.date
                     },
@@ -377,11 +419,11 @@ impl Reader {
                     cx,
                     |r| r.prompt(Input::Date),
                 ))
-                .child(action("cover", "PNG cover", false, cx, |r| {
+                .child(action("cover", tr("PNG cover"), false, cx, |r| {
                     r.prompt(Input::Cover)
                 }))
                 .when(!e.png.is_empty(), |p| {
-                    p.child(action("remove-cover", "Remove cover", false, cx, |r| {
+                    p.child(action("remove-cover", tr("Remove cover"), false, cx, |r| {
                         if let Some(d) = &mut r.knowledge.draft {
                             d.png.clear();
                             r.knowledge.covers.borrow_mut().clear()
@@ -390,10 +432,35 @@ impl Reader {
                 }),
         )
         .when_some(self.cover(e, 110.), |p, img| p.child(img))
-        .child(action("edit-body", "Edit body", true, cx, |r| {
-            r.prompt(Input::Body)
-        }))
-        .child(card().child(div().line_clamp(8).child(e.text.clone())))
+        .child(
+            row()
+                .child(action("edit-body", tr("Edit body"), true, cx, |r| {
+                    r.prompt(Input::Body)
+                }))
+                .when(
+                    e.text.is_empty() && !rules::outline(&e.category).is_empty(),
+                    |controls| {
+                        let id = e.id.clone();
+                        let category = e.category.clone();
+                        controls.child(action(
+                            "insert-outline",
+                            tr("Insert outline"),
+                            false,
+                            cx,
+                            move |r| r.insert_outline(&id, &category),
+                        ))
+                    },
+                ),
+        )
+        .when(!e.text.is_empty(), |v| {
+            v.child(
+                card().child(
+                    div()
+                        .line_clamp(8)
+                        .child(gpui::text!(id = "private-body-preview", e.text.clone())),
+                ),
+            )
+        })
         .child(
             row()
                 .child(action(
@@ -444,7 +511,7 @@ impl Reader {
         })
         .child(action(
             "finish-entry",
-            "Save entry",
+            tr("Save entry"),
             true,
             cx,
             Self::save_draft,
@@ -500,7 +567,7 @@ impl Reader {
         let k = &self.knowledge;
         let q = k.source_query.to_lowercase();
         let mut out=stack().child(row().child(action("finish-links","Done",true,cx,|r|r.knowledge.picking=false))
-        .child(action("source-query",if q.is_empty(){"Search sources"}else{&q},false,cx,|r|r.prompt(Input::SourceQuery))))
+        .child(action("source-query",if q.is_empty(){tr("Search sources")}else{&q},false,cx,|r|r.prompt(Input::SourceQuery))))
         .child(label("Select to link or unlink. Insert copies the excerpt into your draft. Open a session for its transcript and highlights."));
         let linked = k
             .entries
@@ -629,6 +696,72 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_template_starts_fresh_and_keeps_only_body_and_collection() {
+        let mut r = Reader::new(Preferences::default());
+        r.knowledge.scope = r.scope();
+        r.page = Page::Knowledge;
+        let original = Entry {
+            title: "First".into(),
+            text: "## Clues".into(),
+            category: "Quest".into(),
+            status: "Confirmed".into(),
+            date: "2026-11-01".into(),
+            id: "source".into(),
+            links: vec!["item".into()],
+            sources: vec![Source::default()],
+            server_tags: vec!["hidden".into()],
+            comments: vec![Comment::default()],
+            reactions: vec!["!".into()],
+            png: "cover".into(),
+            ..Default::default()
+        };
+        r.knowledge.entries.push(original);
+        r.knowledge.selected = Some("source".into());
+        r.template_from("old");
+        assert!(r.knowledge.draft.is_none());
+        r.knowledge.entries[0].shared = true;
+        r.template_from("source");
+        assert!(r.knowledge.draft.is_none());
+        r.knowledge.entries[0].shared = false;
+        r.template_from("source");
+        let d = r.knowledge.draft.as_ref().expect("new template");
+        assert_ne!(d.id, "source");
+        assert_eq!(
+            (&*d.category, &*d.text, &*d.status),
+            ("Quest", "## Clues", "Unverified")
+        );
+        assert!(d.title.is_empty() && d.date.is_empty() && d.png.is_empty());
+        assert!(d.links.is_empty() && d.sources.is_empty() && d.server_tags.is_empty());
+        assert!(d.comments.is_empty() && d.reactions.is_empty() && !d.shared);
+        assert_eq!(r.knowledge.entries.len(), 1);
+        assert_eq!(r.knowledge.entries[0].status, "Confirmed");
+    }
+
+    #[test]
+    fn outlines_require_the_same_empty_draft_and_category() {
+        let mut r = Reader::new(Preferences::default());
+        r.knowledge.scope = r.scope();
+        r.page = Page::Knowledge;
+        r.new_entry("Quest", "Unverified");
+        let id = r.knowledge.draft.as_ref().expect("draft").id.clone();
+        r.insert_outline("other", "Quest");
+        r.insert_outline(&id, "Location");
+        assert!(r.knowledge.draft.as_ref().expect("draft").text.is_empty());
+        r.insert_outline(&id, "Quest");
+        assert_eq!(
+            r.knowledge.draft.as_ref().expect("draft").text,
+            "## Objectives\n\n## Progress\n\n## Rewards\n\n"
+        );
+        r.accept_input(Input::Body, "My own words".into(), vec![]);
+        r.insert_outline(&id, "Quest");
+        assert_eq!(
+            r.knowledge.draft.as_ref().expect("draft").text,
+            "My own words"
+        );
+        assert!(rules::outline("Notebook").is_empty());
+    }
 
     #[test]
     fn suggestions_are_private_individual_and_bound_to_the_reviewed_draft() {

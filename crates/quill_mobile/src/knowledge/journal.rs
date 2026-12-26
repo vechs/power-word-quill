@@ -250,13 +250,21 @@ impl Reader {
                 clear_selection,
             ))
             .when(!entry.shared, |v| {
-                v.child(action("journal-edit", "Edit", false, cx, |r| {
+                let id = entry.id.clone();
+                v.child(action("journal-edit", tr("Edit"), false, cx, |r| {
                     r.knowledge.deleting = false;
                     r.knowledge.source_query.clear();
                     r.knowledge.source_offset = 0;
                     r.knowledge.suggestions = None;
                     r.knowledge.draft = r.selected_entry().filter(|e| !e.shared).cloned();
                 }))
+                .child(action(
+                    "template",
+                    tr("Use as template"),
+                    false,
+                    cx,
+                    move |r| r.template_from(&id),
+                ))
             })
             .when(self.can_copy(entry), |v| {
                 v.child(action("journal-copy", "Copy", false, cx, |r| {

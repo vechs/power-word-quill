@@ -103,6 +103,17 @@ public final class ReaderCheck extends Instrumentation {
             expect("100%", false);
             sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             expect("Captain Lark raises", false);
+            expect("Use as template", true);
+            expect("Enter title", false);
+            expect("Captain Lark raises", false);
+            expect("Discard", true);
+            expect("Use as template", false);
+            expect("New entry", true);
+            expect("Quest", true);
+            expect("Insert outline", true);
+            expect("## Objectives", false);
+            expect("Discard", true);
+            expect("Captain Lark raises", false);
             String[] error = {null};
             runOnMainSync(() -> {
                 try { MarkdownCheck.run(activity); }

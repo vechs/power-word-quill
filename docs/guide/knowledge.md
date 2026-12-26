@@ -18,6 +18,10 @@ Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the 
 
 **Search** carries across the five views. In a campaign, open a session first to cite its lines and highlights. **Link** records a source, while **Insert excerpt** also puts the words in your draft. Check those words before sharing. To turn a title into a link within the body, link the entry and write `[[Title]]` or `[[Title|label]]`.
 
+In a new private draft, choose a collection and tap **Insert outline** to add its suggested headings. For example, Quest starts with Objectives, Progress and Rewards. The button appears only while the body is empty and the collection has an outline. Notebook starts blank.
+
+Open an existing private entry and choose **Use as template** to start a new draft with the same body and collection. The title is blank. Claims start unverified. The original event date, links, evidence, images, comments and reactions stay with the original. Words, including quoted material and wiki markup, remain in the copied body. Review those words before saving or sharing.
+
 Choose **Edit body** in a private entry or **Text** when revising a server copy. Select text and choose **Bold** or **Italic**. **Heading**, **List** and **Callout** apply to whole lines. Swipe along the formatting controls to find **Undo** and **Redo**. Leave inline image markers on their own lines and use the placement control to move them. **OK** returns the text to your draft. Save the entry separately.
 
 In an Android draft, tap **Find links** to scan this journal’s private titles. Tap **+** beside a match to stage that link, or **×** to undo it. Save the entry to keep the links. The scan skips duplicate titles, server copies and already linked entries. It leaves your wording unchanged.
