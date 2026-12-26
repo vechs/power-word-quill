@@ -5,6 +5,8 @@ use quill_core::foundry::library::{AutoSyncStatus, Client, SyncCoverage};
 use serde::Deserialize;
 
 mod catalog;
+mod comparison;
+use comparison::Comparison;
 mod events;
 mod rich;
 mod view;
@@ -91,7 +93,7 @@ struct Draft {
     previous: Published,
     audience: BTreeSet<String>,
     // Read from the paired GM for this review only. Never persisted locally.
-    current: Option<String>,
+    current: Option<Comparison>,
 }
 
 impl Draft {
@@ -696,7 +698,7 @@ impl Desktop {
                             && doc.secret.is_empty()
                             && doc.text.chars().count() <= 32768
                         {
-                            draft.current = Some(doc.text);
+                            draft.current = Some(Comparison::new(doc.text, &draft.source.body));
                         } else {
                             self.world.draft = None;
                             self.world.notice = Some(tr(

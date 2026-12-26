@@ -1413,7 +1413,10 @@ impl Desktop {
                 "Choose a new audience. Some players are no longer available.",
             )));
         }
-        let panel = |heading: &'static str, title: &str, text: &str, readers: &BTreeSet<String>| {
+        let panel = |heading: &'static str,
+                     title: &str,
+                     text: gpui::StyledText,
+                     readers: &BTreeSet<String>| {
             let who = if readers.contains("*") {
                 tr("All players").to_owned()
             } else if readers.is_empty() {
@@ -1439,7 +1442,7 @@ impl Desktop {
                         .child(title.to_owned()),
                 )
                 .child(label(who).whitespace_normal())
-                .child(div().mt_3().whitespace_normal().child(text.to_owned()))
+                .child(div().mt_3().whitespace_normal().child(text))
         };
         let mut comparison = row().items_start().mt_4();
         let mut review = div().id("world-publish-review").size_full().overflow_y_scroll().p_6()
@@ -1448,10 +1451,18 @@ impl Desktop {
             .child(label(tr("Only the title and text are sent. Review and approve in the paired GM’s Foundry window. The Notebook audience stays unchanged.")).mt_2().whitespace_normal())
             .child(div().my_3().child(tr("Who can read the page in Foundry?"))).child(options);
         if let Some(doc) = draft.target(catalog)
-            && let Some(text) = &draft.current
+            && let Some(diff) = &draft.current
         {
             let readers = doc.audience.iter().cloned().collect();
+            let mut changes = Vec::new();
+            if doc.name != draft.source.title {
+                changes.push(tr("Title"));
+            }
+            if diff.changed() {
+                changes.push(tr("Text"));
+            }
             if draft.audience != readers {
+                changes.push(tr("Visible to readers"));
                 review = review.child(
                     label(tr("Visibility will change. Check both audiences."))
                         .text_color(color(ACCENT))
@@ -1459,13 +1470,27 @@ impl Desktop {
                         .whitespace_normal(),
                 );
             }
-            comparison =
-                comparison.child(panel(tr("Current Foundry page"), &doc.name, text, &readers));
+            if !changes.is_empty() {
+                review = review.child(
+                    label(format!("{} · {}", tr("Changes"), changes.join(" · ")))
+                        .mt_3()
+                        .whitespace_normal(),
+                );
+            }
+            comparison = comparison.child(panel(
+                tr("Current Foundry page"),
+                &doc.name,
+                diff.text(None),
+                &readers,
+            ));
         }
         comparison = comparison.child(panel(
             tr("Proposed handout"),
             &draft.source.title,
-            &draft.source.body,
+            draft.current.as_ref().map_or_else(
+                || gpui::StyledText::new(draft.source.body.clone()),
+                |diff| diff.text(Some(&draft.source.body)),
+            ),
             &draft.audience,
         ));
         review.child(comparison).child(actions).into_any_element()

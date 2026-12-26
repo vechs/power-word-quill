@@ -1291,7 +1291,7 @@ mod tests {
             revision: c.docs[0].revision.clone(),
         };
         assert!(!draft.ready(&c));
-        draft.current = Some("Original".into());
+        draft.current = Some(Comparison::new("Original".into(), &draft.source.body));
         assert!(draft.ready(&c));
         draft.audience.insert("revoked".into());
         assert!(!draft.ready(&c));
