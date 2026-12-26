@@ -38,6 +38,7 @@ pub struct Recordings {
     origin: String,
     token: String,
     path: String,
+    allowed: Option<Vec<String>>,
     tracks: Vec<Track>,
 }
 
@@ -50,6 +51,17 @@ impl std::fmt::Debug for Recordings {
 impl ClientState {
     /// The selected, completed session eligible for a server recording lookup.
     pub fn recorded_session(&self) -> Option<&str> {
+        if self
+            .access
+            .as_ref()
+            .is_some_and(|a| !a.audio || a.tracks.as_ref().is_some_and(Vec::is_empty))
+        {
+            return None;
+        }
+        self.completed_session()
+    }
+
+    pub(super) fn completed_session(&self) -> Option<&str> {
         if !self.paired
             || self.status != Status::Connected
             || self.loading
@@ -91,6 +103,12 @@ impl Remote {
                 "workspaces/{}/sessions/{}/audio",
                 account.workspace.id, request.session
             ),
+            allowed: self
+                .reader
+                .ui
+                .access
+                .as_ref()
+                .and_then(|a| a.tracks.clone()),
             tracks: vec![],
         };
         if request.reply.send(handle).is_ok() {
@@ -124,6 +142,9 @@ impl Recordings {
     fn load(&mut self) -> io::Result<()> {
         self.check()?;
         self.tracks = fetch(&self.http, &self.origin, &self.token, &self.path)?;
+        if let Some(allowed) = &self.allowed {
+            self.tracks.retain(|track| allowed.contains(&track.track));
+        }
         if !self.tracks.iter().all(Track::valid) {
             return Err(invalid());
         }

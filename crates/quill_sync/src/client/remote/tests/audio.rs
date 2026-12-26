@@ -59,7 +59,7 @@ fn seek_checks_authentication_upload_identity_byte_range_and_foreground_scope() 
     let fixture = thread::spawn(move || {
         let config = Arc::new(config);
         let path = format!("/api/v1/workspaces/{W}/sessions/{C}/{S}/audio");
-        let tracks = json!([{"track":"speaker","size":123,"upload_id":U}]).to_string();
+        let tracks = json!([{"track":"microphone","size":100,"upload_id":S},{"track":"speaker","size":123,"upload_id":U}]).to_string();
         for (status, id, range, data) in [
             ("200 OK", U, "", tracks.as_str()),
             ("206 Partial Content", U, "bytes 120-122/123", "abc"),
@@ -93,6 +93,9 @@ fn seek_checks_authentication_upload_identity_byte_range_and_foreground_scope() 
         }
     });
     server.reader.ui = selected();
+    server.reader.ui.access = Some(serde_json::from_value(json!({
+        "revision":S,"transcript":true,"audio":true,"copy":true,"edit":false,"tracks":["speaker"]
+    })).expect("access"));
     let account = Account {
         origin: base,
         token: "fixture-token".into(),

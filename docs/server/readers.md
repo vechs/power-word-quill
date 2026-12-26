@@ -19,9 +19,11 @@ Open a completed session while connected. If your campaign role allows edits, ta
 
 If someone else saves first, your draft stays visible for comparison. Close it and reopen the current row to reapply changes. Unsaved corrections do not survive changing accounts or sessions, or closing the app. Foundry events, live sessions, offline copies and Local Sync are read-only.
 
+Android downloads sessions only where your campaign access allows both transcript reading and copying. For view-only access, use the browser. The campaign owner can change [permissions](api.md) there. An edit grant and audio access are independent. If permissions change during playback, the next catalogue refresh closes the player and refreshes the available controls.
+
 ### Play shared audio
 
-With a completed session open and the server connected, tap **Audio**. Choose a track, press **Play** and drag the position slider to seek. The track list shows only [recordings published to that session](media.md). If no tracks are available, the transcript can still be read. Android needs a compatible audio decoder. For older recordings, a WAV copy is a good choice.
+With a completed session open and the server connected, tap **Audio**. Choose a track, press **Play** and drag the position slider to seek. The track list shows only [recordings published to that session](media.md) that you can play. If no tracks are available, the transcript can still be read. Android needs a compatible audio decoder. For older recordings, a WAV copy is a good choice.
 
 Audio streams on demand. The player closes when you leave the app. A replaced track, lost access or interrupted connection can stop playback. Reopen **Audio** to get the current tracks. The phone saves no recording for offline use. Local Sync continues to share text only.
 

@@ -300,6 +300,7 @@ impl Remote {
         ) {
             self.playback = None;
             self.reader.ui.edits = None;
+            self.reader.ui.access = None;
         }
         match action {
             Action::Correct(request) => self.submit_correction(&request)?,
@@ -391,8 +392,8 @@ impl Remote {
             }
             Action::Open(id) => {
                 self.reader.action(Action::Open(id))?;
-                self.reader.ui.loading =
-                    self.reader.ui.session.is_some() && self.reader.saved.revision.is_empty();
+                self.reader.ui.loading = self.reader.ui.session.is_some()
+                    && (self.reader.network.active || self.reader.saved.revision.is_empty());
                 self.refresh = Instant::now();
             }
             Action::Colour(..) => self.reader.action(action)?,
@@ -451,7 +452,15 @@ impl Remote {
             other => other?,
         };
         let writable = snapshot.writable(account, self.reader.ui.session.as_deref());
-        let catalog = snapshot.catalog;
+        let policy = snapshot.access(self.reader.ui.session.as_deref());
+        if self.reader.ui.access != policy {
+            // A policy-only update need not change the saved transcript version.
+            // Invalidate the decoder, even if the track still has buffered audio.
+            self.playback = None;
+            self.reader.ui.edits = None;
+            self.reader.ui.access = policy;
+        }
+        let catalog = snapshot.into_catalog();
         if !writable {
             self.reader.ui.edits = None;
         }

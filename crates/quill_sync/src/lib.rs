@@ -152,6 +152,9 @@ pub struct ClientState {
     /// Volatile campaign publications, never part of the offline transcript cache.
     #[cfg(feature = "server-client")]
     pub shared: Arc<SharedMaterials>,
+    /// Live limits for the selected server session. Never part of Local Sync.
+    #[cfg(feature = "server-client")]
+    pub access: Option<SessionAccess>,
     /// Volatile edit eligibility from the online server snapshot only.
     #[cfg(feature = "server-client")]
     pub edits: Option<Arc<TranscriptEdits>>,
@@ -192,7 +195,7 @@ pub use client::Client;
 #[cfg(feature = "server-client")]
 pub use client::remote::audio::Recordings;
 #[cfg(feature = "server-client")]
-pub use client::remote::edits::{Correction, CorrectionOutcome, TranscriptEdits};
+pub use client::remote::edits::{Correction, CorrectionOutcome, SessionAccess, TranscriptEdits};
 #[cfg(feature = "server-client")]
 pub use client::remote::materials::{
     Discussion, REACTIONS, SecretChange, SharedComment, SharedMaterial, SharedMaterials,

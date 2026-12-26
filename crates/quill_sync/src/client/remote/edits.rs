@@ -4,10 +4,38 @@ use super::*;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+/// Server policy for one campaign, scoped to the current session selection.
+/// Clients use these limits to hide actions. The server authorises each request.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct SessionAccess {
+    revision: String,
+    transcript: bool,
+    copy: bool,
+    pub(super) audio: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(super) tracks: Option<Vec<String>>,
+    edit: bool,
+}
+
+#[derive(Deserialize)]
+struct ServerSession {
+    #[serde(flatten)]
+    session: Session,
+    access: Option<SessionAccess>,
+}
+
+impl ServerSession {
+    fn downloadable(&self) -> bool {
+        self.access.as_ref().is_none_or(|a| a.transcript && a.copy)
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct ServerCatalog {
-    #[serde(flatten)]
-    pub(super) catalog: Catalog,
+    id: String,
+    name: String,
+    references: Vec<Reference>,
+    sessions: Vec<ServerSession>,
     #[serde(default)]
     owned_campaigns: Vec<String>,
     #[serde(default)]
@@ -15,15 +43,42 @@ pub(super) struct ServerCatalog {
 }
 
 impl ServerCatalog {
-    pub(super) fn writable(&self, account: &Account, selected: Option<&str>) -> bool {
-        let Some(s) = self
-            .catalog
-            .sessions
+    fn selected(&self, selected: Option<&str>) -> Option<&ServerSession> {
+        self.sessions
             .iter()
-            .find(|s| Some(s.id.as_str()) == selected)
-        else {
+            .find(|s| Some(s.session.id.as_str()) == selected && s.downloadable())
+    }
+
+    pub(super) fn access(&self, selected: Option<&str>) -> Option<SessionAccess> {
+        self.selected(selected)?.access.clone()
+    }
+
+    pub(super) fn into_catalog(self) -> Catalog {
+        let sessions: Vec<_> = self
+            .sessions
+            .into_iter()
+            .filter(ServerSession::downloadable)
+            .map(|s| s.session)
+            .collect();
+        let campaigns: HashSet<_> = sessions.iter().map(|s| &s.campaign_id).collect();
+        let references = self
+            .references
+            .into_iter()
+            .filter(|r| campaigns.contains(&r.campaign_id))
+            .collect();
+        Catalog {
+            id: self.id,
+            name: self.name,
+            references,
+            sessions,
+        }
+    }
+
+    pub(super) fn writable(&self, account: &Account, selected: Option<&str>) -> bool {
+        let Some(row) = self.selected(selected) else {
             return false;
         };
+        let s = &row.session;
         // Mirror Membership::check as a UI hint only. The server checks the
         // current device, membership and version inside its write transaction.
         let role = self
@@ -31,6 +86,7 @@ impl ServerCatalog {
             .get(&s.campaign_id)
             .unwrap_or(&account.workspace.role);
         !s.live
+            && row.access.as_ref().is_none_or(|access| access.edit)
             && (self.owned_campaigns.contains(&s.campaign_id)
                 || matches!(role.as_str(), "owner" | "editor" | "gm"))
     }
@@ -178,7 +234,7 @@ impl ClientState {
     pub fn correction(&self, index: usize) -> Option<Correction> {
         let snapshot = self.edits.as_ref()?;
         let line = self.lines.get(index)?;
-        if self.recorded_session()? != snapshot.session || !snapshot.editable(&line.id) {
+        if self.completed_session()? != snapshot.session || !snapshot.editable(&line.id) {
             return None;
         }
         Some(Correction {
@@ -237,7 +293,7 @@ impl Correction {
             .as_ref()
             .is_some_and(|e| Arc::ptr_eq(e, &self.snapshot))
             && ui.account_id == self.snapshot.account
-            && ui.recorded_session() == Some(&self.snapshot.session)
+            && ui.completed_session() == Some(&self.snapshot.session)
     }
 
     /// Whether the fields are complete and have a supported classification.

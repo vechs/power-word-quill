@@ -54,6 +54,41 @@ fn campaign_overrides_take_priority_and_live_sessions_are_read_only() {
 }
 
 #[test]
+fn server_limits_separate_recording_edits_and_cached_sessions() {
+    let mut input = catalog();
+    let account = account("https://demo.invalid".into());
+    let session = format!("{C}/{S}");
+    let read = |v: &Value| serde_json::from_value::<ServerCatalog>(v.clone()).expect("catalog");
+    input["sessions"][0]["access"] = json!({
+        "revision":S, "copy":true, "transcript":true, "audio":false, "edit":true, "tracks":null
+    });
+    let selected = Some(session.as_str());
+    let mut ui = ClientState {
+        account_id: account.scope(),
+        workspace: Some(account.workspace.clone()),
+        status: Status::Connected,
+        paired: true,
+        session: Some(session.clone()),
+        catalog: Some(read(&input).into_catalog()),
+        access: read(&input).access(selected),
+        ..Default::default()
+    };
+    assert!(read(&input).writable(&account, selected));
+    assert_eq!(ui.completed_session(), selected);
+    assert!(ui.recorded_session().is_none());
+    input["sessions"][0]["access"]["audio"] = json!(true);
+    input["sessions"][0]["access"]["edit"] = json!(false);
+    assert!(!read(&input).writable(&account, selected));
+    ui.access = read(&input).access(selected);
+    assert_eq!(ui.recorded_session(), selected);
+    input["sessions"][0]["access"]["tracks"] = json!([]);
+    ui.access = read(&input).access(selected);
+    assert!(ui.recorded_session().is_none());
+    input["sessions"][0]["access"]["copy"] = json!(false);
+    assert!(read(&input).into_catalog().sessions.is_empty());
+}
+
+#[test]
 fn drafts_are_private_until_save_and_never_rebase_or_edit_foundry_events() {
     save_result("409 Conflict", CorrectionOutcome::Conflict, false);
     save_result("403 Forbidden", CorrectionOutcome::Denied, false);
