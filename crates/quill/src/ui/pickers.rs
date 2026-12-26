@@ -1805,30 +1805,35 @@ mod tests {
 
     #[test]
     fn clicking_a_submenu_keeps_keyboard_focus_when_the_clicked_row_disappears() {
-        let mut menu = Menu::Export;
-        let mut parents = Vec::new();
-        let root = export_choices(&menu);
-        for (index, choice) in root.iter().enumerate() {
-            let Pick::Submenu(child) = choice.pick else {
-                continue;
-            };
-            // The Subtitle trigger is the fourth row. Its submenu has only two.
-            let mut focused_row = Some(index);
-            let cursor = change_level(&mut menu, &mut parents, Some((child, index)), || {
-                focused_row = None;
-            })
-            .expect("enter submenu");
-            assert_eq!(focused_row, None);
-            assert_eq!(cursor.index, 0);
-            assert!(&menu == child);
-            if menu == Menu::ExportSubtitle {
-                assert!(index >= export_choices(&menu).len());
+        let mut checked_disappearing_row = false;
+        for mut menu in [Menu::Export, Menu::OpenBrowser] {
+            let parent = menu.clone();
+            let mut parents = Vec::new();
+            let root = export_choices(&menu);
+            for (index, choice) in root.iter().enumerate() {
+                let Pick::Submenu(child) = choice.pick else {
+                    continue;
+                };
+                // Local network opens a shorter submenu. Its trigger row disappears.
+                let mut focused_row = Some(index);
+                let cursor = change_level(&mut menu, &mut parents, Some((child, index)), || {
+                    focused_row = None;
+                })
+                .expect("enter submenu");
+                assert_eq!(focused_row, None);
+                assert_eq!(cursor.index, 0);
+                assert!(&menu == child);
+                if menu == Menu::ExportLan {
+                    assert!(index >= export_choices(&menu).len());
+                    checked_disappearing_row = true;
+                }
+                let cursor = change_level(&mut menu, &mut parents, None, || {}).expect("go back");
+                assert!(menu == parent);
+                assert_eq!(cursor.index, index);
+                assert!(parents.is_empty());
             }
-            let cursor = change_level(&mut menu, &mut parents, None, || {}).expect("go back");
-            assert!(menu == Menu::Export);
-            assert_eq!(cursor.index, index);
-            assert!(parents.is_empty());
         }
+        assert!(checked_disappearing_row);
     }
 
     #[test]
