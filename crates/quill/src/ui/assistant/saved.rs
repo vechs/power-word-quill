@@ -19,8 +19,17 @@ pub(super) struct History {
     filter: Option<(Field, Subscription)>,
     items: Vec<Saved>,
     week: bool,
-    sources: Option<Uuid>,
+    sources: Option<(Uuid, Option<u64>)>,
     references: Vec<Option<(String, bool)>>,
+    materials: Vec<Option<String>>,
+}
+
+impl History {
+    pub(super) fn clear_sources(&mut self) {
+        self.sources = None;
+        self.references.clear();
+        self.materials.clear();
+    }
 }
 
 fn update(
@@ -56,7 +65,8 @@ enum Action {
     Open,
     Note,
     Knowledge,
-    ReadMaterial(usize),
+    ShowSources,
+    ReadMaterial { index: usize, copy: bool },
     ReadReference { index: usize, copy: bool },
     Locate { index: usize, copy: bool },
 }
@@ -88,6 +98,7 @@ impl Desktop {
             let state = &mut self.assistant.saved;
             state.items = items;
             if remove.is_some() && state.current.as_ref().map(|a| a.id) == remove {
+                state.clear_sources();
                 state.current = None;
                 state.follow = false;
                 self.assistant.result = None;
@@ -156,6 +167,7 @@ impl Desktop {
                         Action::Open => {
                             app.assistant.result = Some(field(answer.answer.clone(), cx));
                             app.assistant.tools.clear();
+                            app.assistant.saved.clear_sources();
                             app.assistant.saved.current = Some(answer);
                             app.assistant.saved.open = false;
                             app.assistant.saved.follow = false;
@@ -176,9 +188,12 @@ impl Desktop {
                                 app.error = Some(tr("Source unavailable").into());
                             }
                         }
-                        Action::ReadMaterial(index) => {
-                            app.visit_answer_material(answer.material_citations.get(index), cx)
-                        }
+                        Action::ShowSources => app.show_answer_sources(&answer, cx),
+                        Action::ReadMaterial { index, copy } => app.visit_answer_material(
+                            answer.material_citations.get(index),
+                            copy,
+                            cx,
+                        ),
                         Action::Locate { index, copy } => {
                             if let Some(&(session, line)) = answer.citations.get(index)
                                 && app.answer_entry(session, line).is_some()
@@ -223,11 +238,14 @@ impl Desktop {
         Some(format!("{} · {name}", store::clock(row.time)))
     }
 
-    fn toggle_answer_sources(&mut self, id: Uuid, cx: &mut Context<Self>) {
-        if self.assistant.saved.sources == Some(id) {
-            self.assistant.saved.sources = None;
-            self.assistant.saved.references.clear();
-        } else if let Some(answer) = self.assistant.saved.current.as_ref().filter(|a| a.id == id) {
+    fn show_answer_sources(&mut self, answer: &Answer, cx: &mut Context<Self>) {
+        if self
+            .assistant
+            .saved
+            .current
+            .as_ref()
+            .is_some_and(|a| a.id == answer.id)
+        {
             // Resolve each section once on expansion, never on each frame.
             // Opening, copying or drafting still requires a full current check.
             let labels = (0..answer.reference_count())
@@ -241,9 +259,10 @@ impl Desktop {
                 })
                 .collect();
             self.assistant.saved.references = labels;
-            self.assistant.saved.sources = Some(id);
+            self.assistant.saved.materials =
+                self.answer_material_titles(&answer.material_citations, cx);
+            self.assistant.saved.sources = Some((answer.id, self.answer_book_generation()));
         }
-        cx.notify();
     }
 
     pub(super) fn saved_button(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -393,7 +412,11 @@ impl Desktop {
         let count =
             current.citations.len() + current.material_citations.len() + current.reference_count();
         if count > 0 {
-            let open = state.sources == Some(id);
+            let open = state.sources.is_some_and(|(answer, generation)| {
+                answer == id
+                    && (current.material_citations.is_empty()
+                        || generation == self.answer_book_generation())
+            });
             body = body.child(
                 button(
                     "assistant-evidence",
@@ -402,7 +425,12 @@ impl Desktop {
                 .aria_expanded(open)
                 .self_start()
                 .on_click(cx.listener(move |app, _, _, cx| {
-                    app.toggle_answer_sources(id, cx);
+                    if open {
+                        app.assistant.saved.clear_sources();
+                        cx.notify();
+                    } else {
+                        app.use_bookmark(id, Action::ShowSources, cx);
+                    }
                 })),
             );
             if open {
@@ -453,15 +481,47 @@ impl Desktop {
                     );
                 }
                 for index in 0..current.material_citations.len() {
+                    let n = index + 1;
+                    let Some(source) = state.materials.get(index).and_then(Option::as_ref) else {
+                        body = body.child(label(format!("[M{n}] {}", tr("Source unavailable"))));
+                        continue;
+                    };
+                    let title = format!("[M{n}] {source}");
                     body = body.child(
-                        button(
-                            ("answer-material", index),
-                            format!("[M{}] {}", index + 1, tr("Open entry")),
-                        )
-                        .self_start()
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            app.use_bookmark(id, Action::ReadMaterial(index), cx)
-                        })),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                button(("answer-material", index), title.clone())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .aria_label(title)
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.use_bookmark(
+                                            id,
+                                            Action::ReadMaterial { index, copy: false },
+                                            cx,
+                                        )
+                                    })),
+                            )
+                            .child(
+                                tool_button(
+                                    ("answer-material-copy", index),
+                                    "link.svg",
+                                    tr("Copy link"),
+                                )
+                                .on_click(cx.listener(
+                                    move |app, _, _, cx| {
+                                        app.use_bookmark(
+                                            id,
+                                            Action::ReadMaterial { index, copy: true },
+                                            cx,
+                                        )
+                                    },
+                                )),
+                            ),
                     );
                 }
                 for (index, &(session, line)) in current.citations.iter().enumerate() {

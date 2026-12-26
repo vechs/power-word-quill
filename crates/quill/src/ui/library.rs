@@ -345,17 +345,46 @@ impl Desktop {
         self.new_material(item, cx);
     }
 
+    pub(super) fn answer_book_generation(&self) -> Option<u64> {
+        (self.materials.campaign == self.active && !self.materials.failed)
+            .then(|| self.materials.book.generation())
+    }
+
+    pub(super) fn answer_material_titles(
+        &mut self,
+        citations: &[(Uuid, String)],
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<String>> {
+        if citations.is_empty() || !self.prepare_local_book(cx) {
+            return vec![];
+        }
+        citations
+            .iter()
+            .map(|(id, revision)| {
+                self.materials
+                    .book
+                    .answer_source(*id, revision)
+                    .map(|entry| format!("{} · {}", collection_name(entry), entry.title))
+            })
+            .collect()
+    }
+
     pub(super) fn visit_answer_material(
         &mut self,
         source: Option<&(Uuid, String)>,
+        copy: bool,
         cx: &mut Context<Self>,
     ) {
         if self.prepare_local_book(cx)
             && let Some((id, revision)) = source
             && self.materials.book.answer_source(*id, revision).is_some()
         {
-            self.open_knowledge(cx);
-            self.knowledge_read((false, *id), cx);
+            if copy {
+                self.copy_material_link(*id, cx);
+            } else {
+                self.open_knowledge(cx);
+                self.knowledge_read((false, *id), cx);
+            }
         } else {
             self.error = Some(tr("These sources changed or access was revoked.").into());
             cx.notify();

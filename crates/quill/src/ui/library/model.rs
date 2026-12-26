@@ -464,15 +464,16 @@ impl Book {
         Ok(())
     }
     pub(super) fn answer_source(&self, id: Uuid, revision: &str) -> Option<&Material> {
-        if self.tool_access.get(&id)?.assistant.as_deref() != Some(revision) {
+        if id.is_nil() || self.tool_access.get(&id)?.assistant.as_deref() != Some(revision) {
             return None;
         }
-        self.items.iter().find(|item| {
-            item.id == id
-                && item.author.is_none()
-                && item.visibility == Audience::Private
-                && item.tool_revision() == revision
-        })
+        let mut candidates = self.items.iter().filter(|item| item.id == id);
+        let item = candidates.next()?;
+        (candidates.next().is_none()
+            && item.author.is_none()
+            && item.visibility == Audience::Private
+            && item.tool_revision() == revision)
+            .then_some(item)
     }
 
     pub fn set_tool_access(
@@ -598,6 +599,9 @@ mod tests {
         assert!(book.answer_source(id, &revision).is_none());
         book.tool_access.entry(id).or_default().assistant = Some(revision.clone());
         assert!(book.answer_source(id, &revision).is_some());
+        book.items.push(book.items[0].clone());
+        assert!(book.answer_source(id, &revision).is_none());
+        book.items.truncate(1);
         book.items[0].text.push('!');
         assert!(book.answer_source(id, &revision).is_none());
     }

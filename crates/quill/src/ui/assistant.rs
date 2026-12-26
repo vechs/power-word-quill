@@ -397,6 +397,7 @@ impl Desktop {
                 input["previous"] = json!(self.assistant.saved.current);
             }
         }
+        self.assistant.saved.clear_sources();
         self.assistant.saved.current = None;
         self.assistant.saved.open = false;
         self.assistant.saved.follow = false;
