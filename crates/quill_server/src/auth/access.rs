@@ -55,6 +55,9 @@ impl Policy {
             .as_ref()
             .is_none_or(|ids| ids.contains(&session))
     }
+    pub(crate) fn can_cite(&self, session: Uuid) -> bool {
+        self.transcript && self.copy && self.visible(session)
+    }
     pub(crate) fn session(&self, session: Uuid, write: bool) -> ApiResult<()> {
         if !self.visible(session) {
             return Err(MISSING);

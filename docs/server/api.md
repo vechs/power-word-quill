@@ -147,6 +147,8 @@ Send the full ordered array when editing illustrations. For nonempty arrays use 
 
 ### Material review
 
+An author can check a saved citation with `GET /workspaces/{w}/campaigns/{c}/materials/{id}/reader-citation?base={version}&reader={user}`. The reader must already be in the audience. Both accounts need transcript and copy access to the exact saved revision. The server resolves the line from the note and returns its session, version, line ID, time, text (up to 500 characters) and a truncation flag. Stale or unavailable citations return 404. Do not cache the result across refreshes.
+
 Use `/workspaces/{w}/campaigns/{c}/materials/{id}/review` with the current material version as `base`. GET lists the caller’s proposals or, for the author, all pending proposals and up to 25 text revisions. Pass `before` for older versions, `revision` for an author-only snapshot or `proposal` for the changed fields of a pending suggestion. Viewers cannot use review.
 
 Send PUT with one of the following bodies.

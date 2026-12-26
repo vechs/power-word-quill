@@ -2217,5 +2217,7 @@
   "Login verified. This server did not supply an expiry date.": "登录已验证。服务器未提供到期日期。",
   "QR login": "扫码登录",
   "This login": "此次登录",
-  "Expires": "到期时间"
+  "Expires": "到期时间",
+  "Only saved sources with verified reader access can be previewed.": "仅可预览已保存且已验证读者权限的来源。",
+  "Check shared source": "检查共享来源"
 }

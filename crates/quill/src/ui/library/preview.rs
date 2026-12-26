@@ -24,6 +24,146 @@ fn visible_secrets<'a>(
     })
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct Citation {
+    id: Uuid,
+    base: u64,
+    reader: Uuid,
+    session: Uuid,
+    line: Uuid,
+    version: u64,
+}
+
+#[derive(serde::Deserialize)]
+struct Excerpt {
+    session: Uuid,
+    line: Uuid,
+    version: u64,
+    text: String,
+    time: String,
+    truncated: bool,
+}
+
+pub(super) struct Verification {
+    citation: Citation,
+    excerpt: Option<Excerpt>,
+}
+
+impl Citation {
+    fn saved(item: &Material, saved: &Material, reader: Uuid) -> Option<Self> {
+        if item.id != saved.id
+            || item.version != saved.version
+            || item.author.is_none()
+            || item.author != saved.author
+            || !readable(saved, reader)
+            || !readable(item, reader)
+            || item.session != saved.session
+            || item.line != saved.line
+            || item.source_version != saved.source_version
+        {
+            return None;
+        }
+        Some(Self {
+            id: saved.id,
+            base: saved.version,
+            reader,
+            session: saved.session?,
+            line: saved.line?,
+            version: saved.source_version?,
+        })
+    }
+
+    fn matches(self, excerpt: &Excerpt) -> bool {
+        self.session == excerpt.session
+            && self.line == excerpt.line
+            && self.version == excerpt.version
+            && excerpt.text.chars().count() <= 500
+            && excerpt.time.len() <= 64
+    }
+}
+
+impl Verification {
+    pub(super) fn read(&mut self, api: &crate::server::Api, path: &str) {
+        let c = self.citation;
+        self.excerpt = api
+            .get(&format!(
+                "{path}/{}/reader-citation?base={}&reader={}",
+                c.id, c.base, c.reader
+            ))
+            .ok()
+            .filter(|excerpt| c.matches(excerpt));
+    }
+
+    pub(super) fn current(
+        &self,
+        proposal: Option<&Material>,
+        reader: Option<Uuid>,
+        data: &Snapshot,
+    ) -> bool {
+        let c = self.citation;
+        reader == Some(c.reader)
+            && data
+                .members
+                .iter()
+                .any(|m| m.user_id == c.reader && !m.is_gm())
+            && proposal.is_some_and(|item| {
+                data.may_edit(item)
+                    && data.items.iter().any(|saved| {
+                        saved.author == Some(data.user)
+                            && Citation::saved(item, saved, c.reader) == Some(c)
+                    })
+            })
+    }
+}
+
+fn source_preview(app: &Desktop, citation: Option<Citation>, cx: &Context<Desktop>) -> Div {
+    let mut section = stack().child(heading(tr("Source transcript")));
+    let Some(citation) = citation else {
+        return section.child(
+            label(tr(
+                "Only saved sources with verified reader access can be previewed.",
+            ))
+            .whitespace_normal(),
+        );
+    };
+    if app.materials.busy() {
+        return section.child(label(tr("Loading…")));
+    }
+    if let Some(checked) = app
+        .materials
+        .verified_citation
+        .as_ref()
+        .filter(|v| v.citation == citation)
+    {
+        if let Some(excerpt) = &checked.excerpt {
+            let ending = if excerpt.truncated { "…" } else { "" };
+            section = section.child(label(excerpt.time.clone())).child(
+                div()
+                    .whitespace_normal()
+                    .child(format!("{}{ending}", excerpt.text)),
+            );
+        } else {
+            section = section.child(label(tr("Source unavailable")));
+        }
+    }
+    section.child(
+        button("preview-shared-source", tr("Check shared source")).on_click(cx.listener(
+            move |app, _, _, cx| {
+                let check = Verification {
+                    citation,
+                    excerpt: None,
+                };
+                let m = &app.materials;
+                if m.server()
+                    .is_some_and(|data| check.current(m.share.as_ref(), m.preview_recipient, data))
+                {
+                    app.request_materials(Action::Verify(Box::new(check)), cx);
+                }
+            },
+        )),
+    )
+}
+
 impl Desktop {
     pub(super) fn reader_choices(
         &self,
@@ -62,6 +202,7 @@ impl Desktop {
         let mut pane = stack().child(row().child(
             button("return-to-sharing", tr("Back")).on_click(cx.listener(|app, _, _, cx| {
                 app.materials.preview_recipient = None;
+                app.materials.verified_citation = None;
                 cx.notify();
             })),
         ));
@@ -129,13 +270,11 @@ impl Desktop {
             }
         }
         if item.line.is_some() {
-            // Unlike an author-side citation, never resolve an unpublished
-            // transcript excerpt from the desktop archive in a player preview.
-            pane = pane.child(label(format!(
-                "{} · {}",
-                tr("Source transcript"),
-                item.time.as_deref().unwrap_or_default()
-            )));
+            pane = pane.child(source_preview(
+                self,
+                saved.and_then(|entry| Citation::saved(item, entry, reader)),
+                cx,
+            ));
         }
         if saved.is_some() && item.audience_change(data).is_none() {
             pane = pane.child(self.preview_discussion(item, data, cx));
@@ -147,6 +286,40 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn citation_requires_both_audiences_and_the_same_source_revision() {
+        let reader = Uuid::new_v4();
+        let mut item = Material::new(Kind::Note, "Bridge".into(), "A crossing".into());
+        item.visibility = Audience::Campaign;
+        item.author = Some(Uuid::new_v4());
+        item.session = Some(Uuid::new_v4());
+        item.line = Some(Uuid::new_v4());
+        item.source_version = Some(1);
+        let saved = item.clone();
+        let c = Citation::saved(&item, &saved, reader).expect("saved shared reference");
+        let mut excerpt = Excerpt {
+            session: c.session,
+            line: c.line,
+            version: 1,
+            time: "12:30".into(),
+            text: "Bridge".into(),
+            truncated: false,
+        };
+        assert!(c.matches(&excerpt));
+        excerpt.version = 2;
+        assert!(!c.matches(&excerpt));
+        item.visibility = Audience::Selected;
+        assert!(Citation::saved(&item, &saved, reader).is_none());
+        assert!(Citation::saved(&saved, &item, reader).is_none());
+        item.recipients.push(reader);
+        assert!(Citation::saved(&item, &saved, reader) == Some(c));
+        item.line = Some(Uuid::new_v4());
+        assert!(Citation::saved(&item, &saved, reader).is_none());
+        item = saved.clone();
+        item.source_version = None;
+        assert!(Citation::saved(&item, &saved, reader).is_none());
+    }
+
     #[test]
     fn preview_only_shows_previously_revealed_unchanged_blocks() {
         let reader = Uuid::new_v4();

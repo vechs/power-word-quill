@@ -2217,5 +2217,7 @@
   "Login verified. This server did not supply an expiry date.": "Connexion vérifiée. Le serveur n’a pas indiqué de date d’expiration.",
   "QR login": "Connexion par QR",
   "This login": "Cette connexion",
-  "Expires": "Expiration"
+  "Expires": "Expiration",
+  "Only saved sources with verified reader access can be previewed.": "Seules les sources enregistrées dont l’accès du lecteur est vérifié peuvent être prévisualisées.",
+  "Check shared source": "Vérifier la source partagée"
 }

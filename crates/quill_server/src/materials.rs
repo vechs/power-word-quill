@@ -3,6 +3,7 @@ mod discussion;
 mod gallery;
 mod notebook;
 mod presence;
+mod preview;
 mod review;
 use super::*;
 use crate::material_protocol::SecretBlock;
@@ -23,6 +24,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block}",
             put(notebook::visibility),
+        )
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/reader-citation",
+            get(preview::citation),
         )
         .route("/workspaces/{wid}/campaigns/{cid}/materials", get(list))
         .route(
@@ -95,7 +100,7 @@ async fn list(
         if let Some(sid) = item["session"]
             .as_str()
             .and_then(|s| Uuid::parse_str(s).ok())
-            && !(policy.transcript && policy.copy && policy.visible(sid))
+            && !policy.can_cite(sid)
             && let Some(body) = item.as_object_mut()
         {
             for field in ["session", "line", "source_version", "time"] {

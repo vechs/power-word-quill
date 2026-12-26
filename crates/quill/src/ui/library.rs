@@ -91,6 +91,7 @@ pub(super) struct Materials {
     edit: Option<Editor>,
     share: Option<Material>,
     preview_recipient: Option<Uuid>,
+    verified_citation: Option<Box<preview::Verification>>,
     audience_confirmation: Option<publication::AudienceChange>,
     tool_access_panel: Option<Uuid>,
     secret_confirmation: Option<(Key, u64, Uuid)>,
@@ -107,6 +108,7 @@ pub(super) struct Materials {
 
 impl Materials {
     pub(super) fn sign_out(&mut self) {
+        self.verified_citation = None;
         self.secret_confirmation = None;
         self.selection = None;
         self.remote = None;
@@ -131,6 +133,7 @@ impl Materials {
         self.file_preview = None;
         proposal.local_files.clear();
         self.preview_recipient = None;
+        self.verified_citation = None;
         self.audience_confirmation = None;
         self.share = Some(proposal);
     }

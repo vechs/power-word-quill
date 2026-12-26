@@ -2217,5 +2217,7 @@
   "Login verified. This server did not supply an expiry date.": "Login verified. This server did not supply an expiry date.",
   "QR login": "QR login",
   "This login": "This login",
-  "Expires": "Expires"
+  "Expires": "Expires",
+  "Only saved sources with verified reader access can be previewed.": "Only saved sources with verified reader access can be previewed.",
+  "Check shared source": "Check shared source"
 }

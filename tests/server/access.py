@@ -131,6 +131,33 @@ def exercise(env, base, other):
     def change(**options):
         call(member, admin, dict(policy(), role="editor", **options), "PUT", 204)
 
+    citation = material + "/reader-citation?base=1&reader=" + account["user_id"]
+    call(citation, admin, status=404)
+    call(citation, editor, status=404)
+    change(sessions=[sid, hidden])
+    assert api(other, citation, admin) == {
+        "session": hidden, "line": line["id"], "version": 1,
+        "text": line["text"], "time": line["time"], "truncated": False,
+    }
+    call(citation.replace("base=1", "base=2"), admin, status=404)
+    call(citation, editor, status=404)
+    call(citation + "&session=" + sid, admin, status=400)
+    owner = call("/account", admin)["user_id"]
+    call(citation.replace(account["user_id"], owner), editor, status=404)
+    # A second note loses its shared audience on the other replica.
+    scratch = camp + "/materials/" + uid()
+    check = citation.replace(material, scratch)
+    call(scratch, admin, note, "PUT")
+    assert call(check, admin)["text"] == line["text"]
+    api(other, scratch, admin, dict(note, base=1, visibility="private"), "PUT")
+    call(check, admin, status=404)
+    call(check.replace("base=1", "base=2"), admin, status=404)
+    call(scratch + "?base=2", admin, method="DELETE", status=204)
+    change(copy=False)
+    api(other, citation, admin, status=404)
+    change(sessions=[sid], copy=True)
+    call(citation, admin, status=404)
+
     change(audio=False)
     assert call(listing, device)["recordings"] == {key: []}
     change(audio=True, copy=False, edit=False)

@@ -2217,5 +2217,7 @@
   "Login verified. This server did not supply an expiry date.": "Anmeldung bestätigt. Der Server hat kein Ablaufdatum mitgeteilt.",
   "QR login": "QR-Anmeldung",
   "This login": "Diese Anmeldung",
-  "Expires": "Gültig bis"
+  "Expires": "Gültig bis",
+  "Only saved sources with verified reader access can be previewed.": "Nur gespeicherte Quellen mit bestätigtem Leserzugriff sind in der Vorschau sichtbar.",
+  "Check shared source": "Geteilte Quelle prüfen"
 }

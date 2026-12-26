@@ -189,6 +189,7 @@ pub(super) enum Action {
     Load,
     Discuss(Cursor, Change),
     Review(Box<review::Job>),
+    Verify(Box<preview::Verification>),
     Save(Box<Material>, bool),
     Reveal(Uuid, u64, Uuid, bool),
     Remove(Uuid, u64),
@@ -273,6 +274,7 @@ impl Action {
                 };
                 api.put(&format!("{path}/{}{suffix}", item.id), &data)?;
             }
+            Self::Verify(check) => check.read(api, &path),
             Self::Remove(id, version) => {
                 api.remove_material(&format!("{path}/{id}?base={version}"))?
             }
@@ -303,6 +305,7 @@ impl Desktop {
                 }
                 self.materials.discussion.disconnect();
                 self.materials.review = None;
+                self.materials.verified_citation = None;
                 self.materials.secret_confirmation = None;
                 self.materials.share = None;
                 self.materials.confirm = None;
@@ -441,6 +444,7 @@ impl Desktop {
             m.secret_confirmation = None;
             m.gallery.retain_visible(None);
             remote.data = None;
+            m.verified_citation = None;
             m.discussion.receive(None, None);
             m.review = None;
             m.image = None;
@@ -460,7 +464,16 @@ impl Desktop {
             }
             return;
         }
-        if let Action::Review(job) = action {
+        // Do not retain a prior reader check across a snapshot refresh.
+        m.verified_citation = None;
+        if let Action::Verify(check) = action {
+            if data
+                .as_ref()
+                .is_some_and(|data| check.current(m.share.as_ref(), m.preview_recipient, data))
+            {
+                m.verified_citation = Some(check);
+            }
+        } else if let Action::Review(job) = action {
             if ok {
                 m.review = data
                     .as_ref()
