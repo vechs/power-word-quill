@@ -155,6 +155,7 @@ fn icons() -> Icons {
     }
     let mut assets: std::collections::HashMap<_,_> = [
         outline!("copy.svg", r#"<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>"#),
+        outline!("template.svg", r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M10 9v12M13 13h5m-5 4h3"/>"#),
         outline!("type-heading.svg", r#"<path stroke-width="2.6" d="M5 4v16M19 4v16M5 12h14"/>"#),
         outline!("type-bold.svg", r#"<path stroke-width="3" d="M6 12h8a4 4 0 0 0 0-8H6v16h9a4 4 0 0 0 0-8Z"/>"#),
         outline!("type-italic.svg", r#"<path stroke-width="2.4" d="M11 4h9M4 20h9M15.5 4l-7 16"/>"#),

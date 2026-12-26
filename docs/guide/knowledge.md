@@ -22,6 +22,12 @@ For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and play
 
 Offline discussions stay on the phone. Local Sync does not mirror the desktop's private journal. When connected to [PWQ Server](../server/readers.md#android), open **Show server entries** from the private entry and select the published copy to comment, reply or react. If no copy exists, review the audience under **Share** before publishing one. Earlier phone discussions remain private and read-only while connected. Export important private entries before uninstalling or clearing app storage.
 
+## Start from an outline or a template
+
+On desktop, choose a collection in an empty private Knowledge draft and select **Insert outline**. For example, a Quest starts with Objectives, Progress and Rewards. Edit the headings like ordinary text. Once you start writing, changing collections leaves your text intact.
+
+To make a reusable layout, save a private note, handout or Knowledge entry with your own headings and prompts. Choose **Use as template** from its actions. The new private draft starts with the same body, collection and tags, and an empty title. It has its own identity and review status. Attachments, links, citations, comments, secret blocks and access grants stay with the original.
+
 ## Find related entries on desktop
 
 In a private Notebook or Knowledge draft, click the chain icon **Find links** beside **Link sources**. PWQ checks the body locally against saved titles in this campaign. Pick any suggested title to link it, or use × on a link to remove it before saving. Your wording stays intact. An exact title or `[[Title|label]]` works. Use **Link sources** to choose between duplicate titles. The scan skips secret blocks and server copies.

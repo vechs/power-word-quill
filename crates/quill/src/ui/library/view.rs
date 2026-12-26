@@ -403,6 +403,23 @@ impl Desktop {
             if !key.0 {
                 actions = actions.child(
                     tool_button(
+                        ("material-template", index),
+                        "template.svg",
+                        tr("Use as template"),
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(draft) = app
+                            .materials
+                            .find(key)
+                            .filter(|v| v.version == version)
+                            .and_then(Material::template_draft)
+                        {
+                            app.new_material(draft, cx);
+                        }
+                    })),
+                );
+                actions = actions.child(
+                    tool_button(
                         ("material-markdown", index),
                         "export.svg",
                         tr("Export to Markdown"),

@@ -16,6 +16,23 @@ pub const CATEGORIES: [&str; 9] = [
     "Event",
 ];
 
+/// Localisable writing prompts for a fresh private entry. Unknown categories
+/// keep an empty body rather than silently choosing a different collection.
+pub fn outline(category: &str) -> &'static [&'static str] {
+    match category {
+        "Session" => &["Summary", "Decisions", "Open questions"],
+        "Character" => &["Aliases", "Affiliations", "Relationships", "Appearances"],
+        "Monster" => &["Description", "Abilities", "Appearances"],
+        "Lore" => &["Summary", "History", "Evidence", "Open questions"],
+        "Location" => &["Description", "Characters", "Events"],
+        "Faction" => &["Leadership", "Members", "Allies and enemies"],
+        "Item" => &["Owner", "Acquisition", "Properties"],
+        "Quest" => &["Objectives", "Progress", "Rewards"],
+        "Event" => &["Participants", "Locations", "Consequences"],
+        _ => &[],
+    }
+}
+
 /// The journal can also display ordinary Notebook material.
 pub const COLLECTIONS: [&str; 10] = {
     let mut names = ["Notebook"; 10];
@@ -253,6 +270,16 @@ pub fn inline_links<K: Copy>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_collection_has_an_outline_except_freeform_notes() {
+        assert!(
+            CATEGORIES
+                .iter()
+                .all(|category| outline(category).len() >= 3)
+        );
+        assert!(outline("Notebook").is_empty());
+    }
 
     #[test]
     fn suggestions_respect_boundaries_aliases_duplicates_and_existing_links() {

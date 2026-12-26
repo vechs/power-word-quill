@@ -105,10 +105,46 @@ fn wrap(
     String::from_utf16_lossy(&chars)
 }
 
+impl Material {
+    pub(super) fn template_draft(&self) -> Option<Self> {
+        if self.author.is_some() {
+            return None;
+        }
+        let mut draft = Material::new(self.kind, String::new(), self.text.clone());
+        draft.category.clone_from(&self.category);
+        draft.tags.clone_from(&self.tags);
+        Some(draft)
+    }
+}
+
 impl Desktop {
     pub(super) fn notebook_tools(&self, edit: &Editor, cx: &Context<Self>) -> Div {
         let mut tools = row();
         if !edit.preview {
+            if edit.item.author.is_none()
+                && edit.item.kind == Kind::Knowledge
+                && edit.body.read(cx).as_str().is_empty()
+                && !quill_sync::knowledge::outline(&edit.item.category).is_empty()
+            {
+                tools = tools.child(button("insert-outline", tr("Insert outline")).on_click(
+                    cx.listener(|app, _, window, cx| {
+                        let Some(e) = &app.materials.edit else { return };
+                        if e.item.author.is_some()
+                            || e.item.kind != Kind::Knowledge
+                            || !e.body.read(cx).as_str().is_empty()
+                        {
+                            return;
+                        }
+                        let text = quill_sync::knowledge::outline(&e.item.category)
+                            .iter()
+                            .map(|key| format!("## {}\n\n", tr(key)))
+                            .collect::<String>();
+                        let body = e.body.clone();
+                        body.update(cx, |input, cx| input.emplace(&text, cx));
+                        body.focus_handle(cx).focus(window, cx);
+                    }),
+                ));
+            }
             for (i, (name, icon, before, after)) in [
                 (tr("Heading"), "type-heading.svg", "## ", ""),
                 (tr("Bold"), "type-bold.svg", "**", "**"),
@@ -358,6 +394,32 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn template_only_reuses_private_body_kind_category_and_tags() {
+        let mut item = Material::new(Kind::Knowledge, "Old".into(), "## Goals".into());
+        item.category = "Quest".into();
+        item.tags.push("weekly".into());
+        item.links.push(Uuid::new_v4());
+        item.status = Status::Confirmed;
+        item.secrets.push(SecretBlock {
+            id: Uuid::new_v4(),
+            text: "Private".into(),
+            revealed: true,
+        });
+        item.line = Some(Uuid::new_v4());
+        item.png = Some("old".into());
+        let draft = item.template_draft().expect("private template");
+        assert_ne!(draft.id, item.id);
+        assert!(draft.title.is_empty() && draft.status == Status::default());
+        assert!(draft.secrets.is_empty() && draft.links.is_empty() && draft.line.is_none());
+        assert!(draft.png.is_none() && draft.visibility == Audience::Private);
+        assert_eq!(draft.text, "## Goals");
+        assert_eq!(draft.tags, ["weekly"]);
+        assert!(draft.category == "Quest" && draft.kind == Kind::Knowledge);
+        item.author = Some(Uuid::new_v4());
+        assert!(item.template_draft().is_none());
+    }
+
     #[test]
     fn copying_shared_notes_omits_secrets_and_server_pointers() {
         let mut item = Material::new(Kind::Note, "Harbour".into(), "Published".into());
