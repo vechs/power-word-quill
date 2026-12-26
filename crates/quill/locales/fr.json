@@ -1989,5 +1989,8 @@
   "October": "octobre",
   "November": "novembre",
   "December": "décembre",
-  "{month} {year}": "{month} {year}"
+  "{month} {year}": "{month} {year}",
+  "No unique section match": "Aucune section correspondante unique",
+  "Same heading and text": "Même titre et même texte",
+  "Heading or text changed": "Titre ou texte modifié"
 }

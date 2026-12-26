@@ -1989,5 +1989,8 @@
   "October": "10월",
   "November": "11월",
   "December": "12월",
-  "{month} {year}": "{year}년 {month}"
+  "{month} {year}": "{year}년 {month}",
+  "No unique section match": "일치하는 단일 섹션 없음",
+  "Same heading and text": "제목과 본문이 같음",
+  "Heading or text changed": "제목 또는 본문이 변경됨"
 }

@@ -5,11 +5,13 @@ use quill_core::references::Document;
 pub(super) struct Reader {
     article: Option<(Citation, String, Field)>,
     overview: gpui::ScrollHandle,
+    comparison: Option<(Citation, Field)>,
 }
 
 impl Reader {
     // A vault refresh may have removed or reordered the sections.
     pub fn refresh(&mut self, library: &ReferenceLibrary, cx: &mut Context<Desktop>) {
+        self.comparison = None;
         let Some((citation, heading, body)) = &self.article else {
             return;
         };
@@ -37,6 +39,7 @@ impl Desktop {
             self.inspector = Page::Reference;
             self.assistant.open = false;
         }
+        self.reference_reader.comparison = None;
         self.reference_reader.article = Some((
             citation.clone(),
             section.heading.clone(),
@@ -64,6 +67,7 @@ impl Desktop {
         {
             return false;
         }
+        self.reference_reader.comparison = None;
         window.focus(&self.focus, cx);
         cx.notify();
         true
@@ -123,7 +127,7 @@ impl Desktop {
             .and_then(|(citation, _, body)| {
                 self.references
                     .get(citation)
-                    .map(|(doc, section)| (doc, section, body))
+                    .map(|(doc, section)| (doc, section, body, citation))
             });
         let panel = div().flex().flex_col().flex_1().min_h_0().gap_3().child(
             div()
@@ -140,6 +144,7 @@ impl Desktop {
                         )
                         .on_click(cx.listener(|v, _, window, cx| {
                             v.reference_reader.article = None;
+                            v.reference_reader.comparison = None;
                             window.focus(&v.focus, cx);
                             cx.notify()
                         })),
@@ -169,7 +174,7 @@ impl Desktop {
                         .on_click(cx.listener(|v, _, _, cx| v.import_references(None, cx))),
                 ),
         );
-        if let Some((doc, section, body)) = selected {
+        if let Some((doc, section, body, citation)) = selected {
             return panel.child(
                 div()
                     .id("reference-article")
@@ -198,6 +203,9 @@ impl Desktop {
                                     )
                                     .child(self.activity_button(doc, cx)),
                             )
+                            .when(doc.edition().is_some(), |card| {
+                                card.child(self.edition_comparison(citation, cx))
+                            })
                             .child(heading(section.heading.clone()).whitespace_normal())
                             .when(!section.body.is_empty(), |card| {
                                 card.child(
@@ -235,6 +243,99 @@ impl Desktop {
                         .filter_map(|doc| self.document_card(doc, &query, cx)),
                 ),
         )
+    }
+
+    fn edition_comparison(&self, source: &Citation, cx: &Context<Self>) -> Div {
+        let mut controls = div().flex().flex_wrap().gap_2().items_center();
+        for newer in [false, true] {
+            let Some((other, index)) = self.references.adjacent_edition(source, newer) else {
+                continue;
+            };
+            let Some(version) = other.edition() else {
+                continue;
+            };
+            let Some(index) = index else {
+                controls = controls.child(label(format!(
+                    "v{version} · {}",
+                    tr("No unique section match")
+                )));
+                continue;
+            };
+            let target = Citation {
+                document: other.id,
+                section: index,
+            };
+            let selected = self
+                .reference_reader
+                .comparison
+                .as_ref()
+                .is_some_and(|(id, _)| *id == target);
+            let source = source.clone();
+            controls = controls.child(
+                button(
+                    SharedString::from(format!("compare-edition-{version}")),
+                    format!(
+                        "{} v{version}",
+                        if selected { tr("Hide") } else { tr("Compare") }
+                    ),
+                )
+                .aria_toggled(selected.into())
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if app
+                        .reference_reader
+                        .article
+                        .as_ref()
+                        .is_none_or(|(id, _, _)| *id != source)
+                    {
+                        return;
+                    }
+                    app.reference_reader.comparison = None;
+                    if !selected && let Some((_, section)) = app.references.get(&target) {
+                        app.reference_reader.comparison =
+                            Some((target.clone(), field(&section.body, cx)));
+                    }
+                    cx.notify();
+                })),
+            );
+        }
+        let mut panel = div().flex().flex_col().gap_2().child(controls);
+        if let Some((citation, body)) = &self.reference_reader.comparison
+            && let Some((document, section)) = self.references.get(citation)
+            && let Some(version) = document.edition()
+            && let Some((_, original)) = self.references.get(source)
+        {
+            let change = if section.body == original.body && section.heading == original.heading {
+                tr("Same heading and text")
+            } else {
+                tr("Heading or text changed")
+            };
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .bg(color(BACKGROUND))
+                    .p_2()
+                    .rounded_md()
+                    .child(
+                        label(format!("{} · v{version} · {change}", document.title))
+                            .whitespace_normal(),
+                    )
+                    .child(heading(section.heading.clone()).whitespace_normal())
+                    .when_some(section.page, |card, p| {
+                        card.child(label(crate::i18n::tr_format!("PDF page {p}", [p])))
+                    })
+                    .when(!section.body.is_empty(), |card| {
+                        card.child(
+                            div()
+                                .text_size(ui_px(14.))
+                                .line_height(ui_px(21.))
+                                .child(field_view(body, "", true, true)),
+                        )
+                    }),
+            );
+        }
+        panel
     }
 
     fn document_card(&self, doc: &Document, query: &str, cx: &Context<Self>) -> Option<Div> {
@@ -287,35 +388,47 @@ impl Desktop {
                                 },
                             )),
                         )
-                        .child(
-                            button(
-                                SharedString::from(id.to_string()),
-                                doc.edition()
-                                    .map_or_else(|| title.clone(), |n| format!("{title} · v{n}")),
+                        .when(doc.archived(), |bar| {
+                            bar.child(
+                                label(format!("{} · v{}", doc.title, doc.edition().unwrap_or(1)))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .whitespace_normal(),
                             )
-                            .flex_1()
-                            .min_w_0()
-                            .px_1()
-                            .whitespace_normal()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .aria_label(crate::i18n::tr_format!("Rename {title}", [title]))
-                            .on_click(cx.listener(
-                                move |v, event: &ClickEvent, window, cx| {
-                                    if (event.click_count() == 2 || event.is_keyboard())
-                                        && !v.importing_references
-                                    {
-                                        let title = field(title.clone(), cx);
-                                        window.focus(&title.focus_handle(cx), cx);
-                                        v.error = None;
-                                        v.dialog = Some(Dialog::RenameReference {
-                                            document: id,
-                                            title,
-                                        });
-                                        cx.notify();
-                                    }
-                                },
-                            )),
-                        )
+                        })
+                        .when(!doc.archived(), |bar| {
+                            bar.child(
+                                button(
+                                    SharedString::from(id.to_string()),
+                                    doc.edition().map_or_else(
+                                        || title.clone(),
+                                        |n| format!("{title} · v{n}"),
+                                    ),
+                                )
+                                .flex_1()
+                                .min_w_0()
+                                .px_1()
+                                .whitespace_normal()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .aria_label(crate::i18n::tr_format!("Rename {title}", [title]))
+                                .on_click(cx.listener(
+                                    move |v, event: &ClickEvent, window, cx| {
+                                        if (event.click_count() == 2 || event.is_keyboard())
+                                            && !v.importing_references
+                                        {
+                                            let title = field(title.clone(), cx);
+                                            window.focus(&title.focus_handle(cx), cx);
+                                            v.error = None;
+                                            v.dialog = Some(Dialog::RenameReference {
+                                                document: id,
+                                                title,
+                                            });
+                                            cx.notify();
+                                        }
+                                    },
+                                )),
+                            )
+                        })
                         .when(doc.replaceable(), |bar| {
                             bar.child(
                                 tool_button(

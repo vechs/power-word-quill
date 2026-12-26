@@ -378,6 +378,9 @@ impl Library {
             .iter_mut()
             .find(|doc| doc.id == id)
             .ok_or_else(|| invalid("The reference document could not be found."))?;
+        if document.archived() {
+            return Err(invalid("Earlier editions are read-only."));
+        }
         if document.title != title {
             document.title = title.into();
             Self::save(folder, &documents)?;

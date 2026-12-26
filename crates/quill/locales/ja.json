@@ -1989,5 +1989,8 @@
   "October": "10月",
   "November": "11月",
   "December": "12月",
-  "{month} {year}": "{year}年{month}"
+  "{month} {year}": "{year}年{month}",
+  "No unique section match": "対応する節を特定できません",
+  "Same heading and text": "見出しと本文は同じです",
+  "Heading or text changed": "見出しまたは本文が変更されています"
 }

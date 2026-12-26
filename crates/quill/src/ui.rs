@@ -3166,23 +3166,37 @@ impl Desktop {
                 .await
                 .map_err(|error| error.to_string())
                 .and_then(|result| result.map_err(|error| error.to_string()));
+            let folder = library.folder.clone();
+            let current = |view: &Self| {
+                view.active == campaign
+                    && view.library().is_some_and(|active| active.folder == folder)
+            };
             let result = match selected {
-                Ok(Some(paths)) if !paths.is_empty() => runtime
-                    .spawn_blocking(move || {
-                        reference_files::import(&library.folder, paths, replace)
-                            .map_err(|error| error.to_string())
-                    })
-                    .await
-                    .map_err(|error| error.to_string())
-                    .and_then(|result| result)
-                    .map(Some),
+                Ok(Some(paths))
+                    if !paths.is_empty()
+                        && this.update(cx, |view, _| current(view)).unwrap_or(false) =>
+                {
+                    runtime
+                        .spawn_blocking(move || {
+                            reference_files::import(&library.folder, paths, replace)
+                                .map_err(|error| error.to_string())
+                        })
+                        .await
+                        .map_err(|error| error.to_string())
+                        .and_then(|result| result)
+                        .map(Some)
+                }
                 Ok(_) => Ok(None),
                 Err(error) => Err(error),
             };
             let _ = this.update(cx, |view, cx| {
                 view.importing_references = false;
+                if !current(view) {
+                    cx.notify();
+                    return;
+                }
                 match result {
-                    Ok(Some(references)) if view.active == campaign => {
+                    Ok(Some(references)) => {
                         view.invalidate_passages();
                         view.references = references;
                         view.reference_reader = Default::default();

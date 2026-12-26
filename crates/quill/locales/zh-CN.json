@@ -1989,5 +1989,8 @@
   "October": "10月",
   "November": "11月",
   "December": "12月",
-  "{month} {year}": "{year}年{month}"
+  "{month} {year}": "{year}年{month}",
+  "No unique section match": "找不到唯一匹配的章节",
+  "Same heading and text": "标题和正文相同",
+  "Heading or text changed": "标题或正文已更改"
 }

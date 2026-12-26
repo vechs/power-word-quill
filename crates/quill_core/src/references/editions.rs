@@ -47,6 +47,74 @@ impl Document {
 }
 
 impl Library {
+    /// Find the adjacent edition and, if unambiguous, the same section.
+    /// Only an explicit successor connects two editions. Never infer a
+    /// relationship from book titles, section positions or page numbers.
+    pub fn adjacent_edition(
+        &self,
+        citation: &Citation,
+        newer: bool,
+    ) -> Option<(&Document, Option<usize>)> {
+        let (source, section) = self.get(citation)?;
+        let source_edition = source.edition.as_ref()?;
+        let mut candidates = self.documents.iter().filter(|candidate| {
+            if newer {
+                source_edition.successor == Some(candidate.id)
+            } else {
+                candidate
+                    .edition
+                    .as_ref()
+                    .is_some_and(|e| e.successor == Some(source.id))
+            }
+        });
+        let adjacent = candidates.next()?;
+        if candidates.next().is_some() || source.vault.is_some() || adjacent.vault.is_some() {
+            return None;
+        }
+        let (previous, next) = if newer {
+            (source, adjacent)
+        } else {
+            (adjacent, source)
+        };
+        if previous.edition()?.checked_add(1)? != next.edition()?
+            || previous.id.is_nil()
+            || next.id.is_nil()
+            || self
+                .documents
+                .iter()
+                .filter(|d| d.id == previous.id || d.id == next.id)
+                .count()
+                != 2
+            || self
+                .documents
+                .iter()
+                .filter(|d| {
+                    d.edition
+                        .as_ref()
+                        .is_some_and(|e| e.successor == Some(next.id))
+                })
+                .count()
+                != 1
+        {
+            return None;
+        }
+        let unique = |book: &Document| {
+            let mut matches = book.sections.iter().enumerate().filter(|(_, candidate)| {
+                match (&section.citation, &candidate.citation) {
+                    (Some(a), Some(b)) => !a.is_empty() && a == b,
+                    (None, None) => {
+                        !section.heading.trim().is_empty() && section.heading == candidate.heading
+                    }
+                    _ => false,
+                }
+            });
+            let (index, _) = matches.next()?;
+            matches.next().is_none().then_some(index)
+        };
+        let matched = unique(source).and_then(|_| unique(adjacent));
+        Some((adjacent, matched))
+    }
+
     /// Import a new edition without retargeting citations into the old one.
     /// Freezes matching chips for visible, unchanged lines only. Keep this
     /// operation off the UI thread as it scans the campaign once.
@@ -62,7 +130,9 @@ impl Library {
             .iter()
             .find(|d| d.id == id && d.replaceable())
             .ok_or_else(|| invalid("Select a current imported reference."))?;
-        if replacement.vault.is_some()
+        if id.is_nil()
+            || library.documents.iter().filter(|doc| doc.id == id).count() != 1
+            || replacement.vault.is_some()
             || replacement.edition.is_some()
             || replacement.id.is_nil()
             || library.documents.iter().any(|d| d.id == replacement.id)
@@ -214,6 +284,73 @@ mod tests {
         assert_eq!(library.matches("Article 8")[0].document, new.id);
         assert!(Library::toggle(&folder, id).is_err());
         assert!(Library::replace(&folder, id, new).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn compare_requires_an_explicit_unique_edition_and_section_in_both_directions(
+    ) -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("campaign/.callnotes");
+        std::fs::create_dir_all(&folder)?;
+        let pdf = Path::new("Harbour.pdf");
+        let old = Document::import(pdf, Some(vec!["Article 7: Dock\nOld.".into()]))?;
+        let current = Document::import(
+            pdf,
+            Some(vec![
+                "Article 2: Pier\nNew.".into(),
+                "Article 7: Berth\nRevised.".into(),
+            ]),
+        )?;
+        let first = Citation {
+            document: old.id,
+            section: 0,
+        };
+        let next_id = current.id;
+        Library::append(&folder, vec![old])?;
+        let library = Library::replace(&folder, first.document, current)?;
+        assert!(Library::rename(&folder, first.document, "Changed").is_err());
+        let (document, index) = library.adjacent_edition(&first, true).expect("newer");
+        assert_eq!(document.id, next_id);
+        let next = Citation {
+            document: document.id,
+            section: index.expect("same rule"),
+        };
+        assert_eq!(library.get(&first).expect("old").1.page, Some(1));
+        assert_eq!(library.get(&next).expect("new").1.page, Some(2));
+        assert_eq!(
+            library.adjacent_edition(&next, false).expect("older").1,
+            Some(0)
+        );
+        let added = Citation {
+            document: next_id,
+            section: 0,
+        };
+        assert!(library
+            .adjacent_edition(&added, false)
+            .expect("older")
+            .1
+            .is_none());
+        let mut docs = library.documents;
+        let duplicate = docs[1].sections[next.section].clone();
+        docs[1].sections.push(duplicate);
+        let ambiguous = Library::new(docs.clone());
+        assert!(ambiguous
+            .adjacent_edition(&first, true)
+            .expect("edition")
+            .1
+            .is_none());
+        assert!(ambiguous
+            .adjacent_edition(&next, false)
+            .expect("edition")
+            .1
+            .is_none());
+        let mut unrelated = docs[0].clone();
+        unrelated.id = Uuid::new_v4();
+        docs.push(unrelated);
+        let malformed = Library::new(docs);
+        assert!(malformed.adjacent_edition(&first, true).is_none());
+        assert!(malformed.adjacent_edition(&next, false).is_none());
         Ok(())
     }
 }

@@ -12,7 +12,11 @@ Open **Sessions → Session tools** for these panels. To write notes or share ha
 
 Choose **Import a new edition** (the circular arrow) on a manually imported document. Pick a single PDF, DOCX or Markdown file. PWQ keeps the earlier document and page numbers, and adds the next edition with the same active setting. Existing links in Notebook still open their original pages. If an older edition was active, unchanged transcript passages keep numbered historical chips alongside current matches. Changing the passage text removes its historical chip until the text matches again.
 
-The history icon identifies earlier editions. They stay available for reading and named local searches. Automatic matches for new dialogue, Assistant lookups and `has:reference` use active documents only. Files maintained automatically by a linked vault continue to follow vault refreshes separately.
+The history icon identifies earlier editions. Their titles and contents are read-only. They stay available for reading and named local searches.
+
+Open a section and choose **Compare** beside an adjacent version number. The reader shows the other edition’s heading, text and PDF page above the original, and flags changes to the heading or text. **Hide** closes the comparison. The original citation stays on its own page. PWQ compares sections by a unique section identifier or, for unnumbered sections, an exact heading. If you see **No unique section match**, expand the other edition and browse its headings manually.
+
+Automatic matches for new dialogue, Assistant lookups and `has:reference` use active documents only. Files maintained automatically by a linked vault continue to follow vault refreshes separately.
 
 [![References. Check a mention of the Lantern Guild against the Coastal Almanac.](../images/references.png)](../images/references.png)
 
