@@ -1,5 +1,6 @@
 //! Attributed handouts, private notes and optionally sourced knowledge claims.
 mod discussion;
+mod gallery;
 mod notebook;
 mod review;
 use super::*;
@@ -21,7 +22,13 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/workspaces/{wid}/campaigns/{cid}/materials", get(list))
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}",
-            put(save).delete(remove),
+            put(save)
+                .layer(DefaultBodyLimit::max(5 * 1024 * 1024))
+                .delete(remove),
+        )
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/images/{image}",
+            get(gallery::read),
         )
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}/image",
@@ -55,7 +62,7 @@ async fn list(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
-    let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object(
+    let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png' - 'image_data') || jsonb_build_object(
         'unread',coalesce(inbox.total,0),'alerts',coalesce(inbox.alerts,'[]'::jsonb),
         'pending_edits',CASE WHEN author=$3 AND $4<>'viewer' THEN (SELECT count(*) FROM material_proposals p
           WHERE (p.workspace_id,p.campaign_id,p.material_id)=(materials.workspace_id,materials.campaign_id,materials.id)) ELSE 0 END,
@@ -141,6 +148,7 @@ struct Material {
     // Older clients omit this, preserving the current attachment. Send
     // an empty string to explicitly clear it.
     png: Option<String>,
+    images: Option<Vec<gallery::Illustration>>,
     tags: Option<Vec<String>>,
     related: Option<Vec<Uuid>>,
     secrets: Option<Vec<SecretBlock>>,
@@ -167,6 +175,7 @@ async fn save(
         || item.title.trim().is_empty()
         || item.title.len() > 240
         || item.text.trim().is_empty()
+        || item.text.len() > 1_048_576
         || item.base < 0
     {
         return Err(INVALID);
@@ -184,23 +193,10 @@ async fn save(
     }
     let mut body = json!({"title":item.title,"text":item.text});
     if let Some(encoded) = item.png.as_deref().filter(|s| !s.is_empty()) {
-        if item.kind == "knowledge" || encoded.len() > 699_052 {
+        if item.kind == "knowledge" {
             return Err(INVALID);
         }
-        // The server stores opaque bytes, never opens a path or decodes
-        // pixels. Clients must decode as PNG with their own resource limits.
-        let bytes = STANDARD.decode(encoded).map_err(|_| INVALID)?;
-        if bytes.len() > 512 * 1024
-            || bytes.len() < 45
-            || !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-            || !bytes[16..24]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|n| (1..=2048).contains(&u32::from_be_bytes(*n)))
-        {
-            return Err(INVALID);
-        }
+        gallery::validate(encoded)?;
         body["png"] = json!(encoded);
     }
     if item.kind == "knowledge" {
@@ -262,6 +258,7 @@ async fn save(
         body["time"] = row["time"].clone();
     }
 
+    gallery::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
     notebook::prepare(&mut tx, &item, (wid, cid, id), &user, &role, &mut body).await?;
     let version: Option<i64> = if item.base == 0 {
         lock_material_id(&mut tx, wid, cid, id).await?;
@@ -296,12 +293,14 @@ async fn save(
         sqlx::query_scalar(
             "UPDATE materials SET body =
                 (CASE WHEN $10 AND body ? 'png' THEN jsonb_build_object('png',body->'png') ELSE '{}'::jsonb END)
+                || (CASE WHEN $11 AND body ? 'images' THEN jsonb_build_object('images',body->'images','image_data',body->'image_data') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'category' THEN jsonb_build_object('category',body->'category') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'tags' THEN jsonb_build_object('tags',body->'tags') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'related' THEN jsonb_build_object('related',body->'related') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'secrets' THEN jsonb_build_object('secrets',body->'secrets') ELSE '{}'::jsonb END)
                 || $8::jsonb, visibility=$6, recipients=$7, version=version+1
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
+             AND (NOT $11 OR NOT (body ? 'images') OR (visibility=$6 AND recipients=$7))
              AND NOT EXISTS (SELECT FROM campaign_access p WHERE (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,$4)
                 AND materials.body ? 'session' AND (NOT p.transcript OR NOT p.copy OR
                 (p.sessions IS NOT NULL AND NOT (materials.body->>'session')::uuid=ANY(p.sessions))))
@@ -317,6 +316,7 @@ async fn save(
         .bind(body)
         .bind(item.base)
         .bind(item.png.is_none())
+        .bind(item.images.is_none())
         .fetch_optional(&mut *tx)
         .await?
     };

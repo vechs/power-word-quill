@@ -130,7 +130,7 @@ async fn write(
         .await?;
     let (own,restricted,gm,current):(bool,bool,bool,Value)=sqlx::query_as(
         "SELECT author=$4,kind='handout' OR COALESCE(body->>'status'='confirmed',false),visibility='gm',
-           body - 'png' - 'secrets' FROM materials WHERE (workspace_id,campaign_id,id)=($1,$2,$3)")
+           body - 'png' - 'image_data' - 'secrets' FROM materials WHERE (workspace_id,campaign_id,id)=($1,$2,$3)")
         .bind(wid).bind(cid).bind(id).bind(user.id).fetch_one(&mut *tx).await?;
     let mut version = base;
     let mut credit = None;

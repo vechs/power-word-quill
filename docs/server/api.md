@@ -62,6 +62,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible note or handout’s PNG as a base64 JSON string after checking access and revision |
+| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/images/{image}?base={version}` | Read a single illustration under the same visibility and revision checks as the cover |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/unshare` | Author sends `{"base":version}` to withdraw access without changing cited sources |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/discussion?base={version}&after={seq}` | Read up to 50 comments, reply links and the current reaction counts |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/comments/{comment_id}` | Post a comment or a reply with a client-generated UUID |
@@ -110,7 +111,12 @@ The default catalogue omits sessions without transcript and copy rights. Browser
 
 A material write uses `base: 0` on creation and the current material version on updates. All types can stand alone. For a transcript citation, supply both `session` and `line` along with the published `source_version` to detect changes. The server looks up the timestamp. Optional knowledge categories are `Session`, `Character`, `Monster`, `Lore`, `Location`, `Faction`, `Item`, `Quest` and `Event` (Timeline). Claims default to unverified.
 
-An optional note or handout `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` only. Readers must validate the image before rendering it.
+An optional note or handout cover `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` for the cover. Readers must validate the image before rendering it.
+
+Notes and handouts also support an ordered `images` array of up to four illustrations. Each has a unique nonzero UUID `id`, a plain description `alt` (1–240 UTF-8 bytes, no control characters) and base64 `png` under the same limits as the cover. A material PUT accepts up to 5 MiB of JSON. The list includes only IDs and descriptions. A standalone line `![[image:<uuid>]]` places an illustration in the public body. Unplaced images appear below it. **Every reader of the note can see all of its illustrations**, even if a marker appears only in a secret block. Keep private maps in a separate restricted document.
+
+Send the full ordered array when editing illustrations. Omit the individual `png` to reuse its bytes on this document at the supplied base revision. An empty array removes all illustrations. Older clients that omit the array retain the illustrations and cannot change the audience while any exist. Unsharing remains available. Neither image endpoint accepts a filesystem path or remote URL.
+
 
 ### Material review
 

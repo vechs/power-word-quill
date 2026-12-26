@@ -7,6 +7,56 @@ import urllib.request
 from media import run, uid
 
 
+def exercise_gallery(call, materials, share, png, gm, token, viewer):
+    import base64
+    import struct
+    import zlib
+
+    def chunk(name, payload):
+        return (struct.pack(">I", len(payload)) + name + payload
+                + struct.pack(">I", zlib.crc32(name + payload)))
+
+    # A valid PNG above the ordinary JSON request limit after base64 encoding.
+    pixels = (b"\x00" + b"\x10\x20\x30" * 320) * 256
+    large = base64.b64encode(b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 320, 256, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(pixels, 0)) + chunk(b"IEND", b"")).decode()
+    mid = uid()
+    path = materials + "/" + mid
+    first, second = uid(), uid()
+    a = dict(id=first, alt="Harbour", png=large)
+    b = dict(id=second, alt="Dock", png=png)
+
+    for bad in [[a, a], [dict(a, alt=" ")], [dict(b, png="invalid")],
+                [dict(b, id=uid()) for _ in range(5)]]:
+        call(path, gm, dict(share, images=bad), method="PUT", status=400)
+    call(path, gm, dict(share, images=[a, b], png=png), method="PUT")
+    labels = [dict(id=first, alt="Harbour"), dict(id=second, alt="Dock")]
+    for user in [gm, token]:
+        note = next(m for m in call(materials, user) if m["id"] == mid)
+        assert note["images"] == labels and note["has_image"]
+        assert "image_data" not in note and large not in str(note) and png not in str(note)
+    image = path + "/images/" + first + "?base="
+    other = path + "/images/" + second + "?base="
+    assert call(image + "1", token) == large and call(other + "1", token) == png
+    call(image + "1", viewer, status=404)
+    call(path, gm, dict(share, base=1), method="PUT")  # legacy text-only update
+    call(image + "1", token, status=404)
+    assert call(image + "2", token) == large
+    # An unaware client cannot widen access to invisible attachments.
+    call(path, gm, dict(share, base=2, visibility="campaign", recipients=[]), method="PUT", status=409)
+    call(path, gm, dict(share, base=2, images=[dict(id=uid(), alt="Missing")]), method="PUT", status=400)
+    call(path, gm, dict(share, base=2, images=[dict(labels[0], alt="Old harbour")]), method="PUT")
+    call(other + "3", token, status=404)
+    assert call(image + "3", token) == large
+    call(path+"/unshare", gm, dict(base=3), method="PUT")
+    call(image + "4", token, status=404)
+    assert call(image + "4", gm) == large
+    call(path, gm, dict(share, base=4, images=[]), method="PUT")
+    call(image + "5", gm, status=404)
+    call(path + "?base=5", gm, method="DELETE", status=204)
+
+
 def exercise_review(call, materials, item, player, gm, viewer, editor):
     token = player["token"]
     note = materials + "/" + uid()
@@ -299,6 +349,7 @@ def test(base, password):
     share = dict(item, kind="handout", visibility="selected", recipients=[player["user_id"]])
     png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
            "/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+    exercise_gallery(call, materials, share, png, gm, player["token"], viewer)
     call(handout, gm, dict(share, png="not an image"), method="PUT", status=400)
     call(handout, gm, dict(share, png=png), method="PUT")
     image = handout + "/image?base="
