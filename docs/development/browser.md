@@ -69,6 +69,28 @@ cargo clippy --locked -p quill_web --target wasm32-unknown-unknown --no-deps -- 
 
 Run `cargo test --locked -p power-word-quill store::exports` after building the web target to exercise loopback hosting. For a repeatable startup measurement, run `cargo test --locked -p power-word-quill measure_browser_preparation -- --ignored --nocapture`. It reports time to bind, prepare a 3,600-entry transcript with four hours of synthetic audio, and reopen the unchanged snapshot. The indexed case measures a fresh snapshot with a current SQLite index and excludes index creation.
 
+### Profile the release editor
+
+After building the web target, run these commands with Node.js 22.12 or later and an installed Chrome or Chromium. Set `PWQ_CHROME` to the executable path if the default for your OS differs.
+
+```sh
+node tests/web/profile.mjs 3600 3
+node tests/web/profile.mjs 36000 3
+```
+
+The arguments are the number of synthetic rows and the number of runs. A temporary loopback site serves the release editor and a generated feed. Every run uses a new headless browser profile. The check fails on an incomplete feed, missing startup marks, incorrect search counts or eager requests for confidence, search metadata, flags or the editor dialog. It prints JSON measurements in milliseconds. Compare the median for each field on the same machine and browser.
+
+| Field | What it measures |
+| --- | --- |
+| `preview` | First transcript rows inserted into the DOM |
+| `firstPaint` | First line painted, or `null` if Element Timing was unavailable |
+| `renderer` | GPUI renderer initialised |
+| `handoff` | First batch searchable in GPUI, preview removed |
+| `ready` | All rows accounted for and editable |
+| `searchMedian`, `searchMax` | Time from Enter to updated result count for ten alternating phrase and combined classification searches |
+
+Startup timings begin at browser navigation. They exclude desktop preparation, process launch, real network latency and audio decoding. Search excludes the typing debounce and subsequent paint. Headless GPU behaviour can differ from a visible window. Confirm scrolling and visual continuity separately on target hardware. Avoid universal timing thresholds.
+
 In browser developer tools, check the Performance timeline. `pwq-first-rows` records when the preview enters the DOM. Use the `pwq-first-line` element timing entry where supported to measure when text actually paints. `pwq-searchable` marks the GPUI handoff and `pwq-ready` marks the complete transcript. In Network, verify that `editor.js`, `confidence.jsonl`, `search.json` and `flags.json` arrive only on demand. Try a grouped tag filter, a chapter search and `is:flagged` in order. No request should contain the search string. Check the uncompressed module and transcript sizes separately.
 
 Serve the release build and open a synthetic session. Check that filtering updates the count, timestamps seek to the right audio and an edit survives downloading and reopening a copy. Confirm that an incomplete feed leaves the previous session intact.

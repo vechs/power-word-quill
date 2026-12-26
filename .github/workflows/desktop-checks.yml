@@ -33,6 +33,8 @@ jobs:
           shellcheck -x .github/scripts/*.sh tests/build/{ci,hosts}.sh scripts/build-android.sh tests/server/image.sh
           bash tests/build/hosts.sh
           bash tests/build/ci.sh
+      - name: Test browser editing, search and streaming snapshots
+        run: node --test tests/web/*.test.mjs
       - name: Install the pinned Rust tools and Linux development headers
         run: |
           version=$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)
