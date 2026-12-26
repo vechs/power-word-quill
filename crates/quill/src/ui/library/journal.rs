@@ -8,10 +8,18 @@ pub(super) struct Journal {
     pub(super) trail: map::Trail,
     pub(super) maps: map::Views,
     pub(super) sources: bool,
+    pub(super) linked: Option<(Uuid, Uuid)>,
     pub(super) history: Option<(Uuid, usize)>,
     pub(super) pair: Option<(Uuid, Uuid)>,
     pub(super) notebook: bool,
     pub(super) expanded: bool,
+}
+
+impl Journal {
+    pub(super) fn linked_revision(&self, key: Key) -> Option<Uuid> {
+        let (material, revision) = self.linked?;
+        (key == (false, material)).then_some(revision)
+    }
 }
 
 fn section(title: &str) -> Div {
@@ -287,8 +295,15 @@ impl Desktop {
             } else if let Some(edit) = m.edit.as_ref().filter(|e| e.item.kind == Kind::Knowledge) {
                 self.material_editor(edit, cx)
             } else if let Some(item) = selected.and_then(|key| m.find(key)) {
-                right = Some(self.journal_aside(item, cx));
-                self.journal_article(item, cx)
+                if m.journal.linked_revision(item.key()).is_some() {
+                    // Never mix the current title, status or discussion with
+                    // an earlier account. The entry remains read-only here.
+                    self.claim_history(item, cx)
+                        .unwrap_or_else(|| stack().child(label(tr("Source unavailable"))))
+                } else {
+                    right = Some(self.journal_aside(item, cx));
+                    self.journal_article(item, cx)
+                }
             } else {
                 stack()
                     .child(heading(tr("Campaign knowledge")))
@@ -310,7 +325,8 @@ impl Desktop {
             .jump_handle(selected.and_then(|k| self.discussion_key(k)))
             .filter(|_| reading && !m.journal.sources);
         let scroll_id = if reading {
-            format!("reading-{selected:?}")
+            let revision = selected.and_then(|k| m.journal.linked_revision(k));
+            format!("reading-{selected:?}-{revision:?}")
         } else {
             "journal-edit".into()
         };

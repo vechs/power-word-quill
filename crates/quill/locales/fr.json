@@ -2303,5 +2303,6 @@
   "This login": "Cette connexion",
   "Expires": "Expiration",
   "Only saved sources with verified reader access can be previewed.": "Seules les sources enregistrées dont l’accès du lecteur est vérifié peuvent être prévisualisées.",
-  "Check shared source": "Vérifier la source partagée"
+  "Check shared source": "Vérifier la source partagée",
+  "Current entry": "Entrée actuelle"
 }

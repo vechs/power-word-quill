@@ -42,7 +42,7 @@ Search reads saved private materials and currently authorised copies in memory. 
 
 ### Copy and open a local link
 
-Choose **Search campaign** beside the workspace tabs. Use **Copy campaign link**, **Copy session link** for a selected session or **Copy audio link** at the player’s current position. Choose the link icon next to a transcript entry, private note, private Knowledge entry or manually imported reference section to copy its individual link. Private material actions also offer **Copy link**. In a private discussion, choose the link beside a comment or its campaign search result to bookmark that reply. Opening it finds the current page and marks the comment.
+Choose **Search campaign** beside the workspace tabs. Use **Copy campaign link**, **Copy session link** for a selected session or **Copy audio link** at the player’s current position. Choose the link icon next to a transcript entry, private note, private Knowledge entry or manually imported reference section to copy its individual link. Private material actions also offer **Copy link**. In **Claim history**, the link beside a replacement date returns to [that exact version](knowledge.md#trace-changes-to-a-claim) even after later corrections. In a private discussion, choose the link beside a comment or its campaign search result to bookmark that reply. Opening it finds the current page and marks the comment.
 
 Choose **Open copied link** or paste the link into the campaign search field and press **Enter**. A link can switch to another known campaign when idle. Finish any open material draft before switching. Audio links seek without playing. They identify both the visible session and the source recording, including the compacted audio position after pauses.
 

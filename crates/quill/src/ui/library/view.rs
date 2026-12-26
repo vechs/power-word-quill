@@ -139,6 +139,9 @@ impl Desktop {
             self.error = Some(tr("Finish the current notebook or knowledge draft first.").into());
         } else {
             self.materials.file_preview = None;
+            if slot == 1 {
+                self.materials.journal.linked = None;
+            }
             self.materials.selected[slot] = Some(key);
             self.materials.confirm = None;
             self.materials.image = None;

@@ -2303,5 +2303,6 @@
   "This login": "Diese Anmeldung",
   "Expires": "Gültig bis",
   "Only saved sources with verified reader access can be previewed.": "Nur gespeicherte Quellen mit bestätigtem Leserzugriff sind in der Vorschau sichtbar.",
-  "Check shared source": "Geteilte Quelle prüfen"
+  "Check shared source": "Geteilte Quelle prüfen",
+  "Current entry": "Aktueller Eintrag"
 }

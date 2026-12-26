@@ -2303,5 +2303,6 @@
   "This login": "Este inicio de sesión",
   "Expires": "Caduca",
   "Only saved sources with verified reader access can be previewed.": "Solo se muestran fuentes guardadas con acceso del lector verificado.",
-  "Check shared source": "Comprobar fuente compartida"
+  "Check shared source": "Comprobar fuente compartida",
+  "Current entry": "Entrada actual"
 }

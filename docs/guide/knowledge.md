@@ -83,6 +83,10 @@ Each account keeps its own details and review status. For a change of ownership,
 
 Save changes to a private entry, then expand **Claim history** in the Journal. **Previous** and **Next** step through earlier versions. The date shown is when you replaced that version. It is separate from any in-world event dates. Check the old review status, details, linked entries and original transcript citations. A removed source can be unavailable.
 
+To cite an earlier version, choose the link icon beside its replacement date. Paste the link into [campaign search](search.md#copy-and-open-a-local-link). PWQ opens that version on a read-only page, separate from the current evidence and discussion. Use the back arrow to return to the current entry. Old snapshots saved without an identifier remain available inline but have no link button.
+
+[![A read-only link to the first of two earlier accounts of the Hollow Beacon](../images/knowledge-revision.png)](../images/knowledge-revision.png)
+
 Choose **Copy as unverified draft** to investigate an earlier account separately. The new draft links to the current entry and keeps the old evidence. Review its status before saving. History begins with the first change made in this version of PWQ. It stays in the local campaign notebook until you remove the entry. It excludes covers, map pins, tags, secret blocks, sharing permissions and discussions.
 
 ### Pin locations on a map

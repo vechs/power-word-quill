@@ -2303,5 +2303,6 @@
   "This login": "このログイン",
   "Expires": "有効期限",
   "Only saved sources with verified reader access can be previewed.": "保存済みで読者のアクセスを確認できた出典のみプレビューできます。",
-  "Check shared source": "共有された出典を確認"
+  "Check shared source": "共有された出典を確認",
+  "Current entry": "現在の項目"
 }

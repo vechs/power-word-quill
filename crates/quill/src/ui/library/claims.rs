@@ -6,6 +6,8 @@ use view::{row, stack};
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Revision {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<Uuid>,
     replaced: i64,
     claim: Claim,
 }
@@ -71,6 +73,20 @@ impl Claim {
 }
 
 impl Book {
+    pub(super) fn claim_position(&self, material: Uuid, revision: Uuid) -> Option<usize> {
+        if material.is_nil() || revision.is_nil() {
+            return None;
+        }
+        let mut matching = self
+            .claims
+            .get(&material)?
+            .iter()
+            .enumerate()
+            .filter(|(_, old)| old.id == Some(revision));
+        let (index, _) = matching.next()?;
+        matching.next().is_none().then_some(index)
+    }
+
     pub(super) fn remember_claim(&mut self, item: &Material) {
         if item.kind != Kind::Knowledge || item.author.is_some() {
             return;
@@ -85,6 +101,7 @@ impl Book {
         let claim = Claim::capture(old);
         if claim != Claim::capture(item) {
             self.claims.entry(item.id).or_default().push(Revision {
+                id: Some(Uuid::new_v4()),
                 replaced: chrono::Utc::now().timestamp(),
                 claim,
             });
@@ -100,19 +117,41 @@ impl Desktop {
         let id = item.id;
         let versions = self.materials.book.claims.get(&id)?;
         let latest = versions.len().checked_sub(1)?;
-        let active = self.materials.journal.history.filter(|(key, _)| *key == id);
-        let mut panel = stack().gap_2().child(
-            choice(
-                "claim-history",
-                format!("{} · {}", tr("Claim history"), versions.len()),
-                active.is_some(),
-            )
-            .self_start()
-            .on_click(cx.listener(move |app, _, _, cx| {
-                app.materials.journal.history = active.is_none().then_some((id, latest));
-                cx.notify();
-            })),
-        );
+        let linked = self.materials.journal.linked_revision(item.key());
+        let active = if let Some(revision) = linked {
+            Some((id, self.materials.book.claim_position(id, revision)?))
+        } else {
+            self.materials.journal.history.filter(|(key, _)| *key == id)
+        };
+        let mut panel = stack().gap_2();
+        if linked.is_some() {
+            panel = panel.child(
+                row()
+                    .child(
+                        tool_button("leave-revision", "back.svg", tr("Current entry")).on_click(
+                            cx.listener(|app, _, _, cx| {
+                                app.materials.journal.linked = None;
+                                app.materials.journal.history = None;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(heading(tr("Claim history"))),
+            );
+        } else {
+            panel = panel.child(
+                choice(
+                    "claim-history",
+                    format!("{} · {}", tr("Claim history"), versions.len()),
+                    active.is_some(),
+                )
+                .self_start()
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.materials.journal.history = active.is_none().then_some((id, latest));
+                    cx.notify();
+                })),
+            );
+        }
         if let Some((_, pos)) = active {
             let revision = versions.get(pos)?;
             let claim = &revision.claim;
@@ -123,9 +162,23 @@ impl Desktop {
                 ("next-claim", tr("Next"), (pos < latest).then_some(pos + 1)),
             ] {
                 if let Some(to) = to {
+                    let target = versions.get(to)?.id;
+                    // Older snapshots can still be browsed inline. A pinned
+                    // page navigates only to another distinct saved identity.
+                    if linked.is_some()
+                        && !target.is_some_and(|rev| {
+                            self.materials.book.claim_position(id, rev) == Some(to)
+                        })
+                    {
+                        continue;
+                    }
                     nav = nav.child(button(key, title).on_click(cx.listener(
                         move |app, _, _, cx| {
-                            app.materials.journal.history = Some((id, to));
+                            if linked.is_some() {
+                                app.materials.journal.linked = target.map(|rev| (id, rev));
+                            } else {
+                                app.materials.journal.history = Some((id, to));
+                            }
                             cx.notify();
                         },
                     )));
@@ -140,14 +193,33 @@ impl Desktop {
                 ));
             }
             let campaign = self.materials.campaign;
+            if let Some(rev) = revision.id
+                && self.materials.book.claim_position(id, rev) == Some(pos)
+            {
+                nav = nav.child(
+                    tool_button("claim-version-link", "link.svg", tr("Copy link")).on_click(
+                        cx.listener(move |app, _, _, cx| {
+                            if app.materials.campaign == campaign {
+                                app.copy_revision_link(id, rev, cx);
+                            }
+                        }),
+                    ),
+                );
+            }
+            let expected = revision.id;
             nav = nav.child(label(date)).child(
                 button("claim-draft", tr("Copy as unverified draft")).on_click(cx.listener(
                     move |app, _, _, cx| {
                         let m = &app.materials;
                         if m.campaign == campaign
-                            && m.journal.history == Some((id, pos))
+                            && (linked.is_some()
+                                && m.journal.linked_revision((false, id)) == linked
+                                || linked.is_none() && m.journal.history == Some((id, pos)))
                             && let Some(rev) = m.book.claims.get(&id).and_then(|v| v.get(pos))
                         {
+                            if rev.id != expected {
+                                return;
+                            }
                             let mut draft = rev.claim.draft();
                             if !draft.links.contains(&id) {
                                 draft.links.push(id);
@@ -214,6 +286,11 @@ mod tests {
         let current = Book::read(&path)?;
         let history = &current.claims[&id];
         assert_eq!(history.len(), 2);
+        let rev = history[0].id.expect("stable revision");
+        assert_ne!(history[1].id, Some(rev));
+        assert_eq!(current.claim_position(id, rev), Some(0));
+        assert_eq!(current.claim_position(Uuid::new_v4(), rev), None);
+        assert_eq!(current.claim_position(id, Uuid::nil()), None);
         assert_eq!(history[0].claim.status, Status::Confirmed);
         assert_eq!(history[1].claim.status, Status::Theory);
         let draft = history[0].claim.draft();
@@ -223,6 +300,16 @@ mod tests {
         assert_eq!(draft.sources[0].label, "Witness");
         assert_eq!(draft.profile.fields, "Owner: Mina");
         assert!(!serde_json::to_string(&current.claims)?.contains("omit-cover"));
+        let mut legacy = serde_json::to_value(&history[0])?;
+        legacy.as_object_mut().expect("object").remove("id");
+        let old: Revision = serde_json::from_value(legacy)?;
+        assert_eq!(old.id, None);
+        assert_eq!(old.claim.title, "Pearl");
+        let mut changed = current;
+        changed.claims.get_mut(&id).expect("saved").insert(0, old);
+        assert_eq!(changed.claim_position(id, rev), Some(1));
+        changed.claims.get_mut(&id).expect("saved")[2].id = Some(rev);
+        assert_eq!(changed.claim_position(id, rev), None);
         Ok(())
     }
 }

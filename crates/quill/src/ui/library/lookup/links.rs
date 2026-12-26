@@ -12,6 +12,7 @@ enum Anchor {
     Entry(Uuid, Uuid),
     Audio(Uuid, Uuid, u64),
     Private(Uuid, bool),
+    Revision(Uuid, Uuid),
     Comment(Uuid, bool, Uuid),
     Reference(Uuid, usize),
 }
@@ -33,6 +34,7 @@ impl Link {
                 format!("{base}/session/{session}/audio/{source}/{ms}")
             }
             Anchor::Reference(doc, index) => format!("{base}/reference/{doc}/section/{index}"),
+            Anchor::Revision(id, revision) => format!("{base}/claim/{id}/revision/{revision}"),
             Anchor::Comment(id, knowledge, comment) => {
                 format!(
                     "{base}/{}/{id}/comment/{comment}",
@@ -62,6 +64,7 @@ impl Link {
             ["reference", doc, "section", index] => {
                 Anchor::Reference(id(doc)?, index.parse().ok()?)
             }
+            ["claim", e, "revision", r] => Anchor::Revision(id(e)?, id(r)?),
             ["claim", e, "comment", c] => Anchor::Comment(id(e)?, true, id(c)?),
             ["note", e, "comment", c] => Anchor::Comment(id(e)?, false, id(c)?),
             ["claim", e] => Anchor::Private(id(e)?, true),
@@ -162,6 +165,24 @@ impl Desktop {
             && let Some(anchor) = private_anchor(&self.materials.book.items, id)
         {
             self.copy_anchor(anchor, cx);
+        } else {
+            self.inform(tr("Source unavailable"), cx);
+        }
+    }
+
+    pub(in crate::ui::library) fn copy_revision_link(
+        &mut self,
+        id: Uuid,
+        revision: Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        let m = &self.materials;
+        if self.active == m.campaign
+            && !m.failed
+            && private_anchor(&m.book.items, id) == Some(Anchor::Private(id, true))
+            && m.book.claim_position(id, revision).is_some()
+        {
+            self.copy_anchor(Anchor::Revision(id, revision), cx);
         } else {
             self.inform(tr("Source unavailable"), cx);
         }
@@ -352,6 +373,18 @@ impl Desktop {
             self.knowledge_references();
             return self.show_reference(&target, cx);
         }
+        if let Anchor::Revision(id, revision) = link.anchor {
+            if !self.prepare_local_book(cx)
+                || private_anchor(&self.materials.book.items, id) != Some(Anchor::Private(id, true))
+                || self.materials.book.claim_position(id, revision).is_none()
+            {
+                return false;
+            }
+            self.knowledge_read((false, id), cx);
+            self.materials.journal.linked = Some((id, revision));
+            self.open_knowledge(cx);
+            return true;
+        }
         if let Anchor::Private(id, knowledge) | Anchor::Comment(id, knowledge, _) = link.anchor {
             let key = (false, id);
             if !self.prepare_local_book(cx)
@@ -484,6 +517,7 @@ mod tests {
             Anchor::Entry(session, id),
             Anchor::Audio(session, id, 14560),
             Anchor::Private(id, true),
+            Anchor::Revision(id, session),
             Anchor::Private(id, false),
             Anchor::Comment(id, false, session),
             Anchor::Comment(id, true, session),
