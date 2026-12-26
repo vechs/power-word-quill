@@ -271,6 +271,11 @@ impl Desktop {
 
     fn search_actor(&mut self, actor: &str, window: &mut Window, cx: &mut Context<Self>) {
         let expression = quill_core::search::with_actor(self.search.read(cx).as_str(), actor);
+        if self.knowledge_tool(Page::Actors) {
+            self.remember_source(cx);
+            self.go_to(Workspace::Sessions, cx);
+            self.page = Page::Transcript;
+        }
         self.set_search(&expression, cx);
         self.follow_live = false;
         window.focus(&self.search.focus_handle(cx), cx);

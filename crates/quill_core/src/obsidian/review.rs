@@ -33,6 +33,8 @@ pub struct Proposal {
     pub text: String,
     /// Read-only supporting passages with time and transcript entry IDs.
     pub citations: String,
+    /// Validated transcript entry IDs in citation order for local journal copies.
+    pub sources: Vec<Uuid>,
     /// Only explicitly approved files are written.
     pub approved: bool,
     relative: String,
@@ -309,7 +311,7 @@ fn prepare(
         });
         validate_text(&draft.markdown)?;
         let mut citations = String::new();
-        for id in draft.sources {
+        for &id in &draft.sources {
             let row = lines
                 .get(&id)
                 .ok_or_else(|| invalid("A source line is no longer visible."))?;
@@ -332,6 +334,7 @@ fn prepare(
             conflict,
             text: draft.markdown,
             citations,
+            sources: draft.sources,
             approved: false,
             relative,
             previous: before.map(|s| hash(s.as_bytes())),

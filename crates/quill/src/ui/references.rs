@@ -32,9 +32,11 @@ impl Desktop {
             return;
         };
         self.expanded_references.insert(document.id);
-        self.nav.tools = true;
-        self.inspector = Page::Reference;
-        self.assistant.open = false;
+        if !self.knowledge_tool(Page::Reference) {
+            self.nav.tools = true;
+            self.inspector = Page::Reference;
+            self.assistant.open = false;
+        }
         self.reference_reader.article = Some((
             citation.clone(),
             section.heading.clone(),
@@ -49,13 +51,15 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let in_sidebar = self.workspace == Workspace::Sessions
+            && self.review_queue.is_none()
+            && self.nav.tools
+            && !self.assistant.open
+            && self.inspector == Page::Reference;
         if self.dialog.is_some()
-            || self.review_queue.is_some()
-            || !self.nav.tools
-            || self.workspace != Workspace::Sessions
-            || self.assistant.open
-            || self.inspector != Page::Reference
+            || !(in_sidebar || self.knowledge_tool(Page::Reference))
             || self.search.focus_handle(cx).is_focused(window)
+            || self.reference_query_focused(window, cx)
             || self.reference_reader.article.take().is_none()
         {
             return false;
@@ -196,7 +200,11 @@ impl Desktop {
         if self.references.documents.is_empty() {
             return panel.child(label(tr("Import a PDF, DOCX or Markdown document.")));
         }
-        let query = self.find.applied.to_lowercase();
+        let query = if self.knowledge_tool(Page::Reference) {
+            self.knowledge_reference_query(cx)
+        } else {
+            self.find.applied.to_lowercase()
+        };
         panel.child(
             div()
                 .id("reference-overview")

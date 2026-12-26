@@ -698,6 +698,28 @@ impl Desktop {
                     }),
             );
         }
+        if !collapsed && !rejected && popup.editor.is_none() {
+            card = card.child(
+                button(("copy-claim", index), tr("Copy to Knowledge")).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        let Some(Dialog::Obsidian(p)) = &app.dialog else {
+                            return;
+                        };
+                        let session = p.scope.1;
+                        let Some(file) = app
+                            .stage(&p.scope)
+                            .and_then(|stage| stage.review.files.get(index))
+                            .cloned()
+                        else {
+                            return;
+                        };
+                        if app.import_knowledge_proposal(session, &file, cx) {
+                            app.dialog = None;
+                        }
+                    },
+                )),
+            );
+        }
         card.when(!file.citations.is_empty(), |c| {
             c.child(label(file.citations.clone()).whitespace_normal())
         })

@@ -1,0 +1,573 @@
+//! A journal selection can point to a Notebook item without changing the
+//! Notebook search, selection or draft.
+use super::view::{row, stack};
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Journal {
+    pub(super) sources: bool,
+    pub(super) notebook: bool,
+    expanded: bool,
+}
+
+fn section(title: &str) -> Div {
+    label(title.to_uppercase())
+        .text_size(px(11.))
+        .font_weight(gpui::FontWeight::BOLD)
+        .px_2()
+        .pb_2()
+}
+
+fn tab(id: &'static str, title: &'static str, active: bool) -> Stateful<Div> {
+    button(id, title)
+        .role(Role::Tab)
+        .aria_selected(active)
+        .text_color(color(if active { ACCENT } else { MUTED }))
+        .bg(if active {
+            color(ACCENT).alpha(0.1)
+        } else {
+            color(SIDEBAR)
+        })
+        .py(px(6.))
+        .border_1()
+        .border_color(color(ACCENT).alpha(if active { 0.24 } else { 0. }))
+}
+
+impl Desktop {
+    pub(in crate::ui) fn journal_status_choices(&self) -> Vec<pickers::Choice> {
+        std::iter::once(None)
+            .chain(Status::ALL.into_iter().map(Some))
+            .map(|status| {
+                pickers::Choice::new(
+                    status.map_or_else(|| tr("All"), Status::label),
+                    move |v, _, cx| {
+                        v.materials.filters[1].status = status;
+                        v.materials.journal.notebook = false;
+                        v.materials.confirm = None;
+                        cx.notify();
+                    },
+                )
+                .current(self.materials.filters[1].status == status)
+            })
+            .collect()
+    }
+
+    pub(super) fn knowledge_journal_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let query = self.campaign_query(cx);
+        let m = &self.materials;
+        let current = if m.journal.notebook {
+            Some(CATEGORIES.len())
+        } else {
+            CATEGORIES
+                .iter()
+                .position(|&n| Some(n) == m.filters[1].category)
+        };
+        let mut counts = [0usize; 10];
+        let entries: Vec<_> = m
+            .all()
+            .filter(|v| {
+                v.matches(&query)
+                    && m.filters[1]
+                        .status
+                        .is_none_or(|s| v.kind == Kind::Knowledge && v.status == s)
+            })
+            .filter(|v| {
+                let i = board::collection_index(v);
+                counts[i] += 1;
+                current.is_none_or(|c| c == i)
+            })
+            .map(Material::key)
+            .collect();
+        let selected = m.selected[1]
+            .filter(|key| entries.contains(key))
+            .or_else(|| entries.first().copied());
+        let reading =
+            !m.editing(true) && !m.share.as_ref().is_some_and(|v| v.kind == Kind::Knowledge);
+        if reading
+            && !m.journal.sources
+            && let Some(key) = selected
+        {
+            self.prepare_journal_discussion(key, cx);
+        }
+        let m = &self.materials;
+        let compact = self.knowledge_width < 900.;
+        let mut left = stack().gap_0().child(
+            row()
+                .pb_2()
+                .child(section(tr("Collections")).pb_0().flex_1())
+                .child(self.picker(
+                    Menu::KnowledgeStatus,
+                    tool_button("journal-status", "checklist.svg", tr("Status")),
+                    cx,
+                )),
+        );
+        if let Some(status) = m.filters[1].status {
+            left = left.child(
+                button("clear-status", format!("{}  ×", status.label()))
+                    .mb_1()
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        v.materials.filters[1].status = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        for i in 0usize..=10 {
+            let filter = i.checked_sub(1usize);
+            let (name, icon, n) = if let Some(g) = filter {
+                let (name, icon, _) = collection(g);
+                (name, icon, counts[g])
+            } else {
+                (tr("All entries"), "folder.svg", counts.iter().sum())
+            };
+            let active = filter == current;
+            let tint = if active { ACCENT } else { TEXT };
+            left = left.child(
+                control(("journal-collection", i))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .h(px(37.))
+                    .mb(px(3.))
+                    .px(px(10.))
+                    .text_size(px(14.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .bg(if active {
+                        color(ACCENT).alpha(0.1)
+                    } else {
+                        color(SIDEBAR)
+                    })
+                    .border_1()
+                    .border_color(color(ACCENT).alpha(if active { 0.25 } else { 0. }))
+                    .text_color(color(tint))
+                    .child(glyph(icon, 16., tint))
+                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(label(n.to_string()))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        let m = &mut app.materials;
+                        m.journal.expanded = !active || !m.journal.expanded;
+                        m.journal.notebook = filter == Some(CATEGORIES.len());
+                        if m.journal.notebook {
+                            m.filters[1].status = None;
+                        }
+                        m.filters[1].category = filter.and_then(|g| CATEGORIES.get(g).copied());
+                        m.confirm = None;
+                        cx.notify();
+                    })),
+            );
+            if active && (m.journal.expanded || !query.is_empty()) && reading {
+                left = left.child(stack().gap_1().pl_3().pb_2().children(
+                    entries.iter().copied().enumerate().filter_map(|(j, key)| {
+                        let item = m.find(key)?;
+                        Some(
+                            control(("journal-entry", j))
+                                .w_full()
+                                .bg(color(if Some(key) == selected {
+                                    SELECTED
+                                } else {
+                                    SIDEBAR
+                                }))
+                                .child(div().truncate().child(item.title.clone()))
+                                .child(
+                                    label(if key.0 {
+                                        self.audience_label(item)
+                                    } else {
+                                        entry_origin(item).to_owned()
+                                    })
+                                    .truncate(),
+                                )
+                                .on_click(cx.listener(move |app, _, _, cx| {
+                                    app.select_material(1, key, cx)
+                                })),
+                        )
+                    }),
+                ));
+            }
+        }
+        if let Some(draft) = m.book.drafts[1].as_ref()
+            && m.edit.is_none()
+            && m.share.is_none()
+        {
+            let id = draft.id;
+            left = left.child(
+                button("journal-resume", tr("Resume draft")).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        if let Some(v) = app.materials.book.drafts[1].clone().filter(|v| v.id == id)
+                        {
+                            app.edit_material(v, cx)
+                        }
+                    },
+                )),
+            );
+        }
+        left = left
+            .child(
+                stack()
+                    .gap_0()
+                    .mt_5()
+                    .pt_5()
+                    .border_t_1()
+                    .border_color(color(BORDER))
+                    .child(section(tr("Session tools")))
+                    .child(self.knowledge_tools(cx)),
+            )
+            .child(self.world_links("Knowledge", cx));
+        if m.remote.is_some() || !self.server.material_options().is_empty() {
+            left = left.child(self.material_connection(cx));
+        }
+        let mut right = None;
+        let mut article =
+            if let Some(share) = m.share.as_ref().filter(|v| v.kind == Kind::Knowledge) {
+                self.share_review(share, cx)
+            } else if let Some(edit) = m.edit.as_ref().filter(|e| e.item.kind == Kind::Knowledge) {
+                self.material_editor(edit, cx)
+            } else if let Some(item) = selected.and_then(|key| m.find(key)) {
+                right = Some(self.journal_aside(item, cx));
+                self.journal_article(item, cx)
+            } else {
+                stack()
+                    .child(heading(tr("Campaign knowledge")))
+                    .child(label(if query.is_empty() {
+                        tr("Create an entry or import Markdown. Sources are optional.")
+                    } else {
+                        tr("No matching materials.")
+                    }))
+            };
+        if compact && let Some(panel) = right.take() {
+            article = article.child(panel.bg(color(SIDEBAR)).p_4());
+        }
+        let scroll_id = if reading {
+            format!("reading-{selected:?}")
+        } else {
+            "journal-edit".into()
+        };
+        div()
+            .flex()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .bg(color(BACKGROUND))
+            .child(
+                div()
+                    .id("journal-index")
+                    .w(px(if compact { 188. } else { 235. }))
+                    .flex_none()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .border_r_1()
+                    .border_color(color(BORDER))
+                    .bg(color(SIDEBAR))
+                    .child(left.px(px(if compact { 8. } else { 15. })).py_6()),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(scroll_id))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .w_full()
+                            .justify_center()
+                            .child(article.w_full().max_w(px(818.)).p_6()),
+                    ),
+            )
+            .when_some(right, |page, panel| {
+                page.child(
+                    div()
+                        .id("journal-aside")
+                        .w(px(308.))
+                        .h_full()
+                        .overflow_y_scroll()
+                        .flex_none()
+                        .bg(color(SIDEBAR))
+                        .border_l_1()
+                        .border_color(color(BORDER))
+                        .child(panel.px_5().py_6()),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn journal_aside(&self, item: &Material, cx: &Context<Self>) -> Div {
+        let sources = self.materials.journal.sources;
+        let mut pane = stack().gap_5().child(
+            row()
+                .id("journal-tabs")
+                .role(Role::TabList)
+                .pb_5()
+                .border_b_1()
+                .border_color(color(BORDER))
+                .child(
+                    tab("journal-discussion", tr("Discussion"), !sources).on_click(cx.listener(
+                        |app, _, _, cx| {
+                            app.materials.journal.sources = false;
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    tab("journal-sources", tr("Sources"), sources).on_click(cx.listener(
+                        |app, _, _, cx| {
+                            app.materials.journal.sources = true;
+                            cx.notify();
+                        },
+                    )),
+                ),
+        );
+        if !sources {
+            return pane.child(self.discussion_panel(item, 0, cx));
+        }
+        pane = pane
+            .child(heading(tr("Evidence")))
+            .child(label(self.audience_label(item)));
+        let citation = self.material_source(item, 1, cx);
+        let links = self.material_links(item, 1, false, cx);
+        if citation.is_none() && links.is_none() {
+            pane = pane.child(label(tr("No matching materials.")));
+        }
+        pane.children(citation).children(links)
+    }
+
+    fn journal_article(&self, item: &Material, cx: &Context<Self>) -> Div {
+        let m = &self.materials;
+        let key = item.key();
+        let knowledge = item.kind == Kind::Knowledge;
+        let owned = !key.0 || m.server().is_some_and(|s| s.may_edit(item));
+        let editable = owned
+            && m.edit.is_none()
+            && m.share.is_none()
+            && m.book.drafts[usize::from(knowledge)].is_none();
+        let mut bar = row()
+            .child(label(entry_origin(item)))
+            .child(label("→"))
+            .child(label(collection_name(item)))
+            .child(div().flex_1());
+        if editable && knowledge {
+            let version = item.version;
+            bar = bar.child(
+                control("journal-edit-button")
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .bg(color(BACKGROUND))
+                    .text_color(color(MUTED))
+                    .child(glyph("edit.svg", 15., MUTED))
+                    .child(tr("Edit"))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(v) = app
+                            .materials
+                            .find(key)
+                            .filter(|v| v.version == version)
+                            .cloned()
+                        {
+                            app.edit_material(v, cx);
+                        }
+                    })),
+            );
+        } else if !knowledge {
+            bar = bar.child(
+                button("journal-notebook", tr("Notebook"))
+                    .on_click(cx.listener(move |app, _, _, cx| app.open_material_link(key, cx))),
+            );
+        }
+        if owned {
+            bar = bar.child(
+                control("journal-copy")
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .border_1()
+                    .border_color(color(BORDER))
+                    .text_color(color(MUTED))
+                    .child(glyph("export.svg", 16., MUTED))
+                    .child(tr("Copy"))
+                    .on_click(cx.listener(move |app, _, _, cx| app.knowledge_copy(key, cx))),
+            );
+        }
+        let mut meta = row();
+        if knowledge {
+            let tint = match item.status {
+                Status::Confirmed => rgb(collection(5).2),
+                Status::Contradiction => color(DANGER),
+                _ => color(ACCENT),
+            };
+            meta = meta.child(
+                label(format!("●  {}", item.status.label()))
+                    .text_color(tint)
+                    .bg(color(PANEL))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(color(BORDER))
+                    .px_2()
+                    .py_1(),
+            );
+        }
+        if let Some(date) = &item.event_date {
+            meta = meta.child(label(date.clone()));
+        }
+        if let Some(session) = self
+            .transcript
+            .as_ref()
+            .and_then(|t| t.sessions.iter().find(|s| Some(s.id) == item.session))
+        {
+            meta = meta.child(label(session.label()));
+        }
+        let mut page = stack().gap_5().child(
+            stack().gap_2().child(bar.mb_2()).child(meta).child(
+                heading(item.title.clone())
+                    .text_size(px(36.))
+                    .line_height(px(44.))
+                    .font_weight(gpui::FontWeight::BOLD),
+            ),
+        );
+        if item.has_image {
+            page = page.child(
+                self.knowledge_cover(item, 156.)
+                    .unwrap_or_else(|| self.material_image(item, cx)),
+            );
+        }
+        page = page
+            .child(self.journal_prose(item, cx))
+            .children(self.material_source(item, 0, cx));
+        let mut heading_row = row()
+            .child(heading(tr("Connections")))
+            .child(div().flex_1());
+        if editable && knowledge && !key.0 {
+            heading_row = heading_row.child(
+                control("journal-attach")
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .bg(color(BACKGROUND))
+                    .text_color(color(ACCENT))
+                    .child(glyph("link.svg", 16., ACCENT))
+                    .child(tr("Link source"))
+                    .on_click(cx.listener(move |app, _, _, cx| app.knowledge_link(key, cx))),
+            );
+        }
+        page = page
+            .child(heading_row.pt_5().border_t_1().border_color(color(BORDER)))
+            .children(self.material_links(item, 0, false, cx));
+        if knowledge {
+            let subject = item.subject();
+            let mut siblings = stack().child(heading(tr("Evidence")));
+            let mut count = 0;
+            for (i, v) in m
+                .all()
+                .filter(|v| v.key() != key && v.kind == Kind::Knowledge && v.subject() == subject)
+                .enumerate()
+            {
+                let other = v.key();
+                siblings = siblings.child(
+                    button(
+                        ("journal-other", i),
+                        format!("{} · {}", v.status.label(), v.text),
+                    )
+                    .truncate()
+                    .on_click(cx.listener(move |app, _, _, cx| app.knowledge_read(other, cx))),
+                );
+                count += 1;
+            }
+            if count > 0 {
+                page = page.child(siblings);
+            }
+            page = page.child(row().child(self.journal_assistant(item.title.clone(), cx)));
+        }
+        if knowledge {
+            page = page.child(self.material_actions(item, 0, cx));
+        }
+        page
+    }
+
+    fn journal_prose(&self, item: &Material, cx: &Context<Self>) -> Div {
+        let mut links: Vec<_> = item
+            .links
+            .iter()
+            .filter_map(|&id| self.materials.find((false, id)))
+            .filter(|v| !v.title.is_empty())
+            .collect();
+        links.sort_by_key(|v| std::cmp::Reverse(v.title.len()));
+        let mut body = stack().gap_3().text_size(px(16.)).line_height(px(27.));
+        for (i, line) in item.text.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let (element, text) =
+                if let Some(title) = line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")) {
+                    (
+                        heading_style()
+                            .mt_3()
+                            .text_size(px(24.))
+                            .line_height(px(30.)),
+                        title,
+                    )
+                } else if let Some(title) = line.strip_prefix("### ") {
+                    (heading_style().mt_2(), title)
+                } else if let Some(text) = line.strip_prefix("> ") {
+                    (quote(), text)
+                } else {
+                    (div(), line)
+                };
+            let mut matches = Vec::new();
+            let mut cursor = 0;
+            while cursor < text.len() {
+                let Some((start, v)) = links
+                    .iter()
+                    .filter_map(|v| text[cursor..].find(&v.title).map(|pos| (pos + cursor, v)))
+                    .min_by_key(|(pos, _)| *pos)
+                else {
+                    break;
+                };
+                cursor = start + v.title.len();
+                matches.push((start..cursor, v.key()));
+            }
+            if matches.is_empty() {
+                body = body.child(element.child(text.to_owned()));
+                continue;
+            }
+            let styled = gpui::StyledText::new(text.to_owned()).with_highlights(
+                matches.iter().map(|(range, _)| {
+                    (
+                        range.clone(),
+                        gpui::HighlightStyle {
+                            color: Some(color(ACCENT).into()),
+                            font_weight: Some(gpui::FontWeight::SEMIBOLD),
+                            underline: Some(gpui::UnderlineStyle {
+                                thickness: px(1.),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )
+                }),
+            );
+            body = body.child(element.child(
+                gpui::InteractiveText::new(("journal-inline", i), styled).on_click(
+                    matches.iter().map(|(r, _)| r.clone()).collect(),
+                    cx.processor(move |app, index: usize, _, cx| {
+                        app.knowledge_read(matches[index].1, cx)
+                    }),
+                ),
+            ));
+        }
+        body
+    }
+}
+
+pub(super) fn quote() -> Div {
+    heading_style()
+        .text_size(px(17.))
+        .line_height(px(24.))
+        .italic()
+        .font_weight(gpui::FontWeight::NORMAL)
+        .border_l_2()
+        .border_color(color(ACCENT))
+        .bg(color(SIDEBAR))
+        .px_5()
+        .py_3()
+}

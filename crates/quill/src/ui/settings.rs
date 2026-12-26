@@ -742,10 +742,13 @@ impl Desktop {
                 self.rename_reference(cx)
             }
             Some(Dialog::RenameSession { name, .. }) if focused(name) => self.rename_session(cx),
-            None if self.review_queue.is_none()
-                && !self.assistant.open
-                && self.inspector == Page::Actors
-                && focused(&self.actor) =>
+            None if focused(&self.actor)
+                && (self.knowledge_tool(Page::Actors)
+                    || (self.workspace == Workspace::Sessions
+                        && self.review_queue.is_none()
+                        && !self.assistant.open
+                        && self.nav.tools
+                        && self.inspector == Page::Actors)) =>
             {
                 let name = self.actor.read(cx).as_str().to_owned();
                 self.actor_action("add", &name, "", cx);

@@ -72,16 +72,44 @@ impl Status {
     }
 }
 
-pub(super) const CATEGORIES: [&str; 8] = [
+pub(super) const CATEGORIES: [&str; 9] = [
+    "Session",
     "Character",
+    "Monster",
+    "Lore",
     "Location",
     "Faction",
     "Item",
     "Quest",
     "Event",
-    "Lore",
-    "Monster",
 ];
+
+// Source pointers belong to the private campaign. Sharing sends only the
+// reviewed text and (if specified) the server-verifiable transcript citation.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub(super) struct Source {
+    pub label: String,
+    pub target: SourceTarget,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub(super) enum SourceTarget {
+    Reference {
+        document: Uuid,
+        section: usize,
+        heading: String,
+    },
+    Highlight {
+        session: Uuid,
+        id: Uuid,
+    },
+    Passage {
+        session: Uuid,
+        line: Uuid,
+    },
+    Markdown,
+    Foundry,
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Material {
@@ -99,6 +127,14 @@ pub(super) struct Material {
     pub source_version: Option<u64>,
     // A local comparison only. Never embed an excerpt in a shared citation.
     pub digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<i64>,
     pub png: Option<String>,
     #[serde(default)]
     pub has_image: bool,
@@ -115,6 +151,21 @@ fn default_category() -> String {
 pub(super) type Key = (bool, Uuid);
 
 impl Material {
+    pub(super) fn preview_text(&self, limit: usize) -> String {
+        let line = self
+            .text
+            .lines()
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .unwrap_or_default()
+            .trim_start_matches(['#', '>', ' ']);
+        if let Some((end, _)) = line.char_indices().nth(limit) {
+            format!("{}…", &line[..end])
+        } else {
+            line.to_owned()
+        }
+    }
+
     pub fn new(kind: Kind, title: String, text: String) -> Self {
         Self {
             id: Uuid::new_v4(),
@@ -128,6 +179,10 @@ impl Material {
             time: None,
             source_version: None,
             digest: None,
+            links: vec![],
+            sources: vec![],
+            event_date: None,
+            created: Some(chrono::Utc::now().timestamp()),
             png: None,
             has_image: false,
             version: 0,
@@ -145,7 +200,10 @@ impl Material {
         !self.title.trim().is_empty()
             && self.title.len() <= 240
             && !self.text.trim().is_empty()
-            && (self.kind != Kind::Knowledge || (self.line.is_some() && self.session.is_some()))
+            && self.line.is_some() == self.session.is_some()
+            && self.event_date.as_ref().is_none_or(|date| {
+                date.len() == 10 && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+            })
     }
 
     pub fn cite(&mut self, line: &Line) {
@@ -204,6 +262,9 @@ pub(super) fn source_digest(speaker: &str, text: &str, actor: Option<&str>, tag:
 pub(super) struct Book {
     generation: u64,
     pub items: Vec<Material>,
+    // Private annotations never form part of a share, draft, or copied item.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub discussions: BTreeMap<Uuid, discussion::Thread>,
     pub drafts: [Option<Material>; 2],
 }
 
@@ -294,11 +355,15 @@ mod tests {
     }
 
     #[test]
-    fn knowledge_requires_a_source_and_separates_equally_named_subjects() {
+    fn knowledge_accepts_no_source_or_a_complete_citation_and_separates_subjects() {
         let mut claim = Material::new(Kind::Knowledge, "North".into(), "Hidden".into());
         assert!(claim.status == Status::Unverified);
+        assert!(claim.valid());
+        claim.event_date = Some("2026-02-29".into());
         assert!(!claim.valid());
+        claim.event_date = Some("2028-02-29".into());
         claim.session = Some(Uuid::new_v4());
+        assert!(!claim.valid());
         claim.line = Some(Uuid::new_v4());
         assert!(claim.valid());
         let key = claim.subject();

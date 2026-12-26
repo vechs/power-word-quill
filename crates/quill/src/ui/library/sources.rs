@@ -1,0 +1,673 @@
+//! Private campaign links. Public material requests use an explicit field allowlist.
+use super::view::{choice, row, stack};
+use super::*;
+use std::{
+    io::{Read, Write},
+    path::Path,
+};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Tab {
+    #[default]
+    Transcript,
+    Knowledge,
+    Notebook,
+    Highlights,
+    References,
+}
+
+impl Tab {
+    const ALL: [(Self, &'static str); 5] = [
+        (Self::Transcript, "Transcript"),
+        (Self::Knowledge, "Knowledge"),
+        (Self::Notebook, "Notebook"),
+        (Self::Highlights, "Highlights"),
+        (Self::References, "References"),
+    ];
+}
+
+impl Material {
+    fn copy_text(&self, kind: Kind) -> Material {
+        let mut copy = Material::new(kind, self.title.clone(), self.text.clone());
+        copy.event_date.clone_from(&self.event_date);
+        copy.line = self.line;
+        copy.session = self.session;
+        copy.time.clone_from(&self.time);
+        copy.digest.clone_from(&self.digest);
+        copy.source_version = self.source_version;
+        if self.author.is_none() {
+            copy.links.push(self.id);
+            copy.sources.clone_from(&self.sources);
+        }
+        copy
+    }
+}
+
+impl Desktop {
+    pub(super) fn open_material_link(&mut self, key: Key, cx: &mut Context<Self>) {
+        let Some(item) = self.materials.find(key) else {
+            self.error = Some(tr("Source unavailable").into());
+            cx.notify();
+            return;
+        };
+        let knowledge = item.kind == Kind::Knowledge;
+        let slot = usize::from(knowledge);
+        if self.materials.edit.is_none() && self.materials.share.is_none() {
+            self.materials.filters[slot] = Filter::default();
+            if knowledge {
+                self.knowledge_read(key, cx);
+                self.open_knowledge(cx);
+                return;
+            } else {
+                self.open_notebook(cx);
+            }
+        }
+        self.select_material(slot, key, cx);
+    }
+
+    pub(super) fn source_controls(&self, edit: &Editor, start: usize, cx: &Context<Self>) -> Div {
+        let mut pane = stack().child(row().children(Tab::ALL.into_iter().enumerate().map(
+            |(i, (tab, title))| {
+                choice(("source-type", i), tr(title), edit.source_tab == tab).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        if let Some(e) = &mut app.materials.edit {
+                            e.source_tab = tab;
+                            e.source_page = Some(0);
+                            e.search.update(cx, |s, cx| s.emplace("", cx));
+                            cx.notify();
+                        }
+                    },
+                ))
+            },
+        )));
+        if edit.source_tab == Tab::Transcript {
+            return pane.child(self.source_picker(start, cx));
+        }
+        pane = pane.child(input("source-filter", &edit.search, tr("Search sources")));
+        let query = edit.search.read(cx).as_str().trim().to_lowercase();
+        let item = &edit.item;
+        let matches = |s: &str| query.is_empty() || s.to_lowercase().contains(&query);
+        const COUNT: usize = 8;
+        let options: Box<dyn Iterator<Item = (String, Option<Uuid>, Option<Source>)> + '_> =
+            match edit.source_tab {
+                Tab::Knowledge | Tab::Notebook => Box::new(
+                    self.materials
+                        .book
+                        .items
+                        .iter()
+                        .filter(|m| {
+                            m.id != item.id
+                                && (m.kind == Kind::Knowledge)
+                                    == (edit.source_tab == Tab::Knowledge)
+                                && m.matches(&query)
+                        })
+                        .map(|m| {
+                            (
+                                format!(
+                                    "{} · {}",
+                                    if m.kind == Kind::Knowledge {
+                                        tr(&m.category)
+                                    } else {
+                                        m.kind.label()
+                                    },
+                                    m.title
+                                ),
+                                Some(m.id),
+                                None,
+                            )
+                        }),
+                ),
+                Tab::Highlights => Box::new(
+                    self.transcript
+                        .iter()
+                        .flat_map(|data| {
+                            data.highlights
+                                .iter()
+                                .filter(|(_, h)| !data.binned.contains(&h.line))
+                                .map(|(session, h)| {
+                                    let label = h
+                                        .quote
+                                        .as_deref()
+                                        .filter(|s| !s.is_empty())
+                                        .or(h.note.as_deref())
+                                        .unwrap_or_else(|| tr("Highlight"));
+                                    let name = data
+                                        .sessions
+                                        .iter()
+                                        .find(|s| s.id == *session)
+                                        .map(store::Session::label)
+                                        .unwrap_or_default();
+                                    (
+                                        format!("{name} · {label}"),
+                                        None,
+                                        Some(Source {
+                                            label: label.chars().take(140).collect(),
+                                            target: SourceTarget::Highlight {
+                                                session: *session,
+                                                id: h.id,
+                                            },
+                                        }),
+                                    )
+                                })
+                        })
+                        .filter(|(s, _, _)| matches(s)),
+                ),
+                Tab::References => Box::new(
+                    self.references
+                        .documents
+                        .iter()
+                        .flat_map(|doc| {
+                            doc.sections.iter().enumerate().map(move |(section, s)| {
+                                let label = format!("{} · {}", doc.title, s.heading);
+                                (
+                                    label.clone(),
+                                    None,
+                                    Some(Source {
+                                        label,
+                                        target: SourceTarget::Reference {
+                                            document: doc.id,
+                                            section,
+                                            heading: s.heading.clone(),
+                                        },
+                                    }),
+                                )
+                            })
+                        })
+                        .filter(|(s, _, _)| matches(s)),
+                ),
+                Tab::Transcript => return pane,
+            };
+        let entries: Vec<_> = options.skip(start).take(COUNT + 1).collect();
+        let more = entries.len() > COUNT;
+        if entries.is_empty() {
+            pane = pane.child(label(tr("No matches")));
+        }
+        for (i, (caption, link, source)) in entries.into_iter().take(COUNT).enumerate() {
+            let active = link.is_some_and(|id| item.links.contains(&id))
+                || source.as_ref().is_some_and(|s| item.sources.contains(s));
+            let excerpt = source.clone();
+            pane = pane.child(
+                row()
+                    .flex_nowrap()
+                    .child(
+                        choice(("pick-source", i), caption, active)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                if let Some(e) = &mut app.materials.edit {
+                                    if let Some(id) = link {
+                                        toggle(&mut e.item.links, id);
+                                    }
+                                    if let Some(source) = source.clone() {
+                                        toggle(&mut e.item.sources, source);
+                                    }
+                                    app.material_changed(cx);
+                                }
+                            })),
+                    )
+                    .child(
+                        tool_button(("source-excerpt", i), "import.svg", tr("Insert excerpt"))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                app.insert_excerpt(link, excerpt.as_ref(), cx);
+                            })),
+                    ),
+            );
+        }
+        pane.child(
+            row().children(
+                [
+                    (start > 0, start.saturating_sub(COUNT), tr("Previous")),
+                    (more, start + COUNT, tr("Next")),
+                ]
+                .into_iter()
+                .filter(|(show, _, _)| *show)
+                .map(|(_, page, title)| {
+                    button(("sources-page", page), title).on_click(cx.listener(
+                        move |app, _, _, cx| {
+                            if let Some(e) = &mut app.materials.edit {
+                                e.source_page = Some(page);
+                                cx.notify();
+                            }
+                        },
+                    ))
+                }),
+            ),
+        )
+    }
+
+    fn insert_excerpt(
+        &mut self,
+        link: Option<Uuid>,
+        source: Option<&Source>,
+        cx: &mut Context<Self>,
+    ) {
+        let text = match source.map(|s| &s.target) {
+            Some(SourceTarget::Reference {
+                document,
+                section,
+                heading,
+            }) => self
+                .references
+                .get(&Citation {
+                    document: *document,
+                    section: *section,
+                })
+                .filter(|(_, s)| &s.heading == heading)
+                .map(|(_, s)| s.body.clone()),
+            Some(SourceTarget::Highlight { session, id }) => self
+                .transcript
+                .as_ref()
+                .and_then(|data| {
+                    data.highlights.iter().find(|(sid, h)| {
+                        sid == session && h.id == *id && !data.binned.contains(&h.line)
+                    })
+                })
+                .and_then(|(_, h)| {
+                    self.line(h.line)
+                        .filter(|l| l.session == *session)
+                        .and_then(|l| h.excerpt(&l))
+                }),
+            None => link
+                .and_then(|id| self.materials.find((false, id)))
+                .map(|m| m.text.clone()),
+            _ => None,
+        };
+        let Some(text) = text.filter(|s| !s.trim().is_empty()) else {
+            self.error = Some(tr("Source unavailable").into());
+            cx.notify();
+            return;
+        };
+        if let Some(e) = &mut self.materials.edit {
+            let body = e.body.read(cx).as_str();
+            let value = if body.is_empty() {
+                text
+            } else {
+                format!("{body}\n\n{text}")
+            };
+            e.body.update(cx, |s, cx| s.emplace(&value, cx));
+            if let Some(id) = link
+                && !e.item.links.contains(&id)
+            {
+                e.item.links.push(id);
+            }
+            if let Some(s) = source
+                && !e.item.sources.contains(s)
+            {
+                e.item.sources.push(s.clone());
+            }
+            self.material_changed(cx);
+        }
+    }
+
+    pub(super) fn material_links(
+        &self,
+        item: &Material,
+        index: usize,
+        editing: bool,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        if item.author.is_some() {
+            return None;
+        }
+        let mut links = row();
+        let mut any = false;
+        if let Some(date) = &item.event_date
+            && !editing
+        {
+            links = links.child(label(date.clone()));
+            any = true;
+        }
+        for (i, id) in item.links.iter().copied().enumerate() {
+            any = true;
+            let title = self
+                .materials
+                .find((false, id))
+                .map_or_else(|| tr("Source unavailable"), |m| &m.title);
+            links = links.child(
+                button(
+                    SharedString::from(format!("journal-link-{index}-{i}")),
+                    format!("{} {title}", if editing { "×" } else { "↗" }),
+                )
+                .truncate()
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if editing {
+                        if let Some(e) = &mut app.materials.edit {
+                            e.item.links.retain(|x| *x != id);
+                            app.material_changed(cx);
+                        }
+                    } else {
+                        app.open_material_link((false, id), cx);
+                    }
+                })),
+            );
+        }
+        for (i, s) in item.sources.iter().enumerate() {
+            any = true;
+            let kind = match &s.target {
+                SourceTarget::Foundry => "Foundry VTT",
+                SourceTarget::Markdown => "Markdown",
+                SourceTarget::Highlight { .. } => "Highlight",
+                SourceTarget::Passage { .. } => "Transcript",
+                SourceTarget::Reference { .. } => "Reference",
+            };
+            let caption = format!(
+                "{}{} · {}",
+                if editing { "× " } else { "" },
+                tr(kind),
+                s.label
+            );
+            if !editing && matches!(s.target, SourceTarget::Foundry | SourceTarget::Markdown) {
+                links = links.child(label(caption).truncate());
+                continue;
+            }
+            let source = s.clone();
+            links = links.child(
+                button(
+                    SharedString::from(format!("journal-source-{index}-{i}")),
+                    caption,
+                )
+                .truncate()
+                .on_click(cx.listener(move |app, _, window, cx| {
+                    if editing {
+                        if let Some(e) = &mut app.materials.edit {
+                            e.item.sources.retain(|s| s != &source);
+                            app.material_changed(cx);
+                        }
+                        return;
+                    }
+                    match &source.target {
+                        SourceTarget::Passage { session, line } => {
+                            if app
+                                .transcript
+                                .as_ref()
+                                .is_some_and(|data| !data.binned.contains(line))
+                                && app.line(*line).is_some_and(|l| l.session == *session)
+                            {
+                                app.jump_to_entry(*line, cx);
+                                return;
+                            }
+                        }
+                        SourceTarget::Reference {
+                            document,
+                            section,
+                            heading,
+                        } => {
+                            let cite = Citation {
+                                document: *document,
+                                section: *section,
+                            };
+                            if app
+                                .references
+                                .get(&cite)
+                                .is_some_and(|(_, s)| &s.heading == heading)
+                            {
+                                app.open_knowledge(cx);
+                                app.knowledge_references();
+                                app.open_reference(&cite, window, cx);
+                                return;
+                            }
+                        }
+                        SourceTarget::Highlight { session, id } => {
+                            if let Some(data) = &app.transcript
+                                && let Some((_, h)) = data.highlights.iter().find(|(sid, h)| {
+                                    sid == session && h.id == *id && !data.binned.contains(&h.line)
+                                })
+                                && app.line(h.line).is_some_and(|l| l.session == *session)
+                            {
+                                app.jump_to_entry(h.line, cx);
+                                return;
+                            }
+                        }
+                        _ => {}
+                    }
+                    app.error = Some(tr("Source unavailable").into());
+                    cx.notify();
+                })),
+            );
+        }
+        if !editing {
+            for other in self
+                .materials
+                .book
+                .items
+                .iter()
+                .filter(|m| m.links.contains(&item.id))
+            {
+                any = true;
+                let key = other.key();
+                links = links.child(
+                    button(
+                        SharedString::from(format!("backlink-{index}-{}", other.id)),
+                        format!("↙ {}", other.title),
+                    )
+                    .truncate()
+                    .on_click(cx.listener(move |app, _, _, cx| app.open_material_link(key, cx))),
+                );
+            }
+        }
+        any.then_some(links)
+    }
+
+    pub(super) fn copy_material(
+        &mut self,
+        key: Key,
+        version: u64,
+        kind: Kind,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(item) = self.materials.find(key).filter(|m| m.version == version) {
+            let copy = item.copy_text(kind);
+            self.new_material(copy, cx);
+        }
+    }
+
+    pub(super) fn import_markdown(&self, kind: Kind, cx: &Context<Self>) {
+        self.pick_markdown(kind, None, cx);
+    }
+
+    pub(super) fn pick_markdown(&self, kind: Kind, preview: Option<Uuid>, cx: &Context<Self>) {
+        let campaign = self.active;
+        let path = self.materials.path.clone();
+        let runtime = self.runtime.clone();
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Import Markdown").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(files))) = prompt.await else {
+                return;
+            };
+            let Some(file) = files.into_iter().next() else {
+                return;
+            };
+            let result = runtime
+                .spawn_blocking(move || read_markdown(&file, kind))
+                .await
+                .ok()
+                .flatten();
+            let _ = this.update(cx, |app, cx| {
+                if app.active != campaign || app.materials.path != path {
+                    return;
+                }
+                if let Some(token) = preview {
+                    let transfer = &mut app.materials.transfer;
+                    if transfer.pending != Some(token) {
+                        return;
+                    }
+                    transfer.pending = None;
+                }
+                if let Some(item) = result {
+                    if preview.is_some() {
+                        app.materials.transfer.markdown = Some(item);
+                        cx.notify();
+                    } else {
+                        app.new_material(item, cx);
+                    }
+                } else {
+                    app.error =
+                        Some(tr("Choose a non-empty UTF-8 Markdown file up to 1 MiB.").into());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn export_markdown(&self, key: Key, cx: &Context<Self>) {
+        let Some(item) = self.materials.find(key).filter(|m| m.author.is_none()) else {
+            return;
+        };
+        let campaign = self.active;
+        let path = self.materials.path.clone();
+        let folder = campaign
+            .and_then(|id| self.settings.whisper_vaults.get(&id))
+            .unwrap_or(&self.settings.root);
+        let text = markdown(item);
+        let prompt = cx.prompt_for_new_path(folder, Some(&format!("PWQ-{}.md", item.id)));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(file))) = prompt.await else {
+                return;
+            };
+            let Ok(Some(runtime)) = this.update(cx, |app, _| {
+                (campaign == app.active
+                    && path == app.materials.path
+                    && app.materials.find(key).is_some_and(|m| markdown(m) == text))
+                .then(|| app.runtime.clone())
+            }) else {
+                return;
+            };
+            let ok = runtime
+                .spawn_blocking(move || write_markdown(&file, &text))
+                .await
+                .is_ok_and(|r| r.is_ok());
+            let _ = this.update(cx, |app, cx| {
+                if app.active != campaign || app.materials.path != path {
+                    return;
+                }
+                if ok {
+                    app.inform(tr("Export finished"), cx);
+                } else {
+                    app.error = Some(
+                        tr("Choose a new .md file. Existing files are never overwritten.").into(),
+                    );
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+fn toggle<T: PartialEq>(items: &mut Vec<T>, value: T) {
+    if items.contains(&value) {
+        items.retain(|x| x != &value);
+    } else {
+        items.push(value);
+    }
+}
+
+pub(super) fn markdown(item: &Material) -> String {
+    format!("# {}\n\n{}\n", item.title, item.text)
+}
+
+fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {
+    if !path.extension()?.eq_ignore_ascii_case("md") || !path.is_file() {
+        return None;
+    }
+    const LIMIT: u64 = 1024 * 1024;
+    let mut body = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(LIMIT + 1)
+        .read_to_string(&mut body)
+        .ok()?;
+    if body.len() > LIMIT as usize || body.trim().is_empty() {
+        return None;
+    }
+    let name = path.file_stem()?.to_str()?;
+    let (title, text) = body
+        .split_once('\n')
+        .and_then(|(h, b)| {
+            Some((
+                h.strip_prefix("# ")?.trim(),
+                b.trim_start_matches(['\r', '\n']),
+            ))
+        })
+        .filter(|(h, b)| !h.is_empty() && !b.trim().is_empty())
+        .unwrap_or((name, &body));
+    let mut item = Material::new(kind, title.into(), text.trim_end().into());
+    // Recognise Curate folders without retaining a path or scanning the vault.
+    if kind == Kind::Knowledge
+        && let Some(folder) = path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|s| s.to_str())
+        && let Some(category) = quill_core::obsidian::SECTIONS
+            .iter()
+            .zip(CATEGORIES)
+            .find_map(|(section, category)| {
+                section.eq_ignore_ascii_case(folder).then_some(category)
+            })
+    {
+        item.category = category.to_owned();
+    }
+    item.sources.push(Source {
+        label: name.into(),
+        target: SourceTarget::Markdown,
+    });
+    Some(item)
+}
+
+fn write_markdown(path: &Path, text: &str) -> io::Result<()> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut output = std::fs::File::create_new(path)?;
+    output.write_all(text.as_bytes())?;
+    output.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn markdown_preview_recognises_a_collection_without_recording_the_folder() -> StorageResult<()>
+    {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().join("Locations");
+        std::fs::create_dir(&folder)?;
+        let file = folder.join("Beacon.md");
+        std::fs::write(&file, "# Beacon\n\nA signal.")?;
+        let item = read_markdown(&file, Kind::Knowledge).expect("preview");
+        assert_eq!(item.category, "Location");
+        assert_eq!(item.sources[0].label, "Beacon");
+        assert_eq!(item.text, "A signal.");
+        Ok(())
+    }
+
+    #[test]
+    fn markdown_round_trip_preserves_private_links_only_locally() -> StorageResult<()> {
+        let d = tempfile::tempdir()?;
+        let p = d.path().join("chapter.md");
+        let note = Material::new(Kind::Note, "Ferry".into(), "Investigate the tide.".into());
+        let claim = note.copy_text(Kind::Knowledge);
+        assert_ne!(claim.id, note.id);
+        assert_eq!(claim.links, [note.id]);
+        assert!(claim.valid());
+        write_markdown(&p, &markdown(&claim))?;
+        assert!(write_markdown(&p, "overwrite").is_err());
+        assert!(write_markdown(&p.with_extension("js"), "text").is_err());
+        let imported = read_markdown(&p, Kind::Knowledge).expect("import");
+        assert_eq!(imported.title, note.title);
+        assert_eq!(imported.text, note.text);
+        assert!(imported.links.is_empty());
+        assert!(!markdown(&claim).contains(&note.id.to_string()));
+        Ok(())
+    }
+}

@@ -50,7 +50,7 @@ enum Remove {
     SavedSearch(Uuid),
 }
 
-struct Choice {
+pub(super) struct Choice {
     title: String,
     current: bool,
     separator: bool,
@@ -67,7 +67,7 @@ impl Choice {
         Self::action(format!("{}   ›", tr(title)), Pick::Submenu(menu))
     }
 
-    fn new(
+    pub(super) fn new(
         title: impl Into<String>,
         pick: impl FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
     ) -> Self {
@@ -84,7 +84,7 @@ impl Choice {
         }
     }
 
-    fn current(mut self, current: bool) -> Self {
+    pub(super) fn current(mut self, current: bool) -> Self {
         self.current = current;
         self
     }
@@ -1134,7 +1134,9 @@ impl Desktop {
                         v.pick_session(Some(id), cx)
                     })
                     .current(self.session == Some(id));
-                    if self.live.as_ref().is_none_or(|live| live.id != id) {
+                    if self.workspace == Workspace::Sessions
+                        && self.live.as_ref().is_none_or(|live| live.id != id)
+                    {
                         choice.remove = Some(Remove::Session(id));
                     }
                     choices.push(choice);
@@ -1433,6 +1435,10 @@ impl Desktop {
                     );
                 }
             }
+            Menu::KnowledgeStatus => return self.journal_status_choices(),
+            Menu::KnowledgeGroup => return self.board_choices(),
+            Menu::KnowledgeOrder => return self.order_choices(),
+            Menu::KnowledgeProvider(source) => return self.transfer_choices(*source),
             Menu::ServerDestination => {
                 for (custom, name) in [(false, "PWQ Cloud"), (true, tr("Self-hosted"))] {
                     choices.push(
@@ -1548,7 +1554,7 @@ impl Desktop {
         self.session = id;
         self.select_recording(cx);
         self.page = Page::Transcript;
-        if self.inspector == Page::Curate {
+        if self.inspector == Page::Curate || self.knowledge_tool(Page::Curate) {
             self.load_chapters(cx);
         }
     }

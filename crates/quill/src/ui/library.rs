@@ -2,8 +2,15 @@
 //! Server publication is a separate, reviewed action for one item at a time.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
+mod board;
+mod journal;
+mod transfer;
+use board::{collection, collection_color, collection_icon, collection_name, entry_origin};
+mod discussion;
+mod explore;
 mod model;
 mod remote;
+mod sources;
 mod view;
 use model::*;
 use remote::{Action, Remote, Snapshot};
@@ -12,10 +19,14 @@ struct Editor {
     item: Material,
     title: Field,
     body: Field,
-    _changes: [Subscription; 2],
+    date: Field,
+    _changes: [Subscription; 3],
     dirty: bool,
     timer: Option<Task<()>>,
     source_page: Option<usize>,
+    source_tab: sources::Tab,
+    search: Field,
+    _search: Subscription,
 }
 
 #[derive(Default)]
@@ -23,6 +34,7 @@ struct Filter {
     query: Option<(Field, Subscription)>,
     kind: Option<Kind>,
     status: Option<Status>,
+    category: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -30,6 +42,10 @@ pub(super) struct Materials {
     path: Option<PathBuf>,
     campaign: Option<Uuid>,
     book: Book,
+    explore: explore::State,
+    board: board::Board,
+    journal: journal::Journal,
+    transfer: transfer::Transfer,
     failed: bool,
     selected: [Option<Key>; 2],
     filters: [Filter; 2],
@@ -40,6 +56,7 @@ pub(super) struct Materials {
     remote: Option<Remote>,
     image: Option<(Key, u64, Arc<gpui::Image>)>,
     refresh: Option<Task<()>>,
+    discussion: discussion::Panel,
 }
 
 impl Materials {
@@ -65,6 +82,8 @@ impl Materials {
         let mut item = edit.item.clone();
         item.title = edit.title.read(cx).as_str().trim().into();
         item.text = edit.body.read(cx).as_str().into();
+        let raw = edit.date.read(cx).as_str().trim();
+        item.event_date = (!raw.is_empty()).then(|| raw.to_owned());
         Some(item)
     }
     fn save_draft(&mut self, item: Option<Material>, slot: usize) -> StorageResult<()> {
@@ -77,8 +96,8 @@ impl Materials {
     fn busy(&self) -> bool {
         self.remote.as_ref().is_some_and(|r| r.busy)
     }
-    fn viewable(&self, knowledge: bool, cx: &Context<Desktop>) -> Vec<&Material> {
-        let filter = &self.filters[usize::from(knowledge)];
+    fn notebook_entries(&self, cx: &Context<Desktop>) -> Vec<&Material> {
+        let filter = &self.filters[0];
         let needle = filter
             .query
             .as_ref()
@@ -86,9 +105,8 @@ impl Materials {
             .unwrap_or_default();
         self.all()
             .filter(|item| {
-                (item.kind == Kind::Knowledge) == knowledge
+                item.kind != Kind::Knowledge
                     && filter.kind.is_none_or(|k| k == item.kind)
-                    && filter.status.is_none_or(|s| s == item.status)
                     && item.matches(&needle)
             })
             .collect()
@@ -118,11 +136,8 @@ impl Desktop {
         true
     }
 
-    pub(super) fn notebook_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        self.material_workspace(false, cx)
-    }
     pub(super) fn knowledge_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        self.material_workspace(true, cx)
+        self.explore_knowledge(cx)
     }
 
     pub(super) fn note_from_line(&mut self, line: &Line, knowledge: bool, cx: &mut Context<Self>) {
@@ -145,13 +160,57 @@ impl Desktop {
         self.new_material(item, cx);
     }
 
+    pub(super) fn import_knowledge_proposal(
+        &mut self,
+        session: Uuid,
+        file: &quill_core::obsidian::Proposal,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut item = Material::new(Kind::Knowledge, file.title.clone(), file.text.clone());
+        let Some(category) = quill_core::obsidian::SECTIONS
+            .iter()
+            .zip(CATEGORIES)
+            .find_map(|(&section, category)| (section == file.section).then_some(category))
+        else {
+            return false;
+        };
+        item.category = category.to_owned();
+        for &id in &file.sources {
+            let Some(line) = self.line(id).filter(|l| {
+                l.session == session
+                    && self
+                        .transcript
+                        .as_ref()
+                        .is_some_and(|data| !data.binned.contains(&id))
+            }) else {
+                self.error = Some(tr("Source unavailable").into());
+                cx.notify();
+                return false;
+            };
+            if item.line.is_none() {
+                item.cite(&line);
+            } else {
+                item.sources.push(Source {
+                    label: format!("{} · {}", store::clock(line.time), line.speaker),
+                    target: SourceTarget::Passage { session, line: id },
+                });
+            }
+        }
+        self.new_material(item, cx)
+    }
+
     pub(super) fn import_foundry_note(
         &mut self,
         title: String,
         body: String,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.new_material(Material::new(Kind::Note, title, body), cx)
+        let mut item = Material::new(Kind::Note, title, body);
+        item.sources.push(Source {
+            label: item.title.clone(),
+            target: SourceTarget::Foundry,
+        });
+        self.new_material(item, cx)
     }
 
     fn new_material(&mut self, item: Material, cx: &mut Context<Self>) -> bool {
@@ -166,6 +225,7 @@ impl Desktop {
             self.error = Some(tr("Finish the current notebook or knowledge draft first.").into());
         } else if self.materials.save_draft(Some(item.clone()), slot).is_ok() {
             if knowledge {
+                self.knowledge_journal();
                 self.open_knowledge(cx);
             } else {
                 self.open_notebook(cx);
@@ -182,12 +242,24 @@ impl Desktop {
     fn edit_material(&mut self, item: Material, cx: &mut Context<Self>) {
         let title = field(item.title.clone(), cx);
         let body = field(item.text.clone(), cx);
-        let changes = [&title, &body]
+        let date = field(item.event_date.clone().unwrap_or_default(), cx);
+        let search = field("", cx);
+        let subscription = cx.subscribe(&search, |app, _, _: &TextChanged, cx| {
+            if let Some(e) = &mut app.materials.edit {
+                e.source_page = Some(0);
+            }
+            cx.notify();
+        });
+        let changes = [&title, &body, &date]
             .map(|f| cx.subscribe(f, |app, _, _: &TextChanged, cx| app.material_changed(cx)));
         self.materials.edit = Some(Editor {
             item,
             title,
             body,
+            date,
+            search,
+            _search: subscription,
+            source_tab: sources::Tab::default(),
             _changes: changes,
             dirty: false,
             timer: None,
@@ -252,7 +324,7 @@ impl Desktop {
         let result = if save {
             if !item.valid() {
                 self.error = Some(
-                    tr("Enter a short title and text. Claims also need a source line.").into(),
+                    tr("Enter a short title and text. Use YYYY-MM-DD for an optional date.").into(),
                 );
                 cx.notify();
                 return;
@@ -272,8 +344,13 @@ impl Desktop {
             let copy = item.into_private();
             let key = copy.key();
             m.book.save(path, copy, slot).map(|()| {
+                m.board.invalidate(key.1);
                 m.selected[slot] = Some(key);
                 m.filters[slot] = Filter::default();
+                if slot == 1 {
+                    m.journal.notebook = false;
+                    m.explore.clear_search(cx);
+                }
             })
         } else if item.author.is_none() {
             m.save_draft(None, slot)
@@ -308,12 +385,17 @@ impl Desktop {
             if self
                 .materials
                 .book
-                .change(path, |b| b.items.retain(|v| v.id != id))
+                .change(path, |b| {
+                    b.items.retain(|v| v.id != id);
+                    b.discussions.remove(&id);
+                })
                 .is_err()
             {
                 self.error =
                     Some(tr("Could not remove this note. Check the campaign folder.").into());
             } else {
+                self.materials.discussion.forget((false, id));
+                self.materials.board.invalidate(id);
                 self.materials.confirm = None;
                 self.materials.image = None;
             }
@@ -330,7 +412,14 @@ impl Desktop {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(tr("Choose a PNG handout").into()),
+            prompt: Some(
+                if edit.item.kind == Kind::Knowledge {
+                    tr("Choose a PNG cover")
+                } else {
+                    tr("Choose a PNG handout")
+                }
+                .into(),
+            ),
         });
         let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
@@ -356,7 +445,8 @@ impl Desktop {
                     return;
                 };
                 if edit.title != title
-                    || edit.item.kind != Kind::Handout
+                    || !(edit.item.kind == Kind::Handout
+                        || edit.item.kind == Kind::Knowledge && edit.item.author.is_none())
                     || app.materials.share.is_some()
                 {
                     return;

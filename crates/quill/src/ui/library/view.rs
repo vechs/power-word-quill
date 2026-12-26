@@ -1,9 +1,9 @@
 use super::*;
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
-fn stack() -> Div {
+pub(super) fn stack() -> Div {
     div().flex().flex_col().gap_3().min_w_0()
 }
 fn primary(id: &'static str, title: &'static str) -> Stateful<Div> {
@@ -19,7 +19,7 @@ fn chip(title: impl Into<SharedString>) -> Div {
         .py_1()
         .rounded_md()
 }
-fn choice(
+pub(super) fn choice(
     id: impl Into<gpui::ElementId>,
     name: impl Into<SharedString>,
     active: bool,
@@ -33,36 +33,36 @@ fn choice(
 }
 
 impl Desktop {
-    pub(super) fn material_workspace(
-        &mut self,
-        knowledge: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if !self.prepare_materials(cx) {
-            let message = if self.active.is_none() {
-                tr("Choose a campaign to open its notebook.")
+    pub(super) fn materials_unavailable(&self, knowledge: bool, cx: &Context<Self>) -> AnyElement {
+        let message = if self.active.is_none() {
+            tr("Choose a campaign to open its notebook.")
+        } else {
+            tr("Could not open the notebook. Check the campaign folder before retrying.")
+        };
+        stack()
+            .p_5()
+            .child(heading(if knowledge {
+                tr("Knowledge")
             } else {
-                tr("Could not open the notebook. Check the campaign folder before retrying.")
-            };
-            return stack()
-                .p_5()
-                .child(heading(if knowledge {
-                    tr("Knowledge")
-                } else {
-                    tr("Notebook")
-                }))
-                .child(message)
-                .when(self.materials.failed, |v| {
-                    v.child(button("retry-book", tr("Retry")).on_click(cx.listener(
-                        |app, _, _, cx| {
-                            app.materials = Materials::default();
-                            cx.notify();
-                        },
-                    )))
-                })
-                .into_any_element();
+                tr("Notebook")
+            }))
+            .child(message)
+            .when(self.materials.failed, |v| {
+                v.child(
+                    button("retry-book", tr("Retry")).on_click(cx.listener(|app, _, _, cx| {
+                        app.materials = Materials::default();
+                        cx.notify();
+                    })),
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(in crate::ui) fn notebook_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if !self.prepare_materials(cx) {
+            return self.materials_unavailable(false, cx);
         }
-        let slot = usize::from(knowledge);
+        let slot = 0;
         self.materials.filters[slot].query.get_or_insert_with(|| {
             let query = field("", cx);
             let sub = cx.subscribe(&query, move |app, _, _: &TextChanged, cx| {
@@ -72,104 +72,28 @@ impl Desktop {
             });
             (query, sub)
         });
-        let links = self.world_links(if knowledge { "Knowledge" } else { "Notebook" }, cx);
+        let links = self.world_links("Notebook", cx);
         let m = &self.materials;
-        let visible = m.viewable(knowledge, cx);
+        let visible = m.notebook_entries(cx);
         let item = m.selected[slot]
             .and_then(|key| visible.iter().copied().find(|v| v.key() == key))
             .or_else(|| visible.first().copied());
-        let left = self.material_index(knowledge, &visible, item, links, cx);
+        let left = self.material_index(&visible, item, links, cx);
         let mut pane = stack().w_full().max_w(px(880.)).p_5();
         if let Some(share) = &m.share
-            && (share.kind == Kind::Knowledge) == knowledge
+            && share.kind != Kind::Knowledge
         {
             pane = pane.child(self.share_review(share, cx));
-        } else if m.editing(knowledge)
+        } else if m.editing(false)
             && let Some(edit) = &m.edit
         {
             pane = pane.child(self.material_editor(edit, cx));
         } else if let Some(selected) = item {
-            if knowledge {
-                let subject = selected.subject();
-                let title = selected.title.clone();
-                let claims = m.all().filter(|v| {
-                    v.kind == Kind::Knowledge
-                        && v.subject() == subject
-                        && m.filters[slot].status.is_none_or(|s| v.status == s)
-                });
-                pane = pane
-                    .child(
-                        row()
-                            .child(chip(tr(&selected.category).to_owned()))
-                            .child(div().flex_1())
-                            .child(button("knowledge-assist", tr("Ask Assistant")).on_click(
-                                cx.listener(move |app, _, window, cx| {
-                                    let prompt = &app.assistant.prompt;
-                                    if prompt.read(cx).as_str().is_empty() {
-                                        let question = tr("Compare what was said about {subject}. Cite the transcript and flag conflicting accounts.").replace("{subject}", &title);
-                                        prompt.update(cx, |text, cx| text.emplace(&question, cx));
-                                    }
-                                    if app.assistant.open {
-                                        window.focus(&prompt.focus_handle(cx), cx);
-                                    } else {
-                                        app.toggle_assistant(window, cx);
-                                    }
-                                }),
-                            )),
-                    )
-                    .child(
-                        heading(selected.title.clone())
-                            .text_size(px(25.))
-                            .line_height(px(32.)),
-                    )
-                    .child(label(tr("Evidence")))
-                    .children(
-                        claims
-                            .enumerate()
-                            .map(|(i, claim)| self.material_detail(claim, i, cx)),
-                    );
-                let related: BTreeSet<_> = m
-                    .all()
-                    .filter(|v| {
-                        v.kind == Kind::Knowledge
-                            && v.subject() != subject
-                            && (v.text.to_lowercase().contains(&subject.1)
-                                || selected
-                                    .text
-                                    .to_lowercase()
-                                    .contains(&v.title.to_lowercase()))
-                    })
-                    .map(|v| (&v.title, v.key()))
-                    .collect();
-                if !related.is_empty() {
-                    pane = pane.child(label(tr("Related"))).child(
-                        row().children(related.into_iter().take(8).enumerate().map(
-                            |(i, (title, key))| {
-                                button(("related-subject", i), title.clone()).on_click(cx.listener(
-                                    move |app, _, _, cx| {
-                                        app.materials.filters[1] = Filter::default();
-                                        app.select_material(1, key, cx);
-                                    },
-                                ))
-                            },
-                        )),
-                    );
-                }
-            } else {
-                pane = pane.child(self.material_detail(selected, 0, cx));
-            }
+            pane = pane.child(self.material_detail(selected, 0, cx));
         } else {
-            pane = pane
-                .child(heading(if knowledge {
-                    tr("Campaign knowledge")
-                } else {
-                    tr("Notebook")
-                }))
-                .child(label(if knowledge {
-                    tr("Add a claim from a transcript entry, then compare the evidence here.")
-                } else {
-                    tr("Create a private note or a handout, or change the search above.")
-                }));
+            pane = pane.child(heading(tr("Notebook"))).child(label(tr(
+                "Create a private note or a handout, or change the search above.",
+            )));
         }
         div()
             .flex()
@@ -189,7 +113,23 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn select_material(&mut self, slot: usize, key: Key, cx: &mut Context<Self>) {
+    pub(super) fn journal_assistant(&self, title: String, cx: &Context<Self>) -> Stateful<Div> {
+        button("knowledge-assist", tr("Ask Assistant")).on_click(
+                                cx.listener(move |app, _, window, cx| {
+                                    let prompt = &app.assistant.prompt;
+                                    if prompt.read(cx).as_str().is_empty() {
+                                        let question = tr("Compare what was said about {subject}. Cite the transcript and flag conflicting accounts.").replace("{subject}", &title);
+                                        prompt.update(cx, |text, cx| text.emplace(&question, cx));
+                                    }
+                                    if app.assistant.open {
+                                        window.focus(&prompt.focus_handle(cx), cx);
+                                    } else {
+                                        app.toggle_assistant(window, cx);
+                                    }
+                                }),
+                            )
+    }
+    pub(super) fn select_material(&mut self, slot: usize, key: Key, cx: &mut Context<Self>) {
         if self.materials.edit.is_some() || self.materials.share.is_some() {
             self.error = Some(tr("Finish the current notebook or knowledge draft first.").into());
         } else {
@@ -202,103 +142,62 @@ impl Desktop {
 
     fn material_index(
         &self,
-        knowledge: bool,
         visible: &[&Material],
         selected: Option<&Material>,
         links: AnyElement,
         cx: &Context<Self>,
     ) -> Div {
-        let slot = usize::from(knowledge);
+        let slot = 0;
         let m = &self.materials;
         let f = &m.filters[slot];
         let mut top = stack().p_3().child(
             row()
-                .child(heading(if knowledge {
-                    tr("Knowledge")
-                } else {
-                    tr("Notebook")
-                }))
+                .child(heading(tr("Notebook")))
                 .child(div().flex_1())
                 .when(
                     m.edit.is_none() && m.share.is_none() && m.book.drafts[slot].is_none(),
                     |r| {
-                        r.child(primary("material-new", tr("New")).on_click(cx.listener(
-                            move |app, _, _, cx| {
-                                let kind = if knowledge {
-                                    Kind::Knowledge
-                                } else {
-                                    Kind::Note
-                                };
-                                if app.new_material(
-                                    Material::new(kind, String::new(), String::new()),
-                                    cx,
-                                ) && knowledge
-                                    && let Some(e) = &mut app.materials.edit
-                                {
-                                    e.source_page = Some(0);
-                                }
-                            },
-                        )))
+                        let kind = Kind::Note;
+                        r.child(
+                            tool_button("material-import", "import.svg", tr("Import Markdown"))
+                                .on_click(
+                                    cx.listener(move |app, _, _, cx| app.import_markdown(kind, cx)),
+                                ),
+                        )
+                        .child(
+                            primary("material-new", tr("New")).on_click(cx.listener(
+                                move |app, _, _, cx| {
+                                    let item = Material::new(kind, String::new(), String::new());
+                                    app.new_material(item, cx);
+                                },
+                            )),
+                        )
                     },
                 ),
         );
         if let Some((query, _)) = &f.query {
-            top = top.child(input(
-                "material-query",
-                query,
-                if knowledge {
-                    tr("Search subjects or claims")
-                } else {
-                    tr("Search this notebook")
-                },
-            ));
+            top = top.child(input("material-query", query, tr("Search this notebook")));
         }
-        if knowledge {
-            top = top
-                .child(
-                    row().gap_1().children(
-                        std::iter::once(None)
-                            .chain(Status::ALL.into_iter().map(Some))
-                            .enumerate()
-                            .map(|(i, status)| {
-                                choice(
-                                    ("filter-status", i),
-                                    status.map_or_else(|| tr("All"), Status::label),
-                                    f.status == status,
-                                )
-                                .on_click(cx.listener(
-                                    move |app, _, _, cx| {
-                                        app.materials.filters[1].status = status;
-                                        app.materials.confirm = None;
-                                        cx.notify();
-                                    },
-                                ))
-                            }),
-                    ),
-                )
-                .child(label(tr("Campaign subjects")));
-        } else {
-            top = top.child(
-                row().gap_1().children(
-                    [
-                        (None, tr("All")),
-                        (Some(Kind::Note), tr("Notes")),
-                        (Some(Kind::Handout), tr("Handouts")),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (kind, name))| {
-                        choice(("filter-kind", i), name, f.kind == kind).on_click(cx.listener(
-                            move |app, _, _, cx| {
-                                app.materials.filters[0].kind = kind;
-                                app.materials.confirm = None;
-                                cx.notify();
-                            },
-                        ))
-                    }),
-                ),
-            );
-        }
+        top = top.child(
+            row().gap_1().children(
+                [
+                    (None, tr("All")),
+                    (Some(Kind::Note), tr("Notes")),
+                    (Some(Kind::Handout), tr("Handouts")),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (kind, name))| {
+                    choice(("filter-kind", i), name, f.kind == kind).on_click(cx.listener(
+                        move |app, _, _, cx| {
+                            app.materials.filters[0].kind = kind;
+                            app.materials.confirm = None;
+                            cx.notify();
+                        },
+                    ))
+                }),
+            ),
+        );
         if let Some(draft) = m.book.drafts[slot].as_ref()
             && m.edit.is_none()
         {
@@ -316,73 +215,57 @@ impl Desktop {
                 )),
             );
         }
-        let mut seen = BTreeSet::new();
-        let mut counts = BTreeMap::new();
-        if knowledge {
-            for v in visible {
-                *counts.entry(v.subject()).or_insert(0usize) += 1;
-            }
-        }
-        let list =
-            div()
-                .id(("notebook-list", slot))
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(links)
-                .children(
-                    visible
-                        .iter()
-                        .copied()
-                        .filter(|v| !knowledge || seen.insert(v.subject()))
-                        .enumerate()
-                        .map(|(i, v)| {
-                            let key = v.key();
-                            let active = selected.is_some_and(|s| {
-                                if knowledge {
-                                    s.subject() == v.subject()
-                                } else {
-                                    s.key() == key
-                                }
-                            });
-                            let caption = if knowledge {
-                                format!("{} · {}", tr("Evidence"), counts[&v.subject()])
-                            } else {
-                                self.audience_label(v)
-                            };
-                            div()
-                                .id(("material", i))
-                                .role(Role::Button)
-                                .focusable()
-                                .tab_stop(true)
-                                .cursor_pointer()
-                                .border_l_2()
-                                .border_color(color(if active { ACCENT } else { SIDEBAR }))
-                                .px_3()
-                                .py_2()
-                                .when(active, |d| d.bg(color(SELECTED)))
-                                .hover(|s| s.bg(color(PANEL)))
-                                .focus_visible(|s| s.bg(color(BORDER)))
-                                .child(label(if knowledge {
-                                    tr(&v.category).to_owned()
-                                } else {
-                                    v.kind.label().to_owned()
-                                }))
-                                .child(
-                                    div()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .truncate()
-                                        .child(v.title.clone()),
-                                )
-                                .child(label(caption).truncate())
-                                .on_click(cx.listener(move |app, _, _, cx| {
-                                    app.select_material(slot, key, cx)
-                                }))
-                        }),
-                )
-                .when(visible.is_empty(), |d| {
-                    d.child(label(tr("No matching materials.")).p_3())
-                });
+        let list = div()
+            .id(("notebook-list", slot))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(links)
+            .children(visible.iter().copied().enumerate().map(|(i, v)| {
+                let key = v.key();
+                let active = selected.is_some_and(|s| s.key() == key);
+                let caption = self.audience_label(v);
+                div()
+                    .id(("material", i))
+                    .role(Role::Button)
+                    .focusable()
+                    .tab_stop(true)
+                    .cursor_pointer()
+                    .border_l_2()
+                    .border_color(color(if active { ACCENT } else { SIDEBAR }))
+                    .px_3()
+                    .py_2()
+                    .when(active, |d| d.bg(color(SELECTED)))
+                    .hover(|s| s.bg(color(PANEL)))
+                    .focus_visible(|s| s.bg(color(BORDER)))
+                    .child(label(v.kind.label()))
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(v.title.clone()),
+                    )
+                    .child(label(caption).truncate())
+                    .on_click(cx.listener(move |app, _, _, cx| app.select_material(slot, key, cx)))
+            }))
+            .when(visible.is_empty(), |d| {
+                d.child(label(tr("No matching materials.")).p_3())
+            });
+        stack()
+            .gap_0()
+            .h_full()
+            .w(px(286.))
+            .flex_none()
+            .bg(color(SIDEBAR))
+            .border_r_1()
+            .border_color(color(BORDER))
+            .child(top)
+            .child(list)
+            .child(self.material_connection(cx))
+    }
+
+    pub(super) fn material_connection(&self, cx: &Context<Self>) -> Div {
+        let m = &self.materials;
         let mut bottom = stack().p_3().bg(color(BACKGROUND));
         if let Some(remote) = &m.remote {
             let status = if remote.busy {
@@ -434,20 +317,10 @@ impl Desktop {
         } else {
             bottom = bottom.child(label(tr("Private on this device")));
         }
-        stack()
-            .gap_0()
-            .h_full()
-            .w(px(286.))
-            .flex_none()
-            .bg(color(SIDEBAR))
-            .border_r_1()
-            .border_color(color(BORDER))
-            .child(top)
-            .child(list)
-            .child(bottom)
+        bottom
     }
 
-    fn audience_label(&self, item: &Material) -> String {
+    pub(super) fn audience_label(&self, item: &Material) -> String {
         if item.author.is_none() {
             return tr("Private on this device").into();
         }
@@ -457,7 +330,12 @@ impl Desktop {
         )
     }
 
-    fn material_detail(&self, item: &Material, index: usize, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn material_actions(
+        &self,
+        item: &Material,
+        index: usize,
+        cx: &Context<Self>,
+    ) -> Div {
         let m = &self.materials;
         let key = item.key();
         let version = item.version;
@@ -482,7 +360,7 @@ impl Desktop {
             && m.share.is_none()
             && m.book.drafts[usize::from(knowledge)].is_none()
         {
-            if !knowledge && self.can_publish_foundry() {
+            if self.can_publish_foundry() {
                 actions = actions.child(
                     button(("material-foundry", index), tr("Publish to Foundry")).on_click(
                         cx.listener(move |app, _, _, cx| {
@@ -501,18 +379,48 @@ impl Desktop {
                     ),
                 );
             }
-            actions = actions.child(button(("material-edit", index), tr("Edit")).on_click(
-                cx.listener(move |app, _, _, cx| {
-                    if let Some(v) = app
-                        .materials
-                        .find(key)
-                        .filter(|v| v.version == version)
-                        .cloned()
-                    {
-                        app.edit_material(v, cx);
-                    }
-                }),
-            ));
+            let target = if knowledge {
+                Kind::Note
+            } else {
+                Kind::Knowledge
+            };
+            actions = actions.child(
+                button(
+                    ("material-copy", index),
+                    if knowledge {
+                        tr("Copy to Notebook")
+                    } else {
+                        tr("Copy to Knowledge")
+                    },
+                )
+                .on_click(
+                    cx.listener(move |app, _, _, cx| app.copy_material(key, version, target, cx)),
+                ),
+            );
+            if !key.0 {
+                actions = actions.child(
+                    tool_button(
+                        ("material-markdown", index),
+                        "export.svg",
+                        tr("Export to Markdown"),
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| app.export_markdown(key, cx))),
+                );
+            }
+            if !knowledge {
+                actions = actions.child(button(("material-edit", index), tr("Edit")).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        if let Some(v) = app
+                            .materials
+                            .find(key)
+                            .filter(|v| v.version == version)
+                            .cloned()
+                        {
+                            app.edit_material(v, cx);
+                        }
+                    }),
+                ));
+            }
             let existing = !key.0 && m.find((true, key.1)).is_some();
             if existing {
                 actions = actions.child(
@@ -563,24 +471,22 @@ impl Desktop {
                 );
             }
         }
-        let mut detail = stack()
-            .id(("material-body", index))
-            .when(knowledge, |v| {
-                v.bg(color(PANEL))
-                    .border_1()
-                    .border_color(color(BORDER))
-                    .rounded_lg()
-                    .p_4()
-            })
-            .child(actions);
+        let mut detail = stack().child(actions);
         if let Some((_, _, unshare)) = m.confirm.filter(|(k, v, _)| *k == key && *v == version) {
             detail = detail.child(
                 row()
-                    .child(label(if unshare {
-                        tr("Make this private again?")
-                    } else {
-                        tr("Permanently remove this material?")
-                    }))
+                    .child(
+                        label(if unshare {
+                            format!(
+                                "{} {}",
+                                tr("Make this private again?"),
+                                tr("Changing the audience removes all comments and reactions.")
+                            )
+                        } else {
+                            tr("Permanently remove this material?").to_owned()
+                        })
+                        .whitespace_normal(),
+                    )
                     .child(
                         button(("cancel-material", index), tr("Cancel")).on_click(cx.listener(
                             |app, _, _, cx| {
@@ -598,6 +504,21 @@ impl Desktop {
                     }),
             );
         }
+        detail
+    }
+
+    fn material_detail(&self, item: &Material, index: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let knowledge = item.kind == Kind::Knowledge;
+        let mut detail = stack()
+            .id(("material-body", index))
+            .when(knowledge, |v| {
+                v.bg(color(PANEL))
+                    .border_1()
+                    .border_color(color(BORDER))
+                    .rounded_lg()
+                    .p_4()
+            })
+            .child(self.material_actions(item, index, cx));
         if !knowledge {
             detail = detail.child(
                 heading(item.title.clone())
@@ -618,8 +539,17 @@ impl Desktop {
             .when_some(self.material_source(item, index, cx), |v, source| {
                 v.child(source)
             })
+            .when_some(self.material_links(item, index, false, cx), |v, links| {
+                v.child(links)
+            })
+            .child(self.discussion_panel(item, index, cx))
     }
-    fn material_source(&self, item: &Material, index: usize, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn material_source(
+        &self,
+        item: &Material,
+        index: usize,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
         let (id, sid) = (item.line?, item.session?);
         let mut source = stack()
             .gap_1()
@@ -674,7 +604,7 @@ impl Desktop {
         )
     }
 
-    fn material_image(&self, item: &Material, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn material_image(&self, item: &Material, cx: &Context<Self>) -> AnyElement {
         let key = item.key();
         let version = item.version;
         if let Some((_, _, image)) = self
@@ -711,7 +641,7 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn material_editor(&self, edit: &Editor, cx: &Context<Self>) -> Div {
+    pub(super) fn material_editor(&self, edit: &Editor, cx: &Context<Self>) -> Div {
         let item = &edit.item;
         let knowledge = item.kind == Kind::Knowledge;
         let online = item.author.is_some();
@@ -798,13 +728,20 @@ impl Desktop {
             true,
             false,
         )));
-        if item.kind == Kind::Handout {
+        if item.kind == Kind::Handout || (knowledge && !online) {
             page =
                 page.child(
                     row()
                         .child(
-                            button("attach-image", tr("Choose a PNG handout"))
-                                .on_click(cx.listener(|app, _, _, cx| app.attach_handout(cx))),
+                            button(
+                                "attach-image",
+                                if knowledge {
+                                    tr("Choose a PNG cover")
+                                } else {
+                                    tr("Choose a PNG handout")
+                                },
+                            )
+                            .on_click(cx.listener(|app, _, _, cx| app.attach_handout(cx))),
                         )
                         .when(item.has_image, |r| {
                             r.child(button("detach-image", tr("Remove image")).on_click(
@@ -824,25 +761,40 @@ impl Desktop {
                 page = page.child(self.material_image(item, cx));
             }
         }
+        if !online {
+            page = page
+                .child(input(
+                    "event-date",
+                    &edit.date,
+                    tr("Event date (YYYY-MM-DD, optional)"),
+                ))
+                .when_some(self.material_links(item, 0, true, cx), |v, links| {
+                    v.child(links)
+                });
+        }
         page =
             page.when_some(self.material_source(item, 0, cx), |p, s| p.child(s))
                 .child(
                     row()
                         .child(
-                            button("pick-cite", tr("Source transcript")).on_click(cx.listener(
-                                |app, _, _, cx| {
-                                    if let Some(e) = &mut app.materials.edit {
-                                        e.source_page = if e.source_page.is_some() {
-                                            None
-                                        } else {
-                                            Some(0)
-                                        };
-                                        cx.notify();
-                                    }
+                            button(
+                                "pick-cite",
+                                if edit.source_page.is_some() {
+                                    tr("Done")
+                                } else if online {
+                                    tr("Source transcript")
+                                } else {
+                                    tr("Link sources")
                                 },
-                            )),
+                            )
+                            .on_click(cx.listener(|app, _, _, cx| {
+                                if let Some(e) = &mut app.materials.edit {
+                                    e.source_page = e.source_page.is_none().then_some(0);
+                                    cx.notify();
+                                }
+                            })),
                         )
-                        .when(!knowledge && item.line.is_some(), |r| {
+                        .when(item.line.is_some(), |r| {
                             r.child(button("remove-cite", tr("Remove source")).on_click(
                                 cx.listener(|app, _, _, cx| {
                                     if let Some(e) = &mut app.materials.edit {
@@ -858,7 +810,11 @@ impl Desktop {
                         }),
                 );
         if let Some(start) = edit.source_page {
-            page = page.child(self.source_picker(start, cx));
+            page = page.child(if online {
+                self.source_picker(start, cx)
+            } else {
+                self.source_controls(edit, start, cx)
+            });
         }
         let mut footer = row().child(
             button("cancel-edit-material", tr("Discard draft"))
@@ -891,7 +847,7 @@ impl Desktop {
                         app.materials.share = Some(item);
                     } else {
                         app.error = Some(
-                            tr("Enter a short title and text. Claims also need a source line.")
+                            tr("Enter a short title and text. Use YYYY-MM-DD for an optional date.")
                                 .into(),
                         );
                     }
@@ -902,7 +858,7 @@ impl Desktop {
         page.child(footer)
     }
 
-    fn source_picker(&self, start: usize, cx: &Context<Self>) -> Div {
+    pub(super) fn source_picker(&self, start: usize, cx: &Context<Self>) -> Div {
         let Some(data) = &self.transcript else {
             return label(tr("Source unavailable"));
         };
@@ -967,7 +923,7 @@ impl Desktop {
         )
     }
 
-    fn share_review(&self, item: &Material, cx: &Context<Self>) -> Div {
+    pub(super) fn share_review(&self, item: &Material, cx: &Context<Self>) -> Div {
         let mut page = stack()
             .child(heading(tr("Review before sharing")))
             .child(chip(item.kind.label()))
@@ -981,7 +937,17 @@ impl Desktop {
                 v.child(chip(item.status.label()))
             })
             .when_some(self.material_source(item, 0, cx), |p, s| p.child(s));
-        if item.has_image {
+        if !item.sources.is_empty() || !item.links.is_empty() || item.event_date.is_some() {
+            page = page.child(
+                label(tr(
+                    "Private links, dates and local discussions stay on this device.",
+                ))
+                .whitespace_normal(),
+            );
+        }
+        if item.has_image && item.kind == Kind::Knowledge {
+            page = page.child(label(tr("Cover images stay on this device.")));
+        } else if item.has_image {
             page = page.child(self.material_image(item, cx));
         }
         let cancel = button("cancel-sharing", tr("Back")).on_click(cx.listener(|app, _, _, cx| {
@@ -1074,6 +1040,19 @@ impl Desktop {
                             ))
                         }),
                 ),
+            );
+        }
+        if item.author.is_some()
+            && let Some(saved) = data.items.iter().find(|v| v.id == item.id)
+            && (saved.visibility != audience
+                || saved.recipients.iter().collect::<BTreeSet<_>>()
+                    != item.recipients.iter().collect::<BTreeSet<_>>())
+        {
+            page = page.child(
+                label(tr(
+                    "Changing the audience removes all comments and reactions.",
+                ))
+                .text_color(color(DANGER)),
             );
         }
         let eligible = audience != Audience::Selected || !item.recipients.is_empty();

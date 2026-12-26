@@ -154,6 +154,14 @@ fn icons() -> Icons {
         };
     }
     let mut assets: std::collections::HashMap<_,_> = [
+        outline!("clock.svg", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l5 3"/>"#),
+        outline!("swap.svg", r#"<path d="M3 8h18l-4-4M21 16H3l4 4"/>"#),
+        outline!("lock.svg", r#"<rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/>"#),
+        outline!("group.svg", r#"<circle cx="9" cy="7" r="4"/><path d="M2 21v-3a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v3M16 3a4 4 0 0 1 0 8m1 3q5 1 5 7"/>"#),
+        outline!("flag.svg", r#"<path d="M4 22V4c6-5 10 5 16 0v11c-6 5-10-5-16 0"/>"#),
+        outline!("spark.svg", r#"<path d="m13 4 2 7 7 2-7 2-2 7-2-7-7-2 7-2ZM5 2v6M2 5h6"/>"#),
+        outline!("board.svg", r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/>"#),
+        outline!("audio-bars.svg", r#"<path d="M2 10v4M7 5v14M12 2v20M17 7v10M22 10v4"/>"#),
         outline!("book.svg",r#"<path d="M12 6c-2-2-6-3-10-2v15c4-1 8 0 10 2 2-2 6-3 10-2V4c-4-1-8 0-10 2Zm0 0v15"/>"#),
         outline!("knowledge.svg",r#"<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 8-4 7m7-7 4 7M8 18h8"/>"#),
         outline!("fort.svg",r#"<path d="M3 21V4h4v4h3V3h4v5h3V4h4v17H3Zm6 0v-5a3 3 0 0 1 6 0v5"/>"#),

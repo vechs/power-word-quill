@@ -107,7 +107,7 @@ impl Desktop {
         self.workspace == Workspace::Sessions && self.review_queue.is_some()
     }
 
-    fn go_to(&mut self, target: Workspace, cx: &mut Context<Self>) {
+    pub(super) fn go_to(&mut self, target: Workspace, cx: &mut Context<Self>) {
         if self.workspace == Workspace::Foundry && target != Workspace::Foundry {
             self.world.leave();
         }

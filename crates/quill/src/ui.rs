@@ -102,6 +102,10 @@ enum Page {
 
 #[derive(Clone, PartialEq, Eq)]
 enum Menu {
+    KnowledgeStatus,
+    KnowledgeGroup,
+    KnowledgeOrder,
+    KnowledgeProvider(bool),
     ServerDestination,
     Seat(usize),
     RoomInput,
@@ -394,6 +398,7 @@ pub struct Desktop {
     nav: shell::Navigation,
     world: world::World,
     materials: library::Materials,
+    knowledge_width: f32,
     page: Page,
     inspector: Page,
     search: Field,
@@ -671,6 +676,7 @@ impl Desktop {
             nav: Default::default(),
             world: Default::default(),
             materials: Default::default(),
+            knowledge_width: 0.,
             page: Page::Transcript,
             inspector: Page::Reference,
             search,
@@ -5015,7 +5021,11 @@ impl Render for Desktop {
         let sessions = self.workspace == Workspace::Sessions && self.review_queue.is_none();
         let content = match self.workspace {
             Workspace::Notebook => self.notebook_workspace(cx),
-            Workspace::Knowledge => self.knowledge_workspace(cx),
+            Workspace::Knowledge => {
+                self.knowledge_width = f32::from(window.viewport_size().width)
+                    - if self.assistant.open { 348. } else { 0. };
+                self.knowledge_workspace(cx)
+            }
             Workspace::Foundry => self.world_workspace(cx),
             Workspace::Sessions => self
                 .render_review(cx)

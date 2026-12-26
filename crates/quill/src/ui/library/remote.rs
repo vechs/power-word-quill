@@ -2,6 +2,7 @@
 //! Never derive privileges from the local GM speaker label.
 use super::*;
 use crate::server::Api;
+use discussion::{Change, Cursor, Thread};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -70,6 +71,9 @@ impl Snapshot {
     pub fn editor(&self) -> bool {
         matches!(self.role.as_str(), "gm" | "owner" | "editor")
     }
+    pub fn may_discuss(&self) -> bool {
+        self.editor() || self.role == "player"
+    }
     pub fn may_edit(&self, item: &Material) -> bool {
         (self.editor()
             || (self.role == "player"
@@ -106,7 +110,17 @@ impl Snapshot {
             .get(&format!("workspaces/{}/members", target.workspace))
             .ok()?;
         members.retain(|m| m.campaign_id.is_none_or(|id| id == target.campaign));
-        let items = api.get(&target.path()).ok()?;
+        let mut items: Vec<Material> = api.get(&target.path()).ok()?;
+        // A remote response may never introduce local source pointers or
+        // impersonate a private item, including when copied into a local draft.
+        for item in &mut items {
+            item.author?;
+            item.links.clear();
+            item.sources.clear();
+            item.event_date = None;
+            item.created = None;
+            item.digest = None;
+        }
         Some(Self {
             items,
             members,
@@ -132,10 +146,12 @@ struct Delivery {
     ok: bool,
     data: Option<Snapshot>,
     image: Option<Arc<gpui::Image>>,
+    discussion: Option<(Cursor, Thread)>,
 }
 
 pub(super) enum Action {
     Load,
+    Discuss(Cursor, Change),
     Save(Box<Material>),
     Remove(Uuid, u64),
     Unshare(Uuid, u64),
@@ -149,6 +165,7 @@ impl Action {
         let path = target.path();
         match self {
             Self::Load => {}
+            Self::Discuss(cursor, change) => change.write(api, &path, *cursor)?,
             Self::Save(item) => {
                 let mut source_version = item.source_version;
                 if let (Some(line), Some(session), Some(digest)) =
@@ -187,7 +204,8 @@ impl Action {
                 let mut data = json!({
                     "base":item.version, "kind":item.kind, "title":item.title, "text":item.text,
                     "status":item.status, "visibility":item.visibility, "recipients":item.recipients,
-                    "source_version":source_version, "session":item.session, "line":item.line, "png":item.png
+                    "source_version":source_version, "session":item.session, "line":item.line,
+                    "png": if item.kind==Kind::Handout {item.png.as_deref()} else {None}
                 });
                 if item.kind == Kind::Knowledge && !item.category.is_empty() {
                     data["category"] = json!(item.category);
@@ -214,6 +232,7 @@ impl Desktop {
         let remote = &mut self.materials.remote;
         if !matches!((&remote,&target),(Some(r),Some(t)) if r.target.same(t)) {
             if remote.is_some() {
+                self.materials.discussion.disconnect();
                 self.materials.share = None;
                 self.materials.confirm = None;
                 if self
@@ -248,6 +267,7 @@ impl Desktop {
         let Some(target) = Target::open(self) else {
             return;
         };
+        let cursor = self.materials.discussion.cursor(self.materials.server());
         let Some(remote) = self
             .materials
             .remote
@@ -286,6 +306,12 @@ impl Desktop {
                     } else {
                         Snapshot::read(&api, &work)
                     };
+                    let discussion = cursor.and_then(|c| {
+                        let snapshot = data.as_ref()?;
+                        if !c.valid_for(&snapshot.items) { return None; }
+                        let latest = result.is_ok() && matches!(&action, Action::Discuss(_, change) if change.writes_comment());
+                        c.read(&api, &work.path(), latest).ok()
+                    });
                     let image = result
                         .as_ref()
                         .ok()
@@ -297,6 +323,7 @@ impl Desktop {
                         ok: result.is_ok(),
                         data,
                         image,
+                        discussion,
                     })
                 })
                 .await
@@ -340,9 +367,11 @@ impl Desktop {
             ok,
             data,
             image,
+            discussion,
         }) = delivery
         else {
             remote.data = None;
+            m.discussion.receive(None, None);
             m.image = None;
             return;
         };
@@ -356,7 +385,13 @@ impl Desktop {
             }
             return;
         }
-        if !matches!(action, Action::Load) {
+        if let Action::Discuss(cursor, change) = &action {
+            if ok {
+                m.discussion.acknowledge((true, cursor.id), change, cx);
+            } else {
+                self.error = Some(tr("Could not update the discussion. Check access and refresh before retrying.").into());
+            }
+        } else if !matches!(action, Action::Load) {
             if ok {
                 m.confirm = None;
                 if let Action::Save(item) = action {
@@ -378,7 +413,9 @@ impl Desktop {
             }
             m.share = None;
             m.confirm = None;
+            m.discussion.disconnect();
         }
+        m.discussion.receive(data.as_ref(), discussion);
         remote.data = data;
         if let Some(((true, id), version, _)) = &m.image
             && !remote
