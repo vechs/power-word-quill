@@ -32,6 +32,7 @@ fn filtered_label(index: Option<usize>, options: &[&str], fallback: &'static str
 }
 
 fn clear_selection(r: &mut Reader) {
+    r.knowledge.secret_confirmation = None;
     r.knowledge.selected = None;
     r.knowledge.deleting = false;
     r.knowledge.sharing = false;
@@ -259,6 +260,78 @@ impl Reader {
             .child(title(entry.title.clone()).text_size(px(25.)))
             .children(self.cover(entry, 150.))
             .child(self.journal_text(entry, &links, cx));
+        if entry.shared
+            && self.visible_campaign()
+            && let Some(id) = entry.id.strip_prefix("shared:")
+            && let Some(material) = server
+                .items
+                .iter()
+                .find(|m| m.id == id && m.version == entry.version)
+        {
+            // Never add server secrets to Entry, its searchable text, citations,
+            // transfer snapshots, Markdown, or the private journal cache.
+            for (i, block) in material.secrets.iter().enumerate() {
+                if !block.revealed && server.role != "gm" {
+                    continue;
+                }
+                let status = if block.revealed {
+                    "Visible to readers"
+                } else {
+                    "Hidden from players"
+                };
+                let verb = tr(if block.revealed { "Hide" } else { "Reveal" });
+                let mut section = card()
+                    .border_l_2()
+                    .border_color(rgb(0xba91ff))
+                    .child(label(tr("Secret block")).text_color(rgb(INK)))
+                    .child(label(tr(status)))
+                    .child(block.text.clone());
+                if let Some(change) =
+                    self.state
+                        .secret_change(id, entry.version, block.id, !block.revealed)
+                {
+                    if k.secret_confirmation.as_ref() == Some(&change) {
+                        let selected = entry.id.clone();
+                        section = section.child(
+                            row()
+                                .child(action(
+                                    ("confirm-secret", i),
+                                    format!("{} · {verb}", tr("Confirm")),
+                                    true,
+                                    cx,
+                                    move |r| {
+                                        if r.knowledge.secret_confirmation.take().as_ref()
+                                            == Some(&change)
+                                            && r.visible_campaign()
+                                            && !r.state.shared.busy
+                                            && r.knowledge.selected.as_ref() == Some(&selected)
+                                            && let Some(client) = &r.client
+                                        {
+                                            client.apply_secret_change(change.clone());
+                                        }
+                                    },
+                                ))
+                                .child(action(
+                                    ("cancel-secret", i),
+                                    tr("Cancel"),
+                                    false,
+                                    cx,
+                                    |r| r.knowledge.secret_confirmation = None,
+                                )),
+                        );
+                    } else {
+                        section = section.child(action(
+                            ("toggle-secret", i),
+                            verb,
+                            false,
+                            cx,
+                            move |r| r.knowledge.secret_confirmation = Some(change.clone()),
+                        ));
+                    }
+                }
+                body = body.child(section);
+            }
+        }
         if !entry.shared {
             let incoming = k
                 .entries
@@ -499,6 +572,32 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_secrets_never_enter_phone_journal_fields_or_transfers() {
+        let mut item = quill_sync::SharedMaterial {
+            title: "Demo".into(),
+            text: "Public".into(),
+            kind: "note".into(),
+            secrets: vec![quill_sync::material_protocol::SecretBlock {
+                id: Uuid::new_v4(),
+                text: "Confidential".into(),
+                revealed: false,
+            }],
+            ..Default::default()
+        };
+        for revealed in [false, true] {
+            item.secrets[0].revealed = revealed;
+            let entry = Entry::server(&item, "demo");
+            assert_eq!(entry.text, "Public");
+            assert!(
+                !serde_json::to_string(&entry)
+                    .expect("phone entry")
+                    .contains("Confidential")
+            );
+            assert!(!format!("{item:?}").contains("Confidential"));
+        }
+    }
 
     #[test]
     fn private_removal_cleans_only_private_backlinks() {

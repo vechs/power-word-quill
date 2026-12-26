@@ -9,7 +9,7 @@ pub use material_protocol::REACTIONS;
 use material_protocol::{COMMENT_PAGE, valid_comment};
 
 /// One currently authorised campaign publication.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct SharedMaterial {
     /// Material UUID, unique within its campaign.
     pub id: String,
@@ -43,6 +43,52 @@ pub struct SharedMaterial {
     /// Indicates a separate handout attachment.
     #[serde(default)]
     pub has_image: bool,
+    /// Authorised server-only blocks, kept outside searchable or transferable text.
+    #[serde(default)]
+    pub secrets: Vec<material_protocol::SecretBlock>,
+}
+
+impl std::fmt::Debug for SharedMaterial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedMaterial").finish_non_exhaustive()
+    }
+}
+
+/// Reviewed visibility change. Binds the selected account, campaign, material,
+/// version and block without copying secret text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretChange {
+    account: String,
+    campaign: String,
+    id: String,
+    version: u64,
+    block: Uuid,
+    reveal: bool,
+}
+
+impl ClientState {
+    /// Offer a visibility change only to this block's author with a current GM role.
+    pub fn secret_change(
+        &self,
+        id: &str,
+        version: u64,
+        block: Uuid,
+        reveal: bool,
+    ) -> Option<SecretChange> {
+        let change = SecretChange {
+            account: self.account_id.clone(),
+            campaign: self.shared.campaign.clone(),
+            id: id.into(),
+            version,
+            block,
+            reveal,
+        };
+        (self.status == Status::Connected
+            && !self.account_id.is_empty()
+            && !self.shared.busy
+            && self.shared.allows_change(&change))
+        .then_some(change)
+    }
 }
 
 /// A potential sharing recipient in this campaign.
@@ -141,6 +187,7 @@ enum Operation {
     Comment(String, u64, String, Option<String>),
     React(String, u64, String, bool),
     Share(Box<SharedMaterial>),
+    Visibility(SecretChange),
 }
 
 impl Client {
@@ -179,6 +226,15 @@ impl Client {
         );
     }
 
+    /// Apply the explicitly confirmed visibility change to its original server scope.
+    pub fn apply_secret_change(&self, change: SecretChange) {
+        let _ = self.actions.send(Action::Materials(Box::new(Request {
+            account: change.account.clone(),
+            campaign: change.campaign.clone(),
+            operation: Operation::Visibility(change),
+        })));
+    }
+
     /// Create a reviewed text copy in the watched server campaign. No source
     /// identifiers, private assets, local history or discussions are uploaded.
     pub fn share_material(&self, item: SharedMaterial) {
@@ -187,6 +243,24 @@ impl Client {
 }
 
 impl SharedMaterials {
+    fn allows_change(&self, change: &SecretChange) -> bool {
+        self.campaign == change.campaign
+            && self.role == "gm"
+            && self.writable
+            && uuid(&change.id)
+            && change.version > 0
+            && self.items.iter().any(|item| {
+                item.id == change.id
+                    && item.version == change.version
+                    && item.author == self.user_id
+                    && matches!(item.kind.as_str(), "note" | "handout")
+                    && item
+                        .secrets
+                        .iter()
+                        .any(|s| s.id == change.block && s.revealed != change.reveal)
+            })
+    }
+
     fn visible(&self, id: &str, version: u64) -> bool {
         uuid(id)
             && version > 0
@@ -244,7 +318,13 @@ impl SharedMaterials {
 }
 
 impl Account {
-    fn put_material(&self, http: &ureq::Agent, path: &str, body: &Value) -> io::Result<()> {
+    fn put_material(
+        &self,
+        http: &ureq::Agent,
+        path: &str,
+        body: &Value,
+        expected_version: u64,
+    ) -> io::Result<()> {
         let mut response = http
             .put(format!(
                 "{}/api/v1/workspaces/{}/{}",
@@ -269,7 +349,7 @@ impl Account {
             .map_err(|_| invalid())?;
         let result: Value = serde_json::from_slice(&bytes)?;
         let version = result["version"].as_u64().ok_or_else(invalid)?;
-        if version == 0 || (body["base"] != 0 && body["base"] != version) {
+        if version == 0 || version != expected_version {
             return Err(invalid());
         }
         Ok(())
@@ -327,7 +407,7 @@ impl Account {
             .ok_or_else(invalid)?
             .role
             .clone();
-        let items: Vec<SharedMaterial> =
+        let mut items: Vec<SharedMaterial> =
             self.read(http, &format!("campaigns/{campaign}/materials"))?;
         if items.iter().any(|m| {
             !uuid(&m.id)
@@ -338,6 +418,15 @@ impl Account {
                 || m.line.as_deref().is_some_and(|id| !uuid(id))
         }) {
             return Err(invalid());
+        }
+        // The server projects these by role. Also discard unexpected blocks
+        // before constructing any reader snapshot.
+        for item in &mut items {
+            if !matches!(item.kind.as_str(), "note" | "handout") {
+                item.secrets.clear();
+            } else if role != "gm" {
+                item.secrets.retain(|block| block.revealed);
+            }
         }
         let mut shared = SharedMaterials {
             user_id: self.workspace.user_id.clone(),
@@ -385,6 +474,7 @@ impl Account {
                     http,
                     &format!("{path}/{id}/discussion/comments/{cid}"),
                     &json!({"base":version,"text":text,"reply_to":reply_to}),
+                    version,
                 )?;
                 shared.message = Some("Comment posted.".into());
             }
@@ -397,11 +487,24 @@ impl Account {
                     http,
                     &format!("{path}/{id}/discussion/reactions"),
                     &json!({"base":version,"emoji":emoji,"active":active}),
+                    version,
                 )?;
+            }
+            Operation::Visibility(change) => {
+                if !shared.allows_change(&change) {
+                    return Err(invalid());
+                }
+                self.put_material(
+                    http,
+                    &format!("{path}/{}/secrets/{}", change.id, change.block),
+                    &json!({"base":change.version, "revealed":change.reveal}),
+                    change.version.checked_add(1).ok_or_else(invalid)?,
+                )?;
+                shared.discussion = None;
             }
             Operation::Share(item) => {
                 let body = shared.publication(&item)?;
-                self.put_material(http, &format!("{path}/{}", Uuid::new_v4()), &body)?;
+                self.put_material(http, &format!("{path}/{}", Uuid::new_v4()), &body, 1)?;
                 shared.message = Some("Copy shared on PWQ Server.".into());
             }
         }

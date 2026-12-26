@@ -195,8 +195,8 @@ pub use client::remote::audio::Recordings;
 pub use client::remote::edits::{Correction, CorrectionOutcome, TranscriptEdits};
 #[cfg(feature = "server-client")]
 pub use client::remote::materials::{
-    Discussion, REACTIONS, SharedComment, SharedMaterial, SharedMaterials, SharedMember,
-    SharedReaction, material_protocol,
+    Discussion, REACTIONS, SecretChange, SharedComment, SharedMaterial, SharedMaterials,
+    SharedMember, SharedReaction, material_protocol,
 };
 #[cfg(feature = "host")]
 mod host;

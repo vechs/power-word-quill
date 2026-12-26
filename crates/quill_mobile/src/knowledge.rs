@@ -140,6 +140,7 @@ pub(super) struct Knowledge {
     offset: usize,
     deleting: bool,
     sharing: bool,
+    secret_confirmation: Option<quill_sync::SecretChange>,
     audience: usize,
     recipients: Vec<String>,
     input: Option<(u64, Input)>,
@@ -204,6 +205,7 @@ impl Reader {
     }
     pub(super) fn knowledge_navigation(&mut self, page: Page) {
         if self.page == Page::Knowledge && page != Page::Knowledge {
+            self.knowledge.secret_confirmation = None;
             self.knowledge.input = None;
             self.knowledge.world = Default::default();
             self.knowledge.pending_line = None;
@@ -261,6 +263,7 @@ impl Reader {
         {
             let s = &self.state.shared;
             let k = &mut self.knowledge;
+            k.secret_confirmation = None;
             k.entries.retain(|e| !e.shared);
             if self.campaign.as_ref() == Some(&s.campaign) {
                 k.entries
@@ -330,6 +333,9 @@ impl Reader {
     }
     pub(super) fn knowledge_back(&mut self) -> bool {
         let k = &mut self.knowledge;
+        if k.secret_confirmation.take().is_some() {
+            return true;
+        }
         if k.picking {
             k.picking = false
         } else if k.deleting || k.sharing {
@@ -390,6 +396,7 @@ impl Reader {
             .find(|e| Some(&e.id) == self.knowledge.selected.as_ref())
     }
     fn read_entry(&mut self, id: String) {
+        self.knowledge.secret_confirmation = None;
         self.knowledge.body_page = 0;
         self.knowledge.comment_after = 0;
         self.knowledge.tab = Tab::Journal;
@@ -434,6 +441,7 @@ impl Reader {
             k.world = Default::default();
             k.transfer = Transfer::default();
         }
+        k.secret_confirmation = None;
         k.tab = t;
         k.notice.clear();
         k.sharing = false;

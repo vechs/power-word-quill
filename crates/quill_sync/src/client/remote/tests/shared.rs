@@ -90,7 +90,15 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
             {"user_id":USER,"name":"Example","role":"player","campaign_id":C},
             {"user_id":PARENT,"name":"Other","role":"player","campaign_id":W}
         ]);
-        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","kind":"knowledge","visibility":"campaign","author":USER,"version":3}]);
+        let mut gm = members.clone();
+        gm[0]["role"] = json!("gm");
+        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","kind":"note","visibility":"campaign","author":USER,"version":3,
+            "secrets":[{"id":PARENT,"text":"GM only","revealed":false},{"id":C,"text":"Shown","revealed":true}]}]);
+        let mut revealed = materials.clone();
+        revealed[0]["version"] = json!(4);
+        revealed[0]["secrets"][0]["revealed"] = json!(true);
+        let mut hidden = materials.clone();
+        hidden[0]["version"] = json!(5);
         let comments = json!({"total":1,"comments":[{"seq":1,"id":PARENT,"author":USER,"text":"Where?","created_at":"Today"}],
             "reactions":[{"emoji":"👍","count":1,"mine":false}],"more":false});
         let list = format!("campaigns/{C}/materials");
@@ -115,9 +123,23 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
                 Some(json!({"emoji":"👍","active":true,"base":3})),
                 ok,
             ),
-            (member.clone(), None, members.clone()),
+            (member.clone(), None, gm.clone()),
             (list.clone(), None, materials),
             (page, None, comments),
+            (
+                format!("{list}/{DOC}/secrets/{PARENT}"),
+                Some(json!({"base":3, "revealed":true})),
+                json!({"version":4}),
+            ),
+            (member.clone(), None, gm.clone()),
+            (list.clone(), None, revealed),
+            (
+                format!("{list}/{DOC}/secrets/{PARENT}"),
+                Some(json!({"base":4, "revealed":false})),
+                json!({"version":5}),
+            ),
+            (member.clone(), None, gm),
+            (list.clone(), None, hidden),
             // Stale write must only reload the current materials.
             (member, None, members),
             (list, None, json!([])),
@@ -209,6 +231,10 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     run(&mut server);
     assert_eq!(client.state().shared.items.len(), 1);
     assert_eq!(client.state().shared.members.len(), 1);
+    let block = Uuid::parse_str(PARENT).expect("secret ID");
+    assert_eq!(client.state().shared.items[0].secrets.len(), 1);
+    assert!(client.state().shared.items[0].secrets[0].revealed);
+    assert!(client.state().secret_change(DOC, 3, block, true).is_none());
     client.discussion(DOC, 3, 0);
     run(&mut server);
     let active = client.state();
@@ -218,6 +244,25 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     run(&mut server);
     client.react(DOC, 3, "👍", true);
     run(&mut server);
+    assert_eq!(client.state().shared.items[0].secrets.len(), 2);
+    let mut other = client.state().as_ref().clone();
+    Arc::make_mut(&mut other.shared).user_id = PARENT.into();
+    assert!(other.secret_change(DOC, 3, block, true).is_none());
+    let reveal = client
+        .state()
+        .secret_change(DOC, 3, block, true)
+        .expect("GM author");
+    client.apply_secret_change(reveal);
+    run(&mut server);
+    assert!(client.state().shared.items[0].secrets[0].revealed);
+    assert!(client.state().secret_change(DOC, 3, block, false).is_none());
+    let hide = client
+        .state()
+        .secret_change(DOC, 4, block, false)
+        .expect("hide");
+    client.apply_secret_change(hide);
+    run(&mut server);
+    assert!(!client.state().shared.items[0].secrets[0].revealed);
     client.comment(DOC, 2, "Stale".into(), None);
     run(&mut server);
     assert!(client.state().shared.items.is_empty());

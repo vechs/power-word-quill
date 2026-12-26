@@ -51,7 +51,7 @@ enum WriteTarget<'a> {
 }
 
 impl Reader {
-    fn visible_campaign(&self) -> bool {
+    pub(super) fn visible_campaign(&self) -> bool {
         self.remote
             && self.state.status == Status::Connected
             && self.campaign.as_ref() == Some(&self.state.shared.campaign)
