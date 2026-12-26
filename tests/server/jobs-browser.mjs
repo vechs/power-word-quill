@@ -25,17 +25,21 @@ async function probe(){
     const tracks=[{track:'speaker',upload_id:speech.upload_id}]
     const body='<b>Untrusted text</b>'
     const path=sessionPath()
-    let history=[speech],refuse=false,wait,reads=0,submission
+    let history=[speech],refuse=false,wait,reads=0,submission,writes=0,interrupted=false,offline=false
     request=async(url,method='GET',payload)=>{
-        if(url===path+'/jobs' && method==='POST' && !submission){
+        if(url===path+'/jobs' && method==='POST'){
+            writes++
             submission=payload
-            return
+            if(interrupted==='invalid')throw Object.assign(Error('Invalid input'),{status:400})
+            if(interrupted)throw Error('Lost reply')
+            return {id:uid(),version:payload.version}
         }
         check(method==='GET','Unexpected write')
         if(url===root()+'/catalog?view=true')return {sessions:[structuredClone(published)]}
         if(url===path+'?view=true' && tab==='Transcript')return {lines:[]}
         if(url===path+'/audio')return structuredClone(tracks)
         if(url===path+'/jobs?summary=true'){
+            if(offline)throw Error('Network down')
             if(refuse)throw Object.assign(Error('Denied'),{status:403})
             if(wait)return new Promise(resolve=>{wait=resolve})
             return structuredClone(history)
@@ -115,6 +119,31 @@ async function probe(){
     await $('draft').onsubmit({preventDefault(){}})
     check(submission.kind==='rewhisper' && submission.model==='turbo' && submission.track==='speaker' &&
         submission.upload_id===speech.upload_id && submission.compute==='gpu' && submission.version===3,'Changed wire values')
+    check(!$('popup').open && writes===1,'Confirmed submission did not close')
+    interrupted='invalid'
+    await submit.onclick()
+    const form=$('draft'), type=form.querySelector('select')
+    type.value='llm'
+    type.onchange()
+    const prompt=form.querySelector('textarea')
+    prompt.value='What happened at the harbour?'
+    await form.onsubmit({preventDefault(){}})
+    check(writes===2 && $('popup').open && !type.disabled && !prompt.readOnly && form.querySelectorAll('select')[1].disabled,
+        'Rejected prompt could not be corrected or changed track visibility')
+    interrupted=true
+    const sent=form.onsubmit({preventDefault(){}})
+    check(type.disabled && prompt.readOnly,'Editable payload while submitting')
+    await Promise.all([sent,form.onsubmit({preventDefault(){}})])
+    check(writes===3 && $('popup').open && form.lastElementChild.textContent===tr('Check jobs'),'Lost reply allowed duplicate submission')
+    check(prompt.value===submission.prompt && prompt.readOnly && type.disabled,'Unconfirmed prompt unavailable to copy')
+    check($('problem').textContent===tr('Submission unconfirmed. Check Jobs before submitting again. Copy any prompt you want to keep.'),'Missing submission warning')
+    offline=true
+    await form.onsubmit({preventDefault(){}})
+    check(writes===3 && $('popup').open && prompt.value===submission.prompt &&
+        $('problem').textContent===tr('Unable to check jobs. Copy your prompt before closing.'),'Failed check lost the original prompt')
+    offline=false
+    await form.onsubmit({preventDefault(){}})
+    check(writes===3 && !$('popup').open && row.isConnected,'Checking jobs submitted again or interrupted another review')
     wait=true
     const older=$('view').firstElementChild.refreshJobs()
     const finish=wait

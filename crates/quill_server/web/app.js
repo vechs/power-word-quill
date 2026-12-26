@@ -151,6 +151,7 @@ function modal(title, action, save) {
     form.append(submit)
     form.onsubmit = async e => {
         e.preventDefault()
+        if(submit.disabled)return
         submit.disabled = true
         try {
             const result = await save()
@@ -1358,20 +1359,54 @@ async function jobs(page,path,version,access,reader){
             const before=list.children[index]
             if(record.card!==before)list.insertBefore(record.card,before??null)
         }
+        return true
     }
     page.refreshJobs=()=>update()
     if(editor()){
         page.append(button(tr('Submit a job'),()=>{
             const tracks=available
+            let uncertain=false
+            const currentForm=()=>active() && $('popup').open && $('draft').contains(kind)
             const add=modal(tr('Send to a registered worker'),tr('Submit'),async()=>{
+                if(!currentForm())throw Error(tr('Job changed. Reload the session.'))
+                // A lost reply can mean the transaction committed. Never let
+                // another click or Enter submit the same job from this form.
+                if(uncertain){
+                    try{
+                        if(await update())return
+                    }catch{
+                        if(currentForm())report(Error(tr('Unable to check jobs. Copy your prompt before closing.')))
+                    }
+                    return false
+                }
                 const body=jobSpec(kind.value,version,tracks[track.selectedIndex],prompt.value,
                     model.value,compute.value,start.value,end.value,scheduled.value)
-                if(!active())throw Error(tr('Job changed. Reload the session.'))
-                await request(path+'/jobs','POST',body)
-                // A failed refresh after a successful submission must not
-                // leave a live form that can enqueue the same request again.
-                update().catch(error=>notice(error.message))
+                const fields=[kind,track,model,compute,start,end,scheduled]
+                for(const field of fields)field.disabled=true
+                prompt.readOnly=true
+                const controller=new AbortController()
+                const timeout=setTimeout(()=>controller.abort(),30000)
+                try{
+                    const receipt=await request(path+'/jobs','POST',body,{signal:controller.signal})
+                    if(!receipt?.id || receipt.version!==version)throw Error()
+                }catch(error){
+                    if(!currentForm())return false
+                    if([400,401,403,404,409,413,422,429].includes(error.status)){
+                        for(const field of fields)field.disabled=false
+                        prompt.readOnly=false
+                        kind.onchange()
+                        throw error
+                    }
+                    uncertain=true
+                    submit.textContent=tr('Check jobs')
+                    report(Error(tr('Submission unconfirmed. Check Jobs before submitting again. Copy any prompt you want to keep.')))
+                    return false
+                }finally{
+                    clearTimeout(timeout)
+                }
+                update().catch(error=>{if(active())notice(error.message)})
             })
+            const submit=$('draft').lastElementChild
             const kind=add(tr('Task'),tracks.length?'whisper':'llm','select',(tracks.length?['whisper','rewhisper','llm']:['llm']).map(t=>[taskLabel(t),t]))
             const track=add(tr('Recording'),tracks[0]?.track,'select',tracks.map(t=>[trackLabel(t.track),t.track]))
             const model=add(tr('Speech model'),'','select',[[tr('Worker default'),''],'small','medium','turbo','large'])

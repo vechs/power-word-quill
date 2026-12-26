@@ -180,6 +180,8 @@ To queue overnight work, set **Start no earlier than** in your browser's local t
 
 ### Track, cancel or retry
 
+If the reply gets lost, the server may already have your job. After 30 seconds without confirmation, or when the connection fails, **Check jobs** replaces **Submit**. Copy any prompt you still need before checking. The check only reloads the queue and closes the form on success. If the check fails you can retry it. Avoid creating a second job until you have checked for the first one. PWQ keeps no local copy of the prompt.
+
 An unrelated queue update leaves your open review, playback and keyboard focus in place. PWQ refreshes affected cards if the recording changes or a comparison becomes unavailable. A session revision or access change can close the review.
 
 **Jobs** shows your earlier tasks for this session that are running or ready to start. Other workers can pick them up concurrently. If you have completed comparable work, PWQ estimates processing time from your last eight successful runs on the same recording, task, model setting, hardware preference and range length. This excludes time waiting for a worker. Your first run has no estimate.
