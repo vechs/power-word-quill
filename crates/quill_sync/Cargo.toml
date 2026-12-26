@@ -10,9 +10,14 @@ workspace = true
 
 [features]
 default = []
+server-client = ["dep:ureq", "dep:webpki-roots", "dep:url", "dep:uuid"]
 host = ["dep:mdns-sd", "dep:if-addrs"]
 
 [dependencies]
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
+webpki-roots = { version = "1", optional = true }
+url = { version = "2", optional = true }
+uuid = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tempfile.workspace = true

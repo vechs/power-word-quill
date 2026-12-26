@@ -1,0 +1,761 @@
+//! The opt-in hosted connection is independent of LAN device sharing. Keep
+//! bearer credentials out of settings, text fields, errors and diagnostics.
+use super::*;
+use crate::server::{Api, Engine, Profile, Review, Update, Workspace, config_file, origin};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use quill_sync::signin;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum Saved {
+    Publishing(Profile),
+    Account { signed_in: String },
+}
+
+#[derive(Clone, Copy)]
+enum Method {
+    Password,
+    Browser,
+    Qr,
+    Clipboard,
+}
+enum Login {
+    Password(String, String),
+    Browser(signin::Browser),
+    Qr,
+    Scan(signin::DesktopRequest),
+    Clipboard(String),
+    Resume(String),
+}
+
+struct Choices {
+    url: String,
+    token: String,
+    workspaces: Vec<Workspace>,
+}
+
+pub(super) struct Panel {
+    address: Field,
+    username: Field,
+    password: Field,
+    pub(super) custom: bool,
+    qr: Option<(Rc<qrcode::QrCode>, String)>,
+    account: Option<String>,
+    cancellable: bool,
+    profile: Option<Profile>,
+    choices: Option<Choices>,
+    recordings: bool,
+    busy: bool,
+    next: Instant,
+    engine: Option<Engine>,
+    review: Option<Box<Review>>,
+    status: &'static str,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+impl Panel {
+    pub(super) fn new(cx: &mut Context<Desktop>) -> Self {
+        Self {
+            address: field("", cx),
+            username: field("", cx),
+            password: fields::password_field(cx),
+            custom: false,
+            qr: None,
+            account: None,
+            cancellable: false,
+            profile: None,
+            choices: None,
+            recordings: false,
+            busy: false,
+            next: Instant::now(),
+            engine: None,
+            review: None,
+            status: "",
+            stop: Arc::default(),
+        }
+    }
+
+    fn origin(&self, cx: &Context<Desktop>) -> Option<String> {
+        if self.custom {
+            origin(self.address.read(cx).as_str())
+        } else {
+            Some(signin::CLOUD.to_owned())
+        }
+    }
+    pub(super) fn destination(&mut self, custom: bool, cx: &mut Context<Desktop>) {
+        if !self.busy && self.account.is_none() && self.custom != custom {
+            self.custom = custom;
+            self.username = field("", cx);
+            self.password = fields::password_field(cx);
+            self.status = "";
+            cx.notify();
+        }
+    }
+    fn cancel(&mut self, cx: &mut Context<Desktop>) {
+        self.stop.store(true, Ordering::Release);
+        self.stop = Arc::default();
+        self.busy = false;
+        self.cancellable = false;
+        self.status = "";
+        self.qr = None;
+        self.password = fields::password_field(cx);
+    }
+
+    pub(super) fn badge(&self) -> Option<&'static str> {
+        self.profile.as_ref().map(|_| {
+            if self.review.is_some() {
+                tr("Review server edits")
+            } else if self.status == "Recording changed on server" {
+                tr("Recording changed on server")
+            } else if self.status == "Offline · retrying" {
+                tr("Offline · retrying")
+            } else {
+                tr("PWQ Server")
+            }
+        })
+    }
+}
+
+impl Desktop {
+    pub(super) fn resume_server(&mut self, cx: &Context<Self>) {
+        let Some(saved) = config_file()
+            .and_then(|path| store::read::<Saved>(&path))
+            .ok()
+            .flatten()
+        else {
+            return;
+        };
+        let url = match saved {
+            Saved::Publishing(profile) => {
+                self.server.profile = Some(profile.clone());
+                if profile.root != self.settings.root
+                    || !self.campaigns.iter().any(|c| c.id == profile.campaign)
+                {
+                    self.server.status = "Campaign unavailable";
+                    return;
+                }
+                profile.url
+            }
+            Saved::Account { signed_in } => signed_in,
+        };
+        if origin(&url).as_ref() != Some(&url) {
+            return;
+        }
+        self.server.account = Some(url.clone());
+        self.server.busy = true;
+        self.server.status = "Waiting for the keyring…";
+        let job = cx.read_credentials(&crate::server::credential(&url));
+        let stop = Arc::clone(&self.server.stop);
+        cx.spawn(async move |this, cx| {
+            let token = job
+                .await
+                .ok()
+                .flatten()
+                .and_then(|(_, bytes)| String::from_utf8(bytes).ok());
+            let _ = this.update(cx, |v, cx| {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                v.server.busy = false;
+                if let Some(token) = token {
+                    if let Some(profile) = v.server.profile.clone() {
+                        v.start_server(profile, token, cx);
+                    } else {
+                        v.load_server_account(url, Login::Resume(token), cx);
+                    }
+                } else {
+                    v.server.status = "Unlock your desktop keyring and try again.";
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn sign_in_server(&mut self, method: Method, cx: &mut Context<Self>) {
+        if self.server.busy || self.server.account.is_some() {
+            return;
+        }
+        let Some(url) = self.server.origin(cx) else {
+            self.error = Some(tr("Enter an HTTPS server URL without a path.").into());
+            cx.notify();
+            return;
+        };
+        let password = self.server.password.read(cx).as_str().to_owned();
+        self.server.password = fields::password_field(cx);
+        let login = match method {
+            Method::Password => Login::Password(
+                self.server.username.read(cx).as_str().trim().to_owned(),
+                password,
+            ),
+            Method::Browser => {
+                let Ok((listener, link)) = signin::Browser::new(&url) else {
+                    self.error = Some(tr("Could not open the sign-in callback.").into());
+                    cx.notify();
+                    return;
+                };
+                cx.open_url(&link);
+                Login::Browser(listener)
+            }
+            Method::Qr => Login::Qr,
+            Method::Clipboard => Login::Clipboard(
+                cx.read_from_clipboard()
+                    .and_then(|v| v.text())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned(),
+            ),
+        };
+        self.load_server_account(url, login, cx);
+    }
+
+    fn load_server_account(&mut self, url: String, method: Login, cx: &mut Context<Self>) {
+        self.server.busy = true;
+        self.server.status = if matches!(method, Login::Browser(_)) {
+            "Complete sign-in in your browser."
+        } else {
+            "Connecting…"
+        };
+        self.error = None;
+        let resume = matches!(method, Login::Resume(_));
+        let fresh = !matches!(method, Login::Resume(_) | Login::Clipboard(_));
+        let stop = Arc::clone(&self.server.stop);
+        self.server.cancellable = !resume;
+        let runtime = self.runtime.clone();
+        cx.spawn(async move |this, cx| {
+            let method = if matches!(method, Login::Qr) {
+                let base = url.clone();
+                let request = runtime
+                    .spawn_blocking(move || signin::DesktopRequest::new(&base))
+                    .await
+                    .ok()
+                    .and_then(Result::ok);
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Some(request) = request {
+                    let payload = request.payload();
+                    let code = request.comparison();
+                    let shown = this
+                        .update(cx, |v, cx| {
+                            let Ok(qr) = qrcode::QrCode::new(payload.as_bytes()) else {
+                                return false;
+                            };
+                            v.server.qr = Some((Rc::new(qr), code));
+                            v.server.status =
+                                "Scan in PWQ Server on your phone and compare the code.";
+                            cx.notify();
+                            true
+                        })
+                        .unwrap_or(false);
+                    shown.then_some(Login::Scan(request))
+                } else {
+                    None
+                }
+            } else {
+                Some(method)
+            };
+            let cancel = Arc::clone(&stop);
+            let base = url.clone();
+            let job = runtime.spawn_blocking(move || {
+                let token = match method? {
+                    Login::Resume(token) | Login::Clipboard(token) => token,
+                    Login::Password(user, password) => {
+                        signin::password(&base, &user, &password).ok()?
+                    }
+                    Login::Browser(browser) => browser.wait(&cancel).ok()?,
+                    Login::Scan(request) => request.wait(&cancel).ok()?,
+                    Login::Qr => return None,
+                };
+                let choices = Api::new(&base, token.clone(), Arc::clone(&cancel))
+                    .and_then(|api| api.workspaces().ok());
+                if choices.is_none() || cancel.load(Ordering::Acquire) {
+                    if fresh {
+                        let _ = signin::logout(&base, &token);
+                    }
+                    return None;
+                }
+                Some(Choices {
+                    url: base,
+                    token,
+                    workspaces: choices?,
+                })
+            });
+            let result = job.await.ok().flatten();
+            if stop.load(Ordering::Acquire) {
+                if fresh && let Some(c) = result {
+                    runtime.spawn_blocking(move || signin::logout(&c.url, &c.token));
+                }
+                return;
+            }
+            let _ = this.update(cx, |v, cx| {
+                v.server.qr = None;
+                v.server.cancellable = false;
+                v.server.busy = false;
+                match result {
+                    Some(choices) if resume => {
+                        v.server.choices = Some(choices);
+                        v.server.status = "";
+                    }
+                    Some(choices) => v.remember_account(choices, fresh, cx),
+                    None => {
+                        v.server.status =
+                            "Sign-in failed or expired. Check your server and try again."
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn remember_account(&mut self, choices: Choices, fresh: bool, cx: &Context<Self>) {
+        self.server.busy = true;
+        self.server.status = "Waiting for the keyring…";
+        let key = crate::server::credential(&choices.url);
+        let job = cx.write_credentials(&key, "PWQ Server", choices.token.as_bytes());
+        cx.spawn(async move |this, cx| {
+            let saved = job.await.is_ok();
+            let _ = this.update(cx, |v, cx| {
+                v.server.busy = false;
+                if saved
+                    && v.result(
+                        config_file().and_then(|p| {
+                            store::write(
+                                &p,
+                                &Saved::Account {
+                                    signed_in: choices.url.clone(),
+                                },
+                            )
+                        }),
+                        cx,
+                    )
+                    .is_some()
+                {
+                    v.server.account = Some(choices.url.clone());
+                    v.server.choices = Some(choices);
+                    v.server.status = "";
+                } else {
+                    if saved {
+                        cx.delete_credentials(&key).detach();
+                    }
+                    if fresh {
+                        v.runtime
+                            .spawn_blocking(move || signin::logout(&choices.url, &choices.token));
+                    }
+                    v.server.status = "Unlock your desktop keyring and try again.";
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn select_workspace(&mut self, campaign: Uuid, workspace: Uuid, cx: &mut Context<Self>) {
+        if self.server.busy || self.active != Some(campaign) {
+            return;
+        }
+        let Some(choices) = &self.server.choices else {
+            return;
+        };
+        let Some(workspace) = choices
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace && w.role == "owner")
+            .cloned()
+        else {
+            return;
+        };
+        let profile = Profile {
+            url: choices.url.clone(),
+            workspace,
+            campaign,
+            root: self.settings.root.clone(),
+            recordings: self.server.recordings,
+        };
+        if self
+            .result(
+                config_file().and_then(|path| store::write(&path, &profile)),
+                cx,
+            )
+            .is_some()
+            && let Some(choices) = self.server.choices.take()
+        {
+            self.start_server(profile, choices.token, cx);
+        }
+        cx.notify();
+    }
+
+    fn start_server(&mut self, profile: Profile, token: String, cx: &mut Context<Self>) {
+        self.server.engine = Api::new(&profile.url, token, Arc::clone(&self.server.stop))
+            .and_then(|api| Engine::new(profile.clone(), api).ok());
+        self.server.profile = Some(profile);
+        self.server.status = "Connecting…";
+        if self.server.engine.is_none() {
+            self.server.status = "Check the URL, token and workspace access.";
+        }
+        self.poll_server(cx);
+    }
+
+    fn disconnect_server(&mut self, cx: &mut Context<Self>) {
+        let Some(url) = self
+            .server
+            .account
+            .clone()
+            .or_else(|| self.server.profile.as_ref().map(|p| p.url.clone()))
+        else {
+            return;
+        };
+        let key = crate::server::credential(&url);
+        let read = cx.read_credentials(&key);
+        let runtime = self.runtime.clone();
+        let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
+        self.server = Panel::new(cx);
+        self.result(result, cx);
+        self.server.busy = true;
+        cx.spawn(async move |this, cx| {
+            let credential = read.await.ok().flatten();
+            if let Some((_, bytes)) = credential
+                && let Ok(token) = String::from_utf8(bytes)
+            {
+                runtime.spawn_blocking(move || signin::logout(&url, &token));
+            }
+            let failed = cx.update(|app| app.delete_credentials(&key)).await.is_err();
+            let _ = this.update(cx, |v, cx| {
+                v.server.busy = false;
+                if failed {
+                    v.server.status = "Unlock your desktop keyring and try again.";
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn poll_server(&mut self, cx: &mut Context<Self>) {
+        if !self.showing_devices() && self.server.profile.is_none() {
+            if self.server.cancellable {
+                self.server.cancel(cx);
+            }
+            if !self.server.password.read(cx).as_str().is_empty() {
+                self.server.password = fields::password_field(cx);
+            }
+            self.server.recordings = false;
+        }
+        let Some(profile) = self.server.profile.as_ref() else {
+            return;
+        };
+        if profile.root != self.settings.root
+            || !self.campaigns.iter().any(|c| c.id == profile.campaign)
+        {
+            self.server.stop.store(true, Ordering::Release);
+            self.server.engine = None;
+            self.server.review = None;
+            self.server.status = "Campaign unavailable";
+            return;
+        }
+        if self.server.next > Instant::now() || self.server.review.is_some() {
+            return;
+        }
+        let Some(mut engine) = self.server.engine.take() else {
+            return;
+        };
+        let live = self
+            .live
+            .as_ref()
+            .filter(|l| l.started)
+            .and_then(|l| self.active.map(|id| (id, l.id)));
+        let stop = Arc::clone(&self.server.stop);
+        let task = self.runtime.spawn_blocking(move || {
+            let update = engine.cycle(live).ok();
+            (engine, update)
+        });
+        cx.spawn(async move |this, cx| {
+            let response = task.await.ok();
+            let _ = this.update(cx, |v, cx| {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                let old = v.server.status;
+                if let Some((engine, update)) = response {
+                    v.server.engine = Some(engine);
+                    let (message, delay) = match update {
+                        Some(Update::AudioConflict) => ("Recording changed on server", 15),
+                        Some(Update::Missing) => ("Session missing on server", 5),
+                        Some(Update::Idle) => ("Up to date", 3),
+                        Some(Update::Uploaded) => ("Synchronising…", 0),
+                        Some(Update::Review(review)) => {
+                            v.server.review = Some(review);
+                            ("Review server edits", 0)
+                        }
+                        None => ("Offline · retrying", 10),
+                    };
+                    v.server.status = message;
+                    v.server.next = Instant::now() + Duration::from_secs(delay);
+                } else {
+                    v.server.status = "Check the URL, token and workspace access.";
+                }
+                if old != v.server.status {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn resolve_server(&mut self, apply: bool, cx: &mut Context<Self>) {
+        if !self
+            .server
+            .profile
+            .as_ref()
+            .is_some_and(|p| Some(p.campaign) == self.active && p.root == self.settings.root)
+        {
+            return;
+        }
+        if self.live.is_some() {
+            return;
+        }
+        let Some(library) = self.library() else {
+            return;
+        };
+        let (Some(mut review), Some(engine)) =
+            (self.server.review.take(), self.server.engine.as_mut())
+        else {
+            return;
+        };
+        let id = review.session();
+        if review.resolve(engine, &library, apply).is_err() {
+            self.error = Some(tr("The session changed. Review the latest edits.").into());
+        }
+        self.refresh_sessions([id], cx);
+        self.server.status = "Synchronising…";
+        self.poll_server(cx);
+        cx.notify();
+    }
+
+    pub(super) fn server_settings(&self, cx: &Context<Self>) -> Div {
+        let panel = &self.server;
+        let mut group = setting_group(tr("PWQ Server"));
+        if !panel.status.is_empty() {
+            group = group.child(label(tr(panel.status)).text_color(color(ACCENT)));
+        }
+        if let Some(profile) = &panel.profile {
+            let campaign = self
+                .campaigns
+                .iter()
+                .find(|c| c.id == profile.campaign)
+                .map_or("", |c| c.name.as_str());
+            group = group
+                .child(
+                    label(format!(
+                        "{} · {} · {campaign}",
+                        profile.url, profile.workspace.name
+                    ))
+                    .whitespace_normal(),
+                )
+                .when(profile.recordings, |g| {
+                    g.child(label(tr("Recording uploads enabled")))
+                })
+                .child(
+                    button("server-off", tr("Disconnect server"))
+                        .on_click(cx.listener(|v, _, _, cx| v.disconnect_server(cx))),
+                );
+            if let Some(review) = &panel.review {
+                if self.live.is_some() {
+                    return group.child(label(tr("Stop recording before reviewing edits.")));
+                }
+                if self.active != Some(profile.campaign) {
+                    return group.child(label(tr("Open the linked campaign to review edits.")));
+                }
+                let changes = review.changes.iter().map(|change| {
+                    let name = tr(change.field_label());
+                    let heading =
+                        label(format!("{} · {name}", change.label)).when(change.conflict, |l| {
+                            l.text_color(color(DANGER))
+                                .child(format!(" · {}", tr("Conflict")))
+                        });
+                    div().flex().flex_col().gap_1().child(heading).child(
+                        div()
+                            .whitespace_normal()
+                            .child(format!("{} → {}", change.before, change.after)),
+                    )
+                });
+                let apply = button("use-server", tr("Apply server edits"))
+                    .text_color(color(ACCENT))
+                    .on_click(cx.listener(|v, _, _, cx| v.resolve_server(true, cx)));
+                let keep = button("keep-local", tr("Keep desktop version"))
+                    .on_click(cx.listener(|v, _, _, cx| v.resolve_server(false, cx)));
+                let refresh =
+                    button("refresh-pull", tr("Recheck")).on_click(cx.listener(|v, _, _, cx| {
+                        v.server.review = None;
+                        v.server.status = "Synchronising…";
+                        v.poll_server(cx);
+                        cx.notify();
+                    }));
+                let actions = div()
+                    .flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .when(!review.structural, |g| g.child(apply))
+                    .child(keep)
+                    .child(refresh);
+                let warning = label(tr(
+                    "Session structure changed. Publishing this copy replaces the server version.",
+                ))
+                .whitespace_normal()
+                .text_color(color(DANGER));
+                group = group
+                    .child(
+                        div()
+                            .child(review.name().to_owned())
+                            .font_weight(gpui::FontWeight::SEMIBOLD),
+                    )
+                    .when(review.structural, |g| g.child(warning))
+                    .children(changes)
+                    .child(actions);
+            }
+            return group;
+        }
+        if panel.busy {
+            if let Some((qr, code)) = &panel.qr {
+                group = group.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(connected::pairing_qr(qr))
+                        .child(
+                            label(code.clone())
+                                .text_size(px(18.))
+                                .text_color(color(ACCENT)),
+                        ),
+                );
+            }
+            return group.when(panel.cancellable, |g| {
+                g.child(button("cancel-login", tr("Cancel")).on_click(cx.listener(
+                    |v, _, _, cx| {
+                        v.server.cancel(cx);
+                        cx.notify();
+                    },
+                )))
+            });
+        }
+        if let Some(url) = &panel.account {
+            group = group.child(label(url.clone())).child(
+                button("disconnect-account", tr("Sign out"))
+                    .on_click(cx.listener(|v, _, _, cx| v.disconnect_server(cx))),
+            );
+            let Some(choices) = &panel.choices else {
+                return group.child(
+                    button("retry-login", tr("Recheck"))
+                        .on_click(cx.listener(|v, _, _, cx| v.resume_server(cx))),
+                );
+            };
+            if !choices.workspaces.iter().any(|w| w.role == "owner") {
+                return group
+                    .child(
+                        label(tr("Only workspace owners can publish campaigns."))
+                            .whitespace_normal(),
+                    )
+                    .children(choices.workspaces.iter().map(|w| label(w.name.clone())));
+            }
+            let Some(campaign) = self.current_campaign() else {
+                return group.child(label(tr("Create or choose a campaign first.")));
+            };
+            let cid = campaign.id;
+            let audio = option_switch(
+                "send-recordings",
+                tr("Upload completed recordings"),
+                panel.recordings,
+            )
+            .on_click(cx.listener(|v, _, _, cx| {
+                v.server.recordings = !v.server.recordings;
+                cx.notify();
+            }));
+            let warning = label(tr(
+                "Recordings can include ignored voices. Confirm everyone agrees to sharing.",
+            ))
+            .whitespace_normal()
+            .text_color(color(DANGER));
+            let targets = choices
+                .workspaces
+                .iter()
+                .filter(|w| w.role == "owner")
+                .enumerate()
+                .map(|(i, w)| {
+                    let id = w.id;
+                    button(
+                        ("publish-workspace", i),
+                        format!("{} · {}", tr("Sync with"), w.name),
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| v.select_workspace(cid, id, cx)))
+                });
+            return group.child(div().child(campaign.name.clone()).font_weight(gpui::FontWeight::SEMIBOLD))
+                .child(label(tr("Choose a workspace to sync all current and future sessions in this campaign, including highlights and reference titles.")).whitespace_normal())
+                .child(audio).when(panel.recordings,|g|g.child(warning)).children(targets);
+        }
+        let destination = if panel.custom {
+            tr("Self-hosted").to_string()
+        } else {
+            format!("PWQ Cloud · {}", signin::CLOUD)
+        };
+        let server = self.picker(
+            Menu::ServerDestination,
+            picker_button("server-type", destination)
+                .w_full()
+                .justify_between(),
+            cx,
+        );
+        let actions = div().flex().gap_2().flex_wrap().children(
+            [
+                ("password-login", "Sign in", Method::Password),
+                ("oauth-login", "Sign in with browser", Method::Browser),
+                ("qr-login", "Sign in with QR code", Method::Qr),
+            ]
+            .map(|(id, title, method)| {
+                button(id, tr(title))
+                    .when(matches!(method, Method::Password), |b| {
+                        b.bg(color(ACCENT)).text_color(color(BACKGROUND))
+                    })
+                    .on_click(cx.listener(move |v, _, _, cx| v.sign_in_server(method, cx)))
+            }),
+        );
+        group
+            .child(setting_row(tr("Server"), server))
+            .when(panel.custom, |g| {
+                g.child(setting_row(
+                    tr("Server URL"),
+                    input("hosted-url", &panel.address, "https://quill.example.org"),
+                ))
+            })
+            .child(setting_row(
+                tr("Username"),
+                input("server-user", &panel.username, tr("Username")),
+            ))
+            .child(setting_row(
+                tr("Password"),
+                input("server-password", &panel.password, tr("Password")).on_key_down(cx.listener(
+                    |v, e: &gpui::KeyDownEvent, _, cx| {
+                        if e.keystroke.key == "enter" {
+                            v.sign_in_server(Method::Password, cx);
+                            cx.stop_propagation();
+                        }
+                    },
+                )),
+            ))
+            .child(actions)
+            .child(
+                button("device-token", tr("Load workspaces with clipboard token"))
+                    .on_click(cx.listener(|v, _, _, cx| v.sign_in_server(Method::Clipboard, cx))),
+            )
+    }
+}

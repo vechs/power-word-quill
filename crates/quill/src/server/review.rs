@@ -1,0 +1,361 @@
+//! Never import a server-supplied path, event, timestamp or line identity.
+//! Only reviewed changes to local editable fields become journal corrections.
+use super::*;
+use std::collections::BTreeSet;
+
+const FIELDS: [&str; 5] = ["speaker", "actor", "text", "tag", "notes"];
+
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+pub(super) struct Row {
+    id: Uuid,
+    full: String,
+    fields: Vec<String>,
+}
+
+pub(super) fn rows(values: &[Value]) -> StorageResult<Vec<Row>> {
+    let mut seen = BTreeSet::new();
+    values
+        .iter()
+        .map(|v| {
+            let id = serde_json::from_value::<Uuid>(v["id"].clone())?;
+            if !seen.insert(id) {
+                return Err(invalid().into());
+            }
+            // Postgres jsonb may reorder object keys on read. Fingerprints
+            // describe values only, including nested highlight fields.
+            let mut canonical = v.clone();
+            canonical.sort_all_objects();
+            Ok(Row {
+                id,
+                full: stamp(&canonical)?,
+                fields: FIELDS
+                    .iter()
+                    .map(|f| stamp(&canonical[f]))
+                    .collect::<StorageResult<_>>()?,
+            })
+        })
+        .collect()
+}
+
+pub(super) struct Snapshot {
+    id: Uuid,
+    revision: String,
+    pub lines: Vec<Value>,
+    original: HashMap<Uuid, store::Line>,
+    name: String,
+}
+
+impl Snapshot {
+    pub fn read(storage: &store::Library, id: Uuid, session: &Session) -> StorageResult<Self> {
+        let revision = storage::session_revision(&storage.folder, id)?;
+        if digest(revision.as_bytes()) != session.revision {
+            return Err(invalid().into());
+        }
+        let data = storage.session_snapshot(id, &revision)?;
+        let mut notes = HashMap::<_, Vec<_>>::new();
+        for (session, h) in data.highlights {
+            if session == id {
+                notes.entry(h.line).or_default().push(h);
+            }
+        }
+        let mut lines = Vec::new();
+        let mut original = HashMap::new();
+        for line in data.lines {
+            if line.session != id || data.binned.contains(&line.id) {
+                continue;
+            }
+            let make_note = |h: store::Highlight| {
+                let range = h.bytes(&line);
+                let excerpt = range.as_ref().map(|r| &line.text[r.clone()]);
+                let text = h
+                    .note
+                    .as_deref()
+                    .filter(|n| !n.trim().is_empty())
+                    .or(excerpt)?;
+                let mut note = json!({"id":h.id,"text":text,"colour":h.colour.filter(|&c| c<10).map_or(0, |c| c+1)});
+                if let Some(range) = range {
+                    note["start"] = json!(line.text[..range.start].encode_utf16().count());
+                    note["end"] = json!(line.text[..range.end].encode_utf16().count());
+                }
+                Some(note)
+            };
+            let highlights = notes
+                .remove(&line.id)
+                .into_iter()
+                .flatten()
+                .filter_map(make_note)
+                .collect::<Vec<_>>();
+            let start = ((line.time - line.session_start) * 1000.).round() as u64;
+            let mut row = json!({
+                "id":line.id,"time":store::clock(line.time),"speaker":line.speaker,
+                "actor":line.actor,"text":line.text,"tag":line.tag,"notes":highlights,
+                "foundry":line.foundry.is_some(),"source":line.source,"start_ms":start,
+            });
+            if let Some(duration) = line.duration_ms {
+                row["duration_ms"] = json!(duration);
+            }
+            if line.audio_session_id.is_none_or(|s| s == id) {
+                row["recording_offset_ms"] = json!(
+                    line.recording_offset
+                        .map_or(start, |t| (t * 1000.).round() as u64)
+                );
+            }
+            lines.push(row);
+            original.insert(line.id, line);
+        }
+        let snapshot = Self {
+            id,
+            revision,
+            lines,
+            original,
+            name: session.name.clone(),
+        };
+        snapshot.verify(storage)?;
+        Ok(snapshot)
+    }
+
+    pub fn verify(&self, storage: &store::Library) -> StorageResult<()> {
+        if self.revision != storage::session_revision(&storage.folder, self.id)? {
+            return Err(invalid().into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct Change {
+    pub label: String,
+    pub before: String,
+    pub after: String,
+    pub conflict: bool,
+    id: Uuid,
+    field: &'static str,
+    value: Value,
+}
+
+pub(crate) struct Review {
+    pub changes: Vec<Change>,
+    pub structural: bool,
+    snapshot: Snapshot,
+    baseline: Vec<Row>,
+    version: u64,
+}
+
+fn display(value: &Value) -> String {
+    if let Some(notes) = value.as_array() {
+        return notes
+            .iter()
+            .filter_map(|v| {
+                Some(format!(
+                    "{} · #{}",
+                    v["text"].as_str()?,
+                    v["colour"].as_u64()?
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+    }
+    value.as_str().unwrap_or("—").to_owned()
+}
+
+impl Review {
+    pub fn name(&self) -> &str {
+        &self.snapshot.name
+    }
+    pub fn session(&self) -> Uuid {
+        self.snapshot.id
+    }
+
+    pub(super) fn new(snapshot: Snapshot, remote: &Remote, base: &[Row]) -> StorageResult<Self> {
+        let baseline = rows(&remote.lines)?;
+        let old = base.iter().map(|r| (r.id, r)).collect::<HashMap<_, _>>();
+        let locals = snapshot
+            .lines
+            .iter()
+            .map(|v| (&v["id"], v))
+            .collect::<HashMap<_, _>>();
+        let mut changes = Vec::new();
+        let mut structural = if base.is_empty() {
+            !snapshot
+                .lines
+                .iter()
+                .map(|v| &v["id"])
+                .eq(remote.lines.iter().map(|v| &v["id"]))
+        } else {
+            !base.iter().map(|r| r.id).eq(baseline.iter().map(|r| r.id))
+        };
+        for (line, row) in remote.lines.iter().zip(&baseline) {
+            let previous = old.get(&row.id);
+            if previous.is_some_and(|r| r.full == row.full) {
+                continue;
+            }
+            let Some(original) = snapshot.original.get(&row.id) else {
+                structural = true;
+                continue;
+            };
+            let local = *locals.get(&line["id"]).ok_or_else(invalid)?;
+            if original.foundry.is_some() {
+                if line != local {
+                    structural = true;
+                }
+                continue;
+            }
+            for (i, field) in FIELDS.iter().enumerate() {
+                let prior = previous.and_then(|r| r.fields.get(i));
+                if line[field] == local[field] || prior == Some(&row.fields[i]) {
+                    continue;
+                }
+                let mut canonical = local[field].clone();
+                canonical.sort_all_objects();
+                let conflict = prior != Some(&stamp(&canonical)?);
+                changes.push(Change {
+                    label: store::clock(original.time),
+                    before: display(&local[field]),
+                    after: display(&line[field]),
+                    conflict,
+                    id: row.id,
+                    field,
+                    value: line[field].clone(),
+                });
+            }
+        }
+        Ok(Self {
+            changes,
+            structural,
+            snapshot,
+            baseline,
+            version: remote.version,
+        })
+    }
+
+    /// Local state is checked again on the serialized writer path. The next
+    /// push uses the reviewed server revision as its compare-and-set base.
+    pub fn resolve(
+        &mut self,
+        engine: &mut Engine,
+        library: &store::Library,
+        take_server: bool,
+    ) -> StorageResult<()> {
+        self.snapshot.verify(library)?;
+        if take_server {
+            if self.structural {
+                return Err(invalid().into());
+            }
+            let mut patches = BTreeMap::<Uuid, Value>::new();
+            let mut annotations = BTreeMap::new();
+            for change in &self.changes {
+                if change.field == "notes" {
+                    annotations.insert(change.id, &change.value);
+                    continue;
+                }
+                let valid = match change.field {
+                    "tag" => change
+                        .value
+                        .as_str()
+                        .is_some_and(|s| quill_core::classification::TAGS.contains(&s)),
+                    "actor" if change.value.is_null() => true,
+                    _ => change.value.as_str().is_some_and(|s| !s.trim().is_empty()),
+                };
+                if !valid {
+                    return Err(invalid().into());
+                }
+                patches
+                    .entry(change.id)
+                    .or_insert_with(|| json!({"edit_source":"PWQ Server"}))[change.field] =
+                    change.value.clone();
+            }
+            let file = archive::package(&library.folder, self.snapshot.id).join("highlights.json");
+            let highlights = if annotations.is_empty() {
+                None
+            } else {
+                let mut values: Vec<store::Highlight> = store::read(&file)?.unwrap_or_default();
+                for (id, notes) in annotations {
+                    let text = patches
+                        .get(&id)
+                        .and_then(|p| p["text"].as_str())
+                        .unwrap_or(&self.snapshot.original[&id].text);
+                    merge_notes(&mut values, id, notes, text)?;
+                }
+                Some(values)
+            };
+            if !patches.is_empty() {
+                let mut feed = Feed::open(library, self.snapshot.id)?;
+                for (id, patch) in patches {
+                    if !feed.contains(id) {
+                        feed.speech(&self.snapshot.original[&id], store::now())?;
+                    }
+                    feed.correct(id, patch)?;
+                }
+                feed.publish_due(store::now())?;
+            }
+            if let Some(highlights) = highlights {
+                store::write(&file, &highlights)?;
+            }
+        }
+        engine.acknowledge(
+            self.snapshot.id,
+            self.version,
+            std::mem::take(&mut self.baseline),
+        )
+    }
+}
+
+impl Change {
+    pub fn field_label(&self) -> &'static str {
+        match self.field {
+            "speaker" => "Speaker",
+            "actor" => "Actor",
+            "text" => "Transcript",
+            "tag" => "Classification",
+            _ => "Highlights",
+        }
+    }
+}
+
+fn merge_notes(
+    values: &mut Vec<store::Highlight>,
+    line: Uuid,
+    notes: &Value,
+    text: &str,
+) -> StorageResult<()> {
+    let mut incoming = Vec::new();
+    let units = text.encode_utf16().collect::<Vec<_>>();
+    for item in notes.as_array().ok_or_else(invalid)? {
+        let data: quill_sync::Note = serde_json::from_value(item.clone())?;
+        let id = Uuid::parse_str(&data.id)?;
+        if data.colour > 10
+            || values.iter().any(|v| v.line != line && v.id == id)
+            || incoming.iter().any(|v: &store::Highlight| v.id == id)
+        {
+            return Err(invalid().into());
+        }
+        let (location, length, quote) =
+            if let (Some(start), Some(end)) = (item["start"].as_u64(), item["end"].as_u64()) {
+                let range = start as usize..end as usize;
+                let quote = String::from_utf16(units.get(range.clone()).ok_or_else(invalid)?)?;
+                if quote.trim().is_empty() {
+                    return Err(invalid().into());
+                }
+                (range.start, range.len(), Some(quote))
+            } else if let Some(old) = values.iter().find(|v| v.id == id && v.line == line) {
+                (old.location, old.length, old.quote.clone())
+            } else {
+                if units.is_empty() {
+                    return Err(invalid().into());
+                }
+                (0, units.len(), Some(text.to_owned()))
+            };
+        let note = (quote.as_deref() != Some(&data.text)).then_some(data.text);
+        incoming.push(store::Highlight {
+            id,
+            line,
+            location,
+            length,
+            quote,
+            note,
+            colour: data.colour.checked_sub(1),
+        });
+    }
+    values.retain(|v| v.line != line);
+    values.extend(incoming);
+    Ok(())
+}

@@ -127,9 +127,26 @@ pub enum Status {
     StorageError,
 }
 
+/// A server workspace returned to an authenticated reader.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// Opaque workspace ID.
+    pub id: String,
+    /// Workspace display name.
+    pub name: String,
+    /// Access level on this server.
+    pub role: String,
+}
+
 /// Snapshot for a read-only companion UI.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
+    /// Outcome of the last explicit desktop sign-in approval.
+    pub approved_desktop: Option<bool>,
+    /// Server workspaces available during sign-in.
+    pub workspaces: Vec<Workspace>,
+    /// Chosen server workspace. Local Sync keeps this empty.
+    pub workspace: Option<Workspace>,
     /// Network state.
     pub status: Status,
     /// Credentials are stored locally.
@@ -152,6 +169,8 @@ pub struct ClientState {
 
 mod cache;
 mod client;
+#[cfg(feature = "server-client")]
+pub mod signin;
 mod wire;
 pub use client::Client;
 #[cfg(feature = "host")]

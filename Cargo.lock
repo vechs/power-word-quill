@@ -4283,6 +4283,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "ttf-parser",
+ "ureq",
  "uuid",
  "wayland-sys",
  "windows",
@@ -4445,6 +4446,10 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tungstenite",
+ "ureq",
+ "url",
+ "uuid",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

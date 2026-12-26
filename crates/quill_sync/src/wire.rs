@@ -154,7 +154,15 @@ pub(crate) enum Received<T> {
 pub(crate) fn read<T: serde::de::DeserializeOwned>(
     ws: &mut WebSocket<impl Read + Write>,
 ) -> io::Result<Received<T>> {
+    read_json(ws, false)
+}
+
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(
+    ws: &mut WebSocket<impl Read + Write>,
+    accept_text: bool,
+) -> io::Result<Received<T>> {
     match ws.read() {
+        Ok(Message::Text(text)) if accept_text => Ok(Received::Data(serde_json::from_str(&text)?)),
         Ok(Message::Binary(bytes)) => Ok(Received::Data(serde_json::from_slice(&bytes)?)),
         Ok(Message::Ping(_)) => {
             ws.flush().map_err(|_| invalid())?;

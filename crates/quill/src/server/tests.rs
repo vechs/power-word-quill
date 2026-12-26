@@ -1,0 +1,238 @@
+use super::*;
+
+#[test]
+fn reordered_jsonb_keys_are_not_user_edits() -> StorageResult<()> {
+    let id = Uuid::new_v4();
+    let a = json!({"id":id,"notes":[{"text":"Hello","colour":4}]});
+    let b = json!({"notes":[{"colour":4,"text":"Hello"}],"id":id});
+    assert!(review::rows(&[a])? == review::rows(&[b])?);
+    Ok(())
+}
+
+#[test]
+fn only_a_clean_server_origin_can_receive_the_token() {
+    assert!(
+        Api::new(
+            "https://quill.example.org",
+            "clipboard".into(),
+            Arc::default()
+        )
+        .is_none()
+    );
+    assert_eq!(
+        origin("https://quill.example.org/").as_deref(),
+        Some("https://quill.example.org")
+    );
+    assert_eq!(
+        origin("http://127.0.0.1:56000").as_deref(),
+        Some("http://127.0.0.1:56000")
+    );
+    for bad in [
+        "http://192.168.0.20",
+        "http://public.example.org",
+        "https://user@pwq.invalid",
+        "https://example.org/api",
+        "https://example.org/?token=1",
+        "https://example.org/#x",
+        "file:///tmp",
+    ] {
+        assert!(origin(bad).is_none());
+    }
+}
+
+#[test]
+fn splice_never_counts_a_row_twice() -> StorageResult<()> {
+    let a = json!({"id":Uuid::new_v4(),"text":"one"});
+    let b = json!({"id":Uuid::new_v4(),"text":"two"});
+    let c = json!({"id":Uuid::new_v4(),"text":"three"});
+    let base = review::rows(&[a.clone(), b.clone()])?;
+    assert_eq!(splice(&base, &base), (2, 0));
+    assert_eq!(splice(&base, &review::rows(&[a.clone(), c, b])?), (1, 1));
+    assert_eq!(splice(&base, &review::rows(&[a])?), (1, 0));
+    Ok(())
+}
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    campaign: Uuid,
+    session: Uuid,
+    library: store::Library,
+    source: Arc<dyn quill_sync::Library>,
+    line: store::Line,
+}
+
+impl Fixture {
+    fn new() -> StorageResult<Self> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let campaign = campaigns::create(root, "Ferry", "Demo")?;
+        let library = store::Library {
+            folder: root.join(campaign.name).join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let source = sync_archive::library(root.to_owned(), Arc::new(Mutex::new(None)));
+        let line: store::Line = serde_json::from_value(json!({
+            "id":Uuid::new_v4(),"session":session,"sessionStart":100.,"time":102.5,
+            "speaker":"Taylor","actor":"Guide","text":"A river","tag":"ic","source":"Discord",
+            "recordingOffset":1.25,"durationMs":3200
+        }))?;
+        let path = library.package(session)?;
+        store::write(&path.join("recording-start.json"), &100.)?;
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&line, 0.)?;
+        feed.publish_due(store::now())?;
+        library.add_highlight(&line, 2..7)?;
+        Ok(Self {
+            dir,
+            campaign: campaign.id,
+            session,
+            library,
+            source,
+            line,
+        })
+    }
+    fn snapshot(&self) -> StorageResult<review::Snapshot> {
+        let session = self.source.catalog()?.sessions.remove(0);
+        review::Snapshot::read(&self.library, self.session, &session)
+    }
+}
+
+#[test]
+fn remote_patches_use_stable_ids_and_identify_simultaneous_field_edits() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let snap = f.snapshot()?;
+    let baseline = review::rows(&snap.lines)?;
+    let mut lines = snap.lines;
+    assert_eq!(lines[0]["recording_offset_ms"], 1250);
+    assert_eq!(lines[0]["start_ms"], 2500);
+    assert_eq!(lines[0]["notes"][0]["start"], 2);
+    assert_eq!(lines[0]["notes"][0]["end"], 7);
+    assert!(
+        !lines[0]
+            .as_object()
+            .expect("object")
+            .contains_key("originalText")
+    );
+    lines[0]["tag"] = json!("rules");
+    lines[0]["speaker"] = json!("River");
+    f.library
+        .correct(&f.line, json!({"speaker":"Sam","actor":"Scout"}))?;
+    let remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines,
+    };
+    let proposal = Review::new(f.snapshot()?, &remote, &baseline)?;
+    assert_eq!(proposal.changes.len(), 2);
+    assert!(
+        proposal
+            .changes
+            .iter()
+            .any(|c| c.field_label() == "Speaker" && c.conflict)
+    );
+    assert!(
+        proposal
+            .changes
+            .iter()
+            .any(|c| c.field_label() == "Classification" && !c.conflict)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable local PWQ Server workspace and PWQ_TEST_TOKEN_FILE"]
+fn hosted_sync_roundtrip() -> StorageResult<()> {
+    assert!(std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_some());
+    let f = Fixture::new()?;
+    let url = std::env::var("PWQ_TEST_URL")?;
+    let token = std::fs::read_to_string(std::env::var("PWQ_TEST_TOKEN_FILE")?)?;
+    let workspace_id = Uuid::parse_str(&std::env::var("PWQ_TEST_WORKSPACE")?)?;
+    assert!(url.starts_with("http://127.0.0.1:"));
+    let connect = || Api::new(&url, token.trim().into(), Arc::default()).ok_or_else(invalid);
+    let api = connect()?;
+    let workspace = api
+        .workspaces()?
+        .into_iter()
+        .find(|w| w.id == workspace_id)
+        .ok_or_else(invalid)?;
+    let profile = Profile {
+        url: url.clone(),
+        workspace,
+        root: f.dir.path().to_owned(),
+        campaign: f.campaign,
+        recordings: true,
+    };
+    let mut engine = Engine::new(profile.clone(), api)?;
+    let path = format!("{}/sessions/{}/{}", engine.workspace, f.campaign, f.session);
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    let first = engine.api.get::<Remote>(&path)?;
+    assert_eq!(first.version, 1);
+    assert_eq!(first.lines.len(), 1);
+    let mut second = f.line.clone();
+    second.id = Uuid::new_v4();
+    second.time += 4.;
+    second.text = "Cross it.".into();
+    Feed::open(&f.library, f.session)?.speech(&second, 0.)?;
+    drop(engine);
+    let mut engine = Engine::new(profile, connect()?)?;
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    let second = engine.api.get::<Remote>(&path)?;
+    assert_eq!(second.version, 2);
+    assert_eq!(second.lines.len(), 2);
+    let mut notes = second.lines[0]["notes"].clone();
+    notes[0]["text"] = json!("Look here");
+    notes[0]["colour"] = json!(9);
+    let body = json!({"base":2,"operation_id":Uuid::new_v4(),
+        "changes":[{"id":f.line.id,"speaker":"Alex","tag":"rules","notes":notes}]});
+    let response = engine
+        .api
+        .agent
+        .post(engine.api.request(&format!("{path}/edit"))?)
+        .header("Authorization", engine.api.bearer())
+        .header("Content-Type", "application/json")
+        .send(serde_json::to_vec(&body)?)?;
+    assert_eq!(Api::decode::<Committed>(response)?.version, 3);
+    let Update::Review(mut stale) = engine.cycle(None)? else {
+        panic!("expected edit")
+    };
+    f.library.correct(&f.line, json!({"actor":"Scout"}))?;
+    assert!(stale.resolve(&mut engine, &f.library, true).is_err());
+    let Update::Review(mut proposal) = engine.cycle(None)? else {
+        panic!("expected fresh edit")
+    };
+    proposal.resolve(&mut engine, &f.library, true)?;
+    let local = f.snapshot()?;
+    assert_eq!(local.lines[0]["actor"], "Scout");
+    assert_eq!(local.lines[0]["speaker"], "Alex");
+    assert_eq!(local.lines[0]["tag"], "rules");
+    assert_eq!(local.lines[0]["notes"][0]["text"], "Look here");
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    let merged = engine.api.get::<Remote>(&path)?;
+    assert_eq!(merged.version, 4);
+    assert_eq!(merged.lines[0]["actor"], "Scout");
+    assert_eq!(merged.lines[0]["speaker"], "Alex");
+    let track = f
+        .library
+        .package(f.session)?
+        .join("recording.microphone.wav");
+    std::fs::write(&track, vec![0u8; 4 * 1024 * 1024 + 32])?;
+    for _ in 0..2 {
+        assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    }
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    let tracks: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
+    assert_eq!(tracks[0]["size"], 4 * 1024 * 1024 + 32);
+    std::fs::write(&track, b"updated")?;
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    let replacement: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
+    assert_ne!(tracks[0]["upload_id"], replacement[0]["upload_id"]);
+    archive::move_session(&f.library.folder, f.session, true)?;
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(engine.api.get::<Remote>(&path).is_err());
+    archive::move_session(&f.library.folder, f.session, false)?;
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert_eq!(engine.api.get::<Remote>(&path)?.version, 6);
+    Ok(())
+}

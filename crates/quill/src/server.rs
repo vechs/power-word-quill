@@ -1,0 +1,422 @@
+//! Opt-in replication to a named workspace. All network calls and projections
+//! run on a blocking worker. Only the GPUI writer may apply a reviewed pull.
+use crate::{
+    store::{self, Feed, Settings},
+    sync_archive,
+};
+use quill_core::{StorageResult, archive, campaigns, storage};
+use quill_sync::{Catalog, Session, digest};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap},
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use uuid::Uuid;
+
+mod audio;
+mod review;
+pub(crate) use review::Review;
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Workspace {
+    pub id: Uuid,
+    pub name: String,
+    pub role: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Profile {
+    pub url: String,
+    pub workspace: Workspace,
+    pub campaign: Uuid,
+    pub root: PathBuf,
+    pub recordings: bool,
+}
+
+impl Profile {
+    fn directory(&self) -> StorageResult<PathBuf> {
+        Ok(Settings::path()?
+            .with_file_name("server-sync")
+            .join(digest(self.url.as_bytes()))
+            .join(self.workspace.id.to_string())
+            .join(self.campaign.to_string()))
+    }
+}
+
+pub(crate) fn config_file() -> StorageResult<PathBuf> {
+    Ok(Settings::path()?.with_file_name("server.json"))
+}
+
+pub(crate) use quill_sync::signin::origin;
+pub(crate) fn credential(url: &str) -> String {
+    format!("powerwordquill://server/{}", digest(url.as_bytes()))
+}
+
+pub(crate) struct Api {
+    agent: ureq::Agent,
+    url: String,
+    token: String,
+    stop: Arc<AtomicBool>,
+}
+
+fn invalid() -> io::Error {
+    io::Error::other("Sync unavailable")
+}
+
+impl Api {
+    pub fn new(url: &str, token: String, stop: Arc<AtomicBool>) -> Option<Self> {
+        // Reject unrelated clipboard text before sending anything to this origin.
+        if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        Some(Self {
+            url: origin(url)?,
+            token,
+            stop,
+            agent: ureq::Agent::config_builder()
+                .max_redirects(0)
+                .timeout_global(Some(Duration::from_secs(45)))
+                .build()
+                .new_agent(),
+        })
+    }
+
+    fn request(&self, path: &str) -> io::Result<String> {
+        if self.stop.load(Ordering::Acquire) {
+            return Err(invalid());
+        }
+        Ok(format!("{}/api/v1/{path}", self.url))
+    }
+
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.token)
+    }
+
+    fn decode<T: DeserializeOwned>(
+        mut response: ureq::http::Response<ureq::Body>,
+    ) -> StorageResult<T> {
+        if !response.status().is_success() {
+            return Err(invalid().into());
+        }
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024 * 1024)
+            .read_to_vec()?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    fn get<T: DeserializeOwned>(&self, path: &str) -> StorageResult<T> {
+        Self::decode(
+            self.agent
+                .get(self.request(path)?)
+                .header("Authorization", self.bearer())
+                .call()?,
+        )
+    }
+
+    pub fn workspaces(&self) -> StorageResult<Vec<Workspace>> {
+        self.get("workspaces")
+    }
+
+    fn put(&self, path: &str, data: &Value) -> StorageResult<u64> {
+        let payload = serde_json::to_vec(data)?;
+        if payload.len() > 64 * 1024 * 1024 {
+            return Err(invalid().into());
+        }
+        let response = self
+            .agent
+            .put(self.request(path)?)
+            .header("Authorization", self.bearer())
+            .header("Content-Type", "application/json")
+            .send(&payload)?;
+        Ok(Self::decode::<Committed>(response)?.version)
+    }
+
+    fn delete(&self, path: &str) -> StorageResult<u64> {
+        let response = self
+            .agent
+            .delete(self.request(path)?)
+            .header("Authorization", self.bearer())
+            .call()?;
+        Ok(Self::decode::<Committed>(response)?.version)
+    }
+}
+
+#[derive(Deserialize)]
+struct Committed {
+    version: u64,
+}
+
+#[derive(Deserialize)]
+struct Remote {
+    version: u64,
+    campaign_id: Uuid,
+    id: Uuid,
+    lines: Vec<Value>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Head {
+    version: u64,
+    revision: String,
+    deleted: bool,
+}
+
+// Per-session, outside the archive. Persist only fingerprints and operation
+// identities. The authoritative desktop journal itself is the offline queue.
+#[derive(Default, Serialize, Deserialize)]
+struct Baseline {
+    rows: Vec<review::Row>,
+    pending: Option<(String, Uuid)>,
+}
+
+fn stamp(value: &impl Serialize) -> StorageResult<String> {
+    Ok(digest(&serde_json::to_vec(value)?))
+}
+
+fn splice(previous: &[review::Row], current: &[review::Row]) -> (usize, usize) {
+    let prefix = previous
+        .iter()
+        .zip(current)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let suffix = previous[prefix..]
+        .iter()
+        .rev()
+        .zip(current[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (prefix, suffix)
+}
+
+pub(crate) struct Engine {
+    profile: Profile,
+    api: Api,
+    source: Arc<dyn quill_sync::Library>,
+    live: Arc<Mutex<Option<(Uuid, Uuid)>>>,
+    heads: BTreeMap<Uuid, Head>,
+    dir: PathBuf,
+    workspace: String,
+}
+
+pub(crate) enum Update {
+    Idle,
+    Missing,
+    AudioConflict,
+    Uploaded,
+    Review(Box<Review>),
+}
+
+impl Engine {
+    pub fn new(profile: Profile, api: Api) -> StorageResult<Self> {
+        if profile.url != api.url || profile.workspace.role != "owner" {
+            return Err(invalid().into());
+        }
+        let dir = profile.directory()?;
+        let heads = store::read(&dir.join("heads.json"))?.unwrap_or_default();
+        let live = Arc::new(Mutex::new(None));
+        let source = sync_archive::library(profile.root.clone(), Arc::clone(&live));
+        let workspace = format!("workspaces/{}", profile.workspace.id);
+        Ok(Self {
+            profile,
+            api,
+            source,
+            live,
+            heads,
+            dir,
+            workspace,
+        })
+    }
+
+    pub fn cycle(&mut self, live: Option<(Uuid, Uuid)>) -> StorageResult<Update> {
+        *self.live.lock().map_err(|_| invalid())? = live;
+        let campaign = self.profile.campaign;
+        let folder = campaigns::load(&self.profile.root)?
+            .into_iter()
+            .find(|c| c.id == campaign)
+            .ok_or_else(invalid)?;
+        let storage = store::Library {
+            folder: self.profile.root.join(folder.name).join(".callnotes"),
+        };
+        let mut local = self.source.catalog()?;
+        let cid = campaign.to_string();
+        local.sessions.retain(|s| s.campaign_id == cid);
+        local.references.retain(|r| r.campaign_id == cid);
+        let remote: Catalog = self.api.get(&format!("{}/catalog", self.workspace))?;
+        let versions = remote
+            .sessions
+            .iter()
+            .filter(|s| s.campaign_id == cid)
+            .map(|s| Ok((s.id.as_str(), s.revision.parse::<u64>()?)))
+            .collect::<StorageResult<HashMap<_, _>>>()?;
+        let mut sessions = BTreeMap::new();
+        for session in &local.sessions {
+            let sid = Uuid::parse_str(session.id.split_once('/').ok_or_else(invalid)?.1)?;
+            sessions.insert(sid, session);
+        }
+        // A disconnected drive or missing directory must never delete a library.
+        // Only mirror a positive Bin marker for our own acknowledged publications.
+        for (&sid, head) in &self.heads {
+            if !head.deleted
+                && !sessions.contains_key(&sid)
+                && archive::package(&storage.folder.join("Bin"), sid).is_dir()
+            {
+                let path = format!(
+                    "{}/sessions/{campaign}/{sid}?base={}",
+                    self.workspace, head.version
+                );
+                let version = self.api.delete(&path)?;
+                self.checkpoint(
+                    sid,
+                    Head {
+                        version,
+                        deleted: true,
+                        ..Default::default()
+                    },
+                    &Baseline::default(),
+                )?;
+                return Ok(Update::Uploaded);
+            }
+        }
+        let mut missing = false;
+        let refs = stamp(&local.references)?;
+        for session in &local.sessions {
+            let sid = Uuid::parse_str(session.id.split_once('/').ok_or_else(invalid)?.1)?;
+            let revision = stamp(&(session, &refs))?;
+            let known = self.heads.get(&sid);
+            let base = known.map_or(0, |h| h.version);
+            let version = versions.get(session.id.as_str()).copied();
+            // A remotely deleted or newly restricted session must not reappear
+            // due to an unrelated local edit or a changed network address.
+            if version.is_none() && known.is_some_and(|h| !h.deleted) {
+                missing = true;
+                continue;
+            }
+            if known.is_some_and(|h| h.revision == revision) && version == Some(base) {
+                continue;
+            }
+            let path = self.dir.join(format!("{sid}.json"));
+            let mut baseline = store::read::<Baseline>(&path)?.unwrap_or_default();
+            let snapshot = review::Snapshot::read(&storage, sid, session)?;
+            let rows = review::rows(&snapshot.lines)?;
+            if version.is_some_and(|v| v != base) {
+                let remote: Remote = self
+                    .api
+                    .get(&format!("{}/sessions/{campaign}/{sid}", self.workspace))?;
+                if remote.id != sid
+                    || remote.campaign_id != campaign
+                    || Some(remote.version) != version
+                {
+                    return Err(invalid().into());
+                }
+                let original = review::rows(&remote.lines)?;
+                if original != rows {
+                    let proposal = Review::new(snapshot, &remote, &baseline.rows)?;
+                    if !proposal.changes.is_empty() || proposal.structural {
+                        return Ok(Update::Review(Box::new(proposal)));
+                    }
+                }
+                // Lost acknowledgement or changes already merged locally.
+                self.acknowledge(sid, remote.version, original)?;
+                return Ok(Update::Uploaded);
+            }
+            if known.is_some_and(|h| h.revision.is_empty() && !h.deleted) && rows == baseline.rows {
+                // The user accepted all incoming edits. Map our fresh file stamp
+                // to the same server version without bouncing edits back.
+                self.checkpoint(
+                    sid,
+                    Head {
+                        version: base,
+                        revision,
+                        deleted: false,
+                    },
+                    &baseline,
+                )?;
+                return Ok(Update::Uploaded);
+            }
+            let (prefix, suffix) = splice(&baseline.rows, &rows);
+            let mut payload = json!({
+                "campaign_id":campaign,"campaign":session.campaign,"id":sid,
+                "name":session.name,"live":session.live,"revision":revision,"base":base,
+                "lines":snapshot.lines[prefix..rows.len()-suffix],"references":local.references
+            });
+            if prefix + suffix != 0 {
+                payload["prefix"] = json!(prefix);
+                payload["suffix"] = json!(suffix);
+            }
+            let hash = stamp(&payload)?;
+            let operation = baseline
+                .pending
+                .as_ref()
+                .filter(|(h, _)| *h == hash)
+                .map_or_else(Uuid::new_v4, |(_, id)| *id);
+            baseline.pending = Some((hash, operation));
+            store::write(&path, &baseline)?;
+            payload["operation_id"] = json!(operation);
+            snapshot.verify(&storage)?;
+            let version = self
+                .api
+                .put(&format!("{}/publish", self.workspace), &payload)?;
+            self.checkpoint(
+                sid,
+                Head {
+                    version,
+                    revision,
+                    deleted: false,
+                },
+                &Baseline {
+                    rows,
+                    pending: None,
+                },
+            )?;
+            return Ok(Update::Uploaded);
+        }
+        if self.profile.recordings
+            && let update = audio::step(self, &storage, &sessions, &versions)?
+            && !matches!(update, Update::Idle)
+        {
+            return Ok(update);
+        }
+        Ok(if missing {
+            Update::Missing
+        } else {
+            Update::Idle
+        })
+    }
+
+    fn acknowledge(
+        &mut self,
+        sid: Uuid,
+        version: u64,
+        rows: Vec<review::Row>,
+    ) -> StorageResult<()> {
+        self.checkpoint(
+            sid,
+            Head {
+                version,
+                ..Default::default()
+            },
+            &Baseline {
+                rows,
+                pending: None,
+            },
+        )
+    }
+
+    fn checkpoint(&mut self, sid: Uuid, head: Head, baseline: &Baseline) -> StorageResult<()> {
+        store::write(&self.dir.join(format!("{sid}.json")), baseline)?;
+        self.heads.insert(sid, head);
+        store::write(&self.dir.join("heads.json"), &self.heads)
+    }
+}
+
+#[cfg(test)]
+mod tests;

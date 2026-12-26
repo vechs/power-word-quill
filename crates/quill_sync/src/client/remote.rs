@@ -1,0 +1,591 @@
+//! Server mode has a separate encrypted cache and credentials from Local Sync.
+//! Only the user-selected HTTPS origin can receive a device token. Service
+//! discovery and desktop pairing are deliberately unavailable on this client.
+use super::*;
+use std::net::ToSocketAddrs;
+use tungstenite::Message;
+use url::Url;
+use uuid::Uuid;
+
+#[derive(Deserialize, Serialize)]
+struct Account {
+    origin: String,
+    token: String,
+    workspace: Workspace,
+}
+
+#[derive(Deserialize)]
+struct Transcript {
+    campaign_id: String,
+    id: String,
+    version: u64,
+    lines: Vec<Line>,
+}
+
+fn uuid(id: &str) -> bool {
+    Uuid::try_parse(id).is_ok_and(|u| u.to_string() == id)
+}
+
+fn origin(input: &str) -> io::Result<String> {
+    let url = Url::parse(input.trim()).map_err(|_| invalid())?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.host().is_none()
+    {
+        return Err(invalid());
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        .https_only(true)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(provider())
+                .build(),
+        )
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .into()
+}
+
+fn fetch<T: serde::de::DeserializeOwned>(
+    http: &ureq::Agent,
+    origin: &str,
+    token: &str,
+    path: &str,
+) -> io::Result<T> {
+    let mut response = http
+        .get(format!("{origin}/api/v1/{path}"))
+        .header("Authorization", format!("Bearer {token}"))
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::StatusCode(401 | 403) => io::ErrorKind::PermissionDenied.into(),
+            _ => invalid(),
+        })?;
+    if !response.status().is_success() {
+        return Err(invalid());
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(64 << 20)
+        .read_to_vec()
+        .map_err(|_| invalid())?;
+    serde_json::from_slice(&bytes).map_err(|_| invalid())
+}
+
+impl Account {
+    fn read<T: serde::de::DeserializeOwned>(
+        &self,
+        http: &ureq::Agent,
+        resource: &str,
+    ) -> io::Result<T> {
+        fetch(
+            http,
+            &self.origin,
+            &self.token,
+            &format!("workspaces/{}/{resource}", self.workspace.id),
+        )
+    }
+
+    fn listen(&self) -> io::Result<Socket> {
+        let url = Url::parse(&self.origin).map_err(|_| invalid())?;
+        let name = url.host_str().ok_or_else(invalid)?.trim_matches(['[', ']']);
+        let stream = (name, url.port_or_known_default().ok_or_else(invalid)?)
+            .to_socket_addrs()?
+            .take(4)
+            .find_map(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(3)).ok())
+            .ok_or_else(invalid)?;
+        configure(&stream)?;
+        let config = ClientConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|_| invalid())?
+            .with_root_certificates(RootCertStore::from_iter(
+                webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
+            ))
+            .with_no_client_auth();
+        let tls = StreamOwned::new(
+            ClientConnection::new(
+                Arc::new(config),
+                name.to_owned().try_into().map_err(|_| invalid())?,
+            )
+            .map_err(|_| invalid())?,
+            stream,
+        );
+        let address = format!("wss://{}/api/v1/events", &self.origin["https://".len()..]);
+        let (mut socket, _) =
+            tungstenite::client::client_with_config(address, tls, Some(settings(65536)))
+                .map_err(|_| invalid())?;
+        socket
+            .send(Message::text(
+                serde_json::json!({
+                    "token": self.token, "wid": self.workspace.id
+                })
+                .to_string(),
+            ))
+            .map_err(|_| invalid())?;
+        socket.get_mut().sock.set_read_timeout(Some(TICK))?;
+        Ok(socket)
+    }
+}
+
+impl Client {
+    /// Start an independent PWQ Server reader. It never changes the LAN pairing.
+    /// # Errors
+    /// Returns an error for an inaccessible cache, invalid key or thread failure.
+    pub fn start_server(directory: &Path, key: [u8; 32]) -> io::Result<Self> {
+        let remote = Remote::restore(directory, &key)?;
+        let state = Arc::clone(&remote.reader.output);
+        let (actions, rx) = mpsc::channel();
+        thread::Builder::new()
+            .name("pwq-server-reader".into())
+            .spawn(move || remote.run(&rx))?;
+        Ok(Self { actions, state })
+    }
+
+    /// Show the connection progress while a native login is pending.
+    pub fn signing_in(&self) {
+        let _ = self.actions.send(Action::SigningIn);
+    }
+
+    /// Approve a scanned desktop request after the user compares both displays.
+    pub fn approve_desktop(&self, payload: String) {
+        let _ = self.actions.send(Action::Approve(payload));
+    }
+
+    /// Validate the device token and show the workspaces it can read.
+    pub fn sign_in(&self, origin: String, token: String) {
+        let _ = self.actions.send(Action::Login(origin, token));
+    }
+
+    /// Select one workspace from the authenticated list and persist its session.
+    pub fn select_workspace(&self, id: &str) {
+        let _ = self.actions.send(Action::Workspace(id.into()));
+    }
+}
+
+struct Remote {
+    reader: Worker,
+    http: ureq::Agent,
+    account: Option<Account>,
+    pending: Option<(String, String)>,
+    socket: Option<Socket>,
+    refresh: Instant,
+    heard: Instant,
+}
+
+impl Remote {
+    fn restore(directory: &Path, key: &[u8; 32]) -> io::Result<Self> {
+        // The same platform key protects both readers. Separate the server
+        // encryption domain so a copied index can never be read as a LAN index.
+        let master = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key);
+        let server = ring::hmac::sign(&master, b"pwq-reader-v1/server");
+        let key = server.as_ref().try_into().map_err(|_| invalid())?;
+        let cache = Cache::new(&directory.join("server"), &key)?;
+        let account: Option<Account> = cache.read("account")?;
+        let mut ui = ClientState::default();
+        let mut index = Index::default();
+        if let Some(saved) = &account {
+            if origin(&saved.origin)? != saved.origin || !uuid(&saved.workspace.id) {
+                return Err(invalid());
+            }
+            ui.paired = true;
+            ui.workspace = Some(saved.workspace.clone());
+            index = cache.read("index")?.unwrap_or_default();
+            ui.catalog = index.catalog.clone();
+            if let Some(c) = &ui.catalog {
+                if c.id != saved.workspace.id {
+                    return Err(invalid());
+                }
+                ui.cached = cache.retain(c)?;
+            }
+        }
+        let state = Arc::new(Mutex::new(Arc::new(ui.clone())));
+        let worker = Worker {
+            cache,
+            index,
+            pair: None,
+            ui,
+            output: state,
+            network: Network::default(),
+            saved: Saved::default(),
+            update: None,
+        };
+        Ok(Self {
+            reader: worker,
+            http: agent(),
+            account,
+            pending: None,
+            socket: None,
+            refresh: Instant::now(),
+            heard: Instant::now(),
+        })
+    }
+
+    fn run(mut self, rx: &mpsc::Receiver<Action>) {
+        loop {
+            let online = self.account.is_some() && self.reader.network.active;
+            let timeout = if !online {
+                Duration::from_secs(60)
+            } else if self.socket.is_some() {
+                Duration::ZERO
+            } else {
+                self.refresh.saturating_duration_since(Instant::now())
+            };
+            let result = match rx.recv_timeout(timeout) {
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Ok(action) => self.action(action),
+                Err(mpsc::RecvTimeoutError::Timeout) if online => self.tick(),
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            };
+            if let Err(error) = result {
+                self.socket = None;
+                self.refresh = Instant::now() + Duration::from_secs(6);
+                self.reader.ui.loading = false;
+                if self.reader.ui.status != Status::StorageError {
+                    if error.kind() == io::ErrorKind::PermissionDenied && self.account.is_some() {
+                        // Do not mistake a transient connection failure for revocation.
+                        if self.action(Action::Forget).is_ok()
+                            && self.reader.ui.status != Status::StorageError
+                        {
+                            self.reader.ui.status = Status::PairingFailed;
+                        }
+                    } else {
+                        self.reader.ui.status = if self.account.is_some() {
+                            Status::Offline
+                        } else {
+                            Status::PairingFailed
+                        };
+                    }
+                }
+            }
+            self.reader.publish();
+        }
+    }
+
+    fn action(&mut self, action: Action) -> io::Result<()> {
+        match action {
+            Action::SigningIn if self.account.is_none() => {
+                self.reader.ui.status = Status::Connecting;
+            }
+            Action::Approve(payload) => {
+                if let Some(account) = &self.account {
+                    self.reader.ui.approved_desktop = None;
+                    self.reader.publish();
+                    self.reader.ui.approved_desktop =
+                        Some(signin::approve(&account.origin, &account.token, &payload).is_ok());
+                }
+            }
+            Action::Login(input, token) if self.account.is_none() => {
+                self.reader.ui.status = Status::Connecting;
+                self.reader.ui.workspaces.clear();
+                self.reader.publish();
+                self.pending = None;
+                let origin = origin(&input)?;
+                if token.is_empty()
+                    || token.len() > 4096
+                    || !token.bytes().all(|b| b.is_ascii_graphic())
+                {
+                    return Err(invalid());
+                }
+                let options: Vec<Workspace> = fetch(&self.http, &origin, &token, "workspaces")?;
+                if options.is_empty() || options.iter().any(|w| !uuid(&w.id)) {
+                    return Err(invalid());
+                }
+                self.pending = Some((origin, token));
+                self.reader.ui.workspaces = options;
+                self.reader.ui.status = Status::Connected;
+            }
+            Action::Workspace(id) if self.account.is_none() => {
+                let workspace = self
+                    .reader
+                    .ui
+                    .workspaces
+                    .iter()
+                    .find(|w| w.id == id)
+                    .ok_or_else(invalid)?
+                    .clone();
+                let (origin, token) = self.pending.take().ok_or_else(invalid)?;
+                let account = Account {
+                    origin,
+                    token,
+                    workspace,
+                };
+                self.reader.ui.workspaces.clear();
+                self.reader
+                    .cache
+                    .clear()
+                    .and_then(|_| self.reader.cache.write("account", &account))
+                    .inspect_err(|_| self.reader.ui.status = Status::StorageError)?;
+                self.reader.ui.workspace = Some(account.workspace.clone());
+                self.reader.ui.paired = true;
+                self.reader.ui.status = Status::Connecting;
+                self.account = Some(account);
+                self.refresh = Instant::now();
+            }
+            Action::Forget => {
+                self.reader.ui.approved_desktop = None;
+                self.http = agent();
+                let previous = self
+                    .account
+                    .take()
+                    .map(|a| (a.origin, a.token))
+                    .or_else(|| self.pending.take());
+                if let Some((base, token)) = previous {
+                    thread::spawn(move || {
+                        let _ = signin::logout(&base, &token);
+                    });
+                }
+                self.pending = None;
+                self.socket = None;
+                self.reader.action(Action::Forget)?;
+            }
+            Action::Active(active) => {
+                if !active {
+                    self.socket = None;
+                }
+                self.reader.action(Action::Active(active))?;
+                self.refresh = Instant::now();
+            }
+            Action::Open(id) => {
+                self.reader.action(Action::Open(id))?;
+                self.reader.ui.loading =
+                    self.reader.ui.session.is_some() && self.reader.saved.revision.is_empty();
+                self.refresh = Instant::now();
+            }
+            Action::Colour(..) => self.reader.action(action)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn tick(&mut self) -> io::Result<()> {
+        if Instant::now() < self.refresh {
+            let Some(ws) = &mut self.socket else {
+                return Ok(());
+            };
+            match read_json::<serde_json::Value>(ws, true)? {
+                Received::Idle if self.heard.elapsed() > Duration::from_secs(50) => {
+                    return Err(invalid());
+                }
+                Received::Idle => return Ok(()),
+                Received::Heartbeat => {
+                    self.heard = Instant::now();
+                    return Ok(());
+                }
+                Received::Data(event) => {
+                    self.heard = Instant::now();
+                    if event["type"] != "changed" {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        let account = self.account.as_ref().ok_or_else(invalid)?;
+        let catalog: Catalog = account.read(&self.http, "catalog")?;
+        if catalog.id != account.workspace.id {
+            return Err(invalid());
+        }
+        self.reader
+            .receive(Ok(Received::Data(Event::Catalog(catalog))))?;
+        if let Some(id) = self.reader.ui.session.clone()
+            && let Some(entry) = self
+                .reader
+                .ui
+                .catalog
+                .as_ref()
+                .and_then(|c| c.sessions.iter().find(|s| s.id == id))
+            && entry.revision != self.reader.saved.revision
+        {
+            let (cid, sid) = id.split_once('/').ok_or_else(invalid)?;
+            if !uuid(cid) || !uuid(sid) || cid != entry.campaign_id {
+                return Err(invalid());
+            }
+            let doc: Transcript = account.read(&self.http, &format!("sessions/{id}"))?;
+            if doc.id != sid || doc.campaign_id != cid {
+                return Err(invalid());
+            }
+            self.reader.receive(Ok(Received::Data(Event::Begin {
+                session: id,
+                base: None,
+                prefix: 0,
+                suffix: 0,
+            })))?;
+            self.reader
+                .receive(Ok(Received::Data(Event::Rows(doc.lines))))?;
+            self.reader
+                .receive(Ok(Received::Data(Event::Commit(doc.version.to_string()))))?;
+        }
+        self.reader.ui.loading = false;
+        self.reader.publish();
+        // HTTP recovery also covers a reverse proxy without WebSocket support.
+        if self.socket.is_none() {
+            self.socket = account.listen().ok();
+            self.heard = Instant::now();
+        }
+        self.refresh =
+            Instant::now() + Duration::from_secs(if self.socket.is_some() { 120 } else { 15 });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+    };
+
+    #[test]
+    fn requires_a_bare_https_origin() {
+        assert_eq!(
+            origin("https://EXAMPLE.org:8443/").expect("origin"),
+            "https://example.org:8443"
+        );
+        for url in [
+            "http://example.org",
+            "https://token@example.org",
+            "https://example.org/private",
+            "https://example.org?x",
+            "https://example.org#x",
+        ] {
+            assert!(origin(url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn encrypted_download_survives_offline_restart_and_stays_separate_from_lan() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().expect("cache");
+        let key = [23; 32];
+        let lan = Cache::new(dir.path(), &key).expect("LAN");
+        lan.write("index", &"paired").expect("paired");
+        let mut server = Remote::restore(dir.path(), &key).expect("server");
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).expect("fixture");
+        let trusted = ureq::tls::Certificate::from_der(cert.cert.der()).to_owned();
+        server.http = ureq::Agent::config_builder()
+            .proxy(None)
+            .timeout_global(Some(Duration::from_secs(5)))
+            .tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .unversioned_rustls_crypto_provider(provider())
+                    .root_certs(ureq::tls::RootCerts::Specific(Arc::new(vec![trusted])))
+                    .build(),
+            )
+            .build()
+            .into();
+        let config = rustls::ServerConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.cert.der().clone()],
+                rustls::pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der())
+                    .into(),
+            )
+            .expect("TLS");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("local HTTPS");
+        let base = format!("https://{}", listener.local_addr().expect("address"));
+        let wid = "00000000-0000-4000-8000-000000000001";
+        let cid = "00000000-0000-4000-8000-000000000002";
+        let sid = "00000000-0000-4000-8000-000000000003";
+        let session = format!("{cid}/{sid}");
+        let catalog = json!({"id":wid,"name":"Example","references":[],"sessions":[{
+            "campaign_id":cid,"campaign":"Demo","id":session,"name":"One","revision":"2","live":false
+        }]});
+        let snapshot = json!({"campaign_id":cid,"id":sid,"version":2,"lines":[{
+            "id":"abc","time":"10:33","speaker":"Sky","text":"Private words","tag":"ic",
+            "notes":[{"id":"abc","text":"Note","colour":4}]
+        }]});
+        let mut newer = catalog.clone();
+        newer["sessions"][0]["revision"] = json!("3");
+        let mut corrected = snapshot.clone();
+        corrected["version"] = json!(3);
+        corrected["lines"][0]["text"] = json!("Corrected");
+        let fixture = thread::spawn(move || {
+            let config = Arc::new(config);
+            for (path, data) in [
+                (
+                    "workspaces".into(),
+                    json!([{"id":wid,"name":"Example","role":"player"}]),
+                ),
+                (format!("workspaces/{wid}/catalog"), catalog),
+                (format!("workspaces/{wid}/sessions/{cid}/{sid}"), snapshot),
+                (String::new(), json!(null)),
+                (format!("workspaces/{wid}/catalog"), newer),
+                (format!("workspaces/{wid}/sessions/{cid}/{sid}"), corrected),
+            ] {
+                let (tcp, _) = listener.accept().expect("request");
+                if path.is_empty() {
+                    // Simulate an HTTP reverse proxy without WebSocket upgrades.
+                    continue;
+                }
+                configure(&tcp).expect("timeouts");
+                let tls = rustls::ServerConnection::new(Arc::clone(&config)).expect("handshake");
+                let mut stream = StreamOwned::new(tls, tcp);
+                let mut req = BufReader::new(&mut stream);
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") {
+                    assert!(req.read_line(&mut head).expect("GET") > 0);
+                }
+                assert!(head.starts_with(&format!("GET /api/v1/{path} ")));
+                assert!(
+                    head.to_lowercase()
+                        .contains("authorization: bearer fixture-token\r\n")
+                );
+                let data = data.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{data}",
+                    data.len()
+                )
+                .expect("respond");
+            }
+        });
+        server
+            .action(Action::Login(base, "fixture-token".into()))
+            .expect("login");
+        server
+            .action(Action::Workspace(wid.into()))
+            .expect("select");
+        server.reader.ui.session = Some(session.clone());
+        server.tick().expect("download");
+        let http = server.http.clone();
+        server
+            .action(Action::Colour("abc".into(), 7))
+            .expect("override");
+        drop(server);
+        let files = dir.path().join("server/pwq-reader-v1");
+        for file in fs::read_dir(&files).expect("cache files") {
+            let bytes = fs::read(file.expect("file").path()).expect("contents");
+            let data = String::from_utf8_lossy(&bytes);
+            assert!(!data.contains("Private words") && !data.contains("fixture-token"));
+        }
+        let mut restored = Remote::restore(dir.path(), &key).expect("offline restart");
+        restored.action(Action::Open(Some(session))).expect("open");
+        assert_eq!(restored.reader.ui.lines[0].notes[0].colour, 7);
+        assert_eq!(restored.reader.ui.lines[0].text, "Private words");
+        restored.http = http;
+        restored.action(Action::Active(true)).expect("resume");
+        restored.tick().expect("refresh");
+        fixture.join().expect("local fixture");
+        assert_eq!(restored.reader.ui.lines[0].text, "Corrected");
+        assert_eq!(restored.reader.ui.lines[0].notes[0].colour, 7);
+        restored.action(Action::Forget).expect("forget");
+        assert!(restored.reader.ui.lines.is_empty());
+        assert_eq!(fs::read_dir(files).expect("cleared").count(), 0);
+        assert_eq!(
+            lan.read::<String>("index").expect("LAN").as_deref(),
+            Some("paired")
+        );
+    }
+}

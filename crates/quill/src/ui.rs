@@ -31,6 +31,7 @@ mod review_scan;
 mod revisions;
 mod room;
 mod selection;
+mod server;
 mod settings;
 mod shortcuts;
 mod waveform;
@@ -97,6 +98,7 @@ enum Page {
 
 #[derive(Clone, PartialEq, Eq)]
 enum Menu {
+    ServerDestination,
     Seat(usize),
     RoomInput,
     NoteColour(Uuid, Uuid),
@@ -365,6 +367,7 @@ pub struct Desktop {
     settings: Settings,
     web_share: Option<exports::WebShare>,
     connected: connected::Devices,
+    server: server::Panel,
     assistant: assistant::Panel,
     chapters: chapters::Chapters,
     campaigns: Vec<Campaign>,
@@ -637,6 +640,7 @@ impl Desktop {
             settings,
             web_share: None,
             connected: Default::default(),
+            server: server::Panel::new(cx),
             assistant: assistant::Panel::new(cx),
             chapters: Default::default(),
             campaigns: Vec::new(),
@@ -727,6 +731,7 @@ impl Desktop {
                             view.poll_suggestions(cx);
                             view.poll_vault(cx);
                             view.poll_pairing(cx);
+                            view.poll_server(cx);
                         })
                         .is_err()
                     {
@@ -741,6 +746,7 @@ impl Desktop {
         })
         .detach();
         this.load_campaigns(cx);
+        this.resume_server(cx);
         this.refresh_sources(cx);
         #[cfg(target_os = "macos")]
         this.request_permissions(_window, cx);
@@ -5237,6 +5243,17 @@ impl Render for Desktop {
                                     .when(self.connected.running(), |row| {
                                         row.child(
                                             button("sharing-devices", tr("Device sharing on"))
+                                                .py_0()
+                                                .text_size(px(12.))
+                                                .text_color(color(ACCENT))
+                                                .on_click(cx.listener(|v, _, _, cx| {
+                                                    v.settings_at(SettingsPage::Devices, cx);
+                                                })),
+                                        )
+                                    })
+                                    .when_some(self.server.badge(), |row, badge| {
+                                        row.child(
+                                            button("server-badge", badge)
                                                 .py_0()
                                                 .text_size(px(12.))
                                                 .text_color(color(ACCENT))

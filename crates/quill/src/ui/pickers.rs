@@ -1416,6 +1416,14 @@ impl Desktop {
                     );
                 }
             }
+            Menu::ServerDestination => {
+                for (custom, name) in [(false, "PWQ Cloud"), (true, tr("Self-hosted"))] {
+                    choices.push(
+                        Choice::new(name, move |v, _, cx| v.server.destination(custom, cx))
+                            .current(self.server.custom == custom),
+                    );
+                }
+            }
             Menu::Language => {
                 let Some(Dialog::Settings { draft, .. }) = &self.dialog else {
                     return choices;

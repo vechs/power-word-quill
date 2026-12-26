@@ -47,7 +47,7 @@ struct Invitation {
     copied: bool,
 }
 
-fn pairing_qr(qr: &Rc<QrCode>) -> impl IntoElement {
+pub(super) fn pairing_qr(qr: &Rc<QrCode>) -> impl IntoElement {
     // Four-module quiet zone on every edge. Paint from memory in black
     // and white even for custom themes. Never put secrets in the image cache.
     let qr = Rc::clone(qr);
@@ -169,7 +169,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn showing_devices(&self) -> bool {
+    pub(super) fn showing_devices(&self) -> bool {
         matches!(
             self.dialog,
             Some(Dialog::Settings {
@@ -346,7 +346,7 @@ impl Desktop {
             })
             .when(enabled && self.connected.host.is_none(), |d| d.child(
                  button("retry-sharing", tr("Retry sharing")).on_click(cx.listener(|v, _, _, cx| v.toggle_sharing(true, cx)))));
-        form.child(sharing).child(setting_group(tr("Paired devices"))
+        form.child(sharing).child(self.server_settings(cx)).child(setting_group(tr("Paired devices"))
             .when(self.connected.trusted.is_empty(), |d| d.child(label(tr("No devices paired"))))
             .children(self.connected.trusted.iter().enumerate().map(|(index, device)| {
                 let key = device.id.clone();

@@ -1,0 +1,353 @@
+//! Native PWQ authentication, separate from the LAN pairing protocol.
+use crate::wire::provider;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use ring::rand::{SecureRandom, SystemRandom};
+use serde_json::{Value, json};
+use std::{
+    io::{self, Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+use url::Url;
+use uuid::Uuid;
+
+/// Default destination. No requests are made until the user signs in.
+pub const CLOUD: &str = "https://cloud.pwq.app";
+
+fn failure() -> io::Error {
+    io::Error::other("Sign-in unsuccessful")
+}
+
+/// Accept HTTPS origins. Cleartext is restricted to local desktop testing.
+pub fn origin(input: &str) -> Option<String> {
+    let url = Url::parse(input.trim()).ok()?;
+    let local = !cfg!(target_os = "android")
+        && matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
+    if !(url.scheme() == "https" || (local && url.scheme() == "http"))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.host().is_none()
+    {
+        return None;
+    }
+    Some(url.origin().ascii_serialization())
+}
+
+fn post(base: &str, route: &str, body: &Value, bearer: Option<&str>) -> io::Result<Value> {
+    let base = origin(base).ok_or_else(failure)?;
+    let http = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(provider())
+                .build(),
+        )
+        .timeout_global(Some(Duration::from_secs(16)))
+        .build()
+        .new_agent();
+    let mut req = http
+        .post(format!("{base}/api/v1/{route}"))
+        .header("Content-Type", "application/json");
+    if let Some(token) = bearer {
+        req = req.header("Authorization", format!("Bearer {token}"));
+    }
+    let mut res = req.send(serde_json::to_vec(body)?).map_err(|_| failure())?;
+    if !res.status().is_success() {
+        return Err(failure());
+    }
+    if res.status().as_u16() == 204 {
+        return Ok(Value::Null);
+    }
+    let bytes = res
+        .body_mut()
+        .with_config()
+        .limit(8192)
+        .read_to_vec()
+        .map_err(|_| failure())?;
+    serde_json::from_slice(&bytes).map_err(|_| failure())
+}
+
+fn token(response: &Value) -> io::Result<String> {
+    response["token"]
+        .as_str()
+        .filter(|s| hex(s))
+        .map(str::to_owned)
+        .ok_or_else(failure)
+}
+fn hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn random() -> io::Result<String> {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| failure())?;
+    Ok(B64.encode(bytes))
+}
+fn challenge(verifier: &str) -> String {
+    B64.encode(ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes()).as_ref())
+}
+fn platform() -> &'static str {
+    if cfg!(target_os = "android") {
+        "android"
+    } else {
+        "desktop"
+    }
+}
+
+/// Exchange a password once for a revocable device credential.
+/// # Errors
+/// Fails for an invalid origin, rejected credentials or unavailable server.
+pub fn password(base: &str, username: &str, password: &str) -> io::Result<String> {
+    token(&post(
+        base,
+        "native/password",
+        &json!({"username":username,"password":password,"platform":platform()}),
+        None,
+    )?)
+}
+
+/// Discard a temporary device when a new sign-in is abandoned.
+/// # Errors
+/// Returns an error when the server cannot confirm revocation.
+pub fn logout(base: &str, token: &str) -> io::Result<()> {
+    post(base, "logout", &Value::Null, Some(token)).map(|_| ())
+}
+
+/// One pending system browser authentication. Contains private verifier material.
+pub struct Browser {
+    listener: TcpListener,
+    base: String,
+    state: String,
+    verifier: String,
+}
+impl std::fmt::Debug for Browser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Browser").finish_non_exhaustive()
+    }
+}
+impl Browser {
+    /// Reserve a private loopback callback until the user returns or cancels.
+    /// # Errors
+    /// Fails on invalid addresses, unavailable entropy or network resources.
+    pub fn new(input: &str) -> io::Result<(Self, String)> {
+        let base = origin(input).ok_or_else(failure)?;
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        listener.set_nonblocking(true)?;
+        let port = listener.local_addr()?.port();
+        let state = random()?;
+        let verifier = random()?;
+        let url = format!(
+            "{base}/api/v1/oauth/choose?port={port}&state={state}&challenge={}&platform={}",
+            challenge(&verifier),
+            platform()
+        );
+        Ok((
+            Self {
+                listener,
+                base,
+                state,
+                verifier,
+            },
+            url,
+        ))
+    }
+
+    /// Wait on a background thread and exchange a single bound callback.
+    /// # Errors
+    /// Returns an error on expiry, cancellation, or an unsuccessful exchange.
+    pub fn wait(self, cancel: &AtomicBool) -> io::Result<String> {
+        let deadline = Instant::now() + Duration::from_secs(300);
+        while !cancel.load(Ordering::Acquire) && Instant::now() < deadline {
+            match self.listener.accept() {
+                Ok((mut stream, _)) => {
+                    let code = self.callback(&mut stream);
+                    let Some(code) = code else {
+                        reply(&mut stream, "400 Bad Request", "Invalid sign-in callback.");
+                        continue;
+                    };
+                    if cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let result = post(
+                        &self.base,
+                        "native/exchange",
+                        &json!({"method":"oauth","code":code,"verifier":self.verifier}),
+                        None,
+                    )
+                    .and_then(|v| token(&v));
+                    reply(
+                        &mut stream,
+                        "200 OK",
+                        if result.is_ok() {
+                            "Signed in. Return to Power Word Quill."
+                        } else {
+                            "Sign-in failed. Please try again."
+                        },
+                    );
+                    return result;
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(80))
+                }
+                Err(_) => return Err(failure()),
+            }
+        }
+        Err(failure())
+    }
+
+    fn callback(&self, stream: &mut TcpStream) -> Option<String> {
+        stream.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+        let mut buf = [0u8; 8192];
+        let mut n = 0;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !buf[..n].windows(4).any(|v| v == b"\r\n\r\n") {
+            let count = stream.read(&mut buf[n..]).ok()?;
+            if count == 0 || Instant::now() > deadline {
+                return None;
+            }
+            n += count;
+        }
+        let mut lines = std::str::from_utf8(&buf[..n]).ok()?.lines();
+        let path = lines
+            .next()?
+            .strip_prefix("GET /pwq/callback?")?
+            .strip_suffix(" HTTP/1.1")?;
+        let expected = self.listener.local_addr().ok()?.to_string();
+        let mut hosts = lines
+            .take_while(|s| !s.is_empty())
+            .filter_map(|s| s.split_once(':'))
+            .filter(|(k, _)| k.eq_ignore_ascii_case("host"));
+        if hosts.next()?.1.trim() != expected || hosts.next().is_some() {
+            return None;
+        }
+        let code = path.strip_prefix(&format!("state={}&code=", self.state))?;
+        hex(code).then(|| code.to_owned())
+    }
+}
+fn reply(stream: &mut TcpStream, status: &str, message: &str) {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{message}",
+        message.len()
+    );
+}
+
+/// A QR contains only the server and request ID. Redemption requires the verifier.
+pub struct DesktopRequest {
+    base: String,
+    id: Uuid,
+    verifier: String,
+}
+impl std::fmt::Debug for DesktopRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DesktopRequest").finish_non_exhaustive()
+    }
+}
+impl DesktopRequest {
+    /// Begin a two-minute request.
+    /// # Errors
+    /// Fails when the selected server cannot issue a request.
+    pub fn new(input: &str) -> io::Result<Self> {
+        let base = origin(input).ok_or_else(failure)?;
+        let verifier = random()?;
+        let res = post(
+            &base,
+            "native/qr",
+            &json!({"challenge":challenge(&verifier)}),
+            None,
+        )?;
+        let id = res["id"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or_else(failure)?;
+        Ok(Self { base, id, verifier })
+    }
+    /// Public payload for the signed-in phone's scanner.
+    pub fn payload(&self) -> String {
+        format!("pwq-desktop-v1|{}|{}", self.base, self.id)
+    }
+    /// Display on both devices for manual comparison.
+    pub fn comparison(&self) -> String {
+        self.id.to_string()[..8].to_ascii_uppercase()
+    }
+    /// Poll only while the desktop is showing this request.
+    /// # Errors
+    /// Fails on expiry, cancellation or rejection.
+    pub fn wait(self, cancel: &AtomicBool) -> io::Result<String> {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while Instant::now() < deadline && !cancel.load(Ordering::Acquire) {
+            let result = post(
+                &self.base,
+                "native/exchange",
+                &json!({"method":"qr","id":self.id,"verifier":self.verifier}),
+                None,
+            )?;
+            if result["pending"] != true {
+                return token(&result);
+            }
+            thread::sleep(Duration::from_secs(2));
+        }
+        Err(failure())
+    }
+}
+
+pub(crate) fn approve(base: &str, bearer: &str, payload: &str) -> io::Result<()> {
+    let id = payload
+        .strip_prefix("pwq-desktop-v1|")
+        .and_then(|s| s.strip_prefix(base))
+        .and_then(|s| s.strip_prefix('|'))
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(failure)?;
+    post(base, "native/approve", &json!({"id":id}), Some(bearer)).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_another_servers_qr_before_connecting() {
+        let code = format!(
+            "pwq-desktop-v1|https://cloud.pwq.app.example.org|{}",
+            Uuid::new_v4()
+        );
+        assert!(approve(CLOUD, "synthetic", &code).is_err());
+        assert!(approve(CLOUD, "synthetic", "pwq-lan-v1").is_err());
+    }
+
+    #[test]
+    fn callback_is_loopback_only_and_scoped_to_the_attempt() -> io::Result<()> {
+        let (browser, link) = Browser::new(CLOUD)?;
+        assert!(link.starts_with("https://cloud.pwq.app/api/v1/oauth/choose?"));
+        assert!(!link.contains(&browser.verifier));
+        let addr = browser.listener.local_addr()?;
+        assert!(addr.ip().is_loopback());
+        let code = "a".repeat(64);
+        let path = format!("/pwq/callback?state={}&code={code}", browser.state);
+        for (host, target, accept) in [
+            (addr.to_string(), path.clone(), true),
+            ("other.invalid".to_owned(), path.clone(), false),
+            (
+                addr.to_string(),
+                path.replace(&browser.state, "unknown"),
+                false,
+            ),
+            (addr.to_string(), format!("{path}&code=extra"), false),
+            (addr.to_string(), "/favicon.ico".to_string(), false),
+        ] {
+            let mut request = TcpStream::connect(addr)?;
+            write!(request, "GET {target} HTTP/1.1\r\nHost: {host}\r\n\r\n")?;
+            let (mut stream, _) = browser.listener.accept()?;
+            assert_eq!(browser.callback(&mut stream).is_some(), accept);
+        }
+        assert!(browser.wait(&AtomicBool::new(true)).is_err());
+        assert!(TcpStream::connect(addr).is_err());
+        Ok(())
+    }
+}

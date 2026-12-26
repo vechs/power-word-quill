@@ -10,7 +10,18 @@ use std::{
 };
 use tungstenite::WebSocket;
 
+#[cfg(feature = "server-client")]
+mod remote;
+
 enum Action {
+    #[cfg(feature = "server-client")]
+    Login(String, String),
+    #[cfg(feature = "server-client")]
+    Approve(String),
+    #[cfg(feature = "server-client")]
+    SigningIn,
+    #[cfg(feature = "server-client")]
+    Workspace(String),
     Pair(String, String),
     Nearby(Vec<String>),
     Active(bool),
@@ -242,6 +253,9 @@ impl Worker {
     }
     fn action(&mut self, a: Action) -> io::Result<()> {
         match a {
+            #[cfg(feature = "server-client")]
+            Action::Login(..) | Action::Workspace(..) | Action::Approve(..) | Action::SigningIn => {
+            }
             Action::Active(active) => {
                 self.network.active = active;
                 self.network.next = Instant::now();

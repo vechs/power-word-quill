@@ -9,6 +9,7 @@ mod media;
 mod merge;
 mod platform;
 mod reference_files;
+mod server;
 mod store;
 mod sync_archive;
 mod ui;

@@ -24,6 +24,7 @@ pub(super) struct FieldState {
     subscription: Option<Subscription>,
     hint: &'static str,
     pending: bool,
+    masked: bool,
 }
 
 pub(super) fn field(value: impl Into<String>, cx: &mut Context<Desktop>) -> Field {
@@ -34,7 +35,14 @@ pub(super) fn field(value: impl Into<String>, cx: &mut Context<Desktop>) -> Fiel
         subscription: None,
         hint: "",
         pending: false,
+        masked: false,
     })
+}
+
+pub(super) fn password_field(cx: &mut Context<Desktop>) -> Field {
+    let value = field("", cx);
+    value.update(cx, |v, _| v.masked = true);
+    value
 }
 
 impl Focusable for FieldState {
@@ -141,6 +149,7 @@ impl FieldState {
             } else {
                 let e = cx.new(|cx| {
                     InputState::new(window, cx)
+                        .masked(self.masked)
                         .default_value(self.value.clone())
                         .placeholder(view.hint)
                 });
