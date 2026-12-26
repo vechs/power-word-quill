@@ -4,6 +4,18 @@ The experimental [Local Sync reader](../guide/local-sync.md) starts empty. Pair 
 
 Choose **Open Knowledge on this phone** to write without pairing. The five [Knowledge views](../guide/knowledge.md#knowledge-on-android) share campaign rules with desktop. Open **PWQ Server** for a [shared journal](../server/readers.md#android) and [foreground playback](../server/readers.md#play-shared-audio) of published recordings.
 
+## Why recording stays on desktop
+
+Use desktop capture to record Discord. Follow the attributed transcript on Android over Local Sync, or play completed tracks that the author has shared through PWQ Server. Startup and playback need no microphone or screen capture permission. The optional camera is for scanning a QR code. Android's document picker grants access to the chosen illustration without a general gallery permission.
+
+Three independent issues prevent reliable Discord recording on the companion.
+
+- [Android playback capture](https://developer.android.com/media/platform/av-capture) requires recording permission, user approval, the same user profile and a source that allows capture. Eligible audio usages are media, games and unknown. A stream marked for voice communication is outside that set. The platform can filter by app UID and usage but cannot identify individual Discord participants.
+- [Android microphone sharing](https://developer.android.com/media/platform/sharing-audio-input) can deliver silence to an ordinary app while another app is taking input. An open microphone handle cannot prove that PWQ received the local speaker.
+- [Media projection](https://developer.android.com/media/grow/media-projection) requires fresh consent each session and a foreground service for apps targeting Android 14 or later. Visible names alone provide no evidence for a hidden player. [Discord speaking updates](https://docs.discord.com/developers/topics/voice-connections) belong to a connected voice client and carry the stream identifier separately from the audio Android plays.
+
+Revisit capture if an authorised source can provide both the audio and time-aligned speaker identity. Test simultaneous speakers, hidden tiles, route changes and revocation with synthetic fixtures first. Keep unknown speakers unidentified and stop if capture permission is withdrawn.
+
 ## Install a release
 
 Download `power-word-quill-android-arm64.apk` and its `.sha256` file from [GitHub Releases](https://github.com/vechs/power-word-quill/releases). Check the digest before installing. On macOS or Linux use `shasum -a 256 -c power-word-quill-android-arm64.apk.sha256`. Transfer the APK to your phone and open it, or run `adb install -r power-word-quill-android-arm64.apk`.
@@ -38,6 +50,7 @@ adb="$ANDROID_HOME/platform-tools/adb"
 ```sh
 cargo test --locked --manifest-path crates/quill_mobile/Cargo.toml
 cargo test --locked -p quill_sync --features server-client
+python3 -m unittest discover -s tests/android
 ```
 
 ## Measuring reader performance
