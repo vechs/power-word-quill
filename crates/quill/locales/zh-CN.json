@@ -1613,5 +1613,13 @@
   "Solo · {}": "单独播放 · {}",
   "Listen to · {}": "收听 · {}",
   "The speaker track changed. Select the recording again.": "发言人音轨已更改。请重新选择录音。",
-  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "此 WAV 文件包含整条音轨，包括回收站中的对话以及录到的其他声音。播放静音和范围选择不适用。"
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "此 WAV 文件包含整条音轨，包括回收站中的对话以及录到的其他声音。播放静音和范围选择不适用。",
+  "Unresolved": "未解决",
+  "Only on server": "仅服务器",
+  "Only on desktop": "仅桌面端",
+  "Timing, source or event changes": "时间、来源或事件变更",
+  "Keep desktop order, entries and timing": "保留桌面端的顺序、条目和时间",
+  "Desktop": "桌面端",
+  "Apply choices": "应用选择",
+  "Select all desktop values": "选择所有桌面端的值"
 }

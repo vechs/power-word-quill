@@ -18,8 +18,10 @@ Optional audio includes completed microphone and Discord tracks or a supported o
 
 When the status bar shows **Review server edits**, select your initials in the top right or open **Settings → Connected Devices**. Switch to the linked campaign and stop recording before applying edits. Each review shows the changed fields for one session and marks conflicting values. Sync pauses until you decide.
 
-- **Apply server edits** accepts the listed changes to existing dialogue, speakers, actors, classifications and highlights. Independent local edits are preserved. Where the same field changed on both sides, the server value wins.
-- **Keep desktop version** retains local values and publishes them against the reviewed server version. This can replace others’ changes. Structural differences require keeping the desktop copy or signing out to investigate.
+- Choose **Desktop** or **Server** separately for each speaker, actor, classification, passage and set of highlights. For example, keep a speaker correction you made at home and take the classification your GM added. A tick marks the selected value.
+- Independent server edits start selected. If both sides edited the same field, choose a value before continuing. Page through larger reviews with **Previous** and **Next**. **Select all desktop values** stages your local values across every page, including conflicts.
+- If the order, entry IDs, event data or timing changed on the server, check the counts before choosing **Keep desktop order, entries and timing**. Splits, merges, deletions and restorations can change these counts. The desktop can still accept corrections to matching dialogue. It never imports remote recording offsets, extra lines or Foundry events through this review.
+- **Apply choices** saves the selected corrections to your local journal. The next sync publishes the combined copy against the reviewed version. Desktop-only changes remain in place. This can replace server-only entries and edits. To investigate first, leave the review pending.
 - **Recheck** fetches a fresh comparison. Use it if someone edited the session while the review was open.
 
 The desktop journal remains authoritative. Remote-only sessions are not imported. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.

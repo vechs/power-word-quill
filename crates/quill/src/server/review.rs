@@ -10,6 +10,9 @@ pub(super) struct Row {
     id: Uuid,
     full: String,
     fields: Vec<String>,
+    // Older checkpoints contain only full and editable field fingerprints.
+    #[serde(default)]
+    structure: String,
 }
 
 pub(super) fn rows(values: &[Value]) -> StorageResult<Vec<Row>> {
@@ -32,9 +35,25 @@ pub(super) fn rows(values: &[Value]) -> StorageResult<Vec<Row>> {
                     .iter()
                     .map(|f| stamp(&canonical[f]))
                     .collect::<StorageResult<_>>()?,
+                structure: structure(&canonical)?,
             })
         })
         .collect()
+}
+
+fn structure(row: &Value) -> StorageResult<String> {
+    // Never accept remote timing, identity, source or event changes as speech.
+    stamp(
+        &[
+            "source",
+            "time",
+            "start_ms",
+            "recording_offset_ms",
+            "duration_ms",
+            "foundry",
+        ]
+        .map(|field| &row[field]),
+    )
 }
 
 pub(super) struct Snapshot {
@@ -127,14 +146,23 @@ pub(crate) struct Change {
     pub before: String,
     pub after: String,
     pub conflict: bool,
+    pub use_server: Option<bool>,
     id: Uuid,
     field: &'static str,
     value: Value,
+    // Ranges in an incoming highlight are offsets into this exact text.
+    note_source: Option<String>,
 }
 
 pub(crate) struct Review {
     pub changes: Vec<Change>,
     pub structural: bool,
+    pub added: usize,
+    pub removed: usize,
+    pub changed_structure: usize,
+    pub keep_structure: bool,
+    pub page: usize,
+    pub key: Uuid,
     snapshot: Snapshot,
     baseline: Vec<Row>,
     version: u64,
@@ -174,6 +202,14 @@ impl Review {
             .map(|v| (&v["id"], v))
             .collect::<HashMap<_, _>>();
         let mut changes = Vec::new();
+        let remote_ids = baseline.iter().map(|r| r.id).collect::<BTreeSet<_>>();
+        let local_ids = snapshot.original.keys().copied().collect::<BTreeSet<_>>();
+        let added = remote_ids.difference(&local_ids).count();
+        let removed = local_ids.difference(&remote_ids).count();
+        let mut changed_structure = 0;
+        // Even when all editable fields agree, flag changes to the server's
+        // arrangement since the last acknowledgement. Desktop-only insertions
+        // need no prompt when the server still matches that baseline.
         let mut structural = if base.is_empty() {
             !snapshot
                 .lines
@@ -193,11 +229,19 @@ impl Review {
                 continue;
             };
             let local = *locals.get(&line["id"]).ok_or_else(invalid)?;
-            if original.foundry.is_some() {
+            if original.foundry.is_some() || line["foundry"] != local["foundry"] {
                 if line != local {
                     structural = true;
+                    changed_structure += 1;
                 }
                 continue;
+            }
+            let different_structure = row.structure != structure(local)?;
+            if different_structure {
+                changed_structure += 1;
+                if previous.is_none_or(|p| p.structure != row.structure) {
+                    structural = true;
+                }
             }
             for (i, field) in FIELDS.iter().enumerate() {
                 let prior = previous.and_then(|r| r.fields.get(i));
@@ -206,90 +250,116 @@ impl Review {
                 }
                 let mut canonical = local[field].clone();
                 canonical.sort_all_objects();
-                let conflict = prior != Some(&stamp(&canonical)?);
+                // Merged and split passages can retain a line ID. A change to
+                // its timing makes even an independent edit worth checking.
+                let conflict = different_structure
+                    || prior != Some(&stamp(&canonical)?)
+                    || (*field == "notes" && local["text"] != line["text"]);
                 changes.push(Change {
                     label: store::clock(original.time),
                     before: display(&local[field]),
                     after: display(&line[field]),
                     conflict,
+                    use_server: (!conflict).then_some(true),
                     id: row.id,
                     field,
                     value: line[field].clone(),
+                    note_source: (*field == "notes" && line["text"] != local["text"])
+                        .then(|| line["text"].as_str().map(str::to_owned))
+                        .flatten(),
                 });
             }
         }
         Ok(Self {
             changes,
             structural,
+            added,
+            removed,
+            changed_structure,
+            keep_structure: false,
+            page: 0,
+            key: Uuid::new_v4(),
             snapshot,
             baseline,
             version: remote.version,
         })
     }
 
+    pub fn ready(&self) -> bool {
+        (!self.structural || self.keep_structure)
+            && self.changes.iter().all(|c| c.use_server.is_some())
+    }
+
+    pub fn select(&mut self, index: usize, server: bool) {
+        if let Some(change) = self.changes.get_mut(index) {
+            change.use_server = Some(server);
+        }
+    }
+
     /// Local state is checked again on the serialized writer path. The next
     /// push uses the reviewed server revision as its compare-and-set base.
-    pub fn resolve(
-        &mut self,
-        engine: &mut Engine,
-        library: &store::Library,
-        take_server: bool,
-    ) -> StorageResult<()> {
+    pub fn resolve(&mut self, engine: &mut Engine, library: &store::Library) -> StorageResult<()> {
         self.snapshot.verify(library)?;
-        if take_server {
-            if self.structural {
+        if !self.ready() {
+            return Err(invalid().into());
+        }
+        let mut patches = BTreeMap::<Uuid, Value>::new();
+        let mut annotations = BTreeMap::new();
+        for change in self.changes.iter().filter(|c| c.use_server == Some(true)) {
+            if change.field == "notes" {
+                annotations.insert(change.id, change);
+                continue;
+            }
+            let valid = match change.field {
+                "tag" => change
+                    .value
+                    .as_str()
+                    .is_some_and(|s| quill_core::classification::TAGS.contains(&s)),
+                "actor" if change.value.is_null() => true,
+                _ => change.value.as_str().is_some_and(|s| !s.trim().is_empty()),
+            };
+            if !valid {
                 return Err(invalid().into());
             }
-            let mut patches = BTreeMap::<Uuid, Value>::new();
-            let mut annotations = BTreeMap::new();
-            for change in &self.changes {
-                if change.field == "notes" {
-                    annotations.insert(change.id, &change.value);
-                    continue;
-                }
-                let valid = match change.field {
-                    "tag" => change
-                        .value
-                        .as_str()
-                        .is_some_and(|s| quill_core::classification::TAGS.contains(&s)),
-                    "actor" if change.value.is_null() => true,
-                    _ => change.value.as_str().is_some_and(|s| !s.trim().is_empty()),
-                };
-                if !valid {
-                    return Err(invalid().into());
-                }
-                patches
-                    .entry(change.id)
-                    .or_insert_with(|| json!({"edit_source":"PWQ Server"}))[change.field] =
-                    change.value.clone();
+            patches
+                .entry(change.id)
+                .or_insert_with(|| json!({"edit_source":"PWQ Server"}))[change.field] =
+                change.value.clone();
+        }
+        let file = archive::package(&library.folder, self.snapshot.id).join("highlights.json");
+        let highlights = if annotations.is_empty() {
+            None
+        } else {
+            let mut values: Vec<store::Highlight> = store::read(&file)?.unwrap_or_default();
+            for (id, change) in annotations {
+                let text = patches
+                    .get(&id)
+                    .and_then(|p| p["text"].as_str())
+                    .unwrap_or(&self.snapshot.original[&id].text);
+                // Resolve server offsets against the quoted server text. The
+                // existing highlight reader relocates a unique quote or
+                // leaves a missing/ambiguous quote unattached.
+                merge_notes(
+                    &mut values,
+                    id,
+                    &change.value,
+                    change.note_source.as_deref().unwrap_or(text),
+                )?;
             }
-            let file = archive::package(&library.folder, self.snapshot.id).join("highlights.json");
-            let highlights = if annotations.is_empty() {
-                None
-            } else {
-                let mut values: Vec<store::Highlight> = store::read(&file)?.unwrap_or_default();
-                for (id, notes) in annotations {
-                    let text = patches
-                        .get(&id)
-                        .and_then(|p| p["text"].as_str())
-                        .unwrap_or(&self.snapshot.original[&id].text);
-                    merge_notes(&mut values, id, notes, text)?;
+            Some(values)
+        };
+        if !patches.is_empty() {
+            let mut feed = Feed::open(library, self.snapshot.id)?;
+            for (id, patch) in patches {
+                if !feed.contains(id) {
+                    feed.speech(&self.snapshot.original[&id], store::now())?;
                 }
-                Some(values)
-            };
-            if !patches.is_empty() {
-                let mut feed = Feed::open(library, self.snapshot.id)?;
-                for (id, patch) in patches {
-                    if !feed.contains(id) {
-                        feed.speech(&self.snapshot.original[&id], store::now())?;
-                    }
-                    feed.correct(id, patch)?;
-                }
-                feed.publish_due(store::now())?;
+                feed.correct(id, patch)?;
             }
-            if let Some(highlights) = highlights {
-                store::write(&file, &highlights)?;
-            }
+            feed.publish_due(store::now())?;
+        }
+        if let Some(highlights) = highlights {
+            store::write(&file, &highlights)?;
         }
         engine.acknowledge(
             self.snapshot.id,
@@ -325,6 +395,11 @@ fn merge_notes(
         if data.colour > 10
             || values.iter().any(|v| v.line != line && v.id == id)
             || incoming.iter().any(|v: &store::Highlight| v.id == id)
+        {
+            return Err(invalid().into());
+        }
+        if item.get("start").is_some() != item.get("end").is_some()
+            || item.get("start").is_some() && (!item["start"].is_u64() || !item["end"].is_u64())
         {
             return Err(invalid().into());
         }

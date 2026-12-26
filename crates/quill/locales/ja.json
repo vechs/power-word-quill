@@ -1613,5 +1613,13 @@
   "Solo · {}": "ソロ · {}",
   "Listen to · {}": "再生対象 · {}",
   "The speaker track changed. Select the recording again.": "話者トラックが変更されました。録音を選び直してください。",
-  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "この WAV にはゴミ箱内の台詞や録音された他の声を含むトラック全体が入ります。再生時のミュートや範囲選択は適用されません。"
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "この WAV にはゴミ箱内の台詞や録音された他の声を含むトラック全体が入ります。再生時のミュートや範囲選択は適用されません。",
+  "Unresolved": "未解決",
+  "Only on server": "サーバーのみ",
+  "Only on desktop": "デスクトップのみ",
+  "Timing, source or event changes": "時刻、ソース、イベントの変更",
+  "Keep desktop order, entries and timing": "デスクトップの順序、項目、時刻を維持",
+  "Desktop": "デスクトップ",
+  "Apply choices": "選択を適用",
+  "Select all desktop values": "デスクトップの値をすべて選択"
 }

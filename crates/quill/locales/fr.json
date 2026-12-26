@@ -1613,5 +1613,13 @@
   "Solo · {}": "Solo · {}",
   "Listen to · {}": "Écouter · {}",
   "The speaker track changed. Select the recording again.": "La piste individuelle a changé. Sélectionnez à nouveau l’enregistrement.",
-  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "Ce fichier WAV contient la piste entière, y compris les répliques dans la corbeille et les autres voix captées. Les sourdines et la sélection de plage ne s’appliquent pas."
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "Ce fichier WAV contient la piste entière, y compris les répliques dans la corbeille et les autres voix captées. Les sourdines et la sélection de plage ne s’appliquent pas.",
+  "Unresolved": "Non résolus",
+  "Only on server": "Sur le serveur uniquement",
+  "Only on desktop": "Sur l’ordinateur uniquement",
+  "Timing, source or event changes": "Modifications d’horaire, de source ou d’événement",
+  "Keep desktop order, entries and timing": "Conserver l’ordre, les entrées et les horaires de l’ordinateur",
+  "Desktop": "Ordinateur",
+  "Apply choices": "Appliquer les choix",
+  "Select all desktop values": "Sélectionner toutes les valeurs de l’ordinateur"
 }

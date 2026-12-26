@@ -1613,5 +1613,13 @@
   "Solo · {}": "Solo · {}",
   "Listen to · {}": "Anhören · {}",
   "The speaker track changed. Select the recording again.": "Die Sprecherspur hat sich geändert. Wähle die Aufnahme erneut aus.",
-  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "Die WAV-Datei enthält die gesamte Spur, auch Dialoge im Papierkorb und andere aufgezeichnete Stimmen. Stummschaltung und Bereichsauswahl gelten nur für die Wiedergabe."
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "Die WAV-Datei enthält die gesamte Spur, auch Dialoge im Papierkorb und andere aufgezeichnete Stimmen. Stummschaltung und Bereichsauswahl gelten nur für die Wiedergabe.",
+  "Unresolved": "Ungelöst",
+  "Only on server": "Nur auf dem Server",
+  "Only on desktop": "Nur auf dem Desktop",
+  "Timing, source or event changes": "Änderungen an Zeit, Quelle oder Ereignis",
+  "Keep desktop order, entries and timing": "Reihenfolge, Einträge und Zeiten des Desktops beibehalten",
+  "Desktop": "Desktop",
+  "Apply choices": "Auswahl übernehmen",
+  "Select all desktop values": "Alle Desktopwerte auswählen"
 }

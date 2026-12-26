@@ -680,7 +680,7 @@ impl Desktop {
         .detach();
     }
 
-    fn resolve_server(&mut self, apply: bool, cx: &mut Context<Self>) {
+    fn resolve_server(&mut self, key: Uuid, cx: &mut Context<Self>) {
         if !self
             .server
             .profile
@@ -695,19 +695,158 @@ impl Desktop {
         let Some(library) = self.library() else {
             return;
         };
+        if !self
+            .server
+            .review
+            .as_ref()
+            .is_some_and(|r| r.key == key && r.ready())
+        {
+            return;
+        }
         let (Some(mut review), Some(engine)) =
             (self.server.review.take(), self.server.engine.as_mut())
         else {
             return;
         };
         let id = review.session();
-        if review.resolve(engine, &library, apply).is_err() {
+        if review.resolve(engine, &library).is_err() {
             self.error = Some(tr("The session changed. Review the latest edits.").into());
         }
         self.refresh_sessions([id], cx);
         self.server.status = "Synchronising…";
         self.poll_server(cx);
         cx.notify();
+    }
+
+    fn server_comparison(&self, mut group: Div, review: &Review, cx: &Context<Self>) -> Div {
+        const PAGE: usize = 8;
+        let key = review.key;
+        let page = review.page;
+        let pages = review.changes.len().div_ceil(PAGE);
+        let outstanding = review
+            .changes
+            .iter()
+            .filter(|c| c.use_server.is_none())
+            .count();
+        let mut header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                div()
+                    .child(review.name().to_owned())
+                    .font_weight(gpui::FontWeight::SEMIBOLD),
+            )
+            .child(label(format!("{} · {outstanding}", tr("Unresolved"))));
+        if pages > 1 {
+            header = header.child(label(format!("{} / {pages}", page + 1)));
+            for (target, name) in [
+                (page.checked_sub(1), "Previous"),
+                ((page + 1 < pages).then_some(page + 1), "Next"),
+            ] {
+                if let Some(target) = target {
+                    header = header.child(button(("review-page", target), tr(name)).on_click(
+                        cx.listener(move |v, _, _, cx| {
+                            if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                                r.page = target;
+                                cx.notify();
+                            }
+                        }),
+                    ));
+                }
+            }
+        }
+        group = group.child(header);
+        if review.structural {
+            group = group.child(label(tr(
+                "Session structure changed. Publishing this copy replaces the server version.",
+            )).whitespace_normal().text_color(color(DANGER)))
+                .child(label(format!("{} · {}    {} · {}    {} · {}",
+                    tr("Only on server"),review.added,tr("Only on desktop"),review.removed,
+                    tr("Timing, source or event changes"),review.changed_structure)).whitespace_normal())
+                .child(button("keep-structure",tr("Keep desktop order, entries and timing"))
+                    .when(review.keep_structure,|b| b.bg(color(ACCENT)).text_color(color(BACKGROUND)))
+                    .on_click(cx.listener(move |v,_,_,cx|{
+                        if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                            r.keep_structure = !r.keep_structure;
+                            cx.notify();
+                        }
+                    })));
+        }
+        for (index, change) in review
+            .changes
+            .iter()
+            .enumerate()
+            .skip(page * PAGE)
+            .take(PAGE)
+        {
+            let heading = label(format!("{} · {}", change.label, tr(change.field_label()))).when(
+                change.conflict,
+                |l| {
+                    l.text_color(color(DANGER))
+                        .child(format!(" · {}", tr("Conflict")))
+                },
+            );
+            let mut row = div().flex().flex_col().gap_1().child(heading);
+            for (server, name, value) in [
+                (false, "Desktop", &change.before),
+                (true, "Server", &change.after),
+            ] {
+                let selected = change.use_server == Some(server);
+                let pick = button((name, index), tr(name))
+                    .when(selected, |b| {
+                        b.bg(color(ACCENT))
+                            .text_color(color(BACKGROUND))
+                            .child(" ✓")
+                    })
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                            r.select(index, server);
+                            cx.notify();
+                        }
+                    }));
+                row = row.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(pick)
+                        .child(div().min_w_0().whitespace_normal().child(value.clone())),
+                );
+            }
+            group = group.child(row);
+        }
+        let apply = button("use-server", tr("Apply choices"))
+            .text_color(color(ACCENT))
+            .on_click(cx.listener(move |v, _, _, cx| v.resolve_server(key, cx)));
+        let keep = button("keep-local", tr("Select all desktop values")).on_click(cx.listener(
+            move |v, _, _, cx| {
+                if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                    for change in &mut r.changes {
+                        change.use_server = Some(false);
+                    }
+                    cx.notify();
+                }
+            },
+        ));
+        let refresh =
+            button("refresh-pull", tr("Recheck")).on_click(cx.listener(move |v, _, _, cx| {
+                if v.server.review.as_ref().is_some_and(|r| r.key == key) {
+                    v.server.review = None;
+                    v.server.status = "Synchronising…";
+                    v.poll_server(cx);
+                    cx.notify();
+                }
+            }));
+        group.child(
+            div()
+                .flex()
+                .gap_2()
+                .flex_wrap()
+                .when(review.ready(), |g| g.child(apply))
+                .when(!review.changes.is_empty(), |g| g.child(keep))
+                .child(refresh),
+        )
     }
 
     pub(super) fn server_settings(&self, cx: &Context<Self>) -> Div {
@@ -753,52 +892,7 @@ impl Desktop {
                 if self.active != Some(profile.campaign) {
                     return group.child(label(tr("Open the linked campaign to review edits.")));
                 }
-                let changes = review.changes.iter().map(|change| {
-                    let name = tr(change.field_label());
-                    let heading =
-                        label(format!("{} · {name}", change.label)).when(change.conflict, |l| {
-                            l.text_color(color(DANGER))
-                                .child(format!(" · {}", tr("Conflict")))
-                        });
-                    div().flex().flex_col().gap_1().child(heading).child(
-                        div()
-                            .whitespace_normal()
-                            .child(format!("{} → {}", change.before, change.after)),
-                    )
-                });
-                let apply = button("use-server", tr("Apply server edits"))
-                    .text_color(color(ACCENT))
-                    .on_click(cx.listener(|v, _, _, cx| v.resolve_server(true, cx)));
-                let keep = button("keep-local", tr("Keep desktop version"))
-                    .on_click(cx.listener(|v, _, _, cx| v.resolve_server(false, cx)));
-                let refresh =
-                    button("refresh-pull", tr("Recheck")).on_click(cx.listener(|v, _, _, cx| {
-                        v.server.review = None;
-                        v.server.status = "Synchronising…";
-                        v.poll_server(cx);
-                        cx.notify();
-                    }));
-                let actions = div()
-                    .flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .when(!review.structural, |g| g.child(apply))
-                    .child(keep)
-                    .child(refresh);
-                let warning = label(tr(
-                    "Session structure changed. Publishing this copy replaces the server version.",
-                ))
-                .whitespace_normal()
-                .text_color(color(DANGER));
-                group = group
-                    .child(
-                        div()
-                            .child(review.name().to_owned())
-                            .font_weight(gpui::FontWeight::SEMIBOLD),
-                    )
-                    .when(review.structural, |g| g.child(warning))
-                    .children(changes)
-                    .child(actions);
+                return self.server_comparison(group, review, cx);
             }
             return group;
         }

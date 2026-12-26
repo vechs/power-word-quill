@@ -140,6 +140,120 @@ fn remote_patches_use_stable_ids_and_identify_simultaneous_field_edits() -> Stor
     Ok(())
 }
 
+fn test_engine(f: &Fixture) -> StorageResult<Engine> {
+    let url = "http://127.0.0.1:8877";
+    let workspace =
+        serde_json::from_value(json!({"id":Uuid::new_v4(),"name":"Test","role":"owner"}))?;
+    Ok(Engine {
+        profile: Profile {
+            url: url.to_owned(),
+            workspace,
+            root: f.dir.path().to_owned(),
+            campaign: f.campaign,
+            recordings: false,
+        },
+        api: Api::new(url, "ef".repeat(32), Arc::default()).ok_or_else(invalid)?,
+        source: Arc::clone(&f.source),
+        live: Arc::default(),
+        heads: BTreeMap::new(),
+        dir: f.dir.path().to_owned(),
+        workspace: "demo".into(),
+    })
+}
+
+#[test]
+fn reconcile_per_field_waits_for_explicit_conflicts_and_preserves_local_choices()
+-> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut engine = test_engine(&f)?;
+    let mut lines = f.snapshot()?.lines;
+    let base = review::rows(&lines)?;
+    lines[0]["speaker"] = json!("North");
+    lines[0]["actor"] = json!("Sailor");
+    lines[0]["tag"] = json!("rules");
+    f.library
+        .correct(&f.line, json!({"speaker":"South","actor":"Captain"}))?;
+    let remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines,
+    };
+    let mut review = Review::new(f.snapshot()?, &remote, &base)?;
+    assert_eq!(review.changes.len(), 3);
+    assert!(!review.ready());
+    review.select(0, false);
+    assert!(review.resolve(&mut engine, &f.library).is_err());
+    assert!(engine.heads.is_empty());
+    assert_eq!(f.snapshot()?.lines[0]["tag"], "ic");
+    review.select(1, true);
+    assert!(review.ready());
+    review.resolve(&mut engine, &f.library)?;
+    let result = f.snapshot()?;
+    assert_eq!(result.lines[0]["speaker"], "South");
+    assert_eq!(result.lines[0]["actor"], "Sailor");
+    assert_eq!(result.lines[0]["tag"], "rules");
+    assert_eq!(engine.heads[&f.session].version, 2);
+    Ok(())
+}
+
+#[test]
+fn reconcile_structural_changes_never_import_identity_or_recording_offsets() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut engine = test_engine(&f)?;
+    let mut lines = f.snapshot()?.lines;
+    let base = review::rows(&lines)?;
+    lines[0]["recording_offset_ms"] = json!(9999);
+    lines[0]["tag"] = json!("rules");
+    lines.push(json!({"id":Uuid::new_v4()}));
+    let remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines,
+    };
+    let mut review = Review::new(f.snapshot()?, &remote, &base)?;
+    assert!(review.structural);
+    assert_eq!(
+        (review.added, review.removed, review.changed_structure),
+        (1, 0, 1)
+    );
+    review.select(0, true);
+    assert!(!review.ready());
+    review.keep_structure = true;
+    review.resolve(&mut engine, &f.library)?;
+    let result = f.snapshot()?;
+    assert_eq!(result.lines.len(), 1);
+    assert_eq!(result.lines[0]["recording_offset_ms"], 1250);
+    assert_eq!(result.lines[0]["tag"], "rules");
+    Ok(())
+}
+
+#[test]
+fn simultaneous_text_and_note_edits_anchor_to_the_server_quote() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut engine = test_engine(&f)?;
+    let mut lines = f.snapshot()?.lines;
+    let base = review::rows(&lines)?;
+    lines[0]["notes"][0]["text"] = json!("Check this");
+    f.library
+        .correct(&f.line, json!({"text":"Another river"}))?;
+    let remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines,
+    };
+    let mut review = Review::new(f.snapshot()?, &remote, &base)?;
+    assert!(!review.ready());
+    review.select(0, true);
+    review.resolve(&mut engine, &f.library)?;
+    let result = f.snapshot()?;
+    assert_eq!(result.lines[0]["notes"][0]["start"], 8);
+    assert_eq!(result.lines[0]["notes"][0]["text"], "Check this");
+    Ok(())
+}
+
 #[test]
 #[ignore = "needs a disposable local PWQ Server workspace and PWQ_TEST_TOKEN_FILE"]
 fn hosted_sync_roundtrip() -> StorageResult<()> {
@@ -198,11 +312,11 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         panic!("expected edit")
     };
     f.library.correct(&f.line, json!({"actor":"Scout"}))?;
-    assert!(stale.resolve(&mut engine, &f.library, true).is_err());
+    assert!(stale.resolve(&mut engine, &f.library).is_err());
     let Update::Review(mut proposal) = engine.cycle(None)? else {
         panic!("expected fresh edit")
     };
-    proposal.resolve(&mut engine, &f.library, true)?;
+    proposal.resolve(&mut engine, &f.library)?;
     let local = f.snapshot()?;
     assert_eq!(local.lines[0]["actor"], "Scout");
     assert_eq!(local.lines[0]["speaker"], "Alex");
