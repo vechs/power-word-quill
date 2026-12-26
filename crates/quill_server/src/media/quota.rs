@@ -1,8 +1,10 @@
 //! Logical recording reservations. A retry never pays for an upload twice.
 use super::*;
 use crate::{INVALID, auth::admin};
+use futures_util::TryStreamExt;
 use serde::Deserialize;
 use sqlx::PgPool;
+use std::io::Write;
 
 pub(crate) const MAX_LIMIT: i64 = 9_007_199_254_740_991;
 
@@ -45,28 +47,70 @@ pub(super) async fn check(tx: &mut Tx, wid: Uuid) -> ApiResult<()> {
     Ok(())
 }
 
+// A single snapshot, including workspaces without a limit or any uploads.
+// Only the offline operator command binds NULL. The HTTP route always binds
+// a validated, locked workspace UUID. Never fetch tracks, prompts or names.
+const USAGE: &str = "
+SELECT w.id, jsonb_build_object(
+    'members',(SELECT count(*) FROM memberships WHERE workspace_id=w.id),
+    'sessions',(SELECT count(*) FROM sessions WHERE workspace_id=w.id AND NOT deleted),
+    'tracks',(SELECT count(*) FROM audio_tracks WHERE workspace_id=w.id),
+    'received',a.received, 'reserved',a.reserved, 'retired_bytes',a.retired_bytes,
+    'pending',a.pending, 'operator_limit',l.operator_limit, 'owner_limit',l.owner_limit,
+    'effective_limit',l.cap,
+    'available',CASE WHEN l.cap IS NOT NULL THEN greatest(l.cap-a.reserved,0) END,
+    'pressure',CASE WHEN l.cap IS NULL THEN 'unlimited'
+                    WHEN a.reserved>=l.cap THEN 'full'
+                    WHEN 5*a.reserved>=4*l.cap THEN 'high' ELSE 'normal' END)
+FROM workspaces w
+LEFT JOIN (SELECT *, least(operator_limit,owner_limit) AS cap FROM recording_limits) l
+    ON l.workspace_id=w.id
+CROSS JOIN LATERAL (
+    SELECT coalesce(sum(received),0) AS received,
+           coalesce(sum(CASE WHEN retired THEN received ELSE size END),0) AS reserved,
+           coalesce(sum(received) FILTER (WHERE retired),0) AS retired_bytes,
+           count(*) FILTER (WHERE NOT retired AND received<size) AS pending
+    FROM audio_uploads WHERE workspace_id=w.id
+) a
+WHERE ($1::uuid IS NULL OR w.id=$1) ORDER BY w.id";
+
 pub(crate) async fn usage(
     State(state): State<AppState>,
     user: User,
     Path(wid): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = user.owner(&state.pool, wid).await?;
-    let data = sqlx::query_scalar(
-        "SELECT jsonb_build_object(
-           'members',(SELECT count(*) FROM memberships WHERE workspace_id=$1),
-           'sessions',(SELECT count(*) FROM sessions WHERE workspace_id=$1 AND NOT deleted),
-           'tracks',(SELECT count(*) FROM audio_tracks WHERE workspace_id=$1),
-           'received',coalesce(sum(received),0),
-           'reserved',coalesce(sum(CASE WHEN retired THEN received ELSE size END),0),
-           'pending',count(*) FILTER (WHERE NOT retired AND received<size),
-           'operator_limit',(SELECT operator_limit FROM recording_limits WHERE workspace_id=$1),
-           'owner_limit',(SELECT owner_limit FROM recording_limits WHERE workspace_id=$1))
-         FROM audio_uploads WHERE workspace_id=$1",
-    )
-    .bind(wid)
-    .fetch_one(&mut *tx)
-    .await?;
+    let (_, data): (Uuid, Value) = sqlx::query_as(USAGE).bind(wid).fetch_one(&mut *tx).await?;
     Ok(Json(data))
+}
+
+pub(crate) async fn report(pool: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    crate::schema::current(&mut tx).await?;
+    let stamp: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+        .fetch_one(&mut *tx)
+        .await?;
+    // Stream one row per workspace. The closing delimiter follows a successful
+    // commit so interrupted output cannot be read as a complete report.
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    write!(out, r#"{{"version":1,"as_of_unix":{stamp},"workspaces":["#)?;
+    let mut rows = sqlx::query_as::<_, (Uuid, Value)>(USAGE)
+        .bind(Option::<Uuid>::None)
+        .fetch(&mut *tx);
+    let mut separator = "";
+    while let Some((id, mut values)) = rows.try_next().await? {
+        values["workspace_id"] = json!(id);
+        write!(out, "{separator}{values}")?;
+        separator = ",";
+    }
+    drop(rows);
+    tx.commit().await?;
+    writeln!(out, "]}}")?;
+    out.flush()?;
+    Ok(())
 }
 
 #[derive(Deserialize)]

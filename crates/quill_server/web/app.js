@@ -1423,6 +1423,9 @@ function recordingUsage(view,space,data){
         el('p',size(data.received)+' stored · '+size(data.reserved)+' reserved including '+data.pending+' unfinished uploads'),
         el('p','Recording limit · '+size(ceiling)+(ceiling===null?'':' · '+size(Math.max(0,ceiling-data.reserved))+' available')),
         el('small','Workspace ID · '+space.id))
+    if(data.pressure==='full')card.append(el('strong','Recording limit reached. New reservations are blocked. Existing uploads can finish.'))
+    if(data.pressure==='high')card.append(el('strong','At least 80% of the recording limit is reserved.'))
+    if(data.retired_bytes>0)card.append(el('p',size(data.retired_bytes)+' of stored audio belongs to retired uploads. Ask your operator about cleanup.'))
     if(ceiling>0){
         const used=el('progress')
         used.max=ceiling

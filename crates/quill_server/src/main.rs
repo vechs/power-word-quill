@@ -179,6 +179,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
     if let Some(arg) = env::args().nth(1) {
+        if arg == "--usage-report" && env::args().len() == 2 {
+            return media::quota::report(&pool).await;
+        }
         if arg == "--check-schema" && env::args().len() == 2 {
             return schema::check(&pool).await;
         }

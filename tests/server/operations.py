@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import secrets
 import subprocess
+import urllib.request
 
 from accounts import api
 from media import database, server, uid
@@ -31,12 +32,48 @@ confirm = ("--confirm-database", "postgres")
 provision = ("--provision-workspace", *confirm)
 
 
+def report(env, east, west, owner, first, other):
+    ws = "/workspaces/" + first["workspace_id"]
+    cid, sid, upload = uid(), uid(), uid()
+    api(east, ws + "/publish", owner, dict(campaign_id=cid, id=sid, campaign="Harbour", name="River crossing",
+        live=False, revision="1", operation_id=uid(), base=0, references=[], lines=[]), "PUT")
+    device = api(west, "/devices", owner, {"label": "test"})["token"]
+    for host in [west, east]:
+        path = host + "/api/v1" + ws + "/sessions/" + cid + "/" + sid + "/audio/waves"
+        request = urllib.request.Request(path, bytes(32), method="PUT", headers={
+            "Content-Type": "audio/wav", "Upload-Id": upload, "Authorization": "Bearer " + device,
+            "Content-Range": "bytes 0-31/7000"})
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            assert reply.status == 200
+    prior = None
+    for ceiling, pressure, available in [(None, "high", 1192), (7000, "full", 0), (0, "full", 0)]:
+        if ceiling is not None:
+            api(west, ws + "/usage", owner, dict(expected=prior, bytes=ceiling), "PUT", 204)
+        prior = ceiling
+        usage = api(east, ws + "/usage", owner)
+        snapshot = run(env, "--usage-report")
+        assert snapshot["version"] == 1 and snapshot["as_of_unix"] > 0
+        for private in [device, owner, cid, sid, upload, "Harbour", "River crossing", "waves",
+                        first["name"], first["owner"], other["name"], other["owner"]]:
+            assert private not in json.dumps(snapshot)
+        assert len(snapshot["workspaces"]) == 2
+        by_id = {row.pop("workspace_id"): row for row in snapshot["workspaces"]}
+        assert by_id[first["workspace_id"]] == usage
+        assert usage["pressure"] == pressure and usage["available"] == available
+        assert usage["reserved"] == 7000 and usage["received"] == 32 and usage["pending"] == 1
+        empty = by_id[other["workspace_id"]]
+        assert empty["available"] is None and empty["pressure"] == "unlimited" and empty["reserved"] == 0
+    print("Private usage report, cross-replica retries and storage pressure passed")
+
+
 def exercise(env):
     del env["PWQ_ADMIN_PASSWORD"]
     first = dict(workspace_id=uid(), name="Ferry guild", owner="river", password=secrets.token_hex(22),
                  recording_limit=8192)
     run(env, *provision, body=first, success=False)
+    run(env, "--usage-report", success=False)
     run(env, "--migrate-only", *confirm)
+    assert run(env, "--usage-report")["workspaces"] == []
     run(env, "--provision-workspace", "--confirm-database", "wrong", body=first, success=False)
     run(env, *provision, body=" " * 8193, success=False)
     run(env, *provision, body={k: v for k, v in first.items() if k != "recording_limit"}, success=False)
@@ -72,6 +109,7 @@ def exercise(env):
         assert len(api(west, "/workspaces", visitor)) == 1
         assert len(api(east, "/workspaces", owner)) == 1
         assert api(west, ws + "/usage", visitor, status=None) in (403, 404)
+        report(env, east, west, owner, first, other)
         api(west, "/account/password", owner, dict(current=first["password"], replacement=secrets.token_hex(24)),
             status=204)
         run(env, *provision, body=first, success=False)

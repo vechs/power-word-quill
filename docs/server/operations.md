@@ -28,3 +28,25 @@ quill_server --provision-workspace --confirm-database pwq < /secure/request.json
 The request accepts at most 8 KiB. Passwords must be 12 to 512 UTF-8 bytes without line breaks or NUL. The operator recording limit is measured in bytes per workspace. Use `null` for unlimited storage or `0` to block new reservations. A lower owner limit still applies. Other workspaces, including those created later by the same person, have independent limits.
 
 A single transaction creates the workspace, owner, limit and audit event. Replaying the same request after a lost response returns `created: false` while the original workspace, ownership, owner credentials and operator limit still match. A conflicting retry fails without attaching an existing account or resetting a password. On a newly migrated empty database, creating this first owner before starting the web process also satisfies initial account setup.
+
+## Monitor recording reservations
+
+Run the read-only snapshot against the writer once per installation, even when serving multiple regions. It uses the same accounting as [Workspace usage](media.md#workspace-recording-limits). It counts each upload only once, including retries through other replicas.
+
+```sh
+quill_server --usage-report
+```
+
+The JSON document includes `version` (currently `1`), `as_of_unix` (UTC seconds from PostgreSQL) and `workspaces`, sorted by UUID. Process only complete JSON from a successful command. Treat these reports as private administrative records. They omit names, credentials, item IDs and content.
+
+| Field | Meaning |
+| --- | --- |
+| `workspace_id` | Workspace UUID shown to the owner in Settings |
+| `members`, `sessions`, `tracks` | Current membership, visible sessions excluding deleted sessions, and stored tracks |
+| `received`, `retired_bytes` | Bytes recorded in the manifest, including the reported subset for retired uploads |
+| `reserved`, `pending` | Logical bytes charged including unfinished reservations, and count of those unfinished uploads |
+| `owner_limit`, `operator_limit`, `effective_limit` | Limits in bytes. The lower configured limit applies. A missing ceiling is `null`. |
+| `available` | Remaining bytes, zero when exhausted and `null` when unlimited |
+| `pressure` | `unlimited`, `normal`, `high` at 80% reserved or `full` at the limit, including a zero cap |
+
+Use `high` and `full` for operator alerts. These are instantaneous logical counts. They exclude database, staging, backup and object version storage. Keep separate disk and bucket monitoring. The report makes no billing decisions and retains no usage history.

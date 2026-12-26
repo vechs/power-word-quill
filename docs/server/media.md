@@ -75,7 +75,7 @@ Back up both PostgreSQL and the media directory or bucket. The database contains
 
 ## Workspace recording limits
 
-Owners can open **Settings → Workspace usage** in the browser to see member, session and track counts, recorded bytes, reservations and unfinished uploads. **Refresh usage** updates the figures. **Recording limit** takes a value in MiB (1,048,576 bytes). Zero prevents new uploads. Clear the field to remove the workspace limit. Every installation starts without a limit.
+Owners can open **Settings → Workspace usage** in the browser to see member, session and track counts, recorded bytes, reservations and unfinished uploads. **Refresh usage** updates the figures. When reservations reach 80% of a limit, owners see a warning. Operators can [report pressure across workspaces](operations.md#monitor-recording-reservations). **Recording limit** takes a value in MiB (1,048,576 bytes). Zero prevents new uploads. Clear the field to remove the workspace limit. Every installation starts without a limit.
 
 The operator can set a separate ceiling with the matching server binary and database configuration. Copy the workspace UUID from **Workspace usage**. For example, this sets a 10 GiB ceiling using Compose.
 
