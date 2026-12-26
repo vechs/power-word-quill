@@ -59,3 +59,13 @@ python3 deployment/host_metrics.py --collector /srv/pwq-monitor backup "$snapsho
 This performs the complete offline verification, including every file checksum and the dump catalogue, and also checks that the recorded creation time is valid. It writes only the outcome and Unix timestamps to `pwq-backup.prom`. A nonzero exit requires investigation. Monitor scheduler errors independently in case the collector directory becomes unwritable.
 
 The rules flag an unavailable host collector, a missing or failed verification, or a snapshot older than 26 hours. Adjust the age for your schedule. Rechecking an old snapshot updates the check time but preserves its age. A successful check establishes consistency with the supplied manifest. Protect that manifest independently and [rehearse restoration](deploy.md#rehearse-recovery) on an isolated host. Use separate checks for S3 snapshots.
+
+## Inspect one installation in Grafana
+
+Import the [PWQ server dashboard](examples/pwq-dashboard.json){ download="pwq-dashboard.json" } into your private Grafana and map the Prometheus input to the collector above. The dashboard needs only the built-in time series and stat panels. Choose the `installation` associated with one writer.
+
+- Start with reachable replicas, current drains and event subscriptions. Compare latency by region with readiness failures and connection use on each replica.
+- Compare physical disk space with recording reservations. The latter come from PostgreSQL and are counted once across regions. Check the verification result alongside the oldest successful backup age. A failed check removes that host's age.
+- Inspect inference demand, oldest due work and worker activity together. No worker is required for basic recording storage and collaboration.
+
+An empty panel can mean the optional collector is off or currently unavailable. Check scrape health and sample age before acting on an apparent gap. Keep access to the dashboard and data source restricted to trusted operators. The installation selector filters the view only and does not grant or restrict access.

@@ -1,0 +1,220 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_PROMETHEUS",
+      "label": "Private PWQ metrics",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    }
+  ],
+  "title": "Power Word Quill \u00b7 Server health",
+  "uid": "pwq-server-health",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": [
+    "pwq"
+  ],
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "installation",
+        "label": "Installation",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "query": "label_values(up{job=\"pwq\"}, installation)",
+        "refresh": 1,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Reachable replicas",
+      "description": "Successful private metrics scrapes. Check readiness independently.",
+      "id": 1,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample", "decimals": 0}, "overrides": []},
+      "options": {"colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"refId": "A", "expr": "sum(up{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Reachable", "instant": true, "range": false}]
+    },
+    {
+      "type": "stat",
+      "title": "Draining",
+      "description": "Replicas leaving rotation during a rollout.",
+      "id": 2,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample", "decimals": 0}, "overrides": []},
+      "options": {"colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"refId": "A", "expr": "sum(pwq_draining{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Draining", "instant": true, "range": false}]
+    },
+    {
+      "type": "stat",
+      "title": "Event subscriptions",
+      "description": "Current refresh subscriptions across all regions.",
+      "id": 3,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample", "decimals": 0}, "overrides": []},
+      "options": {"colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"refId": "A", "expr": "sum(pwq_event_subscriptions{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Subscriptions", "instant": true, "range": false}]
+    },
+    {
+      "type": "stat",
+      "title": "Oldest backup",
+      "description": "Time since the oldest monitored, successfully verified snapshot was created. Failed verifications omit the age.",
+      "id": 4,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "s", "noValue": "No sample", "decimals": 0}, "overrides": []},
+      "options": {"colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"refId": "A", "expr": "max(time() - pwq_backup_created_timestamp_seconds{job=\"pwq-host\",installation=\"$installation\"})", "legendFormat": "Age", "instant": true, "range": false}]
+    },
+    {
+      "type": "timeseries",
+      "title": "API latency · 95th percentile",
+      "description": "Rolling five minutes by region. Includes upload handling and excludes response streaming.",
+      "id": 5,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 0, "y": 4, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (region, le) (rate(pwq_api_dispatch_seconds_bucket{job=\"pwq\",installation=\"$installation\"}[5m])))", "legendFormat": "{{region}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Database pool in use",
+      "description": "Checked-out connections as a fraction of the configured limit. The event listener keeps one connection.",
+      "id": 6,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 8, "y": 4, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "(pwq_db_connections{job=\"pwq\",installation=\"$installation\"} - pwq_db_idle_connections{job=\"pwq\",installation=\"$installation\"}) / pwq_db_max_connections{job=\"pwq\",installation=\"$installation\"}", "legendFormat": "{{region}} · {{instance}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Readiness failures",
+      "description": "Failed readiness probes in the last five minutes by region and reason, including planned drains.",
+      "id": 7,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 16, "y": 4, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "sum by (region, reason) (increase(pwq_readiness_failures_total{job=\"pwq\",installation=\"$installation\"}[5m]))", "legendFormat": "{{region}} · {{reason}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Recording storage failures",
+      "description": "Failures in the last five minutes, including errors after response headers.",
+      "id": 8,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 0, "y": 12, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "sum by (region, operation) (increase(pwq_media_failures_total{job=\"pwq\",installation=\"$installation\"}[5m]))", "legendFormat": "{{region}} · {{operation}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Available filesystem space",
+      "description": "Fraction of space available to non-root users. Paths can share a filesystem.",
+      "id": 9,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 8, "y": 12, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "pwq_volume_available_bytes{job=\"pwq-host\",installation=\"$installation\"} / pwq_volume_size_bytes{job=\"pwq-host\",installation=\"$installation\"}", "legendFormat": "{{instance}} · {{kind}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Backup verification",
+      "description": "Latest verification outcome per collector. One means a pass, zero means a failure. Check age separately.",
+      "id": 10,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 16, "y": 12, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "pwq_backup_verified{job=\"pwq-host\",installation=\"$installation\"}", "legendFormat": "{{instance}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Shared recording reservations",
+      "description": "Logical usage per writer. Excludes physical copies, database space and backup storage.",
+      "id": 11,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 0, "y": 20, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "bytes", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_reserved_bytes{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Reserved", "instant": false, "range": true}, {"refId": "B", "expr": "max(pwq_cluster_received_bytes{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Received", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Workspace limits",
+      "description": "Workspace counts by recording pressure. A zero cap is full.",
+      "id": 12,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 8, "y": 20, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max by (pressure) (pwq_cluster_workspaces{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "{{pressure}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Cluster sample age",
+      "description": "Age of the private aggregate snapshot. A gap can indicate a disabled or failed collector.",
+      "id": 13,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 16, "y": 20, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_sample_age_seconds{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Age", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Inference demand",
+      "description": "Job counts by status. Future work remains scheduled until eligible.",
+      "id": 14,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 0, "y": 28, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max by (state) (pwq_cluster_jobs{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "{{state}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Oldest waiting job",
+      "description": "Elapsed time since the earliest eligible queued job. Excludes scheduled work.",
+      "id": 15,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 8, "y": 28, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_oldest_queue_seconds{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Wait", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Inference workers",
+      "description": "Recent workers polled in the last five minutes or hold a current lease. They may be serving other workspaces.",
+      "id": 16,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 16, "y": 28, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_workers_registered{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Registered", "instant": false, "range": true}, {"refId": "B", "expr": "max(pwq_cluster_workers_recent{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Recent", "instant": false, "range": true}]
+    }
+  ]
+}

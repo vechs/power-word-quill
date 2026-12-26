@@ -1,5 +1,6 @@
 """Validate operator downloads and run Prometheus on synthetic samples offline."""
 
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -125,6 +126,53 @@ def test_rules():
         subprocess.run(["promtool", "test", "rules", fixture.name], cwd=temp, check=True)
 
 
+def check_dashboard():
+    check_download("pwq-dashboard.json")
+    dashboard = json.loads((assets / "pwq-dashboard.json").read_text())
+    selector, = dashboard["templating"]["list"]
+    assert selector["name"] == "installation" and not selector["multi"] and not selector["includeAll"]
+    occupied = set()
+    expressions = {}
+    queries = {}
+    for panel in dashboard["panels"]:
+        assert panel["type"] in ("stat", "timeseries")
+        assert panel["datasource"] == selector["datasource"]
+        box = panel["gridPos"]
+        for x in range(box["x"], box["x"] + box["w"]):
+            for y in range(box["y"], box["y"] + box["h"]):
+                assert 0 <= x < 24 and y >= 0 and (x, y) not in occupied
+                occupied.add((x, y))
+        for target in panel["targets"]:
+            expr = target["expr"]
+            assert expr.count('installation="$installation"') == expr.count("{") > 0
+            key = f'pwq_test_{panel["id"]}_{target["refId"]}'
+            assert key not in expressions
+            expressions[key] = expr.replace("$installation", "example")
+            queries[panel["title"], target["legendFormat"]] = expressions[key]
+    # Validate every query with the Prometheus parser. Check that two replicas
+    # reporting the same totals do not double shared capacity, and another
+    # installation in this data source cannot change the selected readings.
+    inputs = []
+    for installation, region, amount in [("example", "east", 100), ("example", "west", 100),
+                                         ("other", "east", 999)]:
+        labels = dict(job="pwq", installation=installation, region=region)
+        inputs.append(series("up", "1x20", **labels))
+        inputs.append(series("pwq_cluster_reserved_bytes", f"{amount}x20", **labels))
+        inputs.append(series("pwq_event_subscriptions", f"{amount}x20", **labels))
+    with tempfile.TemporaryDirectory() as temp:
+        rules = [{"record": name, "expr": expr} for name, expr in expressions.items()]
+        rules_file = Path(temp) / "dashboard.rules.yaml"
+        rules_file.write_text(yaml.safe_dump({"groups": [{"name": "dashboard", "rules": rules}]}))
+        checks = [{"expr": queries[key], "eval_time": "10m", "exp_samples": [{"labels": "{}", "value": value}]}
+                  for key, value in [(("Reachable replicas", "Reachable"), 2),
+                                     (("Shared recording reservations", "Reserved"), 100),
+                                     (("Event subscriptions", "Subscriptions"), 200)]]
+        fixture = Path(temp) / "dashboard.test.yaml"
+        fixture.write_text(yaml.safe_dump({"rule_files": [rules_file.name], "evaluation_interval": "30s",
+                                           "tests": [{"input_series": inputs, "promql_expr_test": checks}]}))
+        subprocess.run(["promtool", "test", "rules", fixture.name], cwd=temp, check=True)
+
+
 def check_volumes():
     with tempfile.TemporaryDirectory() as temp:
         collector = Path(temp) / "collector"
@@ -170,4 +218,5 @@ def check_volumes():
 
 if __name__ == "__main__":
     test_rules()
+    check_dashboard()
     check_volumes()
