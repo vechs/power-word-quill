@@ -615,12 +615,7 @@ impl Desktop {
                         app.materials.transfer.reviewing = Some((key, generation));
                         cx.notify();
                     }
-                    Foundry => app.publish_foundry(
-                        source.title.clone(),
-                        source.transfer_body().into_owned(),
-                        source.id.to_string(),
-                        cx,
-                    ),
+                    Foundry => app.review_material_in_foundry(source.key(), source.version, cx),
                 }
             })),
         )

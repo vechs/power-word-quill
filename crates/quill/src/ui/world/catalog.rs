@@ -1072,9 +1072,8 @@ mod tests {
         c.docs[0].managed = true;
         assert!(c.validate());
         let mut draft = Draft {
-            title: "Entry".into(),
-            body: "Proposal".into(),
-            source: "local".into(),
+            source: library::FoundrySource::for_test(),
+            checking: None,
             previous: Published::default(),
             audience: BTreeSet::new(),
             current: None,

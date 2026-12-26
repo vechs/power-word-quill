@@ -1569,6 +1569,8 @@
   "Carried by": "持有者",
   "Current Foundry page": "当前 Foundry 页面",
   "Proposed handout": "拟议的讲义",
+  "Checking the saved entry…": "正在检查已保存的条目…",
+  "Could not verify the source. Reopen the saved entry before publishing.": "无法验证来源。请重新打开已保存的条目后再发布。",
   "Checking the current Foundry page…": "正在检查当前 Foundry 页面…",
   "Visibility will change. Check both audiences.": "可见范围将变化。请检查两份接收者名单。",
   "Copy limit": "副本上限",

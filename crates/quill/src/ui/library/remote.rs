@@ -12,7 +12,7 @@ pub(super) struct Target {
     pub name: String,
     workspace: Uuid,
     campaign: Uuid,
-    stop: Arc<AtomicBool>,
+    pub(super) stop: Arc<AtomicBool>,
 }
 
 impl Target {
@@ -115,7 +115,7 @@ impl Snapshot {
             item.visibility.label().to_owned()
         }
     }
-    fn read(api: &Api, target: &Target) -> Option<Self> {
+    pub(super) fn read(api: &Api, target: &Target) -> Option<Self> {
         let access = api
             .get::<Vec<Access>>("workspaces")
             .ok()?

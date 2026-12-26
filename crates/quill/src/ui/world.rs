@@ -86,9 +86,8 @@ enum Pending {
 }
 
 struct Draft {
-    title: String,
-    body: String,
-    source: String,
+    source: library::FoundrySource,
+    checking: Option<Uuid>,
     previous: Published,
     audience: BTreeSet<String>,
     // Read from the paired GM for this review only. Never persisted locally.
@@ -930,14 +929,15 @@ impl Desktop {
 
     pub(super) fn publish_foundry(
         &mut self,
-        title: String,
-        body: String,
-        material_id: String,
+        source: library::FoundrySource,
         cx: &mut Context<Self>,
     ) {
         if !self.can_publish_foundry() {
             return;
         }
+        let title = &source.title;
+        let body = &source.body;
+        let material_id = source.id.to_string();
         if title.trim().is_empty()
             || title.chars().count() > 160
             || body.trim().is_empty()
@@ -974,9 +974,8 @@ impl Desktop {
         let target = previous.uuid.clone();
         self.open_world(cx);
         self.world.draft = Some(Draft {
-            title,
-            body,
-            source: material_id,
+            source,
+            checking: None,
             previous,
             audience,
             current: None,
@@ -998,10 +997,74 @@ impl Desktop {
         if !self.world.catalog.as_ref().is_some_and(|c| d.ready(c)) {
             return;
         }
-        let command = json!({"op":"publish","name":d.title,"text":d.body,"audience":d.audience,"uuid":d.previous.uuid,"revision":d.previous.revision});
+        if d.checking.is_some() {
+            return;
+        }
+        let Some(check) = d.source.verification(self) else {
+            self.cancel_stale_handout(cx);
+            return;
+        };
+        let ticket = Uuid::new_v4();
+        let audience = d.audience.clone();
+        let Some(review) = self.world.draft.as_mut() else {
+            return;
+        };
+        review.checking = Some(ticket);
+        let runtime = self.runtime.clone();
+        cx.spawn(async move |this, cx| {
+            let valid = runtime.spawn_blocking(check).await.unwrap_or(false);
+            let _ = this.update(cx, |app, cx| {
+                app.finish_handout_check(ticket, &audience, valid, cx)
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_handout_check(
+        &mut self,
+        ticket: Uuid,
+        audience: &BTreeSet<String>,
+        valid: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(check) = self
+            .world
+            .draft
+            .as_mut()
+            .filter(|d| d.checking == Some(ticket))
+        else {
+            return;
+        };
+        check.checking = None;
+        cx.notify();
+        if &check.audience != audience || !self.can_publish_foundry() {
+            return;
+        }
+        let Some(d) = self.world.draft.as_ref() else {
+            return;
+        };
+        if !valid
+            || !d.source.present(self)
+            || !self.world.catalog.as_ref().is_some_and(|c| d.ready(c))
+        {
+            self.cancel_stale_handout(cx);
+            return;
+        }
+        let command = json!({
+            "op":"publish", "name":d.source.title, "text":d.source.body,
+            "audience":d.audience, "uuid":d.previous.uuid, "revision":d.previous.revision
+        });
         self.world
-            .request(Pending::Publish(d.source.clone()), command);
+            .request(Pending::Publish(d.source.id.to_string()), command);
         self.world.draft = None;
+    }
+
+    fn cancel_stale_handout(&mut self, cx: &mut Context<Self>) {
+        self.world.draft = None;
+        self.world.notice = Some(tr(
+            "Could not verify the source. Reopen the saved entry before publishing.",
+        ));
         cx.notify();
     }
 }

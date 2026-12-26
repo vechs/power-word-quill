@@ -1569,6 +1569,8 @@
   "Carried by": "소지자",
   "Current Foundry page": "현재 Foundry 페이지",
   "Proposed handout": "제안한 자료",
+  "Checking the saved entry…": "저장된 항목 확인 중…",
+  "Could not verify the source. Reopen the saved entry before publishing.": "출처를 확인할 수 없습니다. 게시하기 전에 저장된 항목을 다시 여세요.",
   "Checking the current Foundry page…": "현재 Foundry 페이지 확인 중…",
   "Visibility will change. Check both audiences.": "공개 범위가 바뀝니다. 두 대상 목록을 확인하세요.",
   "Copy limit": "복사본 한도",

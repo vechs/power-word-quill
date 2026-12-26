@@ -1569,6 +1569,8 @@
   "Carried by": "Porté par",
   "Current Foundry page": "Page Foundry actuelle",
   "Proposed handout": "Document proposé",
+  "Checking the saved entry…": "Vérification de l’entrée enregistrée…",
+  "Could not verify the source. Reopen the saved entry before publishing.": "Vérification de la source impossible. Rouvrez l’entrée enregistrée avant de publier.",
   "Checking the current Foundry page…": "Vérification de la page Foundry actuelle…",
   "Visibility will change. Check both audiences.": "La visibilité changera. Vérifiez les deux listes de destinataires.",
   "Copy limit": "Limite de copies",

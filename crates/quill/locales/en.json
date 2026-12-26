@@ -1569,6 +1569,8 @@
   "Carried by": "Carried by",
   "Current Foundry page": "Current Foundry page",
   "Proposed handout": "Proposed handout",
+  "Checking the saved entry…": "Checking the saved entry…",
+  "Could not verify the source. Reopen the saved entry before publishing.": "Could not verify the source. Reopen the saved entry before publishing.",
   "Checking the current Foundry page…": "Checking the current Foundry page…",
   "Visibility will change. Check both audiences.": "Visibility will change. Check both audiences.",
   "Copy limit": "Copy limit",

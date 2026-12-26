@@ -1399,7 +1399,9 @@ impl Desktop {
                     v.open_notebook(cx);
                 })),
             );
-        if draft.ready(catalog) {
+        if draft.checking.is_some() {
+            actions = actions.child(label(tr("Checking the saved entry…")));
+        } else if draft.ready(catalog) {
             actions = actions.child(
                 action_button("world-confirm", "send.svg", tr("Send for GM approval"))
                     .on_click(cx.listener(|v, _, _, cx| v.send_foundry(cx))),
@@ -1442,6 +1444,7 @@ impl Desktop {
         let mut comparison = row().items_start().mt_4();
         let mut review = div().id("world-publish-review").size_full().overflow_y_scroll().p_6()
             .child(heading_style().child(if update {tr("Update Foundry page")} else {tr("Publish to Foundry")}))
+            .child(label(format!("{} · {} · v{}",tr("Source"), draft.source.origin(),draft.source.version)).mt_2())
             .child(label(tr("Only the title and text are sent. Review and approve in the paired GM’s Foundry window. The Notebook audience stays unchanged.")).mt_2().whitespace_normal())
             .child(div().my_3().child(tr("Who can read the page in Foundry?"))).child(options);
         if let Some(doc) = draft.target(catalog)
@@ -1461,14 +1464,22 @@ impl Desktop {
         }
         comparison = comparison.child(panel(
             tr("Proposed handout"),
-            &draft.title,
-            &draft.body,
+            &draft.source.title,
+            &draft.source.body,
             &draft.audience,
         ));
         review.child(comparison).child(actions).into_any_element()
     }
 
     pub(in crate::ui) fn world_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self
+            .world
+            .draft
+            .as_ref()
+            .is_some_and(|d| !d.source.present(self))
+        {
+            self.cancel_stale_handout(cx);
+        }
         if self.world.search.is_none() {
             let search = field("", cx);
             let sub = cx.subscribe(&search, |v, _, _: &TextChanged, cx| {

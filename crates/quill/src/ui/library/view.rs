@@ -376,17 +376,7 @@ impl Desktop {
                 actions = actions.child(
                     button(("material-foundry", index), tr("Publish to Foundry")).on_click(
                         cx.listener(move |app, _, _, cx| {
-                            if let Some(v) = app.materials.find(key)
-                                && v.version == version
-                                && app.can_publish_foundry()
-                            {
-                                app.publish_foundry(
-                                    v.title.clone(),
-                                    v.text.clone(),
-                                    v.id.to_string(),
-                                    cx,
-                                );
-                            }
+                            app.review_material_in_foundry(key, version, cx);
                         }),
                     ),
                 );

@@ -1569,6 +1569,8 @@
   "Carried by": "所持者",
   "Current Foundry page": "現在のFoundryページ",
   "Proposed handout": "提案された配布資料",
+  "Checking the saved entry…": "保存済みの項目を確認しています…",
+  "Could not verify the source. Reopen the saved entry before publishing.": "元の項目を確認できませんでした。公開する前に保存済みの項目を開き直してください。",
   "Checking the current Foundry page…": "現在のFoundryページを確認中…",
   "Visibility will change. Check both audiences.": "公開範囲が変わります。両方の共有先を確認してください。",
   "Copy limit": "コピー上限",

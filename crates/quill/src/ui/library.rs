@@ -10,6 +10,8 @@ pub(super) use view::choice;
 mod claims;
 mod files;
 mod gallery;
+mod handouts;
+pub(super) use handouts::FoundrySource;
 mod journal;
 mod lookup;
 mod tool_review;

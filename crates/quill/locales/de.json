@@ -1569,6 +1569,8 @@
   "Carried by": "Getragen von",
   "Current Foundry page": "Aktuelle Foundry-Seite",
   "Proposed handout": "Vorgeschlagenes Handout",
+  "Checking the saved entry…": "Gespeicherter Eintrag wird geprüft…",
+  "Could not verify the source. Reopen the saved entry before publishing.": "Die Quelle konnte nicht überprüft werden. Öffne den gespeicherten Eintrag vor dem Veröffentlichen erneut.",
   "Checking the current Foundry page…": "Prüfe die aktuelle Foundry-Seite…",
   "Visibility will change. Check both audiences.": "Die Sichtbarkeit ändert sich. Beide Empfängergruppen prüfen.",
   "Copy limit": "Kopierlimit",
