@@ -2035,5 +2035,10 @@
   "Undo name masks": "名前を元に戻す",
   "Check names on page": "このページの名前を確認",
   "No matching names on this page. Check the text manually.": "このページに一致する名前はありません。本文を手作業で確認してください。",
-  "A legacy mix can include both sources even when a source is off.": "一方の音源をオフにしても、旧形式のミックスに両方の音源が含まれる場合があります。"
+  "A legacy mix can include both sources even when a source is off.": "一方の音源をオフにしても、旧形式のミックスに両方の音源が含まれる場合があります。",
+  "Isolated track": "個別トラック",
+  "Spatial audio": "空間オーディオ",
+  "Recording checkpoints": "録音セグメント",
+  "Other session files": "その他のセッションファイル",
+  "Pending work": "保留中の作業"
 }

@@ -1,6 +1,7 @@
 //! On-demand storage report for the active local campaign.
 use super::*;
 mod maintenance;
+mod parts;
 use maintenance::Report;
 
 const PAGE: usize = 7;
@@ -12,6 +13,7 @@ pub(super) struct View {
     page: usize,
     report: Option<Report>,
     confirming: bool,
+    expanded: Option<Uuid>,
 }
 
 fn size(bytes: u64) -> String {
@@ -81,6 +83,14 @@ impl View {
         ] {
             bar = bar.child(card().p_2().child(format!("{name} · {}", size(bytes))));
         }
+        let queued = report.sessions.iter().map(|s| s.parts.queued()).sum();
+        if queued > 0 {
+            bar = bar.child(card().p_2().child(format!(
+                "{} · {}",
+                tr("Pending work"),
+                size(queued)
+            )));
+        }
         let privacy = tr(
             "Backups include private history, references and available recordings. Keep the ZIP somewhere private.",
         );
@@ -104,12 +114,13 @@ impl View {
         {
             let id = item.id;
             let pending = item.pending;
+            let expanded = self.expanded == Some(id);
             let action = if pending {
                 tr("Retry recovery")
             } else {
                 tr("Back up ZIP")
             };
-            let control = button(("backup-session", index), action).on_click(cx.listener(
+            let backup = button(("backup-session", index), action).on_click(cx.listener(
                 move |app, _, _, cx| {
                     if pending {
                         app.storage_job(
@@ -127,15 +138,60 @@ impl View {
                     .border_t_1()
                     .border_color(color(BORDER))
                     .child(
-                        div()
+                        control(("storage-details", index))
+                            .aria_expanded(expanded)
+                            .aria_label(item.label.clone())
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .flex_1()
                             .min_w_0()
-                            .whitespace_normal()
-                            .child(item.label.clone()),
+                            .bg(color(BACKGROUND))
+                            .child(glyph(
+                                if expanded {
+                                    "chevron-down.svg"
+                                } else {
+                                    "chevron-right.svg"
+                                },
+                                12.,
+                                ACCENT,
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .whitespace_normal()
+                                    .child(item.label.clone()),
+                            )
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                if let Some(Dialog::Storage(view)) = &mut app.dialog {
+                                    view.expanded = (!expanded).then_some(id);
+                                    cx.notify();
+                                }
+                            })),
                     )
                     .children([item.audio, item.size, item.cache].map(|n| column(size(n))))
-                    .child(div().w(px(135.)).child(control)),
+                    .child(div().w(px(135.)).map(|slot| {
+                        if pending || item.has_transcript {
+                            slot.child(backup)
+                        } else {
+                            slot.child(label(tr("Pending work")).whitespace_normal())
+                        }
+                    })),
             );
+            if expanded {
+                body = body.child(card().p_2().flex().flex_col().gap_1().children(
+                    item.parts.0.iter().map(|(part, (bytes, files))| {
+                        let mut name = part.label();
+                        if *files > 1 {
+                            name.push_str(&format!(" × {files}"));
+                        }
+                        row()
+                            .child(label(name).flex_1().whitespace_normal())
+                            .child(column(size(*bytes)))
+                    }),
+                ));
+            }
         }
         let pages = report.sessions.len().div_ceil(PAGE);
         let mut actions = div().flex().items_center().gap_2();
@@ -150,6 +206,7 @@ impl View {
                         cx.listener(move |app, _, _, cx| {
                             if let Some(Dialog::Storage(view)) = &mut app.dialog {
                                 view.page = page;
+                                view.expanded = None;
                                 cx.notify();
                             }
                         }),
@@ -199,6 +256,7 @@ impl Desktop {
             page: 0,
             report: None,
             confirming: false,
+            expanded: None,
         })));
         let job = self
             .runtime

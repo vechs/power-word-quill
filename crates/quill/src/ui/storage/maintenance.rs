@@ -10,6 +10,8 @@ pub(super) struct Usage {
     pub audio: u64,
     pub cache: u64,
     pub pending: bool,
+    pub has_transcript: bool,
+    pub parts: parts::Parts,
 }
 
 pub(super) struct Report {
@@ -26,31 +28,6 @@ fn regular_size(path: &Path) -> io::Result<u64> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
         Err(e) => Err(e),
     }
-}
-
-fn sizes(folder: &Path, depth: usize) -> io::Result<(u64, u64)> {
-    if depth > 6 || !folder.try_exists()? || !folder.symlink_metadata()?.is_dir() {
-        return Ok((0, 0));
-    }
-    let (mut all, mut audio) = (0, 0);
-    for item in fs::read_dir(folder)? {
-        let path = item?.path();
-        let meta = path.symlink_metadata()?;
-        let media = path
-            .file_name()
-            .is_some_and(|s| s.to_string_lossy().starts_with("recording"));
-        if meta.is_dir() {
-            let (total, tracks) = sizes(&path, depth + 1)?;
-            all += total;
-            audio += if media { total } else { tracks };
-        } else if meta.is_file() {
-            all += meta.len();
-            if media && path.extension().is_none_or(|ext| ext != "json") {
-                audio += meta.len();
-            }
-        }
-    }
-    Ok((all, audio))
 }
 
 fn preview(library: &Library, id: Uuid) -> Option<u64> {
@@ -76,7 +53,9 @@ impl Report {
         // An interruption before the first spoken word can leave no transcript.
         for package in archive::list_packages(folder)? {
             if !package.is_symlink()
-                && recording::pending(&package)
+                && (recording::pending(&package)
+                    || package.join("deferred").is_dir()
+                    || package.join("rewhisper-drafts").is_dir())
                 && let Some(id) = package
                     .file_stem()
                     .and_then(|s| s.to_str()?.parse::<Uuid>().ok())
@@ -91,17 +70,25 @@ impl Report {
         let mut rows = Vec::new();
         for (id, label) in sessions {
             let dir = archive::package(folder, id);
-            let (total, audio) = sizes(&dir, 0)?;
-            let size = total
-                + regular_size(&library.feed_path(id))?
-                + regular_size(&folder.join(format!("{}.jsonl", id.to_string().to_uppercase())))?;
+            let mut parts = parts::Parts::read(&dir)?;
+            let has_transcript = known.contains(&id);
+            let pending = !dir.is_symlink() && recording::pending(&dir);
+            if !has_transcript && !pending && parts.queued() == 0 {
+                continue;
+            }
+            parts.add_feed(regular_size(&library.feed_path(id))?);
+            parts.add_feed(regular_size(
+                &folder.join(format!("{}.jsonl", id.to_string().to_uppercase())),
+            )?);
             rows.push(Usage {
                 id,
                 label,
-                size,
-                audio,
+                size: parts.total(),
+                audio: parts.audio(),
+                parts,
                 cache: preview(library, id).unwrap_or(0),
-                pending: !dir.is_symlink() && recording::pending(&dir),
+                pending,
+                has_transcript,
             });
         }
         rows.sort_by_key(|r| std::cmp::Reverse(r.size));
@@ -116,8 +103,8 @@ impl Report {
         Ok(Self {
             sessions: rows,
             index,
-            bin: sizes(&folder.join("Bin"), 0)?.0,
-            retained: sizes(&folder.join("SharedAudio"), 0)?.0,
+            bin: parts::Parts::read(&folder.join("Bin"))?.total(),
+            retained: parts::Parts::read(&folder.join("SharedAudio"))?.total(),
         })
     }
 }
@@ -174,6 +161,23 @@ pub(super) fn backup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deferred_audio_before_first_word_has_no_misleading_zip_action() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let lib = Library {
+            folder: root.path().join(".callnotes"),
+        };
+        let dir = lib.package(Uuid::new_v4())?.join("deferred");
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("a.packet"), [0; 64])?;
+        let report = Report::read(&lib, vec![])?;
+        assert_eq!(report.sessions.len(), 1);
+        let row = &report.sessions[0];
+        assert!(!row.has_transcript && !row.pending);
+        assert_eq!(row.parts.queued(), 64);
+        Ok(())
+    }
 
     #[test]
     fn report_counts_sources_once_and_keeps_unknown_previews() -> StorageResult<()> {

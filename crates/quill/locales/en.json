@@ -2035,5 +2035,10 @@
   "Undo name masks": "Undo name masks",
   "Check names on page": "Check names on page",
   "No matching names on this page. Check the text manually.": "No matching names on this page. Check the text manually.",
-  "A legacy mix can include both sources even when a source is off.": "A legacy mix can include both sources even when a source is off."
+  "A legacy mix can include both sources even when a source is off.": "A legacy mix can include both sources even when a source is off.",
+  "Isolated track": "Isolated track",
+  "Spatial audio": "Spatial audio",
+  "Recording checkpoints": "Recording checkpoints",
+  "Other session files": "Other session files",
+  "Pending work": "Pending work"
 }

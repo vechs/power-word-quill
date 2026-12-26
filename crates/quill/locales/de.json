@@ -2035,5 +2035,10 @@
   "Undo name masks": "Namen wieder einblenden",
   "Check names on page": "Namen auf der Seite prüfen",
   "No matching names on this page. Check the text manually.": "Keine passenden Namen auf dieser Seite. Prüfe den Text manuell.",
-  "A legacy mix can include both sources even when a source is off.": "Ein älterer Mix kann beide Quellen enthalten, selbst wenn eine deaktiviert ist."
+  "A legacy mix can include both sources even when a source is off.": "Ein älterer Mix kann beide Quellen enthalten, selbst wenn eine deaktiviert ist.",
+  "Isolated track": "Einzelspur",
+  "Spatial audio": "Räumliches Audio",
+  "Recording checkpoints": "Aufnahmeabschnitte",
+  "Other session files": "Weitere Sitzungsdateien",
+  "Pending work": "Ausstehende Aufgaben"
 }

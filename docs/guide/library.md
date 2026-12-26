@@ -46,6 +46,10 @@ The lock stays on this computer. It does not restrict access to the files, chang
 
 Open **… → Storage Manager** to see the current campaign’s sessions, largest first. **Total** includes the local package and public feed. **Audio** and **Preview** are portions of that total. Sizes reflect file lengths, so available disk space may differ. The Bin, audio retained for merged sessions and SQLite search index are listed separately. Campaign-wide notes, models and vaults are outside these totals.
 
+Expand a session name to see each audio source, any isolated tracks, spatial audio, recording checkpoints, pending jobs and other files. Short track IDs distinguish isolated inputs with the same speaker name. **Pending work** counts the space used by Deferred packets and Rewhisper drafts, including sessions still waiting for their first line. The size next to each category is the combined size of its files. These details are read-only.
+
+For scheduled backups of the entire transcript library, see [encrypted incremental backups](../reference/storage.md#scheduled-incremental-backups).
+
 - **Clear previews** asks for confirmation and removes only recognised waveform PNGs that match their recordings. They regenerate when you next load the waveform. Unknown files, audio, interrupted captures and the search index remain untouched.
 - **Retry recovery** retries local recovery for an interrupted recording, including captures without transcript entries. Finish recording first. If recovery fails, keep the original session folder and its recording segments.
 - **Back up ZIP** creates a [transfer archive](#transfer-sessions-between-computers) for one session, including private history, campaign references and available recordings. Choose a new filename on a private disk. PWQ checks the session ID and reads every ZIP member to verify its checksum before saving. Existing files are never replaced. You can [encrypt an offline copy](../server/privacy.md#encrypt-a-session-copy-offline) before moving it to separate storage.

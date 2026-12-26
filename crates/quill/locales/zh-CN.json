@@ -2035,5 +2035,10 @@
   "Undo name masks": "恢复姓名",
   "Check names on page": "检查本页姓名",
   "No matching names on this page. Check the text manually.": "本页没有匹配的姓名。请手动检查文本。",
-  "A legacy mix can include both sources even when a source is off.": "即使关闭某个音源，旧版混音仍可能包含两个音源。"
+  "A legacy mix can include both sources even when a source is off.": "即使关闭某个音源，旧版混音仍可能包含两个音源。",
+  "Isolated track": "独立音轨",
+  "Spatial audio": "空间音频",
+  "Recording checkpoints": "录音分段",
+  "Other session files": "其他会话文件",
+  "Pending work": "待处理任务"
 }
