@@ -35,6 +35,30 @@ impl Channels {
     }
 }
 
+/// Speech levels above this soft gate pass without noise reduction.
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoiseFloor {
+    /// Attenuate only very quiet sounds, preserving quieter voices.
+    Gentle,
+    /// The original soft gate for existing settings.
+    #[default]
+    Standard,
+    /// Reduce louder background sounds, with more risk to quiet speech.
+    Strong,
+}
+
+impl NoiseFloor {
+    /// Threshold in linear amplitude for a 20 ms window.
+    pub fn threshold(self) -> f32 {
+        match self {
+            Self::Gentle => 0.003,
+            Self::Standard => 0.006,
+            Self::Strong => 0.012,
+        }
+    }
+}
+
 /// Filter settings for one source.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -43,6 +67,8 @@ pub struct Filters {
     pub high_pass: bool,
     /// Apply soft suppression to quiet noise between syllables.
     pub noise_gate: bool,
+    /// Soft gate threshold. Used only while noise reduction is enabled.
+    pub noise_floor: NoiseFloor,
     /// Adjust speech levels gradually over each phrase.
     pub automatic_gain: bool,
     /// Match the average level of each phrase while leaving peak headroom.
@@ -56,6 +82,7 @@ impl Default for Filters {
         Self {
             high_pass: false,
             noise_gate: false,
+            noise_floor: NoiseFloor::Standard,
             automatic_gain: false,
             normalize: false,
             sensitivity: 100,
@@ -86,14 +113,19 @@ impl Filters {
             }
         }
         if self.noise_gate || self.automatic_gain {
+            let floor = if self.noise_gate {
+                self.noise_floor.threshold()
+            } else {
+                NoiseFloor::Standard.threshold()
+            };
             let mut gain = 1.;
             for block in samples.chunks_mut(320) {
                 let level = rms(block);
                 // Leave audible speech untouched by the soft gate. Do not let
                 // automatic levelling bring the noise back in quiet passages.
-                let target = if level < 0.006 {
+                let target = if level < floor {
                     if self.noise_gate {
-                        0.1 + 0.9 * (level / 0.006).powi(2)
+                        0.1 + 0.9 * (level / floor).powi(2)
                     } else {
                         1.
                     }
@@ -190,6 +222,34 @@ mod tests {
         settings.source_mut(true).sensitivity = 150;
         assert_eq!(settings.source(false).detection_level(0.25), 0.25);
         assert_eq!(settings.source(true).detection_level(0.25), 0.375);
+    }
+
+    #[test]
+    fn noise_reduction_is_independent_and_preserves_old_profiles() {
+        let mut settings: Channels = serde_json::from_str(
+            r#"{"microphone":{"noiseGate":true},"discord":{"noiseGate":false}}"#,
+        )
+        .expect("legacy gates");
+        assert_eq!(settings.microphone.noise_floor, NoiseFloor::Standard);
+        let raw = [0.004; 3200];
+        let measured = |filters: Filters| {
+            let mut out = raw;
+            filters.apply(&mut out);
+            rms(&out)
+        };
+        let original = measured(settings.microphone);
+        settings.microphone.noise_floor = NoiseFloor::Gentle;
+        assert_eq!(measured(settings.microphone), rms(&raw));
+        settings.microphone.noise_floor = NoiseFloor::Strong;
+        assert!(measured(settings.microphone) < original);
+        assert_eq!(measured(settings.discord), rms(&raw));
+        settings.discord.noise_floor = NoiseFloor::Strong;
+        settings.discord.automatic_gain = true;
+        assert_eq!(measured(settings.discord), rms(&raw));
+        let settings: Channels =
+            serde_json::from_value(serde_json::to_value(settings).expect("save")).expect("restore");
+        assert_eq!(settings.microphone.noise_floor, NoiseFloor::Strong);
+        assert!(!settings.discord.noise_gate);
     }
 
     #[test]

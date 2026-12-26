@@ -1,7 +1,7 @@
 //! Passive setup checks and an explicitly requested disposable microphone test.
 //! During a session this panel reads the recorder's meters only.
 use super::*;
-use crate::media::sound_check::{self as audio, Meters, Sample};
+use crate::media::sound_check::{self as audio, Audition, Meters};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 struct Checks {
@@ -21,7 +21,9 @@ pub(super) struct Panel {
     levels: [Option<f32>; 2],
     rings: Option<(String, bool)>,
     testing: Option<Arc<AtomicBool>>,
-    sample: Option<Sample>,
+    sample: Option<Audition>,
+    filtered: bool,
+    voiced: [bool; 2],
     player: Option<media::Player>,
 }
 
@@ -54,6 +56,7 @@ impl Desktop {
         );
         // Exclude peaks from before the panel opened.
         meters.read();
+        meters.read_gate();
         let mut state = Panel::default();
         state.id = id;
         state.campaign = self.active;
@@ -119,7 +122,10 @@ impl Desktop {
                             return true;
                         }
                         let levels = p.meters.read();
-                        let changed = levels != p.levels || current != p.rings;
+                        let voiced = p.meters.read_gate();
+                        let changed =
+                            levels != p.levels || current != p.rings || voiced != p.voiced;
+                        p.voiced = voiced;
                         p.rings = current;
                         p.levels = levels;
                         if let Some(player) = &mut p.player {
@@ -159,6 +165,7 @@ impl Desktop {
             return;
         }
         let device = self.audio_settings().input_device.clone();
+        let filters = self.audio_settings().processing.microphone;
         let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
             return;
         };
@@ -174,9 +181,9 @@ impl Desktop {
         let meters = Arc::clone(&p.meters);
         self.pause_playback();
         self.error = None;
-        let job = self
-            .runtime
-            .spawn_blocking(move || audio::test_microphone(device.as_deref(), &cancel, &meters));
+        let job = self.runtime.spawn_blocking(move || {
+            audio::test_microphone(device.as_deref(), &cancel, &meters).map(|s| s.audition(filters))
+        });
         cx.spawn(async move |this, cx| {
             let sample = job.await.ok().flatten();
             let _ = this.update(cx, |v, cx| {
@@ -193,14 +200,20 @@ impl Desktop {
         cx.notify();
     }
 
-    fn listen_sample(&mut self, cx: &mut Context<Self>) {
+    fn listen_sample(&mut self, filtered: bool, cx: &mut Context<Self>) {
         let output = self.audio_settings().output_device.clone();
         let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
             return;
         };
-        if p.player.take().is_none()
-            && let Some(sample) = &p.sample
+        if (p.player.take().is_none() || filtered != p.filtered)
+            && let Some(test) = &p.sample
+            && let Some(sample) = (if filtered {
+                test.filtered.as_ref()
+            } else {
+                Some(&test.original)
+            })
         {
+            p.filtered = filtered;
             match sample.play(output.as_deref()) {
                 Ok(player) => p.player = Some(player),
                 Err(_) => self.error = Some(playback_error()),
@@ -218,11 +231,24 @@ impl Desktop {
             if live.control.paused {
                 return form.child(tr("Paused"));
             }
-            form = form.child(meter(tr("Microphone"), p.levels[0]));
+            let live_meter = |name, index: usize| {
+                let active = if p.levels[index].is_none() {
+                    "—"
+                } else if p.voiced[index] {
+                    tr("Voice detected")
+                } else {
+                    tr("Quiet")
+                };
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(meter(name, p.levels[index]).flex_1())
+                    .child(label(active).w(px(140.)).whitespace_normal())
+            };
+            form = form.child(live_meter(tr("Microphone"), 0));
             if !live.control.solo {
-                form = form
-                    .child(meter("Discord", p.levels[1]))
-                    .child(ring_status(p));
+                form = form.child(live_meter("Discord", 1)).child(ring_status(p));
             }
             return form;
         }
@@ -281,21 +307,45 @@ impl Desktop {
                 d.child(
                     button(
                         "listen-sample",
-                        if p.player.is_some() {
+                        if p.player.is_some() && !p.filtered {
                             tr("Cancel")
                         } else {
                             tr("Listen to test")
                         },
                     )
                     .bg(color(BACKGROUND))
-                    .on_click(cx.listener(|v, _, _, cx| v.listen_sample(cx))),
+                    .on_click(cx.listener(|v, _, _, cx| v.listen_sample(false, cx))),
                 )
             });
+        let filtered = p.sample.as_ref().and_then(|a| a.filtered.as_ref());
+        let test = test.when(filtered.is_some(), |d| {
+            d.child(
+                button(
+                    "listen-filtered",
+                    if p.player.is_some() && p.filtered {
+                        tr("Cancel")
+                    } else {
+                        tr("Listen with filters")
+                    },
+                )
+                .bg(color(BACKGROUND))
+                .on_click(cx.listener(|v, _, _, cx| v.listen_sample(true, cx))),
+            )
+        });
         form = form.child(test).child(meter(
             tr("Microphone"),
-            p.sample.as_ref().map(|s| s.peak).or(p.levels[0]),
+            p.sample.as_ref().map(|s| s.original.peak).or(p.levels[0]),
         ));
-        if let Some(sample) = &p.sample {
+        if let Some(audition) = &p.sample {
+            let sample = &audition.original;
+            if let Some(filtered) = filtered {
+                form = form.child(meter(tr("Filtered"), Some(filtered.peak)));
+            }
+            form = form.child(row(
+                tr("Voice detected"),
+                format!("{:.2} s / 3 s", audition.voiced_seconds),
+                false,
+            ));
             if sample.peak == 0. {
                 form = form.child(
                     label(tr("Silent sample. Check mute and the selected input."))

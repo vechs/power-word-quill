@@ -472,22 +472,16 @@ impl Desktop {
     }
 
     fn inference_filters(&self, draft: &Settings, mic: bool, cx: &Context<Self>) -> Div {
-        use quill_core::processing::Filters;
+        use quill_core::processing::{Filters, NoiseFloor};
         type Toggle = fn(&mut Filters) -> &mut bool;
         let filters = draft.processing.source(mic);
         let id = |local, remote| if mic { local } else { remote };
-        let options: [(&str, &str, bool, Toggle); 4] = [
+        let options: [(&str, &str, bool, Toggle); 3] = [
             (
                 id("mic-high-pass", "remote-high-pass"),
                 tr("High-pass filter (80 Hz)"),
                 filters.high_pass,
                 |f| &mut f.high_pass,
-            ),
-            (
-                id("mic-gate", "remote-gate"),
-                tr("Reduce quiet noise"),
-                filters.noise_gate,
-                |f| &mut f.noise_gate,
             ),
             (
                 id("mic-gain", "remote-gain"),
@@ -503,6 +497,33 @@ impl Desktop {
             ),
         ];
         let percent = filters.sensitivity.clamp(50, 200);
+        let threshold = quill_core::speech::threshold(mic) / filters.detection_level(1.);
+        let levels = [
+            (None, tr("Off")),
+            (Some(NoiseFloor::Gentle), tr("Gentle")),
+            (Some(NoiseFloor::Standard), tr("Standard")),
+            (Some(NoiseFloor::Strong), tr("Strong")),
+        ];
+        let gate = div().flex().flex_wrap().justify_end().gap_1().children(
+            levels.into_iter().enumerate().map(|(i, (floor, title))| {
+                let selected = filters.noise_gate.then_some(filters.noise_floor) == floor;
+                button((id("mic-gate", "remote-gate"), i), title)
+                    .aria_selected(selected)
+                    .when(selected, |b| {
+                        b.bg(color(ACCENT)).text_color(color(BACKGROUND))
+                    })
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
+                            let filters = draft.processing.source_mut(mic);
+                            filters.noise_gate = floor.is_some();
+                            if let Some(level) = floor {
+                                filters.noise_floor = level;
+                            }
+                            cx.notify();
+                        }
+                    }))
+            }),
+        );
         let adjust = |increase: bool| {
             let value = if increase { percent + 25 } else { percent - 25 }.clamp(50, 200);
             let enabled = percent != value;
@@ -548,10 +569,13 @@ impl Desktop {
                 .items_center()
                 .justify_end()
                 .gap_2()
+                .flex_wrap()
+                .child(label(format!("RMS {:.1} dBFS", 20. * threshold.log10())))
                 .child(adjust(false))
                 .child(div().w(px(52.)).text_center().child(format!("{percent}%")))
                 .child(adjust(true)),
         ))
+        .child(setting_row(tr("Reduce quiet noise"), gate))
         .children(options.into_iter().map(|(id, label, enabled, toggle)| {
             option_switch(id, label, enabled).on_click(cx.listener(move |v, _, _, cx| {
                 if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {

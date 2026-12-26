@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicU32;
 #[derive(Default)]
 pub(crate) struct Meters {
     peaks: [AtomicU32; 2],
+    voiced: [AtomicBool; 2],
 }
 
 impl Meters {
@@ -15,6 +16,18 @@ impl Meters {
         let peak = samples.iter().fold(0_f32, |p, s| p.max(s.abs())).min(1.);
         self.peaks[usize::from(!mic)].fetch_max(peak.to_bits() + 1, Ordering::Relaxed);
         peak
+    }
+
+    pub(super) fn observe_gate(&self, mic: bool, active: bool) {
+        if active {
+            self.voiced[usize::from(!mic)].store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn read_gate(&self) -> [bool; 2] {
+        self.voiced
+            .each_ref()
+            .map(|flag| flag.swap(false, Ordering::Relaxed))
     }
 
     pub(crate) fn read(&self) -> [Option<f32>; 2] {
@@ -31,7 +44,63 @@ pub(crate) struct Sample {
     pub(crate) peak: f32,
 }
 
+pub(crate) struct Audition {
+    pub(crate) original: Sample,
+    pub(crate) filtered: Option<Sample>,
+    pub(crate) voiced_seconds: f32,
+}
+
 impl Sample {
+    /// Run the same detector on the disposable sample in the background.
+    /// There is no Discord reference during this test, so echo removal is unavailable.
+    pub(crate) fn audition(self, filters: quill_core::processing::Filters) -> Audition {
+        let mut samples = self
+            .pcm
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| f32::from(i16::from_le_bytes(*pair)) / f32::from(i16::MAX))
+            .collect::<Vec<_>>();
+        let mut gate = SpeechGate::default();
+        let names = BTreeSet::new();
+        let mut voiced = 0;
+        for (n, block) in samples.chunks(CHUNK).enumerate() {
+            let level = (block.iter().map(|v| v * v).sum::<f32>() / block.len() as f32).sqrt();
+            gate.ingest(
+                block,
+                (n * CHUNK) as f64 / RATE,
+                true,
+                &names,
+                filters.detection_level(level),
+                false,
+            );
+            if gate.last_block_voiced() {
+                voiced += block.len();
+            }
+        }
+        let filtered = (filters.high_pass
+            || filters.noise_gate
+            || filters.normalize
+            || filters.automatic_gain)
+            .then(|| {
+                filters.apply(&mut samples);
+                let peak = samples.iter().fold(0.0_f32, |p, v| p.max(v.abs()));
+                let pcm = samples
+                    .into_iter()
+                    .flat_map(|v| ((v * f32::from(i16::MAX)).round() as i16).to_le_bytes())
+                    .collect();
+                Sample {
+                    pcm: Arc::new(pcm),
+                    peak,
+                }
+            });
+        Audition {
+            original: self,
+            filtered,
+            voiced_seconds: voiced as f32 / RATE as f32,
+        }
+    }
+
     pub(crate) fn play(&self, target: Option<&str>) -> io::Result<Player> {
         self.play_into(&mut playback_command(target))
     }
@@ -138,6 +207,12 @@ mod tests {
     #[test]
     fn independent_peaks_distinguish_silence_and_reset_between_reads() {
         let meters = Meters::default();
+        meters.observe_gate(true, true);
+        meters.observe_gate(true, false);
+        assert_eq!(meters.read_gate(), [true, false]);
+        meters.observe_gate(false, true);
+        assert_eq!(meters.read_gate(), [false, true]);
+        assert_eq!(meters.read_gate(), [false, false]);
         meters.update(true, &[0.3, -0.8]);
         meters.update(true, &[0.2]);
         meters.update(false, &[0.]);
@@ -145,6 +220,33 @@ mod tests {
         meters.update(false, &[-0.4]);
         assert_eq!(meters.read(), [None, Some(0.4)]);
         assert_eq!(meters.read(), [None, None]);
+    }
+
+    #[test]
+    fn audition_counts_detected_frames_and_filters_only_the_disposable_copy() {
+        use quill_core::processing::Filters;
+        let original = Arc::new(120i16.to_le_bytes().repeat(48_000));
+        let sample = || Sample {
+            pcm: Arc::clone(&original),
+            peak: 120. / 32767.,
+        };
+        let quiet = sample().audition(Filters {
+            sensitivity: 50,
+            ..Default::default()
+        });
+        assert!(quiet.filtered.is_none());
+        let test = sample().audition(Filters {
+            sensitivity: 200,
+            high_pass: true,
+            ..Default::default()
+        });
+        assert_eq!(test.voiced_seconds, 3.);
+        assert!(test.voiced_seconds > quiet.voiced_seconds);
+        assert_eq!(test.original.pcm, original);
+        let filtered = test.filtered.expect("filtered sample");
+        assert_eq!(filtered.pcm.len(), original.len());
+        assert!(filtered.pcm[3200..].iter().all(|b| *b == 0));
+        assert_eq!(original.as_ref(), &120i16.to_le_bytes().repeat(48_000));
     }
 
     #[test]

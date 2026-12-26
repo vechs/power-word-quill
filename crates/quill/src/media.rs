@@ -1738,6 +1738,7 @@ fn record(
             &activity,
             &plan.settings,
         );
+        meters.observe_gate(source.mic(), channel.gate.last_block_voiced());
         if source.mic() {
             mic_seen = block.instant;
             mic_buffers_until = block.instant + Duration::from_millis(650);
