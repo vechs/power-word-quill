@@ -63,6 +63,7 @@ fn live_corrections_notes_and_deletions_follow_the_private_archive() -> StorageR
         .add_coloured_highlight(&line, 0..1, Some(9), Some("Clue"))?;
     f.store
         .add_coloured_highlight(&hidden, 0..1, Some(0), Some("Hidden note"))?;
+    f.store.add_local_highlight(&line, 2..5)?;
     let current = f.shared.catalog()?;
     assert_ne!(current.sessions[0].revision, initial.sessions[0].revision);
     let opened = f.shared.transcript(&key)?;
@@ -70,6 +71,7 @@ fn live_corrections_notes_and_deletions_follow_the_private_archive() -> StorageR
     assert_eq!(opened[0].actor.as_deref(), Some("Guide"));
     assert_eq!(opened[0].time, store::clock(101.));
     assert_eq!(opened[0].tag, "ic");
+    assert_eq!(opened[0].notes.len(), 2);
     assert_eq!(opened[0].notes[0].text, "river");
     assert_eq!(opened[0].notes[0].colour, 0);
     assert_eq!(opened[0].notes[1].text, "A");
@@ -88,10 +90,10 @@ fn live_corrections_notes_and_deletions_follow_the_private_archive() -> StorageR
         .find(|h| h.note.as_deref() == Some("Clue"))
         .expect("private annotation");
     f.store
-        .note_highlight(id, &private, "Clue", "Visible clue")?;
+        .note_highlight(id, &private, "Clue", "Visible clue", false)?;
     assert!(
         f.store
-            .note_highlight(id, &private, "Clue", "Stale")
+            .note_highlight(id, &private, "Clue", "Stale", false)
             .is_err()
     );
     // A stale SQLite projection must not leak superseded dialogue or a quote.

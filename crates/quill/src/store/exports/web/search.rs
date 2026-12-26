@@ -127,8 +127,10 @@ impl SearchContext {
         bytes.extend_from_slice(br#","rows":["#);
         let index = search::Index::session_annotations(folder, session)?;
         let mut colours = HashMap::<_, Vec<_>>::new();
-        for (_, note) in &data.highlights {
-            colours.entry(note.line).or_default().push(note.colour);
+        for (id, note) in &data.highlights {
+            if *id == session && !note.local_only {
+                colours.entry(note.line).or_default().push(note.colour);
+            }
         }
         let (mut chapter, mut scene) = (None, None);
         for (position, line) in rows.into_iter().enumerate() {

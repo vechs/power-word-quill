@@ -281,6 +281,7 @@ enum Dialog {
         campaign: Uuid,
         session: Uuid,
         original: Box<store::Highlight>,
+        local_only: bool,
         text: Field,
         shared: Option<Field>,
         quote: String,
@@ -4297,15 +4298,25 @@ impl Desktop {
                     .as_ref()
                     .is_some_and(|(line, _)| *line == id),
                 |row| {
-                    row.child(
-                        button("save-highlight", tr("Highlight selection")).on_click(cx.listener(
-                            move |view, _, window, cx| {
-                                if let Some((_, range)) = view.highlight_menu.take() {
-                                    view.save_highlight(id, range, window, cx);
-                                }
-                            },
-                        )),
-                    )
+                    row.child(div().flex().flex_wrap().gap_2().children([false, true].map(
+                        |local_only| {
+                            button(
+                                ("save-highlight", usize::from(local_only)),
+                                if local_only {
+                                    tr("Highlight privately")
+                                } else {
+                                    tr("Highlight selection")
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    if let Some((_, range)) = view.highlight_menu.take() {
+                                        view.save_highlight(id, range, local_only, window, cx);
+                                    }
+                                },
+                            ))
+                        },
+                    )))
                 },
             )
             .when(!reference_links.is_empty(), |row| {
@@ -5163,7 +5174,7 @@ impl Desktop {
                         .on_click(cx.listener(|view, _, _, cx| view.rename_session(cx))),
                 ),
             ),
-            Dialog::HighlightNote { text, shared, quote,.. } => (
+            Dialog::HighlightNote { text, shared, quote, local_only, .. } => (
                 tr("Highlight note").into(),
                 div().flex().flex_col().gap_2()
                     .child(label(quote.clone()).whitespace_normal())
@@ -5171,12 +5182,25 @@ impl Desktop {
                     .child(div().id("highlight-note-editor").bg(color(BACKGROUND))
                         .border_1().border_color(color(BORDER)).rounded_md().p_2()
                         .child(fields::highlight_note(text)))
-                    .child(label(tr("Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.")).whitespace_normal())
+                    .child(settings::option_switch("local-highlight", tr("Keep highlight local"), *local_only)
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            if let Some(Dialog::HighlightNote{local_only,..}) = &mut v.dialog {
+                                *local_only = !*local_only;
+                                cx.notify();
+                            }
+                        })))
+                    .child(label(if *local_only {
+                        tr("Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.")
+                    } else {
+                        tr("Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.")
+                    }).whitespace_normal())
                     .map(|g| if let Some(shared) = shared {
-                        g.child(label(tr("Shared note")).text_color(color(ACCENT)))
+                        g.child(label(if *local_only {tr("Unpublished note")} else {tr("Shared note")}).text_color(color(ACCENT)))
                             .child(div().id("highlight-shared-editor").bg(color(BACKGROUND))
                                 .border_1().border_color(color(BORDER)).rounded_md().p_2()
                                 .child(fields::highlight_note(shared)))
+                    } else if *local_only {
+                        g
                     } else {
                         g.child(div().flex().flex_wrap().gap_2().children([false,true].map(|copy| {
                             button(("share-note",usize::from(copy)), if copy {tr("Copy to shared note")} else {tr("Add shared note")})

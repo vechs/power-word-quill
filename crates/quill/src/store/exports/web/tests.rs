@@ -199,7 +199,8 @@ fn lazy_find_metadata_follows_only_visible_rows_and_one_share() -> StorageResult
     write(
         &package.join("highlights.json"),
         &json!([
-            {"id":Uuid::new_v4(),"lineID":first["id"],"location":0,"length":5,"colour":2,"note":"Confidential"}
+            {"id":Uuid::new_v4(),"lineID":first["id"],"location":0,"length":5,"colour":2,"note":"Confidential"},
+            {"id":Uuid::new_v4(),"lineID":first["id"],"location":1,"length":3,"colour":7,"localOnly":true}
         ]),
     )?;
     review::mark(

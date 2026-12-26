@@ -18,6 +18,8 @@ use uuid::Uuid;
 struct Mark {
     #[serde(rename = "lineID")]
     line: Uuid,
+    #[serde(default, rename = "localOnly")]
+    local_only: bool,
     quote: Option<String>,
     location: usize,
     length: usize,
@@ -149,7 +151,7 @@ pub(super) fn page(
         }
         let stored: Option<Vec<Mark>> =
             serde_json::from_value(archive::read_json(&package.join("highlights.json"))?)?;
-        for mark in stored.into_iter().flatten() {
+        for mark in stored.into_iter().flatten().filter(|m| !m.local_only) {
             marks.entry((id, mark.line)).or_default().push(mark);
         }
     }

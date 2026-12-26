@@ -162,7 +162,7 @@ impl Desktop {
         else {
             return false;
         };
-        self.save_highlight(id, range, window, cx);
+        self.save_highlight(id, range, false, window, cx);
         true
     }
 
@@ -170,6 +170,7 @@ impl Desktop {
         &mut self,
         id: Uuid,
         range: Range<usize>,
+        local_only: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -182,7 +183,11 @@ impl Desktop {
             return;
         }
         let session = line.session;
-        let result = library.add_highlight(&line, range);
+        let result = if local_only {
+            library.add_local_highlight(&line, range)
+        } else {
+            library.add_highlight(&line, range)
+        };
         if let Some(editor) = field.read(cx).passage().cloned() {
             editor.update(cx, |e, cx| e.unselect(window, cx));
         }
@@ -445,6 +450,7 @@ impl Desktop {
         let Some(quote) = mark.excerpt(&line) else {
             return;
         };
+        let local_only = mark.local_only;
         let original = Box::new(mark.clone());
         let text = field(mark.note.as_deref().unwrap_or_default(), cx);
         let shared = mark.shared_note.as_deref().map(|s| field(s, cx));
@@ -457,6 +463,7 @@ impl Desktop {
             original,
             text,
             shared,
+            local_only,
             quote,
         });
         cx.notify();
@@ -469,6 +476,7 @@ impl Desktop {
             original,
             text,
             shared,
+            local_only,
             ..
         }) = &self.dialog
         else {
@@ -486,6 +494,7 @@ impl Desktop {
             original,
             text.read(cx).as_str(),
             shared.as_ref().map_or("", |s| s.read(cx).as_str()),
+            *local_only,
         );
         if self.result(result, cx).is_some() {
             self.highlight_view.collapsed.remove(&(session, id));
@@ -649,6 +658,10 @@ impl Desktop {
         );
         let help = tr("Double-click to edit the highlight note");
         let mut caption = format!("{} · {}", name, store::clock(time));
+        if mark.local_only {
+            caption.push_str(" · ");
+            caption.push_str(tr("Local only"));
+        }
         if let Some(category) = number
             .map(|n| &self.highlight_view.categories.names[n - 1])
             .filter(|s| !s.is_empty())
@@ -676,7 +689,7 @@ impl Desktop {
             .focusable()
             .tab_stop(true)
             .role(Role::Button)
-            .aria_label(help)
+            .aria_label(format!("{caption} · {help}"))
             .focus_visible(|s| s.border_color(color(ACCENT)))
             .on_click(cx.listener(move |v, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 || event.is_keyboard() {
@@ -783,7 +796,14 @@ impl Desktop {
             .when(opened, |mut card| {
                 for (audience, body) in [
                     ("Private note", &mark.note),
-                    ("Shared note", &mark.shared_note),
+                    (
+                        if mark.local_only {
+                            "Unpublished note"
+                        } else {
+                            "Shared note"
+                        },
+                        &mark.shared_note,
+                    ),
                 ] {
                     if let Some(note) = body {
                         card = card

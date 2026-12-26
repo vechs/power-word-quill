@@ -2022,5 +2022,11 @@
   "Your server session ended. Sign out, then sign in again.": "Your server session ended. Sign out, then sign in again.",
   "Saved login unavailable. Choose Recheck to allow keyring access.": "Saved login unavailable. Choose Recheck to allow keyring access.",
   "Audio for every shared session": "Audio for every shared session",
-  "Selected recordings only": "Selected recordings only"
+  "Selected recordings only": "Selected recordings only",
+  "Highlight privately": "Highlight privately",
+  "Keep highlight local": "Keep highlight local",
+  "Local only": "Local only",
+  "Unpublished note": "Unpublished note",
+  "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.",
+  "Already highlighted. Double-click the highlight to change sharing.": "Already highlighted. Double-click the highlight to change sharing."
 }

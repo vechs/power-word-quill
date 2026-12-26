@@ -2022,5 +2022,11 @@
   "Your server session ended. Sign out, then sign in again.": "Deine Serversitzung wurde beendet. Melde dich ab und wieder an.",
   "Saved login unavailable. Choose Recheck to allow keyring access.": "Gespeicherte Anmeldedaten nicht verfügbar. Wähle „Erneut prüfen“, um den Schlüsselbundzugriff zu erlauben.",
   "Audio for every shared session": "Audio für jede geteilte Sitzung",
-  "Selected recordings only": "Nur ausgewählte Aufnahmen"
+  "Selected recordings only": "Nur ausgewählte Aufnahmen",
+  "Highlight privately": "Privat markieren",
+  "Keep highlight local": "Markierung lokal behalten",
+  "Local only": "Nur lokal",
+  "Unpublished note": "Unveröffentlichte Notiz",
+  "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "Nur dieser Computer und vollständige ZIP-Sicherungen enthalten die Markierung und Notizen. Dialoge und bereits geteilte Kopien bleiben sichtbar.",
+  "Already highlighted. Double-click the highlight to change sharing.": "Bereits markiert. Doppelklicke auf die Markierung, um die Freigabe zu ändern."
 }

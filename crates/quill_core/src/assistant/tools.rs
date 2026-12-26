@@ -447,6 +447,7 @@ mod tests {
             &package.join("highlights.json"),
             &json!([
             {"lineID":id,"location":0,"length":7,"quote":"Harbour","colour":2,"note":"Not shared"},
+            {"lineID":id,"location":0,"length":4,"quote":"Harb","colour":7,"localOnly":true},
             {"lineID":id,"location":0,"length":9,"quote":"Old quote"}]),
         )?;
         let registry = Registry::assistant(&folder, &json!({"session":session}))?;
@@ -454,6 +455,7 @@ mod tests {
         let found = search("tag:ic AND -actor:*")?;
         assert_eq!(found["entries"].as_array().expect("entries").len(), 1);
         assert_eq!(found, search("chapter:crossing has:highlight colour:3")?);
+        assert_eq!(search("colour:8")?["entries"], json!([]));
         assert_eq!(found, search("scene:(beach docks) has:tag")?);
         assert_eq!(
             crate::search::marker_names(&folder, &[session], "scene")?,

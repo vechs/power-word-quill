@@ -370,12 +370,53 @@ fn simultaneous_text_and_note_edits_anchor_to_the_server_quote() -> StorageResul
 }
 
 #[test]
+fn hidden_marks_are_opt_in_even_after_server_edits() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mark = f.library.load(false)?.highlights.remove(0).1;
+    assert!(f.library.add_local_highlight(&f.line, 2..7).is_err());
+    f.library
+        .note_highlight(f.session, &mark, "", "GM only", true)?;
+    f.library.add_local_highlight(&f.line, 0..1)?;
+    let read = || f.library.load(false);
+    let data = read()?;
+    assert!(data.highlights.iter().all(|(_, h)| h.local_only));
+    assert!(f.library.add_highlight(&f.line, 2..7).is_err());
+    assert_eq!(f.snapshot()?.lines[0]["notes"], json!([]));
+    let markdown = store::markdown("Session", &[&f.line], &data.highlights, &Default::default());
+    assert!(markdown.contains("A river"));
+    assert!(!markdown.contains("Highlights") && !markdown.contains("GM only"));
+    let mut marks = data
+        .highlights
+        .iter()
+        .map(|(_, h)| h.clone())
+        .collect::<Vec<_>>();
+    let incoming = |id| json!([{"id":id, "colour":2, "text":"Shared"}]);
+    assert!(review::merge_notes(&mut marks, f.line.id, &incoming(mark.id), &f.line.text).is_err());
+    review::merge_notes(
+        &mut marks,
+        f.line.id,
+        &incoming(Uuid::new_v4()),
+        &f.line.text,
+    )?;
+    assert_eq!(marks.iter().filter(|h| h.local_only).count(), 2);
+    review::merge_notes(&mut marks, f.line.id, &json!([]), &f.line.text)?;
+    assert_eq!(marks.len(), 2);
+    assert_eq!(marks[0].shared_note.as_deref(), Some("GM only"));
+    f.library
+        .note_highlight(f.session, &marks[0], "", "Cleared for sharing", false)?;
+    let notes = f.snapshot()?.lines.remove(0)["notes"].clone();
+    assert_eq!(notes.as_array().expect("notes").len(), 1);
+    assert_eq!(notes[0]["text"], "Cleared for sharing");
+    Ok(())
+}
+
+#[test]
 fn server_highlights_cannot_overwrite_or_republish_private_annotations() -> StorageResult<()> {
     let f = Fixture::new()?;
     let mut engine = test_engine(&f)?;
     let mark = f.library.load(false)?.highlights.remove(0).1;
     f.library
-        .note_highlight(f.session, &mark, "private detail", "public clue")?;
+        .note_highlight(f.session, &mark, "private detail", "public clue", false)?;
     let mut lines = f.snapshot()?.lines;
     assert!(!serde_json::to_string(&lines)?.contains("private detail"));
     assert_eq!(lines[0]["notes"][0]["text"], "public clue");
@@ -400,8 +441,13 @@ fn server_highlights_cannot_overwrite_or_republish_private_annotations() -> Stor
     assert!(retained.local_only);
     assert_eq!(retained.note.as_deref(), Some("private detail"));
     assert!(retained.shared_note.is_none());
-    f.library
-        .note_highlight(f.session, &retained, "private detail", "explicitly shared")?;
+    f.library.note_highlight(
+        f.session,
+        &retained,
+        "private detail",
+        "explicitly shared",
+        false,
+    )?;
     assert_eq!(
         f.snapshot()?.lines[0]["notes"][0]["text"],
         "explicitly shared"

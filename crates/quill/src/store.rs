@@ -867,6 +867,14 @@ impl Library {
         self.add_coloured_highlight(line, range, None, None)
     }
 
+    pub fn add_local_highlight(
+        &self,
+        line: &Line,
+        range: std::ops::Range<usize>,
+    ) -> StorageResult<()> {
+        self.write_highlight(line, range, None, None, true)
+    }
+
     /// Save a selected excerpt and its approved annotations in one write.
     ///
     /// # Errors
@@ -877,6 +885,17 @@ impl Library {
         range: std::ops::Range<usize>,
         colour: Option<u8>,
         note: Option<&str>,
+    ) -> StorageResult<()> {
+        self.write_highlight(line, range, colour, note, false)
+    }
+
+    fn write_highlight(
+        &self,
+        line: &Line,
+        range: std::ops::Range<usize>,
+        colour: Option<u8>,
+        note: Option<&str>,
+        local_only: bool,
     ) -> StorageResult<()> {
         let _edit = archive::session_edit(&self.folder, line.session)?;
         let utf16: Vec<_> = line.text.encode_utf16().collect();
@@ -891,12 +910,18 @@ impl Library {
         }
         let file = self.package(line.session)?.join("highlights.json");
         let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
-        if values.iter().any(|h| {
+        if let Some(existing) = values.iter().find(|h| {
             h.line == line.id
                 && h.location == range.start
                 && h.length == range.len()
                 && h.quote.as_deref() == Some(&quote)
         }) {
+            if existing.local_only != local_only {
+                return Err(io::Error::other(crate::i18n::tr(
+                    "Already highlighted. Double-click the highlight to change sharing.",
+                ))
+                .into());
+            }
             return Ok(());
         }
         values.push(Highlight {
@@ -908,7 +933,7 @@ impl Library {
             colour,
             note: note.map(str::to_owned),
             shared_note: None,
-            local_only: false,
+            local_only,
         });
         write(&file, &values)
     }
@@ -928,6 +953,7 @@ impl Library {
         original: &Highlight,
         private: &str,
         shared: &str,
+        local_only: bool,
     ) -> StorageResult<()> {
         let _edit = archive::session_edit(&self.folder, session)?;
         let file = self.package(session)?.join("highlights.json");
@@ -941,9 +967,7 @@ impl Library {
         let nonempty = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_owned());
         item.note = nonempty(private);
         item.shared_note = nonempty(shared);
-        if item.shared_note.is_some() {
-            item.local_only = false;
-        }
+        item.local_only = local_only;
         write(&file, &values)
     }
 
@@ -1243,15 +1267,27 @@ pub fn markdown(
     let known: BTreeMap<_, _> = lines.iter().map(|line| (line.id, *line)).collect();
     let highlights: Vec<_> = highlights
         .iter()
-        .filter_map(|(_, h)| Some((h.excerpt(known.get(&h.line)?)?, h.shared_note.as_deref())))
+        .filter(|(_, h)| !h.local_only)
+        .filter_map(|(session, h)| {
+            let line = known.get(&h.line)?;
+            if line.session != *session {
+                return None;
+            }
+            // A stale quote may contain text since corrected or redacted.
+            let quote = h.bytes(line).map(|range| &line.text[range]);
+            let note = h.shared_note.as_deref();
+            (quote.is_some() || note.is_some()).then_some((quote, note))
+        })
         .collect();
     if !highlights.is_empty() {
         result.push_str("## Highlights\n\n");
         for (quote, note) in highlights {
-            for line in quote.lines() {
-                result.push_str(&format!("> {}\n", markdown_text(line)));
+            if let Some(quote) = quote {
+                for line in quote.lines() {
+                    result.push_str(&format!("> {}\n", markdown_text(line)));
+                }
+                result.push('\n');
             }
-            result.push('\n');
             if let Some(note) = note {
                 for line in note.lines() {
                     result.push_str(&format!("{}\n", markdown_text(line)));
@@ -2612,6 +2648,7 @@ mod tests {
             &original,
             "  Check map\nNext session  ",
             "Meet on the pier",
+            false,
         )?;
         source.colour_highlight(id, note, Some(8))?;
         archive::rename_session(&source.folder, id, "Opening night")?;
@@ -2670,7 +2707,8 @@ mod tests {
         let export = markdown("Notes", &[&data.lines[0]], &data.highlights, &references);
         assert!(!export.contains("Check map"));
         assert!(export.contains("Meet on the pier"));
-        imported.note_highlight(id, &data.highlights[0].1, "  ", "")?;
+        assert!(!export.contains(&first.text[..7]));
+        imported.note_highlight(id, &data.highlights[0].1, "  ", "", false)?;
         assert!(imported.load(false)?.highlights[0].1.note.is_none());
         assert_eq!(
             imported

@@ -2022,5 +2022,11 @@
   "Your server session ended. Sign out, then sign in again.": "サーバーのセッションが終了しました。サインアウトして再度サインインしてください。",
   "Saved login unavailable. Choose Recheck to allow keyring access.": "保存したログイン情報を取得できません。「再確認」を選択してキーリングへのアクセスを許可してください。",
   "Audio for every shared session": "共有するすべてのセッションの音声",
-  "Selected recordings only": "選択した録音のみ"
+  "Selected recordings only": "選択した録音のみ",
+  "Highlight privately": "非公開でハイライト",
+  "Keep highlight local": "ハイライトをローカルに保存",
+  "Local only": "ローカルのみ",
+  "Unpublished note": "未公開のメモ",
+  "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "ハイライトとメモはこの端末と完全な ZIP バックアップだけに残ります。会話と共有済みのコピーは引き続き閲覧できます。",
+  "Already highlighted. Double-click the highlight to change sharing.": "すでにハイライトされています。ダブルクリックして共有設定を変更してください。"
 }

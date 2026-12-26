@@ -2022,5 +2022,11 @@
   "Your server session ended. Sign out, then sign in again.": "La sesión del servidor ha terminado. Cierra sesión y vuelve a iniciarla.",
   "Saved login unavailable. Choose Recheck to allow keyring access.": "No se puede acceder a la sesión guardada. Elige «Volver a comprobar» para permitir el acceso al llavero.",
   "Audio for every shared session": "Audio de todas las sesiones compartidas",
-  "Selected recordings only": "Solo las grabaciones seleccionadas"
+  "Selected recordings only": "Solo las grabaciones seleccionadas",
+  "Highlight privately": "Resaltar en privado",
+  "Keep highlight local": "Mantener el resaltado en local",
+  "Local only": "Solo local",
+  "Unpublished note": "Nota sin publicar",
+  "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "Solo este equipo y las copias ZIP completas conservan el resaltado y las notas. El diálogo y las copias ya compartidas siguen visibles.",
+  "Already highlighted. Double-click the highlight to change sharing.": "Ya se ha resaltado. Haz doble clic en el resaltado para cambiar el uso compartido."
 }

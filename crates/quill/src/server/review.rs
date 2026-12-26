@@ -677,7 +677,9 @@ fn patch_notes<'a>(
         let data: quill_sync::Note = serde_json::from_value(item.clone())?;
         let id = Uuid::parse_str(&data.id)?;
         if data.colour > 10
-            || values.iter().any(|v| v.line != line && v.id == id)
+            || values
+                .iter()
+                .any(|v| v.id == id && (v.line != line || v.local_only))
             || incoming.iter().any(|v: &store::Highlight| v.id == id)
         {
             return Err(invalid().into());
@@ -722,7 +724,8 @@ fn patch_notes<'a>(
     // A remote deletion may remove the shared mark but never a private
     // annotation. Retain a detached copy without republishing the deletion.
     values.retain_mut(|old| {
-        if old.line != line || selected.is_some_and(|ids| !ids.contains(&old.id)) {
+        if old.local_only || old.line != line || selected.is_some_and(|ids| !ids.contains(&old.id))
+        {
             return true;
         }
         if let Some(index) = incoming.iter().position(|h| h.id == old.id) {

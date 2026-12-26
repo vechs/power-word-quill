@@ -2022,5 +2022,11 @@
   "Your server session ended. Sign out, then sign in again.": "Votre session sur le serveur a pris fin. Déconnectez-vous, puis reconnectez-vous.",
   "Saved login unavailable. Choose Recheck to allow keyring access.": "Identifiants enregistrés indisponibles. Sélectionnez « Revérifier » pour autoriser l’accès au trousseau.",
   "Audio for every shared session": "Audio de toutes les sessions partagées",
-  "Selected recordings only": "Enregistrements sélectionnés uniquement"
+  "Selected recordings only": "Enregistrements sélectionnés uniquement",
+  "Highlight privately": "Surligner en privé",
+  "Keep highlight local": "Garder le surlignage en local",
+  "Local only": "Local uniquement",
+  "Unpublished note": "Note non publiée",
+  "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "Seuls cet ordinateur et les sauvegardes ZIP complètes conservent le surlignage et les notes. Les dialogues et les copies déjà partagées restent visibles.",
+  "Already highlighted. Double-click the highlight to change sharing.": "Déjà surligné. Double-cliquez sur le surlignage pour modifier le partage."
 }

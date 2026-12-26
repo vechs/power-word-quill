@@ -2022,5 +2022,11 @@
   "Your server session ended. Sign out, then sign in again.": "服务器会话已结束。请退出后重新登录。",
   "Saved login unavailable. Choose Recheck to allow keyring access.": "无法读取已保存的登录信息。请选择“重新检查”以允许访问密钥环。",
   "Audio for every shared session": "所有已共享场次的音频",
-  "Selected recordings only": "仅选中的录音"
+  "Selected recordings only": "仅选中的录音",
+  "Highlight privately": "私密高亮",
+  "Keep highlight local": "仅在本地保留高亮",
+  "Local only": "仅本地",
+  "Unpublished note": "未发布的笔记",
+  "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "仅此电脑和完整 ZIP 备份保留高亮和笔记。对话及之前分享的副本仍然可见。",
+  "Already highlighted. Double-click the highlight to change sharing.": "已高亮。双击高亮以修改共享设置。"
 }
