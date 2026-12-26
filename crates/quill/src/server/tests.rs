@@ -859,6 +859,27 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
 }
 
 #[test]
+fn only_matching_server_items_can_be_used_for_restore_or_logout() {
+    let token = "aF".repeat(32);
+    let account = SERVER_ACCOUNT.to_owned();
+    assert!(saved_token(("Another service".into(), token.as_bytes().to_vec())).is_none());
+    for bytes in [
+        vec![],
+        vec![0xff; 64],
+        vec![b'Z'; 64],
+        vec![b'0'; 63],
+        vec![b'1'; 65],
+    ] {
+        assert!(saved_token((account.clone(), bytes)).is_none());
+    }
+    let token = saved_token((account, token.into_bytes())).expect("synthetic GPUI credential");
+    let origin = "https://quill.example.org";
+    let stop = Arc::default();
+    let restored = Api::from_token(origin, token, Arc::clone(&stop)).expect("restored");
+    assert!(restored.active_for(origin, &stop));
+}
+
+#[test]
 fn live_server_credentials_are_scoped_to_origin_and_login_generation() {
     let url = "https://quill.example.org";
     let stop = Arc::default();

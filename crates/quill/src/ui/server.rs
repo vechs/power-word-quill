@@ -2,7 +2,8 @@
 //! bearer credentials out of settings, text fields, errors and diagnostics.
 use super::*;
 use crate::server::{
-    Api, Engine, Profile, Review, Update, Verification, Workspace, config_file, origin,
+    Api, Engine, Profile, Review, SERVER_ACCOUNT, Update, Verification, Workspace, config_file,
+    origin, saved_token,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -308,19 +309,23 @@ impl Desktop {
             let api = if let Some(api) = existing {
                 Some(api)
             } else {
-                let bytes = match read {
-                    Some(job) => job.await.ok().flatten().map(|(_, bytes)| bytes),
+                let record = match read {
+                    Some(job) => job.await.ok().flatten(),
                     #[cfg(any(target_os = "macos", target_os = "linux"))]
                     None => match silent {
-                        Some(task) => task.await.ok().flatten(),
+                        Some(task) => task
+                            .await
+                            .ok()
+                            .flatten()
+                            .map(|bytes| (SERVER_ACCOUNT.to_owned(), bytes)),
                         None => None,
                     },
                     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
                     None => None,
                 };
-                bytes
-                    .and_then(|b| String::from_utf8(b).ok())
-                    .and_then(|token| Api::new(&url, token, Arc::clone(&stop)))
+                record
+                    .and_then(saved_token)
+                    .and_then(|token| Api::from_token(&url, token, Arc::clone(&stop)))
             };
             let _ = this.update(cx, |v, cx| {
                 if stop.load(Ordering::Acquire) {
@@ -531,7 +536,7 @@ impl Desktop {
         self.server.busy = true;
         self.server.current.status = "Waiting for the keyring…";
         let key = crate::server::credential(&choices.url);
-        let job = cx.write_credentials(&key, "PWQ Server", choices.api.credential_bytes());
+        let job = cx.write_credentials(&key, SERVER_ACCOUNT, choices.api.credential_bytes());
         cx.spawn(async move |this, cx| {
             let saved = job.await.is_ok();
             let _ = this.update(cx, |v, cx| {
@@ -642,10 +647,8 @@ impl Desktop {
             let revoke = if let Some(api) = client {
                 Some(runtime.spawn_blocking(move || api.revoke()))
             } else if let Some(read) = read
-                && let Some((_, bytes)) = read.await.ok().flatten()
-                && let Ok(token) = String::from_utf8(bytes)
+                && let Some(token) = read.await.ok().flatten().and_then(saved_token)
             {
-                let token = zeroize::Zeroizing::new(token);
                 Some(runtime.spawn_blocking(move || signin::logout(&url, &token)))
             } else {
                 None

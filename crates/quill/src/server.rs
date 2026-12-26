@@ -142,6 +142,25 @@ pub(crate) fn config_file() -> StorageResult<PathBuf> {
 }
 
 pub(crate) use quill_sync::signin::origin;
+pub(crate) const SERVER_ACCOUNT: &str = "PWQ Server";
+
+fn valid_device_token(bytes: &[u8]) -> bool {
+    bytes.len() == 64 && bytes.iter().all(u8::is_ascii_hexdigit)
+}
+
+// GPUI looks up interactive credentials by service alone. Never use an
+// unrelated account's password for either a server request or revocation.
+pub(crate) fn saved_token(
+    (account, mut bytes): (String, Vec<u8>),
+) -> Option<zeroize::Zeroizing<String>> {
+    use zeroize::Zeroize;
+    if account != SERVER_ACCOUNT || !valid_device_token(&bytes) {
+        bytes.zeroize();
+        return None;
+    }
+    String::from_utf8(bytes).ok().map(zeroize::Zeroizing::new)
+}
+
 pub(crate) fn credential(url: &str) -> String {
     format!("powerwordquill://server/{}", digest(url.as_bytes()))
 }
@@ -163,9 +182,16 @@ fn invalid() -> io::Error {
 
 impl Api {
     pub fn new(url: &str, token: String, stop: Arc<AtomicBool>) -> Option<Self> {
-        let token = zeroize::Zeroizing::new(token);
+        Self::from_token(url, zeroize::Zeroizing::new(token), stop)
+    }
+
+    pub(crate) fn from_token(
+        url: &str,
+        token: zeroize::Zeroizing<String>,
+        stop: Arc<AtomicBool>,
+    ) -> Option<Self> {
         // Reject unrelated clipboard text before sending anything to this origin.
-        if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !valid_device_token(token.as_bytes()) {
             return None;
         }
         Some(Self {

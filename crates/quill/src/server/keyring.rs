@@ -20,7 +20,7 @@ pub(crate) async fn silent_read(key: &str) -> Option<Vec<u8>> {
     }
     // Match GPUI's exact credential schema, including the account label.
     let items = collection
-        .search_items(&[("credential-key", key), ("username", "PWQ Server")])
+        .search_items(&[("credential-key", key), ("username", super::SERVER_ACCOUNT)])
         .await
         .ok()?;
     let [item] = items.as_slice() else {
