@@ -329,6 +329,16 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
     call(submit,"POST",removed,status=412)
     assert call(session)["version"] == 2
     assert not call(current)
+    # Pass only this fixture's disposable login through stdin, never argv.
+    call(session+"/edit","POST",dict(base=2,operation_id=uid(),
+         changes=[dict(id=row["id"],text=row["text"])]))
+    propose()
+    subprocess.run(["node",pathlib.Path(__file__).with_name("editor-client.mjs")],
+        input=json.dumps(dict(base=base,token=auth,workspace=ws.split("/")[-1],
+                              campaign=cid,session=sid,upload=upload)),
+        check=True,text=True,timeout=45)
+    assert call(session)["version"] == 6
+    assert not call(current)
     if os.environ.get("PWQ_PROFILE_JOB_LIST") == "1":
         # Synthetic output size only. Neither decoding nor playback takes place.
         for _ in range(25):

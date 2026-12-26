@@ -21,7 +21,7 @@ python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/cluster_metrics.py
 python3 tests/server/failover.py  # Requires pg_basebackup and psql
-python3 tests/server/media.py
+python3 tests/server/media.py  # Includes the editor client, requires Node.js 24
 python3 tests/server/worker.py --slow  # Stalled transfers and lease cancellation
 python3 tests/server/microphone.py
 node tests/server/accounts-browser.mjs
