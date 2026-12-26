@@ -4,7 +4,7 @@ use crate::{INVALID, auth::admin};
 use serde::Deserialize;
 use sqlx::PgPool;
 
-const MAX_LIMIT: i64 = 9_007_199_254_740_991;
+pub(crate) const MAX_LIMIT: i64 = 9_007_199_254_740_991;
 
 async fn lock(tx: &mut Tx, wid: Uuid) -> ApiResult<()> {
     // Independent of the upload-ID lock. Hold this only through the first

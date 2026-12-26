@@ -182,26 +182,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if arg == "--check-schema" && env::args().len() == 2 {
             return schema::check(&pool).await;
         }
-        if arg == "--migrate-only" {
+        if matches!(
+            arg.as_str(),
+            "--migrate-only" | "--invalidate-restored-credentials" | "--provision-workspace"
+        ) {
             if env::args().len() != 4 || env::args().nth(2).as_deref() != Some("--confirm-database")
             {
-                return Err("Expected --migrate-only --confirm-database DATABASE".into());
+                return Err("Expected --confirm-database DATABASE".into());
             }
             let name = env::args().nth(3).ok_or("Specify database name")?;
+            if arg == "--provision-workspace" {
+                return auth::provision(&pool, &name).await;
+            }
+            if arg == "--invalidate-restored-credentials" {
+                return restore::invalidate(&pool, &name).await;
+            }
             schema::migrate(&pool, Some(&name)).await?;
             return schema::check(&pool).await;
-        }
-        if arg == "--invalidate-restored-credentials" {
-            if env::args().len() != 4 || env::args().nth(2).as_deref() != Some("--confirm-database")
-            {
-                return Err(
-                    "Expected --invalidate-restored-credentials --confirm-database DATABASE".into(),
-                );
-            }
-            let name = env::args()
-                .nth(3)
-                .ok_or("Specify the restored database name")?;
-            return restore::invalidate(&pool, &name).await;
         }
         if arg == "--set-recording-limit" && env::args().len() == 4 {
             return media::quota::operator(
