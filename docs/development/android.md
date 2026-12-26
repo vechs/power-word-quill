@@ -2,6 +2,8 @@
 
 The experimental [Local Sync reader](../guide/local-sync.md) starts empty. Pair with a desktop to browse campaigns, follow a live session and save opened transcripts offline. Only one view is visible at a time. The reader uses the network and asks for camera permission when scanning a QR code. It has no audio capture or transcription pipeline. The [release workflow](release.md#android-signing) produces a signed ARM64 APK.
 
+Choose **Open Knowledge on this phone** to write without pairing. The five [Knowledge views](../guide/knowledge.md#knowledge-on-android) share campaign rules with desktop. Open **PWQ Server** for a [shared journal](../server/readers.md#android).
+
 ## Install a release
 
 Download `power-word-quill-android-arm64.apk` and its `.sha256` file from [GitHub Releases](https://github.com/vechs/power-word-quill/releases). Check the digest before installing. On macOS or Linux use `shasum -a 256 -c power-word-quill-android-arm64.apk.sha256`. Transfer the APK to your phone and open it, or run `adb install -r power-word-quill-android-arm64.apk`.
@@ -41,8 +43,12 @@ cargo test --locked --manifest-path crates/quill_mobile/Cargo.toml
 
 The shared `quill_sync` crate separates the library interface from its desktop implementation in `crates/quill/src/sync_archive.rs`. The [PWQ Server reader](../server/readers.md) uses HTTPS and a revocable device token with separate encrypted storage. The following pairing protocol applies only to Local Sync. The desktop advertises `_pwq._tcp.local.` and the phone uses Android network service discovery. Only the invitation pins the server identity. An approved client reconnects with its own certificate over mutual TLS. The versioned WebSocket endpoint at `/v1` sends a catalogue and chunks of the selected transcript, followed by changes to that session. Android Keystore protects the key for local storage.
 
+The phone stores private entries in a separate encrypted journal. Desktop and phone use the same collection and status definitions, calendar validation and wiki link parser in `quill_sync::knowledge`. Both clients and the server use `crates/quill_server/src/material_protocol.rs` for reactions and comment limits. Android includes the portable Foundry protocol and automatic sync planner directly from `quill_core` to keep desktop capture dependencies out of the APK.
+
 ## Device tests
 
 Use a synthetic campaign. Check that an unapproved phone cannot see the catalogue, then approve it and follow an update. Test navigation from the drawer, long scrolling, sticky note colours and offline restart. Check revocation while connected and clear saved data with **Forget desktop**. Test the camera and discovery on a physical Wi-Fi network. The Android 15 emulator can exercise input and layout. Use a physical phone for frame timing, memory and thermal measurements. Compare idle and sustained scrolling separately.
+
+Save a private entry, link it to a second one and inspect Board, Graph and Timeline. Check that Back protects a draft. Preview a copy in Transfer and discard it, then restart and check both originals. Switch campaigns and accounts to verify isolation. Check the reaction palette and replies on a private entry before testing a separate shared copy with a second account.
 
 On the Android 15 AOSP emulator, the light system theme can leave the three system navigation buttons hard to see. Gesture navigation or the dark system theme worked in testing.

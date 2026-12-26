@@ -19,11 +19,13 @@ Long-press a highlight to pick one of ten sticky note colours from the two-row g
 
 The phone saves sessions as you open them. Look for **Saved offline** before disconnecting. The reader keeps an encrypted copy on the device and refreshes when the desktop is available again. It receives text, speaker and actor labels, timestamps, classifications and highlights with their notes. Audio, previous revisions, binned entries, full reference documents and credentials stay off this connection.
 
+Open [Knowledge](knowledge.md#knowledge-on-android) to write in the selected campaign’s private phone journal. It stays separate from desktop files and server publications.
+
 ## Stop sharing or change computers
 
 - **Share on local network** takes effect immediately, starts off and remembers your choice across desktop launches. Turning it off disconnects everyone while keeping pairings.
 - **Revoke** in **Connected Devices** disconnects one phone and blocks future access. It cannot remotely erase downloaded sessions.
-- **Forget desktop** under **Local Sync** clears the phone’s pairing and saved data. The phone pairs with one computer at a time. To remove both ends, also revoke the phone on the computer.
+- **Forget desktop** under **Local Sync** clears the phone’s pairing and downloaded sessions. Private phone journals are stored separately. Export entries you want to keep before changing computers. The phone pairs with one computer at a time. To remove both ends, also revoke the phone on the computer.
 
 ## If the computer is missing
 

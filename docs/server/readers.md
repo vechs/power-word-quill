@@ -9,11 +9,17 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 3. [Sign in](signin.md) using a username and password, a linked browser identity or a device token.
 4. Choose one workspace, then a campaign and session. Open each session you want to keep available offline.
 
-The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. Editing shared data, recording and audio playback are unavailable in this reader.
+The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. The transcript stays read-only on Android. Recording and audio playback are unavailable.
+
+Open **Knowledge** in a server campaign to read the notes and claims shared with you. Tap a reaction, add a comment or reply to a comment if your role permits. Shared discussions require a connection. When access or a version changes, reopen the entry before trying again.
+
+Create a private entry and choose **Share** to review its title, text, status and audience. **Only me** is the default. Choose **Share copy** to publish a separate snapshot. Private links, cover, dates, citations and discussion remain on the phone. Text you inserted into the body is included. Further local edits do not update the published copy. See [Knowledge on Android](../guide/knowledge.md#knowledge-on-android).
 
 While the app is in the foreground it checks the catalogue when the server reports a change. If the proxy cannot forward WebSockets, the reader polls instead. It downloads the open transcript when its version changes. Each response is limited to 64 MiB.
 
 The server token, catalogue, opened sessions and local colour choices are encrypted in private app storage with a key protected by Android Keystore. Switching to **Local Sync** retains these downloads and switching back retains the desktop pairing. To change workspaces or remove the local copy, use **PWQ Server → Sign out and clear downloads**. Sign-out also requests server revocation, which signs out desktops approved by this phone. If offline, revoke the device in the browser. A phone that is offline can still read saved sessions. A server access denial on refresh clears the local server account and downloads.
+
+Sign-out clears server downloads. Private entries stay encrypted on the phone, scoped to that server, account, workspace and campaign. Return to the same campaign with the same account to reopen them.
 
 ## Browser editor
 

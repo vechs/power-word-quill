@@ -4,6 +4,24 @@
 
     We recommend starting with a new, separate Obsidian vault. Back it up regularly or use Git to track changes and restore earlier versions of your notes.
 
+## Knowledge on Android
+
+Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the drawer. For a campaign journal, first select a campaign in Local Sync or PWQ Server. Its name appears under **Knowledge**. Choose **On this phone** in the drawer to return to your standalone journal.
+
+| View | On your phone |
+| --- | --- |
+| Journal | Choose **+ New entry**, add a title and body, pick a collection or Notebook and save. A date, PNG cover and evidence are optional. Use **Link sources** to link a private entry or cite a transcript line, highlight or reference title. |
+| Board | Switch between status and collection, select a lane and open a card. Use **+ Add** to start a draft in that lane. |
+| Graph | Choose a private entry and follow incoming and outgoing links. Tap a neighbour to move through the graph. **Recenter** returns to the selected entry. |
+| Timeline | Sort by event date, falling back to the creation date. Undated entries appear last. |
+| Transfer | Choose a source and destination, then review a copy. PWQ and Notebook can copy to each other. Obsidian uses Android’s file picker to read a Markdown file or save a new one. |
+
+**Search** carries across the five views. In a campaign, open a session first to cite its lines and highlights. **Link** records a source, while **Insert excerpt** also puts the words in your draft. Check those words before sharing. To turn a title into a link within the body, link the entry and write `[[Title]]` or `[[Title|label]]`.
+
+For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and player token, then choose **Connect live** or **Offline copies**. The latter still needs the relay. Only a live Foundry GM can import a journal or propose a new journal from a private entry. Review the audience and approve publication in Foundry. Leaving Transfer drops the connection. The Android app never scans a vault or a Foundry data directory.
+
+Private entries, comments, replies and reactions are stored on the phone. Local Sync does not mirror the desktop's private journal. To discuss a publication with others, open [Knowledge in a server campaign](../server/readers.md#android). Export important private entries before uninstalling or clearing app storage.
+
 ## Start a campaign journal
 
 Open **Knowledge**. The same top bar lets you switch between **Journal**, **Board**, **Graph**, **Timeline** and **Transfer**. **Search campaign** keeps your query as you switch views. Clear it to see the full collection again.

@@ -41,6 +41,8 @@ Use the unmodified upstream GPUI workspace in `vendor/gpui/` at `a923622dad256b1
 
 For feed changes check `crates/quill/src/store.rs` and the Rust archive reader. Test visibility, timestamps and recording identity across merge and export. Keep heavy inference, OCR, conversion and review scans off the UI thread. Recheck campaign, session and entry identity before applying delayed results.
 
+- Android Knowledge uses one responsive bar for Journal, Board, Graph, Timeline and Transfer. Share collection, status, date and link rules through `quill_sync::knowledge`, the discussion contract through `material_protocol.rs` and the Foundry protocol and automatic planner with desktop. Keep the phone journal encrypted and separate from the session cache. Scope it to the phone, the paired desktop and campaign, or the server origin, workspace, account and campaign. Never upload private annotations automatically. Test account changes, stale picker callbacks, server revocation, transfer previews and all five screens with synthetic data.
+
 ## Capture and attribution
 
 - **Capture** is a split control. The primary action starts capture or opens the picker. The adjacent arrow exposes additional sources, in-person capture and microphone-only testing. Omit the duplicate primary source. A solo test uses the normal transcription pipeline and saves history. Keep permission failures actionable. Remind users to inform participants before recording.
