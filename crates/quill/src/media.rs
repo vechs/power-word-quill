@@ -1656,6 +1656,7 @@ fn record(
         }
         let offset = (position - paused).max(0.);
         if let (Some(array), Some(raw)) = (&mut array, block.raw.as_deref()) {
+            meters.observe_array(raw);
             match array.process(raw, recorder.microphone_offset(offset), &mut block.samples) {
                 Ok(names) => {
                     if names.len() > 1 && offset >= next_overlap {

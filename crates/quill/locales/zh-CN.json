@@ -99,6 +99,7 @@
   "Speak now…": "请说话…",
   "Test microphone · 3 s": "测试麦克风 · 3 秒",
   "Listen to test": "试听",
+  "Raw array inputs before steering": "波束控制前的阵列原始输入",
   "No buffers for {seconds} s": "已有 {seconds} 秒未收到音频数据",
   "Highest peak · {peak} · Check the input level for clipping.": "最高峰值 · {peak} · 请检查输入电平是否发生削波。",
   "Highest peak · {peak}": "最高峰值 · {peak}",

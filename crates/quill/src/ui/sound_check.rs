@@ -27,6 +27,7 @@ pub(super) struct Panel {
     recording: Option<Uuid>,
     checks: Option<Checks>,
     meters: Arc<Meters>,
+    array: Option<Arc<audio::ArrayPeaks>>,
     levels: [Option<f32>; 2],
     live: live::Readings,
     rings: Option<(String, bool)>,
@@ -92,6 +93,13 @@ impl Desktop {
         state.id = id;
         state.campaign = self.active;
         state.recording = self.live.as_ref().map(|l| l.id);
+        if self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.table_input.is_some())
+        {
+            state.array = Some(meters.watch_array());
+        }
         state.meters = meters;
         self.dialog = Some(Dialog::SoundCheck(Box::new(state)));
         if self.live.is_none() {
@@ -156,6 +164,7 @@ impl Desktop {
                         }
                         let mut levels = p.meters.read();
                         let mut voiced = p.meters.read_gate();
+                        let raw = p.array.as_ref().map(|m| m.read());
                         let changed = if let Some(live) = &v.live {
                             if live.control.paused {
                                 levels = [None; 2];
@@ -163,7 +172,8 @@ impl Desktop {
                                 p.live = Default::default();
                                 false
                             } else {
-                                p.live.observe(levels, Instant::now())
+                                let changed = p.live.observe(levels, Instant::now());
+                                raw.is_some_and(|peaks| p.live.observe_array(peaks)) || changed
                             }
                         } else {
                             false
@@ -281,6 +291,9 @@ impl Desktop {
                 return form.child(tr("Paused"));
             }
             form = form.child(p.live_meter(tr("Microphone"), 0));
+            if p.array.is_some() {
+                form = form.child(p.array_meters());
+            }
             if !live.control.solo {
                 form = form.child(p.live_meter("Discord", 1)).child(ring_status(p));
             }

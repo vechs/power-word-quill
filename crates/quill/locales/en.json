@@ -99,6 +99,7 @@
   "Speak now…": "Speak now…",
   "Test microphone · 3 s": "Test microphone · 3 s",
   "Listen to test": "Listen to test",
+  "Raw array inputs before steering": "Raw array inputs before steering",
   "No buffers for {seconds} s": "No buffers for {seconds} s",
   "Highest peak · {peak} · Check the input level for clipping.": "Highest peak · {peak} · Check the input level for clipping.",
   "Highest peak · {peak}": "Highest peak · {peak}",

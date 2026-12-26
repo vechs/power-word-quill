@@ -41,6 +41,12 @@ The first time shown below the row is the duration attributed solely to the inte
 
 Verify each seat to compare the rows. If a different seat consistently wins, check the names, positions and array orientation, then recalibrate. If several seats give poor results, check room noise and reflections. A successful check in a quiet room cannot guarantee accurate attribution during conversation. Each row keeps its latest completed result until a plan change, recalibration, device loss or closing the editor.
 
+## Check the array while recording
+
+Open **Sound Check** in the status bar during table capture. **Microphone** shows the mono signal after steering. **Raw array inputs before steering** shows the four raw USB channels independently. Compare levels while someone speaks. If only one channel stays at −∞ dBFS, check its routing. If a channel reaches full scale, check the input gain. **Reset peaks** clears the held values after a change.
+
+The raw meters use the active stream and keep only peak values in memory while the panel is open. The meters leave the original recording and overlap data unchanged. Stop capture before changing devices or recalibrating.
+
 ## What calibration saves
 
 Calibration keeps relative arrival times and signal level. It discards the sound-check audio and does not train on voices. The live beam follows confident directions. Unknown voices may appear as **Microphone**. Two simultaneous directions can trigger a recording health marker and a Review Queue entry. For a missed or misattributed voice, assign the intended speaker to the entry and run **Rewhisper**. It attenuates the other direction only for detected overlap. The original playback audio stays intact. Similar directions, three or more voices and reverberation can defeat separation.

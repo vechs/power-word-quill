@@ -99,6 +99,7 @@
   "Speak now…": "지금 말해 주세요…",
   "Test microphone · 3 s": "마이크 테스트 · 3초",
   "Listen to test": "테스트 듣기",
+  "Raw array inputs before steering": "방향 처리 전 어레이 원시 입력",
   "No buffers for {seconds} s": "{seconds}초간 버퍼 없음",
   "Highest peak · {peak} · Check the input level for clipping.": "최대 피크 · {peak} · 입력 레벨이 너무 높은지 확인하세요.",
   "Highest peak · {peak}": "최대 피크 · {peak}",

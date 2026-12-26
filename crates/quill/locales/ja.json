@@ -99,6 +99,7 @@
   "Speak now…": "話してください…",
   "Test microphone · 3 s": "マイクをテスト · 3 秒",
   "Listen to test": "テスト音声を再生",
+  "Raw array inputs before steering": "指向性処理前のアレイ入力",
   "No buffers for {seconds} s": "{seconds} 秒間入力データなし",
   "Highest peak · {peak} · Check the input level for clipping.": "最大ピーク · {peak} · クリッピングがないか入力レベルを確認してください。",
   "Highest peak · {peak}": "最大ピーク · {peak}",

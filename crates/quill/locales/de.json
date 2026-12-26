@@ -99,6 +99,7 @@
   "Speak now…": "Jetzt sprechen…",
   "Test microphone · 3 s": "Mikrofon testen · 3 s",
   "Listen to test": "Probe anhören",
+  "Raw array inputs before steering": "Rohe Array-Eingänge vor der Richtungssteuerung",
   "No buffers for {seconds} s": "Keine Audiodaten seit {seconds} s",
   "Highest peak · {peak} · Check the input level for clipping.": "Spitzenpegel · {peak} · Eingangspegel auf Übersteuerung prüfen.",
   "Highest peak · {peak}": "Spitzenpegel · {peak}",

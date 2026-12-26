@@ -99,6 +99,7 @@
   "Speak now…": "Parlez maintenant…",
   "Test microphone · 3 s": "Tester le micro · 3 s",
   "Listen to test": "Écouter l’extrait",
+  "Raw array inputs before steering": "Entrées brutes avant le filtrage directionnel",
   "No buffers for {seconds} s": "Aucun échantillon depuis {seconds} s",
   "Highest peak · {peak} · Check the input level for clipping.": "Crête maximale · {peak} · Vérifiez le niveau d’entrée pour éviter la saturation.",
   "Highest peak · {peak}": "Crête maximale · {peak}",

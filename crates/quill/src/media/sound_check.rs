@@ -31,6 +31,7 @@ impl Progress {
 pub(crate) struct Meters {
     peaks: [AtomicU32; 2],
     voiced: [AtomicBool; 2],
+    array: Mutex<std::sync::Weak<ArrayPeaks>>,
 }
 
 impl Meters {
@@ -40,6 +41,32 @@ impl Meters {
         let peak = samples.iter().fold(0_f32, |p, s| p.max(s.abs())).min(1.);
         self.peaks[usize::from(!mic)].fetch_max(peak.to_bits() + 1, Ordering::Relaxed);
         peak
+    }
+
+    /// Subscribe only to peak values for an already-running table input.
+    /// Closing the panel drops the only persistent strong reference.
+    pub(crate) fn watch_array(&self) -> Arc<ArrayPeaks> {
+        let readings = Arc::new(ArrayPeaks::default());
+        if let Ok(mut target) = self.array.lock() {
+            *target = Arc::downgrade(&readings);
+        }
+        readings
+    }
+
+    pub(super) fn observe_array(&self, raw: &Frame) {
+        // Never wait on the panel while recording. Skip work when it is closed.
+        let Some(readings) = self.array.try_lock().ok().and_then(|weak| weak.upgrade()) else {
+            return;
+        };
+        let mut peaks = [0_f32; 4];
+        for row in raw {
+            for (value, sample) in peaks.iter_mut().zip(row) {
+                *value = value.max(sample.abs());
+            }
+        }
+        for (target, peak) in readings.peaks.iter().zip(peaks) {
+            target.fetch_max(peak.min(1.).to_bits() + 1, Ordering::Relaxed);
+        }
     }
 
     pub(super) fn observe_gate(&self, mic: bool, active: bool) {
@@ -55,12 +82,27 @@ impl Meters {
     }
 
     pub(crate) fn read(&self) -> [Option<f32>; 2] {
-        self.peaks.each_ref().map(|p| {
-            p.swap(0, Ordering::Relaxed)
-                .checked_sub(1)
-                .map(f32::from_bits)
-        })
+        read_peaks(&self.peaks)
     }
+}
+
+#[derive(Default)]
+pub(crate) struct ArrayPeaks {
+    peaks: [AtomicU32; 4],
+}
+
+impl ArrayPeaks {
+    pub(crate) fn read(&self) -> [Option<f32>; 4] {
+        read_peaks(&self.peaks)
+    }
+}
+
+fn read_peaks<const N: usize>(peaks: &[AtomicU32; N]) -> [Option<f32>; N] {
+    peaks.each_ref().map(|p| {
+        p.swap(0, Ordering::Relaxed)
+            .checked_sub(1)
+            .map(f32::from_bits)
+    })
 }
 
 pub(crate) struct Sample {
@@ -241,6 +283,28 @@ pub(crate) fn backends(_: &str) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn array_peaks_exist_only_for_the_active_observer_and_leave_frames_intact() {
+        let meters = Meters::default();
+        let mut raw = [[0.; 4]; CHUNK];
+        raw[11] = [-0.7, 0., 0.2, 1.];
+        raw[17] = [0.1, 0., -0.4, 0.5];
+        let original = raw;
+        meters.observe_array(&raw);
+        let first = meters.watch_array();
+        assert_eq!(first.read(), [None; 4]);
+        meters.observe_array(&raw);
+        assert_eq!(raw, original);
+        assert_eq!(first.read(), [Some(0.7), Some(0.), Some(0.4), Some(1.)]);
+        let second = meters.watch_array();
+        meters.observe_array(&raw);
+        assert_eq!(first.read(), [None; 4]);
+        assert_eq!(second.read(), [Some(0.7), Some(0.), Some(0.4), Some(1.)]);
+        assert_eq!(meters.read(), [None; 2]);
+        drop(second);
+        assert!(meters.array.lock().expect("observer").upgrade().is_none());
+    }
 
     #[test]
     fn independent_peaks_distinguish_silence_and_reset_between_reads() {
