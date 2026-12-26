@@ -87,6 +87,15 @@ STUB
     done
 )
 
+# Android versions sort in release order and fit the platform's versionCode.
+[[ $(python3 scripts/android-version.py 0.6.1) == 6001 ]]
+[[ $(python3 scripts/android-version.py 1.999.999) == 1999999 ]]
+[[ $(python3 scripts/android-version.py 2.0.0) == 2000000 ]]
+[[ $(python3 scripts/android-version.py 2100.0.0) == 2100000000 ]]
+for bad in 0.0.2 0.06.1 v1.0.0 1.1000.0 1.0.1000 2100.0.1; do
+    if python3 scripts/android-version.py "$bad" >/dev/null 2>&1; then exit 1; fi
+done
+
 # Exercise the actual bootstrap offline, including an x64 Git Bash on ARM
 # Windows. No install, package manager, Xcode or Windows SDK is needed.
 mkdir -p "$scratch/bin" "$scratch/tool/lib" "$scratch/tool/bin"

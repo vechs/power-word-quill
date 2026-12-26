@@ -27,6 +27,14 @@ for program in cargo python3 javac java keytool zip curl; do
     command -v "$program" >/dev/null || { echo "Missing $program" >&2; exit 1; }
 done
 
+# A release build produces an aligned, unsigned APK. Only the signing job
+# receives the persistent key. Local prototypes retain their debug identity.
+link_args=(--manifest platform/android/AndroidManifest.xml)
+if [[ -n ${PWQ_ANDROID_RELEASE_VERSION:-} ]]; then
+    code=$(python3 scripts/android-version.py "$PWQ_ANDROID_RELEASE_VERSION")
+    link_args+=(--replace-version --version-name "$PWQ_ANDROID_RELEASE_VERSION" --version-code "$code")
+fi
+
 target=aarch64-linux-android
 out="$PWD/dist/android-arm64"
 cache="$PWD/.build/android"
@@ -62,9 +70,14 @@ python3 scripts/package-rust-licenses.py "$work/assets/notices" "$target"
     cat vendor/gpui/LICENSE-APACHE
 } > "$work/assets/notices/ZXing.txt"
 "$tools/aapt2" compile --dir platform/android/res -o "$work/res.zip"
-"$tools/aapt2" link --manifest platform/android/AndroidManifest.xml -I "$platform" -A "$work/assets" -o "$work/base.apk" "$work/res.zip"
+"$tools/aapt2" link "${link_args[@]}" -I "$platform" -A "$work/assets" -o "$work/base.apk" "$work/res.zip"
 (cd "$work" && zip -q -0 base.apk classes.dex lib/arm64-v8a/libquill_mobile.so)
 "$tools/zipalign" -P 16 -f 4 "$work/base.apk" "$work/aligned.apk"
+
+if [[ -n ${PWQ_ANDROID_RELEASE_VERSION:-} ]]; then
+    mv -f "$work/aligned.apk" "$out/unsigned.apk"
+    exit 0
+fi
 
 # Local testing only. Preserve the debug key for subsequent adb install -r.
 key="$cache/prototype-debug.p12"

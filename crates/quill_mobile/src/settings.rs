@@ -166,7 +166,7 @@ impl Reader {
             }))
             .child(label(format!(
                 "Power Word Quill   ·   Android {}",
-                env!("CARGO_PKG_VERSION")
+                option_env!("PWQ_ANDROID_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
             )))
     }
 

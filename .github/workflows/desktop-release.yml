@@ -1,4 +1,4 @@
-name: Desktop release
+name: PWQ release
 
 on:
   push:
@@ -39,7 +39,107 @@ jobs:
         run: bash .github/scripts/build-scope.sh >> "$GITHUB_OUTPUT"
       - name: Validate release version stamping
         if: steps.scope.outputs.version != ''
-        run: python3 scripts/release-version.py --stamp "$GITHUB_REF_NAME"
+        env:
+          SIGNING_READY: ${{ secrets.PWQ_ANDROID_KEYSTORE_BASE64 != '' && secrets.PWQ_ANDROID_KEYSTORE_PASSWORD != '' }}
+        run: |
+          python3 scripts/release-version.py --stamp "$GITHUB_REF_NAME"
+          python3 scripts/android-version.py "$GITHUB_REF_NAME"
+          if [[ "$SIGNING_READY" != true ]]; then
+            echo "::error::Configure PWQ_ANDROID_KEYSTORE_BASE64 and PWQ_ANDROID_KEYSTORE_PASSWORD before releasing. See docs/development/release.md."
+            exit 1
+          fi
+
+  server:
+    name: Server release
+    needs: preflight
+    if: needs.preflight.outputs.version != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/server-checks.yml
+    with:
+      commit: ${{ needs.preflight.outputs.commit }}
+      tag_object: ${{ needs.preflight.outputs.tag_object }}
+
+  android:
+    name: Build Android ARM64
+    needs: preflight
+    if: needs.preflight.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.preflight.outputs.commit }}
+      - name: Prepare Linux AMD64 cross-compiler and pinned Android SDK
+        run: |
+          test "$RUNNER_ARCH" = X64
+          python3 scripts/release-version.py --stamp "$GITHUB_REF_NAME"
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: vars.PWQ_CLEAN_BUILD != 'true'
+        with:
+          workspaces: crates/quill_mobile -> ../../.build/android/target
+          shared-key: android-arm64-ndk-r28c
+          cache-bin: false
+      - name: Build and inspect the unsigned ARM64 reader
+        run: |
+          PWQ_ANDROID_RELEASE_VERSION="$GITHUB_REF_NAME" ./scripts/build.sh android-arm64
+          "$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/android-arm64/unsigned.apk > "$RUNNER_TEMP/badging"
+          code=$(python3 scripts/android-version.py "$GITHUB_REF_NAME")
+          grep -F "name='local.powerwordquill.prototype' versionCode='$code' versionName='$GITHUB_REF_NAME'" "$RUNNER_TEMP/badging"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned
+          path: dist/android-arm64/unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign-android:
+    name: Sign Android ARM64
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # No source checkout, dependency builds or caches in the signing job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+      - name: Prepare signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"'
+      - name: Sign and verify the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PWQ_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PWQ_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key=$(mktemp "$RUNNER_TEMP/pwq-key.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
+          apk=power-word-quill-android-arm64.apk
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias pwq \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out "$apk" unsigned.apk
+          unset KEYSTORE_PASSWORD
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          sha256sum "$apk" | tee "$apk.sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pwq-android-arm64
+          path: power-word-quill-android-arm64.apk*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
   web:
     name: Prepare shared browser editor
@@ -216,8 +316,8 @@ jobs:
           retention-days: 7
 
   verify:
-    name: Verify all five uploaded checksums
-    needs: build
+    name: Verify all six uploaded checksums
+    needs: [build, sign-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -229,14 +329,14 @@ jobs:
       - name: Require an intact archive and digest for each target
         working-directory: dist
         run: |
-          for target in macos-arm64.zip linux-{amd64,arm64}.tar.gz windows-{amd64,arm64}.zip; do
+          for target in macos-arm64.zip linux-{amd64,arm64}.tar.gz windows-{amd64,arm64}.zip android-arm64.apk; do
             file="power-word-quill-$target"
             sha256sum "$file" | cmp - "$file.sha256"
           done
 
   publish:
     name: Publish verified tag
-    needs: [preflight, verify]
+    needs: [preflight, verify, server]
     if: github.ref_type == 'tag' && needs.preflight.outputs.version != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -248,7 +348,7 @@ jobs:
           pattern: pwq-*
           path: dist
           merge-multiple: true
-      - name: Publish only the five archives and their checksums
+      - name: Publish the five desktop archives, signed APK and their checksums
         shell: bash
         working-directory: dist
         env:
@@ -259,7 +359,7 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
           assets=()
-          for target in macos-arm64.zip linux-{amd64,arm64}.tar.gz windows-{amd64,arm64}.zip; do
+          for target in macos-arm64.zip linux-{amd64,arm64}.tar.gz windows-{amd64,arm64}.zip android-arm64.apk; do
             file="power-word-quill-$target"
             sha256sum "$file" | cmp - "$file.sha256"
             assets+=("$file" "$file.sha256")
