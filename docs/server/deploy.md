@@ -216,6 +216,22 @@ Configure the matching PWQ Server release with a private `PWQ_DATABASE_URL` for 
 
 Schedule regular rehearsals and monitor the age of the most recent successful restore. For example, retain seven daily and four weekly copies on encrypted storage with a second independently protected copy. Use a storage lifecycle rule appropriate for your recovery goals. The script never removes old backups.
 
+### Invalidate credentials on an isolated restore
+
+A backup can bring back logins, invitations and worker tokens that were revoked after the snapshot. To force a fresh sign-in, use the following optional operator command **only on the restored copy** before opening it to users. Normal startup, media audits and backup verification never run it.
+
+1. Keep an untouched, verified backup. Stop all PWQ services, workers and maintenance jobs. Block incoming database connections except from the recovery operator, disconnect other clients and bypass poolers.
+2. Check the host, port and database in the private `PWQ_DATABASE_URL`. Use the server version matching the restored schema. Confirm the actual restored database name on the command line. Multiple hosts can have databases with identical names.
+3. For the isolated example above, run this command.
+
+```sh
+quill_server --invalidate-restored-credentials --confirm-database pwq_rehearsal
+```
+
+The command checks the database name, schema and connected clients. It signs out every browser, phone and desktop, closes playback grants and expires pending QR approvals, OAuth exchanges, group suggestions and invitations. It also revokes worker registrations, cancels queued and running jobs and closes microphone rooms. **Unfinished browser room takes become unrecoverable.** Completed recordings and ordinary resumable uploads remain available under normal permissions. Changes commit together.
+
+Before restoring traffic, check passwords, linked identities, memberships, access policies and shared content against your records. These remain as of the backup. Use [account recovery](signin.md#recover-a-self-hosted-account) where needed, issue fresh invitations and register trusted workers again. Verify old tokens fail and new sign-ins work. Previously downloaded copies remain on client devices.
+
 ### Recover an interrupted upgrade
 
 For a schema change, pause writes and start **one** upgraded replica first. PostgreSQL serialises schema upgrades in a transaction. If startup stops during migration, PostgreSQL rolls the transaction back when that database session ends. Check for a blocked or disconnected session and wait for rollback before retrying the same release. Do not manually insert migration markers. A failed start after the transaction commits can leave the new schema in place. Verify readiness and the media audit before starting other replicas. Only roll back the binary alone if it supports that schema. Otherwise restore the matching database and media backup together on a separate host before switching traffic.

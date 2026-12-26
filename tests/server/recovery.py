@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 from media import database, server, uid
@@ -25,11 +26,11 @@ def exercise(env):
         assert (result.returncode == 0) == success, (result.stdout, result.stderr)
         return result.stdout if success else result.stderr
 
-    def api(path, data=None, headers=None):
+    def api(path, data=None, headers=None, method=None):
         fields = {"Content-Type": "application/json", **(headers or {})}
         if token:
-            fields["Authorization"] = "Bearer " + token
-        method = "POST" if path == "/login" else ("PUT" if data is not None else "GET")
+            fields.setdefault("Authorization", "Bearer " + token)
+        method = method or ("POST" if path == "/login" else ("PUT" if data is not None else "GET"))
         if isinstance(data, dict):
             data = json.dumps(data).encode()
         req = urllib.request.Request(base + "/api/v1" + path, data, fields, method=method)
@@ -59,6 +60,12 @@ def exercise(env):
         assert put(track, first, 0, bytes(64))["complete"]
         assert put(track + "-2", second, 0, bytes(32))["offset"] == 32
 
+        worker = api(ws + "/workers", {"name": "Local", "capabilities": ["rewhisper"]}, method="POST")
+        jobs = ws + "/sessions/" + cid + "/" + sid + "/jobs"
+        api(jobs, {"kind": "rewhisper", "track": "microphone"}, method="POST")
+        api("/worker/claim", headers={"Authorization": "Bearer " + worker["token"]}, method="POST")
+        assert api(jobs)[0]["status"] == "running"
+
     # Do not follow symlinks, write into the source, or overwrite a previous backup.
     tool("create", "--media", media, media / "unsafe", success=False)
     link = media / "audio" / "unexpected"
@@ -82,10 +89,62 @@ def exercise(env):
     del restored["PWQ_ADMIN_PASSWORD"]
     output = subprocess.check_output(["quill_server", "--audit-media"], env=restored, text=True)
     assert "Verified chunks: 2, invalid: 0, unfinished uploads: 1" in output
+    def invalidate(*args, success=False):
+        command = ["quill_server", "--invalidate-restored-credentials", *args]
+        result = subprocess.run(command, env=restored, timeout=15, capture_output=True, text=True)
+        assert (result.returncode == 0) == success, (result.stdout, result.stderr)
+        assert token not in result.stdout + result.stderr
+        return result.stdout if success else result.stderr
+
+    def sql(statement):
+        return subprocess.check_output(["psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", "-d", "recovered",
+                                        "-c", statement], text=True, env=process).strip()
+
+    confirmation = ("--confirm-database", "recovered")
+    assert "confirm-database" in invalidate()
+    assert "does not match" in invalidate("--confirm-database", "postgres")
     with server(restored) as base:
+        assert "disconnect" in invalidate(*confirmation)
         assert api(track) == bytes(64)
         assert put(track + "-2", second, 32, bytes([1]) * 32)["complete"]
         assert api(track + "-2") == bytes(32) + bytes([1]) * 32
+
+    # Reject newer schemas. An interrupted invalidation must also roll back
+    # all login, invitation and worker changes together.
+    sql("INSERT INTO schema_versions VALUES (99999)")
+    assert "matching" in invalidate(*confirmation)
+    sql("DELETE FROM schema_versions WHERE version=99999")
+    sql("""
+        INSERT INTO invitations(digest,workspace_id,role) SELECT 'synthetic',id,'player' FROM workspaces;
+        INSERT INTO desktop_requests(id,challenge) VALUES (gen_random_uuid(), 'fixture');
+        CREATE FUNCTION fail_restore() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'interrupted'; END; $$;
+        CREATE TRIGGER pause_before_commit BEFORE UPDATE ON inference_jobs
+            FOR EACH STATEMENT EXECUTE FUNCTION fail_restore();
+    """)
+    invalidate(*confirmation)
+    assert sql("SELECT count(*) FROM devices") == "1"
+    assert sql("SELECT count(*) FROM invitations") == "1"
+    assert sql("SELECT count(*) FROM inference_workers WHERE token_hash IS NOT NULL") == "1"
+    sql("DROP TRIGGER pause_before_commit ON inference_jobs")
+    assert "invalidated" in invalidate(*confirmation, success=True)
+    assert sql("SELECT count(*) FROM invitations") == "0"
+    assert sql("SELECT count(*) FROM desktop_requests") == "0"
+    assert sql("SELECT count(*) FROM inference_jobs WHERE status='cancelled' AND lease IS NULL") == "1"
+    with server(restored) as base:
+        for path, kwargs in [(track, {}), ("/worker/claim", dict(method="POST",
+                              headers={"Authorization": "Bearer " + worker["token"]}))]:
+            try:
+                api(path, **kwargs)
+            except urllib.error.HTTPError as error:
+                assert error.code == 401
+            else:
+                raise AssertionError("Restored credential was accepted")
+        token = None
+        token = api("/login", {"username": "admin", "password": env["PWQ_ADMIN_PASSWORD"]})["token"]
+        assert api(track) == bytes(64)
+        assert api(track + "-2") == bytes(32) + bytes([1]) * 32
+        assert api(jobs)[0]["status"] == "cancelled"
 
     # A missing, altered or unexpected file invalidates a backup.
     extra = backup / "audio" / "extra"
@@ -113,7 +172,7 @@ def exercise(env):
                     "INSERT INTO media_probe (marker) VALUES (gen_random_uuid())"], check=True, env=process)
     assert "bound to S3" in tool("create", "--media", target, root / "bound", success=False)
     assert not (root / "bound").exists()
-    print("Private backup, isolated restore, resumable recording, S3 binding and damage checks passed")
+    print("Private backup, isolated restore, credential invalidation, resumable recording, S3 binding and damage checks passed")
 
 
 if __name__ == "__main__":

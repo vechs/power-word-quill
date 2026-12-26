@@ -6,6 +6,7 @@ mod material_protocol;
 mod materials;
 mod media;
 mod operations;
+mod restore;
 
 use auth::User;
 use axum::{
@@ -147,6 +148,30 @@ async fn watch(socket: &mut WebSocket, state: AppState) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
+const MIGRATIONS: &[(i32, &str)] = &[
+    (1, include_str!("../migrations/0001_library.sql")),
+    (2, include_str!("../migrations/0002_media.sql")),
+    (3, include_str!("../migrations/0003_playback.sql")),
+    (4, include_str!("../migrations/0004_consistency.sql")),
+    (5, include_str!("../migrations/0005_signin.sql")),
+    (6, include_str!("../migrations/0006_discussion.sql")),
+    (7, include_str!("../migrations/0007_departures.sql")),
+    (9, include_str!("../migrations/0009_speech.sql")),
+    (10, include_str!("../migrations/0010_material_dates.sql")),
+    (11, include_str!("../migrations/0011_job_plans.sql")),
+    (12, include_str!("../migrations/0012_job_progress.sql")),
+    (13, include_str!("../migrations/0013_administration.sql")),
+    (14, include_str!("../migrations/0014_recording_limits.sql")),
+    (15, include_str!("../migrations/0015_oidc_suggestions.sql")),
+    (16, include_str!("../migrations/0016_material_review.sql")),
+    (17, include_str!("../migrations/0017_discussion_alerts.sql")),
+    (18, include_str!("../migrations/0018_campaign_access.sql")),
+    (19, include_str!("../migrations/0019_invitation_scope.sql")),
+    (20, include_str!("../migrations/0020_media_probe.sql")),
+    (21, include_str!("../migrations/0021_microphone_rooms.sql")),
+    (22, include_str!("../migrations/0022_microphone_clocks.sql")),
+];
+
 async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(80818283)")
@@ -155,29 +180,7 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query("CREATE TABLE IF NOT EXISTS schema_versions (version int PRIMARY KEY)")
         .execute(&mut *tx)
         .await?;
-    for (version, sql) in [
-        (1, include_str!("../migrations/0001_library.sql")),
-        (2, include_str!("../migrations/0002_media.sql")),
-        (3, include_str!("../migrations/0003_playback.sql")),
-        (4, include_str!("../migrations/0004_consistency.sql")),
-        (5, include_str!("../migrations/0005_signin.sql")),
-        (6, include_str!("../migrations/0006_discussion.sql")),
-        (7, include_str!("../migrations/0007_departures.sql")),
-        (9, include_str!("../migrations/0009_speech.sql")),
-        (10, include_str!("../migrations/0010_material_dates.sql")),
-        (11, include_str!("../migrations/0011_job_plans.sql")),
-        (12, include_str!("../migrations/0012_job_progress.sql")),
-        (13, include_str!("../migrations/0013_administration.sql")),
-        (14, include_str!("../migrations/0014_recording_limits.sql")),
-        (15, include_str!("../migrations/0015_oidc_suggestions.sql")),
-        (16, include_str!("../migrations/0016_material_review.sql")),
-        (17, include_str!("../migrations/0017_discussion_alerts.sql")),
-        (18, include_str!("../migrations/0018_campaign_access.sql")),
-        (19, include_str!("../migrations/0019_invitation_scope.sql")),
-        (20, include_str!("../migrations/0020_media_probe.sql")),
-        (21, include_str!("../migrations/0021_microphone_rooms.sql")),
-        (22, include_str!("../migrations/0022_microphone_clocks.sql")),
-    ] {
+    for &(version, sql) in MIGRATIONS {
         if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(version)
             .execute(&mut *tx)
@@ -197,6 +200,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
     if let Some(arg) = env::args().nth(1) {
+        if arg == "--invalidate-restored-credentials" {
+            if env::args().len() != 4 || env::args().nth(2).as_deref() != Some("--confirm-database")
+            {
+                return Err(
+                    "Expected --invalidate-restored-credentials --confirm-database DATABASE".into(),
+                );
+            }
+            let name = env::args()
+                .nth(3)
+                .ok_or("Specify the restored database name")?;
+            return restore::invalidate(&pool, &name).await;
+        }
         if arg == "--set-recording-limit" && env::args().len() == 4 {
             return media::quota::operator(
                 &pool,
