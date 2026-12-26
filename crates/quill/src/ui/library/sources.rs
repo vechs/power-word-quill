@@ -460,7 +460,23 @@ impl Desktop {
                 s.label
             );
             if !editing && matches!(s.target, SourceTarget::Foundry | SourceTarget::Markdown) {
-                links = links.child(label(caption).truncate());
+                let material = item.id;
+                if matches!(s.target, SourceTarget::Foundry)
+                    && self.foundry_copy_source(material).is_some()
+                {
+                    links = links.child(
+                        button(
+                            SharedString::from(format!("journal-source-{index}-{i}")),
+                            format!("↗ {caption}"),
+                        )
+                        .truncate()
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.open_foundry_copy_source(material, cx);
+                        })),
+                    );
+                } else {
+                    links = links.child(label(caption).truncate());
+                }
                 continue;
             }
             let source = s.clone();

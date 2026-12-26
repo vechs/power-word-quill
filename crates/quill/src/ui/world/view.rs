@@ -882,13 +882,13 @@ impl Desktop {
                 }
             }
         }
-        if page.image.is_some() && self.can_import_scene() {
+        if page.image.is_some() && self.can_import_foundry() {
             let uuid = d.uuid.clone();
             let level = page.level.clone();
             strip = strip.child(
                 action_button("copy-scene", "import.svg", tr("Copy to Notebook")).on_click(
                     cx.listener(move |v, _, _, cx| {
-                        if v.can_import_scene()
+                        if v.can_import_foundry()
                             && v.world
                                 .page
                                 .as_ref()

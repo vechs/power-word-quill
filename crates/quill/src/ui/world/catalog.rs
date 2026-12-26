@@ -545,6 +545,10 @@ pub(super) struct Published {
 pub(super) struct Links {
     pub saved: BTreeSet<String>,
     pub published: BTreeMap<String, Published>,
+    // Private Notebook UUID -> original world document. Importing a copy
+    // never establishes ownership or gives publication a target to replace.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub copied: BTreeMap<Uuid, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync: Option<SyncPreference>,
 }
@@ -556,6 +560,15 @@ pub(super) struct SyncPreference {
 }
 
 impl Links {
+    pub(super) fn source<'a>(&self, material: Uuid, catalog: &'a Catalog) -> Option<&'a Document> {
+        if !catalog.gm || catalog.offline {
+            return None;
+        }
+        catalog
+            .get(self.copied.get(&material)?)
+            .filter(|doc| matches!(doc.tab(), Kind::Journal | Kind::Scene))
+    }
+
     pub(super) fn sync_packs(&self, catalog: &Catalog) -> Option<BTreeSet<String>> {
         let prefs = self.sync.as_ref()?;
         (catalog.auto_sync && prefs.gm == catalog.gm).then(|| {
@@ -995,16 +1008,57 @@ mod tests {
     }
 
     #[test]
+    fn notebook_copies_never_claim_publication_or_override_live_grants() -> StorageResult<()> {
+        let mut c = listed();
+        assert!(c.validate());
+        let mut links: Links = serde_json::from_value(json!({"published":{}, "saved":[]}))?;
+        let material = Uuid::new_v4();
+        let id = c.docs[0].uuid.clone();
+        links.copied.insert(material, id.clone());
+        assert!(links.published.is_empty());
+        assert!(links.source(material, &c).is_none());
+        c.gm = true;
+        assert_eq!(links.source(material, &c).map(|doc| &doc.uuid), Some(&id));
+        assert!(links.source(Uuid::new_v4(), &c).is_none());
+        c.offline = true;
+        assert!(links.source(material, &c).is_none());
+        c.offline = false;
+        c.docs[0].kind = Kind::Scene;
+        assert!(links.source(material, &c).is_some());
+        c.docs[0].kind = Kind::Actor;
+        assert!(links.source(material, &c).is_none());
+        c.docs.clear();
+        assert!(c.validate());
+        assert!(links.source(material, &c).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn foundry_link_storage_is_private_to_registration_world_and_user() -> StorageResult<()> {
         let temp = tempfile::tempdir()?;
         let mut catalog = listed();
         let mut file = LinkFile::load(temp.path(), "registration", &catalog)?;
+        let material = Uuid::new_v4();
         file.change(|links| {
+            links.copied.insert(material, catalog.docs[0].uuid.clone());
             links.saved.insert(catalog.docs[0].uuid.clone());
         })?;
         let bytes = std::fs::read_to_string(&file.path)?;
         assert!(!bytes.contains("First page"));
         assert!(!bytes.contains("Alex"));
+        assert_eq!(
+            LinkFile::load(temp.path(), "registration", &catalog)?
+                .links
+                .copied
+                .get(&material),
+            Some(&catalog.docs[0].uuid)
+        );
+        assert!(
+            LinkFile::load(temp.path(), "other", &catalog)?
+                .links
+                .copied
+                .is_empty()
+        );
         assert!(
             LinkFile::load(temp.path(), "registration", &catalog)?
                 .links

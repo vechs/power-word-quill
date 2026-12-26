@@ -262,11 +262,11 @@ impl Desktop {
         name: String,
         png: String,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Option<Uuid> {
         if decode_image(&png).is_none() {
             self.error = Some(tr("Choose a static PNG up to 2048 × 2048 and 512 KiB.").into());
             cx.notify();
-            return false;
+            return None;
         }
         let mut item = Material::new(Kind::Handout, name.clone(), name.clone());
         item.sources.push(Source {
@@ -275,7 +275,8 @@ impl Desktop {
         });
         item.has_image = true;
         item.png = Some(png);
-        self.new_material(item, cx)
+        let id = item.id;
+        self.new_material(item, cx).then_some(id)
     }
 
     pub(super) fn draft_answer(
@@ -322,13 +323,14 @@ impl Desktop {
         title: String,
         body: String,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Option<Uuid> {
         let mut item = Material::new(Kind::Note, title, body);
         item.sources.push(Source {
             label: item.title.clone(),
             target: SourceTarget::Foundry,
         });
-        self.new_material(item, cx)
+        let id = item.id;
+        self.new_material(item, cx).then_some(id)
     }
 
     fn new_material(&mut self, item: Material, cx: &mut Context<Self>) -> bool {

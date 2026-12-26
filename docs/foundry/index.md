@@ -73,6 +73,8 @@ Choose **Import to PWQ → Save private link**. Journal links appear in Notebook
 
 The active GM can also choose **Copy to Notebook** on a journal page. Review and save the private draft there. This independent text copy survives changes to Foundry access. Avoid copying anything that should remain revocable.
 
+For a new journal or map copy, select its **↗ Foundry VTT** source in Notebook to reopen the live original. The link works while connected as the same active GM in the same world with the same registration. A scene opens at its currently allowed starting level. If the original becomes unavailable, the source stays as a plain label. Publishing a copy creates a separate managed handout and leaves the original untouched.
+
 ## Publish a handout
 
 1. Connect as the active full GM. Open the saved note in **Notebook** and choose its Foundry publishing action.

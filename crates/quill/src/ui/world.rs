@@ -508,7 +508,7 @@ impl Desktop {
         }
     }
 
-    fn can_import_scene(&self) -> bool {
+    fn can_import_foundry(&self) -> bool {
         self.workspace == Workspace::Foundry
             && self.world.client.is_some()
             && self
@@ -710,15 +710,15 @@ impl Desktop {
                             },
                         );
                     }
-                    Intent::Copy
-                        if catalog.gm
-                            && doc.doc.kind == Kind::Journal
-                            && self.workspace == Workspace::Foundry =>
-                    {
-                        self.import_foundry_note(doc.doc.name.clone(), doc.text.clone(), cx);
+                    Intent::Copy if doc.doc.tab() == Kind::Journal && self.can_import_foundry() => {
+                        if let Some(material) =
+                            self.import_foundry_note(doc.doc.name.clone(), doc.text.clone(), cx)
+                        {
+                            self.remember_foundry_copy(material, id);
+                        }
                     }
                     Intent::Scene { copy: true, .. }
-                        if doc.doc.kind == Kind::Scene && self.can_import_scene() =>
+                        if doc.doc.kind == Kind::Scene && self.can_import_foundry() =>
                     {
                         use base64::{Engine, engine::general_purpose::STANDARD};
                         if let Some((map, _)) = &doc.image {
@@ -728,7 +728,11 @@ impl Desktop {
                                 .find(|l| Some(&l.id) == doc.level.as_ref() && doc.levels.len() > 1)
                                 .map(|l| format!("{} · {}", doc.doc.name, l.name))
                                 .unwrap_or_else(|| doc.doc.name.clone());
-                            self.import_foundry_scene(title, STANDARD.encode(&map.bytes), cx);
+                            if let Some(material) =
+                                self.import_foundry_scene(title, STANDARD.encode(&map.bytes), cx)
+                            {
+                                self.remember_foundry_copy(material, id);
+                            }
                         } else {
                             self.world.notice = Some(tr("Unavailable"));
                         }
@@ -803,6 +807,36 @@ impl Desktop {
         }
         cx.notify();
         true
+    }
+
+    fn remember_foundry_copy(&mut self, material: Uuid, id: String) {
+        if !self.world.links.as_mut().is_some_and(|file| {
+            file.change(|links| {
+                links.copied.insert(material, id);
+            })
+            .is_ok()
+        }) {
+            self.error = Some(tr("Could not save the private link.").into());
+        }
+    }
+
+    pub(super) fn foundry_copy_source(&self, material: Uuid) -> Option<&str> {
+        if self.world.pending.is_some() || self.world.draft.is_some() {
+            return None;
+        }
+        let catalog = self.world.search_catalog(self.active?)?;
+        let doc = self.world.links.as_ref()?.links.source(material, catalog)?;
+        Some(&doc.uuid)
+    }
+
+    pub(super) fn open_foundry_copy_source(&mut self, material: Uuid, cx: &mut Context<Self>) {
+        let Some(id) = self.foundry_copy_source(material).map(str::to_owned) else {
+            self.error = Some(tr("Source unavailable").into());
+            cx.notify();
+            return;
+        };
+        self.open_world(cx);
+        self.world.open(&id, true, cx);
     }
 
     pub(super) fn can_publish_foundry(&self) -> bool {
