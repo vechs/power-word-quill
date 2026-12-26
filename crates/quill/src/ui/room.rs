@@ -460,7 +460,7 @@ impl Desktop {
             .as_ref()
             .map(|l| &l.device)
             .filter(|id| !id.is_empty())
-            .or(self.settings.input_device.as_ref())
+            .or_else(|| self.audio_settings().input_device.as_ref())
             .cloned()
             .unwrap_or_default();
         let mut layout = saved.unwrap_or_else(|| Layout {

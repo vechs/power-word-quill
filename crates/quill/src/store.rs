@@ -105,6 +105,8 @@ pub enum TranscriptionMode {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub session_templates: BTreeMap<Uuid, BTreeMap<String, SessionTemplate>>,
     pub light_mode: bool,
     pub language: String,
     pub imperial_units: bool,
@@ -151,6 +153,38 @@ pub struct Settings {
     pub waveform_debounce_ms: u64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTemplate {
+    pub transcription_mode: TranscriptionMode,
+    pub model: PathBuf,
+    pub model_preset: Option<String>,
+    pub review_model: PathBuf,
+    pub review_model_preset: Option<String>,
+    pub codec: String,
+    pub acceleration: String,
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub processing: quill_core::processing::Channels,
+}
+
+impl From<&Settings> for SessionTemplate {
+    fn from(s: &Settings) -> Self {
+        Self {
+            transcription_mode: s.transcription_mode,
+            model: s.model.clone(),
+            model_preset: s.model_preset.clone(),
+            review_model: s.review_model.clone(),
+            review_model_preset: s.review_model_preset.clone(),
+            codec: s.codec.clone(),
+            acceleration: s.acceleration.clone(),
+            input_device: s.input_device.clone(),
+            output_device: s.output_device.clone(),
+            processing: s.processing,
+        }
+    }
+}
+
 // CALL_NOTES_MODEL preserves the Nix/development default. Optional models
 // live alongside the packaged executable or in device-local app data.
 pub fn installed_model(model: &quill_core::models::Model) -> Option<PathBuf> {
@@ -193,6 +227,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            session_templates: Default::default(),
             light_mode: false,
             language: "en".into(),
             imperial_units: false,

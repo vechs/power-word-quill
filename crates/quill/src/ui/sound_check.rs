@@ -63,12 +63,13 @@ impl Desktop {
         if self.live.is_none() {
             #[cfg(target_os = "macos")]
             self.recheck_permissions(cx);
-            let model = self.settings.model.clone();
-            let preset = self.settings.model_preset.clone();
-            let backend = self.settings.acceleration.clone();
+            let model = self.audio_settings().model.clone();
+            let preset = self.audio_settings().model_preset.clone();
+            let backend = self.audio_settings().acceleration.clone();
             let folder = self.library().map(|l| l.folder);
             let root = self.settings.root.clone();
-            let deferred = self.settings.transcription_mode == store::TranscriptionMode::Deferred;
+            let deferred =
+                self.audio_settings().transcription_mode == store::TranscriptionMode::Deferred;
             let job = self.runtime.spawn_blocking(move || Checks {
                 model: audio::model_present(&model, preset.as_deref()),
                 backends: audio::backends(&backend),
@@ -157,6 +158,7 @@ impl Desktop {
             self.recheck_permissions(cx);
             return;
         }
+        let device = self.audio_settings().input_device.clone();
         let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
             return;
         };
@@ -168,7 +170,7 @@ impl Desktop {
         p.testing = Some(Arc::clone(&cancel));
         p.sample = None;
         p.player = None;
-        let device = self.settings.input_device.clone();
+
         let meters = Arc::clone(&p.meters);
         self.pause_playback();
         self.error = None;
@@ -192,13 +194,14 @@ impl Desktop {
     }
 
     fn listen_sample(&mut self, cx: &mut Context<Self>) {
+        let output = self.audio_settings().output_device.clone();
         let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
             return;
         };
         if p.player.take().is_none()
             && let Some(sample) = &p.sample
         {
-            match sample.play(self.settings.output_device.as_deref()) {
+            match sample.play(output.as_deref()) {
                 Ok(player) => p.player = Some(player),
                 Err(_) => self.error = Some(playback_error()),
             }
@@ -223,7 +226,7 @@ impl Desktop {
             }
             return form;
         }
-        let input = self.settings.input_device.as_ref().map_or_else(
+        let input = self.audio_settings().input_device.as_ref().map_or_else(
             || tr("System default"),
             |id| {
                 self.devices
@@ -333,7 +336,7 @@ impl Desktop {
         );
         if let Some(checks) = &p.checks {
             let model = if checks.model {
-                self.settings
+                self.audio_settings()
                     .model
                     .file_name()
                     .unwrap_or_default()
@@ -348,9 +351,9 @@ impl Desktop {
                 crate::i18n::tr_format!(
                     "{} unavailable. Select Auto or CPU in Settings.",
                     [],
-                    self.settings.acceleration
+                    self.audio_settings().acceleration
                 )
-            } else if self.settings.acceleration == "Auto" {
+            } else if self.audio_settings().acceleration == "Auto" {
                 format!("Auto · {}", checks.backends.join(", "))
             } else {
                 checks.backends.join(", ")

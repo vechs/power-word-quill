@@ -1273,6 +1273,13 @@ impl Desktop {
                     choices.push(Choice::new(tr("Sound Check"), |v, _, cx| {
                         v.show_sound_check(cx)
                     }));
+                    if self.active.is_some() {
+                        let title = self.template.as_ref().map_or_else(
+                            || tr("Session templates").to_owned(),
+                            |t| format!("{} · {}", tr("Session templates"), t.name),
+                        );
+                        choices.push(Choice::new(title, |v, _, cx| v.open_templates(cx)));
+                    }
                 }
                 if self.live.is_none() && matches!(self.capture, CaptureState::Ready) {
                     choices.push(Choice::new(tr("In-person table…"), |v, _, cx| {

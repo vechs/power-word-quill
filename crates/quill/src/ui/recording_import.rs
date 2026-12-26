@@ -243,7 +243,7 @@ impl Desktop {
             let preview = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |v, cx| {
                 let visible = matches!(v.dialog, Some(Dialog::ImportRecording(_)));
-                let output = v.settings.output_device.clone();
+                let output = v.audio_settings().output_device.clone();
                 let Some(Dialog::ImportRecording(draft)) = v.import_dialog() else {
                     return;
                 };
@@ -321,7 +321,8 @@ impl Desktop {
         {
             return;
         }
-        let plan = match draft.plan(&self.settings, cx) {
+        let settings = self.audio_settings().clone();
+        let plan = match draft.plan(&settings, cx) {
             Ok(plan) => plan,
             Err(error) => {
                 self.error = Some(error.to_string());
@@ -334,7 +335,6 @@ impl Desktop {
         };
         let id = draft.id;
         let campaign = plan.campaign.id;
-        let settings = self.settings.clone();
         let progress = Arc::new(Progress::default());
         draft.running = Some(Arc::clone(&progress));
         draft.preview = None;

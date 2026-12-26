@@ -22,6 +22,14 @@ Both devices initially follow the system defaults. The output selector changes p
 
 Choose [Live, Deferred or Hybrid](record.md#choose-when-to-transcribe). Keep acceleration on **Auto** unless you need to test a specific compiled backend. [Probe the available devices](../platforms/probes.md).
 
+### Session templates
+
+To reuse a setup, save your **Audio** settings, then choose **Capture ▾ → Session templates**. Enter a name and choose **Save**. Each template keeps the input and playback devices, input processing, transcription mode, Whisper and Rewhisper models, acceleration and ZIP mix format. Templates stay in this computer’s preferences under the current campaign. They exclude permissions, sharing choices, credentials, roster and vault.
+
+Choose **Use template** to apply a saved setup. If a device is unavailable, reconnect it or explicitly choose **Use system defaults for missing devices**. That choice keeps the saved template intact. Check the input in [Sound Check](record.md#sound-check). A calibrated table still uses its own array. Select a source as usual when ready to record.
+
+The Capture menu shows the active template name. **Reset**, switching campaigns, saving Settings or quitting restores the desktop defaults. To delete a saved template, choose **Remove** and confirm with **Delete**.
+
 ### Whisper models
 
 **Whisper model** handles initial transcription, including Deferred. **Rewhisper model** handles individual entries, batches and the second pass in Hybrid. It defaults to **Use primary model**. To keep live capture light, try Small for the first pass and a larger model for review.

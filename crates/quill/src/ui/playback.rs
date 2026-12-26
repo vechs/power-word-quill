@@ -267,6 +267,7 @@ impl Desktop {
     }
 
     pub(super) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+        let output = self.audio_settings().output_device.clone();
         if self.player.is_some() {
             self.pause_playback();
         } else if let Some(playback) = &mut self.playback {
@@ -278,8 +279,7 @@ impl Desktop {
                 playback.position = 0.;
             }
             if self.devices.as_ref().is_some_and(|d| {
-                self.settings
-                    .output_device
+                output
                     .as_ref()
                     .is_some_and(|target| !d.outputs.contains_key(target))
             }) {
@@ -292,7 +292,7 @@ impl Desktop {
             let result = media::play(
                 &playback.path,
                 playback.position,
-                self.settings.output_device.as_deref(),
+                output.as_deref(),
                 Arc::clone(&self.mixer),
                 self.playback_speed,
                 playback.speakers.selected.as_deref(),

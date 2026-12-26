@@ -48,6 +48,7 @@ use settings::{
 };
 mod statistics;
 mod storage;
+mod templates;
 mod timeline;
 mod titlebar;
 pub(crate) use titlebar::TRAFFIC_LIGHT_Y;
@@ -166,6 +167,11 @@ enum Dialog {
     ImportRecording(Box<recording_import::Draft>),
     Room(Box<room::Editor>),
     SoundCheck(Box<sound_check::Panel>),
+    Templates {
+        campaign: Uuid,
+        name: Field,
+        remove: Option<String>,
+    },
     Obsidian(chapters::Popup),
     Shortcuts(shortcuts::Guide),
     Replace(Box<replace::Form>),
@@ -401,6 +407,7 @@ pub struct Desktop {
     dialog_scope: navigation::FocusScope,
     review_scope: navigation::FocusScope,
     focus_layer: (bool, bool),
+    template: Option<templates::Active>,
     settings: Settings,
     web_share: Option<exports::WebShare>,
     connected: connected::Devices,
@@ -680,6 +687,7 @@ impl Desktop {
             dialog_scope: navigation::FocusScope::new(cx),
             review_scope: navigation::FocusScope::new(cx),
             focus_layer: (false, false),
+            template: None,
             settings,
             web_share: None,
             connected: Default::default(),
@@ -912,6 +920,7 @@ impl Desktop {
                 self.collapsed_actor_sections.clear();
                 self.highlight_view.collapsed.clear();
                 self.reset_workspace(cx);
+                self.template = None;
                 self.active = active;
             }
             self.batch.retain_campaign(self.library().as_ref());
@@ -1048,6 +1057,7 @@ impl Desktop {
             self.collapsed_actor_sections.clear();
             self.highlight_view.collapsed.clear();
             self.reset_workspace(cx);
+            self.template = None;
             self.active = Some(campaign);
             self.server.focus_publication(self.active);
         }
@@ -1256,11 +1266,28 @@ impl Desktop {
         let id = Uuid::new_v4();
         let (sender, mut events) = mpsc::unbounded_channel();
         let table_input = room.as_ref().map(|layout| layout.device.clone());
+        if room.is_none()
+            && self.template.is_some()
+            && self
+                .audio_settings()
+                .input_device
+                .as_ref()
+                .is_some_and(|target| {
+                    self.device_error.is_some()
+                        || self
+                            .devices
+                            .as_ref()
+                            .is_none_or(|d| !d.inputs.contains_key(target))
+                })
+        {
+            self.open_templates(cx);
+            return;
+        }
         let plan = media::Plan {
             room,
             id,
             library: library.clone(),
-            settings: self.settings.clone(),
+            settings: self.audio_settings().clone(),
             activity: Arc::clone(&self.activity),
             microphone_only,
             #[cfg(target_os = "macos")]
@@ -1281,7 +1308,7 @@ impl Desktop {
         self.live = Some(ActiveRecording {
             global_keys: None,
             timer: Default::default(),
-            mode: self.settings.transcription_mode,
+            mode: self.audio_settings().transcription_mode,
             gm_actor: None,
             table_input,
             id,
@@ -1292,11 +1319,12 @@ impl Desktop {
             stopping: false,
         });
         self.error = None;
-        self.status = if self.settings.transcription_mode == store::TranscriptionMode::Deferred {
-            tr("Deferred").into()
-        } else {
-            tr("Loading Whisper…").into()
-        };
+        self.status =
+            if self.audio_settings().transcription_mode == store::TranscriptionMode::Deferred {
+                tr("Deferred").into()
+            } else {
+                tr("Loading Whisper…").into()
+            };
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 let _ = this.update(cx, |view, cx| view.handle_recording(id, event, cx));
@@ -1933,12 +1961,12 @@ impl Desktop {
             Ok(settings)
         })();
         if let Some(settings) = self.result(result, cx) {
-            let resume =
-                self.player.is_some() && self.settings.output_device != settings.output_device;
+            let resume = self.player.is_some()
+                && self.audio_settings().output_device != settings.output_device;
             if resume {
                 self.pause_playback();
             }
-            if self.settings.input_device != settings.input_device
+            if self.audio_settings().input_device != settings.input_device
                 && let Some(live) = &self.live
                 && live.table_input.is_none()
             {
@@ -1954,6 +1982,7 @@ impl Desktop {
             if self.settings.root != settings.root {
                 self.reset_workspace(cx);
             }
+            self.template = None;
             self.settings = settings;
             if resume {
                 self.toggle_playback(cx);
@@ -2854,9 +2883,9 @@ impl Desktop {
             return;
         };
         let runtime = self.runtime.clone();
-        let model = self.settings.review_model().to_path_buf();
-        let acceleration = self.settings.acceleration.clone();
-        let processing = self.settings.processing;
+        let model = self.audio_settings().review_model().to_path_buf();
+        let acceleration = self.audio_settings().acceleration.clone();
+        let processing = self.audio_settings().processing;
         self.rewhispering = Some(id);
         self.status = tr("Rewhispering…").into();
         self.error = None;
@@ -3129,7 +3158,7 @@ impl Desktop {
         }
         let ids = ids.clone();
         let audio = *audio;
-        let codec = self.settings.codec.clone();
+        let codec = self.audio_settings().codec.clone();
         let campaign = self.active;
         self.dialog = None;
         self.merging = true;
@@ -4617,6 +4646,7 @@ impl Desktop {
             _ => 520.,
         };
         let (heading, form, action): (String, _, _) = match dialog {
+            Dialog::Templates {campaign, name, remove} => (tr("Session templates").into(), self.templates_form(*campaign, name, remove.as_deref(), cx), None),
             Dialog::SoundCheck(panel) => (tr("Sound Check").into(), self.sound_check_form(panel, cx), None),
             Dialog::Room(editor) => (
                 tr("In-person table").into(),

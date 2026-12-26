@@ -8,7 +8,7 @@ impl Desktop {
         self.live
             .as_ref()
             .and_then(|live| live.table_input.as_ref())
-            .or(self.settings.input_device.as_ref())
+            .or_else(|| self.audio_settings().input_device.as_ref())
     }
 
     pub(super) fn monitor_devices(cx: &Context<Self>) -> Task<()> {
@@ -16,11 +16,16 @@ impl Desktop {
             loop {
                 let Ok(active) = this.read_with(cx, |v, _| {
                     v.live.is_some()
-                        || v.settings.input_device.is_some()
-                        || v.settings.output_device.is_some()
+                        || v.audio_settings().input_device.is_some()
+                        || v.audio_settings().output_device.is_some()
                         || matches!(
                             v.dialog,
-                            Some(Dialog::Settings { .. } | Dialog::Room(_) | Dialog::SoundCheck(_))
+                            Some(
+                                Dialog::Settings { .. }
+                                    | Dialog::Room(_)
+                                    | Dialog::SoundCheck(_)
+                                    | Dialog::Templates { .. }
+                            )
                         )
                 }) else {
                     break;
@@ -39,7 +44,7 @@ impl Desktop {
                                     {
                                         return;
                                     }
-                                    if v.settings
+                                    if v.audio_settings()
                                         .output_device
                                         .as_ref()
                                         .is_some_and(|target| !devices.outputs.contains_key(target))
@@ -101,7 +106,7 @@ impl Desktop {
             let missing = [
                 (self.monitored_input(), &devices.inputs, tr("Microphone")),
                 (
-                    self.settings.output_device.as_ref(),
+                    self.audio_settings().output_device.as_ref(),
                     &devices.outputs,
                     tr("Playback output"),
                 ),

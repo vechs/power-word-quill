@@ -530,7 +530,7 @@ impl Desktop {
         self.rewhispering = Some(token);
         self.batch.running = true;
         self.batch.progress = Progress::default();
-        let settings = self.settings.clone();
+        let settings = self.audio_settings().clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.batch.cancel = Arc::clone(&cancel);
         let (tx, mut rx) = mpsc::unbounded_channel();
