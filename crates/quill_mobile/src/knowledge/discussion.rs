@@ -2,7 +2,9 @@
 //! Keep existing local threads private across reconnects.
 use super::*;
 mod alerts;
+mod notification;
 pub(super) use alerts::Jump;
+pub(super) use notification::Mention;
 use quill_sync::{REACTIONS, SharedMaterial, SharedMaterials, material_protocol::COMMENT_PAGE};
 
 const AUDIENCES: [(&str, &str); 4] = [
@@ -337,15 +339,22 @@ impl Reader {
                 })
             })));
         }
+        if interactive && let Some(thread) = page.filter(|d| d.following.is_some()) {
+            body = body.child(self.mention_picker(thread, cx));
+        }
         let count = page.map_or(e.comments.len() as u64, |v| v.total);
         let id = e.id.clone();
         body = body.child(
             row()
                 .child(label(format!("Comments ({count})")).flex_1())
                 .when(interactive, |r| {
-                    r.child(action("comment", "+ Comment", true, cx, move |r| {
-                        r.prompt(Input::Comment(id.clone(), version, None))
-                    }))
+                    r.child(action(
+                        "comment",
+                        format!("+ {}", tr("Comment")),
+                        true,
+                        cx,
+                        move |r| r.prompt(Input::Comment(id.clone(), version, None)),
+                    ))
                 }),
         );
         if let Some(p) = page {

@@ -43,6 +43,8 @@ The first colour grid always changes this phone only, even offline. Once reconne
 
 Open **Knowledge** in a server campaign to read the notes and claims shared with you. Tap a reaction, add a comment or reply to a comment if your role permits. Shared discussions require a connection. When access or a version changes, reopen the entry before trying again.
 
+To notify one member, tap **Mention**, pick a name and then choose **Comment** or **Reply**. Check the recipient in the editor. Tap **×** beside a selection to clear it before writing. A mention cannot grant read access. The server sends alerts only to authorised readers.
+
 Choose **Follow discussion** for updates on new comments or **Unfollow** to stop. Viewers can manage their own alerts even when they cannot post. Tap **Unread** in Journal to filter entries with alerts. Open an entry and choose a numbered **Comment** or **@You** to jump to it. **Mark read through** clears alerts up to the indicated comment for your account. Opening an alert leaves it unread.
 
 Open a shared Notebook note or handout to see the secret blocks available to you. As the author with the server GM role, choose **Reveal** or **Hide** on a block and confirm the change. Revealing a block makes it visible to readers of that document. Hiding it again cannot retract anything a reader has already seen. Android keeps these blocks out of private copies, link suggestions, search and exports. Create or edit the blocks on desktop.

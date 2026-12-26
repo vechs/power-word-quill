@@ -92,6 +92,8 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
             {"user_id":USER,"name":"Example","role":"player","campaign_id":C},
             {"user_id":PARENT,"name":"Other","role":"player","campaign_id":W}
         ]);
+        let mut with_peer = members.clone();
+        with_peer[1]["campaign_id"] = json!(C);
         let mut gm = members.clone();
         gm[0]["role"] = json!("gm");
         let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","alerts":[{"seq":1,"id":PARENT,"mention":true}],"unread":1,"has_image":true,"images":[{"id":C,"alt":"Map","png":"untrusted"}],"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
@@ -165,6 +167,14 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
             (
                 format!("{thread}/comments/"),
                 Some(json!({"text":"Here","base":3,"reply_to":PARENT})),
+                ok.clone(),
+            ),
+            (member.clone(), None, with_peer),
+            (list.clone(), None, materials.clone()),
+            (page.clone(), None, comments.clone()),
+            (
+                format!("{thread}/comments/"),
+                Some(json!({"text":"At dawn","base":3,"reply_to":PARENT,"mention":PARENT})),
                 ok.clone(),
             ),
             (member.clone(), None, members.clone()),
@@ -356,6 +366,13 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     run(&mut server);
     client.comment(DOC, 3, "Here".into(), Some(PARENT.into()));
     run(&mut server);
+    let reviewed = client.state();
+    assert!(!reviewed.shared.can_mention(USER));
+    assert!(!viewer.shared.can_mention(PARENT));
+    assert!(reviewed.shared.can_mention(PARENT));
+    client.mention(&reviewed, PARENT, "At dawn".into(), Some(PARENT.into()));
+    run(&mut server);
+    assert!(!client.state().shared.can_mention(PARENT));
     client.react(DOC, 3, "👍", true);
     run(&mut server);
     assert_eq!(client.state().shared.items[0].secrets.len(), 2);

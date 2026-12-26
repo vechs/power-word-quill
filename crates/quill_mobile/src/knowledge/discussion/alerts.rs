@@ -71,6 +71,7 @@ impl Reader {
                             client.discussion(&jump.id, jump.version, page * COMMENT_PAGE as u64);
                         }
                         r.knowledge.alert = Some(jump.clone());
+                        r.knowledge.mention = None;
                     }
                 },
             )

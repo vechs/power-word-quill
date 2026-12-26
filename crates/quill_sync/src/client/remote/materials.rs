@@ -242,7 +242,7 @@ enum Operation {
     Watch,
     Open(String, u64, u64),
     Image(String, u64, Option<String>),
-    Comment(String, u64, String, Option<String>),
+    Comment(String, u64, String, Option<String>, Option<String>),
     React(String, u64, String, bool),
     Share(Box<SharedMaterial>),
     Update(Box<SharedMaterial>),
@@ -325,7 +325,41 @@ impl Client {
 
     /// Add a comment or reply to the exact reviewed version.
     pub fn comment(&self, id: &str, version: u64, text: String, reply_to: Option<String>) {
-        self.material_action(None, Operation::Comment(id.into(), version, text, reply_to));
+        self.material_action(
+            None,
+            Operation::Comment(id.into(), version, text, reply_to, None),
+        );
+    }
+
+    /// Address a single campaign member on a comment. Retain the reviewed
+    /// account, campaign and page while the network worker checks membership.
+    pub fn mention(
+        &self,
+        state: &ClientState,
+        member: &str,
+        text: String,
+        reply_to: Option<String>,
+    ) {
+        let Some(d) = &state.shared.discussion else {
+            return;
+        };
+        if state.status != Status::Connected
+            || state.account_id.is_empty()
+            || !state.shared.can_mention(member)
+        {
+            return;
+        }
+        let _ = self.actions.send(Action::Materials(Box::new(Request {
+            account: state.account_id.clone(),
+            campaign: state.shared.campaign.clone(),
+            operation: Operation::Comment(
+                d.id.clone(),
+                d.version,
+                text,
+                reply_to,
+                Some(member.into()),
+            ),
+        })));
     }
 
     /// Set one reaction to an explicit desired state.
@@ -500,6 +534,18 @@ impl SharedMaterials {
             }
             _ => Err(invalid()),
         }
+    }
+
+    /// Mentions address another current member. Only the server decides
+    /// whether that member can read and be notified about the material.
+    pub fn can_mention(&self, member: &str) -> bool {
+        uuid(member)
+            && member != self.user_id
+            && self
+                .discussion
+                .as_ref()
+                .is_some_and(|d| d.following.is_some() && self.reviewed(&d.id, d.version).is_ok())
+            && self.members.iter().any(|m| m.user_id == member)
     }
 
     fn reviewed(&self, id: &str, version: u64) -> io::Result<&Discussion> {
@@ -736,7 +782,7 @@ impl Account {
                 }
                 shared.discussion = Some(self.read_discussion(http, shared, &id, version, after)?);
             }
-            Operation::Comment(id, version, text, reply_to) => {
+            Operation::Comment(id, version, text, reply_to, mention) => {
                 let page = shared.reviewed(&id, version)?;
                 if !valid_comment(&text)
                     || reply_to
@@ -745,11 +791,18 @@ impl Account {
                 {
                     return Err(invalid());
                 }
+                let mut payload = json!({"base":version,"text":text,"reply_to":reply_to});
+                if let Some(target) = mention {
+                    if !shared.can_mention(&target) {
+                        return Err(invalid());
+                    }
+                    payload["mention"] = json!(target);
+                }
                 let cid = Uuid::new_v4();
                 self.put_material(
                     http,
                     &format!("{path}/{id}/discussion/comments/{cid}"),
-                    &json!({"base":version,"text":text,"reply_to":reply_to}),
+                    &payload,
                     version,
                 )?;
                 shared.message = Some("Comment posted.".into());

@@ -154,6 +154,7 @@ pub(super) struct Knowledge {
     server_entries_only: bool,
     unread_only: bool,
     alert: Option<discussion::Jump>,
+    mention: Option<discussion::Mention>,
     body_page: usize,
     comment_after: usize,
     notice: String,
@@ -247,6 +248,7 @@ impl Reader {
             self.knowledge.world = Default::default();
             self.knowledge.mentions = None;
             self.knowledge.alert = None;
+            self.knowledge.mention = None;
             self.knowledge.unread_only = false;
             self.knowledge.pending_line = None;
             self.knowledge.transfer = Transfer::default();
@@ -308,6 +310,9 @@ impl Reader {
         {
             let s = &self.state.shared;
             let k = &mut self.knowledge;
+            if k.mention.as_ref().is_some_and(|m| !m.current(s)) {
+                k.mention = None;
+            }
             if let Some(alert) = &k.alert
                 && !k.entries.iter().any(|e| alert.valid(e, s))
             {
@@ -492,6 +497,7 @@ impl Reader {
     }
     fn read_entry(&mut self, id: String) {
         self.knowledge.alert = None;
+        self.knowledge.mention = None;
         self.knowledge.mentions = None;
         self.knowledge.secret_confirmation = None;
         self.knowledge.body_page = 0;
@@ -563,6 +569,7 @@ impl Reader {
         k.secret_confirmation = None;
         k.tab = t;
         k.alert = None;
+        k.mention = None;
         k.notice.clear();
         k.sharing = false;
         k.deleting = false;

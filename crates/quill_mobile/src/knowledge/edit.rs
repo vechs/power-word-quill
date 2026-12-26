@@ -17,6 +17,7 @@ pub(super) enum Input {
     Markdown,
     Export(String, String),
     Comment(String, u64, Option<String>),
+    Notify(String, u64, Option<String>, String),
     Relay,
     Token,
     SourceQuery,
@@ -185,6 +186,7 @@ impl Reader {
     }
 
     pub(super) fn prompt(&mut self, op: Input) {
+        let op = self.with_recipient(op);
         let k = &mut self.knowledge;
         k.notice.clear();
         let token = Uuid::new_v4().as_u128() as u64;
@@ -228,6 +230,17 @@ impl Reader {
             Input::Export(name, body) => native::export_markdown(token, name, body),
             Input::Relay => native::edit(token, "HTTPS relay URL", &k.world.url, false),
             Input::Token => native::token(token, "Foundry player token"),
+            Input::Notify(_, _, reply, member) => self.mention_name(member).is_some_and(|name| {
+                native::edit(
+                    token,
+                    &format!(
+                        "{} · @{name}",
+                        tr(if reply.is_some() { "Reply" } else { "Comment" })
+                    ),
+                    "",
+                    true,
+                )
+            }),
             Input::Comment(_, _, reply) => native::edit(
                 token,
                 if reply.is_some() {
@@ -342,6 +355,9 @@ impl Reader {
                 }
             }
             Input::Token => k.world.token = clean.into(),
+            Input::Notify(id, ver, reply, member) => {
+                self.notify_member(&id, ver, reply, &member, clean)
+            }
             Input::Comment(id, ver, reply) => self.submit_comment(&id, ver, reply, clean),
         }
     }
