@@ -1824,5 +1824,8 @@
   "No newer release found.": "최신 버전입니다.",
   "Verifying archive…": "압축 파일 검증 중…",
   "SHA-256 matches the release archive.": "배포 압축 파일의 SHA-256과 일치합니다.",
-  "Could not verify this archive. Do not install it.": "검증할 수 없습니다. 설치하지 마세요."
+  "Could not verify this archive. Do not install it.": "검증할 수 없습니다. 설치하지 마세요.",
+  "Reviewed text only": "검토한 텍스트만",
+  "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "이 네트워크에서 링크를 가진 사람은 누구나 암호화되지 않은 HTTP를 통해 검토한 텍스트를 읽을 수 있습니다.",
+  "Open the reviewed text on this computer only.": "이 컴퓨터에서만 검토한 텍스트를 엽니다."
 }

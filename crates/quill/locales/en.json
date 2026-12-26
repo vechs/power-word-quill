@@ -1824,5 +1824,8 @@
   "No newer release found.": "No newer release found.",
   "Verifying archive…": "Verifying archive…",
   "SHA-256 matches the release archive.": "SHA-256 matches the release archive.",
-  "Could not verify this archive. Do not install it.": "Could not verify this archive. Do not install it."
+  "Could not verify this archive. Do not install it.": "Could not verify this archive. Do not install it.",
+  "Reviewed text only": "Reviewed text only",
+  "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.",
+  "Open the reviewed text on this computer only.": "Open the reviewed text on this computer only."
 }

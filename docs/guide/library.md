@@ -102,6 +102,10 @@ Power Word Quill checks the session UUID in Markdown frontmatter under `Power Wo
 
 ## Share one session in a browser
 
+For a **read-only handout**, choose **Open in Browser → Player copy…** or **Public copy…**. Choose **Local network** first if others will read it. Opening a limited preview stops any earlier share. [Review every page](#review-a-copy-before-sharing) and click **Open in Browser** on the final page for this computer, or **Share on local network** to allow other devices. Only the reviewed text appears at the new link. The page has no editor, search metadata or recordings. Use your browser’s Find command to search it. **Copy link** and **Stop sharing** work as below.
+
+For the **full browser editor** follow these steps.
+
 1. Select one finished session. Choose **Export → Open in Browser → Transcript only** to open it on this computer. Choose **Transcript with audio** if you want clickable timestamps with playback. The browser opens immediately. You can read the first entries and play shared audio while the rest loads. Current recordings stream on demand. Older recordings may need time to decode on the first play.
 2. To share with other devices, choose **Open in Browser → Local network** and select a transcript option there. Click **Copy link** and send it privately. Keep PWQ running with that session selected. **Open in Browser** reopens the same link.
 3. Use the [browser editor](../development/browser.md) for [Advanced Search](search.md#search-in-a-browser), confidence and editing. Editing unlocks when the full transcript arrives. Keep the share running for searches, the first edit, **Confidence** and **Save copy**. Saving downloads an independent JSONL file with your edits and available word timings. If timing data is unavailable, you can choose to save without it.

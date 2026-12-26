@@ -1824,5 +1824,8 @@
   "No newer release found.": "新しいバージョンはありません。",
   "Verifying archive…": "アーカイブを検証中…",
   "SHA-256 matches the release archive.": "配布アーカイブの SHA-256 と一致しました。",
-  "Could not verify this archive. Do not install it.": "検証できませんでした。インストールしないでください。"
+  "Could not verify this archive. Do not install it.": "検証できませんでした。インストールしないでください。",
+  "Reviewed text only": "確認済みのテキストのみ",
+  "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "このネットワーク内でリンクを持つ人は誰でも、暗号化されていない HTTP 経由で確認済みのテキストを読めます。",
+  "Open the reviewed text on this computer only.": "このコンピューターだけで確認済みのテキストを開きます。"
 }

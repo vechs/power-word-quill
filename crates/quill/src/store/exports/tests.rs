@@ -185,6 +185,84 @@ fn html_can_embed_one_local_mp3_and_seek_multiple_rows() -> StorageResult<()> {
     Ok(())
 }
 
+#[test]
+fn reviewed_web_share_has_no_editor_metadata_or_media_endpoints() -> StorageResult<()> {
+    use std::{io::Read, net::TcpStream, time::Duration};
+    let f = Fixture::new()?;
+    let scope = reviewed::Scope {
+        campaign: f.campaign.id,
+        library: f.library.clone(),
+        session: Some(f.session),
+        selection: None,
+        audience: reviewed::Audience::Public,
+        speaker_label: "Speaker",
+    };
+    let original = scope.load()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let page = scope
+        .approve(&original, "Only this page <script>alert(1)</script>")?
+        .html();
+    let share = web::Share::reviewed(runtime.handle(), false, page)?;
+    let (host, key) = share
+        .url
+        .trim_start_matches("http://")
+        .split_once('/')
+        .expect("private URL");
+    let addr = host.parse::<std::net::SocketAddr>()?;
+    assert!(addr.ip().is_loopback());
+    let request = |method: &str, path: &str, authority: &str| -> StorageResult<String> {
+        let mut client = TcpStream::connect(addr)?;
+        client.set_read_timeout(Some(Duration::from_secs(5)))?;
+        write!(
+            client,
+            "{method} /{path} HTTP/1.1\r\nHost: {authority}\r\n\r\n"
+        )?;
+        let mut result = String::new();
+        client.read_to_string(&mut result)?;
+        Ok(result)
+    };
+    let response = request("GET", key, host)?;
+    assert!(response.starts_with("HTTP/1.1 200"));
+    assert!(response.contains("Cache-Control: no-store"));
+    assert!(response.contains("Only this page &lt;script&gt;"));
+    for hidden in [
+        "Café",
+        "Taylor",
+        "Sailor",
+        "Speaker 1",
+        "<script>",
+        "Ferry Night",
+        &f.session.to_string(),
+    ] {
+        assert!(!response.contains(hidden));
+    }
+    assert!(request("HEAD", &format!("{key}index.html"), host)?.ends_with("\r\n\r\n"));
+    for name in [
+        "session.json",
+        "session.jsonl",
+        "flags.json",
+        "confidence.jsonl",
+        "search.json",
+        "audio/0.wav",
+        "editor.js",
+        "quill_web_bg.wasm",
+        "../index.html",
+    ] {
+        assert!(request("GET", &format!("{key}{name}"), host)?.starts_with("HTTP/1.1 404"));
+    }
+    assert!(request("GET", "", host)?.starts_with("HTTP/1.1 404"));
+    assert!(request("GET", key, "other.example")?.starts_with("HTTP/1.1 404"));
+    assert!(request("POST", key, host)?.starts_with("HTTP/1.1 405"));
+    drop(share);
+    for _ in 0..100 {
+        if TcpStream::connect(addr).is_err() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("reviewed server still accepting connections")
+}
+
 #[cfg(pwq_web)]
 #[test]
 fn web_share_is_scoped_read_only_and_stops() -> StorageResult<()> {

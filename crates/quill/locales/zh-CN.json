@@ -1824,5 +1824,8 @@
   "No newer release found.": "未找到更新的版本。",
   "Verifying archive…": "正在验证压缩包…",
   "SHA-256 matches the release archive.": "SHA-256 与发布的压缩包一致。",
-  "Could not verify this archive. Do not install it.": "无法验证此压缩包。请勿安装。"
+  "Could not verify this archive. Do not install it.": "无法验证此压缩包。请勿安装。",
+  "Reviewed text only": "仅包含已审核的文本",
+  "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "此网络中任何拥有链接的人都可以通过未加密的 HTTP 读取已审核的文本。",
+  "Open the reviewed text on this computer only.": "仅在此计算机上打开已审核的文本。"
 }

@@ -1,12 +1,16 @@
 //! One window-level menu for every picker. Opening a list never reflows the transcript
 //! or a dialog. Build choices only on open, not once per visible transcript entry.
+use super::exports::CopyTarget;
 use super::*;
 use gpui::{
     Anchor, Bounds, Pixels, ScrollStrategy, UniformListScrollHandle, anchored, canvas, point,
     uniform_list,
 };
 use quill_core::assistant::PROVIDERS;
-use store::exports::{Format, reviewed::Audience};
+use store::exports::{
+    Format,
+    reviewed::{Audience, CopyFormat},
+};
 
 const ROW_HEIGHT: f32 = 26.;
 const VISIBLE_ROWS: usize = 10;
@@ -90,6 +94,15 @@ impl Choice {
     }
 }
 
+fn reviewed_choice(audience: Audience, target: CopyTarget) -> Choice {
+    Choice {
+        separator: audience == Audience::Players,
+        ..Choice::new(audience.label(), move |app, _, cx| {
+            app.review_copy(audience, target, cx)
+        })
+    }
+}
+
 fn export_choices(menu: &Menu) -> Vec<Choice> {
     match menu {
         Menu::Export => {
@@ -103,6 +116,22 @@ fn export_choices(menu: &Menu) -> Vec<Choice> {
                 Choice::submenu("Export Audio", &Menu::ExportAudio),
             ]
         }
+        Menu::OpenBrowser | Menu::ExportLan => {
+            let mut choices = Vec::new();
+            let lan = *menu == Menu::ExportLan;
+            for (title, audio) in [("Transcript only", false), ("Transcript with audio", true)] {
+                choices.push(Choice::new(tr(title), move |v, _, cx| {
+                    v.share_web(lan, audio, cx)
+                }));
+            }
+            for audience in [Audience::Players, Audience::Public] {
+                choices.push(reviewed_choice(audience, CopyTarget::Browser { lan }));
+            }
+            if !lan {
+                choices.push(Choice::submenu("Local network", &Menu::ExportLan));
+            }
+            choices
+        }
         Menu::ExportFile => vec![
             Choice::export(tr("Markdown (.md)"), Format::Markdown),
             Choice::export(tr("Plain text (.txt)"), Format::Text),
@@ -110,15 +139,8 @@ fn export_choices(menu: &Menu) -> Vec<Choice> {
             Choice::export(tr("PDF (.pdf)"), Format::Pdf),
             Choice::export(tr("HTML transcript"), Format::Html(false)),
             Choice::export(tr("HTML transcript with audio"), Format::Html(true)),
-            Choice {
-                separator: true,
-                ..Choice::new(Audience::Players.label(), |app, _, cx| {
-                    app.review_copy(Audience::Players, cx)
-                })
-            },
-            Choice::new(Audience::Public.label(), |app, _, cx| {
-                app.review_copy(Audience::Public, cx)
-            }),
+            reviewed_choice(Audience::Players, CopyTarget::File(CopyFormat::Text)),
+            reviewed_choice(Audience::Public, CopyTarget::File(CopyFormat::Text)),
         ],
         Menu::ExportSubtitle => vec![
             Choice::export(tr("SRT (.srt)"), Format::Srt),
@@ -1320,19 +1342,11 @@ impl Desktop {
                     }));
                 }
             }
-            Menu::Export | Menu::ExportFile | Menu::ExportSubtitle => return export_choices(menu),
-            Menu::OpenBrowser | Menu::ExportLan => {
-                let lan = *menu == Menu::ExportLan;
-                for (title, audio) in [("Transcript only", false), ("Transcript with audio", true)]
-                {
-                    choices.push(Choice::new(tr(title), move |v, _, cx| {
-                        v.share_web(lan, audio, cx)
-                    }));
-                }
-                if !lan {
-                    choices.push(Choice::submenu("Local network", &Menu::ExportLan));
-                }
-            }
+            Menu::Export
+            | Menu::ExportFile
+            | Menu::ExportSubtitle
+            | Menu::OpenBrowser
+            | Menu::ExportLan => return export_choices(menu),
             Menu::Listen => choices.extend(self.listen_choices()),
             Menu::ExportSpeakerTrack => choices.extend(self.speaker_file_choices()),
             Menu::ExportAudio => {
@@ -1771,13 +1785,22 @@ mod tests {
 
     #[test]
     fn local_network_submenu_restores_each_parent_in_order() {
+        let browser = export_choices(&Menu::OpenBrowser);
+        let lan = export_choices(&Menu::ExportLan);
+        assert_eq!(browser.len(), 5);
+        assert_eq!(lan.len(), 4);
+        for menu in [&browser, &lan] {
+            assert!(menu[2].separator);
+            assert!(menu[2..4].iter().all(|c| matches!(c.pick, Pick::Run(_))));
+        }
+        assert!(matches!(browser[4].pick, Pick::Submenu(Menu::ExportLan)));
         let mut menu = Menu::Export;
         let mut parents = Vec::new();
         let mut focused = 0;
         for (target, expected, index) in [
             (Some((&Menu::OpenBrowser, 0)), Menu::OpenBrowser, 0),
-            (Some((&Menu::ExportLan, 2)), Menu::ExportLan, 0),
-            (None, Menu::OpenBrowser, 2),
+            (Some((&Menu::ExportLan, 4)), Menu::ExportLan, 0),
+            (None, Menu::OpenBrowser, 4),
             (None, Menu::Export, 0),
         ] {
             let cursor = change_level(&mut menu, &mut parents, target, || focused += 1)

@@ -9,6 +9,7 @@ pub(super) struct WebShare {
     session: Uuid,
     folder: std::path::PathBuf,
     lan: bool,
+    reviewed: bool,
     server: Option<store::exports::web::Share>,
     cache: Arc<store::exports::web::SnapshotCache>,
 }
@@ -62,6 +63,7 @@ impl Desktop {
             session,
             folder,
             lan,
+            reviewed: false,
             server: Some(server),
             cache: Arc::clone(&cache),
         });
@@ -135,6 +137,9 @@ impl Desktop {
                 }))
                 .flex_1(),
             )
+            .when(share.reviewed, |row| {
+                row.child(label(tr("Reviewed text only")))
+            })
             .child(
                 button("open-share", tr("Open in Browser"))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -270,13 +275,19 @@ impl Desktop {
 
 use store::exports::reviewed::{Audience, CopyFormat, Scope, Snapshot};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CopyTarget {
+    File(CopyFormat),
+    Browser { lan: bool },
+}
+
 pub(super) struct Preview {
     id: Uuid,
     scope: Arc<Scope>,
     original: Arc<Snapshot>,
     edits: Vec<String>,
     page: usize,
-    format: CopyFormat,
+    target: CopyTarget,
     draft: Field,
     saving: bool,
 }
@@ -336,21 +347,28 @@ impl Preview {
                 .child(label(format!("{scope} · {}", self.original.ids.len())))
                 .child(div().whitespace_normal().child(policy))
                 .child(label(notice).whitespace_normal())
+                .when(matches!(self.target, CopyTarget::Browser { .. }), |d| {
+                    d.child(label(if matches!(self.target, CopyTarget::Browser {lan:true}) {
+                        tr("Anyone with the link on this network can read the reviewed text over unencrypted HTTP.")
+                    } else {
+                        tr("Open the reviewed text on this computer only.")
+                    }).whitespace_normal())
+                })
                 .child(editor)
-                .when(self.page + 1 == self.edits.len() && !self.saving, |d| {
+                .when(matches!(self.target,CopyTarget::File(_)) && self.page + 1 == self.edits.len() && !self.saving, |d| {
                     d.child(div().flex().flex_wrap().gap_1().children(
                         CopyFormat::ALL.into_iter().map(|format| {
                             library::choice(
                                 format.filename(),
                                 format.label(),
-                                self.format == format,
+                                self.target == CopyTarget::File(format),
                             )
                             .on_click(cx.listener(
                                 move |v, _, _, cx| {
                                     if let Some(Dialog::ShareCopy(p)) = &mut v.dialog
                                         && !p.saving
                                     {
-                                        p.format = format;
+                                        p.target = CopyTarget::File(format);
                                         cx.notify();
                                     }
                                 },
@@ -379,8 +397,15 @@ impl Preview {
             )
         } else {
             Some(
-                button("copy-save", tr("Save copy"))
-                    .on_click(cx.listener(|v, _, _, cx| v.save_reviewed_copy(cx))),
+                button(
+                    "copy-save",
+                    match self.target {
+                        CopyTarget::File(_) => tr("Save copy"),
+                        CopyTarget::Browser { lan: true } => tr("Share on local network"),
+                        CopyTarget::Browser { lan: false } => tr("Open in Browser"),
+                    },
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.save_reviewed_copy(cx))),
             )
         };
         (heading, form, action)
@@ -398,7 +423,12 @@ impl Desktop {
                 .library()
                 .is_some_and(|l| l.folder == scope.library.folder)
     }
-    pub(super) fn review_copy(&mut self, audience: Audience, cx: &mut Context<Self>) {
+    pub(super) fn review_copy(
+        &mut self,
+        audience: Audience,
+        target: CopyTarget,
+        cx: &mut Context<Self>,
+    ) {
         self.menu = None;
         if !self.copy_ready() {
             self.inform(
@@ -410,6 +440,14 @@ impl Desktop {
         let (Some(campaign), Some(library)) = (self.active, self.library()) else {
             return;
         };
+        if matches!(target, CopyTarget::Browser { .. }) {
+            if self.session.is_none() {
+                self.inform(tr("Select a single session for this export."), cx);
+                return;
+            }
+            // Retire a more permissive link before opening a limited preview.
+            self.web_share = None;
+        }
         let selection = self
             .selection
             .active()
@@ -457,7 +495,7 @@ impl Desktop {
                             edits: data.pages.clone(),
                             original: Arc::new(data),
                             page: 0,
-                            format: CopyFormat::Text,
+                            target,
                             draft,
                             saving: false,
                         })));
@@ -465,6 +503,65 @@ impl Desktop {
                     Err(e) => app.error = Some(i18n::diagnostic(&e)),
                 }
                 cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn host_reviewed_copy(
+        &self,
+        id: Uuid,
+        scope: Arc<Scope>,
+        original: Arc<Snapshot>,
+        text: String,
+        lan: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let read = Arc::clone(&scope);
+        let job = self.runtime.spawn_blocking(move || {
+            read.approve(&original, &text)
+                .map(|approved| approved.html())
+                .map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |app, cx| {
+                let valid = app.copy_matches(&scope) && app.copy_ready() && app.web_share.is_none();
+                let Some(Dialog::ShareCopy(preview)) = &mut app.dialog else {
+                    return;
+                };
+                if preview.id != id || !preview.saving {
+                    return;
+                }
+                preview.saving = false;
+                cx.notify();
+                let Some(session) = scope.session.filter(|_| {
+                    valid && preview.draft.read(cx).as_str() == preview.edits[preview.page]
+                }) else {
+                    app.error = Some(tr("The transcript changed. Review the copy again.").into());
+                    return;
+                };
+                match result.and_then(|page| {
+                    store::exports::web::Share::reviewed(&app.runtime, lan, page)
+                        .map_err(|e| e.to_string())
+                }) {
+                    Ok(server) => {
+                        app.dialog = None;
+                        cx.open_url(&server.url);
+                        app.web_share = Some(WebShare {
+                            generation: Uuid::new_v4(),
+                            campaign: scope.campaign,
+                            session,
+                            folder: scope.library.folder.clone(),
+                            lan,
+                            reviewed: true,
+                            server: Some(server),
+                            cache: Arc::default(),
+                        });
+                    }
+                    Err(error) => app.error = Some(i18n::diagnostic(&error)),
+                }
             });
         })
         .detach();
@@ -495,7 +592,13 @@ impl Desktop {
         let id = p.id;
         let scope = Arc::clone(&p.scope);
         let original = Arc::clone(&p.original);
-        let format = p.format;
+        let format = match p.target {
+            CopyTarget::File(format) => format,
+            CopyTarget::Browser { lan } => {
+                self.host_reviewed_copy(id, scope, original, text, lan, cx);
+                return;
+            }
+        };
         let prompt = cx.prompt_for_new_path(&self.settings.root, Some(format.filename()));
         cx.spawn(async move |this, cx| {
             let path = prompt.await;

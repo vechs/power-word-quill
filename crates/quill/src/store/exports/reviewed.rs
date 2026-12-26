@@ -54,12 +54,21 @@ impl CopyFormat {
 
 pub(crate) struct Approved<'a>(&'a str);
 
+// Only the approved renderer can construct a browser page.
+pub(crate) struct Page(String);
+
+impl Page {
+    pub(super) fn bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
 impl Approved<'_> {
     fn write(&self, format: CopyFormat, out: &mut impl Write) -> io::Result<()> {
         match format {
             CopyFormat::Text => out.write_all(self.0.as_bytes()),
             CopyFormat::Pdf => pdf::reviewed(out, self.0),
-            CopyFormat::Html => out.write_all(self.html().as_bytes()),
+            CopyFormat::Html => out.write_all(self.html().bytes()),
             CopyFormat::Markdown => {
                 // A literal block prevents links, embeds or raw HTML in speech
                 // from making network requests in a Markdown reader.
@@ -79,19 +88,19 @@ impl Approved<'_> {
         }
     }
 
-    fn html(&self) -> String {
+    pub(crate) fn html(&self) -> Page {
         let text = self
             .0
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
-        format!(
+        Page(format!(
             r#"<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>PWQ</title>
 <style>body{{color-scheme:light dark;background:Canvas;color:CanvasText;margin:3rem auto;max-width:44rem;padding:0 1.2rem}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;font:1.1rem/1.7 system-ui}}</style>
 </head><body><pre>{text}</pre></body></html>"#
-        )
+        ))
     }
 }
 

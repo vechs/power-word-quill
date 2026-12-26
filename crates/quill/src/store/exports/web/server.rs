@@ -1,6 +1,6 @@
 //! A read-only HTTP origin per share. No filesystem routing, directory
 //! listings, remote edits, wildcard binds or access to the MCP listener.
-use super::Site;
+use super::{Site, reviewed::Page};
 use crate::i18n::tr;
 use std::{
     io,
@@ -80,7 +80,13 @@ fn bind_available(ip: Ipv4Addr, candidates: impl Iterator<Item = u16>) -> io::Re
 struct Origin {
     host: String,
     prefix: String,
-    site: watch::Receiver<Option<Arc<Site>>>,
+    content: Content,
+}
+
+// A reviewed listener has no site channel, cached session or path to audio.
+enum Content {
+    Editor(watch::Receiver<Option<Arc<Site>>>),
+    Reviewed(Page),
 }
 
 pub(crate) struct Publish(watch::Sender<Option<Arc<Site>>>);
@@ -99,12 +105,27 @@ impl Share {
             )));
         }
         let (publish, site) = watch::channel(None);
+        Ok((
+            Self::listen(runtime, lan, Content::Editor(site))?,
+            Publish(publish),
+        ))
+    }
+
+    pub(crate) fn reviewed(runtime: &Handle, lan: bool, page: Page) -> io::Result<Self> {
+        Self::listen(runtime, lan, Content::Reviewed(page))
+    }
+
+    fn listen(runtime: &Handle, lan: bool, content: Content) -> io::Result<Self> {
         let listener = bind(address(lan)?)?;
         listener.set_nonblocking(true)?;
         let host = listener.local_addr()?.to_string();
         let prefix = format!("/{}/", Uuid::new_v4().simple());
         let url = format!("http://{host}{prefix}");
-        let origin = Arc::new(Origin { host, prefix, site });
+        let origin = Arc::new(Origin {
+            host,
+            prefix,
+            content,
+        });
         let _guard = runtime.enter();
         let listener = tokio::net::TcpListener::from_std(listener)?;
         let task = runtime.spawn(async move {
@@ -124,7 +145,7 @@ impl Share {
                 }
             }
         });
-        Ok((Share { url, task }, Publish(publish)))
+        Ok(Share { url, task })
     }
 }
 
@@ -218,6 +239,25 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         .await;
     }
     let name = if path.is_empty() { "index.html" } else { path };
+    let editor = match &origin.content {
+        Content::Editor(rx) => rx,
+        Content::Reviewed(page) => {
+            if name != "index.html" {
+                return reply(&mut stream, "404 Not Found", "").await;
+            }
+            let body = page.bytes();
+            let headers = format!(
+                "HTTP/1.1 200 OK\r\n{POLICY}Content-Type: {}\r\nContent-Length: {}\r\n\r\n",
+                mime(name),
+                body.len()
+            );
+            stream.write_all(headers.as_bytes()).await?;
+            if req.method == Some("GET") {
+                stream.write_all(body).await?;
+            }
+            return Ok(());
+        }
+    };
     // Asset requests never wait for the session. Wait only for its data
     // files and valid media paths, without polling or holding a lock across IO.
     let track = name
@@ -229,7 +269,7 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         "session.json" | "session.jsonl" | "confidence.jsonl" | "search.json" | "flags.json"
     ) || track.is_some()
     {
-        let mut rx = origin.site.clone();
+        let mut rx = editor.clone();
         let ready = rx
             .wait_for(Option::is_some)
             .await

@@ -1824,5 +1824,8 @@
   "No newer release found.": "No hay versiones más recientes.",
   "Verifying archive…": "Verificando archivo…",
   "SHA-256 matches the release archive.": "El SHA-256 coincide con el archivo publicado.",
-  "Could not verify this archive. Do not install it.": "No se pudo verificar el archivo. No lo instales."
+  "Could not verify this archive. Do not install it.": "No se pudo verificar el archivo. No lo instales.",
+  "Reviewed text only": "Solo texto revisado",
+  "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "Cualquiera con el enlace en esta red puede leer el texto revisado mediante HTTP sin cifrar.",
+  "Open the reviewed text on this computer only.": "Abrir el texto revisado solo en este equipo."
 }
