@@ -35,7 +35,16 @@ pub fn session_locked(folder: &Path, id: Uuid) -> StorageResult<bool> {
 #[derive(Debug)]
 #[must_use]
 pub struct SessionEdit {
-    _guard: File,
+    guard: File,
+}
+
+impl Drop for SessionEdit {
+    fn drop(&mut self) {
+        // A duplicate descriptor (including one briefly inherited during
+        // process creation) can keep a file lock alive past close. Release
+        // our acquisition explicitly, then let File close as a fallback.
+        let _ = self.guard.unlock();
+    }
 }
 
 /// Reserve a local edit while preventing lock changes.
@@ -56,12 +65,13 @@ pub fn session_edits(
 ) -> StorageResult<SessionEdit> {
     let guard = barrier(folder)?;
     guard.try_lock_shared().map_err(|_| invalid(BUSY))?;
+    let edit = SessionEdit { guard };
     for id in ids {
         if session_locked(folder, id)? {
             return Err(invalid(LOCKED));
         }
     }
-    Ok(SessionEdit { _guard: guard })
+    Ok(edit)
 }
 
 /// Apply an explicit local lock or unlock. Never toggle from stale UI state.
@@ -71,6 +81,7 @@ pub fn session_edits(
 pub fn set_session_locked(folder: &Path, id: Uuid, locked: bool) -> StorageResult<()> {
     let guard = barrier(folder)?;
     guard.try_lock().map_err(|_| invalid(BUSY))?;
+    let _exclusive = SessionEdit { guard };
     let dir = package(folder, id);
     if dir.is_symlink()
         || (!dir.is_dir() && !legacy_path(folder, id).is_file())
@@ -86,4 +97,27 @@ pub fn set_session_locked(folder: &Path, id: Uuid, locked: bool) -> StorageResul
         fs::remove_file(marker(folder, id))?;
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_a_completed_edit_releases_its_lock_even_with_a_duplicate_fd() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path();
+        let id = Uuid::new_v4();
+        prepare_package(folder, id)?;
+        let first = session_edit(folder, id)?;
+        let duplicate = first.guard.try_clone()?;
+        let second = session_edit(folder, id)?;
+        drop(first);
+        assert!(set_session_locked(folder, id, true).is_err());
+        drop(second);
+        set_session_locked(folder, id, true)?;
+        assert!(session_locked(folder, id)?);
+        drop(duplicate);
+        Ok(())
+    }
 }
