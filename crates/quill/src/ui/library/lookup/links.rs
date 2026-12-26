@@ -12,6 +12,7 @@ enum Anchor {
     Entry(Uuid, Uuid),
     Audio(Uuid, Uuid, u64),
     Private(Uuid, bool),
+    Reference(Uuid, usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,6 +31,7 @@ impl Link {
             Anchor::Audio(session, source, ms) => {
                 format!("{base}/session/{session}/audio/{source}/{ms}")
             }
+            Anchor::Reference(doc, index) => format!("{base}/reference/{doc}/section/{index}"),
             Anchor::Private(id, knowledge) => {
                 format!("{base}/{}/{id}", if knowledge { "claim" } else { "note" })
             }
@@ -50,6 +52,9 @@ impl Link {
             ["session", s, "audio", source, ms] => {
                 Anchor::Audio(id(s)?, id(source)?, ms.parse().ok()?)
             }
+            ["reference", doc, "section", index] => {
+                Anchor::Reference(id(doc)?, index.parse().ok()?)
+            }
             ["claim", e] => Anchor::Private(id(e)?, true),
             ["note", e] => Anchor::Private(id(e)?, false),
             _ => return None,
@@ -65,6 +70,28 @@ impl Link {
 pub(in crate::ui) struct PendingLink {
     request: Uuid,
     link: Link,
+}
+
+// An explicitly imported edition never reorders its sections in place.
+// Vault refreshes do, so a vault document cannot support this address.
+fn reference_anchor(library: &ReferenceLibrary, citation: &Citation) -> Option<Anchor> {
+    let mut docs = library
+        .documents
+        .iter()
+        .filter(|doc| doc.id == citation.document);
+    let doc = docs.next()?;
+    if doc.id.is_nil() || docs.next().is_some() || !(doc.replaceable() || doc.archived()) {
+        return None;
+    }
+    doc.sections.get(citation.section)?;
+    Some(Anchor::Reference(doc.id, citation.section))
+}
+
+fn private_anchor(items: &[Material], id: Uuid) -> Option<Anchor> {
+    let mut copies = items.iter().filter(|m| m.key() == (false, id));
+    let item = copies.next()?;
+    (!id.is_nil() && copies.next().is_none())
+        .then_some(Anchor::Private(id, item.kind == Kind::Knowledge))
 }
 
 fn resolve_entry(data: &Transcript, session: Uuid, id: Uuid) -> Option<Uuid> {
@@ -121,8 +148,29 @@ impl Desktop {
     }
 
     pub(in crate::ui::library) fn copy_material_link(&mut self, id: Uuid, cx: &mut Context<Self>) {
-        if let Some(item) = self.materials.find((false, id)) {
-            self.copy_anchor(Anchor::Private(id, item.kind == Kind::Knowledge), cx);
+        if self.active == self.materials.campaign
+            && !self.materials.failed
+            && let Some(anchor) = private_anchor(&self.materials.book.items, id)
+        {
+            self.copy_anchor(anchor, cx);
+        } else {
+            self.inform(tr("Source unavailable"), cx);
+        }
+    }
+
+    pub(in crate::ui) fn reference_linkable(&self, citation: &Citation) -> bool {
+        self.active.is_some() && reference_anchor(&self.references, citation).is_some()
+    }
+
+    pub(in crate::ui) fn copy_reference_link(
+        &mut self,
+        citation: &Citation,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(anchor) = reference_anchor(&self.references, citation) {
+            self.copy_anchor(anchor, cx);
+        } else {
+            self.inform(tr("Source unavailable"), cx);
         }
     }
 
@@ -141,6 +189,7 @@ impl Desktop {
             Some(Source::Line { session, id, .. }) => {
                 self.copy_anchor(Anchor::Entry(session, id), cx)
             }
+            Some(Source::Reference(citation)) => self.copy_reference_link(&citation, cx),
             Some(Source::Material {
                 key: (false, id),
                 comment: None,
@@ -220,8 +269,8 @@ impl Desktop {
     }
 
     pub(super) fn open_local_link(&mut self, raw: &str, cx: &mut Context<Self>) {
-        let Some(link) =
-            Link::parse(raw).filter(|v| self.campaigns.iter().any(|c| c.id == v.campaign))
+        let Some(link) = Link::parse(raw)
+            .filter(|v| self.campaigns.iter().filter(|c| c.id == v.campaign).count() == 1)
         else {
             self.inform(tr("Source unavailable"), cx);
             return;
@@ -268,13 +317,21 @@ impl Desktop {
         {
             return false;
         }
+        if let Anchor::Reference(document, section) = link.anchor {
+            let target = Citation { document, section };
+            if reference_anchor(&self.references, &target) != Some(link.anchor)
+                || !self.prepare_local_book(cx)
+            {
+                return false;
+            }
+            self.open_knowledge(cx);
+            self.knowledge_references();
+            return self.show_reference(&target, cx);
+        }
         if let Anchor::Private(id, knowledge) = link.anchor {
             let key = (false, id);
             if !self.prepare_local_book(cx)
-                || self
-                    .materials
-                    .find(key)
-                    .is_none_or(|m| (m.kind == Kind::Knowledge) != knowledge)
+                || private_anchor(&self.materials.book.items, id) != Some(link.anchor)
             {
                 return false;
             }
@@ -387,6 +444,8 @@ mod tests {
             Anchor::Audio(session, id, 14560),
             Anchor::Private(id, true),
             Anchor::Private(id, false),
+            Anchor::Reference(id, 0),
+            Anchor::Reference(id, 47),
         ] {
             let link = Link { campaign, anchor };
             let encoded = link.encode();
@@ -404,6 +463,91 @@ mod tests {
         assert!(Link::parse("https://example.invalid").is_none());
         assert!(Link::parse("file:///tmp/test").is_none());
         assert!(Link::parse(&format!("{PREFIX}{}", Uuid::nil())).is_none());
+    }
+
+    #[test]
+    fn manual_links_pin_sections_across_editions_and_fail_closed_on_duplicates() -> StorageResult<()>
+    {
+        use quill_core::references::Document;
+        let folder = tempfile::tempdir()?;
+        let file = folder.path().join("Guide.md");
+        std::fs::write(&file, "# Ferries\nOld timetable.\n# Docks\nOld landing.")?;
+        let old = Document::import(&file, None)?;
+        let citation = Citation {
+            document: old.id,
+            section: 1,
+        };
+        let first = ReferenceLibrary::append(folder.path(), vec![old.clone()])?;
+        let anchor = reference_anchor(&first, &citation).expect("manual section");
+        assert!(
+            reference_anchor(
+                &first,
+                &Citation {
+                    section: usize::MAX,
+                    ..citation
+                }
+            )
+            .is_none()
+        );
+        std::fs::write(&file, "# Docks\nNew landing.")?;
+        let new = Document::import(&file, None)?;
+        let latest = ReferenceLibrary::replace(folder.path(), old.id, new)?;
+        assert_eq!(reference_anchor(&latest, &citation), Some(anchor));
+        let (original, section) = latest.get(&citation).expect("old edition");
+        assert!(original.archived());
+        assert!(section.body.contains("Old landing"));
+        let duplicate = ReferenceLibrary::new(vec![old.clone(), old]);
+        assert!(reference_anchor(&duplicate, &citation).is_none());
+        assert!(reference_anchor(&ReferenceLibrary::default(), &citation).is_none());
+        let campaign = Uuid::new_v4();
+        for index in ["", "-1", "00", "01", "+3", "1.0", "18446744073709551616"] {
+            assert!(
+                Link::parse(&format!(
+                    "{PREFIX}{campaign}/reference/{}/section/{index}",
+                    citation.document
+                ))
+                .is_none()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refreshed_vault_sections_cannot_be_linked_by_position() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("campaign");
+        std::fs::create_dir_all(&folder)?;
+        let vault = root.path().join("Vault");
+        std::fs::create_dir_all(vault.join(".obsidian"))?;
+        quill_core::obsidian::initialize(&vault)?;
+        let refs = vault.join("Power Word Quill/References");
+        std::fs::create_dir_all(&refs)?;
+        std::fs::write(refs.join("Guide.md"), "# Docks\nLanding.")?;
+        let scan = quill_core::vault_refs::Inventory::scan(Some(&vault))?;
+        assert!(scan.sync(&folder, |_| Ok(vec![]))?.is_empty());
+        let refs = ReferenceLibrary::load(&folder)?;
+        let doc = refs.documents.first().expect("synthetic vault document");
+        let citation = Citation {
+            document: doc.id,
+            section: 0,
+        };
+        assert!(refs.get(&citation).is_some());
+        assert!(reference_anchor(&refs, &citation).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_private_link_requires_one_private_copy_even_with_a_server_twin() {
+        let note = Material::new(Kind::Knowledge, "Guide".into(), "Ferry".into());
+        let id = note.id;
+        let mut server = note.clone();
+        server.author = Some(Uuid::new_v4());
+        let mut items = vec![server];
+        assert!(private_anchor(&items, id).is_none());
+        items.push(note.clone());
+        assert_eq!(private_anchor(&items, id), Some(Anchor::Private(id, true)));
+        items.push(note);
+        assert!(private_anchor(&items, id).is_none());
     }
 
     #[test]

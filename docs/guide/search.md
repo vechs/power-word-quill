@@ -42,11 +42,11 @@ Search reads saved private materials and currently authorised copies in memory. 
 
 ### Copy and open a local link
 
-Choose **Search campaign** beside the workspace tabs. Use **Copy campaign link**, **Copy session link** for a selected session or **Copy audio link** at the player’s current position. Choose the link icon next to a transcript result, private note or Knowledge result to copy its individual link. Private material actions also offer **Copy link**.
+Choose **Search campaign** beside the workspace tabs. Use **Copy campaign link**, **Copy session link** for a selected session or **Copy audio link** at the player’s current position. Choose the link icon next to a transcript entry, private note, private Knowledge entry or manually imported reference section to copy its individual link. Private material actions also offer **Copy link**.
 
 Choose **Open copied link** or paste the link into the campaign search field and press **Enter**. A link can switch to another known campaign when idle. Finish any open material draft before switching. Audio links seek without playing. They identify both the visible session and the source recording, including the compacted audio position after pauses.
 
-These `pwq://campaign/…` links work inside the desktop app. They contain identifiers and optional playback milliseconds. They grant no access and contain no names, text, local paths or credentials. Keep them private. Renaming a campaign, editing text or correcting a speaker preserves the link. When the original entry is folded into another, PWQ looks for a single visible survivor in that session. Missing, ambiguous or binned targets report **Source unavailable**. Shared copies, discussions and Foundry documents have no portable local link.
+These `pwq://campaign/…` links work inside the desktop app. They contain identifiers and, where needed, a section number or playback position in milliseconds. They grant no access and contain no names, text, local paths or credentials. Keep them private. Renaming a campaign, editing text or correcting a speaker preserves the link. When the original entry is folded into another, PWQ looks for a single visible survivor in that session. Missing, ambiguous or binned targets report **Source unavailable**. Reference links open the exact imported section, including after you rename a document or [import its next edition](notebook.md#replace-a-rulebook). Automatically refreshed vault files can reorder their sections, so the link button is unavailable for them. Shared copies, discussions and Foundry documents have no portable local link.
 
 ## Look up a concept
 

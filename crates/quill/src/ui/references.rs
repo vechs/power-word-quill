@@ -30,8 +30,16 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.show_reference(citation, cx) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    // A pasted campaign link may complete after the destination archive
+    // loads, without a synchronous window event to focus.
+    pub(super) fn show_reference(&mut self, citation: &Citation, cx: &mut Context<Self>) -> bool {
         let Some((document, section)) = self.references.get(citation) else {
-            return;
+            return false;
         };
         self.expanded_references.insert(document.id);
         if !self.knowledge_tool(Page::Reference) {
@@ -45,8 +53,8 @@ impl Desktop {
             section.heading.clone(),
             field(&section.body, cx),
         ));
-        window.focus(&self.focus, cx);
         cx.notify();
+        true
     }
 
     pub(super) fn back_from_reference(
@@ -201,6 +209,32 @@ impl Desktop {
                                         .min_w_0()
                                         .whitespace_normal(),
                                     )
+                                    .when(self.reference_linkable(citation), |bar| {
+                                        let target = citation.clone();
+                                        let campaign = self.active;
+                                        bar.child(
+                                            tool_button(
+                                                "copy-reference-link",
+                                                "link.svg",
+                                                tr("Copy link"),
+                                            )
+                                            .on_click(
+                                                cx.listener(move |app, _, _, cx| {
+                                                    if app.active == campaign
+                                                        && app
+                                                            .reference_reader
+                                                            .article
+                                                            .as_ref()
+                                                            .is_some_and(|(citation, _, _)| {
+                                                                citation == &target
+                                                            })
+                                                    {
+                                                        app.copy_reference_link(&target, cx);
+                                                    }
+                                                }),
+                                            ),
+                                        )
+                                    })
                                     .child(self.activity_button(doc, cx)),
                             )
                             .when(doc.edition().is_some(), |card| {

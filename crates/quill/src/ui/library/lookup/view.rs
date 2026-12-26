@@ -308,7 +308,7 @@ impl Desktop {
                                     comment: None,
                                     ..
                                 }
-                        );
+                        ) || matches!(&record.source, Source::Reference(citation) if self.reference_linkable(citation));
                         let result = menu_item(("campaign-hit", i), badge)
                             .py_2()
                             .text_color(color(ACCENT))
