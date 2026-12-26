@@ -930,14 +930,28 @@ async function jobs(page,path,version){
         const plan=[job.model,job.compute?.toUpperCase()]
         if(job.start_ms!=null)plan.push(job.start_ms/1000+'–'+job.end_ms/1000+' s')
         if(job.not_before_ms)plan.push('Scheduled for '+new Date(job.not_before_ms).toLocaleString())
+        if(job.status==='queued' && job.earlier>0)plan.push('Your earlier jobs in this session: '+job.earlier)
+        if(job.phase)plan.push(job.phase+' · attempt '+job.attempts)
+        if(job.started_ms && job.status==='running')plan.push('Started '+new Date(job.started_ms).toLocaleTimeString())
+        if(job.estimate_seconds)plan.push('Estimated processing time '+speechTime(job.estimate_seconds*1000))
         if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
         if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
         if(job.has_speech)timedReview(card,path,job)
         else if(job.result)card.append(el('p',typeof job.result==='string'?job.result:JSON.stringify(job.result,null,2)))
-        card.append(button('Cancel or remove',async()=>{if(confirm('Remove this job and its result?')){
-            await request(path+'/jobs/'+job.id,'DELETE')
+        const running=['queued','running'].includes(job.status)
+        const control=action=>async()=>{
+            const messages={cancel:'Cancel this job? The worker may have received its input already.',
+                retry:'Queue this job now with its original recording and settings?',
+                remove:'Remove this job and its result?'}
+            if(!confirm(messages[action]))return
+            const url=path+'/jobs/'+job.id
+            if(action==='remove')await request(url,'DELETE')
+            else await request(url+'/'+action,'POST')
             await draw()
-        }}))
+        }
+        if(editor() && job.version===version && job.upload_id && ['cancelled','failed'].includes(job.status))
+            card.append(button('Retry now',control('retry')))
+        card.append(running?button('Cancel',control('cancel')):button('Remove',control('remove')))
         page.append(card)
     }
 }

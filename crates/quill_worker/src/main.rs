@@ -148,7 +148,12 @@ impl Worker {
         let result: Output = serde_json::from_str(&read_limited(reply)?)?;
         Ok(result.response)
     }
-    fn speech(&self, job: &Job, cancelled: &AtomicBool) -> Result<Completion> {
+    fn speech(
+        &self,
+        job: &Job,
+        cancelled: &AtomicBool,
+        progress: &mpsc::Sender<&'static str>,
+    ) -> Result<Completion> {
         let model = job.model()?;
         let window = job.window()?;
         let dir = tempfile::tempdir()?;
@@ -194,6 +199,7 @@ impl Worker {
         if reply.copy_to(&mut File::create(&input)?)? != size {
             return Err("Incomplete recording".into());
         }
+        progress.send("preparing")?;
         let mut ff = Command::new(env::var_os("PWQ_FFMPEG").unwrap_or_else(|| "ffmpeg".into()));
         ff.args([
             "-nostdin",
@@ -217,6 +223,7 @@ impl Worker {
         ff.args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
             .arg(&wave);
         command(ff, cancelled)?;
+        progress.send("transcribing")?;
         let mut whisper =
             Command::new(env::var_os("PWQ_WHISPER_CLI").unwrap_or_else(|| "whisper-cli".into()));
         if job.compute.as_deref() == Some("cpu") {
@@ -248,18 +255,28 @@ impl Worker {
             .error_for_status()?
             .json()?;
         let Some(job) = job else { return Ok(false) };
-        let (done, stop) = mpsc::channel::<()>();
+        let (progress, updates) = mpsc::channel::<&'static str>();
         let lost_lease = AtomicBool::new(false);
         let result = thread::scope(|scope| {
             let cancelled = &lost_lease;
             let job = &job;
             scope.spawn(move || {
-                while let Err(mpsc::RecvTimeoutError::Timeout) =
-                    stop.recv_timeout(Duration::from_secs(30))
-                {
+                loop {
+                    let phase = match updates.recv_timeout(Duration::from_secs(30)) {
+                        Ok(phase) => Some(phase),
+                        Err(mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
                     if self
                         .request(job, "heartbeat")
-                        .and_then(|r| Ok(r.send()?.error_for_status()?))
+                        .and_then(|r| {
+                            let request = if let Some(phase) = phase {
+                                r.header("Job-Phase", phase)
+                            } else {
+                                r
+                            };
+                            Ok(request.send()?.error_for_status()?)
+                        })
                         .is_err()
                     {
                         cancelled.store(true, Ordering::Relaxed);
@@ -268,11 +285,11 @@ impl Worker {
                 }
             });
             let result = match job.kind.as_str() {
-                "whisper" | "rewhisper" => self.speech(job, cancelled),
+                "whisper" | "rewhisper" => self.speech(job, cancelled, &progress),
                 "llm" => self.llm(job).map(|text| Completion::new(text, None)),
                 _ => Err("Unknown capability".into()),
             };
-            drop(done);
+            drop(progress);
             result
         });
         if lost_lease.load(Ordering::Relaxed) {

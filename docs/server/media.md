@@ -130,6 +130,12 @@ To queue overnight work, set **Start no earlier than** in your browser's local t
 {"kind":"rewhisper","track":"speaker","model":"turbo","compute":"gpu","start_ms":45000,"end_ms":90000}
 ```
 
+### Track, cancel or retry
+
+**Jobs** shows your earlier tasks for this session that are running or ready to start. Other workers can pick them up concurrently. If you have completed comparable work, PWQ estimates processing time from your last eight successful runs on the same recording, task, model setting, hardware preference and range length. This excludes time waiting for a worker. Your first run has no estimate.
+
+During processing the worker reports downloading, preparing audio or transcribing. Language model jobs show generating. **Cancel** retires the lease immediately. Work may continue briefly and cancellation cannot recall data already sent. **Retry now** queues a failed or cancelled speech job immediately with the same settings, even if originally scheduled for later. A changed recording, changed transcript or loss of edit access blocks the retry. Submit a new job after reviewing the new inputs. For language jobs, enter a fresh prompt. **Remove** deletes a finished job and its result.
+
 ### Review a speech result
 
 Whisper and Rewhisper process a complete uploaded track or selected range in English. In **Jobs**, choose **Review segments** on a completed job. Use **Previous** and **Next** to page through the result. Select a timestamp or a timed word to play the original track from that point. **Uncertain passages** shows only segments with underlined words. Select a word to read its estimated confidence. PWQ uses the lowest token probability in the word and underlines scores below 65%. These estimates help prioritise review. A high score does not guarantee the correct spelling.
@@ -139,6 +145,8 @@ If you replace the track, PWQ keeps the original suggestions and disables playba
 ### Job API
 
 `GET` on the jobs route lists the requesting user's 25 most recent jobs. An LLM receives only the supplied prompt, up to 128 KiB. The `result` text limit is 512 KiB. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
+
+Use `POST jobs/{job-id}/cancel` to stop a queued or running job while keeping its record. Use `POST jobs/{job-id}/retry` for a failed or cancelled speech job. The list includes `earlier`, `phase`, `attempts`, `started_ms` and `estimate_seconds` when applicable.
 
 When `has_speech` is true, use `GET jobs/{job-id}` relative to the session to fetch its timing detail separately. Only the requester with current session access can read the result. The response contains `id`, `version`, `track`, `upload_id`, `current_audio` and `segments`. Each segment has the following shape. Offsets are milliseconds from the start of the uploaded audio.
 

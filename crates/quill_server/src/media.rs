@@ -64,6 +64,10 @@ pub(crate) fn routes() -> Router<AppState> {
             get(jobs::details).delete(jobs::cancel),
         )
         .route(
+            "/workspaces/{wid}/sessions/{cid}/{sid}/jobs/{id}/{action}",
+            post(jobs::control),
+        )
+        .route(
             "/workspaces/{wid}/workers",
             get(jobs::workers).post(jobs::register),
         )

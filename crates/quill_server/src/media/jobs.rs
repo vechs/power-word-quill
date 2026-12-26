@@ -132,10 +132,13 @@ pub(super) async fn list(
     Path((w, c, t)): Path<Session>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = user.session(&s.pool, w, c, t, false).await?;
-    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'version',version,'track',track,'upload_id',upload_id,'status',status,'result',result,'has_speech',speech IS NOT NULL,
-        'model',model,'compute',compute,'start_ms',start_ms,'end_ms',end_ms,
-        'not_before_ms',(extract(epoch FROM not_before)*1000)::bigint) FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 ORDER BY created_at DESC LIMIT 25")
-        .bind(w).bind(c).bind(t).bind(user.id).fetch_all(&mut *tx).await?;
+    let items = sqlx::query_scalar(include_str!("jobs/history.sql"))
+        .bind(w)
+        .bind(c)
+        .bind(t)
+        .bind(user.id)
+        .fetch_all(&mut *tx)
+        .await?;
     Ok(Json(Value::Array(items)))
 }
 pub(super) async fn details(
@@ -195,7 +198,8 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
     // All changes to the source, requester or worker cancel pending jobs
     // in the same transaction. Claim only a current job under its row lock.
     let row=sqlx::query("UPDATE inference_jobs SET status='running',worker_id=$1,lease=$2,
-            expires=clock_timestamp()+interval '2 minutes',attempts=attempts+1
+            expires=clock_timestamp()+interval '2 minutes',attempts=attempts+1,
+            started_at=clock_timestamp(),phase=CASE WHEN kind='llm' THEN 'generating' ELSE 'downloading' END
             WHERE id=(SELECT j.id FROM inference_jobs j
                 JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
                 JOIN memberships m ON m.user_id=j.requester AND m.workspace_id=j.workspace_id
@@ -280,10 +284,27 @@ pub(super) async fn heartbeat(
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
     let (mut tx, lease, _, _) = leased(&s, id, &headers).await?;
-    let result=sqlx::query("UPDATE inference_jobs SET expires=clock_timestamp()+interval '2 minutes' WHERE id=$1 AND lease=$2 AND status='running' AND expires>clock_timestamp()")
-        .bind(id).bind(lease).execute(&mut *tx).await?;
-    if result.rows_affected() == 0 {
-        return Err(conflict());
+    let phase = match headers.get("Job-Phase") {
+        None => None,
+        Some(value) => match value.to_str().map_err(|_| bad())? {
+            phase @ ("preparing" | "transcribing") => Some(phase),
+            _ => return Err(bad()),
+        },
+    };
+    let requester: Uuid = sqlx::query_scalar(
+        "UPDATE inference_jobs SET expires=clock_timestamp()+interval '2 minutes',
+            phase=COALESCE($3,phase)
+            WHERE id=$1 AND lease=$2 AND status='running' AND expires>clock_timestamp()
+            AND ($3::text IS NULL OR kind IN ('whisper','rewhisper')) RETURNING requester",
+    )
+    .bind(id)
+    .bind(lease)
+    .bind(phase)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(conflict)?;
+    if phase.is_some() {
+        crate::changes::account(&mut tx, requester).await?;
     }
     tx.commit().await?;
 
@@ -329,12 +350,55 @@ pub(super) async fn complete(
     } else {
         "failed"
     };
-    let result=sqlx::query("UPDATE inference_jobs SET result=$1,status=$2,speech=$5,lease=NULL,prompt=NULL WHERE id=$3 AND lease=$4 AND status='running' AND expires>clock_timestamp()")
+    let result=sqlx::query("UPDATE inference_jobs SET result=$1,status=$2,speech=$5,finished_at=clock_timestamp(),lease=NULL,prompt=NULL WHERE id=$3 AND lease=$4 AND status='running' AND expires>clock_timestamp()")
         .bind(body.result).bind(status).bind(id).bind(lease).bind(speech).execute(&mut *tx).await?;
     if result.rows_affected() == 0 {
         return Err(conflict());
     }
     crate::changes::workspace(&mut tx, w).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// Cancelling preserves the entry but immediately retires its lease. Never
+// retain prompts to support retries. A retry requires fresh editor access and
+// the original recording and transcript version, locked through the update.
+pub(super) async fn control(
+    State(s): State<AppState>,
+    user: User,
+    Path((w, c, t, id, action)): Path<(Uuid, Uuid, Uuid, Uuid, String)>,
+) -> ApiResult<StatusCode> {
+    let retry = match action.as_str() {
+        "cancel" => false,
+        "retry" => true,
+        _ => return Err(missing()),
+    };
+    let mut tx = user.session(&s.pool, w, c, t, retry).await?;
+    let statement = if retry {
+        "UPDATE inference_jobs j SET status='queued',attempts=0,lease=NULL,worker_id=NULL,
+            expires=NULL,created_at=clock_timestamp(),not_before=NULL,started_at=NULL,finished_at=NULL,phase=NULL
+         FROM sessions s, audio_tracks a
+         WHERE (j.workspace_id,j.campaign_id,j.session_id,j.id,j.requester)=($1,$2,$3,$4,$5)
+         AND j.status IN ('failed','cancelled') AND j.kind IN ('whisper','rewhisper')
+         AND (s.workspace_id,s.campaign_id,s.id,s.version)=($1,$2,$3,j.version) AND NOT s.deleted
+         AND (a.workspace_id,a.campaign_id,a.session_id,a.track,a.upload_id)=($1,$2,$3,j.track,j.upload_id)"
+    } else {
+        "UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL,phase=NULL
+         WHERE (workspace_id,campaign_id,session_id,id,requester)=($1,$2,$3,$4,$5)
+         AND status IN ('queued','running')"
+    };
+    let result = sqlx::query(statement)
+        .bind(w)
+        .bind(c)
+        .bind(t)
+        .bind(id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    if result.rows_affected() != 1 {
+        return Err(conflict());
+    }
+    crate::changes::account(&mut tx, user.id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

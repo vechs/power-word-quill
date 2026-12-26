@@ -154,6 +154,28 @@ def test(base, password):
     assert not call(jobs)[0]["has_speech"]
     call(jobs + "/" + lease["id"], status=404)
 
+    queued = call(jobs, "POST", {"kind": "whisper", "track": "microphone"})
+    control = jobs + "/" + queued["id"]
+    assert call(jobs)[0]["estimate_seconds"] >= 1
+    lease = call("/worker/claim", "POST", token=key)
+    job = "/worker/" + lease["id"]
+    headers = {"Job-Lease": lease["lease"]}
+    assert call(jobs)[0]["phase"] == "downloading"
+    call(job + "/heartbeat", "POST", token=key, headers={**headers, "Job-Phase": "body"}, status=400)
+    call(job + "/heartbeat", "POST", token=key, headers={**headers, "Job-Phase": "preparing"}, status=204)
+    assert call(jobs)[0]["phase"] == "preparing"
+    call(control+"/cancel", "POST", status=204)
+    assert call(jobs)[0]["status"] == "cancelled"
+    call(control+"/retry", "POST", status=204)
+    call(control+"/retry", "POST", status=409)
+    assert call(jobs)[0]["status"] == "queued"
+    replacement = call("/worker/claim", "POST", token=key)
+    assert lease["lease"] != replacement["lease"]
+    call(job + "/complete", "POST", {"result": "late"}, token=key, headers=headers, status=401)
+    call(job + "/complete", "POST", {"result": None}, token=key,
+         headers={"Job-Lease": replacement["lease"]}, status=204)
+    assert call(jobs)[0]["status"] == "failed"
+
     # Exercise the actual worker process with a deterministic decoder.
     with tempfile.TemporaryDirectory() as tools:
         decoder = pathlib.Path(tools) / "decoder"
@@ -233,6 +255,7 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
             "Upload-Id": upload, "Content-Type": "audio/wav", "If-Match": f'"{previous}"',
             "Content-Range": f"bytes {start}-{start+len(part)-1}/{size}",
         })
+    call(control+"/retry", "POST", status=409)
     assert not call(review)["current_audio"]
     call(track + "?upload_id=" + previous, status=412, headers={"Range": "bytes=0-11"})
     call(review, "DELETE", status=204)
