@@ -1609,7 +1609,6 @@
   "The copy is empty.": "사본이 비어 있습니다.",
   "Find links": "링크 찾기",
   "No new links found": "새 링크가 없습니다",
-  "Mute range in copy (.wav)": "사본의 선택 구간 음소거 (.wav)",
   "The recording changed. Select the range again.": "녹음이 변경되었습니다. 구간을 다시 선택하세요.",
   "Shift-drag on the session waveform to select a range first.": "먼저 Shift 키를 누른 채 세션 파형을 드래그하여 구간을 선택하세요.",
   "Use as template": "템플릿으로 사용",
@@ -1939,5 +1938,11 @@
   "Natural 20": "순수 20",
   "All rolls": "모든 굴림",
   "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "기록된 D20 중 채택된 눈만 계산합니다. 보정치는 제외하며 Foundry 표시 이름이 같으면 합산합니다.",
-  "Turn off any changes you want to skip.": "적용하지 않을 변경 사항은 끄세요."
+  "Turn off any changes you want to skip.": "적용하지 않을 변경 사항은 끄세요.",
+  "Mute range in copy": "사본의 선택 구간 음소거",
+  "Muted recording": "일부 구간이 음소거된 녹음",
+  "Embed audio in offline HTML": "오프라인 HTML에 오디오 포함",
+  "Save audio in HTML": "HTML로 오디오 저장",
+  "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "이 파일에는 음소거 구간을 제외한 전체 녹음이 포함됩니다. 녹취록은 포함되지 않습니다. 파일을 가진 누구나 오디오를 추출할 수 있습니다.",
+  "Open this file in a browser with JavaScript enabled.": "JavaScript가 활성화된 브라우저에서 이 파일을 여세요."
 }

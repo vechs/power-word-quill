@@ -1609,7 +1609,6 @@
   "The copy is empty.": "La copie est vide.",
   "Find links": "Trouver des liens",
   "No new links found": "Aucun nouveau lien trouvé",
-  "Mute range in copy (.wav)": "Couper le son de la plage dans la copie (.wav)",
   "The recording changed. Select the range again.": "L’enregistrement a changé. Sélectionnez à nouveau la plage.",
   "Shift-drag on the session waveform to select a range first.": "Maintenez Maj et faites glisser sur la forme d’onde de la session pour sélectionner une plage.",
   "Use as template": "Utiliser comme modèle",
@@ -1939,5 +1938,11 @@
   "Natural 20": "20 naturel",
   "All rolls": "Tous les jets",
   "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Seuls les résultats retenus et enregistrés sur un d20 comptent, sans modificateur. Les noms affichés identiques dans Foundry sont regroupés.",
-  "Turn off any changes you want to skip.": "Désactivez les modifications à ignorer."
+  "Turn off any changes you want to skip.": "Désactivez les modifications à ignorer.",
+  "Mute range in copy": "Couper le son de la plage dans la copie",
+  "Muted recording": "Enregistrement avec passages en sourdine",
+  "Embed audio in offline HTML": "Intégrer l’audio dans un fichier HTML hors ligne",
+  "Save audio in HTML": "Enregistrer l’audio au format HTML",
+  "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "Ce fichier contient tout l’enregistrement hors des passages en sourdine, sans transcription. Toute personne disposant du fichier peut en extraire l’audio.",
+  "Open this file in a browser with JavaScript enabled.": "Ouvrez ce fichier dans un navigateur où JavaScript est activé."
 }

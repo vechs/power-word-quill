@@ -119,7 +119,33 @@ impl MutedCopy {
         self.verify()?;
         let mut temp =
             NamedTempFile::new_in(destination.parent().unwrap_or_else(|| Path::new(".")))?;
-        let file = temp.as_file_mut();
+        self.write_wav(temp.as_file_mut())?;
+        self.verify()?;
+        temp.persist_noclobber(destination)?;
+        Ok(())
+    }
+
+    pub(crate) fn save_html(&self, destination: &Path) -> StorageResult<()> {
+        self.verify()?;
+        // No raw source paths or transcript data reach the HTML renderer.
+        let mut muted = tempfile::tempfile()?;
+        self.write_wav(&mut muted)?;
+        self.verify()?;
+        muted.rewind()?;
+        let mut temp =
+            NamedTempFile::new_in(destination.parent().unwrap_or_else(|| Path::new(".")))?;
+        {
+            let mut out = BufWriter::new(temp.as_file_mut());
+            html::muted_player(&mut out, &mut muted)?;
+            out.flush()?;
+        }
+        temp.as_file().sync_all()?;
+        self.verify()?;
+        temp.persist_noclobber(destination)?;
+        Ok(())
+    }
+
+    fn write_wav(&self, file: &mut File) -> StorageResult<()> {
         file.seek(SeekFrom::Start(80))?;
         let mut sink = MutingWriter {
             out: file,
@@ -138,10 +164,7 @@ impl MutedCopy {
         {
             return Err(absent().into());
         }
-        finish_wav(sink.out)?;
-        self.verify()?;
-        temp.persist_noclobber(destination)?;
-        Ok(())
+        finish_wav(sink.out)
     }
 }
 

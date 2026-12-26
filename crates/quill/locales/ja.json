@@ -1609,7 +1609,6 @@
   "The copy is empty.": "コピーが空です。",
   "Find links": "リンクを探す",
   "No new links found": "新しいリンクはありません",
-  "Mute range in copy (.wav)": "コピーの選択範囲を消音 (.wav)",
   "The recording changed. Select the range again.": "録音が変更されました。範囲を選択し直してください。",
   "Shift-drag on the session waveform to select a range first.": "まず Shift キーを押しながらセッションの波形上でドラッグして範囲を選択してください。",
   "Use as template": "テンプレートとして使う",
@@ -1939,5 +1938,11 @@
   "Natural 20": "出目 20",
   "All rolls": "すべての出目",
   "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "記録され、採用された D20 の出目のみを数えます。修正値は含まれません。Foundry の表示名が同じ場合は集計をまとめます。",
-  "Turn off any changes you want to skip.": "適用しない変更をオフにしてください。"
+  "Turn off any changes you want to skip.": "適用しない変更をオフにしてください。",
+  "Mute range in copy": "コピーの選択範囲を消音",
+  "Muted recording": "一部を消音した録音",
+  "Embed audio in offline HTML": "オフライン HTML に音声を埋め込む",
+  "Save audio in HTML": "音声を HTML に保存",
+  "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "消音範囲を除くすべての録音が含まれます。文字起こしは含まれません。ファイルを持つ人なら誰でも音声を抽出できます。",
+  "Open this file in a browser with JavaScript enabled.": "JavaScript が有効なブラウザーでこのファイルを開いてください。"
 }

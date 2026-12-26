@@ -61,7 +61,7 @@ Choose a session or **All sessions**. Open **Export** (the up arrow between **�
 | **Export to ZIP** | A [transfer archive](#transfer-sessions-between-computers) with session data, history and available recordings. |
 | [**Export to File**](#export-to-file) | A transcript in Markdown, plain text, CSV, PDF or standalone HTML. |
 | [**Export to Subtitle**](#export-to-subtitle) | **SRT (.srt)** or **WebVTT (.vtt)** subtitles with speaker names. |
-| [**Export Audio**](#export-audio) | A mixed WAV of the full recording, selected clips, a named chapter, a copy with muted ranges or one complete speaker WAV when available. |
+| [**Export Audio**](#export-audio) | Full recording, selected clips, chapters, a WAV or offline HTML player with muted ranges, or one complete speaker WAV when available. |
 
 **Before sharing audio**, finish recording and let pending writes complete. Binning transcript entries leaves the original sound intact. Audio exports can include hidden conversations or other voices speaking at the same time.
 
@@ -94,17 +94,18 @@ Both formats follow the recording clock so pauses don’t move the cues. **All s
 - **Full recording** uses one session. Select a specific session in the picker first.
 - **Speaker track (.wav)** appears when a single finished session has private speaker tracks. Choose a name and review the warning, then **Save copy** to a new file. It copies that entire input at its original saved level, including silence, binned speech and any other voices on that input. Player mutes, the solo selector and waveform ranges have no effect. Other exports continue to use the usual mix.
 - **Selected clips** uses entries selected with Shift-click, or a selected segment in the waveform when no entries are selected. One clip produces a WAV. Multiple clips produce a ZIP of individual WAVs. For older entries without a duration, clips run up to five seconds or until the next entry from that source.
-- **Mute range in copy (.wav)** silences all voices during [one or more intervals](#mute-ranges-in-a-copy) while preserving the original timing.
+- **Mute range in copy** silences all voices during [one or more intervals](#mute-ranges-in-a-copy) while preserving the original timing.
 - Choose a **Chapter** by name to start at its marker and stop at the next chapter or the recording’s end. Scenes don’t interrupt chapters. Add chapter markers under **Curate**.
 
 #### Mute ranges in a copy
 
 1. Open a finished session with its own recording. For a text-only merge, open the source session. Shift-drag on the waveform to mark the first interval.
-2. Click the muted speaker on the waveform or choose **Export Audio → Mute range in copy (.wav)**. Review the start and end times.
+2. Click the muted speaker on the waveform or choose **Export Audio → Mute range in copy**. Review the start and end times.
 3. To silence more than one interval, choose **Add another range**. Markers on the waveform show staged intervals. Shift-drag to select another interval and click **Review muted ranges** to include it. Repeat as needed.
-4. Check the full list. Touching or overlapping intervals appear as one range. Click **×** beside an interval to remove it from the list. Choose **Save copy** and a new filename.
+4. Check the full list. Touching or overlapping intervals appear as one range. Click **×** beside an interval to remove it from the list. Choose **Save copy** and a new filename for a WAV.
+5. For an offline audio player instead, enable **Embed audio in offline HTML** after reviewing the ranges and choose **Save audio in HTML**. Open the file in a browser with JavaScript enabled. The page contains a lossless copy of the muted WAV with no transcript, speaker labels or campaign details. Anyone with the file can extract that audio. Long recordings can make very large HTML files. Use the WAV for lower memory use.
 
-**Only the saved WAV is muted.** Playback, the original recording and other exports still contain these voices. The WAV includes everything outside the listed ranges, even binned dialogue. Listen to the new file before sharing it. Switching sessions, saving successfully or clicking **×** beside **Review muted ranges** clears the staged list.
+**Only the saved copy is muted.** Playback, the original recording and other exports still contain these voices. Both formats include everything outside the listed ranges, even binned dialogue. Listen to the new file before sharing it. Switching sessions, saving successfully or clicking **×** beside **Review muted ranges** clears the staged list.
 
 ## Obsidian notes when emptying the Bin
 

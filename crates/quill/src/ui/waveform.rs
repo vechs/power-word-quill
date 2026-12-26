@@ -1132,12 +1132,8 @@ impl Desktop {
             }
             if range.is_some() && wave.mute_draft.is_none() {
                 tools = tools.child(
-                    tool_button(
-                        "wave-mute-copy",
-                        "muted.svg",
-                        tr("Mute range in copy (.wav)"),
-                    )
-                    .on_click(cx.listener(|v, _, _, cx| v.preview_mute(cx))),
+                    tool_button("wave-mute-copy", "muted.svg", tr("Mute range in copy"))
+                        .on_click(cx.listener(|v, _, _, cx| v.preview_mute(cx))),
                 );
             }
             if let Some(copy) = &wave.mute_draft {

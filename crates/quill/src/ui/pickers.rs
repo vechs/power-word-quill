@@ -1353,12 +1353,9 @@ impl Desktop {
             Menu::ExportAudio => {
                 choices.push(Choice::export(tr("Full recording"), Format::Recording));
                 choices.push(Choice::export(tr("Selected clips"), Format::Clips));
-                choices.push(Choice::new(
-                    tr("Mute range in copy (.wav)"),
-                    |app, _, cx| {
-                        app.preview_mute(cx);
-                    },
-                ));
+                choices.push(Choice::new(tr("Mute range in copy"), |app, _, cx| {
+                    app.preview_mute(cx);
+                }));
                 if self.exportable_speakers().is_some() {
                     choices.push(Choice::submenu(
                         "Speaker track (.wav)",

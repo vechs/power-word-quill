@@ -86,20 +86,58 @@ fn embed_tracks(out: &mut impl Write, sources: &[PathBuf]) -> StorageResult<()> 
             let temporary = staging.path().join(format!("{index}.mp3"));
             audio::mp3(path, &temporary)?;
             let mut file = fs::File::open(&temporary)?;
-            loop {
-                let n = file.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                writeln!(
-                    out,
-                    r#"<script type="application/octet-stream" data-part="{index}">{}</script>"#,
-                    STANDARD.encode(&buf[..n])
-                )?;
-            }
+            embedded_chunks(out, &mut file, &mut buf, index)?;
             drop(file);
             fs::remove_file(temporary)?;
         }
     }
     Ok(())
+}
+
+fn embedded_chunks(
+    out: &mut impl Write,
+    audio: &mut impl Read,
+    buf: &mut [u8],
+    index: usize,
+) -> io::Result<()> {
+    loop {
+        let n = audio.read(buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        writeln!(
+            out,
+            r#"<script type="application/octet-stream" data-part="{index}">{}</script>"#,
+            STANDARD.encode(&buf[..n])
+        )?;
+    }
+}
+
+// Only the redacted PCM and generic, translated player controls. This path
+// has no access to the private archive or ordinary export rows.
+pub(super) fn muted_player(out: &mut impl Write, wav: &mut impl Read) -> io::Result<()> {
+    let title = escape(tr("Muted recording"));
+    writeln!(
+        out,
+        r#"<!doctype html>
+<html lang="{}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>{title} · Power Word Quill</title>
+<style>{}</style></head>
+<body><header><small>POWER WORD QUILL</small><h1>{title}</h1>
+<audio controls aria-label="{title}" preload="metadata"></audio></header>
+<main><noscript>{}</noscript><p role="status" hidden>{}</p><p id="failure" hidden>{}</p></main>"#,
+        crate::i18n::language(),
+        include_str!("transcript.css"),
+        escape(tr("Open this file in a browser with JavaScript enabled.")),
+        escape(tr("Loading…")),
+        escape(tr("No recording is available for this selection.")),
+    )?;
+    embedded_chunks(out, wav, &mut vec![0; 3 * 512 * 1024], 0)?;
+    writeln!(
+        out,
+        "<script>{}</script></body></html>",
+        include_str!("muted_player.js")
+    )
 }

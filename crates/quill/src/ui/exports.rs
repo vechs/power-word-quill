@@ -661,6 +661,7 @@ pub(super) struct MutePreview {
     token: Arc<std::sync::atomic::AtomicBool>,
     selection: Option<(f64, f64)>,
     copy: Arc<store::exports::MutedCopy>,
+    embed: bool,
 }
 
 impl MutePreview {
@@ -683,8 +684,25 @@ impl MutePreview {
         let notice = tr(
             "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.",
         );
+        let embed = settings::option_switch(
+            "embed-muted-audio",
+            tr("Embed audio in offline HTML"),
+            self.embed,
+        )
+        .on_click(cx.listener(|app, _, _, cx| {
+            if let Some(Dialog::MutedCopy(preview)) = &mut app.dialog {
+                let p = Arc::make_mut(preview);
+                p.embed = !p.embed;
+                cx.notify();
+            }
+        }));
+        let save = if self.embed {
+            tr("Save audio in HTML")
+        } else {
+            tr("Save copy")
+        };
         (
-            tr("Mute range in copy (.wav)").into(),
+            tr("Mute range in copy").into(),
             div()
                 .flex()
                 .flex_col()
@@ -720,6 +738,11 @@ impl MutePreview {
                         })),
                 )
                 .child(div().whitespace_normal().child(notice))
+                .child(embed)
+                .when(self.embed, |d| {
+                    let warning = tr("This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.");
+                    d.child(label(warning).whitespace_normal())
+                })
                 .child(
                     div().flex().child(
                         button("add-mute", tr("Add another range"))
@@ -727,7 +750,7 @@ impl MutePreview {
                     ),
                 ),
             Some(
-                button("save-muted-copy", tr("Save copy"))
+                button("save-muted-copy", save)
                     .on_click(cx.listener(|app, _, _, cx| app.save_muted_copy(cx))),
             ),
         )
@@ -792,6 +815,7 @@ impl Desktop {
                 token,
                 selection,
                 copy: Arc::new(copy),
+                embed: false,
             })
             .map_err(|e| e.to_string())
         });
@@ -822,7 +846,13 @@ impl Desktop {
             return;
         };
         let preview = Arc::clone(preview);
-        let prompt = cx.prompt_for_new_path(&self.settings.root, Some("Muted copy.wav"));
+        let embed = preview.embed;
+        let name = if embed {
+            "Muted copy.html"
+        } else {
+            "Muted copy.wav"
+        };
+        let prompt = cx.prompt_for_new_path(&self.settings.root, Some(name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(destination))) = prompt.await else {
                 return;
@@ -849,7 +879,14 @@ impl Desktop {
             };
             let copy = Arc::clone(&preview.copy);
             let result = runtime
-                .spawn_blocking(move || copy.save(&destination).map_err(|e| e.to_string()))
+                .spawn_blocking(move || {
+                    if embed {
+                        copy.save_html(&destination)
+                    } else {
+                        copy.save(&destination)
+                    }
+                    .map_err(|e| e.to_string())
+                })
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|r| r);

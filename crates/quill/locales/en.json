@@ -1609,7 +1609,6 @@
   "The copy is empty.": "The copy is empty.",
   "Find links": "Find links",
   "No new links found": "No new links found",
-  "Mute range in copy (.wav)": "Mute range in copy (.wav)",
   "The recording changed. Select the range again.": "The recording changed. Select the range again.",
   "Shift-drag on the session waveform to select a range first.": "Shift-drag on the session waveform to select a range first.",
   "Use as template": "Use as template",
@@ -1939,5 +1938,11 @@
   "Natural 20": "Natural 20",
   "All rolls": "All rolls",
   "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.",
-  "Turn off any changes you want to skip.": "Turn off any changes you want to skip."
+  "Turn off any changes you want to skip.": "Turn off any changes you want to skip.",
+  "Mute range in copy": "Mute range in copy",
+  "Muted recording": "Muted recording",
+  "Embed audio in offline HTML": "Embed audio in offline HTML",
+  "Save audio in HTML": "Save audio in HTML",
+  "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.",
+  "Open this file in a browser with JavaScript enabled.": "Open this file in a browser with JavaScript enabled."
 }

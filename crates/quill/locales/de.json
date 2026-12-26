@@ -1609,7 +1609,6 @@
   "The copy is empty.": "Die Kopie ist leer.",
   "Find links": "Verknüpfungen suchen",
   "No new links found": "Keine neuen Verknüpfungen gefunden",
-  "Mute range in copy (.wav)": "Bereich in Kopie stummschalten (.wav)",
   "The recording changed. Select the range again.": "Die Aufnahme hat sich geändert. Wähle den Bereich erneut aus.",
   "Shift-drag on the session waveform to select a range first.": "Wähle zuerst mit Umschalttaste und Ziehen einen Bereich der Sitzungswellenform aus.",
   "Use as template": "Als Vorlage verwenden",
@@ -1939,5 +1938,11 @@
   "Natural 20": "Natürliche 20",
   "All rolls": "Alle Würfe",
   "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Nur aufgezeichnete, gewertete W20-Würfe ohne Modifikatoren zählen. Gleiche Foundry-Anzeigenamen werden zusammengefasst.",
-  "Turn off any changes you want to skip.": "Deaktiviere die Änderungen, die du überspringen möchtest."
+  "Turn off any changes you want to skip.": "Deaktiviere die Änderungen, die du überspringen möchtest.",
+  "Mute range in copy": "Bereich in Kopie stummschalten",
+  "Muted recording": "Aufnahme mit stummgeschalteten Bereichen",
+  "Embed audio in offline HTML": "Audio in Offline-HTML einbetten",
+  "Save audio in HTML": "Audio in HTML speichern",
+  "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "Die Datei enthält die gesamte Aufnahme außerhalb der stummgeschalteten Bereiche und kein Transkript. Wer die Datei hat, kann das Audio extrahieren.",
+  "Open this file in a browser with JavaScript enabled.": "Öffne diese Datei in einem Browser mit aktiviertem JavaScript."
 }

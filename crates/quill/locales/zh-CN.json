@@ -1609,7 +1609,6 @@
   "The copy is empty.": "副本为空。",
   "Find links": "查找链接",
   "No new links found": "未找到新链接",
-  "Mute range in copy (.wav)": "在副本中静音所选范围 (.wav)",
   "The recording changed. Select the range again.": "录音已更改。请重新选择范围。",
   "Shift-drag on the session waveform to select a range first.": "请先按住 Shift 在场次波形上拖动以选择范围。",
   "Use as template": "用作模板",
@@ -1939,5 +1938,11 @@
   "Natural 20": "自然 20",
   "All rolls": "全部掷骰",
   "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "只统计已记录并保留的 D20 骰面点数，不含调整值。Foundry 显示名相同的结果会合并。",
-  "Turn off any changes you want to skip.": "关闭要跳过的更改。"
+  "Turn off any changes you want to skip.": "关闭要跳过的更改。",
+  "Mute range in copy": "在副本中静音所选范围",
+  "Muted recording": "已将部分片段静音的录音",
+  "Embed audio in offline HTML": "在离线 HTML 中嵌入音频",
+  "Save audio in HTML": "将音频保存到 HTML",
+  "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "文件包含静音范围以外的全部录音，不含转录文本。任何拿到文件的人都可以提取音频。",
+  "Open this file in a browser with JavaScript enabled.": "请使用已启用 JavaScript 的浏览器打开此文件。"
 }

@@ -578,6 +578,71 @@ fn muted_copy_keeps_source_timing_and_refuses_stale_or_existing_destinations() -
 }
 
 #[test]
+fn embedded_player_contains_only_the_exact_muted_mix_and_generic_controls() -> StorageResult<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let f = Fixture::new()?;
+    let (path, _) = f
+        .library
+        .recording(f.session, false)?
+        .expect("fixture audio");
+    let plan = MutedCopy::prepare(f.library.clone(), f.session, path.clone(), (0.125, 0.375))?
+        .include(Some((0.625, 0.75)))?;
+    let html = f.root.path().join("listen.html");
+    let wav = f.root.path().join("redacted.wav");
+    plan.save(&wav)?;
+    plan.save_html(&html)?;
+    assert!(plan.save_html(&html).is_err());
+    assert!(plan.save_html(&path).is_err());
+    let document = fs::read_to_string(html)?;
+    for private in [
+        f.campaign.name.as_str(),
+        &f.session.to_string(),
+        &f.entries[0].id.to_string(),
+        &f.entries[0].speaker,
+        "Sailor",
+        "Hidden meeting",
+        "A safe arrival",
+        "Café",
+        "<img",
+        ".callnotes",
+        "data-ms",
+    ] {
+        assert!(!document.contains(private));
+    }
+    assert!(document.contains("media-src blob:"));
+    assert!(document.contains("<audio controls"));
+    let mut embedded = Vec::new();
+    for part in document.split(r#"data-part="0">"#).skip(1) {
+        let data = part.split_once("</script>").expect("embedded chunk").0;
+        embedded.extend(STANDARD.decode(data)?);
+    }
+    assert_eq!(embedded, fs::read(wav)?);
+    assert!(
+        embedded[80 + 125 * 32..80 + 375 * 32]
+            .iter()
+            .all(|&b| b == 0)
+    );
+    assert!(
+        embedded[80 + 625 * 32..80 + 750 * 32]
+            .iter()
+            .all(|&b| b == 0)
+    );
+    assert!(
+        embedded[80 + 375 * 32..80 + 625 * 32]
+            .iter()
+            .any(|&b| b != 0)
+    );
+    let stale = f.root.path().join("stale.html");
+    write(
+        &f.library.package(f.session)?.join("recording-start.json"),
+        &101.,
+    )?;
+    assert!(plan.save_html(&stale).is_err());
+    assert!(!stale.exists());
+    Ok(())
+}
+
+#[test]
 fn staging_muted_ranges_merges_intersections_and_preserves_gaps() -> StorageResult<()> {
     let f = Fixture::new()?;
     let (path, _) = f
