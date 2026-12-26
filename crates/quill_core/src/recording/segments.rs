@@ -640,12 +640,16 @@ mod tests {
         let root = tempfile::tempdir()?;
         let path = root.path().join("recording.wav");
         let mut recorder = Recorder::new(path.clone(), 0.)?;
-        const SECONDS: u64 = 12 * 3600;
+        const SECONDS: u64 = 12 * 3600 + 1;
         for i in 0..SECONDS * 50 {
             let t = i as f64 / 50.;
             let marker = if i % 15000 == 0 { 0.5 } else { 0.125 };
             recorder.ingest(&[marker; 320], true, t);
-            recorder.ingest(&[-marker; 320], false, t);
+            // Drop the remote stream for a second before each checkpoint.
+            // The first block on return must keep its original sample clock.
+            if i % 15000 < 14950 {
+                recorder.ingest(&[-marker / 2.; 320], false, t);
+            }
             if i % 100 == 0 {
                 recorder.flush(t)?;
             }
@@ -654,19 +658,27 @@ mod tests {
         assert!(!pending(root.path()) && !path.exists());
         let (mut pair, len) = open_tracks(&path)?.expect("source files");
         assert_eq!(len, SECONDS * 32_000);
-        for (input, sign) in pair.iter_mut().zip([1i16, -1]) {
-            for part in 0..144 {
+        for (input, level) in pair.iter_mut().zip([4096i16, -2048]) {
+            for part in 0..=144 {
                 input.seek(SeekFrom::Start(44 + part * FRAMES * 2))?;
                 let mut data = [0; 642];
                 input.read_exact(&mut data)?;
-                assert_eq!(data[..640], (sign * 16384).to_le_bytes().repeat(320));
-                assert_eq!(data[640..], (sign * 4096).to_le_bytes());
+                assert_eq!(data[..640], (level * 4).to_le_bytes().repeat(320));
+                assert_eq!(data[640..], level.to_le_bytes());
             }
             input.seek(SeekFrom::End(-2))?;
             let mut end = [0; 2];
             input.read_exact(&mut end)?;
-            assert_eq!(end, (sign * 4096).to_le_bytes());
+            assert_eq!(end, level.to_le_bytes());
         }
+        for part in 1..=144 {
+            let mut mix = Vec::new();
+            mix_pcm(&path, part * FRAMES - 1, 322, &mut mix)?;
+            assert_eq!(mix[..2], 2867i16.to_le_bytes());
+            assert_eq!(mix[2..642], 5734i16.to_le_bytes().repeat(320));
+            assert_eq!(mix[642..], 1433i16.to_le_bytes());
+        }
+        assert!(!path.exists() && !root.path().join(DIRECTORY).exists());
         Ok(())
     }
 }
