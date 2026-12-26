@@ -137,6 +137,12 @@ Compare **raw** (direct journal replay) with **full** (indexed retrieval with al
 
 These measurements exclude rendering, recording recovery, feed verification and provider calls. The search measurement covers candidate retrieval. The desktop still validates matches against the active search, references and visible rows.
 
+### Measure a campaign transfer
+
+Run `python3 scripts/benchmark-archive.py target/release/examples/archive-scale --transfer` to export and restore 5, 25 and 100 sessions. Each session has 1,000 lines with timed words, 100 corrections, a matching published feed and pre-rendered Markdown. The driver uses temporary folders and a fresh process for each operation. It checks the restored session and journal counts before deleting the fixtures.
+
+Times cover one call to the portable ZIP writer or importer at each size. Peak memory on Linux and macOS includes the entire child process, including verification. Run several times on an idle machine before comparing changes. This test excludes audio, Markdown rendering and UI latency.
+
 ## Measure desktop paging
 
 Run this from the workspace root with the desktop build dependencies installed.

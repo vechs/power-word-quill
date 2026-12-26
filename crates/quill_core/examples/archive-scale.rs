@@ -1,5 +1,5 @@
 //! Run via scripts/benchmark-archive.py against a disposable synthetic campaign.
-use quill_core::{archive, storage::Index, StorageResult};
+use quill_core::{archive, campaigns::Campaign, storage::Index, transfer, StorageResult};
 use std::{env, path::Path, time::Instant};
 use uuid::Uuid;
 
@@ -9,6 +9,9 @@ fn main() -> StorageResult<()> {
     assert!(folder.join("synthetic-fixture").exists());
     let n: usize = args[2].parse()?;
     let mode = args[3].as_str();
+    if matches!(mode, "export" | "restore") {
+        return portable_copy(folder, n, mode);
+    }
     if let Some(session) = mode.strip_prefix("refresh-") {
         let session = Uuid::parse_str(session)?;
         let start = Instant::now();
@@ -80,6 +83,52 @@ fn main() -> StorageResult<()> {
             }
         );
         assert_eq!(rows[0]["actor"], "Mara");
+        println!("{:.3}", elapsed.as_secs_f64() * 1000.);
+    }
+    Ok(())
+}
+
+fn portable_copy(folder: &Path, lines: usize, mode: &str) -> StorageResult<()> {
+    let sessions = lines / 1000;
+    assert_eq!(sessions * 1000, lines);
+    let destination = folder.join("synthetic.zip");
+    if mode == "export" {
+        assert!(!destination.exists());
+        let campaign = Campaign {
+            id: Uuid::from_u128(42),
+            name: "Lantern Coast".into(),
+            server_name: "Lighthouse".into(),
+            channel_members: vec!["Alex".into()],
+            gm: None,
+            default_actors: Default::default(),
+        };
+        let notes = (0..sessions)
+            .map(|session| transfer::Note {
+                id: Uuid::from_u128(10_000_000 + session as u128),
+                markdown: "**Alex · Mara** We should return to the lighthouse.\n".repeat(1000),
+            })
+            .collect();
+        let start = Instant::now();
+        transfer::export(transfer::Export {
+            destination,
+            folder: folder.to_owned(),
+            campaign,
+            notes,
+        })?;
+        println!("{:.3}", start.elapsed().as_secs_f64() * 1000.);
+    } else {
+        let temp = tempfile::tempdir()?;
+        let start = Instant::now();
+        let result = transfer::import(temp.path(), &destination)?;
+        let elapsed = start.elapsed();
+        assert!(!result.legacy);
+        assert_eq!(result.sessions, sessions);
+        let campaign = temp.path().join(result.campaign.name).join(".callnotes");
+        for session in 0..sessions {
+            let id = Uuid::from_u128(10_000_000 + session as u128);
+            let restored = archive::package(&campaign, id).join("feed-journal.jsonl");
+            assert_eq!(std::fs::read_to_string(restored)?.lines().count(), 1100);
+        }
         println!("{:.3}", elapsed.as_secs_f64() * 1000.);
     }
     Ok(())

@@ -102,6 +102,21 @@ def stress(binary):
                 journal.write_bytes(original)
 
 
+def transfer(binary):
+    """Measure real ZIP export and import, each in a fresh process."""
+    for sessions in (5, 25, 100):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / ".callnotes"
+            folder.mkdir()
+            (folder / "synthetic-fixture").touch()
+            for session in range(sessions):
+                synthetic(folder, session, 1000, public=True)
+            print("sessions", sessions, flush=True)
+            for mode in ("export", "restore"):
+                elapsed, peak = measure(binary, folder, sessions * 1000, mode, memory=True)
+                print(mode, elapsed, "ms", peak, flush=True)
+
+
 def typical(binary):
     """Watch the same index grow throughout each independent trial."""
     samples = {}
@@ -159,6 +174,11 @@ def typical(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--stress", action="store_true", help="Run the 1–200 session rebuild comparison")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--stress", action="store_const", dest="run", const=stress,
+                           help="Run the 1–200 session rebuild comparison")
+    operation.add_argument("--transfer", action="store_const", dest="run", const=transfer,
+                           help="Export and restore 5, 25 and 100 text sessions")
+    parser.set_defaults(run=typical)
     args = parser.parse_args()
-    (stress if args.stress else typical)(args.binary.resolve())
+    args.run(args.binary.resolve())
