@@ -513,7 +513,8 @@ impl Desktop {
             .is_some_and(|p| data.as_ref().is_none_or(|d| !p.valid(d)))
         {
             m.review = None;
-            self.error = Some(tr("Review failed. Check access and compare the latest version.").into());
+            self.error =
+                Some(tr("Review failed. Check access and compare the latest version.").into());
         }
         m.discussion.receive(data.as_ref(), discussion);
         m.gallery.retain_visible(data.as_ref());
