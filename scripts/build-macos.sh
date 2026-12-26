@@ -5,6 +5,15 @@ set -euo pipefail
 unset MACOSX_DEPLOYMENT_TARGET
 build="$PWD/.build"
 upstream="$WHISPER_SOURCE"
+source platform/macos/distribution.sh
+distribution=${PWQ_DISTRIBUTE:-0}
+case "$distribution" in
+    0|1) ;;
+    *) echo 'PWQ_DISTRIBUTE must be 0 or 1.' >&2; exit 1 ;;
+esac
+mkdir -p "$build"
+stage=$(mktemp -d "$build/mac-archive.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
 
 # Keep a stable path distinct from the preview's retired bundle identity.
 app="$PWD/dist/macos-arm64/Power Word Quill.app"
@@ -31,6 +40,12 @@ if [[ "$identity" != - ]]; then
         exit 1
     fi
 fi
+destination="$PWD/dist"
+if [[ "$distribution" == 1 ]]; then
+    pwq_check_distribution "$identity" "${identities:-}"
+    app="$stage/Power Word Quill.app"
+    destination="$PWD/dist/notarized"
+fi
 if [[ "$identity" == - ]]; then
     echo "Ad hoc signing. macOS may forget permissions after rebuilds. See README.md for Apple Development signing." >&2
 fi
@@ -53,17 +68,15 @@ cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
 cp "$build/gpui-desktop/release/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
 swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
     platform/macos/MacMedia.swift platform/macos/AudioNormalizer.swift platform/macos/Playback.swift -o "$app/Contents/MacOS/power-word-quill-media"
-codesign --force --sign "$identity" --identifier local.powerwordquill.media "$app/Contents/MacOS/power-word-quill-media"
-codesign --force --sign "$identity" "$app/Contents/MacOS/ffmpeg"
-codesign --force --sign "$identity" "$app/Contents/MacOS/ffprobe"
-codesign --force --sign "$identity" "$app/Contents/Frameworks/libCallWhisper.dylib"
-codesign --force --sign "$identity" "$app"
-codesign --verify --deep --strict "$app"
-echo "Built $app"
+pwq_sign_bundle "$app" "$identity" "$distribution"
+if [[ "$distribution" == 1 ]]; then
+    pwq_notarize_bundle "$app" "$stage"
+else
+    echo "Built $app"
+fi
 name=power-word-quill-macos-arm64.zip
-stage=$(mktemp -d "$build/mac-archive.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$name"
 (cd "$stage" && shasum -a 256 "$name" > "$name.sha256")
-mv "$stage/$name" "$stage/$name.sha256" dist/
-echo "Built $PWD/dist/$name and its SHA-256 checksum"
+mkdir -p "$destination"
+mv "$stage/$name" "$stage/$name.sha256" "$destination/"
+echo "Built $destination/$name and its SHA-256 checksum"

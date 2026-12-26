@@ -30,9 +30,10 @@ jobs:
       - name: Validate packaging metadata, runner routing and release gates
         run: |
           python3 scripts/release-version.py
-          shellcheck -x .github/scripts/*.sh tests/build/{ci,hosts}.sh scripts/build-android.sh tests/server/image.sh
+          shellcheck -x .github/scripts/*.sh tests/build/{ci,hosts,distribution,mac-upgrade}.sh platform/macos/distribution.sh scripts/build-{android,macos}.sh tests/server/image.sh
           bash tests/build/hosts.sh
           bash tests/build/ci.sh
+          bash tests/build/distribution.sh
       - name: Test browser editing, search and streaming snapshots
         run: node --test tests/web/*.test.mjs
       - name: Install the pinned Rust tools and Linux development headers

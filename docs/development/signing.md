@@ -88,6 +88,29 @@ Quit the app and repeat the commands after your next code change. The app and he
 
 Keep one installed copy at the build path so **Quit & Reopen** finds the right bundle. Store older builds as ZIPs. On macOS 15.2 and later, **Capture** opens the system picker for a fresh Discord selection. This is separate from microphone access. Leave existing privacy grants in place.
 
+## Optional distribution build
+
+The standard build never submits an app to Apple. To [notarize a public build](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), use a clean checkout on Apple Silicon with a valid **Developer ID Application** certificate, Apple’s `notarytool` and `stapler`. A local self-signed certificate cannot be used. Create a [notarytool Keychain profile](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool) once, following the interactive credential prompts. Keep credentials out of shell history and logs.
+
+```sh
+xcrun notarytool store-credentials PWQ-Distribution
+PWQ_DISTRIBUTE=1 PWQ_SIGN_IDENTITY=DEVELOPER_ID_APPLICATION_FINGERPRINT \
+  PWQ_NOTARY_PROFILE=PWQ-Distribution ./scripts/build.sh macos-arm64
+bash tests/build/check.sh dist/notarized macos-arm64
+```
+
+Replace the fingerprint placeholder with the 40-character fingerprint of your distribution identity. Use these variables for that invocation only. This command sends a freshly staged, signed app to Apple. The build applies the hardened runtime and secure timestamps to nested code and the host. Only the app and microphone helper receive the [audio input entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.audio-input). After acceptance, stapling, ticket validation and a Gatekeeper check, the build creates a new ZIP and SHA-256 under `dist/notarized`. A failure leaves any previous output in place. Check the command exit status before distributing. The ordinary local app remains untouched. The default GitHub release workflow has no Apple signing credentials and does not perform this step.
+
+### Upgrade check
+
+Unpack the previous and candidate archives into separate temporary directories. Run the following before installing the candidate.
+
+```sh
+bash tests/build/mac-upgrade.sh "old/Power Word Quill.app" "new/Power Word Quill.app"
+```
+
+This checks both signatures, bundle ID, usage descriptions and continued satisfaction of the previous app and helper signing requirements. It cannot predict the OS privacy decision. In a disposable macOS test account, launch the old build, grant microphone access and confirm input with a short synthetic session. Quit it, install the new build at the same path, relaunch and verify that the previous campaign, playback and microphone still work without another consent prompt. Leave grants intact throughout.
+
 ## Troubleshooting
 
 - **Certificate missing from the valid list?** Run `security find-identity -p codesigning` without `-v`. If your own certificate shows `CSSMERR_TP_NOT_TRUSTED` after a cancelled prompt, open that certificate in **Keychain Access → login → My Certificates**. Expand **Trust**, change only **Code Signing** to **Always Trust**, then close and authenticate. [Apple’s Keychain guide](https://support.apple.com/guide/keychain-access/change-the-trust-settings-of-a-certificate-kyca11871/mac) describes these settings. Check the valid list again.
