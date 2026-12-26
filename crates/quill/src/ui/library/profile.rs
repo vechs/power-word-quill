@@ -3,7 +3,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use view::{row, stack};
 
-#[derive(Default, Clone, Serialize, Deserialize)]
+#[derive(Default, Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Profile {
     pub aliases: Vec<String>,
@@ -110,6 +110,37 @@ impl Editor {
                             "One field per line, for example Owner: Mira or Reward: 30 gold.",
                         ))
                         .whitespace_normal(),
+                    )
+                    .child(
+                        row().children(
+                            quill_sync::knowledge::outline(&self.item.category)
+                                .iter()
+                                .copied()
+                                .filter(|key| *key != "Aliases")
+                                .enumerate()
+                                .map(|(index, key)| {
+                                    button(("add-detail", index), format!("+ {}", tr(key)))
+                                        .on_click(cx.listener(move |app, _, window, cx| {
+                                            let Some(edit) = &app.materials.edit else {
+                                                return;
+                                            };
+                                            if edit.item.author.is_some() || !edit.details {
+                                                return;
+                                            }
+                                            let fields = edit.fields.clone();
+                                            fields.update(cx, |f, cx| {
+                                                let mut lines = f.as_str().trim_end().to_owned();
+                                                if !lines.is_empty() {
+                                                    lines.push('\n');
+                                                }
+                                                lines.push_str(tr(key));
+                                                lines.push_str(": ");
+                                                f.emplace(&lines, cx);
+                                            });
+                                            fields.focus_handle(cx).focus(window, cx);
+                                        }))
+                                }),
+                        ),
                     )
                     .child(card().p_3().min_h(px(74.)).child(field_view(
                         &self.fields,

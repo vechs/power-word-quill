@@ -342,6 +342,8 @@ pub(super) struct Book {
     // Private annotations never form part of a share, draft, or copied item.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub discussions: BTreeMap<Uuid, discussion::Thread>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub claims: BTreeMap<Uuid, Vec<claims::Revision>>,
     pub drafts: [Option<Material>; 2],
 }
 
@@ -423,6 +425,7 @@ impl Book {
     ) -> StorageResult<()> {
         self.change(path, |book| {
             let item = item.into_private();
+            book.remember_claim(&item);
             book.tool_access.remove(&item.id);
             book.items.retain(|v| v.id != item.id);
             book.items.insert(0, item);

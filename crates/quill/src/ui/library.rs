@@ -7,6 +7,7 @@ mod compare;
 mod curation;
 pub(super) use curation::KnowledgeBatch;
 pub(super) use view::choice;
+mod claims;
 mod journal;
 mod lookup;
 mod tool_review;
@@ -542,6 +543,7 @@ impl Desktop {
                     b.items.retain(|v| v.id != id);
                     b.tool_access.remove(&id);
                     b.discussions.remove(&id);
+                    b.claims.remove(&id);
                 })
                 .is_err()
             {

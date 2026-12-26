@@ -6,6 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Journal {
     pub(super) sources: bool,
+    pub(super) history: Option<(Uuid, usize)>,
     pub(super) pair: Option<(Uuid, Uuid)>,
     pub(super) notebook: bool,
     expanded: bool,
@@ -436,7 +437,8 @@ impl Desktop {
             .when(!knowledge, |p| {
                 p.child(self.notebook_extras(item, false, cx))
             })
-            .children(self.material_source(item, 0, cx));
+            .children(self.material_source(item, 0, cx))
+            .children(self.claim_history(item, cx));
         let mut heading_row = row()
             .child(heading(tr("Connections")))
             .child(div().flex_1());

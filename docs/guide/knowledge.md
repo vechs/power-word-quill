@@ -50,7 +50,7 @@ In **Journal**, choose a collection or use the status filter beside **Collection
 
 ### Build a private record on desktop
 
-Open a private Knowledge entry in the editor and expand **Private details**. Enter up to 32 aliases separated by commas. Add a detail per line with a colon between its label and value. Choose your own labels and repeat them as often as you need.
+Open a private Knowledge entry in the editor and expand **Private details**. Enter up to 32 aliases separated by commas. Add a detail per line with a colon between its label and value. Choose your own labels or use a **+** shortcut for your category, then type the value. For a character you can record affiliations, relationships and appearances. For an item you can track owners and acquisition. Quests have shortcuts for objectives, progress and rewards. Repeat a field to keep multiple values.
 
 ```text
 Leader: Mira
@@ -62,6 +62,12 @@ First appearance: The lighthouse
 **Search campaign** finds these details and aliases. **Find links** also recognises aliases in the body of a draft. Choose a suggested record to link it by ID. Renaming the record keeps that connection intact. Keep a former name as an alias if you want it to stay clickable in the prose.
 
 Each account keeps its own details and review status. For a change of ownership, add a new dated account and link to the original. Sharing or transferring an entry leaves its private details on this device.
+
+### Trace changes to a claim
+
+Save changes to a private entry, then expand **Claim history** in the Journal. **Previous** and **Next** step through earlier versions. The date shown is when you replaced that version. It is separate from any in-world event dates. Check the old review status, details, linked entries and original transcript citations. A removed source can be unavailable.
+
+Choose **Copy as unverified draft** to investigate an earlier account separately. The new draft links to the current entry and keeps the old evidence. Review its status before saving. History begins with the first change made in this version of PWQ. It stays in the local campaign notebook until you remove the entry. It excludes covers, map pins, tags, secret blocks, sharing permissions and discussions.
 
 ### Pin locations on a map
 
