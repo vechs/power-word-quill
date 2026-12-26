@@ -155,7 +155,10 @@ Send PUT with one of the following bodies.
 | Propose | `{"action":"propose","base":3,"text":"The ferry returned."}` |
 | Withdraw your suggestion | `{"action":"withdraw","base":3,"proposal":"<uuid>"}` |
 | Accept text and reject title | `{"action":"decide","base":3,"proposal":"<uuid>","title":false,"text":true}` |
+| Publish two reviewed proposals | `{"action":"combine","base":3,"pair":["<uuid>","<uuid>"]}` |
 | Restore an earlier title | `{"action":"restore","base":3,"revision":1,"title":true,"text":false}` |
+
+Only the author can preview two pending suggestions with `GET …/review?base=3&proposal=<uuid>&alongside=<uuid>`. Check that the response echoes both IDs in order in `pair` before offering joint publication. Older servers return a single suggestion. The preview and write both require compatible titles and disjoint changed lines or identical body text. The write recomputes the combined fields under the material lock. No replacement text supplied by the client is accepted in this operation. The resulting private history entry credits both `name` and `also`.
 
 Each contributor can submit one suggestion per material, with a changed title up to 240 UTF-8 bytes or text up to 1 MiB, or both. Only the author may decide or restore. Two false flags reject a suggestion. A material revision change invalidates pending suggestions. Reload after HTTP 409. A successful write returns the material version.
 

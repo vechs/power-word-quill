@@ -112,6 +112,12 @@ Open **Notebook**, choose another member’s entry and select **Suggest changes*
 
 As the author, choose **Review & history**, open a suggestion and compare it with your current version. Check each field you want to publish. Leave both unchecked to reject the suggestion. **Review decision** asks for confirmation. A new material version expires all outstanding suggestions for the previous version. If a conflict occurs, review the latest wording and audience before proposing again.
 
+### Combine two suggestions
+
+If two people suggest edits to the same version, select the two checkboxes in **Review & history** and choose **Compare together**. PWQ can combine a title edit with a body edit, identical changes or changes to separate lines. It treats the span from a person’s first changed line to their last changed line as one edit. If the spans overlap or the titles disagree, review the suggestions separately.
+
+Check the combined wording and choose **Publish together**. Confirm only if you want every change in the preview to reach the current audience. The author’s history credits both contributors. Publishing expires any other pending suggestions. To accept just one field, open an individual suggestion instead.
+
 ### Review together
 
 On desktop or in the browser, in a shared entry’s **Review & history** or **Suggest changes** dialog, choose **Review together** to join a count for that version. Each participant sees how many **other accounts** joined. Two devices belonging to one person count once. The count never displays names, selections or unsent drafts. In a small group, people may still infer who is present. The server needs the account and device IDs to apply access and count each participant once.

@@ -144,6 +144,32 @@ async function probe(){
     await wait(()=>leases.length===4 && !leases[3].active,'Closing did not end presence')
     check(proposals.length===1 && proposals[0].text.startsWith('At *dusk*') &&
         Object.keys(proposals[0]).sort().join(',')==='action,base,text','proposal sends changed text only')
+    await wait(()=>!materialEditor,'submission did not close')
+    const edits=[{id:uid(),name:'Rowan'},{id:uid(),name:'Sam'}]
+    const pair=edits.map(edit=>edit.id)
+    let supported=false
+    request=async(path,method,body)=>{
+        if(method==='PUT'){ proposals.push(body); return }
+        if(path.includes('alongside=')){
+            check(path.endsWith('proposal='+pair[0]+'&alongside='+pair[1]),'Unexpected pair order')
+            return {pair:supported?pair:null,text:'At dawn\nSet sail'}
+        }
+        return {proposals:edits,history:[]}
+    }
+    await materialReview(materialsPath(),entry)
+    for(const box of form.querySelectorAll('input[type=checkbox]'))box.click()
+    await click('Compare together')
+    check($('problem').textContent.includes('unavailable'),'Older server must not show unverified joint changes')
+    supported=true
+    await click('Compare together')
+    check(form.querySelector('del') && form.querySelector('ins'),'Review should mark both sides of the revision')
+    allow=false
+    await click('Publish together')
+    check(proposals.length===1,'Cancelled joint review published')
+    allow=true
+    await click('Publish together')
+    check(proposals.length===2 && proposals[1].action==='combine' && proposals[1].base===3 &&
+        proposals[1].pair.join()===pair.join() && !proposals[1].text,'Joint publication is pinned to two exact proposal IDs')
 }
 
 await checkBrowser('Notebook',probe)

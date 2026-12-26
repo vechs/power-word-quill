@@ -2244,7 +2244,7 @@ async function materialReview(path,item){
         }else if(pending && !busy){
             const ticket=sequence
             request(endpoint+'?base='+item.version).then(info=>{
-                if(active(ticket)&&!info.proposals.some(p=>p.id===pending)){
+                if(active(ticket)&&pending?.some(id=>!info.proposals.some(p=>p.id===id))){
                     form.replaceChildren()
                     return list()
                 }
@@ -2310,24 +2310,53 @@ async function materialReview(path,item){
         }
         form.append(el('h3',owner?'Pending suggestions':'Your pending suggestion'))
         if(!info.proposals.length)form.append(el('small','Nothing pending.'))
-        for(const p of info.proposals){
-            form.append(button(p.name+' · '+new Date(p.at).toLocaleString(),()=>compare(p.id,null,p.name)))
+        const joint=owner && info.proposals.length>1
+        const chosen=new Map()
+        const combine=button('Compare together',()=>{
+            if(chosen.size!==2)return
+            const [first,second]=chosen.values()
+            return compare(first.id,null,first.name+' + '+second.name,second.id)
+        })
+        if(joint){
+            combine.disabled=true
+            form.append(el('small','Select two suggestions to combine separate fields or lines.'))
         }
+        const boxes=[]
+        for(const p of info.proposals){
+            const open=button(p.name+' · '+new Date(p.at).toLocaleString(),()=>compare(p.id,null,p.name))
+            if(!joint){form.append(open);continue}
+            const check=el('input')
+            check.type='checkbox'
+            check.setAttribute('aria-label','Combine changes from '+p.name)
+            boxes.push(check)
+            check.onchange=()=>{
+                if(check.checked)chosen.set(p.id,p)
+                else chosen.delete(p.id)
+                combine.disabled=chosen.size!==2
+                for(const box of boxes)box.disabled=chosen.size>=2 && !box.checked
+            }
+            block(form,'actions').append(check,open)
+        }
+        if(joint)form.append(combine)
         if(owner){
             form.append(el('h3','Private text history'))
             for(const r of info.history){
-                const parts=['v'+r.revision,r.at&&new Date(r.at).toLocaleString(),r.name&&'Suggested by '+r.name,r.restored_from&&'Restored from v'+r.restored_from]
+                const parts=['v'+r.revision,r.at&&new Date(r.at).toLocaleString(),r.name&&'Suggested by '+[r.name,r.also].filter(Boolean).join(' + '),r.restored_from&&'Restored from v'+r.restored_from]
                 form.append(button(parts.filter(Boolean).join(' · '),()=>compare(null,r.revision,'v'+r.revision)))
             }
             if(info.history.length===25)form.append(button('Older versions',()=>list(info.history.at(-1).revision)))
             if(before)form.append(button('Newest versions',()=>list()))
         }
     }
-    async function compare(proposal,revision,source){
-        pending=proposal
+    async function compare(proposal,revision,source,second=null){
+        pending=proposal?[proposal,second].filter(Boolean):null
         const ticket=++sequence
-        const change=await request(endpoint+'?base='+item.version+(proposal?'&proposal='+proposal:'&revision='+revision))
+        $('problem').textContent=''
+        const change=await request(endpoint+'?base='+item.version+(proposal?'&proposal='+proposal:'&revision='+revision)+(second?'&alongside='+second:''))
         if(!active(ticket))return
+        if(second && (change.pair?.[0]!==proposal || change.pair?.[1]!==second)){
+            throw Error('Combined review is unavailable on this server.')
+        }
         form.replaceChildren(button('← Back',()=>list()),el('strong','Compare with '+source))
         const fields=[]
         for(const key of ['title','text']){
@@ -2339,7 +2368,7 @@ async function materialReview(path,item){
                 col.append(el('small',label),value)
                 pair.append(col)
             }
-            if(!owner)continue
+            if(!owner || second)continue
             const flag=el('input')
             flag.type='checkbox'
             const label=el('label',(revision?'Restore ':'Accept ')+key)
@@ -2349,6 +2378,13 @@ async function materialReview(path,item){
         }
         if(!owner){
             form.append(button('Withdraw suggestion',()=>send({action:'withdraw',proposal},ticket)))
+        }else if(second){
+            form.append(el('p','Both suggestions will be published together. Other pending suggestions expire.','muted'))
+            form.append(button('Publish together',()=>{
+                if(confirm('Publish these combined changes to the current audience and clear all pending suggestions?')){
+                    return send({action:'combine',pair:[proposal,second]},ticket)
+                }
+            },'primary'))
         }else if(!fields.length){
             form.append(el('p','The title and text match.'))
         }else{

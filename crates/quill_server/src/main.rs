@@ -182,6 +182,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     ),
     (25, include_str!("../migrations/0025_account_activity.sql")),
     (26, include_str!("../migrations/0026_review_presence.sql")),
+    (27, include_str!("../migrations/0027_joint_reviews.sql")),
 ];
 
 #[tokio::main]

@@ -57,6 +57,45 @@ def exercise_gallery(call, materials, share, png, gm, token, viewer):
     call(path + "?base=5", gm, method="DELETE", status=204)
 
 
+def exercise_combination(call, materials, item, player, gm, editor):
+    note = materials + "/" + uid()
+    path = note + "/review"
+    current = dict(item, visibility="campaign", title="Journey", text="岸\nStay\nSet sail",
+                   secrets=[dict(id=uid(), text="Concealed", revealed=False)])
+    call(note, gm, current, method="PUT")
+    patch = dict(action="propose", base=1, text="港\nStay\nSet sail")
+    call(path, player, patch, method="PUT")
+    call(path, editor, dict(patch, text="門\nStay\nSet sail"), method="PUT")
+    def pair():
+        return {p["name"]:p["id"] for p in call(path+"?base=1", gm)["proposals"]}
+    def preview(ids):
+        return path+"?base=1&proposal="+ids["player"]+"&alongside="+ids["editor"]
+    ids = pair()
+    call(preview(ids), player, status=403)
+    call(preview(ids), gm, status=409)
+    call(path, gm, dict(action="combine",base=1,pair=list(ids.values())), method="PUT",status=409)
+    assert ids == pair()
+    call(path, editor, dict(action="withdraw",base=1,proposal=ids["editor"]), method="PUT")
+    call(preview(ids), gm, status=404)
+    call(path, editor, dict(patch,title="Departure",text="岸\nStay\nDepart"),method="PUT")
+    ids = pair()
+    both = [ids["player"],ids["editor"]]
+    assert call(preview(ids), gm) == dict(title="Departure",text="港\nStay\nDepart",pair=both)
+    decide = dict(action="combine",base=1,pair=both)
+    call(path, editor, decide, method="PUT", status=403)
+    call(path, gm, dict(decide,pair=[both[0],both[0]]),method="PUT",status=400)
+    call(path, gm, dict(decide, text="Not reviewed"),method="PUT",status=422)
+    assert call(path, gm, decide, method="PUT") == {"version":2}
+    call(path, gm, decide, method="PUT", status=409)
+    info=call(path+"?base=2",gm)
+    assert not info["proposals"]
+    assert (info["history"][0]["name"],info["history"][0]["also"]) == ("player","editor")
+    assert call(path+"?base=2&revision=2",gm) == dict(title="Departure",text="港\nStay\nDepart")
+    copy=next(m for m in call(materials,gm) if m["id"]==note.split("/")[-1])
+    assert copy["secrets"]==current["secrets"]
+    call(note+"?base=2",gm,method="DELETE",status=204)
+
+
 def exercise_review(call, materials, item, player, gm, viewer, editor):
     token = player["token"]
     note = materials + "/" + uid()
@@ -408,6 +447,7 @@ def test(base, password):
     card = next(m for m in call(materials, gm) if m["id"] == standalone.split("/")[-1])
     assert card["category"] == "Session" and card["status"] == "unverified"
     assert not {"session", "line", "time", "source_version"}.intersection(card)
+    exercise_combination(call, materials, item, player["token"], gm, editor)
     exercise_review(call, materials, item, player, gm, viewer, editor)
     exercise_alerts(call, materials, item, player, gm, viewer)
     exercise_discussion(call, materials, item, player, gm, viewer, admin, editor)

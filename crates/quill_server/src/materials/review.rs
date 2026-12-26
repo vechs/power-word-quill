@@ -1,6 +1,7 @@
 //! A contribution is addressed to the author. Only the author can publish it.
 //! Title and text are independent. No metadata is writable through these routes.
 use super::{discussion::Thread, *};
+mod combine;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new().route(
@@ -15,6 +16,7 @@ struct Page {
     before: Option<i64>,
     revision: Option<i64>,
     proposal: Option<Uuid>,
+    alongside: Option<Uuid>,
 }
 
 async fn read(
@@ -37,6 +39,17 @@ async fn read(
     .bind(user.id)
     .fetch_one(&mut *tx)
     .await?;
+    if let Some(second) = page.alongside {
+        if !own {
+            return Err(DENIED);
+        }
+        let first = page.proposal.ok_or(INVALID)?;
+        let mut result = combine::combine(&mut tx, &thread, page.base, [first, second])
+            .await?
+            .patch;
+        result["pair"] = json!([first, second]);
+        return Ok(Json(result));
+    }
     if let Some(revision) = page.revision {
         if !own {
             return Err(DENIED);
@@ -58,8 +71,8 @@ async fn read(
         AND ($5 OR proposer=$6) ORDER BY submitted")
         .bind(wid).bind(cid).bind(id).bind(page.base).bind(own).bind(user.id).fetch_all(&mut *tx).await?;
     let history: Vec<Value> = if own {
-        sqlx::query_scalar("SELECT jsonb_build_object('revision',version,'at',changed_at,'name',u.username,'restored_from',restored_from)
-        FROM material_history h LEFT JOIN users u ON u.id=h.proposed_by WHERE (workspace_id,campaign_id,material_id)=($1,$2,$3)
+        sqlx::query_scalar("SELECT jsonb_build_object('revision',version,'at',changed_at,'name',u.username,'also',v.username,'restored_from',restored_from)
+        FROM material_history h LEFT JOIN users u ON u.id=h.proposed_by LEFT JOIN users v ON v.id=h.also_proposed_by WHERE (workspace_id,campaign_id,material_id)=($1,$2,$3)
         AND version<$4 ORDER BY version DESC LIMIT 25")
             .bind(wid).bind(cid).bind(id).bind(page.before.unwrap_or(i64::MAX)).fetch_all(&mut *tx).await?
     } else {
@@ -86,6 +99,10 @@ enum Change {
         title: bool,
         text: bool,
     },
+    Combine {
+        base: i64,
+        pair: [Uuid; 2],
+    },
     Restore {
         base: i64,
         revision: i64,
@@ -105,6 +122,7 @@ async fn write(
         Propose { base, .. }
         | Withdraw { base, .. }
         | Decide { base, .. }
+        | Combine { base, .. }
         | Restore { base, .. } => base,
     };
     let Thread { wid, cid, id } = thread;
@@ -114,7 +132,7 @@ async fn write(
     }
     // Lock a cited session before the resource, in the same order as a
     // standard edit. The material lock below rechecks the exact revision.
-    let cited: Option<i64> = if matches!(action, Decide { .. } | Restore { .. }) {
+    let cited: Option<i64> = if matches!(action, Decide { .. } | Restore { .. } | Combine { .. }) {
         sqlx::query_scalar("SELECT s.version FROM sessions s JOIN materials m
           ON (s.workspace_id,s.campaign_id,s.id::text)=(m.workspace_id,m.campaign_id,m.body->>'session')
           WHERE (m.workspace_id,m.campaign_id,m.id,m.author,m.version)=($1,$2,$3,$4,$5)
@@ -134,6 +152,7 @@ async fn write(
         .bind(wid).bind(cid).bind(id).bind(user.id).fetch_one(&mut *tx).await?;
     let mut version = base;
     let mut credit = None;
+    let mut also: Option<Uuid> = None;
     let mut restored = None;
     let mut patch = json!({});
     match action {
@@ -185,6 +204,15 @@ async fn write(
             if text {
                 patch["text"] = json!(body.ok_or(INVALID)?);
             }
+        }
+        Combine { pair, .. } => {
+            if !own {
+                return Err(DENIED);
+            }
+            let result = combine::combine(&mut tx, &thread, base, pair).await?;
+            credit = Some(result.first);
+            also = Some(result.second);
+            patch = result.patch;
         }
         Restore {
             revision,
@@ -238,7 +266,7 @@ async fn write(
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query(
-            "UPDATE material_history SET proposed_by=$5, restored_from=$6 WHERE
+            "UPDATE material_history SET proposed_by=$5, restored_from=$6, also_proposed_by=$7 WHERE
             (workspace_id,campaign_id,material_id,version)=($1,$2,$3,$4) RETURNING version",
         )
         .bind(wid)
@@ -247,6 +275,7 @@ async fn write(
         .bind(version)
         .bind(credit)
         .bind(restored)
+        .bind(also)
         .fetch_one(&mut *tx)
         .await?;
     }
