@@ -105,7 +105,7 @@ Choose **Export to File → Player copy…** to include speaker and actor labels
 
 1. Finish recording. Choose one session to include its whole transcript, or Shift-click to select specific entries. In **All sessions** a selection is required. Search filters alone do not limit the copy.
 2. Review each page and edit the text directly. **Check for names and secrets in the dialogue itself.** Numbered labels alone cannot anonymise spoken details. Use **Previous** to revisit a page.
-3. On the final page choose **Text**, **Markdown**, **CSV**, **PDF** or **HTML**. Choose **Save copy** and pick a new filename outside the session folders. Reviewed and muted copies cannot replace an existing file or create a transcript feed. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
+3. At the top of any page choose **Text**, **Markdown**, **CSV**, **PDF** or **HTML**. On the final page choose **Save copy** and pick a new filename outside the session folders. Reviewed and muted copies cannot replace an existing file or create a transcript feed. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
 
 When you choose **Next**, save or share, PWQ checks the current page on your computer. This includes anything you typed or pasted. If it finds a likely link, email address, file path or credential, remove it or choose **Keep these details** and continue. A change to that page requires another check. This reminder cannot catch every private detail. It never reads your clipboard in the background.
 
@@ -119,7 +119,9 @@ All five formats contain only the text you approved. Markdown treats the dialogu
 
 Choose **SRT** or **WebVTT** for a full export. Both formats follow the recording clock so pauses don’t move the cues. **All sessions** and text-only merges produce a ZIP with separate subtitle files for the source recordings. For older entries with no duration, cues last until the next cue or up to three seconds.
 
-To share fewer lines, choose **Export to Subtitle → Player copy…** or **Public copy…**. [Review the dialogue and speaker labels](#review-a-copy-before-sharing) for one recording at a time. You can Shift-click to limit the selection. Keep the bracketed number and recording time at the start of each line, such as `[2 00:00:03.125]`. Edit the words or delete the entire line. Later cues keep their original times. Choose **SRT** or **WebVTT** on the final page. These files include relative timings and the reviewed words. They contain no recording or session identifiers.
+To share fewer lines, choose **Export to Subtitle → Player copy…** or **Public copy…**. [Review the dialogue and speaker labels](#review-a-copy-before-sharing) for one recording at a time. You can Shift-click to limit the selection. Keep the bracketed number and recording time at the start of each line, such as `[2 00:00:03.125]`. Edit the words or delete the entire line. Later cues keep their original times. Choose **SRT** or **WebVTT** at the top of any page. If a cue number or time changes, restore its bracketed label or delete the line before continuing. These files include relative timings and the reviewed words. They contain no recording or session identifiers.
+
+[![Public subtitle review with numbered speakers, relative cue times and WebVTT selected](../images/reviewed-subtitles.png)](../images/reviewed-subtitles.png)
 
 ### Export Audio
 

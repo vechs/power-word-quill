@@ -661,7 +661,7 @@ impl Preview {
         };
         let heading = format!(
             "{}  ·  {} / {}",
-            self.scope.audience.label(),
+            self.scope.audience.label().trim_end_matches('…'),
             self.page + 1,
             self.edits.len()
         );
@@ -691,16 +691,59 @@ impl Preview {
         let notice = tr(
             "Edit this copy only. Search filters do not apply. No audio, history, notes or events.",
         );
+        let id = self.id;
+        let page = self.page;
+        let mut tools = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_1()
+            .child(label(format!("{scope} · {}", self.original.ids.len())))
+            .child(div().flex_1());
+        if page > 0 && !self.saving {
+            tools = tools.child(
+                tool_button("copy-previous", "previous.svg", tr("Previous page")).on_click(
+                    cx.listener(move |v, _, _, cx| {
+                        if let Some(Dialog::ShareCopy(p)) = &mut v.dialog
+                            && p.id == id
+                            && p.page == page
+                        {
+                            p.next(false, cx);
+                        }
+                    }),
+                ),
+            );
+        }
+        if matches!(self.target, CopyTarget::File(_)) && !self.saving {
+            tools = tools.children(formats.iter().copied().map(|format| {
+                let active = self.target == CopyTarget::File(format);
+                library::choice(format.filename(), format.label(), active)
+                    .aria_toggled(active.into())
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(Dialog::ShareCopy(p)) = &mut v.dialog
+                            && p.id == id
+                            && !p.saving
+                        {
+                            p.target = CopyTarget::File(format);
+                            cx.notify();
+                        }
+                    }))
+            }));
+        }
         let form =
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label(format!("{scope} · {}", self.original.ids.len())))
+                .child(tools)
                 .child(div().whitespace_normal().child(policy))
                 .child(label(notice).whitespace_normal())
                 .when(timed, |d| d.child(
-                    label(tr("Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle."))
+                    label(if invalid {
+                        tr("A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.")
+                    } else {
+                        tr("Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.")
+                    })
                         .whitespace_normal()
                         .when(invalid, |l| l.text_color(color(DANGER)))
                 ))
@@ -734,7 +777,6 @@ impl Preview {
                         tr("Open the reviewed text on this computer only.")
                     }).whitespace_normal())
                 })
-                .child(editor)
                 .when_some(pending, |d, request| {
                     d.child(div().whitespace_normal().text_color(color(DANGER)).child(tr(
                         "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.",
@@ -748,42 +790,16 @@ impl Preview {
                         }
                     ))))
                 })
-                .when(matches!(self.target,CopyTarget::File(_)) && self.page + 1 == self.edits.len() && !self.saving, |d| {
-                    d.child(div().flex().flex_wrap().gap_1().children(
-                        formats.iter().copied().map(|format| {
-                            library::choice(
-                                format.filename(),
-                                format.label(),
-                                self.target == CopyTarget::File(format),
-                            )
-                            .on_click(cx.listener(
-                                move |v, _, _, cx| {
-                                    if let Some(Dialog::ShareCopy(p)) = &mut v.dialog
-                                        && !p.saving
-                                    {
-                                        p.target = CopyTarget::File(format);
-                                        cx.notify();
-                                    }
-                                },
-                            ))
-                        }),
-                    ))
-                })
-                .when(self.page > 0 && !self.saving, |d| {
-                    let previous = tool_button("copy-previous", "previous.svg", tr("Previous"))
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            if let Some(Dialog::ShareCopy(p)) = &mut v.dialog {
-                                p.next(false, cx);
-                            }
-                        }));
-                    d.child(div().flex().child(previous))
-                });
+                .child(editor);
         let action = if self.saving || pending.is_some() || invalid {
             None
         } else if self.page + 1 < self.edits.len() {
             Some(
-                button("copy-next", tr("Next")).on_click(cx.listener(|v, _, _, cx| {
-                    if let Some(Dialog::ShareCopy(p)) = &mut v.dialog {
+                button("copy-next", tr("Next")).on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(Dialog::ShareCopy(p)) = &mut v.dialog
+                        && p.id == id
+                        && p.page == page
+                    {
                         p.next(true, cx);
                     }
                 })),
@@ -798,7 +814,11 @@ impl Preview {
                         CopyTarget::Browser { lan: false } => tr("Open in Browser"),
                     },
                 )
-                .on_click(cx.listener(|v, _, _, cx| v.save_reviewed_copy(cx))),
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if matches!(&v.dialog, Some(Dialog::ShareCopy(p)) if p.id == id && p.page == page) {
+                        v.save_reviewed_copy(cx);
+                    }
+                })),
             )
         };
         (heading, form, action)

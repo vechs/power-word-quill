@@ -2354,5 +2354,6 @@
   "No receipt available yet. Check again before creating another job.": "No receipt available yet. Check again before creating another job.",
   "Choose a workspace to see more than 50 matches.": "Choose a workspace to see more than 50 matches.",
   "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.": "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.",
-  "Select entries from one recording for reviewed subtitles.": "Select entries from one recording for reviewed subtitles."
+  "Select entries from one recording for reviewed subtitles.": "Select entries from one recording for reviewed subtitles.",
+  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line."
 }

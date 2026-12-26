@@ -2354,5 +2354,6 @@
   "No receipt available yet. Check again before creating another job.": "Aún no hay confirmación. Vuelve a comprobarlo antes de crear otra tarea.",
   "Choose a workspace to see more than 50 matches.": "Elige un espacio de trabajo para ver más de 50 resultados.",
   "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.": "Conserva el número y el tiempo entre corchetes. Edita el texto o elimina una línea entera para omitir un subtítulo.",
-  "Select entries from one recording for reviewed subtitles.": "Para revisar los subtítulos, elige entradas de una sola grabación."
+  "Select entries from one recording for reviewed subtitles.": "Para revisar los subtítulos, elige entradas de una sola grabación.",
+  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "Falta un número o tiempo de subtítulo, ha cambiado o está fuera de orden. Restaura la etiqueta entre corchetes o elimina la línea."
 }
