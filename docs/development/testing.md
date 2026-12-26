@@ -75,6 +75,12 @@ The script creates synthetic campaigns of 5, 50 and 200 sessions with 1,000 line
 
 This measures desktop data handling. It excludes drawing the window, playing audio, opening the Bin and building the initial index.
 
+## Evaluate Discord speaking events
+
+The desktop continues to read visible speaking rings. The [Social SDK Call reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Call.html) documents `SetSpeakingStatusChangedCallback` with a user ID and an active flag. It supplies neither a capture timestamp nor audio. The [Client reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html) describes joining SDK lobby calls, including a separate audio callback API. These references do not document attaching a listener to an ordinary call already in progress in the Discord client. The [OAuth2 scopes](https://docs.discord.com/developers/topics/oauth2) list partner approval for local voice RPC. No ordinary-call registration or latency measurement has been verified.
+
+Before enabling an alternative, confirm an approved interface for that call type and permission to process the data. Test only with consenting participants and synthetic speech. Compare callback receipt on the monotonic capture clock with time-aligned ring detections and known voice onsets. Measure missing starts, stuck active states, median and 95th percentile onset lag, wrong dominant speakers and unknown labels during overlap, mute, reconnect and hidden tiles. Test loss of the event source and explicit return to visual attribution. Keep provider IDs local. Separate streams would require an independently authorised media source and their own recording checks.
+
 ## Verify microphone capture
 
 After building `macos-arm64`, run these checks in the same shell. They use recorded speech, the Swift audio normalizer, the desktop's Rust speech gate and the packaged Whisper adapter. They require no microphone access or Discord call.
