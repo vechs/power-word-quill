@@ -364,7 +364,11 @@ impl Engine {
         let dir = profile.directory()?;
         let heads = store::read(&dir.join("heads.json"))?.unwrap_or_default();
         let live = Arc::new(Mutex::new(None));
-        let source = sync_archive::library(profile.root.clone(), Arc::clone(&live));
+        let source = sync_archive::scoped_library(
+            profile.root.clone(),
+            Arc::clone(&live),
+            Some(profile.campaign),
+        );
         let workspace = format!("workspaces/{}", profile.workspace.id);
         Ok(Self {
             profile,

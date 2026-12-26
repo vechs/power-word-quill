@@ -16,7 +16,18 @@ use uuid::Uuid;
 type LiveSession = Arc<Mutex<Option<(Uuid, Uuid)>>>;
 
 pub(crate) fn library(root: PathBuf, live: LiveSession) -> Arc<dyn Library> {
+    scoped_library(root, live, None)
+}
+
+/// Keep each server publication independent of every other local archive.
+/// Paired Local Sync readers continue to use the complete library above.
+pub(crate) fn scoped_library(
+    root: PathBuf,
+    live: LiveSession,
+    campaign: Option<Uuid>,
+) -> Arc<dyn Library> {
     Arc::new(Desktop {
+        campaign,
         root,
         live,
         cache: Mutex::default(),
@@ -24,6 +35,7 @@ pub(crate) fn library(root: PathBuf, live: LiveSession) -> Arc<dyn Library> {
 }
 
 struct Desktop {
+    campaign: Option<Uuid>,
     root: PathBuf,
     live: LiveSession,
     cache: Mutex<Cache>,
@@ -191,6 +203,7 @@ impl Desktop {
         Ok(campaigns::load(&self.root)
             .map_err(|_| unavailable())?
             .into_iter()
+            .filter(|c| self.campaign.is_none_or(|id| id == c.id))
             .map(|c| (c.id, c.name))
             .collect())
     }

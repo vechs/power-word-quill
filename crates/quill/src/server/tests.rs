@@ -99,6 +99,29 @@ impl Fixture {
 }
 
 #[test]
+fn server_publication_skips_unrelated_archives_but_local_sync_checks_all() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let source =
+        sync_archive::scoped_library(f.dir.path().to_owned(), Arc::default(), Some(f.campaign));
+    let other = campaigns::create(f.dir.path(), "Elsewhere", "Demo")?;
+    let folder = f.dir.path().join(&other.name).join(".callnotes");
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("References.json"), b"unreadable")?;
+    assert!(f.source.catalog().is_err());
+    let catalog = source.catalog()?;
+    assert_eq!(catalog.sessions.len(), 1);
+    assert_eq!(catalog.sessions[0].campaign_id, f.campaign.to_string());
+    assert!(
+        source
+            .transcript(&format!("{}/{}", other.id, f.session))
+            .is_err()
+    );
+    std::fs::write(f.library.folder.join("References.json"), b"unreadable")?;
+    assert!(source.catalog().is_err());
+    Ok(())
+}
+
+#[test]
 fn remote_patches_use_stable_ids_and_identify_simultaneous_field_edits() -> StorageResult<()> {
     let f = Fixture::new()?;
     let snap = f.snapshot()?;
