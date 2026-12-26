@@ -14,7 +14,7 @@ on:
       - 'crates/quill_server/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
-      - 'deployment/compose/**'
+      - 'deployment/**'
       - '.github/workflows/server-checks.yml'
       - '.github/workflows/server-images.yml'
       - 'rust-toolchain.toml'
@@ -24,7 +24,7 @@ on:
       - 'crates/quill_server/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
-      - 'deployment/compose/**'
+      - 'deployment/**'
       - '.github/workflows/server-checks.yml'
       - '.github/workflows/server-images.yml'
       - 'rust-toolchain.toml'
@@ -60,7 +60,7 @@ jobs:
           rustup toolchain install "$version" --profile minimal --component rustfmt,clippy --no-self-update
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends postgresql libpq-dev python3-cryptography
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends postgresql libpq-dev python3-cryptography python3-yaml
           pg_config --bindir >> "$GITHUB_PATH"
       - name: Cache server dependencies
         if: vars.PWQ_CLEAN_BUILD != 'true'
@@ -86,6 +86,7 @@ jobs:
           /usr/bin/python3 tests/server/signin.py
           python3 tests/server/library.py
           python3 tests/server/replicas.py
+          /usr/bin/python3 tests/server/deployment.py
           python3 tests/server/media.py
           python3 tests/server/consistency.py
           node --test tests/server/refresh.test.mjs

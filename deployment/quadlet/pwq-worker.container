@@ -1,0 +1,23 @@
+[Unit]
+Description=Power Word Quill inference worker
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/vechs/pwq-worker:latest
+EnvironmentFile=/etc/pwq/worker.env
+Volume=/srv/pwq/models:/models:ro,z
+Volume=/srv/pwq/scratch:/tmp:rw,Z
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+User=10001
+Group=10001
+
+[Service]
+TimeoutStartSec=600
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

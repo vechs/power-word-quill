@@ -1,0 +1,22 @@
+# Optional. Match both hosts to PWQ_PUBLIC_ORIGIN and configure the ingress
+# controller for WebSockets, streaming responses and 64 MiB request bodies.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pwq-server
+spec:
+  tls:
+    - hosts:
+        - quill.example.org
+      secretName: pwq-tls
+  rules:
+    - host: quill.example.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: pwq-server
+                port:
+                  name: http

@@ -1,0 +1,54 @@
+# Opt in once per registered credential. No inbound Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pwq-worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pwq-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pwq-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/vechs/pwq-worker:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          envFrom:
+            - secretRef:
+                name: pwq-worker
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: scratch
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+              ephemeral-storage: 4Gi
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: pwq-models
+            readOnly: true
+        - name: scratch
+          emptyDir: {}

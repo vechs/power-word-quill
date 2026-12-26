@@ -2,6 +2,8 @@
 
 Use a Linux AMD64 or ARM64 host with Docker Compose or Podman Compose. The base deployment needs no GPU, worker or Rust toolchain. It runs PWQ Server and PostgreSQL 17 with separate persistent volumes for recordings and the database. Only the HTTP service is published, on `127.0.0.1:8700`. Terminate HTTPS at your reverse proxy.
 
+For other deployment options see [Kubernetes, Quadlet and NixOS](replicas.md).
+
 ## Compose reference
 
 Save the files you need in one new directory on the host. If you already have a checkout, use [`deployment/compose/`](https://github.com/vechs/power-word-quill/tree/main/deployment/compose) instead. Run the Compose commands below from that directory.

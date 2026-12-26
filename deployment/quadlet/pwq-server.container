@@ -1,0 +1,25 @@
+[Unit]
+Description=Power Word Quill server
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/vechs/pwq-server:latest
+EnvironmentFile=/etc/pwq/server.env
+Environment=PWQ_DRAIN_SECONDS=10
+PublishPort=127.0.0.1:8700:8700
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+User=10001
+Group=10001
+StopTimeout=120
+
+[Service]
+TimeoutStartSec=600
+TimeoutStopSec=135
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,111 @@
+# External PostgreSQL writer and shared S3 bucket required. No per-pod media.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pwq-server
+spec:
+  replicas: 2
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pwq-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pwq-server
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: pwq-server
+      containers:
+        - name: server
+          image: ghcr.io/vechs/pwq-server:latest
+          ports:
+            - name: http
+              containerPort: 8700
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # Extra provider credentials and optional bootstrap settings.
+          envFrom:
+            - secretRef:
+                name: pwq-server
+          env:
+            - name: PWQ_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: pwq-server
+                  key: PWQ_DATABASE_URL
+            - name: PWQ_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: pwq-server
+                  key: PWQ_S3_BUCKET
+            - name: PWQ_PUBLIC_ORIGIN
+              valueFrom:
+                secretKeyRef:
+                  name: pwq-server
+                  key: PWQ_PUBLIC_ORIGIN
+            - name: PWQ_LISTEN
+              value: "0.0.0.0:8700"
+            - name: PWQ_DRAIN_SECONDS
+              value: "10"
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 3
+            failureThreshold: 1
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pwq-server
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: pwq-server
+  ports:
+    - name: http
+      port: 8700
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pwq-server
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pwq-server

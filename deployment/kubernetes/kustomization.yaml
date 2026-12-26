@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - server.yaml
+  # Optional after configuring the TLS certificate and hostname.
+  # - ingress.yaml
+  # Optional after registering a worker and provisioning its model claim.
+  # - worker-kubernetes.yaml
+# Pin the same validated release or digest in each region before rollout.
+images:
+  - name: ghcr.io/vechs/pwq-server
+    newTag: latest
+  - name: ghcr.io/vechs/pwq-worker
+    newTag: latest
