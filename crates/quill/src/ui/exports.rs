@@ -477,7 +477,44 @@ fn copy_editor(text: String, cx: &mut Context<Desktop>) -> Field {
     input
 }
 
+// An explicit decision applies to exactly one page and wording. Never
+// retain a matched excerpt or put private details in a warning or a log.
+#[derive(Default)]
+struct PrivacyCheck {
+    decision: Option<(Uuid, String, bool)>,
+}
+
+impl PrivacyCheck {
+    fn allows(&mut self, text: &str) -> bool {
+        if let Some((_, reviewed, accepted)) = &self.decision
+            && reviewed == text
+        {
+            return *accepted;
+        }
+        self.decision = quill_core::replace::needs_privacy_review(text)
+            .then(|| (Uuid::new_v4(), text.to_owned(), false));
+        self.decision.is_none()
+    }
+
+    fn pending(&self, text: &str) -> Option<Uuid> {
+        match &self.decision {
+            Some((id, page, false)) if page == text => Some(*id),
+            _ => None,
+        }
+    }
+
+    fn confirm(&mut self, request: Uuid, text: &str) {
+        if let Some((id, page, accepted)) = &mut self.decision
+            && *id == request
+            && page == text
+        {
+            *accepted = true;
+        }
+    }
+}
+
 pub(super) struct Preview {
+    privacy: PrivacyCheck,
     mask: Option<PageMask>,
     id: Uuid,
     scope: Arc<Scope>,
@@ -490,11 +527,20 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    fn capture(&mut self, cx: &Context<Desktop>) {
-        self.edits[self.page] = self.draft.read(cx).as_str().to_owned();
+    fn capture(&mut self, forward: bool, cx: &mut Context<Desktop>) -> bool {
+        let text = self.draft.read(cx).as_str();
+        if forward && !self.privacy.allows(text) {
+            cx.notify();
+            return false;
+        }
+        self.edits[self.page] = text.to_owned();
+        true
     }
     fn next(&mut self, forward: bool, cx: &mut Context<Desktop>) {
-        self.capture(cx);
+        if self.saving || !self.capture(forward, cx) {
+            return;
+        }
+        self.privacy = PrivacyCheck::default();
         self.page = if forward {
             (self.page + 1).min(self.edits.len() - 1)
         } else {
@@ -536,6 +582,7 @@ impl Preview {
         } else {
             editor.child(field_view(&self.draft, tr("Preview"), true, false))
         };
+        let pending = self.privacy.pending(self.draft.read(cx).as_str());
         let notice = tr(
             "Edit this copy only. Search filters do not apply. No audio, history, notes or events.",
         );
@@ -578,6 +625,19 @@ impl Preview {
                     }).whitespace_normal())
                 })
                 .child(editor)
+                .when_some(pending, |d, request| {
+                    d.child(div().whitespace_normal().text_color(color(DANGER)).child(tr(
+                        "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.",
+                    )))
+                    .child(div().flex().child(button("keep-details", tr("Keep these details")).on_click(cx.listener(
+                        move |app, _, _, cx| {
+                            if let Some(Dialog::ShareCopy(p)) = &mut app.dialog && !p.saving {
+                                p.privacy.confirm(request, p.draft.read(cx).as_str());
+                                cx.notify();
+                            }
+                        }
+                    ))))
+                })
                 .when(matches!(self.target,CopyTarget::File(_)) && self.page + 1 == self.edits.len() && !self.saving, |d| {
                     d.child(div().flex().flex_wrap().gap_1().children(
                         CopyFormat::ALL.into_iter().map(|format| {
@@ -608,7 +668,7 @@ impl Preview {
                         }));
                     d.child(div().flex().child(previous))
                 });
-        let action = if self.saving {
+        let action = if self.saving || pending.is_some() {
             None
         } else if self.page + 1 < self.edits.len() {
             Some(
@@ -720,6 +780,7 @@ impl Desktop {
                     Ok((data, mask)) => {
                         let draft = copy_editor(data.pages[0].clone(), cx);
                         app.dialog = Some(Dialog::ShareCopy(Box::new(Preview {
+                            privacy: PrivacyCheck::default(),
                             mask,
                             id,
                             scope,
@@ -806,7 +867,9 @@ impl Desktop {
         if p.saving || p.page + 1 != p.edits.len() {
             return;
         }
-        p.capture(cx);
+        if !p.capture(true, cx) {
+            return;
+        }
         let text = p
             .edits
             .iter()
@@ -1254,6 +1317,28 @@ mod copy_mask_tests {
         }
         assert!(EditorConsent::required(false, true, false, true));
         assert!(!EditorConsent::required(false, false, false, true));
+    }
+
+    #[test]
+    fn private_details_require_review_of_exact_page_before_any_output() {
+        let mut check = PrivacyCheck::default();
+        assert!(check.allows("Ordinary dialogue"));
+        let link = "pwq://campaign/example";
+        let edited = "New paste user@example.invalid";
+        assert!(!check.allows(link));
+        let first = check.pending(link).expect("pending");
+        assert!(!check.allows(link));
+        assert!(check.pending(edited).is_none());
+        check.confirm(first, edited);
+        assert!(!check.allows(link));
+        check.confirm(first, link);
+        assert!(check.allows(link));
+        assert!(!check.allows(edited));
+        check.confirm(first, edited);
+        assert!(!check.allows(edited));
+        assert!(check.allows("Removed private text"));
+        assert!(!check.allows(link));
+        assert_ne!(check.pending(link), Some(first));
     }
 
     #[test]

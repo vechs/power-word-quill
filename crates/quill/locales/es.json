@@ -2140,5 +2140,7 @@
   "Publish together": "Publicar juntas",
   "Select two suggestions to compare together.": "Selecciona dos sugerencias para compararlas juntas.",
   "Could not combine these suggestions. Check for overlapping edits or review each separately.": "No se pudieron combinar las sugerencias. Comprueba si los cambios se solapan o revísalos por separado.",
-  "Name checks are unavailable. Review names manually.": "La comprobación de nombres no está disponible. Revisa los nombres manualmente."
+  "Name checks are unavailable. Review names manually.": "La comprobación de nombres no está disponible. Revisa los nombres manualmente.",
+  "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "Revisa los enlaces, correos, rutas de archivos o credenciales de esta página. Elimina los datos privados antes de compartir.",
+  "Keep these details": "Conservar estos datos"
 }

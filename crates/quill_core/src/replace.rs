@@ -158,6 +158,26 @@ impl Matches {
     }
 }
 
+/// Flag likely private details in a handout, including links pasted into the
+/// preview. This is a local reminder for the reviewer, not a content filter.
+/// Do not expose the matched value in diagnostics, exports or telemetry.
+pub fn needs_privacy_review(text: &str) -> bool {
+    static PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?ix)
+            (?:https?|file|pwq|call-notes|obsidian|smb)://
+            | pwq-(?:desktop|lan)-v[0-9]+\|
+            | [\w.+-]+ @ [\w.-]+ \. [\w-]+
+            | (?:/(?:users|home|private|volumes|mnt|tmp)/ | ~/ | [a-z]:[\\/] | \\\\ [^\s\\]+ \\ )
+            | \b (?:api[_-]?key|access[_-]?token|refresh[_-]?token|password) ["']? \s* [:=] \s* \S
+            | \b bearer \s+ [a-z0-9_.-]{8,}
+        "#,
+        )
+        .expect("valid handout privacy pattern")
+    });
+    PATTERN.is_match(text)
+}
+
 /// Literal, case-insensitive name matches for a reviewed public transcript.
 /// Keep the private pattern and any matched strings out of logs and exports.
 pub struct NameMask(regex::Regex);
@@ -238,6 +258,37 @@ impl NameMask {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privacy_review_handles_pasted_links_paths_and_contact_details() {
+        for sample in [
+            "Open <pwq://campaign/example>",
+            "Join pwq-lan-v1|fixture",
+            "pwq-desktop-v1|local",
+            "look [here](HTTPS://example.invalid/secret)",
+            "file:///example",
+            "Mail user+tag@host.example",
+            "at /Users/synthetic/Vault",
+            "/home/offline/notes",
+            r"C:\example\photos",
+            r"\\host\share",
+            "API_KEY: example",
+            "Bearer test-token",
+            r#"{"access_token":"fixture"}"#,
+        ] {
+            assert!(needs_privacy_review(sample));
+        }
+        for dialogue in [
+            "Speaker 1: Let us sail next week.",
+            "Robin: I said @everyone, take a look.",
+            "Nous avons la clé. Die Tür ist offen.",
+            "Find the bearer of the key.",
+            "We found 1/2 of the treasure.",
+            "Player: password protected.",
+        ] {
+            assert!(!needs_privacy_review(dialogue));
+        }
+    }
 
     #[test]
     fn masks_only_literal_name_mentions_in_dialogue() {
