@@ -270,3 +270,61 @@ fn generated_mix_only_lives_in_zip_and_sources_survive_roundtrip() -> StorageRes
     }
     Ok(())
 }
+
+#[test]
+fn packed_sessions_remain_v1_objects_and_validate_before_install() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let campaign = campaigns::create(dir.path(), "Table", "Table")?;
+    let folder = dir.path().join("Table/.callnotes");
+    let destination = dir.path().join("multi.zip");
+    let first = Uuid::from_u128(1);
+    let last = Uuid::from_u128(2);
+    let make_request = |ids: &[Uuid]| Export {
+        folder: folder.clone(),
+        campaign: campaign.clone(),
+        destination: destination.clone(),
+        notes: ids
+            .iter()
+            .map(|&id| Note {
+                id,
+                markdown: "Hello".into(),
+            })
+            .collect(),
+    };
+    let feed = "{\"seq\":1,\"type\":\"speech\",\"start_ms\":0,\"end_ms\":200,\"speaker\":\"A\",\"text\":\"Hello\"}\n";
+    for id in [first, last] {
+        let package = archive::prepare_package(&folder, id)?;
+        let events = campaigns::recover_records(id, 50., vec![feed.into()])?;
+        fs::write(package.join("feed-journal.jsonl"), events)?;
+    }
+    export(make_request(&[first, last]))?;
+    let saved = fs::read(&destination)?;
+    assert!(export(make_request(&[first, first])).is_err());
+    assert!(fs::read(&destination)? == saved);
+    let mut zip = ZipArchive::new(File::open(&destination)?)?;
+    let mut index: Value = serde_json::from_str(&text(&mut zip, INDEX)?)?;
+    assert_eq!(index["version"], 1);
+    for id in [first, last] {
+        let data = &index["sessions"][id.to_string()];
+        assert!(data["events"][0]["lineID"].is_string());
+        assert!(data["feed"].is_string());
+    }
+    let restored = import(dir.path(), &destination)?;
+    assert_eq!(restored.sessions, 2);
+
+    // A late decode error must discard the entire stage, including session one.
+    let first_feed = index["sessions"][first.to_string()]["feed"]
+        .as_str()
+        .expect("feed")
+        .to_owned();
+    index["sessions"][last.to_string()]["events"] = json!("invalid");
+    let malformed = dir.path().join("malformed.zip");
+    fixture(
+        &malformed,
+        &[(INDEX, &index.to_string()), (&first_feed, feed)],
+    )?;
+    let fresh = tempfile::tempdir()?;
+    assert!(import(fresh.path(), &malformed).is_err());
+    assert!(fs::read_dir(fresh.path())?.next().is_none());
+    Ok(())
+}

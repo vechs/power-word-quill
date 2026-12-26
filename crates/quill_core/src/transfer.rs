@@ -9,7 +9,11 @@ use crate::{
     StorageResult,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{
+    json,
+    value::{to_raw_value, RawValue},
+    Value,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -60,7 +64,9 @@ struct Index {
     cast: Cast,
     references: Vec<references::Document>,
     reviewed: BTreeMap<Uuid, review::Reviewed>,
-    sessions: BTreeMap<Uuid, Session>,
+    // Preserve the v1 object layout while keeping timed words and revisions
+    // compact. Only the session being processed needs a full JSON tree.
+    sessions: BTreeMap<Uuid, Box<RawValue>>,
     recordings: BTreeMap<Uuid, Recording>,
 }
 
@@ -312,7 +318,11 @@ pub fn export_with_encoder(
         doc.vault = None;
     }
     let mut lines = BTreeSet::new();
+    let mut session_bytes = 0u64;
     for Note { id, markdown } in notes {
+        if index.sessions.contains_key(&id) {
+            return Err(invalid("The same session was selected twice."));
+        }
         let prefix = id.to_string().to_uppercase();
         entries.push(Entry::Text {
             name: format!("{prefix}/transcript.md"),
@@ -326,7 +336,14 @@ pub fn export_with_encoder(
             &mut audio,
         )?;
         lines.extend(session.events.iter().map(|event| event.line_id));
-        index.sessions.insert(id, session);
+        let encoded = to_raw_value(&session)?;
+        session_bytes = session_bytes.saturating_add(encoded.get().len() as u64);
+        if session_bytes > MAX_TEXT {
+            return Err(invalid(
+                "This campaign is too large for one ZIP. Export sessions separately.",
+            ));
+        }
+        index.sessions.insert(id, encoded);
     }
     index
         .cast
@@ -432,6 +449,7 @@ pub fn export_with_encoder(
     }
     // Keep export and import limits symmetric so we never produce an unreadable bundle.
     let text = serde_json::to_string(&index)?;
+    drop(index);
     let mut total = text.len() as u64;
     let mut feeds = 0u64;
     for entry in &entries {
@@ -538,6 +556,7 @@ pub fn verify_session_copy(path: &Path, session: Uuid) -> StorageResult<()> {
         .get(&session)
         .filter(|_| index.version == VERSION && index.sessions.len() == 1)
         .ok_or_else(|| invalid("Invalid session backup."))?;
+    let expected: Session = serde_json::from_str(expected.get())?;
     if !names.contains(&expected.feed) {
         return Err(invalid("Missing transcript in ZIP."));
     }
@@ -577,10 +596,10 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
             if sessions
                 .insert(
                     id,
-                    Session {
+                    to_raw_value(&Session {
                         feed: name.clone(),
                         ..Default::default()
-                    },
+                    })?,
                 )
                 .is_some()
             {
@@ -855,7 +874,8 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
     let mut seen = BTreeSet::new();
     let mut sources = BTreeSet::new();
     let mut used = BTreeSet::new();
-    for (&id, session) in &mut index.sessions {
+    for (&id, raw) in &index.sessions {
+        let mut session: Session = serde_json::from_str(raw.get())?;
         if !session.feed.ends_with(".jsonl") || !used.insert(session.feed.clone()) {
             return Err(invalid("Invalid session feed in ZIP."));
         }
