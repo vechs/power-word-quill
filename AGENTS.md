@@ -120,6 +120,7 @@ Keep these three kinds of ordering distinct.
 ## Connected devices and PWQ Server
 
 - Test server and worker changes before publishing GHCR images. Build and smoke-test on native Linux AMD64 and ARM64. Keep registry writes in the publisher, away from PRs. Reserve `main` for previews and version tags plus `latest` for validated release tags. Check both Compose engines with the optional worker and editor overrides. Keep worker tokens and models outside source control.
+- Keep `deployment/compose/` authoritative for the [Compose downloads](docs/server/deploy.md#compose-reference). Link individual public templates under `docs/server/examples/`, never a whole deployment folder. Compare built files to the originals. Test the base deployment without a worker or GPU, and keep inference jobs opt-in.
 
 - Keep direct Local Sync pairing (all campaigns, mutually authenticated TLS and desktop approval) independent of opt-in server publication (one linked campaign and a revocable device token). Keep caches separate. Neither service starts sharing on a fresh installation.
 - Keep the server and worker in independent locked Cargo projects under `crates/quill_server` and `crates/quill_worker`. Keep the same features available for self-hosting and managed infrastructure. Run the [server tests](docs/server/api.md) separately from the root workspace. Check the [Compose example](deployment/compose/compose.yaml) with private synthetic credentials.

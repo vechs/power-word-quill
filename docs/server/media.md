@@ -2,6 +2,20 @@
 
 Recording uploads and remote inference are optional. A server session can contain text alone. Before enabling uploads, check consent for the entire recording, including any voices you chose to ignore in the transcript. Everyone who can read the session can play its uploaded tracks.
 
+## When do I need a worker?
+
+Use the [base Compose file](deploy.md#compose-reference) for publishing and editing sessions, sharing notes and handouts, uploading recordings and playing them back. The desktop runs its own live transcription and local Rewhisper. None of these tasks requires a server worker or GPU.
+
+Only jobs submitted through **Jobs** or the server API need a worker. Uploading audio does not start a job. Without a connected worker registered for that task, a job stays queued until a matching worker claims it, you cancel it or its inputs or permissions become invalid.
+
+| Worker task | What it does | What to supply |
+| --- | --- | --- |
+| Whisper | Converts a complete uploaded track to mono 16 kHz WAV with FFmpeg and transcribes it with whisper.cpp | `PWQ_WHISPER_MODEL` |
+| Rewhisper | Transcribes the complete uploaded track again, optionally with a different model | `PWQ_REWHISPER_MODEL` or the Whisper model if omitted |
+| Language model (`llm`) | Sends just the prompt you submit to Ollama and returns the response | An Ollama service and `PWQ_OLLAMA_MODEL` |
+
+The [worker image](deploy.md#optional-inference-worker) runs speech jobs on a CPU and includes FFmpeg and whisper.cpp. You supply the models. Each worker processes one job at a time. Allow temporary space for the original track and the WAV file. Long recordings and larger models can take time on a CPU. The worker limits each FFmpeg and whisper.cpp command to six hours and each Ollama request to 30 minutes. Results are suggestions for review and never update a transcript automatically.
+
 ## Choose where to store audio
 
 The server writes to `PWQ_MEDIA_DIR`, which defaults to `./data/media`. Mount this directory on persistent, private storage. For S3-compatible storage, set these environment variables on the server instead.
@@ -32,7 +46,7 @@ Each chunk is limited to 8 MiB. Each upload accepts up to 131,072 chunks and 64 
 
 PWQ records an upload intent in PostgreSQL before writing each object. It checks the recording version, session and access again before committing the chunk. A failed commit leaves an intent for retry or cleanup. Playback verifies each chunk against the stored length and SHA-256 digest. An interrupt during playback can indicate a damaged chunk, a changed track or revoked access.
 
-Run maintenance against the **same database and storage** as your server. Back up both first. Let current transfers finish and stop the server to obtain a consistent inventory. Keep PostgreSQL running. With the standard Compose deployment, run these commands from `deployment/compose`.
+Run maintenance against the **same database and storage** as your server. Back up both first. Let current transfers finish and stop the server to obtain a consistent inventory. Keep PostgreSQL running. With the standard Compose deployment, run these commands from the directory containing `compose.yaml`.
 
 ```sh
 docker compose stop server
@@ -47,21 +61,22 @@ Completed recordings, including superseded and withdrawn ones, are retained. Fil
 
 ## Register a worker
 
-Use a trusted machine. It receives the audio or prompt of each job it claims. Run it as an unprivileged user with a private temporary directory. Install FFmpeg and the whisper.cpp `whisper-cli` binary for speech, or configure an Ollama model for text. Advertise only the capabilities the machine can run.
+Use a trusted machine. It receives the audio or prompt of each job it claims. Run it as an unprivileged user with a private temporary directory. Choose **Whisper and Rewhisper**, **Language model** or **All** according to what the machine can run.
 
 1. Sign in as a workspace owner and choose **Settings → Register worker**. Alternatively, send an authenticated `POST /api/v1/workspaces/{workspace}/workers` with the example JSON below. Use a login session for worker administration.
 2. Save the returned `token` immediately as the worker's `PWQ_WORKER_TOKEN` secret. Keep it out of command history and logs.
-3. Build and start the worker from the repository root. It connects outbound to the server. No inbound worker port is needed.
+3. Start the [Compose worker](deploy.md#optional-inference-worker) or build from source as shown below. It connects outbound to the server. No inbound worker port is needed.
 
 ```json
-{"name":"Studio","capabilities":["whisper","rewhisper","llm"]}
+{"name":"Studio","capabilities":["whisper","rewhisper"]}
 ```
+
+For a speech worker built from source, install FFmpeg and the whisper.cpp `whisper-cli` binary, provide `PWQ_WORKER_TOKEN` through your private environment and run from the repository root.
 
 ```sh
 export PWQ_SERVER_URL=https://quill.example.org
 export PWQ_WHISPER_MODEL=/models/ggml-small.en-q5_1.bin
 export PWQ_REWHISPER_MODEL=/models/ggml-medium.en.bin
-export PWQ_OLLAMA_MODEL=your-local-model
 cargo run --locked --release --manifest-path crates/quill_worker/Cargo.toml
 ```
 

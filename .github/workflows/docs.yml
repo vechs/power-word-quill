@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'docs/**'
+      - 'deployment/compose/**'
       - 'crates/quill/assets/acknowledgements.json'
       - 'LICENSE.md'
       - 'vendor/gpui/LICENSE-APACHE'
@@ -15,6 +16,7 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'deployment/compose/**'
       - 'crates/quill/assets/acknowledgements.json'
       - 'LICENSE.md'
       - 'vendor/gpui/LICENSE-APACHE'
@@ -43,6 +45,12 @@ jobs:
       - run: python -m pip install -r requirements-docs.txt
       - run: python scripts/package-rust-licenses.py --check-docs
       - run: zensical build --clean --strict
+      - name: Check PWQ Server Compose downloads
+        run: |
+          for file in compose.yaml worker.yaml worker.env.example editor.yaml; do
+            cmp "deployment/compose/$file" "site/server/examples/$file"
+          done
+          cmp deployment/compose/.env.example site/server/examples/server.env.example
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

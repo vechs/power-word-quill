@@ -1,6 +1,18 @@
 # Deploy PWQ Server
 
-Use a Linux AMD64 or ARM64 host with Docker Compose or Podman Compose. Compose pulls prebuilt images from GitHub Container Registry (GHCR) for the host CPU. No Rust toolchain is needed. The example runs PostgreSQL 17 privately and publishes only the PWQ HTTP service on the host's loopback interface. Terminate HTTPS at your reverse proxy. The recording service needs persistent storage and each optional [inference worker](media.md) needs a separate worker token.
+Use a Linux AMD64 or ARM64 host with Docker Compose or Podman Compose. The base deployment needs no GPU, worker or Rust toolchain. It runs PWQ Server and PostgreSQL 17 with separate persistent volumes for recordings and the database. Only the HTTP service is published, on `127.0.0.1:8700`. Terminate HTTPS at your reverse proxy.
+
+## Compose reference
+
+Save the files you need in one new directory on the host. If you already have a checkout, use [`deployment/compose/`](https://github.com/vechs/power-word-quill/tree/main/deployment/compose) instead. Run the Compose commands below from that directory.
+
+| Deployment | Download | Configuration |
+| --- | --- | --- |
+| Server and PostgreSQL | [compose.yaml](examples/compose.yaml){ download="compose.yaml" } | Generate `.env` below or copy [server.env.example](examples/server.env.example){ download="server.env.example" } to `.env` |
+| Optional [inference worker](#optional-inference-worker) | [worker.yaml](examples/worker.yaml){ download="worker.yaml" } | Copy [worker.env.example](examples/worker.env.example){ download="worker.env.example" } to `worker.env` and set the worker token and model settings |
+| Optional [GPUI editor](#optional-gpui-editor) | [editor.yaml](examples/editor.yaml){ download="editor.yaml" } | Set the host directory containing the built editor |
+
+The base file includes the browser library, collaboration, recording uploads and playback. Add the [worker](media.md#when-do-i-need-a-worker) only to process jobs submitted through the browser or API.
 
 ## Choose an image
 
@@ -9,33 +21,40 @@ Use a Linux AMD64 or ARM64 host with Docker Compose or Podman Compose. Compose p
 | Server | `ghcr.io/vechs/pwq-server` | For the campaign library, browser interface and API |
 | Worker | `ghcr.io/vechs/pwq-worker` | Only for delegated inference jobs |
 
-Compose uses `latest` for both services. Set `PWQ_IMAGE_TAG` in `.env` to pin both to a published numeric release such as `X.Y.Z`, or use `main` to try the last successful server build. **Before the first tagged container release**, use `export PWQ_IMAGE_TAG=main` for setup and save `PWQ_IMAGE_TAG=main` in `.env` for subsequent commands. Older desktop releases have no matching images. See [CI and releases](../development/release.md#server-images) for publication and registry access.
+Compose pulls prebuilt images from GitHub Container Registry (GHCR) and defaults to `latest` for both services. In `.env`, set `PWQ_IMAGE_TAG` to a published numeric release such as `X.Y.Z` to pin both images. **Before the first tagged container release**, use `PWQ_IMAGE_TAG=main` for the latest successful preview build. Older desktop releases have no matching images. See [CI and releases](../development/release.md#server-images) for publication and registry access.
 
 ## Start with Compose
 
-From the repository root, create credentials for this installation. The two passwords should be unique. Hexadecimal avoids special characters in the database URL. Keep the file private and do not commit it.
+Create a private `.env` beside `compose.yaml`. The following commands generate two independent passwords if the file does not exist. If you copied the template (`.env.example` in the checkout), fill in `POSTGRES_PASSWORD` and `PWQ_ADMIN_PASSWORD` with separate values from `openssl rand -hex 32`. Hexadecimal avoids special characters in the database URL. Keep credentials out of source control.
 
 ```sh
-cd deployment/compose
 umask 077
 if [ ! -e .env ]; then
   printf 'POSTGRES_PASSWORD=%s\nPWQ_ADMIN_USER=admin\nPWQ_ADMIN_PASSWORD=%s\n' \
     "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
 fi
+chmod 600 .env
+```
+
+Check the image tag in `.env`, then validate and start the stack. For Podman, substitute `podman-compose` for `docker compose`.
+
+```sh
+docker compose config --quiet
 docker compose pull
 docker compose up -d
 curl --retry 12 --retry-connrefused --retry-delay 2 -fsS -o /dev/null http://127.0.0.1:8700/health
 ```
 
-For Podman, substitute `podman-compose` for `docker compose`. A healthy server returns HTTP 204. Check `docker compose logs server` if the service is unavailable. Keep the generated administrator password in a password manager. After signing in successfully, clear `PWQ_ADMIN_PASSWORD` in `.env` and recreate the server with `docker compose up -d --force-recreate server`. Keep `POSTGRES_PASSWORD` unchanged.
+A healthy server returns HTTP 204. Check `docker compose logs server` if the service is unavailable. Keep the generated administrator password in a password manager. After signing in successfully, clear `PWQ_ADMIN_PASSWORD` in `.env` and recreate the server with `docker compose up -d --force-recreate server`. Keep `POSTGRES_PASSWORD` unchanged.
 
-The first launch creates an administrator account and workspace. Changing the bootstrap password later will not change the existing account. A secret mount referenced by `PWQ_ADMIN_PASSWORD_FILE` can replace `PWQ_ADMIN_PASSWORD`. Restrict the mount to the server's UID 10001.
+The first launch creates an administrator account and workspace. Changing the bootstrap password later will not change the existing account. To use a mounted secret instead of `PWQ_ADMIN_PASSWORD`, add the mount to the `server` service and set `PWQ_ADMIN_PASSWORD_FILE` in its `environment` block to the path inside the container. Restrict the mount to the server's UID 10001.
 
 ### Optional inference worker
 
-Set up HTTPS first. Register a [worker](media.md) and give it its own token. From `deployment/compose`, copy `worker.env.example` to `worker.env` with mode 600. Set `PWQ_SERVER_URL` to the externally reachable HTTPS origin and `PWQ_WORKER_TOKEN` to that token. Keep worker credentials separate from the database and administrator credentials.
+Set up HTTPS first. [Register a worker](media.md#register-a-worker) with the tasks it can run. In your Compose directory, copy `worker.env.example` to `worker.env` with mode 600. Set `PWQ_SERVER_URL` to the externally reachable HTTPS origin and `PWQ_WORKER_TOKEN` to that worker's own token. Keep worker credentials separate from database and administrator credentials.
 
-Put the desired Whisper models in `./models/` or set `PWQ_MODELS_DIR` in `.env` to a host directory. Set model paths in `worker.env` relative to the container's read-only mount at `/models`, for example `/models/ggml-small.en-q5_1.bin`. The worker image includes CPU whisper.cpp and FFmpeg. Supply model files separately.
+- **Whisper and Rewhisper** run on the CPU with the included whisper.cpp and FFmpeg. Supply the model files in `./models/` or set `PWQ_MODELS_DIR` in `.env` to their host directory. Use paths inside the read-only mount in `worker.env`, for example `PWQ_WHISPER_MODEL=/models/ggml-small.en-q5_1.bin`.
+- **Language model** jobs require a separate Ollama service. In `worker.env`, set `PWQ_OLLAMA_MODEL` and a reachable HTTPS `PWQ_OLLAMA_URL` ending in `/api/generate`. The container's loopback address points to the worker itself. If you choose only this task, you can omit the Whisper models.
 
 ```sh
 docker compose -f compose.yaml -f worker.yaml pull
@@ -46,13 +65,13 @@ Include `-f worker.yaml` in subsequent commands for this deployment. For a worke
 
 ### Optional GPUI editor
 
-The server includes the management interface. To serve the GPUI WebAssembly editor as well, run `./scripts/build.sh web` at the repository root or copy the complete matching editor distribution into `dist/web/`. Check that `dist/web/index.html` and the WASM binary exist before starting. From `deployment/compose`, add the supplied read-only volume override.
+The server includes the management interface. To serve the GPUI WebAssembly editor as well, supply the complete matching editor distribution. In a checkout, run `./scripts/build.sh web` at the repository root. The override mounts `../../dist/web` relative to the Compose directory. For a standalone download, replace that path in `editor.yaml` with the host directory containing `index.html` and the WASM binary. Keep the mount read-only.
 
 ```sh
 docker compose -f compose.yaml -f editor.yaml up -d
 ```
 
-Use the same pair of files for subsequent Compose operations. The editor runs under `/editor/`. Keep the directory limited to public static assets. Never mount a transcript root, credential directory or recording volume there.
+Use the same files for subsequent Compose operations. For both options, pass `-f compose.yaml -f worker.yaml -f editor.yaml`. The editor runs under `/editor/`. Keep the directory limited to public static assets. Never mount a transcript root, credential directory or recording volume there.
 
 ## Public hostname and port
 
