@@ -47,7 +47,10 @@ pub(super) fn reference_key(doc: Uuid, section: usize) -> String {
     format!("{:016x}.{section}", u64::from_be_bytes(bytes))
 }
 
-fn reference_target(library: &references::Library, key: &str) -> Option<references::Citation> {
+pub(super) fn reference_target(
+    library: &references::Library,
+    key: &str,
+) -> Option<references::Citation> {
     let (_, index) = key.split_once('.')?;
     let section = index.parse().ok()?;
     let mut matches = library

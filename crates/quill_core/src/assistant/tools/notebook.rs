@@ -41,12 +41,20 @@ fn load(folder: &Path) -> StorageResult<Notebook> {
         .unwrap_or_default())
 }
 
+fn duplicate_ids(items: &[Entry]) -> std::collections::HashSet<Uuid> {
+    let mut seen = std::collections::HashSet::new();
+    items
+        .iter()
+        .filter_map(|e| (!seen.insert(e.id)).then_some(e.id))
+        .collect()
+}
+
 fn approved<'a>(
     item: &'a Entry,
     grants: &BTreeMap<Uuid, Grants>,
     external: bool,
 ) -> Option<(&'a str, &'a str, String)> {
-    if item.author.is_some() || item.visibility != "private" {
+    if item.id.is_nil() || item.author.is_some() || item.visibility != "private" {
         return None;
     }
     let access = grants.get(&item.id)?;
@@ -147,7 +155,11 @@ pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Val
     let mut bytes = json!({"entries":[],"nextOffset":usize::MAX})
         .to_string()
         .len();
+    let duplicates = duplicate_ids(&data.items);
     for item in data.items {
+        if duplicates.contains(&item.id) {
+            continue;
+        }
         let Some((category, status, _)) = approved(&item, &data.tool_access, registry.external)
         else {
             continue;
@@ -328,6 +340,10 @@ pub(super) fn suggest(registry: &Registry<'_>, args: &Value) -> StorageResult<Va
         ));
     }
     let data = load(registry.folder)?;
+    let duplicates = duplicate_ids(&data.items);
+    if duplicates.contains(&change.target) || duplicates.contains(&change.evidence) {
+        return Err(invalid("Both approved excerpts are required."));
+    }
     let revision = |id, quote: &str| {
         data.items
             .iter()

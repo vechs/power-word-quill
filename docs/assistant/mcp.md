@@ -33,6 +33,19 @@ If public d20 results were recorded, `session_statistics` also returns `d20Faces
 
 For both lists, pass `nextOffset` as `offset` to continue. Use a result’s `transcriptOffset` with `read_session` to inspect surrounding evidence and check the line UUID if the transcript changed. Durations can overlap, older entries can lack timing, and simultaneous speaker labels alone cannot establish who interrupted whom.
 
+## Return to the source in PWQ
+
+An authenticated external client can quote a private link alongside evidence. Paste the link in the desktop app with the matching local campaign available. The built-in Assistant receives no generated navigation links. These fields are optional and require a known campaign ID.
+
+| Result | Link field |
+| --- | --- |
+| Session list | `sessionLink` |
+| Transcript lines, chapter and scene markers, recorded Foundry events | `entryLink` |
+| Approved notes, handouts and claims | `materialLink` |
+| Active references with stable section numbers | `sectionLink` |
+
+Vault documents can change section order when refreshed, so their results omit permanent section links. None of these links convey access, start playback or contain file paths. A copied link can remain useful on your own device after you withdraw a client’s permission.
+
 ## Propose a change
 
 Each proposal tool accepts a `session` UUID and a `suggestions` array of up to 150 items. Copy the entry UUID into `line` and its exact full text into `before`. Include a `reason`. Use separate proposals for corrections and highlights. Re-read the entry after a correction changes the text.

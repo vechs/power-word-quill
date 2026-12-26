@@ -1,4 +1,5 @@
 //! A capability bound to a campaign by the caller, never by tool arguments.
+mod links;
 mod notebook;
 pub use notebook::{MaterialAction, MaterialProposal};
 mod session;
@@ -107,7 +108,7 @@ impl<'a> Registry<'a> {
         if self.only.is_some() && session.is_some() && session != self.only {
             return Err(invalid("Session outside the selected scope."));
         }
-        match name {
+        let mut output = match name {
             "list_sessions" => self.sessions(),
             "suggest_material_change" if self.only.is_none() && session.is_none() => {
                 notebook::suggest(self, args)
@@ -127,7 +128,11 @@ impl<'a> Registry<'a> {
                 let query = args["query"]
                     .as_str()
                     .ok_or_else(|| invalid("Missing query."))?;
-                let mut results = json!(excerpts(&references::Library::load(self.folder)?, query));
+                let library = references::Library::load(self.folder)?;
+                let mut results = json!(excerpts(&library, query));
+                if let Some(root) = self.campaign_link()? {
+                    links::sections(&root, &library, &mut results);
+                }
                 if self.local {
                     super::ollama::limit_references(&mut results);
                 }
@@ -169,7 +174,23 @@ impl<'a> Registry<'a> {
                 Ok(json!({"queued":queued}))
             }
             _ => Err(invalid("Tool unavailable.")),
+        }?;
+        if matches!(
+            name,
+            "read_session"
+                | "search_transcripts"
+                | "list_markers"
+                | "list_foundry_events"
+                | "read_passage"
+                | "read_material"
+                | "search_materials"
+                | "list_sessions"
+        ) {
+            if let Some(root) = self.campaign_link()? {
+                links::attach(&root, name, &mut output);
+            }
         }
+        Ok(output)
     }
 
     fn sessions(&self) -> StorageResult<Value> {

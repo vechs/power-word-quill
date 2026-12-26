@@ -159,16 +159,7 @@ pub(super) fn passage(registry: &Registry<'_>, args: &Value) -> StorageResult<Va
     {
         return Err(missing());
     }
-    let mut result = json!({"session":session,"line":line,"entries":found});
-    if registry.external {
-        if let Some(campaign) = crate::assistant::party(registry.folder)?.filter(|c| !c.id.is_nil())
-        {
-            let link = format!("pwq://campaign/{}/session/{session}", campaign.id);
-            result["entryLink"] = json!(format!("{link}/entry/{line}"));
-            result["sessionLink"] = json!(link);
-        }
-    }
-    Ok(result)
+    Ok(json!({"session":session,"line":line,"entries":found}))
 }
 
 pub(super) fn call(
