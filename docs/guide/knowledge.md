@@ -171,7 +171,7 @@ Open **Timeline** and choose **Oldest first** or **Newest first**. The event dat
 
 ### Copy between destinations
 
-Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. Use the swap button to reverse a supported route. **Choose another entry** lets you change the selection. Check the preview and choose **Review copy** before saving a private draft. You can also copy within the journal or within Notebook.
+Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. Use the swap button to reverse a supported route between different providers. **Choose another entry** lets you change the selection. Check the preview and choose **Review copy** before saving a private draft. You can also copy within the journal or within Notebook.
 
 [![Transfer preview of a journal entry before copying its text to Notebook](../images/knowledge-transfer.png)](../images/knowledge-transfer.png)
 
@@ -184,7 +184,7 @@ Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. 
 | Curate | Choose **Knowledge** to [review a batch](#prepare-a-review) without a vault. In an **Obsidian Export** review you can also expand a suggestion and choose **Copy to Knowledge**. This creates a separate unverified draft with supporting passages. It leaves the approval decision unchanged and writes nothing to the vault. |
 | Foundry | Copy a visible document to Notebook, then copy it to Knowledge. Publishing to Foundry goes through a separate GM review. |
 
-**Included / available** shows how many links, citations, media items, tags, dates and relationships the new copy keeps when the source has them. For example, **Links 2/3** means two of three targets resolve. The preview lists covers, inline images and map pins separately. A zero beside **Relationships** means that typed labels stay behind, even when their targets count under **Links**. Private details, progress, discussions, tool access, approvals and audience settings stay with the original.
+**Included / available** shows how many links, citations, media items, tags, dates and relationships the new copy keeps when the source has them. For example, **Links 2/3** means two of three targets resolve. The destination preview lists the private titles that will remain linked. Only unique private targets in this campaign qualify. The preview lists covers, inline images and map pins separately. A zero beside **Relationships** means that typed labels stay behind, even when their targets count under **Links**. Private details, progress, discussions, tool access, approvals and audience settings stay with the original. For private sources, the preview counts omitted comments and secret blocks without showing their text. Server sources must still be available to the same signed-in account when you start the copy. A new Knowledge copy from a server source starts in Lore.
 
 Ordinary Markdown travels in the text. Transfer and Markdown export replace standalone PWQ illustration markers with **[Image omitted]**. Neither image IDs from these markers nor image descriptions travel with them. Replacing the body of an illustrated note keeps its images below the new text. Updating just the title leaves the original body and image positions intact. Check the draft or file preview before saving.
 

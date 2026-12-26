@@ -150,10 +150,19 @@ impl Materials {
             Foundry => None,
             _ => {
                 let mut entries = self.transferable(query);
-                match state.entry {
+                let entry = match state.entry {
                     Some(key) => entries.find(|item| item.key() == key),
                     None => entries.next(),
-                }
+                }?;
+                // Even a hidden duplicate can make a later key-based copy
+                // ambiguous. A server twin has a distinct key.
+                (self
+                    .all()
+                    .filter(|m| m.key() == entry.key())
+                    .take(2)
+                    .count()
+                    == 1)
+                    .then_some(entry)
             }
         }
     }
@@ -296,6 +305,7 @@ impl Desktop {
             ));
         }
         if state.choosing {
+            let authorised = self.visible_material_target().is_some();
             let list = div()
                 .id("transfer-entries")
                 .overflow_y_scroll()
@@ -303,6 +313,7 @@ impl Desktop {
                 .children(
                     self.materials
                         .transferable(query)
+                        .filter(|item| item.author.is_none() || authorised)
                         .enumerate()
                         .map(|(i, entry)| {
                             let key = entry.key();
@@ -344,7 +355,14 @@ impl Desktop {
             tr("Choose another entry")
         };
         pane.when(
-            item.is_some() || from.is_file() || state.choosing || state.entry.is_some(),
+            item.is_some()
+                || from.is_file()
+                || state.choosing
+                || state.entry.is_some()
+                || self
+                    .materials
+                    .transferable(query)
+                    .any(|entry| entry.author.is_none()),
             |p| {
                 p.child(
                     transfer_button("choose-transfer-entry", "folder.svg", caption, false)
@@ -447,11 +465,12 @@ impl Desktop {
                 );
         }
         let mut pane = transfer_panel().child(self.transfer_picker(false, cx));
-        let category = item.map(|item| {
+        let plan = item.map(|item| Plan::new(item, route, &self.materials.book));
+        let category = plan.as_ref().map(|plan| {
             collection(
                 CATEGORIES
                     .iter()
-                    .position(|&c| item.category == c)
+                    .position(|&c| plan.category() == c)
                     .unwrap_or(3),
             )
         });
@@ -524,10 +543,10 @@ impl Desktop {
                     ),
             );
         }
-        let Some(item) = item else {
+        let Some((item, plan)) = item.zip(plan) else {
             return pane;
         };
-        let plan = Plan::new(item, route, &self.materials.book);
+        let links = plan.link_titles(&self.materials.book);
         let summary = plan.summary();
         let disclosure = match to {
             Foundry => tr(
@@ -560,6 +579,10 @@ impl Desktop {
                 .when(!summary.is_empty(), |d| {
                     d.child(label(tr("Included / available"))).child(summary)
                 })
+                .when(!links.is_empty(), |d| {
+                    d.child(label(tr("Links"))).child(div().id("transfer-links").max_h(px(108.)).overflow_y_scroll()
+                        .children(links.into_iter().map(|title| div().truncate().child(title.to_owned()))))
+                })
                 .child(
                     row()
                         .flex_nowrap()
@@ -572,15 +595,29 @@ impl Desktop {
         }
         let key = item.key();
         let version = item.version;
+        let campaign = self.active;
+        let author = item.author;
+        let source = author.and_then(|_| self.visible_material_target());
         let current = move |app: &Self, value: &Material| {
             route == app.materials.transfer.route
                 && generation == app.materials.book.generation()
+                && app.active == campaign
+                && app.materials.campaign == campaign
                 && value.key() == key
+                && value.author == author
                 && value.version == version
+                && (author.is_none()
+                    || source
+                        .as_ref()
+                        .zip(app.visible_material_target())
+                        .is_some_and(|((target, user), (current, id))| {
+                            *user == id && target.same(&current)
+                        }))
         };
         if let Some(previous) = plan.previous {
             let id = previous.id;
             if plan.changed() {
+                let current = current.clone();
                 pane = pane.child(
                     transfer_button(
                         "transfer-update",
@@ -643,7 +680,10 @@ impl Desktop {
         if let Some(batch) = &state.bundle {
             return self.markdown_batch(batch, &query, cx);
         }
-        let item = self.materials.transfer_item(&query);
+        let item = self
+            .materials
+            .transfer_item(&query)
+            .filter(|item| item.author.is_none() || self.visible_material_target().is_some());
         if let Some(review) = &state.revision {
             return self.transfer_comparison(review, &query, cx);
         }
@@ -691,7 +731,13 @@ impl Desktop {
                             .child(transfer_heading(tr("Copy between libraries")))
                             .when(
                                 state.route.to != Foundry && state.route.from != Foundry,
-                                |d| d.child(label(tr("Private on this device"))),
+                                |d| {
+                                    d.child(label(if item.is_some_and(|m| m.author.is_some()) {
+                                        tr("Server copy")
+                                    } else {
+                                        tr("Private on this device")
+                                    }))
+                                },
                             ),
                     )
                     .child(
@@ -700,7 +746,11 @@ impl Desktop {
                             .items_stretch()
                             .gap(px(11.))
                             .child(self.transfer_source(item, &query, cx))
-                            .when(state.route.to.supports(state.route.from), |d| d.child(swap))
+                            .when(
+                                state.route.to != state.route.from
+                                    && state.route.to.supports(state.route.from),
+                                |d| d.child(swap),
+                            )
                             .child(self.transfer_destination(item, cx)),
                     ),
             )
@@ -755,6 +805,20 @@ mod tests {
         assert!(state.route.to == Notebook);
         state.source(Notebook);
         assert!(state.route.to == Obsidian);
+    }
+
+    #[test]
+    fn a_filtered_duplicate_source_cannot_redirect_an_export() {
+        let mut m = Materials::default();
+        let source = Material::new(Kind::Knowledge, "Pier".into(), "West".into());
+        let mut other = source.clone();
+        other.title = "Ferry".into();
+        m.transfer.select(source.key());
+        m.transfer.route.to = Obsidian;
+        m.book.items.extend([source, other]);
+        assert!(m.transfer_item("pier").is_none());
+        m.book.items[1].author = Some(Uuid::new_v4());
+        assert!(m.transfer_item("pier").is_some());
     }
 
     #[test]

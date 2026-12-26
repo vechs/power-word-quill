@@ -266,7 +266,7 @@ pub(in crate::ui) struct CampaignSearch {
 }
 
 impl Desktop {
-    fn search_target(&self) -> Option<(remote::Target, Uuid)> {
+    pub(super) fn visible_material_target(&self) -> Option<(remote::Target, Uuid)> {
         let target = remote::Target::open(self)?;
         self.materials
             .remote
@@ -340,7 +340,7 @@ impl Desktop {
             return;
         }
         let typed = raw.to_owned();
-        let server = self.search_target();
+        let server = self.visible_material_target();
         let records = self.campaign_records(campaign, server.is_some());
         let refs = self.references.clone();
         let scan = query.uses_flags().then(|| self.review_scan(None)).flatten();
@@ -493,7 +493,7 @@ impl Desktop {
                     state
                         .server
                         .as_ref()
-                        .zip(self.search_target())
+                        .zip(self.visible_material_target())
                         .is_some_and(|((a, user), (b, current))| *user == current && a.same(&b))
                 } else {
                     state.generation == self.materials.book.generation()

@@ -44,6 +44,7 @@ pub(super) struct Plan<'a> {
     origin: Option<TransferOrigin>,
     links: BTreeSet<Uuid>,
     tool_access: bool,
+    comments: usize,
     pub(super) same_title: bool,
     pub(super) ambiguous: bool,
     pub(super) previous: Option<&'a Material>,
@@ -91,9 +92,17 @@ impl<'a> Plan<'a> {
         if let Some(target) = previous {
             ambiguous |= book.items.iter().filter(|e| e.id == target.id).count() != 1;
         }
+        let local = item.author.is_none() && matches!(route.from, Journal | Notebook);
         Self {
             item,
-            tool_access: item.author.is_none() && book.tool_access.contains_key(&item.id),
+            comments: if local {
+                book.discussions
+                    .get(&item.id)
+                    .map_or(0, |thread| thread.total)
+            } else {
+                0
+            },
+            tool_access: local && book.tool_access.contains_key(&item.id),
             kind,
             origin,
             links,
@@ -101,6 +110,45 @@ impl<'a> Plan<'a> {
             ambiguous,
             previous: previous.filter(|_| !ambiguous),
         }
+    }
+
+    // File and server pages without a supported category enter Lore.
+    // Keep the destination preview in sync with the private copy.
+    pub(super) fn category(&self) -> &str {
+        if self.kind == Some(Kind::Knowledge)
+            && matches!(
+                self.origin,
+                Some(TransferOrigin::Local(_) | TransferOrigin::Markdown(_))
+            )
+        {
+            &self.item.category
+        } else {
+            CATEGORIES[3]
+        }
+    }
+
+    pub(super) fn link_titles<'b>(&self, book: &'b Book) -> Vec<&'b str> {
+        if self.links.is_empty() {
+            return Vec::new();
+        }
+        let names: BTreeMap<_, _> = book
+            .items
+            .iter()
+            .filter(|m| m.author.is_none() && self.links.contains(&m.id))
+            .map(|m| (m.id, m.title.as_str()))
+            .collect();
+        let mut seen = BTreeSet::new();
+        self.item
+            .links
+            .iter()
+            .filter_map(|id| {
+                if seen.insert(*id) {
+                    names.get(id).copied()
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     pub(super) fn summary(&self) -> String {
@@ -139,6 +187,16 @@ impl<'a> Plan<'a> {
             (tr("Private details"), 0, usize::from(!item.profile.empty())),
             (tr("Progress"), 0, usize::from(item.progress.is_some())),
             (tr("Tool access"), 0, usize::from(self.tool_access)),
+            (tr("Discussion"), 0, self.comments),
+            (
+                tr("Secret block"),
+                0,
+                if item.author.is_none() {
+                    item.secrets.len()
+                } else {
+                    0
+                },
+            ),
             (
                 tr("Status"),
                 0,
@@ -170,7 +228,7 @@ impl<'a> Plan<'a> {
             Some(TransferOrigin::Local(_) | TransferOrigin::Markdown(_))
         ) {
             if kind == Kind::Knowledge {
-                copy.category.clone_from(&item.category);
+                copy.category = self.category().to_owned();
             }
             copy.sources.clone_from(&item.sources);
         }
@@ -383,6 +441,52 @@ mod tests {
                 .lines()
                 .all(|line| gallery::marker(line).is_none())
         );
+    }
+
+    #[test]
+    fn destination_preview_shows_only_mapped_private_titles_and_omitted_counts() {
+        let mut from = note("Map");
+        from.category = "Location".into();
+        from.secrets.push(SecretBlock {
+            id: Uuid::new_v4(),
+            text: "Hidden".into(),
+            revealed: true,
+        });
+        let mut book = Book::default();
+        let first = note("Pier");
+        let second = note("Ferry");
+        let mut foreign = note("Hidden");
+        foreign.author = Some(Uuid::new_v4());
+        from.links = vec![second.id, first.id, foreign.id, second.id, Uuid::new_v4()];
+        book.items.extend([first, second, foreign]);
+        book.discussions.entry(from.id).or_default().total = 3;
+        let route = Route {
+            from: Journal,
+            to: Journal,
+        };
+        let plan = Plan::new(&from, route, &book);
+        assert_eq!(plan.link_titles(&book), ["Ferry", "Pier"]);
+        assert_eq!(plan.category(), plan.copy().expect("copy").category);
+        let summary = plan.summary();
+        assert!(summary.contains(&format!("{} 0/3", tr("Discussion"))));
+        assert!(summary.contains(&format!("{} 0/1", tr("Secret block"))));
+        assert!(!summary.contains("Hidden"));
+        let export = Plan::new(
+            &from,
+            Route {
+                from: Journal,
+                to: LegendKeeper,
+            },
+            &book,
+        );
+        assert!(export.link_titles(&book).is_empty());
+        from.author = Some(Uuid::new_v4());
+        let server = Plan::new(&from, route, &book);
+        assert_eq!(server.category(), "Lore");
+        assert_eq!(server.category(), server.copy().expect("private").category);
+        assert!(server.link_titles(&book).is_empty());
+        assert!(!server.summary().contains(tr("Discussion")));
+        assert!(!server.summary().contains(tr("Secret block")));
     }
 
     #[test]
