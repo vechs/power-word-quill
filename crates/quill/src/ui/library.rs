@@ -579,6 +579,7 @@ impl Desktop {
                     b.tool_access.remove(&id);
                     b.discussions.remove(&id);
                     b.claims.remove(&id);
+                    b.forget_graph_center(id);
                 })
                 .is_err()
             {

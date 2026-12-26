@@ -2,6 +2,7 @@
 use super::*;
 mod calendar;
 mod graph;
+mod network;
 use chrono::{DateTime, Local, NaiveDate, NaiveTime};
 pub(super) use graph::GraphView;
 
@@ -21,6 +22,8 @@ pub(super) struct State {
     tab: Tab,
     focus: Option<Uuid>,
     graph: GraphView,
+    saved_open: bool,
+    trail: Vec<(Uuid, GraphView, usize)>,
     filters: bool,
     search: Option<(Field, Subscription)>,
     pages: [usize; 5],
@@ -454,18 +457,32 @@ impl Desktop {
             let ring = Slice::new(
                 &neighbors,
                 state.pages[0],
-                if view.expanded { 4 } else { 8 },
+                if view.depth() > 0 {
+                    12
+                } else if view.expanded {
+                    4
+                } else {
+                    8
+                },
             );
-            let (visible, layout) = view.layout(&links, center, ring.items);
-            if view.expanded {
-                stage = stage.min_w(px(935.)).min_h(px(770.));
-            }
+            let mut truncated = false;
+            let (visible, layout) = if view.depth() > 0 {
+                let layers = network::Network::build(view, &links, center, ring.items);
+                stage = stage.min_w(px(layers.width)).min_h(px(layers.height));
+                truncated = layers.truncated;
+                (layers.nodes, layers.positions)
+            } else {
+                if view.expanded {
+                    stage = stage.min_w(px(935.)).min_h(px(770.));
+                }
+                view.layout(&links, center, ring.items)
+            };
             stage = stage.child(graph_canvas(&visible, &layout, view)).children(
                 visible
                     .iter()
                     .zip(layout)
                     .enumerate()
-                    .map(|(index, (item, pos))| graph_node(item, index, pos, cx)),
+                    .map(|(index, (item, pos))| graph_node(item, center.id, index, pos, cx)),
             );
             let initial = self.materials.selected[1].and_then(|(remote, id)| {
                 (!remote && choices.iter().any(|m| m.id == id)).then_some(id)
@@ -483,13 +500,20 @@ impl Desktop {
                     ),
                 )
                 .child(self.knowledge_tools_button(cx))
-                .child(ring.pager(0, cx));
+                .when(view.depth() == 0, |s| s.child(ring.pager(0, cx)));
             let key = center.key();
             let mut inspector = sidebar(SharedString::from(format!("graph-details-{}", center.id)))
                 .child(collection_badge(center, collection_name(center)))
                 .child(display_heading(center.title.clone()))
                 .child(summary(center))
                 .child(self.graph_filters(center.id, cx))
+                .when(truncated, |s| {
+                    s.child(
+                        label(tr("Showing 64 entries. Select a node to explore further."))
+                            .whitespace_normal(),
+                    )
+                })
+                .when(view.depth() > 0, |s| s.child(ring.pager(0, cx)))
                 .child(view::row().child(read_action(key, cx)).when(
                     center.kind == Kind::Knowledge,
                     |r| {
@@ -573,7 +597,13 @@ impl Desktop {
                         .child(page.pager(column, cx));
                 }
             }
-            pane = pane.child(graph_stage(stage, footer)).child(inspector);
+            pane = pane
+                .child(graph_stage(
+                    stage,
+                    footer,
+                    format!("graph-{}-{}-{}", center.id, view.depth(), ring.number),
+                ))
+                .child(inspector);
         } else {
             let msg = if query.is_empty() {
                 tr("Link a private note or journal entry to start a graph.")
@@ -592,6 +622,7 @@ impl Desktop {
             pane = pane.child(graph_stage(
                 stage,
                 footer.child(self.knowledge_tools_button(cx)),
+                "empty-graph".into(),
             ));
         }
         pane.into_any_element()
@@ -960,9 +991,9 @@ fn link_chip(item: &Material, column: usize, cx: &Context<Desktop>) -> Stateful<
         }))
 }
 
-fn graph_stage(stage: Div, footer: Div) -> Stateful<Div> {
+fn graph_stage(stage: Div, footer: Div, id: String) -> Stateful<Div> {
     div()
-        .id("knowledge-graph")
+        .id(SharedString::from(id))
         .overflow_scroll()
         .flex_1()
         .min_w_0()
@@ -1023,6 +1054,7 @@ fn graph_layout(count: usize) -> Vec<Position> {
 
 fn graph_node(
     item: &Material,
+    from: Uuid,
     index: usize,
     pos: Position,
     cx: &Context<Desktop>,
@@ -1064,7 +1096,7 @@ fn graph_node(
             if center {
                 app.knowledge_read(key, cx);
             } else {
-                app.materials.explore.center(key.1);
+                app.materials.explore.follow(from, key.1);
                 cx.notify();
             }
         }))
@@ -1119,10 +1151,30 @@ fn graph_canvas(
                 } else {
                     PathBuilder::stroke(px(1.3)).dash_array(&[px(5.), px(5.)])
                 };
-                line.move_to(at(
-                    a.x * width + ux * inset(a),
-                    a.y * height + uy * inset(a),
-                ));
+                let (x, y, ux, uy) = if view.depth() > 0 && a.x != b.x {
+                    let sign = dx.signum();
+                    let x0 = (a.x + sign * a.width * 0.5) * width;
+                    let x = (b.x - sign * b.width * 0.5) * width - sign * 2.;
+                    let y = b.y * height;
+                    line.move_to(at(x0, a.y * height));
+                    if dx.abs() > a.width * width * 2. {
+                        let bridge = 82. + (a.x * 12.).round();
+                        line.line_to(at(x0 + sign * 16., a.y * height));
+                        line.line_to(at(x0 + sign * 16., bridge));
+                        line.line_to(at(x - sign * 18., bridge));
+                        line.line_to(at(x - sign * 18., y));
+                    } else {
+                        line.line_to(at(x0 + sign * 10., a.y * height));
+                        line.line_to(at(x - sign * 12., y));
+                    }
+                    (x, y, sign, 0.)
+                } else {
+                    line.move_to(at(
+                        a.x * width + ux * inset(a),
+                        a.y * height + uy * inset(a),
+                    ));
+                    (x, y, ux, uy)
+                };
                 line.line_to(at(x, y));
                 if let Ok(path) = line.build() {
                     let tint = if outbound {

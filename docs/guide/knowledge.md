@@ -103,11 +103,15 @@ Choose the arrow below a card to stage its next step, review and save. You can a
 
 In a private draft, click **Link ▾** beside a linked entry. Choose **Member of**, **Leads**, **Owns**, **Appears in**, **Investigates** or **Depends on**. Read the relationship from the draft towards its target. For example, link a character to a faction using **Member of**. Use **Depends on** for a quest that needs another quest first. PWQ checks for circular prerequisites when saving, leaving ordinary two-way links available.
 
-Open **Graph** to follow incoming and outgoing links. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
+Open **Graph** to follow incoming and outgoing links. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The default graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
 
 On desktop, **Relationships** filters by direction and type. Choose **Outgoing → Depends on** to see prerequisites, or **Incoming → Depends on** for what they unlock. **Two hops** draws up to four direct neighbours per page and up to three additional neighbours through each of those. Select a neighbour to explore its connections in full.
 
-**Save view** remembers one centre, set of filters and layout per campaign on this device. **Restore view** brings these choices back against the current records. Saving again replaces the previous view.
+Choose **Layers** for a scrollable diagram. Adjust the depth from one to eight links and use the percentage controls to widen or narrow the cards. **Outgoing** with **Depends on** traces prerequisites, with each step to the right. Choose **Incoming** to trace what the central entry unlocks. Arrows always point from an entry to the one it references.
+
+Page through direct neighbours twelve at a time. Each diagram shows up to 64 entries. Choose any neighbour to continue exploring from there, then use **Back** to retrace your steps.
+
+**Save view** keeps the centre, direction, relationship filter, layout, page and scale on this device for the current campaign. Open **Saved views** to switch between diagrams using the latest entries. Removing a view leaves the entries untouched.
 
 [![Graph centred on the Hollow Beacon with its sources and incoming links](../images/knowledge-graph.png)](../images/knowledge-graph.png)
 

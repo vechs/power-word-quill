@@ -353,6 +353,8 @@ pub(super) struct Book {
     pub items: Vec<Material>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_view: Option<(Uuid, explore::GraphView)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub graph_views: Vec<(Uuid, explore::GraphView, usize)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tool_access: BTreeMap<Uuid, ToolAccess>,
     // Private annotations never form part of a share, draft, or copied item.
