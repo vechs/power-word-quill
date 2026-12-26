@@ -77,3 +77,7 @@ The desktop package is `power-word-quill`. Its portable library is `quill_core`,
 The five root workspace crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop, browser editor, sync library and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
 
 [Signing on macOS](signing.md) · [Run tests](testing.md) · [Release process](release.md) · [Maintain this site](docs.md)
+
+### Check translated labels
+
+Use the same English key in the desktop and phone code. Edit the seven JSON files in `crates/quill/locales` together. Run `python3 tests/build/test_translations.py` to check literal `tr("…")` calls, duplicate keys and missing translations. Dynamic labels still need specific tests. The desktop Rust catalogue tests also check placeholder names.

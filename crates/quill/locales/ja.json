@@ -2148,5 +2148,9 @@
   "Start a separate draft": "別の下書きを作成",
   "Keep the original readers and discussion by starting a private draft with just the title and text.": "タイトルと本文だけで非公開の下書きを作成すると、元の読者と議論を維持できます。",
   "Concepts": "概念",
-  "Choose an English concept to add these words and phrases to your search.": "英語の概念を選択すると、関連する単語やフレーズが検索に追加されます。"
+  "Choose an English concept to add these words and phrases to your search.": "英語の概念を選択すると、関連する単語やフレーズが検索に追加されます。",
+  "This entry changed. Review the current version.": "この項目は変更されました。現在のバージョンを確認してください。",
+  "Clear": "クリア",
+  "Choose image": "画像を選択",
+  "Share copy": "コピーを共有"
 }
