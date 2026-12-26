@@ -114,6 +114,8 @@ pub(super) struct Material {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_end: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<i64>,
     pub png: Option<String>,
     #[serde(default)]
@@ -158,6 +160,7 @@ impl Material {
             secrets: vec![],
             sources: vec![],
             event_date: None,
+            event_end: None,
             created: Some(chrono::Utc::now().timestamp()),
             png: None,
             has_image: false,
@@ -173,9 +176,26 @@ impl Material {
         (self.author.is_some(), self.id)
     }
 
+    pub fn valid_range(&self) -> bool {
+        self.event_end.as_deref().is_none_or(|end| {
+            quill_sync::knowledge::valid_date(end)
+                && self.event_date.as_deref().is_some_and(|start| start <= end)
+        })
+    }
+
+    pub fn date_range(&self) -> Option<String> {
+        let start = self.event_date.as_ref()?;
+        Some(
+            self.event_end
+                .as_ref()
+                .map_or_else(|| start.clone(), |end| format!("{start} → {end}")),
+        )
+    }
+
     pub fn valid(&self) -> bool {
         !self.title.trim().is_empty()
             && self.title.len() <= 240
+            && self.valid_range()
             && self.profile.valid()
             && self.tags.len() <= 32
             && self
@@ -244,6 +264,8 @@ impl Material {
             self.related.clear();
             self.relations.clear();
             self.profile = profile::Profile::default();
+            self.event_date = None;
+            self.event_end = None;
             self.source_version = None;
             self.version = 0;
             self.changed_at = None;

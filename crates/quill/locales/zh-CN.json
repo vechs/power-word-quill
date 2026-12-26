@@ -1673,5 +1673,19 @@
   "Speaker audio": "扬声器音频",
   "Legacy mixed audio": "旧版混合音频",
   "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "停止传输会保留服务器已有的副本。正在进行的请求可能会完成。",
-  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "工作区成员可以阅读所选会话，包括对话、姓名、标签、Foundry 事件、高亮和参考资料标题。"
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "工作区成员可以阅读所选会话，包括对话、姓名、标签、Foundry 事件、高亮和参考资料标题。",
+  "Mon": "一",
+  "Tue": "二",
+  "Wed": "三",
+  "Thu": "四",
+  "Fri": "五",
+  "Sat": "六",
+  "Sun": "日",
+  "In-world dates": "世界内日期",
+  "Recording dates": "录音日期",
+  "Calendar": "日历",
+  "No dates to display.": "没有可显示的日期。",
+  "New linked event": "新建关联事件",
+  "End date (YYYY-MM-DD, optional)": "结束日期（YYYY-MM-DD，可选）",
+  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "请使用 YYYY-MM-DD 格式，结束日期不能早于开始日期。"
 }

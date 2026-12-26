@@ -140,6 +140,7 @@ impl Snapshot {
             item.profile = profile::Profile::default();
             item.sources.clear();
             item.event_date = None;
+            item.event_end = None;
             item.created = None;
             item.digest = None;
         }

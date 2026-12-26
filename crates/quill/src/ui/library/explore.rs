@@ -1,5 +1,6 @@
 //! Campaign-wide navigation and shared session tools.
 use super::*;
+mod calendar;
 mod graph;
 use chrono::{DateTime, Local, NaiveDate, NaiveTime};
 pub(super) use graph::GraphView;
@@ -26,6 +27,7 @@ pub(super) struct State {
     tools: bool,
     newest_first: bool,
     moment: Option<Key>,
+    calendar: calendar::Calendar,
 }
 
 impl State {
@@ -338,6 +340,7 @@ impl Desktop {
                 m.explore.pages.fill(0);
                 m.explore.focus = None;
                 m.explore.moment = None;
+                m.explore.calendar.reset();
                 m.board.reset_pages();
                 m.confirm = None;
                 cx.notify();
@@ -617,25 +620,35 @@ impl Desktop {
                 (item.kind == Kind::Knowledge || item.author.is_none() && linked.contains(&item.id))
                     && item.matches(&query)
             })
-            .map(|item| {
-                let source = item.line.and_then(|id| {
-                    let data = self.transcript.as_ref()?;
-                    let header = data.header(*self.timeline.by_id.get(&id)?)?;
-                    (item.session == Some(header.session)
-                        && header.id == id
-                        && !data.binned.contains(&id))
-                    .then_some(header.time)
-                });
-                (Moment::new(item, source), item)
+            .filter_map(|item| {
+                let source = item
+                    .session
+                    .zip(item.line)
+                    .into_iter()
+                    .chain(item.sources.iter().filter_map(|s| match s.target {
+                        SourceTarget::Passage { session, line, .. } => Some((session, line)),
+                        _ => None,
+                    }))
+                    .find_map(|(session, id)| {
+                        let data = self.transcript.as_ref()?;
+                        let header = data.header(*self.timeline.by_id.get(&id)?)?;
+                        (session == header.session && header.id == id && !data.binned.contains(&id))
+                            .then_some(header.time)
+                    });
+                state.calendar.project(item, source).map(|m| (m, item))
             })
             .collect::<Vec<_>>();
         order_events(&mut events, state.newest_first);
+        let calendar = state.calendar.render(&mut events, cx);
         let page = Slice::new(&events, state.pages[3], 60);
         let first = page.items.first();
-        let month = first.and_then(|(m, _)| m.day).map_or_else(
-            || tr("Timeline").to_owned(),
-            |d| d.format("%B %Y").to_string(),
-        );
+        let month = first
+            .filter(|_| !state.calendar.open)
+            .and_then(|(m, _)| m.day)
+            .map_or_else(
+                || tr("Timeline").to_owned(),
+                |d| d.format("%B %Y").to_string(),
+            );
         let title = self
             .current_campaign()
             .map_or_else(|| month.clone(), |c| format!("{month} · {}", c.name));
@@ -674,7 +687,8 @@ impl Desktop {
                             cx,
                         ),
                     ),
-            );
+            )
+            .child(calendar);
         if events.is_empty() {
             return list
                 .child(label(if query.is_empty() {
@@ -697,6 +711,9 @@ impl Desktop {
                 .text_right()
                 .pt_4()
                 .child(heading_style().text_size(px(16.)).child(day))
+                .when_some(moment.end, |el, end| {
+                    el.child(label(format!("→ {end}")).text_color(tint))
+                })
                 .child(label(moment.label))
                 .when_some(moment.time, |d, time| d.child(label(time.to_string())));
             let rail = div()
@@ -706,7 +723,16 @@ impl Desktop {
                 .flex()
                 .flex_col()
                 .items_center()
-                .child(div().absolute().h_full().w(px(1.)).bg(color(BORDER)))
+                .child(
+                    div()
+                        .absolute()
+                        .h_full()
+                        .w(px(1.))
+                        .bg(color(BORDER))
+                        .when(moment.end.is_some(), |bar| {
+                            bar.w(px(4.)).rounded_full().bg(tint)
+                        }),
+                )
                 .child(
                     div()
                         .mt(px(17.))
@@ -766,6 +792,7 @@ impl Desktop {
                 .child(display_heading(item.title.clone()))
                 .child(summary(item));
             if !key.0 {
+                inspector = inspector.child(self.linked_event(item, cx));
                 let (incoming, outgoing) = links.neighbors(item.id);
                 let related = distinct_neighbors(&incoming, &outgoing);
                 if !related.is_empty() {
@@ -1249,37 +1276,26 @@ impl<'a> Links<'a> {
 
 struct Moment {
     day: Option<NaiveDate>,
+    end: Option<NaiveDate>,
     time: Option<NaiveTime>,
     label: &'static str,
 }
 impl Moment {
     fn new(item: &Material, source: Option<f64>) -> Self {
-        if let Some(date) = item
-            .event_date
-            .as_deref()
-            .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
-        {
-            Self {
-                day: Some(date),
-                time: None,
-                label: tr("Event date"),
-            }
-        } else if let Some(t) = source.filter(|t| t.is_finite()) {
-            Self {
-                day: Some(store::day(t)),
-                time: NaiveTime::parse_from_str(&store::clock(t), "%H:%M:%S").ok(),
-                label: tr("Source transcript"),
-            }
+        if let Some(moment) = Self::story(item).or_else(|| source.and_then(Self::recording)) {
+            moment
         } else if let Some(t) = item.created.and_then(|s| DateTime::from_timestamp(s, 0)) {
             let local = t.with_timezone(&Local);
             Self {
                 day: Some(local.date_naive()),
+                end: None,
                 time: Some(local.time()),
                 label: tr("Created"),
             }
         } else {
             Self {
                 day: None,
+                end: None,
                 time: None,
                 label: tr("Undated"),
             }

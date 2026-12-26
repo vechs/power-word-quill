@@ -856,11 +856,27 @@ impl Desktop {
         }
         if !online {
             page = page
-                .child(input(
-                    "event-date",
-                    &edit.date,
-                    tr("Event date (YYYY-MM-DD, optional)"),
-                ))
+                .child(
+                    row()
+                        .child(
+                            input(
+                                "event-date",
+                                &edit.date,
+                                tr("Event date (YYYY-MM-DD, optional)"),
+                            )
+                            .flex_1()
+                            .min_w(px(156.)),
+                        )
+                        .child(
+                            input(
+                                "event-end",
+                                &edit.end,
+                                tr("End date (YYYY-MM-DD, optional)"),
+                            )
+                            .flex_1()
+                            .min_w(px(156.)),
+                        ),
+                )
                 .when_some(self.material_links(item, 0, true, cx), |v, links| {
                     v.child(links)
                 });

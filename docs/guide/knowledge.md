@@ -93,6 +93,12 @@ On desktop, **Relationships** filters by direction and type. Choose **Outgoing â
 
 ### Put events in order
 
+On desktop, enter an optional **End date** alongside the event date to cover multiple days. Both dates use the Gregorian calendar. Select **In-world dates** for just the story or **Recording dates** for the first available cited transcript time. Neither of these filters fills missing dates with the day you wrote the entry.
+
+Choose **Calendar** for a monthly view. A multi-day event counts on each day it spans. Previous and Next skip months with no matching entries. Choose a numbered day to filter to its events. Choose it again to see the whole month. Toggle Calendar off to return to the entire timeline.
+
+In the inspector for a private entry, use **New linked event** to start a related event draft. When you pick a day in **In-world dates**, the draft starts on that day. Review and save to add it to the timeline.
+
 Open **Timeline** and choose **Oldest first** or **Newest first**. The event date takes precedence, followed by the cited transcript time and then the local creation date. Entries without any of these appear under **Undated**. Select a card to inspect the event and its connections, or double-click to read it.
 
 [![Timeline showing events in October with a selected entry and related subjects](../images/knowledge-timeline.png)](../images/knowledge-timeline.png)

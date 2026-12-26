@@ -30,6 +30,7 @@ impl Material {
     fn copy_text(&self, kind: Kind) -> Material {
         let mut copy = Material::new(kind, self.title.clone(), self.text.clone());
         copy.event_date.clone_from(&self.event_date);
+        copy.event_end.clone_from(&self.event_end);
         copy.line = self.line;
         copy.session = self.session;
         copy.time.clone_from(&self.time);
@@ -405,10 +406,10 @@ impl Desktop {
         }
         let mut links = row();
         let mut any = false;
-        if let Some(date) = &item.event_date
+        if let Some(date) = item.date_range()
             && !editing
         {
-            links = links.child(label(date.clone()));
+            links = links.child(label(date));
             any = true;
         }
         for (i, id) in item.links.iter().copied().enumerate() {

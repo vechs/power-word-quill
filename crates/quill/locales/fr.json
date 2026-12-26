@@ -1673,5 +1673,19 @@
   "Speaker audio": "Audio des haut-parleurs",
   "Legacy mixed audio": "Ancien mixage audio",
   "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "L’arrêt conserve les copies existantes sur le serveur. Une requête en cours peut se terminer.",
-  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "Les membres peuvent lire les sessions sélectionnées, notamment les dialogues, noms, étiquettes, événements Foundry, surlignages et titres des références."
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "Les membres peuvent lire les sessions sélectionnées, notamment les dialogues, noms, étiquettes, événements Foundry, surlignages et titres des références.",
+  "Mon": "Lun",
+  "Tue": "Mar",
+  "Wed": "Mer",
+  "Thu": "Jeu",
+  "Fri": "Ven",
+  "Sat": "Sam",
+  "Sun": "Dim",
+  "In-world dates": "Dates en jeu",
+  "Recording dates": "Dates d’enregistrement",
+  "Calendar": "Calendrier",
+  "No dates to display.": "Aucune date à afficher.",
+  "New linked event": "Nouvel événement lié",
+  "End date (YYYY-MM-DD, optional)": "Date de fin (AAAA-MM-JJ, facultative)",
+  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "Utilisez AAAA-MM-JJ pour les deux dates. La fin ne peut pas précéder le début."
 }

@@ -1673,5 +1673,19 @@
   "Speaker audio": "スピーカー音声",
   "Legacy mixed audio": "旧形式のミックス音声",
   "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "転送を停止してもサーバーの既存のコピーは残ります。処理中のリクエストは完了する場合があります。",
-  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "ワークスペースのメンバーは選択されたセッションの会話、名前、タグ、Foundry イベント、ハイライト、資料名を閲覧できます。"
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "ワークスペースのメンバーは選択されたセッションの会話、名前、タグ、Foundry イベント、ハイライト、資料名を閲覧できます。",
+  "Mon": "月",
+  "Tue": "火",
+  "Wed": "水",
+  "Thu": "木",
+  "Fri": "金",
+  "Sat": "土",
+  "Sun": "日",
+  "In-world dates": "作中の日付",
+  "Recording dates": "録音日",
+  "Calendar": "カレンダー",
+  "No dates to display.": "表示する日付がありません。",
+  "New linked event": "リンクしたイベントを新規作成",
+  "End date (YYYY-MM-DD, optional)": "終了日（YYYY-MM-DD、任意）",
+  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "両方の日付をYYYY-MM-DDで入力してください。終了日は開始日以降にしてください。"
 }

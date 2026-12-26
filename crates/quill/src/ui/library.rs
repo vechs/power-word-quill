@@ -31,6 +31,7 @@ struct Editor {
     title: Field,
     body: Field,
     date: Field,
+    end: Field,
     tags: Field,
     aliases: Field,
     fields: Field,
@@ -38,7 +39,7 @@ struct Editor {
     relation: Option<Uuid>,
     secrets: Vec<(Uuid, Field, Subscription)>,
     preview: bool,
-    _changes: [Subscription; 6],
+    _changes: [Subscription; 7],
     dirty: bool,
     timer: Option<Task<()>>,
     suggestions: Option<Vec<Uuid>>,
@@ -149,6 +150,8 @@ impl Materials {
             .collect();
         let raw = edit.date.read(cx).as_str().trim();
         item.event_date = (!raw.is_empty()).then(|| raw.to_owned());
+        let raw = edit.end.read(cx).as_str().trim();
+        item.event_end = (!raw.is_empty()).then(|| raw.to_owned());
         Some(item)
     }
     fn save_draft(&mut self, item: Option<Material>, slot: usize) -> StorageResult<()> {
@@ -290,6 +293,7 @@ impl Desktop {
         let title = field(item.title.clone(), cx);
         let body = field(item.text.clone(), cx);
         let date = field(item.event_date.clone().unwrap_or_default(), cx);
+        let end = field(item.event_end.clone().unwrap_or_default(), cx);
         let search = field("", cx);
         let subscription = cx.subscribe(&search, |app, _, _: &TextChanged, cx| {
             if let Some(e) = &mut app.materials.edit {
@@ -306,7 +310,7 @@ impl Desktop {
             .iter()
             .map(|s| notebook::secret_field(s.id, &s.text, cx))
             .collect();
-        let changes = [&title, &body, &date, &tags, &aliases, &fields].map(|f| {
+        let changes = [&title, &body, &date, &end, &tags, &aliases, &fields].map(|f| {
             cx.subscribe(f, |app, _, _: &TextChanged, cx| {
                 if let Some(edit) = &mut app.materials.edit {
                     edit.link_scan = None;
@@ -320,6 +324,7 @@ impl Desktop {
             title,
             body,
             date,
+            end,
             search,
             _search: subscription,
             source_tab: sources::Tab::default(),
@@ -398,6 +403,13 @@ impl Desktop {
                 self.error = Some(
                     tr("This dependency would form a cycle. Choose a different relationship.")
                         .into(),
+                );
+                cx.notify();
+                return;
+            }
+            if !item.valid_range() {
+                self.error = Some(
+                    tr("Use YYYY-MM-DD for both dates. The end cannot precede the start.").into(),
                 );
                 cx.notify();
                 return;
