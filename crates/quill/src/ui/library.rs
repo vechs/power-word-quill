@@ -18,7 +18,9 @@ use quill_sync::material_protocol::SecretBlock;
 mod preview;
 mod profile;
 mod publication;
+mod relationships;
 mod remote;
+use relationships::Relation;
 mod sources;
 mod view;
 use model::*;
@@ -33,6 +35,7 @@ struct Editor {
     aliases: Field,
     fields: Field,
     details: bool,
+    relation: Option<Uuid>,
     secrets: Vec<(Uuid, Field, Subscription)>,
     preview: bool,
     _changes: [Subscription; 6],
@@ -324,6 +327,7 @@ impl Desktop {
             aliases,
             fields,
             details,
+            relation: None,
             secrets,
             preview: false,
             _changes: changes,
@@ -390,6 +394,14 @@ impl Desktop {
             return;
         };
         let result = if save {
+            if item.circular(&m.book.items) {
+                self.error = Some(
+                    tr("This dependency would form a cycle. Choose a different relationship.")
+                        .into(),
+                );
+                cx.notify();
+                return;
+            }
             if !item.profile.valid() {
                 self.error = Some(tr("Use up to 32 short aliases and one name: value per line in Private details (16 KB max).").into());
                 cx.notify();

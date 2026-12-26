@@ -1638,5 +1638,20 @@
   "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "共享笔记会显示在同步的会话和 Markdown 中。ZIP 备份包含两种笔记。",
   "Copy to shared note": "复制到共享笔记",
   "Add shared note": "添加共享笔记",
-  "Save both notes": "保存两种笔记"
+  "Save both notes": "保存两种笔记",
+  "Member of": "所属",
+  "Leads": "领导",
+  "Owns": "拥有",
+  "Appears in": "出现于",
+  "Investigates": "调查",
+  "Depends on": "依赖于",
+  "This dependency would form a cycle. Choose a different relationship.": "此依赖将形成循环。请选择其他关系。",
+  "Both directions": "双向",
+  "Incoming": "传入",
+  "Outgoing": "传出",
+  "Two hops": "两层链接",
+  "Save view": "保存视图",
+  "Restore view": "恢复视图",
+  "Graph view saved.": "已保存图谱视图。",
+  "Could not save graph view.": "无法保存图谱视图。"
 }

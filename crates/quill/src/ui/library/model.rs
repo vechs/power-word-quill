@@ -99,6 +99,8 @@ pub(super) struct Material {
     pub digest: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub relations: BTreeMap<Uuid, Relation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "profile::Profile::empty")]
@@ -149,6 +151,7 @@ impl Material {
             source_version: None,
             digest: None,
             links: vec![],
+            relations: BTreeMap::new(),
             tags: vec![],
             profile: profile::Profile::default(),
             related: vec![],
@@ -239,6 +242,7 @@ impl Material {
             self.id = Uuid::new_v4();
             self.secrets.clear();
             self.related.clear();
+            self.relations.clear();
             self.profile = profile::Profile::default();
             self.source_version = None;
             self.version = 0;
@@ -287,6 +291,8 @@ impl Material {
 pub(super) struct Book {
     generation: u64,
     pub items: Vec<Material>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_view: Option<(Uuid, explore::GraphView)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tool_access: BTreeMap<Uuid, ToolAccess>,
     // Private annotations never form part of a share, draft, or copied item.

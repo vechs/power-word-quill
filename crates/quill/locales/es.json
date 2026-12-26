@@ -1638,5 +1638,20 @@
   "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "Las notas compartidas aparecen en las sesiones sincronizadas y en Markdown. Las copias ZIP incluyen ambas notas.",
   "Copy to shared note": "Copiar a la nota compartida",
   "Add shared note": "Añadir nota compartida",
-  "Save both notes": "Guardar ambas notas"
+  "Save both notes": "Guardar ambas notas",
+  "Member of": "Miembro de",
+  "Leads": "Dirige",
+  "Owns": "Posee",
+  "Appears in": "Aparece en",
+  "Investigates": "Investiga",
+  "Depends on": "Depende de",
+  "This dependency would form a cycle. Choose a different relationship.": "Esta dependencia formaría un ciclo. Elige otra relación.",
+  "Both directions": "Ambas direcciones",
+  "Incoming": "Entrantes",
+  "Outgoing": "Salientes",
+  "Two hops": "Dos saltos",
+  "Save view": "Guardar vista",
+  "Restore view": "Restaurar vista",
+  "Graph view saved.": "Vista de grafo guardada.",
+  "Could not save graph view.": "No se pudo guardar la vista del grafo."
 }

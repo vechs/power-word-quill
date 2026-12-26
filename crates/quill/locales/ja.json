@@ -1638,5 +1638,20 @@
   "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "共有メモは同期セッションと Markdown に表示されます。ZIP バックアップには両方のメモが含まれます。",
   "Copy to shared note": "共有メモにコピー",
   "Add shared note": "共有メモを追加",
-  "Save both notes": "両方のメモを保存"
+  "Save both notes": "両方のメモを保存",
+  "Member of": "所属",
+  "Leads": "率いる",
+  "Owns": "所有",
+  "Appears in": "登場先",
+  "Investigates": "調査対象",
+  "Depends on": "前提条件",
+  "This dependency would form a cycle. Choose a different relationship.": "依存関係が循環します。別の関係を選んでください。",
+  "Both directions": "双方向",
+  "Incoming": "入力",
+  "Outgoing": "出力",
+  "Two hops": "2段階",
+  "Save view": "表示を保存",
+  "Restore view": "表示を復元",
+  "Graph view saved.": "グラフ表示を保存しました。",
+  "Could not save graph view.": "グラフ表示を保存できませんでした。"
 }

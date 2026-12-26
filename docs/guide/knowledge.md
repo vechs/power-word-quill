@@ -81,7 +81,13 @@ In a local draft, open **Link sources**. Cite a transcript line or link private 
 
 ### Explore connections
 
+In a private draft, click **Link ▾** beside a linked entry. Choose **Member of**, **Leads**, **Owns**, **Appears in**, **Investigates** or **Depends on**. Read the relationship from the draft towards its target. For example, link a character to a faction using **Member of**. Use **Depends on** for a quest that needs another quest first. PWQ checks for circular prerequisites when saving, leaving ordinary two-way links available.
+
 Open **Graph** to follow incoming and outgoing links. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
+
+On desktop, **Relationships** filters by direction and type. Choose **Outgoing → Depends on** to see prerequisites, or **Incoming → Depends on** for what they unlock. **Two hops** draws up to four direct neighbours per page and up to three additional neighbours through each of those. Select a neighbour to explore its connections in full.
+
+**Save view** remembers one centre, set of filters and layout per campaign on this device. **Restore view** brings these choices back against the current records. Saving again replaces the previous view.
 
 [![Graph centred on the Hollow Beacon with its sources and incoming links](../images/knowledge-graph.png)](../images/knowledge-graph.png)
 

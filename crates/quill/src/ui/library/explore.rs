@@ -1,6 +1,8 @@
 //! Campaign-wide navigation and shared session tools.
 use super::*;
+mod graph;
 use chrono::{DateTime, Local, NaiveDate, NaiveTime};
+pub(super) use graph::GraphView;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Tab {
@@ -17,6 +19,8 @@ enum Tab {
 pub(super) struct State {
     tab: Tab,
     focus: Option<Uuid>,
+    graph: GraphView,
+    filters: bool,
     search: Option<(Field, Subscription)>,
     pages: [usize; 5],
     tools: bool,
@@ -435,14 +439,19 @@ impl Desktop {
             })
             .or_else(|| choices.first().copied())
         {
-            let (incoming, outgoing) = links.neighbors(center.id);
+            let view = state.graph;
+            let (incoming, outgoing) = view.neighbors(&links, center);
             let neighbors = distinct_neighbors(&incoming, &outgoing);
-            let ring = Slice::new(&neighbors, state.pages[0], 8);
-            let visible = std::iter::once(center)
-                .chain(ring.items.iter().copied())
-                .collect::<Vec<_>>();
-            let layout = graph_layout(ring.items.len());
-            stage = stage.child(graph_canvas(&visible, &layout)).children(
+            let ring = Slice::new(
+                &neighbors,
+                state.pages[0],
+                if view.expanded { 4 } else { 8 },
+            );
+            let (visible, layout) = view.layout(&links, center, ring.items);
+            if view.expanded {
+                stage = stage.min_w(px(935.)).min_h(px(770.));
+            }
+            stage = stage.child(graph_canvas(&visible, &layout, view)).children(
                 visible
                     .iter()
                     .zip(layout)
@@ -471,6 +480,7 @@ impl Desktop {
                 .child(collection_badge(center, collection_name(center)))
                 .child(display_heading(center.title.clone()))
                 .child(summary(center))
+                .child(self.graph_filters(center.id, cx))
                 .child(view::row().child(read_action(key, cx)).when(
                     center.kind == Kind::Knowledge,
                     |r| {
@@ -508,7 +518,11 @@ impl Desktop {
                 inspector = inspector.child(
                     div()
                         .flex_none()
-                        .child(view::row().child(link_chip(item, 1, cx)))
+                        .child(
+                            view::row()
+                                .child(label(center.relation(item.id).label()))
+                                .child(link_chip(item, 1, cx)),
+                        )
                         .child(
                             label(format!(
                                 "{} · {}",
@@ -526,13 +540,11 @@ impl Desktop {
                     .child(divider())
                     .child(heading(tr("Linked from")))
                     .child(
-                        view::row().children(
-                            incoming
-                                .iter()
-                                .copied()
-                                .filter(on_ring)
-                                .map(|m| link_chip(m, 0, cx)),
-                        ),
+                        view::row().children(incoming.iter().copied().filter(on_ring).map(|m| {
+                            view::row()
+                                .child(link_chip(m, 0, cx))
+                                .child(label(m.relation(center.id).label()))
+                        })),
                     );
             }
             let shared = links.shared_evidence(center);
@@ -559,7 +571,7 @@ impl Desktop {
             } else {
                 tr("No matches")
             };
-            stage = stage.child(graph_canvas(&[], &[])).child(
+            stage = stage.child(graph_canvas(&[], &[], state.graph)).child(
                 div()
                     .absolute()
                     .size_full()
@@ -1025,12 +1037,19 @@ fn graph_node(
         }))
 }
 
-fn graph_canvas(visible: &[&Material], positions: &[Position]) -> impl IntoElement + use<> {
+fn graph_canvas(
+    visible: &[&Material],
+    positions: &[Position],
+    view: GraphView,
+) -> impl IntoElement + use<> {
     use gpui::{PathBuilder, point};
     let mut edges = vec![];
     for (from, source) in visible.iter().enumerate() {
         for (to, target) in visible.iter().enumerate() {
-            if from != to && source.links.contains(&target.id) {
+            if from != to
+                && source.links.contains(&target.id)
+                && view.draw(visible[0], source, target)
+            {
                 edges.push((positions[from], positions[to], from == 0, to == 0));
             }
         }

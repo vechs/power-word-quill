@@ -197,7 +197,11 @@ impl Desktop {
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 if let Some(e) = &mut app.materials.edit {
                                     if let Some(id) = link {
-                                        toggle(&mut e.item.links, id);
+                                        if e.item.links.contains(&id) {
+                                            e.item.unlink(id);
+                                        } else {
+                                            e.item.links.push(id);
+                                        }
                                     }
                                     if let Some(source) = source.clone() {
                                         toggle(&mut e.item.sources, source);
@@ -413,22 +417,30 @@ impl Desktop {
                 .materials
                 .find((false, id))
                 .map_or_else(|| tr("Source unavailable"), |m| &m.title);
+            let mut entry = row().gap_1();
+            if editing {
+                entry = entry.child(self.private_relation_picker(item, id, cx));
+            } else if item.relation(id) != Relation::Link {
+                entry = entry.child(label(item.relation(id).label()));
+            }
             links = links.child(
-                button(
-                    SharedString::from(format!("journal-link-{index}-{i}")),
-                    format!("{} {title}", if editing { "×" } else { "↗" }),
-                )
-                .truncate()
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    if editing {
-                        if let Some(e) = &mut app.materials.edit {
-                            e.item.links.retain(|x| *x != id);
-                            app.material_changed(cx);
+                entry.child(
+                    button(
+                        SharedString::from(format!("journal-link-{index}-{i}")),
+                        format!("{} {title}", if editing { "×" } else { "↗" }),
+                    )
+                    .truncate()
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if editing {
+                            if let Some(e) = &mut app.materials.edit {
+                                e.item.unlink(id);
+                                app.material_changed(cx);
+                            }
+                        } else {
+                            app.open_material_link((false, id), cx);
                         }
-                    } else {
-                        app.open_material_link((false, id), cx);
-                    }
-                })),
+                    })),
+                ),
             );
         }
         for (i, s) in item.sources.iter().enumerate() {
@@ -546,7 +558,7 @@ impl Desktop {
                 links = links.child(
                     button(
                         SharedString::from(format!("backlink-{index}-{}", other.id)),
-                        format!("↙ {}", other.title),
+                        format!("↙ {} · {}", other.title, other.relation(item.id).label()),
                     )
                     .truncate()
                     .on_click(cx.listener(move |app, _, _, cx| app.open_material_link(key, cx))),

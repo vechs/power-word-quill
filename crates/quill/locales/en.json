@@ -1638,5 +1638,20 @@
   "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.",
   "Copy to shared note": "Copy to shared note",
   "Add shared note": "Add shared note",
-  "Save both notes": "Save both notes"
+  "Save both notes": "Save both notes",
+  "Member of": "Member of",
+  "Leads": "Leads",
+  "Owns": "Owns",
+  "Appears in": "Appears in",
+  "Investigates": "Investigates",
+  "Depends on": "Depends on",
+  "This dependency would form a cycle. Choose a different relationship.": "This dependency would form a cycle. Choose a different relationship.",
+  "Both directions": "Both directions",
+  "Incoming": "Incoming",
+  "Outgoing": "Outgoing",
+  "Two hops": "Two hops",
+  "Save view": "Save view",
+  "Restore view": "Restore view",
+  "Graph view saved.": "Graph view saved.",
+  "Could not save graph view.": "Could not save graph view."
 }
