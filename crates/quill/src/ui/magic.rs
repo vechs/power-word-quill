@@ -97,17 +97,19 @@ impl Sequence {
 
 #[derive(Default)]
 struct Streak {
-    ones: u8,
+    face: u8,
+    repeats: u8,
     count: u8,
     last: Option<Instant>,
 }
 
 impl Streak {
     fn roll(&mut self, face: u8, now: Instant) -> bool {
-        self.ones = if face == 1 {
-            self.ones.saturating_add(1)
+        self.repeats = if self.face == face {
+            self.repeats.saturating_add(1)
         } else {
-            0
+            self.face = face;
+            1
         };
         if self
             .last
@@ -154,7 +156,7 @@ impl Magic {
         {
             self.taps = 0;
         }
-        self.taps += 1;
+        self.taps = self.taps.saturating_add(1);
         self.taps == 7 || self.active == Some(Spell::Quill)
     }
 
@@ -199,13 +201,11 @@ impl Magic {
     }
 
     fn cast(&mut self, mut spell: Spell, now: Instant) {
-        if matches!(spell, Spell::Visit(_)) {
-            if self.foundry || self.reduced {
-                return;
-            }
-            if spell == Spell::Visit(Visitor::Raven) {
-                self.accessory = (self.accessory + 1) % 3;
-            }
+        if self.foundry || (self.reduced && spell != Spell::Roll) {
+            return;
+        }
+        if spell == Spell::Visit(Visitor::Raven) {
+            self.accessory = (self.accessory + 1) % 3;
         }
         let previous = self.active;
         self.clear();
@@ -230,11 +230,42 @@ impl Magic {
             return;
         }
         if spell == Spell::Roll {
-            self.face = fastrand::u8(1..=20);
-            self.stolen = self.streak.roll(self.face, now);
+            self.local_roll(fastrand::u8(1..=20), now);
         }
         self.active = Some(spell);
         self.started = Some(now);
+    }
+
+    // Only the local die earns streaks. This is deliberately separate from
+    // start_face, which handles both single and queued remote results.
+    fn local_roll(&mut self, face: u8, now: Instant) {
+        self.face = face;
+        if self.reduced {
+            self.streak = Streak::default();
+            self.stolen = false;
+            return;
+        }
+        self.stolen = self.streak.roll(face, now);
+    }
+
+    fn triple(&self) -> bool {
+        !self.foundry && !self.reduced && self.streak.repeats == 3
+    }
+
+    fn motion(&mut self, reduced: bool) {
+        if self.reduced == reduced {
+            return;
+        }
+        self.reduced = reduced;
+        if reduced {
+            self.streak = Streak::default();
+            self.stolen = false;
+            if self.active != Some(Spell::Roll) {
+                self.clear();
+            }
+        }
+        // A change can replace an animation deadline with a single expiry.
+        self.timer = None;
     }
 
     pub(super) fn reset_input(&mut self) {
@@ -254,7 +285,7 @@ impl Magic {
     }
 
     pub(super) fn frame(&mut self, window: &Window, cx: &Context<Desktop>) {
-        self.reduced = cx.reduce_motion();
+        self.motion(cx.reduce_motion());
         let Some(start) = self.started else { return };
         self.elapsed = start.elapsed().as_secs_f32();
         let duration = match self.active {
@@ -284,6 +315,7 @@ impl Magic {
             return;
         }
         let moving_until = match self.active {
+            Some(Spell::Roll) if !self.stolen && self.triple() => 2.7,
             Some(Spell::Roll) if !self.stolen => match self.face {
                 1 => 1.22,
                 20 => 2.7,
@@ -312,14 +344,7 @@ impl Magic {
 
     pub(super) fn palette(&self, base: palette::Palette, light: bool) -> palette::Palette {
         match self.active {
-            Some(Spell::Disco) => base.disco(
-                if self.reduced {
-                    0.
-                } else {
-                    self.elapsed * 0.14
-                },
-                light,
-            ),
+            Some(Spell::Disco) => base.disco(self.elapsed * 0.14, light),
             Some(Spell::Arcade) => palette::Palette::arcade(light),
             _ => base,
         }
@@ -597,7 +622,7 @@ mod tests {
         assert_eq!(effect.face, 13);
         assert_eq!(effect.queued_faces, [(1, None), (20, style)]);
         assert!(!effect.stolen);
-        assert_eq!(effect.streak.ones, 0);
+        assert_eq!(effect.streak.repeats, 0);
         effect.clear();
         assert!(effect.queued_faces.is_empty());
         assert!(effect.die_style.is_none());
@@ -611,14 +636,66 @@ mod tests {
         for face in [1, 1, 1] {
             assert!(!streak.roll(face, now));
         }
-        assert_eq!(streak.ones, 3);
+        assert_eq!((streak.face, streak.repeats), (1, 3));
         assert!(!streak.roll(20, now));
-        assert_eq!(streak.ones, 0);
+        assert_eq!((streak.face, streak.repeats), (20, 1));
         assert!(streak.roll(7, now));
         for _ in 0..4 {
             assert!(!streak.roll(2, now));
         }
         assert!(!streak.roll(7, now + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn rare_triples_use_only_local_samples_and_preserve_queued_results() {
+        let now = Instant::now();
+        let mut m = Magic::default();
+        for face in [1, 8, 20] {
+            for n in 1..=4 {
+                m.local_roll(face, now);
+                assert_eq!(m.face, face);
+                assert_eq!(m.triple(), n == 3);
+                if n == 3 {
+                    m.foundry_roll(face, None);
+                    m.foundry_roll(19, None);
+                    m.cast(Spell::Roll, now);
+                    assert!(!m.triple());
+                    assert!(m.foundry);
+                    assert_eq!(m.face, face);
+                    assert_eq!(m.queued_faces, [(19, None)]);
+                    assert_eq!(m.streak.repeats, 3);
+                    m.clear();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reduced_motion_cancels_cosmetics_but_retains_static_die_results() {
+        let now = Instant::now();
+        let mut m = Magic::default();
+        for &(_, spell) in SPELLS {
+            if spell == Spell::Roll {
+                continue;
+            }
+            m.motion(false);
+            m.cast(spell, now);
+            m.motion(true);
+            m.cast(spell, now);
+            assert!(matches!(m.active, None | Some(Spell::Roll)));
+            assert!(m.timer.is_none());
+            m.clear();
+        }
+        m.cast(Spell::Roll, now);
+        assert!((1..=20).contains(&m.face));
+        assert_eq!(m.streak.repeats, 0);
+        m.motion(false);
+        m.foundry_roll(12, None);
+        m.foundry_roll(20, None);
+        m.motion(true);
+        assert_eq!(m.face, 12);
+        assert_eq!(m.queued_faces, [(20, None)]);
+        assert!(m.foundry && !m.stolen && !m.triple());
     }
 
     #[test]
@@ -652,9 +729,6 @@ mod tests {
                 magic.elapsed = 2.;
                 if spell == Spell::Disco {
                     assert_ne!(magic.palette(base, light), start);
-                    magic.reduced = true;
-                    assert_eq!(magic.palette(base, light), start);
-                    magic.reduced = false;
                 }
                 magic.cast(spell, Instant::now());
                 assert_eq!(magic.palette(base, light), base);

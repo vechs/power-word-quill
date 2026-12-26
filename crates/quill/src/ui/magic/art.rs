@@ -238,12 +238,8 @@ impl Magic {
                             .child(face.to_string()),
                     );
                 }
-                if failed {
-                    let fall = if self.reduced {
-                        1.
-                    } else {
-                        ((t - 0.72) * 2.).clamp(0., 1.)
-                    };
+                if failed && !self.reduced {
+                    let fall = ((t - 0.72) * 2.).clamp(0., 1.);
                     mark = mark
                         .child(
                             layer("crack.svg", BACKGROUND).with_transformation(
@@ -359,8 +355,14 @@ impl Magic {
                     "Rolling…".to_string()
                 } else if self.foundry {
                     format!("Foundry VTT  ·  d20  ·  {face}")
-                } else if self.streak.ones == 3 {
-                    "1  ·  Perhaps today is a good day to take notes instead.".to_string()
+                } else if self.reduced {
+                    format!("d20  ·  {face}")
+                } else if self.triple() {
+                    match face {
+                        1 => "1  ·  Perhaps today is a good day to take notes instead.".to_string(),
+                        20 => "20  ·  ★ ★ ★".to_string(),
+                        _ => format!("d20  ·  {face}  ·  ◆ ◆ ◆"),
+                    }
                 } else if face == 20 {
                     "20  ·  Critical success!".to_string()
                 } else if face == 1 {
@@ -370,26 +372,29 @@ impl Magic {
                 } else {
                     format!("d20  ·  {face}")
                 };
-                let age = if self.reduced { 0.35 } else { t - 0.72 };
+                let age = t - 0.72;
                 Some(
                     layer
                         .flex()
                         .items_center()
                         .justify_center()
                         .flex_col()
-                        .when(landed && face == 20, |d| {
-                            d.child(
-                                canvas(
-                                    |_, _, _| (),
-                                    move |b, _, w, _| {
-                                        sparks(w, b.top_center() + offset(0., 65.), age, false);
-                                    },
+                        .when(
+                            landed && !self.reduced && (face == 20 || self.triple()),
+                            |d| {
+                                d.child(
+                                    canvas(
+                                        |_, _, _| (),
+                                        move |b, _, w, _| {
+                                            sparks(w, b.top_center() + offset(0., 65.), age, false);
+                                        },
+                                    )
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full(),
                                 )
-                                .absolute()
-                                .inset_0()
-                                .size_full(),
-                            )
-                        })
+                            },
+                        )
                         .child(
                             div()
                                 .absolute()
