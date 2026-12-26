@@ -2057,5 +2057,13 @@
   "Recording checkpoints": "Aufnahmeabschnitte",
   "Other session files": "Weitere Sitzungsdateien",
   "Pending work": "Ausstehende Aufgaben",
-  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "Bewahre ZIP-Dateien geschützt auf. Sie enthalten Mitglieder, Figuren, Referenzen, Aufnahmen, lokale Markierungen, private Notizen und den JSONL-Verlauf mit ausgeblendeten Einträgen."
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "Bewahre ZIP-Dateien geschützt auf. Sie enthalten Mitglieder, Figuren, Referenzen, Aufnahmen, lokale Markierungen, private Notizen und den JSONL-Verlauf mit ausgeblendeten Einträgen.",
+  "Turn timing": "Redebeiträge",
+  "Turns": "Beiträge",
+  "Starts during speech": "Beginn während anderer Beiträge",
+  "Possible cut-ins": "Mögliche Unterbrechungen",
+  "No named turns with recording times.": "Keine zugeordneten Beiträge mit Aufnahmezeiten.",
+  "Unidentified entries": "Nicht zugeordnete Einträge",
+  "Missing recording times": "Fehlende Aufnahmezeiten",
+  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "Bei einer möglichen Unterbrechung beginnt der zweite Beitrag mindestens 250 ms später, überlappt mindestens 250 ms und dauert mindestens 250 ms länger an. Daraus lässt sich keine Absicht ableiten."
 }

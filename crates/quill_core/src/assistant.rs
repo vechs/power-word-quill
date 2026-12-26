@@ -13,7 +13,9 @@ use proposals::propose;
 pub use proposals::{HighlightSuggestion, Suggestion};
 mod review;
 mod tools;
-pub use tools::{session_statistics, MaterialAction, MaterialProposal, SessionStatistics, Speech};
+pub use tools::{
+    session_statistics, MaterialAction, MaterialProposal, SessionStatistics, Speech, TurnStatistics,
+};
 mod usage;
 
 /// Bind tool access to the exact local material fields available for retrieval.
@@ -107,6 +109,10 @@ struct Row {
     source: String,
     #[serde(rename = "durationMs", skip_serializing)]
     duration_ms: Option<u64>,
+    #[serde(rename = "audioSessionID", skip_serializing)]
+    audio_session: Option<Uuid>,
+    #[serde(rename = "recordingOffset", skip_serializing)]
+    recording_offset: Option<f64>,
     #[serde(
         rename = "speakerDurationsMs",
         default,

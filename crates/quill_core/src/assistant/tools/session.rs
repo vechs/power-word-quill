@@ -2,6 +2,8 @@
 use super::*;
 use crate::{assistant::Row, chapters};
 use serde::Serialize;
+mod turns;
+pub use turns::TurnStatistics;
 
 /// Aggregate measurements for saved dialogue, excluding Foundry events.
 #[derive(Debug, Default, Serialize)]
@@ -28,6 +30,15 @@ pub struct SessionStatistics {
     pub speakers: BTreeMap<String, Speech>,
     /// Totals grouped by assigned actor, omitting unassigned entries.
     pub actors: BTreeMap<String, Speech>,
+    /// Turn estimates from positive durations with an explicit recording clock.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub turns: BTreeMap<String, TurnStatistics>,
+    /// Speech entries with a fallback or empty speaker label.
+    #[serde(rename = "unidentifiedEntries")]
+    pub unidentified: usize,
+    /// Entries excluded from the turn estimate for unavailable recording timing.
+    #[serde(rename = "missingClockEntries")]
+    pub no_clock: usize,
     /// Visible speech entry counts by classification code.
     pub tags: BTreeMap<String, usize>,
     /// Non-speech event counts by Foundry category.
@@ -45,12 +56,14 @@ debug_summary!(SessionStatistics, "speech" => speech);
 /// Returns an error when the session or its bin cannot be read.
 pub fn session_statistics(folder: &Path, id: Uuid) -> StorageResult<SessionStatistics> {
     let mut report = SessionStatistics::default();
+    let mut turns = turns::Timeline::default();
     for line in rows(folder, Some(id))? {
         if let Some(event) = line.foundry {
             report.count_faces(&event);
             *report.foundry.entry(event.kind).or_default() += 1;
             continue;
         }
+        turns.observe(&line, &mut report);
         report.speech.add(&line);
         report
             .speakers
@@ -62,6 +75,7 @@ pub fn session_statistics(folder: &Path, id: Uuid) -> StorageResult<SessionStati
         }
         *report.tags.entry(line.tag).or_default() += 1;
     }
+    report.turns = turns.finish();
     Ok(report)
 }
 
@@ -166,7 +180,7 @@ pub(super) fn call(
     let id = session.ok_or_else(|| invalid("Select a session ID."))?;
     if name == "session_statistics" {
         let mut report = serde_json::to_value(session_statistics(registry.folder, id)?)?;
-        report["measurement"] = json!("Words are whitespace-separated. Attributed durations sum timed speech entries and can overlap. Overlap indicates multiple speaker labels, not proven interruptions. d20FacesByUser counts recorded kept d20 faces 1 to 20 in order, excluding modifiers and totals-only rolls.");
+        report["measurement"] = json!("Words are whitespace-separated. Attributed durations sum timed speech entries and can overlap. Overlap indicates multiple recorded speaker labels. Turns combine touching intervals by speaker on each recording clock. Crossings start during another voice. Possible interruptions require a 250 ms lead, overlap and continuation after the earlier voice stops. Never infer intent or blame. d20FacesByUser counts recorded kept d20 faces 1 to 20 in order, excluding modifiers and totals-only rolls.");
         return Ok(report);
     }
     let lines = rows(registry.folder, Some(id))?;

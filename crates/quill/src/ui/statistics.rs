@@ -8,6 +8,7 @@ const PAGE: usize = 20;
 enum Group {
     Speakers,
     Actors,
+    Turns,
     Dice,
 }
 
@@ -71,7 +72,11 @@ fn duration(speech: &Speech) -> String {
     if speech.timed_entries == 0 {
         return "—".into();
     }
-    let seconds = (speech.attributed_ms / 1000) + u64::from(speech.attributed_ms % 1000 >= 500);
+    clock(speech.attributed_ms)
+}
+
+fn clock(ms: u64) -> String {
+    let seconds = ms / 1000 + u64::from(ms % 1000 >= 500);
     format!(
         "{}:{:02}:{:02}",
         seconds / 3600,
@@ -93,11 +98,10 @@ fn line(name: &str, values: [String; 4]) -> Div {
                 .whitespace_normal()
                 .child(name.to_owned()),
         )
-        .children(
-            values
-                .into_iter()
-                .map(|v| label(v).w(px(86.)).text_right().whitespace_normal()),
-        )
+        .children(values.into_iter().enumerate().map(|(column, v)| {
+            let width = [72., 90., 120., 136.][column];
+            label(v).w(px(width)).text_right().whitespace_normal()
+        }))
 }
 
 fn counts(name: &str, s: &Speech) -> Div {
@@ -139,6 +143,7 @@ impl View {
         for (group, title) in [
             (Group::Speakers, tr("Speakers")),
             (Group::Actors, tr("Actors")),
+            (Group::Turns, tr("Turn timing")),
             (Group::Dice, tr("D20 rolls")),
         ] {
             if group == Group::Dice && report.d20_faces.is_empty() {
@@ -168,6 +173,8 @@ impl View {
         people.sort_by_key(|(_, s)| std::cmp::Reverse(s.words));
         let pages = if self.group == Group::Dice {
             report.d20_faces.len()
+        } else if self.group == Group::Turns {
+            report.turns.len()
         } else {
             people.len()
         }
@@ -202,6 +209,45 @@ impl View {
             .gap_2()
             .text_size(ui_px(13.))
             .child(bar);
+        if self.group == Group::Turns {
+            let mut rows = report.turns.iter().collect::<Vec<_>>();
+            rows.sort_by_key(|(_, stats)| std::cmp::Reverse(stats.duration_ms));
+            if rows.is_empty() {
+                form = form
+                    .child(label(tr("No named turns with recording times.")).whitespace_normal());
+            } else {
+                form = form.child(line(
+                    "",
+                    [
+                        tr("Turns"),
+                        tr("Speech time"),
+                        tr("Starts during speech"),
+                        tr("Possible cut-ins"),
+                    ]
+                    .map(str::to_owned),
+                ));
+                for (name, counts) in rows.into_iter().skip(self.page * PAGE).take(PAGE) {
+                    form = form.child(line(
+                        name,
+                        [
+                            counts.turns.to_string(),
+                            clock(counts.duration_ms),
+                            counts.crossings.to_string(),
+                            counts.possible_interruptions.to_string(),
+                        ],
+                    ));
+                }
+            }
+            let missing = format!(
+                "{} · {}   {} · {}",
+                tr("Unidentified entries"),
+                report.unidentified,
+                tr("Missing recording times"),
+                report.no_clock
+            );
+            return form.child(label(missing).whitespace_normal())
+                .child(label(tr("A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.")).whitespace_normal());
+        }
         if self.group == Group::Dice {
             let mut combined = [0; 20];
             for faces in report.d20_faces.values() {

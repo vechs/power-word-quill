@@ -380,6 +380,8 @@ mod tests {
                 speaker: "June".into(),
                 source: "Discord".into(),
                 duration_ms: None,
+                recording_offset: None,
+                audio_session: None,
                 overlap: false,
                 tag: crate::classification::unclassified(),
                 words: Vec::new(),
