@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 RATE = 16_000
 CASES = {
@@ -61,6 +62,8 @@ def speak(text, voice, path):
                                     "-ar", str(RATE), "-f", "f32le", "-"])
     samples = array.array("f", data)
     active = [i for i, value in enumerate(samples) if abs(value) > 0.002]
+    if not active:
+        raise ValueError(f"No synthetic audio from {voice}. Check voice availability and speech synthesis access.")
     return samples[active[0]:active[-1] + 1]
 
 
@@ -94,14 +97,73 @@ def generate(folder):
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
 
-def distance(reference, hypothesis):
-    row = list(range(len(hypothesis) + 1))
+def alignment(reference, hypothesis):
+    """Minimum edits for short clips. Prefer a substitution when costs tie."""
+    costs = [list(range(len(hypothesis) + 1))]
     for i, word in enumerate(reference, 1):
-        new = [i]
+        row = [i]
         for j, token in enumerate(hypothesis, 1):
-            new.append(min(row[j] + 1, new[-1] + 1, row[j-1] + (word != token)))
-        row = new
-    return row[-1]
+            row.append(min(costs[-1][j] + 1, row[-1] + 1,
+                           costs[-1][j-1] + (word != token)))
+        costs.append(row)
+    i, j = len(reference), len(hypothesis)
+    while i or j:
+        if i and j and costs[i][j] == costs[i-1][j-1] + (reference[i-1] != hypothesis[j-1]):
+            yield reference[i-1], j-1
+            i -= 1
+            j -= 1
+        elif j and costs[i][j] == costs[i][j-1] + 1:
+            yield None, j-1
+            j -= 1
+        else:
+            yield reference[i-1], None
+            i -= 1
+
+
+def tokens(text):
+    return re.findall(r"\w+", text.lower())
+
+
+def evaluate(text, segments, evidence):
+    hypothesis, details = [], []
+    for segment in segments:
+        if segment["text"] in {"[BLANK_AUDIO]", "(silence)"}:
+            continue
+        spoken = tokens(segment["text"])
+        aligned = [(token, word) for word in segment.get("words", [])
+                   for token in tokens(word["text"])]
+        hypothesis.extend(spoken)
+        # Older binaries may have no timing metadata. Never guess a score.
+        if [token for token, _ in aligned] == spoken:
+            details.extend(word for _, word in aligned)
+        else:
+            details.extend([None] * len(spoken))
+    errors = 0
+    for expected, index in alignment(tokens(text), hypothesis):
+        if index is None:
+            evidence["deletions"] += 1
+            errors += 1
+            continue
+        wrong = expected != hypothesis[index]
+        errors += wrong
+        word = details[index]
+        if word is None:
+            bucket = "unscored"
+        elif word["confidence"] < 0.65:
+            bucket = "underlined"
+        else:
+            bucket = "higher"
+        evidence[bucket][0] += wrong
+        evidence[bucket][1] += 1
+        if wrong and expected and word and any(tokens(choice) == [expected]
+                                               for choice in word.get("alternatives", [])):
+            evidence["offered_correct_spelling"] += 1
+    return errors
+
+
+def counters():
+    return {"underlined": [0, 0], "higher": [0, 0], "unscored": [0, 0],
+            "deletions": 0, "offered_correct_spelling": 0}
 
 
 def file_digest(path):
@@ -119,25 +181,30 @@ def score(folder, binary, model):
         paths.append(folder / name)
         if hashlib.sha256(paths[-1].read_bytes()).hexdigest() != digest:
             raise ValueError(name)
+    started = time.perf_counter()
     result = subprocess.check_output([binary, model, *paths], text=True)
+    elapsed = time.perf_counter() - started
+    evidence = counters()
+    controls = 0
     totals = {}
     if len(result.splitlines()) != len(manifest):
         raise ValueError("Missing decoder output")
     for (name, text, _), output in zip(manifest, result.splitlines()):
         segments = json.loads(output)
         # Match the live worker's exclusion of non-dialogue decoder markers.
-        hypothesis = " ".join(s["text"] for s in segments
-                              if s["text"] not in {"[BLANK_AUDIO]", "(silence)"}
-                              and any(c.isalnum() for c in s["text"]))
-        reference = re.findall(r"\w+", text.lower())
-        errors = distance(reference, re.findall(r"\w+", hypothesis.lower()))
+        reference = tokens(text)
+        errors = evaluate(text, segments, evidence if reference else counters())
+        controls += int(not reference and errors > 0)
         group = name.split("-")[0]
         counts = totals.setdefault(group, [0, 0, 0, 0])
         counts[0] += errors
         counts[1] += len(reference)
         counts[2] += int(errors == 0)
         counts[3] += len(segments)
-        print(name, errors, output)
+        print(name, errors, [s["text"] for s in segments])
+    print("Scored speech [word errors, decoded words] and counts", json.dumps(evidence))
+    print("Controls with false speech", controls)
+    print("Seconds including decoder startup", round(elapsed, 3))
     print("Corpus SHA-256", hashlib.sha256((folder / "manifest.json").read_bytes()).hexdigest())
     print("Model SHA-256", file_digest(model))
     print("group: [word errors, reference words, exact clips, decoded segments]")

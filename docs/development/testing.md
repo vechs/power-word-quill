@@ -111,6 +111,10 @@ For an earlier checkout, use the same example file and its `[[example]]` declara
 
 Word error rate is the sum of substitutions, insertions and deletions divided by the total number of spoken reference words. Score each clip separately after joining its segments and ignoring case and punctuation. Missing speech counts as deletions. Check silence and noise-only clips separately for unwanted text.
 
+The probe also aligns decoded words to the reference and reports **[errors, decoded words]** for words underlined below 65%, higher scores and unknown scores. Deletions have no decoded word and are counted separately. **offered_correct_spelling** counts substitutions where a complete decoder alternative matched the reference. An equally optimal alignment can assign a neighbouring error to a different word. Run `python3 -B tests/microphone/test_accuracy.py` to check the alignment logic without the speech model.
+
+On the synthetic English corpus with Small English Q5_1, 2 of 9 underlined words and 1 of 386 higher-scoring words were wrong. One correct spelling was offered. There were no deletions or missing scores, and none of the three controls produced speech. The CPU probe took 19.27 seconds including startup on the development Mac. These figures describe one synthetic run, with corpus manifest SHA-256 `0a407f7907ef99151f912382ff38e693b69b0ed8312052af9420d6f45f70a446` and model SHA-256 `bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30`.
+
 ### Reference run with Small English Q5_1
 
 | Synthetic cases | Clips | Words | Errors at `fcb8642` | Errors with Earshot and pause-aware cuts |

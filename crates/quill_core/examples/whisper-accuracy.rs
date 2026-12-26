@@ -29,11 +29,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         packets.extend(gate.finish(true));
         let mut segments = Vec::new();
         for packet in packets {
-            let (text, _) = decoder
+            let (text, timings) = decoder
                 .decode_timed(&packet.samples)
                 .ok_or("Decode failed")?;
             segments.push(serde_json::json!({
                 "start": packet.metadata.time, "samples": packet.samples.len(), "text": text,
+                "words": timings,
             }));
         }
         println!("{}", serde_json::to_string(&segments)?);
