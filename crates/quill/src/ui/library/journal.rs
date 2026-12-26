@@ -523,7 +523,8 @@ impl Desktop {
             .children(self.claim_history(item, cx));
         let mut heading_row = row()
             .child(heading(tr("Connections")))
-            .child(div().flex_1());
+            .child(div().flex_1())
+            .children(self.mentions_button(item, cx));
         if editable && knowledge && !key.0 {
             heading_row = heading_row.child(
                 control("journal-attach")
@@ -539,7 +540,8 @@ impl Desktop {
         }
         page = page
             .child(heading_row.pt_5().border_t_1().border_color(color(BORDER)))
-            .children(self.material_links(item, 0, false, cx));
+            .children(self.material_links(item, 0, false, cx))
+            .children(self.mentions_panel(item, cx));
         if knowledge {
             let subject = item.subject();
             let names = item.subject_names();

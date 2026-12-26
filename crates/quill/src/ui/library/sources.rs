@@ -1,6 +1,8 @@
 //! Private campaign links. Public material requests use an explicit field allowlist.
+mod mentions;
 use super::view::{choice, row, stack};
 use super::*;
+pub(super) use mentions::Mentions;
 use std::{
     io::{Read, Write},
     path::Path,

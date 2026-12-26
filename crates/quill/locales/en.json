@@ -1840,6 +1840,7 @@
   "No matching tool permissions or proposals.": "No matching tool permissions or proposals.",
   "Tools can read approved notes and claims. Review access": "Tools can read approved notes and claims. Review access",
   "Add link to draft": "Add link to draft",
+  "Unlinked mentions": "Unlinked mentions",
   "Private details": "Private details",
   "Aliases (comma-separated)": "Aliases (comma-separated)",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "One field per line, for example Owner: Mira or Reward: 30 gold.",

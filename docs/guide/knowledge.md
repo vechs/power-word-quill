@@ -48,6 +48,8 @@ To make a reusable layout, save a private note, handout or Knowledge entry with 
 
 In a private Notebook or Knowledge draft, click the chain icon **Find links** beside **Link sources**. PWQ checks the body locally against saved titles in this campaign. Review the first matching passage beside each suggested title and collection. Step through matches with the arrows. Choose **+** to add the link to the draft or **×** to dismiss this suggestion until the next scan. Remove a staged link with **×** before saving. Editing the body clears suggestions. Run **Find links** again to refresh them. Your wording stays intact. An exact title or `[[Title|label]]` works. Use **Link sources** to choose between duplicate titles. The scan skips secret blocks and server copies.
 
+To find mentions in the opposite direction, open a private entry in **Journal** and click the magnifying glass beside **Connections**. **Unlinked mentions** looks through saved private Notebook and Knowledge entries for the current title and aliases. It leaves out secret blocks, server copies and entries already linked here. Open a matching title to read it, or click **+** to stage a link back to this entry in the mentioning record’s draft. Review that draft and choose **Save** to create the backlink. A changed journal requires a fresh scan.
+
 ## Start a campaign journal
 
 Open **Knowledge**. The same top bar lets you switch between **Journal**, **Board**, **Graph**, **Timeline** and **Transfer**. **Search campaign** keeps your query as you switch views. Clear it to see the full collection again.

@@ -1840,6 +1840,7 @@
   "No matching tool permissions or proposals.": "一致するツールの権限や提案はありません。",
   "Tools can read approved notes and claims. Review access": "ツールは許可されたノートや主張を読めます。アクセス権を確認",
   "Add link to draft": "下書きにリンクを追加",
+  "Unlinked mentions": "未リンクの言及",
   "Private details": "非公開の詳細",
   "Aliases (comma-separated)": "別名（半角コンマ区切り）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "1 行に 1 項目を入力します。例：所有者：ミラ、報酬：金貨30枚。",

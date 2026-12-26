@@ -83,6 +83,7 @@ pub(super) struct Materials {
     explore: explore::State,
     board: board::Board,
     journal: journal::Journal,
+    mentions: Option<sources::Mentions>,
     transfer: transfer::Transfer,
     failed: bool,
     selected: [Option<Key>; 2],
