@@ -5,6 +5,7 @@ use crate::server::{Api, Engine, Profile, Review, Update, Workspace, config_file
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
+mod scope;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
@@ -71,7 +72,8 @@ pub(super) struct Panel {
     choices: Option<Choices>,
     confirm: Option<(Uuid, Uuid)>,
     last_synced: Option<String>,
-    recordings: bool,
+    draft: scope::Draft,
+    progress: Option<String>,
     busy: bool,
     next: Instant,
     engine: Option<Engine>,
@@ -101,7 +103,8 @@ impl Panel {
             choices: None,
             confirm: None,
             last_synced: None,
-            recordings: false,
+            draft: scope::Draft::default(),
+            progress: None,
             busy: false,
             next: Instant::now(),
             engine: None,
@@ -159,7 +162,14 @@ impl Panel {
             .is_some_and(|p| Some(p.campaign) == campaign)
     }
 
+    pub(super) fn shares_session(&self, campaign: Uuid, session: Uuid) -> bool {
+        self.profile
+            .as_ref()
+            .is_some_and(|p| p.campaign == campaign && p.scope.includes(session))
+    }
+
     pub(super) fn clear_confirmation(&mut self) {
+        self.draft = scope::Draft::default();
         self.confirm = None;
     }
 
@@ -169,7 +179,9 @@ impl Panel {
             .iter()
             .find(|c| c.id == p.campaign)
             .map_or_else(|| tr("Campaign unavailable"), |c| c.name.as_str());
-        let status = if self.review.is_some() {
+        let status = if p.scope.paused {
+            tr("Sync paused")
+        } else if self.review.is_some() {
             tr("Review server edits")
         } else if self.status.is_empty() {
             tr("PWQ Server")
@@ -536,7 +548,8 @@ impl Desktop {
             workspace,
             campaign,
             root: self.settings.root.clone(),
-            recordings: self.server.recordings,
+            recordings: self.server.draft.recordings,
+            scope: self.server.draft.policy.clone(),
         };
         if self
             .result(
@@ -611,7 +624,7 @@ impl Desktop {
             if !self.server.password.read(cx).as_str().is_empty() {
                 self.server.password = fields::password_field(cx);
             }
-            self.server.recordings = false;
+            self.server.draft = scope::Draft::default();
         }
         let Some(profile) = self.server.profile.as_ref() else {
             return;
@@ -625,12 +638,14 @@ impl Desktop {
             self.server.status = "Campaign unavailable";
             return;
         }
-        if self.server.next > Instant::now() || self.server.review.is_some() {
+        if profile.scope.paused || self.server.next > Instant::now() || self.server.review.is_some()
+        {
             return;
         }
         let Some(mut engine) = self.server.engine.take() else {
             return;
         };
+        engine.apply_scope(profile);
         let live = self
             .live
             .as_ref()
@@ -650,7 +665,20 @@ impl Desktop {
                 let old = v.server.status;
                 if let Some((engine, update)) = response {
                     v.server.engine = Some(engine);
+                    let prior_progress = v.server.progress.take();
                     let (message, delay) = match update {
+                        Some(Update::Audio(track, sent, size)) => {
+                            let name = match track {
+                                "microphone" => tr("Microphone"),
+                                "speaker" => tr("Speaker audio"),
+                                _ => tr("Legacy mixed audio"),
+                            };
+                            v.server.progress = Some(format!(
+                                "{name} · {}%",
+                                (u128::from(sent) * 100) / u128::from(size.max(1))
+                            ));
+                            ("Synchronising…", 0)
+                        }
                         Some(Update::AudioConflict) => ("Recording changed on server", 15),
                         Some(Update::Missing) => ("Session missing on server", 5),
                         Some(Update::Idle) => {
@@ -667,6 +695,9 @@ impl Desktop {
                         }
                         None => ("Offline · retrying", 10),
                     };
+                    if prior_progress != v.server.progress {
+                        cx.notify();
+                    }
                     v.server.status = message;
                     v.server.next = Instant::now() + Duration::from_secs(delay);
                 } else {
@@ -879,6 +910,7 @@ impl Desktop {
                     button("server-logout", tr("Sign out"))
                         .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
                 );
+            group = self.publication_settings(group, profile, cx);
             if panel.client.is_none() && !panel.busy {
                 group = group.child(
                     button("retry-publishing-login", tr("Recheck"))
@@ -948,15 +980,6 @@ impl Desktop {
                 return group.child(label(tr("Create or choose a campaign first.")));
             };
             let cid = campaign.id;
-            let audio = option_switch(
-                "send-recordings",
-                tr("Upload completed recordings"),
-                panel.recordings,
-            )
-            .on_click(cx.listener(|v, _, _, cx| {
-                v.server.recordings = !v.server.recordings;
-                cx.notify();
-            }));
             let warning = label(tr(
                 "Recordings can include ignored voices. Confirm everyone agrees to sharing.",
             ))
@@ -971,9 +994,10 @@ impl Desktop {
                 return group
                     .child(heading(tr("Confirm campaign sharing")))
                     .child(div().whitespace_normal().child(format!("{} → {}",campaign.name,destination.name)))
-                    .child(label(tr("Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
-                    .child(label(if panel.recordings{tr("Transcript and audio")}else{tr("Transcript only")}).text_color(color(ACCENT)))
-                    .when(panel.recordings,|g|g.child(warning))
+                    .child(label(tr("Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
+                    .child(self.scope_summary())
+                    .child(label(if panel.draft.recordings{tr("Transcript and audio")}else{tr("Transcript only")}).text_color(color(ACCENT)))
+                    .when(panel.draft.recordings,|g|g.child(warning))
                     .child(div().flex().gap_2()
                         .child(button("cancel-publish",tr("Cancel")).on_click(cx.listener(|v,_,_,cx|{v.server.confirm=None;cx.notify();})))
                         .child(button("commit-publish",tr("Publish campaign")).bg(color(ACCENT)).text_color(color(BACKGROUND))
@@ -995,9 +1019,16 @@ impl Desktop {
                         cx.notify();
                     }))
                 });
-            return group.child(div().child(campaign.name.clone()).font_weight(gpui::FontWeight::SEMIBOLD))
-                .child(label(tr("Choose a workspace to sync all current and future sessions in this campaign, including highlights and reference titles.")).whitespace_normal())
-                .child(audio).when(panel.recordings,|g|g.child(warning)).children(targets);
+            return self
+                .scope_form(
+                    group.child(
+                        div()
+                            .child(campaign.name.clone())
+                            .font_weight(gpui::FontWeight::SEMIBOLD),
+                    ),
+                    cx,
+                )
+                .children(targets);
         }
         let destination = if panel.custom {
             tr("Self-hosted").to_string()

@@ -1661,5 +1661,17 @@
   "Save view": "表示を保存",
   "Restore view": "表示を復元",
   "Graph view saved.": "グラフ表示を保存しました。",
-  "Could not save graph view.": "グラフ表示を保存できませんでした。"
+  "Could not save graph view.": "グラフ表示を保存できませんでした。",
+  "All current and future sessions": "現在と今後の全セッション",
+  "Selected sessions only": "選択したセッションのみ",
+  "Sync paused": "同期を一時停止中",
+  "Resume sync": "同期を再開",
+  "Pause sync": "同期を一時停止",
+  "Sharing choices": "共有設定",
+  "Save sharing choices": "共有設定を保存",
+  "Sync now": "今すぐ同期",
+  "Speaker audio": "スピーカー音声",
+  "Legacy mixed audio": "旧形式のミックス音声",
+  "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "転送を停止してもサーバーの既存のコピーは残ります。処理中のリクエストは完了する場合があります。",
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "ワークスペースのメンバーは選択されたセッションの会話、名前、タグ、Foundry イベント、ハイライト、資料名を閲覧できます。"
 }

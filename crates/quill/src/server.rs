@@ -57,6 +57,36 @@ pub(crate) struct Profile {
     pub campaign: Uuid,
     pub root: PathBuf,
     pub recordings: bool,
+    #[serde(default)]
+    pub scope: Scope,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Scope {
+    // None preserves all-session publication for existing profiles. An empty
+    // explicit set is deliberately different and never widens on restart.
+    pub sessions: Option<std::collections::BTreeSet<Uuid>>,
+    pub paused: bool,
+    pub omit_microphone: bool,
+    pub omit_speaker: bool,
+    pub omit_mixed: bool,
+}
+
+impl Scope {
+    pub fn includes(&self, session: Uuid) -> bool {
+        self.sessions
+            .as_ref()
+            .is_none_or(|ids| ids.contains(&session))
+    }
+
+    pub fn track(&self, name: &str) -> bool {
+        match name {
+            "microphone" => !self.omit_microphone,
+            "speaker" => !self.omit_speaker,
+            "mixed" => !self.omit_mixed,
+            _ => false,
+        }
+    }
 }
 
 impl Profile {
@@ -258,6 +288,7 @@ pub(crate) enum Update {
     Missing,
     AudioConflict,
     Uploaded,
+    Audio(&'static str, u64, u64),
     Review(Box<Review>),
 }
 
@@ -282,7 +313,15 @@ impl Engine {
         })
     }
 
+    pub fn apply_scope(&mut self, profile: &Profile) {
+        self.profile.recordings = profile.recordings;
+        self.profile.scope = profile.scope.clone();
+    }
+
     pub fn cycle(&mut self, live: Option<(Uuid, Uuid)>) -> StorageResult<Update> {
+        if self.profile.scope.paused {
+            return Ok(Update::Idle);
+        }
         *self.live.lock().map_err(|_| invalid())? = live;
         let campaign = self.profile.campaign;
         let folder = campaigns::load(&self.profile.root)?
@@ -294,7 +333,13 @@ impl Engine {
         };
         let mut local = self.source.catalog()?;
         let cid = campaign.to_string();
-        local.sessions.retain(|s| s.campaign_id == cid);
+        local.sessions.retain(|s| {
+            s.campaign_id == cid
+                && s.id
+                    .split_once('/')
+                    .and_then(|(_, sid)| Uuid::parse_str(sid).ok())
+                    .is_some_and(|id| self.profile.scope.includes(id))
+        });
         local.references.retain(|r| r.campaign_id == cid);
         let remote: Catalog = self.api.get(&format!("{}/catalog", self.workspace))?;
         let versions = remote
@@ -312,6 +357,7 @@ impl Engine {
         // Only mirror a positive Bin marker for our own acknowledged publications.
         for (&sid, head) in &self.heads {
             if !head.deleted
+                && self.profile.scope.includes(sid)
                 && !sessions.contains_key(&sid)
                 && archive::package(&storage.folder.join("Bin"), sid).is_dir()
             {

@@ -64,6 +64,9 @@ pub(super) fn step(
         }
         let package = archive::package(&storage.folder, *sid);
         for (track, typ, path) in sources(&package)? {
+            if !engine.profile.scope.track(track) {
+                continue;
+            }
             let metadata = path.metadata()?;
             let size = metadata.len();
             let modified = metadata.modified()?;
@@ -175,7 +178,7 @@ pub(super) fn step(
                 upload.complete = true;
                 store::write(&manifest, &uploads)?;
             }
-            return Ok(Update::Uploaded);
+            return Ok(Update::Audio(track, end, size));
         }
     }
     Ok(result)

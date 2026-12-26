@@ -151,6 +151,7 @@ fn test_engine(f: &Fixture) -> StorageResult<Engine> {
             root: f.dir.path().to_owned(),
             campaign: f.campaign,
             recordings: false,
+            scope: Scope::default(),
         },
         api: Api::new(url, "ef".repeat(32), Arc::default()).ok_or_else(invalid)?,
         source: Arc::clone(&f.source),
@@ -316,9 +317,13 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         root: f.dir.path().to_owned(),
         campaign: f.campaign,
         recordings: true,
+        scope: Scope::default(),
     };
     let mut engine = Engine::new(profile.clone(), api)?;
     let path = format!("{}/sessions/{}/{}", engine.workspace, f.campaign, f.session);
+    engine.profile.scope.sessions = Some(Default::default());
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    engine.profile.scope.sessions = None;
     assert!(matches!(engine.cycle(None)?, Update::Uploaded));
     assert!(matches!(engine.cycle(None)?, Update::Idle));
     let first = engine.api.get::<Remote>(&path)?;
@@ -372,17 +377,32 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .package(f.session)?
         .join("recording.microphone.wav");
     std::fs::write(&track, vec![0u8; 4 * 1024 * 1024 + 32])?;
-    for _ in 0..2 {
-        assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    engine.profile.scope.omit_microphone = true;
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    engine.profile.scope.omit_microphone = false;
+    for offset in [4194304, 4194336] {
+        assert!(
+            matches!(engine.cycle(None)?, Update::Audio("microphone", sent, 4194336) if sent == offset)
+        );
     }
     assert!(matches!(engine.cycle(None)?, Update::Idle));
     let tracks: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
     assert_eq!(tracks[0]["size"], 4 * 1024 * 1024 + 32);
     std::fs::write(&track, b"updated")?;
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(
+        engine.cycle(None)?,
+        Update::Audio("microphone", 7, 7)
+    ));
     let replacement: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
     assert_ne!(tracks[0]["upload_id"], replacement[0]["upload_id"]);
     archive::move_session(&f.library.folder, f.session, true)?;
+    engine.profile.scope.sessions = Some(Default::default());
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert_eq!(engine.api.get::<Remote>(&path)?.version, 4);
+    engine.profile.scope.sessions = Some([f.session].into_iter().collect());
+    engine.profile.scope.paused = true;
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    engine.profile.scope.paused = false;
     assert!(matches!(engine.cycle(None)?, Update::Uploaded));
     assert!(engine.api.get::<Remote>(&path).is_err());
     archive::move_session(&f.library.folder, f.session, false)?;
@@ -404,4 +424,27 @@ fn live_server_credentials_are_scoped_to_origin_and_login_generation() {
     stop.store(true, Ordering::Release);
     assert!(!notebook.active_for(url, &stop));
     assert!(notebook.request("account").is_err());
+}
+
+#[test]
+fn sharing_preferences_round_trip_without_widening() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut profile = test_engine(&f)?.profile;
+    let mut old = serde_json::to_value(&profile)?;
+    old.as_object_mut().expect("profile").remove("scope");
+    assert!(
+        serde_json::from_value::<Profile>(old)?
+            .scope
+            .includes(f.session)
+    );
+    profile.scope.sessions = Some(Default::default());
+    profile.scope.omit_mixed = true;
+    profile.scope.omit_microphone = true;
+    let saved: Profile = serde_json::from_value(serde_json::to_value(&profile)?)?;
+    assert!(!saved.scope.includes(f.session));
+    assert!(!saved.scope.track("mixed"));
+    assert!(!saved.scope.track("microphone"));
+    assert!(!saved.scope.track("unknown"));
+    assert!(saved.scope.track("speaker"));
+    Ok(())
 }

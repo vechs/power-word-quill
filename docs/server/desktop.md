@@ -7,12 +7,18 @@ Use the desktop as the source for one campaign in a PWQ Server workspace. Server
 1. Select the campaign on the desktop. Check the workspace membership on the server and agree with participants about what to share.
 2. Open **Settings → Connected Devices → PWQ Server**. Choose **Self-hosted** and enter your server's HTTPS origin, or use **PWQ Cloud**. HTTP is accepted only on loopback for desktop development.
 3. [Sign in](signin.md) using your password, browser or phone. Existing device tokens still work via **Load workspaces with clipboard token**. Check the server first and clear the clipboard afterwards. Authorise keyring access when prompted.
-4. Check the campaign and workspace names. Optionally enable **Upload completed recordings**. Leave this off to share transcripts without audio.
+4. Check the campaign and workspace names. Turn off **All current and future sessions** to choose individual sessions. An empty selection shares none. Optionally enable **Upload completed recordings** and choose the microphone, speaker audio or legacy mixed audio. Leave uploads off to share transcripts without audio.
 5. Choose **Sync with** beside the workspace name. Check the campaign, destination, audience and audio setting under **Confirm campaign sharing**. Choose **Publish campaign** to start. Sync resumes when the desktop starts.
 
-The desktop can link one campaign at a time. Selecting another campaign for viewing leaves the original link in place. The server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
+The desktop can link one campaign at a time. Selecting another campaign for viewing leaves the original link in place. By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
 
 Optional audio includes completed microphone and Discord tracks or a supported older mixed recording. Recordings can contain people excluded from transcription. Uploads resume in 4 MiB chunks. The desktop replaces a recording only when the server still has the version that desktop previously published. **Recording changed on server** means the remote track was preserved. Check the session's **Audio** tab in the browser. If you intend to replace the remote track, choose it by name in that tab and explicitly confirm the replacement. Other tracks can continue syncing. Incomplete recording segments and spatial microphone data stay local.
+
+## Adjust sharing
+
+Open **Connected Devices → Sharing choices** in the linked campaign to revise your selection. Choose **Save sharing choices** to apply it. Excluding a session or track stops future transfers, leaving server copies intact. This includes sessions you later move to the Bin while excluded. To withdraw a previously published session, keep it selected while moving it to the Bin and wait for sync.
+
+**Pause sync** persists across restarts. A request already in flight can complete. **Resume sync** continues the queue. Use **Sync now** for an immediate retry when idle. During audio upload, progress refers to the current track. A legacy mix can contain both sides of a conversation even with individual tracks disabled.
 
 ## Review changes
 

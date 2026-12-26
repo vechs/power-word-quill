@@ -4626,10 +4626,10 @@ impl Desktop {
                 Some(button("create-actor-group", tr("Create group"))
                     .on_click(cx.listener(|v, _, _, cx| v.submit_actor_group(cx)))),
             ),
-            Dialog::BinSession { name, .. } => (
+            Dialog::BinSession { name, campaign, session } => (
                 tr("Move session to Bin?").into(),
                 div().whitespace_normal().child(crate::i18n::tr_format!("“{name}” and its recordings will move to the Bin. The JSONL file will be withdrawn. You can restore the session from the Bin.", [name]
-                )).when(self.server.publishes(self.active),|form|form.child(label(tr("This session will leave the shared catalogue on the next successful sync.")).mt_2().text_color(color(DANGER)).whitespace_normal()))
+                )).when(self.server.shares_session(*campaign,*session),|form|form.child(label(tr("This session will leave the shared catalogue on the next successful sync.")).mt_2().text_color(color(DANGER)).whitespace_normal()))
                   .when(self.active.is_some_and(|id|self.settings.whisper_vaults.contains_key(&id)), |form| {
                     form.child(label(tr("Obsidian notes stay in place. Choose whether to keep, archive or delete them when emptying the Bin.")).mt_2().whitespace_normal())
                 }),

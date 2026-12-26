@@ -1661,5 +1661,17 @@
   "Save view": "保存视图",
   "Restore view": "恢复视图",
   "Graph view saved.": "已保存图谱视图。",
-  "Could not save graph view.": "无法保存图谱视图。"
+  "Could not save graph view.": "无法保存图谱视图。",
+  "All current and future sessions": "所有当前和未来的会话",
+  "Selected sessions only": "仅所选会话",
+  "Sync paused": "同步已暂停",
+  "Resume sync": "恢复同步",
+  "Pause sync": "暂停同步",
+  "Sharing choices": "共享选项",
+  "Save sharing choices": "保存共享选项",
+  "Sync now": "立即同步",
+  "Speaker audio": "扬声器音频",
+  "Legacy mixed audio": "旧版混合音频",
+  "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "停止传输会保留服务器已有的副本。正在进行的请求可能会完成。",
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "工作区成员可以阅读所选会话，包括对话、姓名、标签、Foundry 事件、高亮和参考资料标题。"
 }

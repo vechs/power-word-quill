@@ -1661,5 +1661,17 @@
   "Save view": "Enregistrer la vue",
   "Restore view": "Restaurer la vue",
   "Graph view saved.": "Vue du graphe enregistrée.",
-  "Could not save graph view.": "Impossible d’enregistrer la vue du graphe."
+  "Could not save graph view.": "Impossible d’enregistrer la vue du graphe.",
+  "All current and future sessions": "Toutes les sessions actuelles et futures",
+  "Selected sessions only": "Sessions sélectionnées uniquement",
+  "Sync paused": "Synchronisation en pause",
+  "Resume sync": "Reprendre la synchronisation",
+  "Pause sync": "Suspendre la synchronisation",
+  "Sharing choices": "Options de partage",
+  "Save sharing choices": "Enregistrer les options de partage",
+  "Sync now": "Synchroniser maintenant",
+  "Speaker audio": "Audio des haut-parleurs",
+  "Legacy mixed audio": "Ancien mixage audio",
+  "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "L’arrêt conserve les copies existantes sur le serveur. Une requête en cours peut se terminer.",
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "Les membres peuvent lire les sessions sélectionnées, notamment les dialogues, noms, étiquettes, événements Foundry, surlignages et titres des références."
 }

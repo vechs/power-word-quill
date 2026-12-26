@@ -1661,5 +1661,17 @@
   "Save view": "Save view",
   "Restore view": "Restore view",
   "Graph view saved.": "Graph view saved.",
-  "Could not save graph view.": "Could not save graph view."
+  "Could not save graph view.": "Could not save graph view.",
+  "All current and future sessions": "All current and future sessions",
+  "Selected sessions only": "Selected sessions only",
+  "Sync paused": "Sync paused",
+  "Resume sync": "Resume sync",
+  "Pause sync": "Pause sync",
+  "Sharing choices": "Sharing choices",
+  "Save sharing choices": "Save sharing choices",
+  "Sync now": "Sync now",
+  "Speaker audio": "Speaker audio",
+  "Legacy mixed audio": "Legacy mixed audio",
+  "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.",
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles."
 }

@@ -1661,5 +1661,17 @@
   "Save view": "보기 저장",
   "Restore view": "보기 복원",
   "Graph view saved.": "그래프 보기를 저장했습니다.",
-  "Could not save graph view.": "그래프 보기를 저장할 수 없습니다."
+  "Could not save graph view.": "그래프 보기를 저장할 수 없습니다.",
+  "All current and future sessions": "현재 및 향후 모든 세션",
+  "Selected sessions only": "선택한 세션만",
+  "Sync paused": "동기화 일시 중지됨",
+  "Resume sync": "동기화 재개",
+  "Pause sync": "동기화 일시 중지",
+  "Sharing choices": "공유 설정",
+  "Save sharing choices": "공유 설정 저장",
+  "Sync now": "지금 동기화",
+  "Speaker audio": "스피커 오디오",
+  "Legacy mixed audio": "이전 혼합 오디오",
+  "Stopping a transfer leaves existing server copies in place. A request already in progress can finish.": "전송을 중지해도 기존 서버 사본은 유지됩니다. 진행 중인 요청은 완료될 수 있습니다.",
+  "Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.": "워크스페이스 구성원은 선택한 세션의 대화, 이름, 태그, Foundry 이벤트, 강조 표시와 참고 자료 제목을 볼 수 있습니다."
 }
