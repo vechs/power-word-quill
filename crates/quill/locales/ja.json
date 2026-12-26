@@ -2040,7 +2040,6 @@
   "Turn off any changes you want to skip.": "適用しない変更をオフにしてください。",
   "Mute range in copy": "コピーの選択範囲を消音",
   "Muted recording": "一部を消音した録音",
-  "Embed audio in offline HTML": "オフライン HTML に音声を埋め込む",
   "Save audio in HTML": "音声を HTML に保存",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "消音範囲を除くすべての録音が含まれます。文字起こしは含まれません。ファイルを持つ人なら誰でも音声を抽出できます。",
   "Open this file in a browser with JavaScript enabled.": "JavaScript が有効なブラウザーでこのファイルを開いてください。",
@@ -2107,5 +2106,8 @@
   "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "このネットワークでリンクを知る人は誰でも、暗号化されていない HTTP で閲覧、保存できます。",
   "For a limited text-only copy, review the pages first.": "内容を絞ったテキストのみのコピーを作るには、まずページを確認してください。",
   "Share full session": "セッション全体を共有",
-  "Open full session": "セッション全体を開く"
+  "Open full session": "セッション全体を開く",
+  "Open muted recording": "一部を消音した録音を開く",
+  "Share muted audio": "一部を消音した音声を共有",
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "処理した音声のみを共有し、文字起こしは含みません。アクセスできる人は、一部を消音したコピー全体をダウンロードできます。"
 }

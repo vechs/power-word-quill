@@ -231,6 +231,83 @@ fn editor_link_denies_changed_audio_and_private_highlights_on_new_requests() -> 
 }
 
 #[test]
+fn muted_share_serves_only_the_approved_mix_even_across_range_boundaries() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let (source, _) = f.library.recording(f.session, false)?.expect("source");
+    let before = fs::read(&source)?;
+    let plan = MutedCopy::prepare(f.library.clone(), f.session, source.clone(), (0.125, 0.375))?
+        .include(Some((0.625, 0.75)))?;
+    let out = f.root.path().join("expected.wav");
+    plan.save(&out)?;
+    let expected = fs::read(out)?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let share = web::Share::muted(runtime.handle(), false, plan.render()?)?;
+    assert_eq!(fs::read(&source)?, before);
+    let page = String::from_utf8(read_share(&share, "", "")?)?;
+    assert!(page.contains("src=\"muted.wav\""));
+    assert!(page.contains("media-src 'self'"));
+    for private in [
+        f.campaign.name.as_str(),
+        &f.session.to_string(),
+        &f.entries[0].speaker,
+        "Hidden meeting",
+        "Café",
+        "<script",
+        ".callnotes",
+        "recording.",
+        "session.json",
+    ] {
+        assert!(!page.contains(private));
+    }
+    for route in [
+        "audio/0.wav",
+        "session.json",
+        "session.jsonl",
+        "confidence.jsonl",
+        "search.json",
+        "flags.json",
+        "snapshot.js",
+        "../muted.wav",
+        "quill_web_bg.wasm",
+    ] {
+        assert!(read_share(&share, route, "")?.starts_with(b"HTTP/1.1 404"));
+    }
+    // A replacement source must never become reachable via a range request.
+    fs::write(&source, b"private replacement")?;
+    let full = read_share(&share, "muted.wav", "")?;
+    assert!(full.starts_with(b"HTTP/1.1 200"));
+    assert!(full.ends_with(&expected));
+    for index in [125, 375, 625, 750] {
+        let edge = 80 + index * 32;
+        let start = edge - 7;
+        let end = edge + 8;
+        let partial = read_share(
+            &share,
+            "muted.wav",
+            &format!("Range: bytes={start}-{end}\r\n"),
+        )?;
+        assert!(partial.starts_with(b"HTTP/1.1 206"));
+        assert!(partial.ends_with(&expected[start..=end]));
+    }
+    assert!(
+        expected[80 + 125 * 32..80 + 375 * 32]
+            .iter()
+            .all(|&b| b == 0)
+    );
+    assert!(
+        expected[80 + 375 * 32..80 + 625 * 32]
+            .iter()
+            .any(|&b| b != 0)
+    );
+    assert!(
+        expected[80 + 625 * 32..80 + 750 * 32]
+            .iter()
+            .all(|&b| b == 0)
+    );
+    Ok(())
+}
+
+#[test]
 fn reviewed_web_share_has_no_editor_metadata_or_media_endpoints() -> StorageResult<()> {
     use std::{io::Read, net::TcpStream, time::Duration};
     let f = Fixture::new()?;

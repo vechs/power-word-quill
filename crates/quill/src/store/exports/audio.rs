@@ -4,6 +4,7 @@ use super::*;
 mod mute;
 use crate::media;
 pub(crate) use mute::MutedCopy;
+pub(super) use mute::MutedWave;
 use quill_core::recording;
 use std::{
     fs::File,

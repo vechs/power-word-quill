@@ -2040,7 +2040,6 @@
   "Turn off any changes you want to skip.": "关闭要跳过的更改。",
   "Mute range in copy": "在副本中静音所选范围",
   "Muted recording": "已将部分片段静音的录音",
-  "Embed audio in offline HTML": "在离线 HTML 中嵌入音频",
   "Save audio in HTML": "将音频保存到 HTML",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "文件包含静音范围以外的全部录音，不含转录文本。任何拿到文件的人都可以提取音频。",
   "Open this file in a browser with JavaScript enabled.": "请使用已启用 JavaScript 的浏览器打开此文件。",
@@ -2107,5 +2106,8 @@
   "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "此网络中拥有链接的任何人都可通过未加密的 HTTP 查看并保存副本。",
   "For a limited text-only copy, review the pages first.": "如需仅含部分文本的副本，请先逐页审核。",
   "Share full session": "共享整个会话",
-  "Open full session": "打开整个会话"
+  "Open full session": "打开整个会话",
+  "Open muted recording": "打开已静音处理的录音",
+  "Share muted audio": "分享已静音处理的音频",
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "仅分享处理后的音频，不含转录文本。任何有权访问的人都能下载整份已静音处理的副本。"
 }

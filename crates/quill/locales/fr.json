@@ -2040,7 +2040,6 @@
   "Turn off any changes you want to skip.": "Désactivez les modifications à ignorer.",
   "Mute range in copy": "Couper le son de la plage dans la copie",
   "Muted recording": "Enregistrement avec passages en sourdine",
-  "Embed audio in offline HTML": "Intégrer l’audio dans un fichier HTML hors ligne",
   "Save audio in HTML": "Enregistrer l’audio au format HTML",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "Ce fichier contient tout l’enregistrement hors des passages en sourdine, sans transcription. Toute personne disposant du fichier peut en extraire l’audio.",
   "Open this file in a browser with JavaScript enabled.": "Ouvrez ce fichier dans un navigateur où JavaScript est activé.",
@@ -2107,5 +2106,8 @@
   "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "Toute personne du réseau disposant du lien peut lire et enregistrer une copie via HTTP non chiffré.",
   "For a limited text-only copy, review the pages first.": "Pour une copie limitée au texte, vérifiez d’abord les pages.",
   "Share full session": "Partager toute la session",
-  "Open full session": "Ouvrir toute la session"
+  "Open full session": "Ouvrir toute la session",
+  "Open muted recording": "Ouvrir l’enregistrement masqué",
+  "Share muted audio": "Partager l’audio masqué",
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Seul l’audio traité est partagé, sans transcription. Toute personne y ayant accès peut télécharger l’intégralité de la copie masquée."
 }

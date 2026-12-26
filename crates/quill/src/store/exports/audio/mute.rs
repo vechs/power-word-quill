@@ -31,6 +31,16 @@ impl Source {
     }
 }
 
+// Only this module can construct the capability consumed by the browser
+// player. No caller can accidentally hand it an unfiltered recording.
+pub(crate) struct MutedWave(File);
+
+impl MutedWave {
+    pub(in crate::store::exports) fn into_file(self) -> File {
+        self.0
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct MutedCopy {
     pub(crate) library: Library,
@@ -124,13 +134,18 @@ impl MutedCopy {
         Ok(())
     }
 
-    pub(crate) fn save_html(&self, destination: &Path) -> StorageResult<()> {
+    pub(crate) fn render(&self) -> StorageResult<MutedWave> {
         self.verify()?;
-        // No raw source paths or transcript data reach the HTML renderer.
+        // Anonymous file, no input handles or transcript data reach the player.
         let mut muted = tempfile::tempfile()?;
         self.write_wav(&mut muted)?;
         self.verify()?;
         muted.rewind()?;
+        Ok(MutedWave(muted))
+    }
+
+    pub(crate) fn save_html(&self, destination: &Path) -> StorageResult<()> {
+        let mut muted = self.render()?.into_file();
         let mut temp =
             NamedTempFile::new_in(destination.parent().unwrap_or_else(|| Path::new(".")))?;
         {

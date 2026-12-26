@@ -141,3 +141,22 @@ pub(super) fn muted_player(out: &mut impl Write, wav: &mut impl Read) -> io::Res
         include_str!("muted_player.js")
     )
 }
+
+// The hosted player needs no scripts. The server accepts exactly this
+// page and its one fixed, relative WAV URL under the private link.
+pub(super) fn hosted_muted_player() -> String {
+    let title = escape(tr("Muted recording"));
+    format!(
+        r#"<!doctype html>
+<html lang="{}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<title>{title} · Power Word Quill</title>
+<style>{}</style></head>
+<body><header><small>POWER WORD QUILL</small><h1>{title}</h1>
+<audio controls aria-label="{title}" preload="metadata" src="muted.wav"></audio>
+</header></body></html>"#,
+        crate::i18n::language(),
+        include_str!("transcript.css"),
+    )
+}

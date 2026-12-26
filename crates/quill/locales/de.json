@@ -2040,7 +2040,6 @@
   "Turn off any changes you want to skip.": "Deaktiviere die Änderungen, die du überspringen möchtest.",
   "Mute range in copy": "Bereich in Kopie stummschalten",
   "Muted recording": "Aufnahme mit stummgeschalteten Bereichen",
-  "Embed audio in offline HTML": "Audio in Offline-HTML einbetten",
   "Save audio in HTML": "Audio in HTML speichern",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "Die Datei enthält die gesamte Aufnahme außerhalb der stummgeschalteten Bereiche und kein Transkript. Wer die Datei hat, kann das Audio extrahieren.",
   "Open this file in a browser with JavaScript enabled.": "Öffne diese Datei in einem Browser mit aktiviertem JavaScript.",
@@ -2107,5 +2106,8 @@
   "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "Alle im Netzwerk mit dem Link können über unverschlüsseltes HTTP eine Kopie lesen und speichern.",
   "For a limited text-only copy, review the pages first.": "Prüfe die Seiten für eine eingeschränkte Textkopie zuerst.",
   "Share full session": "Ganze Sitzung teilen",
-  "Open full session": "Ganze Sitzung öffnen"
+  "Open full session": "Ganze Sitzung öffnen",
+  "Open muted recording": "Stummgeschaltete Aufnahme öffnen",
+  "Share muted audio": "Stummgeschaltete Aufnahme teilen",
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Nur die bearbeitete Aufnahme wird geteilt. Das Transkript ist nicht enthalten. Alle mit Zugriff können die vollständige Kopie mit stummgeschalteten Bereichen herunterladen."
 }

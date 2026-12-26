@@ -2040,7 +2040,6 @@
   "Turn off any changes you want to skip.": "Turn off any changes you want to skip.",
   "Mute range in copy": "Mute range in copy",
   "Muted recording": "Muted recording",
-  "Embed audio in offline HTML": "Embed audio in offline HTML",
   "Save audio in HTML": "Save audio in HTML",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.",
   "Open this file in a browser with JavaScript enabled.": "Open this file in a browser with JavaScript enabled.",
@@ -2107,5 +2106,8 @@
   "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "Anyone with the link on this network can read and save a copy over unencrypted HTTP.",
   "For a limited text-only copy, review the pages first.": "For a limited text-only copy, review the pages first.",
   "Share full session": "Share full session",
-  "Open full session": "Open full session"
+  "Open full session": "Open full session",
+  "Open muted recording": "Open muted recording",
+  "Share muted audio": "Share muted audio",
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy."
 }

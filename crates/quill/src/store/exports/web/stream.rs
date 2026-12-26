@@ -101,6 +101,17 @@ pub(super) struct Wave {
 }
 
 impl Wave {
+    pub(super) fn muted(copy: audio::MutedWave) -> io::Result<Arc<Self>> {
+        let file = copy.into_file();
+        Ok(Arc::new(Self {
+            len: file.metadata()?.len(),
+            header: Vec::new(),
+            inputs: Mutex::new((file, None)),
+            stamps: Vec::new(),
+            _staging: None,
+        }))
+    }
+
     pub(super) fn len(&self) -> u64 {
         self.len
     }

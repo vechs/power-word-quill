@@ -13,11 +13,13 @@ pub(super) fn backup_warning() -> &'static str {
 enum AudienceLabel {
     Editor { audio: bool },
     Reviewed(Audience),
+    Muted,
 }
 
 impl AudienceLabel {
     fn label(self) -> &'static str {
         match self {
+            Self::Muted => tr("Muted recording"),
             Self::Editor { audio: true } => tr("Transcript with audio"),
             Self::Editor { audio: false } => tr("Transcript only"),
             Self::Reviewed(Audience::Players) => tr("Player copy · text only"),
@@ -881,13 +883,23 @@ impl Desktop {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum MuteTarget {
+    #[default]
+    Wav,
+    Html,
+    Browser {
+        lan: bool,
+    },
+}
+
 #[derive(Clone)]
 pub(super) struct MutePreview {
     campaign: Uuid,
     token: Arc<std::sync::atomic::AtomicBool>,
     selection: Option<(f64, f64)>,
     copy: Arc<store::exports::MutedCopy>,
-    embed: bool,
+    target: MuteTarget,
 }
 
 impl MutePreview {
@@ -910,22 +922,31 @@ impl MutePreview {
         let notice = tr(
             "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.",
         );
-        let embed = settings::option_switch(
-            "embed-muted-audio",
-            tr("Embed audio in offline HTML"),
-            self.embed,
-        )
-        .on_click(cx.listener(|app, _, _, cx| {
-            if let Some(Dialog::MutedCopy(preview)) = &mut app.dialog {
-                let p = Arc::make_mut(preview);
-                p.embed = !p.embed;
-                cx.notify();
-            }
-        }));
-        let save = if self.embed {
-            tr("Save audio in HTML")
-        } else {
-            tr("Save copy")
+        let destinations = div().flex().flex_wrap().gap_2().children(
+            [
+                (MuteTarget::Wav, "WAV"),
+                (MuteTarget::Html, "HTML"),
+                (MuteTarget::Browser { lan: false }, tr("Open in Browser")),
+                (MuteTarget::Browser { lan: true }, tr("Local network")),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(index, (target, title))| {
+                library::choice(("mute-target", index), title, target == self.target).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        if let Some(Dialog::MutedCopy(p)) = &mut app.dialog {
+                            Arc::make_mut(p).target = target;
+                            cx.notify();
+                        }
+                    }),
+                )
+            }),
+        );
+        let save = match self.target {
+            MuteTarget::Wav => tr("Save copy"),
+            MuteTarget::Html => tr("Save audio in HTML"),
+            MuteTarget::Browser { lan: false } => tr("Open muted recording"),
+            MuteTarget::Browser { lan: true } => tr("Share muted audio"),
         };
         (
             tr("Mute range in copy").into(),
@@ -964,10 +985,16 @@ impl MutePreview {
                         })),
                 )
                 .child(div().whitespace_normal().child(notice))
-                .child(embed)
-                .when(self.embed, |d| {
+                .child(destinations)
+                .when(self.target == MuteTarget::Html, |d| {
                     let warning = tr("This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.");
                     d.child(label(warning).whitespace_normal())
+                })
+                .when(matches!(self.target, MuteTarget::Browser { .. }), |d| {
+                    d.child(div().whitespace_normal().child(tr("Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.")))
+                })
+                .when(matches!(self.target, MuteTarget::Browser { lan: true }), |d| {
+                    d.child(div().text_color(color(DANGER)).whitespace_normal().child(tr("Anyone with the link on this network can read and save a copy over unencrypted HTTP.")))
                 })
                 .child(
                     div().flex().child(
@@ -1002,6 +1029,8 @@ impl Desktop {
 
     pub(super) fn preview_mute(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
+        // Never leave an unmuted link open while reviewing a redaction.
+        self.web_share = None;
         if !self.copy_ready() {
             self.inform(
                 tr("Finish recording and saving before exporting audio."),
@@ -1041,7 +1070,7 @@ impl Desktop {
                 token,
                 selection,
                 copy: Arc::new(copy),
-                embed: false,
+                target: MuteTarget::default(),
             })
             .map_err(|e| e.to_string())
         });
@@ -1067,12 +1096,83 @@ impl Desktop {
         cx.notify();
     }
 
-    fn save_muted_copy(&self, cx: &Context<Self>) {
+    fn host_muted_copy(
+        &mut self,
+        mut preview: Arc<MutePreview>,
+        lan: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !preview.current(self) || self.web_share.is_some() {
+            self.inform(tr("The recording changed. Select the range again."), cx);
+            return;
+        }
+        let Some(playback) = &mut self.playback else {
+            return;
+        };
+        // Keep the exact ranges for another review after cancellation, a
+        // failed render or a local listen before a deliberate LAN share.
+        let copy = Arc::clone(&preview.copy);
+        playback.wave.stage_mutes(Arc::clone(&copy));
+        Arc::make_mut(&mut preview).selection = None;
+        let id = Uuid::new_v4();
+        self.dialog = Some(Dialog::PreparingCopy(id));
+        let job = self
+            .runtime
+            .spawn_blocking(move || copy.render().map_err(|e| e.to_string()));
+        cx.spawn(async move |this, cx| {
+            let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |app, cx| {
+                if !matches!(app.dialog, Some(Dialog::PreparingCopy(current)) if current == id) {
+                    return;
+                }
+                app.dialog = None;
+                cx.notify();
+                if !preview.current(app)
+                    || app.web_share.is_some()
+                    || !app
+                        .playback
+                        .as_ref()
+                        .and_then(|p| p.wave.mute_draft.as_ref())
+                        .is_some_and(|draft| Arc::ptr_eq(draft, &preview.copy))
+                {
+                    app.inform(tr("The recording changed. Select the range again."), cx);
+                    return;
+                }
+                match result.and_then(|wave| {
+                    store::exports::web::Share::muted(&app.runtime, lan, wave)
+                        .map_err(|e| e.to_string())
+                }) {
+                    Ok(server) => {
+                        cx.open_url(&server.url);
+                        app.web_share = Some(WebShare {
+                            generation: Uuid::new_v4(),
+                            campaign: preview.campaign,
+                            session: preview.copy.session,
+                            folder: preview.copy.library.folder.clone(),
+                            lan,
+                            audience: AudienceLabel::Muted,
+                            server: Some(server),
+                            cache: Arc::default(),
+                        });
+                    }
+                    Err(error) => app.error = Some(i18n::diagnostic(&error)),
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn save_muted_copy(&mut self, cx: &mut Context<Self>) {
         let Some(Dialog::MutedCopy(preview)) = &self.dialog else {
             return;
         };
         let preview = Arc::clone(preview);
-        let embed = preview.embed;
+        if let MuteTarget::Browser { lan } = preview.target {
+            self.host_muted_copy(preview, lan, cx);
+            return;
+        }
+        let embed = preview.target == MuteTarget::Html;
         let name = if embed {
             "Muted copy.html"
         } else {

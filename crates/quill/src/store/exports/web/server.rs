@@ -1,6 +1,6 @@
 //! A read-only HTTP origin per share. No filesystem routing, directory
 //! listings, remote edits, wildcard binds or access to the MCP listener.
-use super::{Site, reviewed::Page};
+use super::{Site, audio::MutedWave, html, reviewed::Page, stream::Wave};
 use crate::i18n::tr;
 use std::{
     io,
@@ -87,6 +87,7 @@ struct Origin {
 enum Content {
     Editor(watch::Receiver<Option<Arc<Site>>>),
     Reviewed(Page),
+    Muted { page: String, wave: Arc<Wave> },
 }
 
 pub(crate) struct Publish(watch::Sender<Option<Arc<Site>>>);
@@ -113,6 +114,17 @@ impl Share {
 
     pub(crate) fn reviewed(runtime: &Handle, lan: bool, page: Page) -> io::Result<Self> {
         Self::listen(runtime, lan, Content::Reviewed(page))
+    }
+
+    pub(crate) fn muted(runtime: &Handle, lan: bool, copy: MutedWave) -> io::Result<Self> {
+        Self::listen(
+            runtime,
+            lan,
+            Content::Muted {
+                page: html::hosted_muted_player(),
+                wave: Wave::muted(copy)?,
+            },
+        )
     }
 
     fn listen(runtime: &Handle, lan: bool, content: Content) -> io::Result<Self> {
@@ -239,23 +251,23 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         .await;
     }
     let name = if path.is_empty() { "index.html" } else { path };
+    let head = req.method == Some("HEAD");
+    let requested = field("range");
     let editor = match &origin.content {
         Content::Editor(rx) => rx,
+        Content::Muted { page, wave } => {
+            let body = match name {
+                "index.html" => Body::Bytes(page.as_bytes()),
+                "muted.wav" => Body::Audio(wave),
+                _ => return reply(&mut stream, "404 Not Found", "").await,
+            };
+            return deliver(stream, name, head, requested, body).await;
+        }
         Content::Reviewed(page) => {
             if name != "index.html" {
                 return reply(&mut stream, "404 Not Found", "").await;
             }
-            let body = page.bytes();
-            let headers = format!(
-                "HTTP/1.1 200 OK\r\n{POLICY}Content-Type: {}\r\nContent-Length: {}\r\n\r\n",
-                mime(name),
-                body.len()
-            );
-            stream.write_all(headers.as_bytes()).await?;
-            if req.method == Some("GET") {
-                stream.write_all(body).await?;
-            }
-            return Ok(());
+            return deliver(stream, name, head, None, Body::Bytes(page.bytes())).await;
         }
     };
     // Asset requests never wait for the session. Wait only for its data
@@ -297,15 +309,13 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         }
         _ => super::asset(name),
     };
-    let mut audio = None;
-    let len = if let Some(data) = bytes {
-        data.len() as u64
+    let body = if let Some(data) = bytes {
+        Body::Bytes(data)
     } else if let Some(source) = track.and_then(|n| site.as_ref()?.audio.get(n)) {
         let Ok(stream) = source.stream().await else {
             return reply(&mut stream, "500 Internal Server Error", "").await;
         };
-        audio = Some(stream);
-        stream.len()
+        Body::Audio(stream)
     } else {
         return reply(&mut stream, "404 Not Found", "").await;
     };
@@ -313,7 +323,10 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
     // silently refresh a link with content the owner has not shared.
     if let Some(site) = &site {
         let snapshot = Arc::clone(&site.snapshot);
-        let wave = audio.map(Arc::clone);
+        let wave = match &body {
+            Body::Audio(wave) => Some(Arc::clone(wave)),
+            Body::Bytes(_) => None,
+        };
         if !tokio::task::spawn_blocking(move || {
             snapshot.current() && wave.is_none_or(|w| w.current())
         })
@@ -323,7 +336,26 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
             return reply(&mut stream, "409 Conflict", "").await;
         }
     }
-    let (code, extra, span) = if let Some(value) = field("range") {
+    deliver(stream, name, head, requested, body).await
+}
+
+enum Body<'a> {
+    Bytes(&'a [u8]),
+    Audio(&'a Arc<Wave>),
+}
+
+async fn deliver(
+    mut stream: TcpStream,
+    name: &str,
+    head: bool,
+    requested: Option<&[u8]>,
+    body: Body<'_>,
+) -> io::Result<()> {
+    let len = match &body {
+        Body::Bytes(data) => data.len() as u64,
+        Body::Audio(wave) => wave.len(),
+    };
+    let (code, extra, span) = if let Some(value) = requested {
         let Some(span) = std::str::from_utf8(value).ok().and_then(|s| range(s, len)) else {
             return reply(
                 &mut stream,
@@ -350,17 +382,17 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         mime(name)
     );
     stream.write_all(headers.as_bytes()).await?;
-    if req.method == Some("HEAD") {
+    if head {
         return Ok(());
     }
-    if let Some(data) = bytes {
-        stream
-            .write_all(&data[span.start as usize..span.end as usize])
-            .await?;
-    } else if let Some(audio) = audio {
-        audio.send(&mut stream, span).await?;
+    match body {
+        Body::Bytes(data) => {
+            stream
+                .write_all(&data[span.start as usize..span.end as usize])
+                .await
+        }
+        Body::Audio(wave) => wave.send(&mut stream, span).await,
     }
-    Ok(())
 }
 
 #[cfg(test)]

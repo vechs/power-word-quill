@@ -2040,7 +2040,6 @@
   "Turn off any changes you want to skip.": "적용하지 않을 변경 사항은 끄세요.",
   "Mute range in copy": "사본의 선택 구간 음소거",
   "Muted recording": "일부 구간이 음소거된 녹음",
-  "Embed audio in offline HTML": "오프라인 HTML에 오디오 포함",
   "Save audio in HTML": "HTML로 오디오 저장",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "이 파일에는 음소거 구간을 제외한 전체 녹음이 포함됩니다. 녹취록은 포함되지 않습니다. 파일을 가진 누구나 오디오를 추출할 수 있습니다.",
   "Open this file in a browser with JavaScript enabled.": "JavaScript가 활성화된 브라우저에서 이 파일을 여세요.",
@@ -2107,5 +2106,8 @@
   "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "이 네트워크에서 링크가 있는 사람은 누구나 암호화되지 않은 HTTP로 사본을 읽고 저장할 수 있습니다.",
   "For a limited text-only copy, review the pages first.": "공유 범위를 제한한 텍스트 사본은 먼저 페이지를 검토하세요.",
   "Share full session": "전체 세션 공유",
-  "Open full session": "전체 세션 열기"
+  "Open full session": "전체 세션 열기",
+  "Open muted recording": "일부 음소거된 녹음 열기",
+  "Share muted audio": "일부 음소거된 오디오 공유",
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "처리한 오디오만 공유하고 녹취록은 포함하지 않습니다. 접근 권한이 있는 사람은 누구나 일부 음소거된 사본 전체를 다운로드할 수 있습니다."
 }
