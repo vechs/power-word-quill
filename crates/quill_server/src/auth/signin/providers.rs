@@ -2,9 +2,53 @@
 use super::*;
 use openidconnect::{
     AuthType, AuthorizationCode, ClientId, ClientSecret, IssuerUrl, Nonce, PkceCodeVerifier,
-    RedirectUrl, TokenResponse,
-    core::{CoreClient, CoreProviderMetadata},
+    RedirectUrl, TokenResponse, core::*,
 };
+
+#[derive(Clone, Deserialize, Serialize)]
+struct GroupClaims {
+    #[serde(default)]
+    groups: Value,
+}
+impl std::fmt::Debug for GroupClaims {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GroupClaims(redacted)")
+    }
+}
+impl openidconnect::AdditionalClaims for GroupClaims {}
+
+type Fields = openidconnect::IdTokenFields<
+    GroupClaims,
+    openidconnect::EmptyExtraTokenFields,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm,
+>;
+type Client = openidconnect::Client<
+    GroupClaims,
+    CoreAuthDisplay,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJsonWebKey,
+    CoreAuthPrompt,
+    openidconnect::StandardErrorResponse<CoreErrorResponseType>,
+    openidconnect::StandardTokenResponse<Fields, CoreTokenType>,
+    CoreTokenIntrospectionResponse,
+    CoreRevocableToken,
+    CoreRevocationErrorResponse,
+    openidconnect::EndpointSet,
+    openidconnect::EndpointNotSet,
+    openidconnect::EndpointNotSet,
+    openidconnect::EndpointNotSet,
+    openidconnect::EndpointMaybeSet,
+    openidconnect::EndpointMaybeSet,
+>;
+
+pub(super) struct Identity {
+    pub subject: String,
+    pub groups: Value,
+    pub expiry: i64,
+}
 
 pub(super) const PROVIDERS: [&str; 4] = ["discord", "google", "facebook", "oidc"];
 
@@ -137,18 +181,27 @@ impl Provider {
         code: &str,
         verifier: &str,
         state: &str,
-    ) -> ApiResult<String> {
-        let subject = match self.name {
-            "discord" | "facebook" => self.social(code, verifier).await?,
+    ) -> ApiResult<Identity> {
+        let (subject, groups, expiry) = match self.name {
+            "discord" | "facebook" => (self.social(code, verifier).await?, Value::Null, 0),
             _ => self.openid(code, verifier, state).await?,
         };
         if subject.is_empty() || subject.len() > 255 {
             return Err(UNAUTH);
         }
-        Ok(format!("{}:{subject}", self.binding()))
+        Ok(Identity {
+            subject: format!("{}:{subject}", self.binding()),
+            groups,
+            expiry,
+        })
     }
 
-    async fn openid(&self, code: &str, verifier: &str, state: &str) -> ApiResult<String> {
+    async fn openid(
+        &self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+    ) -> ApiResult<(String, Value, i64)> {
         let metadata = self.discover().await?;
         let post = metadata
             .token_endpoint_auth_methods_supported()
@@ -156,7 +209,7 @@ impl Provider {
                 use openidconnect::core::CoreClientAuthMethod::*;
                 !methods.contains(&ClientSecretBasic) && methods.contains(&ClientSecretPost)
             });
-        let client = CoreClient::from_provider_metadata(
+        let client = Client::from_provider_metadata(
             metadata,
             ClientId::new(self.client.clone()),
             Some(ClientSecret::new(self.secret.clone())),
@@ -178,7 +231,11 @@ impl Provider {
         let claims = token
             .claims(&client.id_token_verifier(), &Nonce::new(nonce(state)))
             .map_err(|_| UNAUTH)?;
-        Ok(claims.subject().as_str().to_owned())
+        Ok((
+            claims.subject().as_str().to_owned(),
+            claims.additional_claims().groups.clone(),
+            claims.expiration().timestamp(),
+        ))
     }
 
     async fn social(&self, code: &str, verifier: &str) -> ApiResult<String> {

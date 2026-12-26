@@ -169,6 +169,7 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         (12, include_str!("../migrations/0012_job_progress.sql")),
         (13, include_str!("../migrations/0013_administration.sql")),
         (14, include_str!("../migrations/0014_recording_limits.sql")),
+        (15, include_str!("../migrations/0015_oidc_suggestions.sql")),
     ] {
         if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(version)
@@ -209,6 +210,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| e.1)?;
         return Ok(());
     }
+    auth::hints::validate()?;
     migrate(&pool).await?;
     auth::bootstrap(&pool).await.map_err(|e| e.1)?;
     media::configure().map_err(|e| e.1)?;

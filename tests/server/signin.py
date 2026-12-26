@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 import media
+from accounts import api
 
 
 def b64(value):
@@ -64,6 +65,10 @@ class Identity(BaseHTTPRequestHandler):
         assert body['redirect_uri'] == query['redirect_uri']
         claims = dict(iss=self.server.issuer, aud='synthetic', sub='member-a', iat=int(time.time()),
                       exp=int(time.time())+60, nonce=query['nonce'][0])
+        if body['code'] == ['ambiguous']:
+            claims['groups'] = ['maps', 'stories']
+        else:
+            claims['groups'] = ['maps', 'unrelated']
         if body['code'] == ['wrong-nonce']:
             claims['nonce'] = 'different'
         header = dict(alg='RS256', kid='fixture')
@@ -72,7 +77,7 @@ class Identity(BaseHTTPRequestHandler):
         self.reply(dict(access_token='fixture', token_type='Bearer', id_token=signing+'.'+b64(signature)))
 
 
-def check(base, password, issuer):
+def check(base, password, issuer, roles):
     def request(path, body=None, *, token=None, cookie=None, expect=200, method=None):
         headers = {'Content-Type': 'application/json'}
         if token:
@@ -161,6 +166,13 @@ def check(base, password, issuer):
     assert request('/oauth/providers', token=web)['linked'] == ['oidc']
     callback, cookie, _ = start()
     request(callback+'wrong-nonce', cookie=cookie, expect=401)
+    ws, owner, subject = roles
+    suggestions = ws + '/role-hints'
+    assert request(suggestions, token=owner) == []
+    request(suggestions, token=web, expect=403)
+    callback, cookie, _ = start()
+    request(callback+'ambiguous', cookie=cookie, expect=303)
+    assert request(suggestions, token=owner) == []
     callback, cookie, params = start()
     url, _ = request(callback+'test', cookie=cookie, expect=303)
     assert url.startswith('http://127.0.0.1:51307/pwq/callback?state='+params['state']+'&code=')
@@ -170,10 +182,27 @@ def check(base, password, issuer):
     signed = request('/native/exchange', redeem)
     request('/native/exchange', redeem, expect=401)
     assert signed['user_id'] == phone['user_id']
+    proposal, = request(suggestions, token=owner)
+    assert proposal['role'] == 'editor' and proposal['user_id'] == subject
+    assert set(proposal) == {'id','role','user_id'}
+    assert request(ws+'/catalog', token=web)['role'] == 'viewer'
+    callback, cookie, _ = start()
+    request(callback+'test', cookie=cookie, expect=303)
+    payload = dict(expected_role='viewer', role='editor', suggestion=proposal['id'])
+    change = ws+'/members/'+subject
+    request(change, payload, token=owner, method='PATCH', expect=409)
+    payload['suggestion'] = request(suggestions, token=owner)[0]['id']
+    request(change, dict(payload,role='gm'), token=owner, method='PATCH', expect=409)
+    request(change, payload, token=owner, method='PATCH', expect=204)
+    assert request(ws+'/catalog', token=web)['role'] == 'editor'
+    assert request(suggestions, token=owner) == []
+    request(change, dict(expected_role='editor',role='viewer'), token=owner, method='PATCH', expect=204)
     callback, cookie, params = start()
     url, _ = request(callback+'test', cookie=cookie, expect=303)
     pending = dict(redeem,code=parse_qs(urlparse(url).query)['code'][0])
+    assert len(request(suggestions, token=owner)) == 1
     request('/oauth/link/oidc', method='DELETE', token=web, expect=204)
+    assert request(suggestions, token=owner) == []
     request('/native/exchange', pending, expect=401)
     assert not request('/oauth/providers', token=web)['linked']
     print('Passed native login, QR consent, delegated revocation and OIDC with a synthetic issuer')
@@ -209,7 +238,21 @@ def run():
             config['PWQ_'+key+'_CLIENT_ID'] = 'synthetic'
             config['PWQ_'+key+'_CLIENT_SECRET'] = secrets.token_hex(24)
         try:
-            media.run(lambda base, password, env: check(base, password, server), storage=config)
+            with media.database() as env:
+                password = env['PWQ_ADMIN_PASSWORD']
+                with media.server(env) as base:
+                    admin = api(base, '/login', body=dict(username='admin', password=password))
+                    original = '/workspaces/'+api(base, '/workspaces', admin['token'])[0]['id']
+                    invite = api(base, original+'/invitations', admin['token'], {'role':'viewer'})
+                    owner = api(base, '/register', body=dict(invite, username='robin', password=password))['token']
+                    wid = api(base, '/workspaces', owner, {'name':'Test'})['id']
+                    ws = '/workspaces/'+wid
+                    invitation = api(base, ws+'/invitations', owner, {'role':'viewer'})
+                    api(base, '/join', admin['token'], invitation)
+                env.update(config)
+                env['PWQ_OIDC_ROLE_HINTS'] = json.dumps({wid:{'maps':'editor','stories':'gm'}})
+                with media.server(env) as base:
+                    check(base, password, server, (ws,owner,admin['user_id']))
         finally:
             server.shutdown()
 

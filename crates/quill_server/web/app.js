@@ -1020,7 +1020,7 @@ function inviteCampaign(path,campaigns){
     const role=add('Role','viewer','select',['viewer','player','editor','gm'])
     const campaign=add('Scope',campaigns[0][1],'select',campaigns)
 }
-function changeMember(space,member,transfer){
+function changeMember(space,member,transfer,hint){
     const path='/workspaces/'+space.id+'/members/'+member.user_id
     const add=modal((transfer?'Transfer ownership to ':'Change role for ')+member.name,
         transfer?'Transfer workspace':'Save role',async()=>{
@@ -1029,10 +1029,14 @@ function changeMember(space,member,transfer){
         if(transfer && field.value!=='TRANSFER')throw Error('Type TRANSFER to confirm.')
         if(role===member.role)throw Error('Choose a different role.')
         await request(path,'PATCH',{role,expected_role:member.role,campaign_id:member.campaign_id,
-            confirmation:transfer?field.value:undefined})
+            confirmation:transfer?field.value:undefined,suggestion:hint?.id})
         if(workspace===space)await settings()
     })
-    const field=transfer?add('Type TRANSFER to confirm'):add('Role',member.role,'select',['viewer','player','editor','gm'])
+    const field=transfer?add('Type TRANSFER to confirm'):add('Role',hint?.role??member.role,'select',['viewer','player','editor','gm'])
+    if(hint){
+        field.disabled=true
+        field.parentElement.before(el('p','Single sign-on suggests changing '+member.role+' to '+hint.role+'. The new role will remain until changed manually, even if the provider group changes.'))
+    }
     field.parentElement.before(el('p',transfer?
         'You will become an editor. The new owner can administer the workspace and publish campaigns. Ownership does not grant GM access. Separate campaign grants remain in place. Unused invitations expire.':
         'The current scope and separate campaign grants stay in place. Switching to player or viewer cancels pending and active jobs for this member.'))
@@ -1173,7 +1177,9 @@ async function settings(){
         }))
     }
     if(workspace?.role==='owner'){
-        const members=await request(path+'/members')
+        const [members,hints]=await Promise.all([request(path+'/members'),request(path+'/role-hints')])
+        if(epoch!==generation)return
+        const proposals=new Map(hints.map(h=>[h.user_id,h]))
         view.append(el('h3',workspace.name+' · Members'))
         const users=block(view,'actions')
         const space=workspace
@@ -1183,6 +1189,8 @@ async function settings(){
             const row=block(view,'row card')
             row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))
             if(m.role!=='owner'){
+                const hint=proposals.get(m.user_id)
+                if(hint)row.append(button('Review SSO · '+hint.role+'…',()=>changeMember(space,m,false,hint),'primary'))
                 row.append(button('Change role…',()=>changeMember(space,m,false)))
                 if(!m.campaign_id)row.append(button('Transfer ownership…',()=>changeMember(space,m,true)))
             }

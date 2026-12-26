@@ -1,6 +1,7 @@
 //! Local accounts, revocable sessions and invitation-only membership.
 pub(crate) mod admin;
 mod departures;
+pub(crate) mod hints;
 mod password;
 pub(super) use password::recover;
 mod signin;
@@ -46,6 +47,7 @@ pub(super) fn routes() -> Router<AppState> {
             delete(remove).patch(admin::change),
         )
         .route("/workspaces/{wid}/audit", get(admin::history))
+        .route("/workspaces/{wid}/role-hints", get(hints::list))
 }
 
 pub(super) struct User {

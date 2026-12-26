@@ -266,6 +266,10 @@ struct Callback {
     state: String,
     code: String,
 }
+pub(super) fn provider_binding() -> Option<String> {
+    Some(Provider::configured("oidc")?.binding())
+}
+
 async fn callback(
     State(s): State<AppState>,
     Path(name): Path<String>,
@@ -296,10 +300,11 @@ async fn callback(
 async fn finish(
     pool: &PgPool,
     name: &str,
-    subject: &str,
+    identity: &providers::Identity,
     device: Option<Uuid>,
     native: Option<Value>,
 ) -> ApiResult<Response> {
+    let subject = &identity.subject;
     let mut tx = pool.begin().await?;
     if let Some(device) = device {
         let uid:Uuid=sqlx::query_scalar("SELECT user_id FROM devices WHERE id=$1 AND is_login AND expires>clock_timestamp() FOR SHARE")
@@ -319,11 +324,14 @@ async fn finish(
     let native: Native = serde_json::from_value(native.ok_or(INVALID)?).map_err(|_| INVALID)?;
     native.validate()?;
     let code = secret();
-    let matched=sqlx::query("INSERT INTO oauth_grants(code,challenge,platform,provider,subject,user_id)
-        SELECT $1,$2,$3,provider,subject,user_id FROM oauth_identities WHERE provider=$4 AND subject=$5 FOR SHARE")
-        .bind(digest(&code)).bind(native.challenge).bind(native.platform.label()).bind(name).bind(subject).execute(&mut *tx).await?;
-    if matched.rows_affected() != 1 {
+    let matched:Option<Uuid>=sqlx::query_scalar("INSERT INTO oauth_grants(code,challenge,platform,provider,subject,user_id)
+        SELECT $1,$2,$3,provider,subject,user_id FROM oauth_identities WHERE provider=$4 AND subject=$5 FOR SHARE RETURNING user_id")
+        .bind(digest(&code)).bind(native.challenge).bind(native.platform.label()).bind(name).bind(subject).fetch_optional(&mut *tx).await?;
+    let Some(uid) = matched else {
         return Ok(Html("Sign in to the <a href='/'>PWQ Server library</a> with your password and link this provider in Settings first.").into_response());
+    };
+    if name == "oidc" {
+        hints::refresh(&mut tx, uid, &identity.groups, identity.expiry).await?;
     }
     tx.commit().await?;
     Ok(Redirect::to(&format!(

@@ -80,4 +80,20 @@ PWQ speaks OpenID Connect directly. For SAML 2.0, configure a broker such as Aut
 3. Create an OpenID Connect application for PWQ in the broker. Bind the intended users and source to its authentication flow. Use the PWQ HTTPS redirect URI above.
 4. Set the three OIDC variables to the broker's values and link **Single sign-on** in PWQ Server Settings. Multiple upstream sources can share this one issuer.
 
-PWQ does not accept raw SAML assertions or map upstream groups to workspace roles. Workspace invitations and permissions remain under the server owner's control.
+PWQ does not accept raw SAML assertions. A broker can supply verified group claims for owner review.
+
+### Suggest roles from single sign-on
+
+Optionally configure your custom OIDC issuer to include a `groups` array of strings in its signed ID token with the `openid` scope. This does not affect Discord, Facebook or Google. Use the workspace UUID from **Settings → Workspace usage** and exact, case-sensitive group names. For example, use this single-line value in the private server environment.
+
+```dotenv
+PWQ_OIDC_ROLE_HINTS={"00000000-0000-4000-8000-000000000001":{"map-editors":"editor","readers":"viewer"}}
+```
+
+Replace the example UUID and group names. Use identical settings on each replica. Restart the servers. Leave the value empty to disable suggestions. Supported roles are `viewer`, `player`, `editor` and `gm`. Ownership is excluded.
+
+1. An existing member links their identity and signs in to the app through **Single sign-on**. PWQ checks the signed identity token for that linked account. Missing, malformed or conflicting group claims produce no suggestion.
+2. The workspace owner opens or reloads **Settings → Members** and selects **Review SSO** beside the member. The proposal expires with the signed token or after ten minutes, whichever comes first. Unlinking, a new provider sign-in or a manual role change invalidates an older proposal. Group names from tokens are neither stored nor shown to the owner.
+3. Check the proposed role and member scope. **Save role** applies the change and records it in workspace activity. Dismissing the dialog leaves access unchanged.
+
+This workflow never creates an account, accepts an invitation or grants access automatically. Approved roles persist until changed manually. Leaving an external group does not end password sessions, revoke device tokens or remove membership. Revoke workspace access directly when offboarding a member. Continuous group enforcement would require a separate process for deprovisioning and refreshing permissions across all sign-in methods.

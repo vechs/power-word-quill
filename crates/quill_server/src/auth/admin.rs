@@ -58,6 +58,7 @@ pub(super) struct Update {
     campaign_id: Option<Uuid>,
     role: String,
     confirmation: Option<String>,
+    suggestion: Option<Uuid>,
 }
 
 pub(super) async fn change(
@@ -99,6 +100,7 @@ pub(super) async fn change(
             "Membership changed. Refresh settings.",
         ));
     }
+    hints::consume(&mut tx, wid, target, body.suggestion, &body.role).await?;
     if transfer {
         if scope.is_some() {
             return Err(INVALID);
@@ -154,6 +156,8 @@ pub(super) async fn change(
     }
     let event = if transfer {
         "Transferred ownership"
+    } else if body.suggestion.is_some() {
+        "Approved SSO role"
     } else {
         "Changed role"
     };
