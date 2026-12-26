@@ -46,3 +46,57 @@ article button{padding:.2rem .6rem}
 mark{background:#ffda7629;color:var(--ink);padding:.2rem .5rem}
 audio{display:block;max-width:100%;width:100%;margin:.8rem 0}
 @media(max-width:720px){#library{display:block}nav{min-height:auto;max-height:36vh;overflow:auto;border-bottom:1px solid var(--edge)}#page,nav,header{padding:1rem}#account{width:100%}#account select{flex:1}}
+
+/* Keep the account and section navigation distinct from the reading area. */
+header,nav{background:#30212b}
+#account select,#logout{background:transparent}
+#account select{max-width:min(30vw,22rem)}
+#account select option{background:var(--paper)}
+#manage.avatar{display:grid;place-items:center;border-radius:50%;width:2.45rem;height:2.45rem;padding:0;background:#604434;border:1px solid #aa824c;color:var(--gold);font-size:.92rem;font-weight:700}
+#manage.avatar:hover{border-color:var(--gold);background:#795439}
+#sessions h3{color:var(--ink);font-size:.93rem}
+#sessions button{background:transparent;border:0;border-left:2px solid transparent;color:var(--muted)}
+#sessions button:hover{background:#402e39;color:var(--ink)}
+#sessions button.active{border-left-color:var(--gold);background:#48332f;color:var(--gold)}
+.section-tabs{border-bottom:1px solid var(--edge);gap:.2rem;margin:.7rem 0 1.25rem}
+.section-tabs button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--muted);font-weight:600;padding:.8rem}
+.section-tabs button:hover,.section-tabs button.active{color:var(--gold);border-bottom-color:currentColor}
+#draft>p{margin:.7rem 0 1rem}
+.danger{color:#ffb4ae}
+button.primary.destructive{color:#2e1218;background:#ff9a94}
+@media(max-width:720px){#account select{max-width:none}#manage.avatar{margin-left:auto}.section-tabs button{padding:.6rem .4rem}}
+
+#library:has(.notebook-screen){display:block}
+#library:has(.notebook-screen) nav{display:none}
+#page:has(.notebook-screen){max-width:92rem;padding-top:0}
+.notebook-screen .section-tabs{margin-top:0;min-height:4rem}
+.notebook-screen .section-tabs h2{margin-right:1.5rem}
+.notebook-actions{margin:0 0 0 auto}
+.notebook-actions button.primary{padding:.5rem .9rem;border:0;border-radius:7px;background:var(--gold);color:var(--bg)}
+.notebook{display:grid;grid-template-columns:minmax(14rem,23%) minmax(0,1fr);gap:1.6rem}
+.note-page{width:100%;max-width:54rem;margin:0 auto}
+.note-index{background:var(--bg)}
+@media(max-width:960px){.notebook-actions{margin:.5rem 0 .5rem auto}.notebook-screen .section-tabs h2{width:100%;margin-top:.8rem}}
+.note-index{display:flex;flex-direction:column;gap:.32rem;max-height:68vh;overflow:auto;padding-right:.8rem;border-right:1px solid var(--edge)}
+.note-index input{margin-bottom:.5rem}
+.note-index button{text-align:left;background:transparent;overflow-wrap:anywhere}
+.note-index button small{display:block}
+.note-index button[aria-pressed=true]{color:var(--gold);background:#ffda7618;border-left:3px solid var(--gold)}
+.note-page article{background:none;padding:.2rem 0;border:none}
+.note-prose{font:1.13rem/1.68 Georgia,serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.note-prose h2{margin:1.2rem 0 .4rem}
+.note-prose blockquote,.note-secret{padding:.9rem 1rem;margin:1rem 0;border-radius:7px}
+.note-prose blockquote{border-left:3px solid var(--gold);background:var(--paper)}
+.note-secret{border:1px solid #755887;background:#b58ad510;color:#dec5f7}
+.note-secret p{white-space:pre-wrap;overflow-wrap:anywhere}
+.note-tags,.note-page .actions button{color:var(--gold)}
+.note-page .actions{padding-top:1rem;border-top:1px solid var(--edge)}
+.cover button{display:block;width:100%;background:transparent;padding:0;cursor:zoom-in}
+.cover:fullscreen button{height:100%;cursor:zoom-out}
+.cover:fullscreen img{height:100%;object-fit:contain;margin:0}
+.cover img{width:100%;height:auto;border-radius:10px;margin:.85rem 0}
+.note-fields label:has(input[type=checkbox]){display:flex;align-items:center}
+.note-fields input[type=checkbox]{width:auto}
+.note-fields details{margin:.75rem 0;max-height:13rem;overflow:auto}
+dialog:has(.note-fields){width:min(94vw,48rem)}
+@media(max-width:960px){.notebook{display:block}.note-index{max-height:12rem;border-right:0;border-bottom:1px solid var(--edge);margin-bottom:1rem}}

@@ -2,9 +2,9 @@
 
 ## Invite someone
 
-In the server's browser interface choose a workspace, then **Settings → Invite member**. Pick a role and scope. Publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
+In the server's browser interface choose a workspace and open **Settings** by clicking your initials in the top right. Choose **Invite member**. Pick a role and scope. Publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
 
-A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account can have one role and scope per workspace. The owner can remove a member and issue a fresh invitation to change either.
+A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account has a default role and scope per workspace. The owner can remove a member and issue a fresh invitation to change either.
 
 | Action within scope | Viewer | Player | Editor | GM | Owner |
 | --- | --- | --- | --- | --- | --- |
@@ -12,19 +12,40 @@ A new member fills in their username, password and invitation code on the sign-i
 | Write notes and knowledge, comment, reply and react | — | Yes | Yes | Yes | Yes |
 | Edit speech and shared highlights, create handouts, mark a claim confirmed, request jobs | — | — | Yes | Yes | Yes |
 | Use the GMs audience | — | — | — | Yes | — |
-| Publish or withdraw desktop sessions, invite members and register workers | — | — | — | — | Yes |
+| Publish or withdraw desktop sessions and invite campaign members | — | — | — | — | Yes |
 
 The GM role is separate from the speaker marked GM in Campaign Settings. The owner can invite a GM. To include an owner in a private discussion, use **Selected members**. Use a separate workspace if a participant needs a different role for another campaign.
 
+## Leave a campaign
+
+Choose your initials in the top right of the browser, then **Settings → Campaigns → Leave campaign…**. Confirm to remove your access on every device. Your shared contributions stay with that campaign. Your account, local archives and other campaigns stay intact. To end only your current login, use **Sign out**.
+
+The workspace owner starts as the owner of each campaign. An owner has two choices when leaving.
+
+- **Transfer and leave** grants publishing and invitation rights to another current member of that campaign. If nobody else belongs to it, choose **Invite** and wait for the new member to join. A transfer expires unused invitations scoped to that campaign. Workspace administration, including worker registration, stays with the workspace owner. Existing GM permissions stay separate.
+- **Delete all campaign data** requires typing `DELETE` and choosing **Delete campaign**. This permanently removes server sessions, revisions, materials, discussions and jobs for everyone. Server access to recordings ends immediately and the server queues the files for deletion. Local copies, backups and storage-provider version histories are unaffected. The deleted campaign ID cannot be republished to this workspace.
+
+To return, request a new invitation for that campaign and choose **Join workspace**. Members with broader access keep their workspace membership, and the new invitation sets their role in that campaign alone. Returning does not restore ownership. Transfer any campaigns you own before a workspace administrator removes your membership.
+
 ## Write in the desktop app
 
-Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Handouts can include one static PNG up to 2048 × 2048 pixels and 512 KiB after processing. PWQ strips image metadata and file names. Check what is visible in the picture itself before sharing.
+Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Notes and handouts can include one static PNG up to 2048 × 2048 pixels and 512 KiB after processing. The desktop strips image metadata and file names. Browser uploads send the original PNG bytes, so remove any private metadata before uploading. Check what is visible in the picture itself before sharing.
 
 - **Save** keeps the material private in this campaign on this computer. Local drafts are saved as you type. Choose **Keep draft** to set one aside, then **Resume draft** to finish it. **Discard draft** leaves any earlier saved version intact.
 - **Link sources** lets you cite a transcript line or connect local notes, Knowledge, highlights and reference sections. **View in transcript** opens the original line if it is still available.
 - In **Knowledge**, give an entry a subject and category and choose its status. The default is **Unverified**. Sources are optional. Filter by category or status to compare different accounts of the same event.
 
 These tools work without a server or an Obsidian vault. Private materials and unfinished local drafts are in the campaign’s `.callnotes/Notebook.json`. Include it when backing up the campaign. Sharing a session or sending it to a paired phone does not publish these notes.
+
+## Format and connect notes
+
+Select text in a note or handout and use **Heading**, **Bold**, **Italic**, **List** or **Callout**. **Preview** shows the formatted text. You can also type Markdown such as `## Next stop`, `**Clue**`, `*emphasis*`, `- A task` or `> A warning`. Enter tags separated by commas. Use **Link source** for local connections. For server copies, select **Related** entries during review or in the browser editor. Readers can follow links in both directions with **Backlinks**. A link never grants access to its target.
+
+### Secrets
+
+As a GM, use **Add secret block** to keep text out of the public body. Save the note, open the server copy and select **Reveal** in the block. Confirm to show it to everyone who can read that entry. Use **Hide** and confirm to withdraw it again. New and edited blocks start hidden. Remember that changing the audience can give more people access to a revealed block.
+
+The server withholds hidden text from non-GM readers. A GM also needs permission to read the note itself. Only the GM author can reveal or hide blocks. Hiding cannot erase copies a reader already saved. Keep sensitive details out of the title, tags, pictures, comments and ordinary text. Private desktop drafts can include secret blocks before sign-in. Only a GM can publish those drafts.
 
 ## Share from the desktop
 
@@ -41,7 +62,7 @@ Use **Refresh** to request the latest server materials. The open workspace also 
 
 Expand **Discussion** on a note, handout or Knowledge entry. Select an emoji to add your reaction and select it again to remove it. Post a comment or choose **Reply** on a comment. Each message can contain up to 4096 UTF-8 bytes. Viewers can read shared discussions. Players, editors, GMs and owners who can see the material can also participate.
 
-Private discussions, local links and event dates stay on the desktop. A shared copy starts its own discussion. A shared transcript citation is checked against the published session. Any excerpt you inserted in the body is visible to everyone who can read the copy.
+When signed in, comments and reactions go to the server. On desktop, a private entry with a matching published copy opens that copy’s discussion. Otherwise, share the entry first or open an existing server copy. Android requires opening the server copy. Earlier private discussions, local links and event dates stay on their original device. A shared transcript citation is checked against the published session. Any excerpt you inserted in the body is visible to everyone who can read the copy.
 
 !!! warning "Changing readers clears the discussion"
 
@@ -49,10 +70,10 @@ Private discussions, local links and event dates stay on the desktop. A shared c
 
 ## Private notes and shared evidence in the browser
 
-Open a session and select **Materials**. Search across titles, text, type, visibility and status for the entire campaign. Choose **New material** or use **Add note** beside a transcript entry to preselect its source.
+Open a session and select **Notebook**. Search across titles, text, tags, type, visibility and status for the entire campaign. Choose **New material** or use **Add note** beside a transcript entry to preselect its source.
 
 - **Note** records a reminder or observation. **Only me** is the default, including for players in a workspace owned by someone else.
-- **Handout** distributes text to the chosen audience. Use **Selected members** to share a clue with a single player or **Campaign members** for the whole party. Use **View image** to open a PNG attached in the desktop app. Editing the text preserves the image.
+- **Handout** distributes text to the chosen audience. Use **Selected members** to share a clue with a single player or **Campaign members** for the whole party. The browser displays a shared PNG above the text. Select the image to enlarge it. Editing the text preserves the image.
 - **Knowledge** can stand alone. If you cite a transcript, the server records the session, revision, entry ID and timestamp. If the source changes while you are writing, reload and check the new version before saving. Use **Source** to return to that line. The link can become unavailable if the line or session is removed.
 
 Mark a claim as unverified, a theory, a character statement or a contradiction. Authors with editing permission can explicitly mark their own claims confirmed. For example, record a sailor's claim about a missing ferry as a statement. A player can write a theory about it without changing the original. The server makes no automatic judgements about truth. These materials live on the server independently of Obsidian.

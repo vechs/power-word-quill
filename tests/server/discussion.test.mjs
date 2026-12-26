@@ -42,7 +42,7 @@ function fixture(role='player'){
                 if(fail)throw Error('Connection lost')
                 return {ok:true,version:3}
             }
-            if(path.endsWith('/members'))return [{user_id:'reader',name:'Robin'}]
+            if(path.endsWith('/members?campaign_id=ferry'))return [{user_id:'reader',name:'Robin'}]
             return {
                 comments:[{id:'first',author:'reader',text:'<script>inert</script>',seq:1,
                     created_at:'2026-01-01T00:00:00Z'}],
@@ -118,4 +118,19 @@ test('page boundaries and audience changes are independent of recipient order',(
     assert.equal(f.audienceChanged(item,'selected',['b','a']),false)
     assert.equal(f.audienceChanged(item,'selected',['b','c']),true)
     assert.equal(f.audienceChanged(item,'campaign',[]),true)
+})
+
+test('Notebook renders inert formatted text, lists and callouts',()=>{
+    const {noteProse}=runInNewContext(source+';({noteProse})',{
+        document:{getElementById:()=>({}),createElement:tag=>new Element(tag)},
+        sessionStorage:{getItem:()=>null},
+        fetch:()=>Promise.resolve({ok:false})
+    })
+    const body=noteProse('## Ferry\n> **Tonight** at *dusk*\n- <script>\n- Tide chart')
+    assert.deepEqual(body.children.map(n=>n.tag),['h2','blockquote','ul'])
+    const quote=body.children[1].children
+    assert.equal(quote.find(n=>n.tag==='strong').textContent,'Tonight')
+    assert.equal(quote.find(n=>n.tag==='em').textContent,'dusk')
+    assert.equal(body.children[2].children.length,2)
+    assert.equal(body.children[2].children[0].children[0],'<script>')
 })

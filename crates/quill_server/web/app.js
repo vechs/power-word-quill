@@ -9,11 +9,26 @@ const token = () => sessionStorage.getItem('pwq.token')
 const uid = () => crypto.randomUUID()
 let refreshNumber=0, accountNumber=0
 let workspace, catalog, selected, socket, tab = 'Transcript', generation = 0, timer, playing
-let discussion
+let discussion, openEntry, materialEditor
 const root = () => '/workspaces/' + workspace.id
 const sessionPath = () => root() + '/sessions/' + selected.id
 const materialsPath = () => root() + '/campaigns/' + selected.campaign_id + '/materials'
-const editor = () => ['owner','gm','editor'].includes(workspace.role)
+function initials(username) {
+    const names = username.normalize('NFC').split('@')[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(name=>[...name])
+    return (names.length > 1 ? names[0][0]+names.at(-1)[0] : names[0]?.slice(0,2).join('') || '?').toUpperCase()
+}
+function campaignRole(id) {
+    return (catalog?.campaign_roles ?? workspace.campaign_roles)?.[id] ?? workspace.role
+}
+function ownsCampaign(id) {
+    const grants = catalog?.owned_campaigns ?? workspace.owned_campaigns ?? []
+    return campaignRole(id)==='owner'||grants.includes(id)
+}
+function effectiveRole() {
+    const id=selected?.campaign_id, role=campaignRole(id)
+    return role !== 'gm' && ownsCampaign(id) ? 'owner' : role
+}
+const editor = () => ['owner','gm','editor'].includes(effectiveRole())
 const notice = msg => {
     $('notice').textContent = msg || ''
     $('notice').hidden = !msg
@@ -50,6 +65,9 @@ function reset() {
     $('popup').close()
     for (const id of ['view','workspace','draft','sessions']) $(id).replaceChildren()
     $('library').hidden = $('account').hidden = true
+    $('manage').textContent=''
+    $('manage').title='Account settings'
+    $('manage').setAttribute('aria-label','Account settings')
     $('gate').hidden = false
     stopAudio()
 }
@@ -81,9 +99,10 @@ $('login').onsubmit = async event => {
 }
 $('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
 $('close').onclick=()=>$('popup').close()
-$('popup').onclose=()=>{discussion=null; $('draft').replaceChildren(); $('problem').textContent=''}
+$('popup').onclose=()=>{discussion=null; materialEditor=null; $('draft').replaceChildren(); $('problem').textContent=''}
 function modal(title, action, save) {
     $('heading').textContent = title
+    materialEditor=null
     const form = $('draft')
     form.replaceChildren()
     $('problem').textContent=''
@@ -121,7 +140,13 @@ function showKey(title, value) {
 async function start(preferred) {
     const epoch=++accountNumber
     const spaces=await request('/workspaces')
+    const {username}=spaces[0] || await request('/account')
     if(epoch!==accountNumber)return
+    const avatar=$('manage')
+    avatar.textContent=initials(username)
+    avatar.title=username+' · Account settings'
+    avatar.setAttribute('aria-label',avatar.title)
+    $('workspace').hidden=!spaces.length
     $('gate').hidden=true
     $('library').hidden=$('account').hidden=false
     $('workspace').replaceChildren(...spaces.map(w=>new Option(w.name,w.id)))
@@ -183,17 +208,25 @@ async function refresh(){
         throw e
     }
     if(space!==workspace||ticket!==refreshNumber)return
+    const oldRole=effectiveRole()
     catalog=next
     const old=selected
     selected=catalog.sessions.find(s=>s.id===old?.id)||catalog.sessions[0]
+    if(old?.campaign_id!==selected?.campaign_id || oldRole!==effectiveRole()){
+        if(discussion || materialEditor)$('popup').close()
+        if(tab==='Materials')$('view').replaceChildren()
+    }
     renderSessions()
-    if(tab==='Settings')return
+    if(tab==='Settings'){
+        if(oldRole!==effectiveRole() || old?.id!==selected?.id)await settings()
+        return
+    }
     if(!selected) {
-        if(discussion)$('popup').close()
+        if(discussion || materialEditor)$('popup').close()
         generation++
         stopAudio()
         $('view').replaceChildren(el('h1','Your library is ready'),el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
-    } else if(old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Jobs')await draw()
+    } else if(oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Jobs')await draw()
 }
 function renderSessions(){
     const nav=$('sessions')
@@ -227,10 +260,12 @@ async function draw(focusLine){
     const previous=$('view').querySelector('input[type=search]')
     const preserve=previous && previous.dataset.path===path+tab && !focusLine
     const focused=preserve && previous===document.activeElement
-    page.append(el('p',selected.campaign,'kicker'),el('h1',selected.name))
-    const tabs=block(page,'actions')
+    if(tab==='Materials')page.className='notebook-screen'
+    else page.append(el('p',selected.campaign,'kicker'),el('h1',selected.name))
+    const tabs=block(page,'actions section-tabs')
+    if(tab==='Materials')tabs.append(el('h2',selected.campaign))
     for(const t of ['Transcript','Materials','Audio','Jobs']){
-        tabs.append(button(t,()=>{tab=t;return draw()},tab===t?'active':''))
+        tabs.append(button(t==='Materials'?'Notebook':t,()=>{tab=t;return draw()},tab===t?'active':''))
     }
     const [cid,sid]=selected.id.split('/')
     if(await editorAvailable) tabs.append(link('Open editor','/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid})))
@@ -286,13 +321,13 @@ function transcript(page,data,path,focusLine){
                 head.append(button('Edit',()=>editLine(l,path,data.version)))
                 if(l.text.trim())head.append(button('Highlight',()=>highlight(l,path,data.version)))
             }
-            if(workspace.role!=='viewer')head.append(button('Add note',()=>materialForm(data,undefined,l)))
+            if(effectiveRole()!=='viewer')head.append(button('Add note',()=>materialForm(data,undefined,l)))
             row.append(el('p',l.text))
             for(const note of l.notes){
                 const line=block(row)
                 line.append(el('mark',note.text),el('small',swatch(note.colour)))
                 if(editable)line.append(button('Edit highlight',()=>highlight(l,path,data.version,note)))
-                if(workspace.role!=='viewer')line.append(button('Note from highlight',()=>
+                if(effectiveRole()!=='viewer')line.append(button('Note from highlight',()=>
                     materialForm(data,undefined,l,{title:'Highlight · '+l.time,text:note.text})))
             }
             list.append(row)
@@ -340,6 +375,14 @@ async function materials(page,data) {
     const epoch=generation
     const items=await request(path)
     if(epoch!==generation)return
+    if(materialEditor && $('popup').open){
+        const edit=materialEditor
+        if(path!==edit.path || edit.role!==effectiveRole() ||
+            (edit.id && !items.some(m=>m.id===edit.id && m.author===workspace.user_id))){
+            $('popup').close()
+            notice('Your access to this entry changed.')
+        }
+    }
     if(discussion && $('popup').open){
         const current=items.find(item=>item.id===discussion.id)
         if(path!==discussion.path || !current){
@@ -351,25 +394,62 @@ async function materials(page,data) {
             discussion.refresh()
         }
     }
-    if(workspace.role!=='viewer'){
-        const create=block(page,'actions')
+    if(effectiveRole()!=='viewer'){
+        const create=block(page.querySelector('.section-tabs'),'actions notebook-actions')
         create.append(button('New material',()=>materialForm(data), 'primary'))
         if(data.references.length)create.append(button('Note from reference',()=>referenceNote(data)))
     }
     if(!items.length)page.append(el('p','Add a personal note, share a handout or link a claim to the line where you heard it.','card'))
     const filter=el('input')
     filter.type='search'
-    filter.placeholder='Find handouts, notes and knowledge'
+    filter.placeholder='Search notebook'
     filter.setAttribute('aria-label',filter.placeholder)
+    if(!items.length)return
+    const reader=block(page,'notebook')
+    const sidebar=block(reader,'note-index')
+    const detail=block(reader,'note-page')
+    sidebar.append(filter)
     const cards=[]
-    if(items.length)page.append(filter)
     for(const item of items){
+        const tab=button(item.title,()=>show(item))
+        tab.append(el('small',[item.kind,item.visibility].join(' · ')))
+        sidebar.append(tab)
+        cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,...(item.tags||[])].join(' ').toLowerCase(),item])
+    }
+    function show(item){
+        openEntry={path,id:item.id}
+        for(const [tab,,entry] of cards)tab.setAttribute('aria-pressed',String(entry===item))
         const card=el('article')
-        cards.push([card,[item.kind,item.category,item.title,item.text,item.status,item.visibility].join(' ').toLowerCase()])
-        card.append(el('small',[item.kind,item.category,item.visibility,item.status].filter(Boolean).join(' · ')),el('h3',item.title),el('p',item.text))
+        detail.replaceChildren(card)
+        card.append(el('p',[item.kind,item.category,item.visibility,item.status].filter(Boolean).join(' · '),'kicker'),el('h1',item.title))
+        const cover=block(card,'cover')
+        card.append(noteProse(item.text))
+        if(item.tags?.length)card.append(el('p',item.tags.map(t=>'#'+t).join('   '),'note-tags'))
+        for(const secret of item.secrets||[]){
+            const box=block(card,'note-secret')
+            const head=block(box)
+            head.append(el('strong','Secret block'),el('small',secret.revealed?'Visible to readers':'Hidden from players'))
+            if(effectiveRole()==='gm' && item.author===workspace.user_id){
+                head.append(button(secret.revealed?'Hide':'Reveal',async()=>{
+                    if(!confirm(secret.revealed?'Hide this block again? Readers may have already saved a copy.':'Reveal this block to everyone who can read the note?'))return
+                    await request(path+'/'+item.id+'/secrets/'+secret.id,'PUT',{base:item.version,revealed:!secret.revealed})
+                    await draw()
+                }))
+            }
+            box.append(el('p',secret.text))
+        }
+        for(const [label,others] of [
+            ['Related',items.filter(o=>item.related?.includes(o.id))],
+            ['Backlinks',items.filter(o=>o.related?.includes(item.id))]
+        ]){
+            if(!others.length)continue
+            const row=block(card,'actions')
+            row.append(el('small',label))
+            for(const other of others)row.append(button('↗ '+other.title,()=>{filter.value=''; for(const [t] of cards)t.hidden=false; show(other)}))
+        }
         const actions=block(card,'actions')
         actions.append(button('Discussion',()=>openDiscussion(path,item)))
-        if(item.kind==='knowledge' && workspace.role!=='viewer'){
+        if(item.kind==='knowledge' && effectiveRole()!=='viewer'){
             actions.append(button('Note from knowledge',()=>materialForm(data,undefined,undefined,
                 {title:item.title,text:item.text})))
         }
@@ -377,14 +457,17 @@ async function materials(page,data) {
             const image=el('img')
             image.alt=item.title
             image.style.maxWidth='100%'
-            const show=button('View image',async()=>{
+            const load=async()=>{
                 const png=await request(path+'/'+item.id+'/image?base='+item.version)
-                if(!card.isConnected || path!==materialsPath())return
+                if(epoch!==generation || path!==materialsPath() || !detail.contains(card))return
                 image.src='data:image/png;base64,'+png
-                show.remove()
-                card.append(image)
-            })
-            actions.append(show)
+                if(!document.fullscreenEnabled){cover.replaceChildren(image);return}
+                const zoom=button('',()=>document.fullscreenElement ? document.exitFullscreen() : cover.requestFullscreen())
+                zoom.setAttribute('aria-label','Enlarge '+item.title)
+                zoom.append(image)
+                cover.replaceChildren(zoom)
+            }
+            load().catch(()=>cover.replaceChildren(button('Retry image',load)))
         }
         if(item.session)actions.append(button('Source · '+item.time,async()=>{
             selected=catalog.sessions.find(s=>s.id===item.session||s.id===data.campaign_id+'/'+item.session) || selected
@@ -393,7 +476,7 @@ async function materials(page,data) {
             renderSessions()
             await draw(item.line)
         }))
-        if(item.author===workspace.user_id&&workspace.role!=='viewer'){
+        if(item.author===workspace.user_id&&effectiveRole()!=='viewer'){
             if(item.visibility!=='private')actions.append(button('Stop sharing',async()=>{
                 if(confirm('Make this material private again? This clears all comments and reactions.')){
                     await request(path+'/'+item.id+'/unshare','PUT',{base:item.version})
@@ -407,16 +490,15 @@ async function materials(page,data) {
                 }
             }))
         }
-        page.append(card)
     }
-    const empty=el('p','No matching materials.')
-    empty.hidden=true
-    page.append(empty)
     filter.oninput=()=>{
         const q=filter.value.trim().toLowerCase()
-        for(const [card,index] of cards)card.hidden=!index.includes(q)
-        empty.hidden=cards.some(([card])=>!card.hidden)
+        for(const [tab,index] of cards)tab.hidden=!index.includes(q)
+        const matches=cards.filter(([tab])=>!tab.hidden)
+        if(!matches.length)detail.replaceChildren(el('p','No matching materials.'))
+        else show((matches.find(([,,m])=>openEntry?.path===path && m.id===openEntry.id)||matches[0])[2])
     }
+    filter.oninput()
 }
 function referenceNote(data){
     const add=modal('Note from reference','Continue',()=>{
@@ -443,7 +525,7 @@ function openDiscussion(path,item){
     if(!selected || path!==materialsPath())return
     const endpoint=path+'/'+item.id+'/discussion'
     const base=item.version
-    const canWrite=workspace.role!=='viewer'
+    const canWrite=effectiveRole()!=='viewer'
     const popup=$('popup'), form=$('draft')
     const valid=()=>discussion===session && popup.open && !!selected && path===materialsPath()
     let after=0, ticket=0, sending=false, stale=false, parent=null, retry
@@ -515,7 +597,7 @@ function openDiscussion(path,item){
         if(!valid() || stale)return
         const epoch=++ticket
         try {
-            members??=request(root()+'/members').then(rows=>new Map(rows.map(m=>[m.user_id,m.name])))
+            members??=request(root()+'/members?campaign_id='+selected.campaign_id).then(rows=>new Map(rows.map(m=>[m.user_id,m.name])))
             const [data,names]=await Promise.all([request(endpoint+'?base='+base+'&after='+cursor),members])
             if(!valid() || epoch!==ticket)return
             if(latest && commentPage(data.total)!==cursor)return load(commentPage(data.total),false,data.total)
@@ -568,7 +650,7 @@ function openDiscussion(path,item){
 async function materialForm(data,item,line,copy){
     const path=materialsPath()
     if(data.campaign_id!==selected.campaign_id)return
-    const members=await request(root()+'/members')
+    const [members,entries]=await Promise.all([request(root()+'/members?campaign_id='+data.campaign_id), request(path)])
     if(!selected || path!==materialsPath())return
     const add=modal(item?'Edit material':'New material','Save material',async()=>{
         const selectedIds=[...people.querySelectorAll('input:checked')].map(box=>box.value)
@@ -576,21 +658,27 @@ async function materialForm(data,item,line,copy){
         const recipients=audience.value==='selected'?selectedIds:[]
         if(audienceChanged(item,audience.value,recipients) &&
             !confirm('Changing the audience clears all comments and reactions. Continue?'))return false
-        await request(path+'/'+(item?.id||uid()),'PUT',{
-            title:title.value,text:text.value,kind:kind.value,visibility:audience.value,base:item?.version||0,
+        const id=item?.id||uid()
+        const extra=kind.value==='knowledge'?{}:await notebook.value()
+        if(!selected || path!==materialsPath() || materialEditor!==editing)throw Error('Open the entry again.')
+        await request(path+'/'+id,'PUT',{
+            ...extra,title:title.value,text:text.value,kind:kind.value,visibility:audience.value,base:item?.version||0,
             recipients,status:status.value,category:kind.value==='knowledge'?category.value:undefined,
             source_version:quote ? (quote===item?.line && item.session!==data.id ? item.source_version : data.version) : undefined,
             session:quote?(quote===item?.line?item.session:data.id):null,line:quote||null
         })
+        openEntry={path,id}
         tab='Materials'
         await draw()
     })
+    const editing=materialEditor={path,id:item?.id,role:effectiveRole()}
     const kinds=['note','knowledge']
     if(editor())kinds.push('handout')
     const kind=add('Type',item?.kind||'note','select',kinds)
     kind.disabled=!!item
     const title=add('Title',item?.title??copy?.title)
     const text=add('Text',item?.text??copy?.text,'textarea')
+    const notebook=noteFields(item,text,entries)
     if(copy)title.parentElement.before(el('p','This is an independent copy. Check its contents before sharing.','muted'))
     title.required=text.required=true
     const statuses=['unverified','theory','statement','contradiction']
@@ -601,10 +689,15 @@ async function materialForm(data,item,line,copy){
     const options=[['No source',''],...data.lines.map(l=>[l.time+' · '+l.speaker+' · '+l.text.slice(0,55),l.id])]
     if(item?.line&&item.session!==data.id)options.push(['Original source · '+item.time,item.line])
     const source=add('Source transcript',item?.line||line?.id||'','select',options)
-    kind.onchange=()=>{status.parentElement.hidden=category.parentElement.hidden=kind.value!=='knowledge'}
+    kind.onchange=()=>{
+        const knowledge=kind.value==='knowledge'
+        notebook.panel.hidden=knowledge
+        for(const input of notebook.panel.querySelectorAll('input,textarea'))input.disabled=knowledge
+        status.parentElement.hidden=category.parentElement.hidden=!knowledge
+    }
     kind.onchange()
     const choices=[['Only me','private'],['Campaign members','campaign'],['Selected members','selected']]
-    if(workspace.role==='gm')choices.push(['GMs','gm'])
+    if(effectiveRole()==='gm')choices.push(['GMs','gm'])
     const audience=add('Who can read this?',item?.visibility||'private','select',choices)
     const people=el('fieldset')
     for(const m of members.filter(m=>m.user_id!==workspace.user_id&&(!m.campaign_id||m.campaign_id===data.campaign_id))){
@@ -696,13 +789,82 @@ async function jobs(page,path,version){
         page.append(card)
     }
 }
+async function leaveCampaign(cid,name){
+    const space=workspace, path=root(), epoch=accountNumber
+    const members=await request(path+'/members?campaign_id='+cid)
+    if(epoch!==accountNumber || space!==workspace)return
+    const me=members.find(m=>m.user_id===space.user_id)
+    if(!me)throw Error('Campaign membership changed. Refresh and try again.')
+    const others=members.filter(m=>m.user_id!==me.user_id)
+    const add=modal('Leave '+name+'?', 'Leave campaign', async()=>{
+        if(epoch!==accountNumber || space!==workspace)throw Error('Your workspace changed.')
+        const body={action:'leave'}
+        if(me.campaign_owner){
+            if(choice.value==='delete'){
+                if(confirmation.value!=='DELETE')throw Error('Type DELETE to confirm permanent deletion.')
+                Object.assign(body,{action:'delete',confirmation:confirmation.value})
+            }else if(others.some(m=>m.user_id===choice.value)){
+                Object.assign(body,{action:'transfer',successor:choice.value})
+            }else throw Error('Choose a successor or delete the campaign.')
+        }
+        await request(path+'/campaigns/'+cid+'/leave','POST',body)
+        if(epoch===accountNumber){
+            $('popup').close()
+            await start(space.id)
+            notice(body.action==='delete'?'Campaign deleted from this server.':'You left '+name+'.')
+        }
+    })
+    const submit=$('draft').querySelector('button.primary')
+    const message=el('p','You will lose access on all your devices. Shared work stays with the campaign. Local copies are unchanged.')
+    submit.before(message)
+    if(!me.campaign_owner)return
+    message.textContent='Transfer ownership to a current member and leave, or permanently delete this campaign for everyone on the server.'
+    if(!others.length)message.append(' To transfer ownership, invite someone first and wait for them to join.')
+    const choice=add('Campaign ownership','','select',[
+        ['Choose an action',''],...others.map(m=>['Transfer to '+m.name,m.user_id]),['Delete all campaign data','delete']
+    ])
+    const warning=el('p','Deletion removes all server sessions, recordings, notes, discussions and jobs for everyone. It cannot be undone. Local copies and backups are unchanged.','danger')
+    submit.before(warning)
+    const confirmation=add('Type DELETE to confirm')
+    confirmation.autocomplete='off'
+    choice.onchange=confirmation.oninput=()=>{
+        const remove=choice.value==='delete'
+        if(!remove)confirmation.value=''
+        warning.hidden=confirmation.parentElement.hidden=!remove
+        submit.textContent=remove?'Delete campaign':'Transfer and leave'
+        submit.classList.toggle('destructive',remove)
+        submit.disabled=!choice.value || (remove&&confirmation.value!=='DELETE')
+    }
+    choice.onchange()
+    choice.focus()
+}
+function inviteCampaign(path,campaigns){
+    const add=modal('New invitation','Create invitation',async()=>{
+        const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null})
+        showKey('Single-use invitation · 24 hours',result.invitation)
+        return false
+    })
+    const role=add('Role','viewer','select',['viewer','player','editor','gm'])
+    const campaign=add('Scope',campaigns[0][1],'select',campaigns)
+}
 async function settings(){
     tab='Settings'
     const epoch=++generation
     stopAudio()
     const view=el('div')
     const path=workspace&&root()
-    view.append(el('h1','Settings'),el('h3','Devices'))
+    view.append(el('p',workspace?.username || 'Account','kicker'),el('h1','Settings'))
+    const campaigns=[...new Map((catalog?.sessions||[]).map(s=>[s.campaign_id,s.campaign])).entries()].map(([id,name])=>[name,id])
+    if(campaigns.length)view.append(el('h3','Campaigns'))
+    for(const [name,id] of campaigns){
+        const row=block(view,'row card')
+        const owned=ownsCampaign(id)
+        row.append(el('strong',name),el('small',owned?'Campaign owner':'Member'))
+        const actions=block(row,'row')
+        if(owned)actions.append(button('Invite',()=>inviteCampaign(path,[[name,id]])))
+        actions.append(button('Leave campaign…',()=>leaveCampaign(id,name)))
+    }
+    view.append(el('h3','Devices'))
     const devices=await request('/devices')
     view.append(button('New device token',()=>{
         const add=modal('Connect a device','Create token',async()=>{
@@ -752,20 +914,12 @@ async function settings(){
         const members=await request(path+'/members')
         view.append(el('h3',workspace.name+' · Members'))
         const users=block(view,'actions')
-        users.append(button('Invite member',()=>{
-            const add=modal('New invitation','Create invitation',async()=>{
-                const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null})
-                showKey('Single-use invitation · 24 hours',result.invitation)
-                return false
-            })
-            const role=add('Role','viewer','select',['viewer','player','editor','gm'])
-            const campaigns=[...new Map(catalog.sessions.map(s=>[s.campaign_id,s.campaign])).entries()].map(([id,name])=>[name,id])
-            const campaign=add('Scope',campaigns[0]?.[1]||'','select',[...campaigns,['All current and future campaigns','']])
-        }),button('Expire all invitations',async()=>{await request(path+'/invitations','DELETE');notice('Unused invitations expired.')}))
+        users.append(button('Invite member',()=>inviteCampaign(path,[...campaigns.filter(([,id])=>ownsCampaign(id)),['All current and future campaigns','']])),
+            button('Expire all invitations',async()=>{await request(path+'/invitations','DELETE');notice('Unused invitations expired.')}))
         for(const m of members){
             const row=block(view,'row card')
             row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))
-            if(m.role!=='owner')row.append(button('Remove',async()=>{if(confirm('Remove this member from the workspace?')){
+            if(!m.protected)row.append(button('Remove',async()=>{if(confirm('Remove this member from the workspace?')){
                 await request(path+'/members/'+m.user_id,'DELETE');await settings()
             }}))
         }
@@ -789,3 +943,110 @@ async function settings(){
     if(epoch===generation)$('view').replaceChildren(view)
 }
 if(token())start().catch(report)
+
+// Build only trusted DOM nodes. User text is never parsed as HTML.
+function noteProse(value){
+    const prose=el('div',null,'note-prose')
+    let list
+    for(const line of value.split('\n')){
+        const [,prefix='',body]=line.match(/^(#{1,3} |> |- )?(.*)$/s)
+        if(prefix!=='- ') list=null
+        if(prefix==='- '&&!list){list=el('ul');prose.append(list)}
+        const paragraph=el(prefix.startsWith('#')?'h2':prefix==='> '?'blockquote':list?'li':'p')
+        for(const part of body.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)){
+            if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)paragraph.append(el('strong',part.slice(2,-2)))
+            else if(part.startsWith('*')&&part.endsWith('*')&&part.length>2)paragraph.append(el('em',part.slice(1,-1)))
+            else paragraph.append(part)
+        }
+        const container=list||prose
+        container.append(paragraph)
+    }
+    return prose
+}
+
+function noteFields(item,text,entries){
+    const panel=el('section',null,'note-fields')
+    const bar=el('div',null,'actions')
+    text.parentElement.before(bar)
+    text.parentElement.after(panel)
+    for(const [name,start,end=''] of [['Heading','## '],['Bold','**','**'],['Italic','*','*'],['List','- '],['Callout','> ']]){
+        bar.append(button(name,()=>{
+            const a=text.selectionStart,b=text.selectionEnd
+            const content=text.value.slice(a,b)||'Text'
+            const newline=(!end&&a&&text.value[a-1]!=='\n')?'\n':''
+            const replacement=newline+start+(end?content:content.replaceAll('\n','\n'+start))+end
+            text.setRangeText(replacement,a,b,'select')
+            text.focus()
+            text.setSelectionRange(a+newline.length+start.length,a+replacement.length-end.length)
+        }))
+    }
+    const preview=el('div',null,'note-preview')
+    text.parentElement.after(preview)
+    const toggle=button('Preview',()=>{
+        text.hidden=!text.hidden
+        preview.replaceChildren(...(text.hidden?[noteProse(text.value)]:[]))
+        toggle.textContent=text.hidden?'Edit':'Preview'
+        for(const tool of bar.children)if(tool!==toggle)tool.disabled=text.hidden
+    })
+    bar.append(toggle)
+    const field=(title,input)=>{
+        const label=el('label',title)
+        label.append(input)
+        panel.append(label)
+        return input
+    }
+    const tags=field('Tags, separated by commas',el('input'))
+    tags.value=(item?.tags||[]).join(', ')
+    const image=field('PNG image · up to 2048 × 2048 and 512 KiB',el('input'))
+    image.type='file'
+    image.accept='image/png'
+    const remove=el('input')
+    remove.type='checkbox'
+    if(item?.has_image)field('Remove current image',remove)
+    const related=new Set(item?.related||[])
+    const picker=el('details')
+    picker.append(el('summary','Related entries'))
+    for(const entry of entries.filter(o=>o.id!==item?.id)){
+        const label=el('label',entry.title)
+        const box=el('input')
+        box.type='checkbox'
+        box.checked=related.has(entry.id)
+        box.onchange=()=>box.checked?related.add(entry.id):related.delete(entry.id)
+        label.prepend(box)
+        picker.append(label)
+    }
+    if(picker.children.length>1)panel.append(picker)
+    const gm=effectiveRole()==='gm'
+    const blocks=new Map()
+    if(gm){
+        const group=block(panel,'secret-fields')
+        function appendSecret({id=uid(),text='',revealed=false}={}){
+            const box=block(group,'note-secret')
+            const input=el('textarea')
+            input.value=text
+            input.required=true
+            input.setAttribute('aria-label','Secret block')
+            blocks.set(id,input)
+            box.append(el('strong','Secret block'),el('p',revealed?'Visible to readers until edited':'Hidden from players','muted'),input,
+                button('Remove',()=>{blocks.delete(id);box.remove()}))
+        }
+        for(const secret of item?.secrets||[])appendSecret(secret)
+        panel.append(button('Add secret block',()=>appendSecret()),el('small',' New or edited secrets start hidden.'))
+    }
+    return {panel,async value(){
+        const file=image.files[0]
+        let png=remove.checked?'':undefined
+        if(file){
+            if(file.size>512*1024 || !file.size)throw Error('Choose a PNG up to 512 KiB.')
+            const bytes=new Uint8Array(await file.arrayBuffer())
+            let raw=''
+            for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
+            png=btoa(raw)
+        }
+        return {
+            tags:[...new Set(tags.value.split(',').map(t=>t.trim()).filter(Boolean))],
+            related:[...related],png,
+            secrets:gm?Array.from(blocks,([id,input])=>({id,text:input.value})):undefined
+        }
+    }}
+}
