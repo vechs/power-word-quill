@@ -1921,5 +1921,12 @@
   "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "ファイルは 24 個まで、各 1 MiB、合計 8 MiB まで選べます。",
   "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "ファイル名で検索して、確認するファイルを 24 個まで選べます。フォルダーは変更されません。",
   "Deselect": "選択を解除",
-  "Review each file. Only the title and body are imported. New copies are unverified.": "各ファイルを確認してください。タイトルと本文のみ取り込みます。新しいコピーは未確認です。"
+  "Review each file. Only the title and body are imported. New copies are unverified.": "各ファイルを確認してください。タイトルと本文のみ取り込みます。新しいコピーは未確認です。",
+  "D20 rolls": "D20 の出目",
+  "Kept dice": "採用したダイス",
+  "Mean": "平均値",
+  "Natural 1": "出目 1",
+  "Natural 20": "出目 20",
+  "All rolls": "すべての出目",
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "記録され、採用された D20 の出目のみを数えます。修正値は含まれません。Foundry の表示名が同じ場合は集計をまとめます。"
 }

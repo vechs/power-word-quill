@@ -32,6 +32,9 @@ pub struct SessionStatistics {
     pub tags: BTreeMap<String, usize>,
     /// Non-speech event counts by Foundry category.
     pub foundry: BTreeMap<String, usize>,
+    /// Kept natural d20 counts by visible Foundry user. Index zero is a one.
+    #[serde(rename = "d20FacesByUser", skip_serializing_if = "BTreeMap::is_empty")]
+    pub d20_faces: BTreeMap<String, [usize; 20]>,
 }
 
 debug_summary!(SessionStatistics, "speech" => speech);
@@ -44,6 +47,7 @@ pub fn session_statistics(folder: &Path, id: Uuid) -> StorageResult<SessionStati
     let mut report = SessionStatistics::default();
     for line in rows(folder, Some(id))? {
         if let Some(event) = line.foundry {
+            report.count_faces(&event);
             *report.foundry.entry(event.kind).or_default() += 1;
             continue;
         }
@@ -59,6 +63,28 @@ pub fn session_statistics(folder: &Path, id: Uuid) -> StorageResult<SessionStati
         *report.tags.entry(line.tag).or_default() += 1;
     }
     Ok(report)
+}
+
+impl SessionStatistics {
+    fn count_faces(&mut self, event: &crate::foundry::Event) {
+        use crate::foundry::FaceState;
+        if !event.valid() {
+            return;
+        }
+        let mut count = |face: u8| {
+            self.d20_faces.entry(event.user.clone()).or_default()[usize::from(face - 1)] += 1;
+        };
+        // A keep pair can carry both fields. Read a single representation.
+        if let Some((dice, ..)) = event.breakdown() {
+            for die in &dice.faces {
+                if die.sides == 20 && die.state == FaceState::Kept {
+                    count(die.value);
+                }
+            }
+        } else if let Some((face, ..)) = event.roll() {
+            count(face);
+        }
+    }
 }
 
 impl Speech {
@@ -82,7 +108,7 @@ pub(super) fn call(
     let id = session.ok_or_else(|| invalid("Select a session ID."))?;
     if name == "session_statistics" {
         let mut report = serde_json::to_value(session_statistics(registry.folder, id)?)?;
-        report["measurement"] = json!("Words are whitespace-separated. Attributed durations sum timed speech entries and can overlap. Overlap indicates multiple speaker labels, not proven interruptions.");
+        report["measurement"] = json!("Words are whitespace-separated. Attributed durations sum timed speech entries and can overlap. Overlap indicates multiple speaker labels, not proven interruptions. d20FacesByUser counts recorded kept d20 faces 1 to 20 in order, excluding modifiers and totals-only rolls.");
         return Ok(report);
     }
     let lines = rows(registry.folder, Some(id))?;
@@ -130,6 +156,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn kept_faces_do_not_double_count_mixed_dice_or_infer_from_totals() -> StorageResult<()> {
+        let mut report = SessionStatistics::default();
+        let mut event = json!({"id":"x","kind":"check","user":"Reader","text":"Check","total":20});
+        report.count_faces(&serde_json::from_value(event.clone())?);
+        assert!(report.d20_faces.is_empty());
+        event["d20"] = json!(17);
+        event["dice"] = json!({"keep":"highest","faces":[{"value":1,"sides":20,"state":"dropped"},{"value":17,"sides":20,"state":"kept"}]});
+        report.count_faces(&serde_json::from_value(event.clone())?);
+        event["d20"] = Value::Null;
+        event["dice"] = json!({"faces":[{"value":20,"sides":20,"state":"rerolled"},{"value":1,"sides":20,"state":"kept"},{"value":4,"sides":6,"state":"kept"},{"value":1,"sides":20,"state":"kept"}]});
+        report.count_faces(&serde_json::from_value(event.clone())?);
+        event["dice"]["faces"][1]["value"] = json!(0);
+        report.count_faces(&serde_json::from_value(event)?);
+        let counts = report.d20_faces["Reader"];
+        assert_eq!(counts[0], 2);
+        assert_eq!(counts[16], 1);
+        assert_eq!(counts.iter().sum::<usize>(), 3);
+        Ok(())
+    }
+
+    #[test]
     fn derived_views_match_visible_speech_and_reject_other_sessions() -> StorageResult<()> {
         let tmp = tempfile::tempdir()?;
         let folder = tmp.path().join("Demo/.callnotes");
@@ -168,6 +215,7 @@ mod tests {
         assert_eq!(stats["speakers"]["Reader"]["attributedMs"], 240);
         assert_eq!(stats["actors"]["Guide"]["entries"], 1);
         assert_eq!(stats["foundry"]["roll"], 1);
+        assert_eq!(stats["d20FacesByUser"]["Reader"][16], 1);
         let markers = registry.call("list_markers", &args)?;
         assert_eq!(markers["entries"][0]["title"], "Visible");
         assert_eq!(markers["entries"][0]["transcriptOffset"], 0);

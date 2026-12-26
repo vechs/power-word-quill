@@ -70,7 +70,7 @@ impl<'a> Registry<'a> {
         let mut tools = vec![
             schema("list_sessions","List available sessions in this campaign and their UUIDs.",json!({}),json!([])),
             schema("read_session","Read a page of chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
-            schema("session_statistics","Count visible speaker and actor entries, approximate word counts, attributed durations, overlaps, tags and recorded Foundry event types. Excludes binned rows. Durations can overlap.",json!({"session":id}),json!(["session"])),
+            schema("session_statistics","Count visible speaker and actor entries, approximate word counts, attributed durations, overlaps, tags and recorded Foundry event types and kept d20 faces by Foundry user in face order (1 through 20). Excludes binned rows. Durations can overlap.",json!({"session":id}),json!(["session"])),
             schema("list_markers","List visible chapter and scene starts in transcript order. Use transcriptOffset with read_session for evidence. Follow nextOffset.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("list_foundry_events","List public Foundry events recorded in a session. Use transcriptOffset with read_session for the surrounding conversation. Follow nextOffset.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("campaign_context","Get the campaign roster, actors and optional session cast.",json!({"session":id}),json!([])),

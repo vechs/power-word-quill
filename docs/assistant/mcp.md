@@ -26,6 +26,8 @@ Pass a session UUID to these read-only tools. They follow the same session and B
 | `list_markers` | Chapters and scenes anchored to visible entries in transcript order. |
 | `list_foundry_events` | Public events saved in this session, including the natural d20 face and modified total when recorded. No live Foundry connection is needed. |
 
+If public d20 results were recorded, `session_statistics` also returns `d20FacesByUser`. Each Foundry display name maps to 20 counts in order from 1 to 20. Discarded dice, replaced faces and totals without face data are excluded. For a single roll, check `list_foundry_events` for context.
+
 For both lists, pass `nextOffset` as `offset` to continue. Use a result’s `transcriptOffset` with `read_session` to inspect surrounding evidence and check the line UUID if the transcript changed. Durations can overlap, older entries can lack timing, and simultaneous speaker labels alone cannot establish who interrupted whom.
 
 ## Propose a change

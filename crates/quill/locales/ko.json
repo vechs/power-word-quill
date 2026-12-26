@@ -1921,5 +1921,12 @@
   "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "파일은 최대 24개, 각 1 MiB, 총 8 MiB까지 선택하세요.",
   "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "파일 이름으로 검색하고 검토할 파일을 최대 24개 선택하세요. 폴더는 변경되지 않습니다.",
   "Deselect": "선택 해제",
-  "Review each file. Only the title and body are imported. New copies are unverified.": "각 파일을 검토하세요. 제목과 본문만 가져옵니다. 새 사본은 미확인 상태입니다."
+  "Review each file. Only the title and body are imported. New copies are unverified.": "각 파일을 검토하세요. 제목과 본문만 가져옵니다. 새 사본은 미확인 상태입니다.",
+  "D20 rolls": "D20 굴림",
+  "Kept dice": "채택한 주사위",
+  "Mean": "평균",
+  "Natural 1": "순수 1",
+  "Natural 20": "순수 20",
+  "All rolls": "모든 굴림",
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "기록된 D20 중 채택된 눈만 계산합니다. 보정치는 제외하며 Foundry 표시 이름이 같으면 합산합니다."
 }

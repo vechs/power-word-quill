@@ -76,4 +76,6 @@ Choose **Review session** in the queue. Check [provider scope, estimates and rev
 
 Select one session, then choose **Transcript actions (…) → Session statistics**. Switch between **Speakers** and **Actors**. Bars show each person's share of all saved words, counted by splitting at whitespace. Unassigned speech appears in the total even if there is no actor. The report also counts classifications and lists Foundry events separately.
 
+When a session includes recorded Foundry d20 faces, choose **D20 rolls** to compare the number of kept dice, their mean, natural ones and natural twenties. Matching Foundry display names share a row. A check with a 17 on the die and a +3 bonus counts as a 17. A discarded 20 adds nothing to the tally. Older events with totals alone cannot establish what the die showed.
+
 Search filters do not affect this snapshot. It includes saved corrections and excludes binned entries. Reopen the report to refresh it. Speech time sums entries with known durations and can overlap. A dash means timing is unavailable. **Overlap** counts entries with multiple recorded speaker labels. It cannot establish who interrupted whom. Everything is calculated locally, even with the Assistant disabled.

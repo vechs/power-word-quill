@@ -4,10 +4,17 @@ use quill_core::assistant::{SessionStatistics, Speech, session_statistics};
 
 const PAGE: usize = 20;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Speakers,
+    Actors,
+    Dice,
+}
+
 pub(super) struct View {
     request: Uuid,
     report: Option<SessionStatistics>,
-    actors: bool,
+    group: Group,
     page: usize,
 }
 
@@ -24,7 +31,7 @@ impl Desktop {
         self.dialog = Some(Dialog::Statistics(Box::new(View {
             request,
             report: None,
-            actors: false,
+            group: Group::Speakers,
             page: 0,
         })));
         let folder = library.folder;
@@ -105,28 +112,53 @@ fn counts(name: &str, s: &Speech) -> Div {
     )
 }
 
+fn dice_row(name: &str, faces: &[usize; 20]) -> Div {
+    let total = faces.iter().sum::<usize>();
+    let sum = faces
+        .iter()
+        .enumerate()
+        .map(|(index, n)| (index + 1) * n)
+        .sum::<usize>();
+    line(
+        name,
+        [
+            total.to_string(),
+            format!("{:.2}", sum as f64 / total.max(1) as f64),
+            faces[0].to_string(),
+            faces[19].to_string(),
+        ],
+    )
+}
+
 impl View {
     pub(super) fn render(&self, cx: &Context<Desktop>) -> Div {
         let Some(report) = &self.report else {
             return div().child(tr("Loading…"));
         };
         let mut bar = div().flex().items_center().gap_2().flex_wrap();
-        for (actors, title) in [(false, tr("Speakers")), (true, tr("Actors"))] {
+        for (group, title) in [
+            (Group::Speakers, tr("Speakers")),
+            (Group::Actors, tr("Actors")),
+            (Group::Dice, tr("D20 rolls")),
+        ] {
+            if group == Group::Dice && report.d20_faces.is_empty() {
+                continue;
+            }
             bar = bar.child(
-                button(("stats-person", usize::from(actors)), title)
-                    .when(self.actors == actors, |b| {
+                button(("stats-person", group as usize), title)
+                    .when(self.group == group, |b| {
                         b.bg(color(SELECTED)).text_color(color(ACCENT))
                     })
                     .on_click(cx.listener(move |app, _, _, cx| {
                         if let Some(Dialog::Statistics(state)) = &mut app.dialog {
-                            state.actors = actors;
+                            state.group = group;
                             state.page = 0;
                             cx.notify();
                         }
                     })),
             );
         }
-        let mut people: Vec<_> = if self.actors {
+        let mut people: Vec<_> = if self.group == Group::Actors {
             &report.actors
         } else {
             &report.speakers
@@ -134,7 +166,12 @@ impl View {
         .iter()
         .collect();
         people.sort_by_key(|(_, s)| std::cmp::Reverse(s.words));
-        let pages = people.len().div_ceil(PAGE);
+        let pages = if self.group == Group::Dice {
+            report.d20_faces.len()
+        } else {
+            people.len()
+        }
+        .div_ceil(PAGE);
         if pages > 1 {
             bar = bar
                 .child(div().flex_1())
@@ -164,7 +201,21 @@ impl View {
             .flex_col()
             .gap_2()
             .text_size(ui_px(13.))
-            .child(bar)
+            .child(bar);
+        if self.group == Group::Dice {
+            let mut combined = [0; 20];
+            for faces in report.d20_faces.values() {
+                for (sum, n) in combined.iter_mut().zip(faces) {
+                    *sum += n;
+                }
+            }
+            return form
+                .child(line("Foundry VTT",[tr("Kept dice"),tr("Mean"),tr("Natural 1"),tr("Natural 20")].map(str::to_owned)))
+                .child(dice_row(tr("All rolls"), &combined).text_color(color(ACCENT)).font_weight(gpui::FontWeight::BOLD))
+                .children(report.d20_faces.iter().skip(self.page*PAGE).take(PAGE).map(|(user,faces)| dice_row(user,faces)))
+                .child(label(tr("Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.")).whitespace_normal());
+        }
+        form = form
             .child(line(
                 "",
                 [tr("Words"), tr("Entries"), tr("Speech time"), tr("Overlap")].map(str::to_owned),

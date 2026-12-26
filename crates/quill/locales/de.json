@@ -1921,5 +1921,12 @@
   "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "Bis zu 24 Dateien auswählen, je 1 MiB und insgesamt 8 MiB.",
   "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "Nach Dateinamen suchen und bis zu 24 Dateien zur Prüfung auswählen. Der Ordner bleibt unverändert.",
   "Deselect": "Abwählen",
-  "Review each file. Only the title and body are imported. New copies are unverified.": "Jede Datei prüfen. Nur Titel und Text werden importiert. Neue Kopien sind unbestätigt."
+  "Review each file. Only the title and body are imported. New copies are unverified.": "Jede Datei prüfen. Nur Titel und Text werden importiert. Neue Kopien sind unbestätigt.",
+  "D20 rolls": "W20-Würfe",
+  "Kept dice": "Gewertet",
+  "Mean": "Mittelwert",
+  "Natural 1": "Natürliche 1",
+  "Natural 20": "Natürliche 20",
+  "All rolls": "Alle Würfe",
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Nur aufgezeichnete, gewertete W20-Würfe ohne Modifikatoren zählen. Gleiche Foundry-Anzeigenamen werden zusammengefasst."
 }

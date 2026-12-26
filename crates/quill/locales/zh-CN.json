@@ -1921,5 +1921,12 @@
   "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "最多选择 24 个文件，每个不超过 1 MiB，合计不超过 8 MiB。",
   "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "按文件名搜索，最多选择 24 个文件进行检查。不会修改文件夹。",
   "Deselect": "取消选中",
-  "Review each file. Only the title and body are imported. New copies are unverified.": "请逐个检查文件。仅导入标题和正文。新副本为未核实状态。"
+  "Review each file. Only the title and body are imported. New copies are unverified.": "请逐个检查文件。仅导入标题和正文。新副本为未核实状态。",
+  "D20 rolls": "D20 掷骰",
+  "Kept dice": "保留骰子",
+  "Mean": "平均值",
+  "Natural 1": "自然 1",
+  "Natural 20": "自然 20",
+  "All rolls": "全部掷骰",
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "只统计已记录并保留的 D20 骰面点数，不含调整值。Foundry 显示名相同的结果会合并。"
 }

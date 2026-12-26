@@ -1921,5 +1921,12 @@
   "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "Choose up to 24 files, 1 MiB each and 8 MiB in total.",
   "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "Search by filename. Choose up to 24 files to review. The folder stays untouched.",
   "Deselect": "Deselect",
-  "Review each file. Only the title and body are imported. New copies are unverified.": "Review each file. Only the title and body are imported. New copies are unverified."
+  "Review each file. Only the title and body are imported. New copies are unverified.": "Review each file. Only the title and body are imported. New copies are unverified.",
+  "D20 rolls": "D20 rolls",
+  "Kept dice": "Kept dice",
+  "Mean": "Mean",
+  "Natural 1": "Natural 1",
+  "Natural 20": "Natural 20",
+  "All rolls": "All rolls",
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined."
 }
