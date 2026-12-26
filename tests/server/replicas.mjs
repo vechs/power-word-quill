@@ -66,7 +66,8 @@ try {
   // Simulate a database session interruption without losing the WebSocket.
   // The listener re-subscribes and forces a fresh catalogue read after the gap.
   const dropped = sql(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-      WHERE datname=current_database() AND state='idle' AND query='LISTEN "pwq_changes_v1"'`);
+      WHERE datname=current_database() AND state='idle'
+        AND (query='LISTEN "pwq_changes_v1"' OR query LIKE '%pg_listening_channels()%')`);
   assert.equal(dropped, "t\nt");
   await until(() => hints === 3, "resync after PostgreSQL listener interruption");
   await api(first, ws + "/publish", admin.token,

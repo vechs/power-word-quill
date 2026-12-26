@@ -126,9 +126,11 @@ Keep one stable HTTPS origin for your clients. A regional load balancer can send
 4. Start one server to bootstrap the database, remove the bootstrap password and then add replicas. The bundled Compose file is a single-host example. Scale the application behind your proxy with shared storage and separate upstream addresses.
 5. Route to the nearest healthy region through your traffic manager. All regions must reach the same authoritative database and media. PWQ does not promote PostgreSQL replicas, replicate objects or reconcile independent database shards. Plan for the round-trip time to the writer.
 
-PostgreSQL delivers change hints on commit. A server that reconnects its listener asks existing clients to refresh their authorised snapshots. Campaign deletion work is durable and another replica can resume it if the original process stops. Stop **all** replicas before a consistent backup, offline media cleanup or incompatible schema upgrade.
+PostgreSQL delivers change hints on commit. Every 20 seconds, including during continuous traffic, PWQ checks that the dedicated connection is writable and still subscribed. It allows five seconds for the reply. Normal database checkouts also verify writability. A server that reconnects its listener asks existing clients to refresh their authorised snapshots. Campaign deletion work is durable and another replica can resume it if the original process stops. Stop **all** replicas before a consistent backup, offline media cleanup or incompatible schema upgrade.
 
 ### Test writer failover
+
+Run `python3 tests/server/replicas.py` to check a database that keeps old connections alive while switching to read-only under continuing event traffic. The listener must disconnect and recover when the same database is writable again.
 
 Run `python3 tests/server/failover.py` in the [server test environment](api.md) with `pg_basebackup` available. It creates its own PostgreSQL primary and streaming standby on private Unix sockets. A single loopback proxy alternates each HTTP request between two PWQ processes.
 

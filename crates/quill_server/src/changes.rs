@@ -63,25 +63,32 @@ async fn subscribe(pool: &PgPool) -> Result<PgListener, sqlx::Error> {
 }
 
 async fn receive(listener: &mut PgListener, updates: &broadcast::Sender<Change>) {
+    // Use a fixed interval even on a busy channel. Unrelated notifications
+    // must not keep a demoted or half-connected listener marked healthy.
+    let interval = Duration::from_secs(20);
+    let mut check = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let sql = format!(
+        "{} AND EXISTS (SELECT FROM pg_listening_channels() AS c WHERE c = $1)",
+        crate::operations::WRITABLE
+    );
     loop {
-        match timeout(Duration::from_secs(20), listener.try_recv()).await {
-            Ok(Ok(Some(event))) => {
-                if let Some(change) = Change::parse(event.payload()) {
-                    let _ = updates.send(change);
-                }
-            }
-            Ok(Ok(None) | Err(_)) => break,
-            Err(_) => {
-                // Check the dedicated session during quiet periods. A failover
-                // may leave a half-open TCP connection or a read-only standby.
-                let ping = sqlx::query_scalar::<_, bool>(
-                    "SELECT NOT pg_is_in_recovery() AND EXISTS (
-                        SELECT FROM pg_listening_channels() AS c WHERE c = $1)",
-                )
-                .bind(CHANNEL)
-                .fetch_one(&mut *listener);
+        tokio::select! {
+            biased;
+            _ = check.tick() => {
+                let ping = sqlx::query_scalar::<_, bool>(&sql)
+                    .bind(CHANNEL)
+                    .fetch_one(&mut *listener);
                 if !matches!(timeout(Duration::from_secs(5), ping).await, Ok(Ok(true))) {
                     break;
+                }
+            }
+            event = listener.try_recv() => {
+                let Ok(Some(event)) = event else {
+                    break;
+                };
+                if let Some(change) = Change::parse(event.payload()) {
+                    let _ = updates.send(change);
                 }
             }
         }

@@ -6,7 +6,7 @@ import time
 import urllib.error
 import urllib.request
 
-from media import run
+from media import run, uid
 
 
 def probe(url):
@@ -15,6 +15,47 @@ def probe(url):
             return response.status
     except urllib.error.HTTPError as error:
         return error.code
+
+
+def exercise_busy_listener(inputs, pg):
+    # Reload only this disposable Unix-socket database. Unlike the process
+    # restart below, a read-only transition can keep existing sessions alive.
+    config = pg / "postgresql.conf"
+    original = config.read_bytes()
+    control = ["pg_ctl", "-D", pg, "reload"]
+    with subprocess.Popen(["psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", inputs["database"]],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as sender:
+        try:
+            sender.stdin.write("SET default_transaction_read_only = off; SELECT 1;\n")
+            sender.stdin.flush()
+            assert sender.stdout.readline().strip() == "1"
+            config.write_bytes(original + b"\ndefault_transaction_read_only = on\n")
+            subprocess.run(control, check=True)
+            deadline = time.monotonic() + 32
+            while True:
+                # Change hints for unrelated synthetic accounts must not postpone
+                # the health check on either dedicated LISTEN connection.
+                sender.stdin.write(f"SELECT pg_notify('pwq_changes_v1','a:{uid()}');\n")
+                sender.stdin.flush()
+                assert sender.stdout.readline() == "\n"
+                with urllib.request.urlopen(inputs["monitor"] + "/metrics", timeout=3) as response:
+                    if b"pwq_event_listener_up 0" in response.read().splitlines():
+                        break
+                assert time.monotonic() < deadline, "Active listener missed read-only transition"
+                time.sleep(0.25)
+            assert probe(inputs["second"] + "/health") == 204
+            assert probe(inputs["second"] + "/ready") == 503
+        finally:
+            config.write_bytes(original)
+            subprocess.run(control, check=True)
+            sender.stdin.close()
+            sender.wait(timeout=5)
+    deadline = time.monotonic() + 30
+    for host in [inputs["first"], inputs["second"]]:
+        while probe(host + "/ready") != 204:
+            assert time.monotonic() < deadline, "replica did not rejoin the writer"
+            time.sleep(0.2)
+    print("Change listeners detected a reachable read-only database under continuous traffic")
 
 
 def exercise_outage(first, second, pg):
@@ -50,7 +91,9 @@ def test(first, password, env):
             script = pathlib.Path(__file__).with_name("replicas.mjs")
             subprocess.run(["node", script], input=json.dumps(inputs), text=True, check=True,
                            timeout=45)
-            exercise_outage(first, inputs["second"], pathlib.Path(env["PWQ_MEDIA_DIR"]).parent / "postgres")
+            pg = pathlib.Path(env["PWQ_MEDIA_DIR"]).parent / "postgres"
+            exercise_busy_listener(inputs, pg)
+            exercise_outage(first, inputs["second"], pg)
             # Mark this backend unavailable before closing its listener.
             drain = pathlib.Path(__file__).with_name("drain.mjs")
             with subprocess.Popen(["node", drain], stdin=subprocess.PIPE, stdout=subprocess.PIPE,

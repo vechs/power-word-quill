@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const WRITABLE: &str =
+pub(super) const WRITABLE: &str =
     "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'";
 
 pub(super) fn drain_delay(raw: Option<&str>) -> Result<Duration, &'static str> {
