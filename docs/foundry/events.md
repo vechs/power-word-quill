@@ -4,7 +4,7 @@ The [Foundry v14 create hook](https://foundryvtt.com/api/v14/functions/hookEvent
 
 For a single d20 with one kept result, PWQ shows the natural face, the net adjustment and the total, for example **19 + 24 = 43**. The die shows 19. If Foundry only reports totals, PWQ keeps them without guessing a face.
 
-With matching builds of the desktop, connector and relay, the transcript and **Foundry → Events** can also show multiple public dice, dropped results and rerolls. A supported two-d20 keep roll shows **Keep highest** or **Keep lowest** only when Foundry explicitly supplied that rule. Only the kept d20 animates. The calculation excludes dropped and rerolled faces. For example, keeping 16 over 13 with a bonus of 6 gives **16 + 6 = 22**.
+With matching builds of the desktop, connector and relay, the transcript and **Foundry → Events** can also show multiple public dice, dropped results and rerolls. A supported two-d20 keep roll shows **Keep highest** or **Keep lowest** only when Foundry explicitly supplied that rule. Foundry’s [keep and drop modifiers](https://foundryvtt.com/api/v14/classes/foundry.dice.terms.Die.html#drop) both work, including the short forms `k` and `d`. Only the kept d20 animates. The calculation excludes dropped and rerolled faces. For example, keeping 16 over 13 with a bonus of 6 gives **16 + 6 = 22**.
 
 Detailed results require a single additive roll of up to 16 public faces on dice with 2 to 20 sides. Other expressions, success counts and multiple roll totals retain the simpler display.
 
@@ -21,6 +21,8 @@ PF2E cards use a short category label, including attacks, damage, saves, initiat
 ## Browse recorded encounters
 
 Open **Foundry → Events** and switch on **Encounters only** to browse the recorded turns, rounds, starts and ends. Search by player or token to narrow the list. **Earlier marker** and **Later marker** move between matching markers in the same session. Switch the filter off to navigate from a roll or chat message to its surrounding markers. Clear the search first to include everyone. **Open in transcript** takes you to the saved event and its surrounding conversation.
+
+For a memorable roll or turn, choose **New linked event**. Review and save the private draft in **Knowledge**. It starts as an unverified Timeline entry with a citation back to the recorded line. The recording clock comes from the citation. Enter a story date only if you know it.
 
 These controls work after disconnection. A gap in the list can mean a filter was active, a turn was private or recording was paused. The list cannot reconstruct missing turns or determine initiative order.
 

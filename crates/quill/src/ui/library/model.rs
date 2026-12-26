@@ -299,6 +299,24 @@ impl Material {
         Some(item)
     }
 
+    pub(super) fn foundry_timeline(line: &Line) -> Option<Self> {
+        let event = line.foundry.as_ref()?;
+        let title = format!(
+            "{} · {}",
+            foundry::event_label(&event.kind),
+            store::clock(line.time)
+        );
+        let who = event.token.as_ref().map_or_else(
+            || event.user.clone(),
+            |token| format!("{} · {token}", event.user),
+        );
+        let mut draft = Self::new(Kind::Knowledge, title, format!("{who}\n\n{}", line.text));
+        draft.category = "Timeline".into();
+        // Recording time belongs to the citation. It is not the story date.
+        draft.cite(line);
+        Some(draft)
+    }
+
     pub fn cite(&mut self, line: &Line) {
         self.session = Some(line.session);
         self.line = Some(line.id);
@@ -521,6 +539,29 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recorded_turns_cite_the_visible_event_without_claiming_a_story_date() -> StorageResult<()> {
+        let mut line: Line = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "session": Uuid::new_v4(), "sessionStart": 0., "time": 12.,
+            "speaker": "Robin", "actor": "Guard", "source": "Foundry", "text": "Player turn",
+            "foundry": {"id":"message", "kind":"turn","user":"Robin","token":"Guard","text":"Player turn"}
+        }))?;
+        let draft = Material::foundry_timeline(&line).expect("recorded turn");
+        assert!(draft.valid());
+        assert!(draft.kind == Kind::Knowledge && draft.status == Status::Unverified);
+        assert!(draft.visibility == Audience::Private && draft.author.is_none());
+        assert_eq!(draft.category, "Timeline");
+        assert_eq!(draft.session, Some(line.session));
+        assert_eq!(draft.line, Some(line.id));
+        assert_eq!(draft.time, Some(store::clock(line.time)));
+        assert!(draft.event_date.is_none() && draft.event_end.is_none());
+        assert_eq!(draft.text, "Robin · Guard\n\nPlayer turn");
+        assert!(draft.digest.is_some());
+        line.foundry = None;
+        assert!(Material::foundry_timeline(&line).is_none());
+        Ok(())
+    }
+
     #[test]
     fn assistant_answers_are_private_unverified_and_keep_all_citations_or_none() -> StorageResult<()>
     {

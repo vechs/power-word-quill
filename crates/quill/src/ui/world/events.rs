@@ -295,6 +295,25 @@ impl Desktop {
                         ));
                     }
                 }
+                let source = event.session;
+                actions = actions.child(
+                    action_button(
+                        "world-event-knowledge",
+                        "knowledge.svg",
+                        tr("New linked event"),
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(line) = v
+                            .line(id)
+                            .filter(|l| l.session == source && l.foundry.is_some())
+                            .map(|l| l.into_owned())
+                        {
+                            v.note_from_line(&line, true, cx);
+                        } else {
+                            v.inform(tr("Source unavailable").to_owned(), cx);
+                        }
+                    })),
+                );
                 let session = data
                     .sessions
                     .iter()

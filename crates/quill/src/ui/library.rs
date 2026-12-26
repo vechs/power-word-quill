@@ -262,6 +262,10 @@ impl Desktop {
         if data.binned.contains(&line.id) || !data.sessions.iter().any(|s| s.id == line.session) {
             return;
         }
+        if knowledge && let Some(draft) = Material::foundry_timeline(line) {
+            self.new_material(draft, cx);
+            return;
+        }
         let mut item = if knowledge {
             Material::new(
                 Kind::Knowledge,
