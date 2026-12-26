@@ -72,9 +72,14 @@ impl Routes {
 }
 
 impl Desktop {
-    pub(super) fn find_path_button(&self, root: Uuid, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn find_path_button(
+        &self,
+        root: Uuid,
+        narrow: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let campaign = self.materials.campaign;
-        explore_action("graph-find-path", "link.svg", tr("Find path")).on_click(cx.listener(
+        graph_action(narrow, "graph-find-path", "link.svg", tr("Find path")).on_click(cx.listener(
             move |app, _, _, cx| {
                 let m = &mut app.materials;
                 if m.campaign != campaign || app.active != campaign {

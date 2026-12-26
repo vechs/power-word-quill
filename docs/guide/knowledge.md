@@ -171,6 +171,8 @@ Page through direct neighbours twelve at a time. Each diagram shows up to 64 ent
 
 Use **← Back** and **Forward →** underneath the diagram to revisit up to 32 steps, including inspector links, path results and saved views. Each step restores the centre, relationship filters, zoom, layer count and neighbour page. Following a different link after going back starts a new path. This history stays in memory and skips missing entries. Save a view to return to it another day.
 
+On a smaller screen, **Fit diagram** shows a compact overview of one or two hops. Hover over a shortened title to read the full name. Toggle **Fit diagram** in the inspector to switch between this overview and full-size cards. In narrow windows the controls under the diagram show icons with labels on hover. Layers stay scrollable. A saved custom layout opens at full size by default and the overview leaves it unchanged.
+
 Choose **Arrange** below a diagram to reposition its cards. Drag a card to empty space or select two cards to swap them. In **Layers** each card stays in its column, so a prerequisite never jumps ahead of its dependants. PWQ rejects placements that would overlap at the minimum window size. **Undo** steps back through recent moves. Choose **Save layout** to keep the arrangement, or **Cancel** to discard the preview. To return to automatic placement, choose **Reset layout** and save.
 
 Layouts are private to this campaign, centre, filter, page and scale. Returning to the same diagram restores the positions if the same cards still fit. Changed membership or layers can restore automatic placement. Save before switching tabs or changing your search.

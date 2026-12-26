@@ -6,6 +6,7 @@ mod calendar;
 mod saved;
 mod subjects;
 pub(super) use saved::SavedView;
+mod fit;
 mod graph;
 mod network;
 mod ranges;
@@ -29,6 +30,7 @@ pub(super) struct State {
     tab: Tab,
     focus: Option<Uuid>,
     graph: GraphView,
+    fit: Option<bool>,
     viewport: GraphViewport,
     arrange: Option<arrange::Draft>,
     routes: Option<routes::Routes>,
@@ -547,10 +549,28 @@ impl Desktop {
                 .as_ref()
                 .filter(|draft| draft.matches(&canvas));
             let mut layout = canvas.layout(&self.materials.book, draft);
+            let compact = view.depth() == 0
+                && draft.is_none()
+                && state.fit.unwrap_or_else(|| {
+                    canvas.automatic(&layout)
+                        && fit::small(
+                            view,
+                            state.viewport.scroll.bounds().size,
+                            self.knowledge_width,
+                        )
+                });
+            let narrow = px(self.knowledge_width) < ui_px(1150.);
             if let Some(draft) = draft {
                 stage = draft.stage(stage, cx);
-            } else if visible.len() > 1 {
-                footer = footer.child(canvas.edit_button(&layout, cx));
+            } else {
+                if visible.len() > 1 {
+                    footer = footer.child(canvas.edit_button(&layout, narrow, cx));
+                }
+                if compact {
+                    stage = stage.min_w(px(450.)).min_h(ui_px(fit::HEIGHT));
+                    layout = canvas.defaults_for_overview();
+                    fit::project(&mut layout, view.expanded);
+                }
             }
             // The edge endpoints and buttons must use the same scaled heights.
             for pos in &mut layout {
@@ -560,7 +580,9 @@ impl Desktop {
                 stage
                     .child(graph_canvas(&visible, &layout, view, &state.viewport))
                     .children(visible.iter().zip(layout).enumerate().map(
-                        |(index, (item, pos))| graph_node(item, center.id, index, pos, draft, cx),
+                        |(index, (item, pos))| {
+                            graph_node(item, center.id, index, pos, draft, compact, cx)
+                        },
                     ));
             if let Some(draft) = draft {
                 return graph_stage(
@@ -581,7 +603,7 @@ impl Desktop {
             footer = footer
                 .children(state.history.controls(root, cx))
                 .child(
-                    explore_action("graph-recenter", "pin.svg", tr("Recenter")).on_click(
+                    graph_action(narrow, "graph-recenter", "pin.svg", tr("Recenter")).on_click(
                         cx.listener(move |app, _, _, cx| {
                             let state = &mut app.materials.explore;
                             state.viewport.last.set(None);
@@ -591,15 +613,25 @@ impl Desktop {
                         }),
                     ),
                 )
-                .child(self.find_path_button(center.id, cx))
-                .child(self.knowledge_tools_button(cx))
+                .child(self.find_path_button(center.id, narrow, cx))
+                .child(if narrow {
+                    tool_button("graph-session-tools", "board.svg", tr("Session tools"))
+                        .aria_expanded(state.tools)
+                        .on_click(cx.listener(|app, _, _, cx| {
+                            let state = &mut app.materials.explore;
+                            state.tools = !state.tools;
+                            cx.notify();
+                        }))
+                } else {
+                    self.knowledge_tools_button(cx)
+                })
                 .when(view.depth() == 0, |s| s.child(ring.pager(0, cx)));
             let key = center.key();
             let mut inspector = sidebar(SharedString::from(format!("graph-details-{}", center.id)))
                 .child(collection_badge(center, collection_name(center)))
                 .child(display_heading(center.title.clone()))
                 .child(summary(center))
-                .child(self.graph_filters(center.id, cx))
+                .child(self.graph_filters(center.id, compact, cx))
                 .when(truncated, |s| {
                     s.child(
                         label(tr("Showing 64 entries. Select a node to explore further."))
@@ -1102,6 +1134,19 @@ fn sidebar(id: SharedString) -> Stateful<Div> {
         .border_color(color(BORDER))
 }
 
+fn graph_action(
+    narrow: bool,
+    id: &'static str,
+    icon: &'static str,
+    text: &'static str,
+) -> Stateful<Div> {
+    if narrow {
+        tool_button(id, icon, text)
+    } else {
+        explore_action(id, icon, text)
+    }
+}
+
 fn explore_action(
     id: impl Into<gpui::ElementId>,
     icon: &'static str,
@@ -1260,6 +1305,7 @@ fn graph_node(
     index: usize,
     pos: Position,
     draft: Option<&arrange::Draft>,
+    compact: bool,
     cx: &Context<Desktop>,
 ) -> Stateful<Div> {
     let key = item.key();
@@ -1278,22 +1324,42 @@ fn graph_node(
         .gap_1()
         .rounded_lg()
         .border_1()
-        .px_4()
+        .when(compact, |node| node.px_1().py_0().overflow_hidden())
+        .when(!compact, |node| node.px_4())
         .border_color(color(BORDER).blend(color(MUTED).alpha(0.22)))
         .when(center, |node| {
             node.border_color(color(ACCENT))
                 .text_color(color(ACCENT))
                 .bg(color(PANEL).blend(color(ACCENT).alpha(0.14)))
         })
-        .child(collection_badge(item, entry_origin(item)))
-        .child(
-            heading_style()
-                .text_size(ui_px(if center { 22. } else { 17. }))
-                .line_height(ui_px(if center { 25. } else { 21. }))
-                .when(center, |title| title.line_clamp(2))
-                .when(!center, |title| title.truncate())
-                .child(title.clone()),
-        )
+        .when(compact, |node| {
+            let two_lines = px(pos.height) >= ui_px(42.);
+            node.child(
+                div()
+                    .text_size(ui_px(if center { 16. } else { 14. }))
+                    .line_height(ui_px(18.))
+                    .font_weight(if center {
+                        gpui::FontWeight::BOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_center()
+                    .when(two_lines, |v| v.line_clamp(2))
+                    .when(!two_lines, |v| v.truncate())
+                    .child(title.clone()),
+            )
+        })
+        .when(!compact, |node| {
+            node.child(collection_badge(item, entry_origin(item)))
+                .child(
+                    heading_style()
+                        .text_size(ui_px(if center { 22. } else { 17. }))
+                        .line_height(ui_px(if center { 25. } else { 21. }))
+                        .when(center, |title| title.line_clamp(2))
+                        .when(!center, |title| title.truncate())
+                        .child(title.clone()),
+                )
+        })
         .aria_label(title.clone())
         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into());
     if let Some(draft) = draft {
@@ -1338,15 +1404,20 @@ impl GraphViewport {
             size,
         };
         // Ordinary repaints must never steal the reader's scroll position.
-        if self.last.replace(Some(frame)) == Some(frame) {
+        let previous = self.last.replace(Some(frame));
+        if previous == Some(frame) {
             return;
         }
+        let resized = previous.is_none_or(|last| last.size != size);
         let offset = gpui::point(
             graph_offset(pos.x, extent.x, size.width),
             graph_offset(pos.y, extent.y, size.height),
         );
-        if self.scroll.offset() != offset {
+        let moved = self.scroll.offset() != offset;
+        if moved {
             self.scroll.set_offset(offset);
+        }
+        if resized || moved {
             window.on_next_frame(|window, _| window.refresh());
         }
     }

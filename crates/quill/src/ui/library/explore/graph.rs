@@ -273,7 +273,7 @@ impl GraphView {
 }
 
 impl Desktop {
-    pub(super) fn graph_filters(&self, center: Uuid, cx: &Context<Self>) -> Div {
+    pub(super) fn graph_filters(&self, center: Uuid, compact: bool, cx: &Context<Self>) -> Div {
         let m = &self.materials;
         let view = m.explore.graph;
         let set = |new_view: GraphView| {
@@ -332,6 +332,16 @@ impl Desktop {
                     ..view
                 })),
             )
+            .when(view.depth() == 0, |controls| {
+                controls.child(choice("graph-fit", tr("Fit diagram"), compact).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        let state = &mut app.materials.explore;
+                        state.fit = Some(!compact);
+                        state.viewport.last.set(None);
+                        cx.notify();
+                    }),
+                ))
+            })
             .child(button("graph-save", tr("Save view")).on_click(cx.listener(
                 move |app, _, _, cx| {
                     let m = &mut app.materials;

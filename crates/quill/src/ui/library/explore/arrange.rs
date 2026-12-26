@@ -104,18 +104,32 @@ impl Canvas {
             .unwrap_or_else(|| self.original.clone())
     }
 
-    pub(super) fn edit_button(self, layout: &[Position], cx: &Context<Desktop>) -> Stateful<Div> {
+    pub(super) fn automatic(&self, layout: &[Position]) -> bool {
+        self.original == layout
+    }
+    pub(super) fn defaults_for_overview(&self) -> Vec<Position> {
+        self.original.clone()
+    }
+
+    pub(super) fn edit_button(
+        &self,
+        layout: &[Position],
+        narrow: bool,
+        cx: &Context<Desktop>,
+    ) -> Stateful<Div> {
         let points = self
             .ids
             .iter()
             .copied()
             .zip(layout.iter().map(|p| [p.x, p.y]))
             .collect::<BTreeMap<_, _>>();
-        explore_action("arrange-graph", "edit.svg", tr("Arrange")).on_click(cx.listener(
+        let canvas = self.clone();
+        graph_action(narrow, "arrange-graph", "edit.svg", tr("Arrange")).on_click(cx.listener(
             move |app, _, _, cx| {
                 let state = &mut app.materials.explore;
-                if state.tab == Tab::Graph && state.graph == self.diagram.filter {
-                    state.arrange = Some(Draft::new(self.clone(), points.clone()));
+                if state.tab == Tab::Graph && state.graph == canvas.diagram.filter {
+                    state.fit = None;
+                    state.arrange = Some(Draft::new(canvas.clone(), points.clone()));
                     cx.notify();
                 }
             },
