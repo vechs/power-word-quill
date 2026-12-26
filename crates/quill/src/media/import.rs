@@ -26,6 +26,7 @@ const ASSIGN: &str =
 #[derive(Clone)]
 pub(crate) struct Track {
     pub(crate) craig: Option<craig::Hint>,
+    stored: Option<Arc<Stored>>,
     path: PathBuf,
     stamp: (u64, SystemTime),
     demuxer: &'static str,
@@ -156,6 +157,7 @@ fn probe(path: &Path) -> StorageResult<Vec<Track>> {
             );
             Track {
                 craig: None,
+                stored: None,
                 path: path.clone(),
                 stamp,
                 demuxer,
@@ -184,6 +186,74 @@ pub(crate) fn inspect(paths: &[PathBuf]) -> StorageResult<Vec<Track>> {
     Ok(tracks)
 }
 
+struct Stored {
+    library: Library,
+    session: Uuid,
+    start: f64,
+    input: Arc<speakers::Track>,
+}
+
+impl Stored {
+    fn check(&self) -> io::Result<()> {
+        let changed = || io::Error::other(tr(CHANGED));
+        if !self
+            .library
+            .recording(self.session, false)
+            .map_err(|_| changed())?
+            .is_some_and(|(path, start)| self.input.matches(&path) && start == self.start)
+        {
+            return Err(changed());
+        }
+        self.input
+            .validate(&self.library, self.session)
+            .map_err(|_| changed())
+    }
+}
+
+/// Private inputs already include late-join padding and are on a common clock.
+/// Never add either of the primary tracks or infer a roster assignment.
+pub(crate) fn stored_tracks(
+    library: &Library,
+    session: Uuid,
+    expected: &[Arc<speakers::Track>],
+) -> StorageResult<Vec<Track>> {
+    let changed = || io::Error::other(tr(CHANGED));
+    let (mix, start) = library.recording(session, false)?.ok_or_else(changed)?;
+    if expected.is_empty()
+        || expected.len() > MAX_TRACKS
+        || !start.is_finite()
+        || mix.parent() != Some(archive::package(&library.folder, session).as_path())
+        || speakers::list(&mix)?
+            .iter()
+            .ne(expected.iter().map(AsRef::as_ref))
+    {
+        return Err(changed().into());
+    }
+    expected
+        .iter()
+        .enumerate()
+        .map(|(index, input)| {
+            let path = input.import_path().to_owned();
+            let track = Track {
+                craig: None,
+                stored: Some(Arc::new(Stored {
+                    library: library.clone(),
+                    session,
+                    start,
+                    input: Arc::clone(input),
+                })),
+                stamp: stamp(&path)?,
+                path,
+                demuxer: "wav",
+                index: 0,
+                description: format!("#{} · {} · WAV", index + 1, input.speaker),
+                offset_ms: 0,
+            };
+            Ok(track)
+        })
+        .collect()
+}
+
 const OFFSET: &str = "Enter an offset in milliseconds between −3600000 and 3600000.";
 
 pub(crate) fn offset_ms(value: &str) -> io::Result<i64> {
@@ -196,7 +266,21 @@ pub(crate) fn offset_ms(value: &str) -> io::Result<i64> {
 }
 
 impl Track {
+    pub(crate) fn stored_start(&self) -> Option<f64> {
+        self.stored.as_ref().map(|s| s.start)
+    }
+
+    pub(crate) fn guest_hint(&self) -> Option<&str> {
+        self.stored
+            .as_ref()
+            .map(|s| s.input.speaker.as_str())
+            .or_else(|| self.craig.as_ref().map(|hint| hint.display.as_str()))
+    }
+
     fn check(&self) -> io::Result<()> {
+        if let Some(source) = &self.stored {
+            source.check()?;
+        }
         if let Some(hint) = &self.craig {
             hint.check()?;
         }
@@ -225,21 +309,6 @@ impl Track {
             "pcm_s16le",
         ]);
         Ok(cmd)
-    }
-
-    pub(crate) fn preview(&self) -> StorageResult<(tempfile::TempDir, PathBuf)> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("preview.wav");
-        if !self
-            .decode()?
-            .args(["-t", "10"])
-            .arg(&path)
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            return Err(io::Error::other(tr(DECODE)).into());
-        }
-        Ok((dir, path))
     }
 }
 
@@ -365,6 +434,15 @@ impl Plan {
             return Err(invalid());
         }
         for (track, assign) in &self.tracks {
+            if let Some(source) = &track.stored
+                && (source.start != self.start
+                    || track.offset_ms != 0
+                    || source.library.folder
+                        != settings.root.join(&self.campaign.name).join(".callnotes")
+                    || matches!(assign, Assignment::Mix))
+            {
+                return Err(invalid());
+            }
             if !(-3_600_000..=3_600_000).contains(&track.offset_ms) {
                 return Err(io::Error::other(tr(OFFSET)));
             }
@@ -703,6 +781,7 @@ mod tests {
             tracks.push((
                 Track {
                     craig: None,
+                    stored: None,
                     stamp: stamp(&path)?,
                     path,
                     demuxer: "wav",
@@ -724,6 +803,78 @@ mod tests {
             },
             library,
         ))
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg"]
+    fn recovered_speaker_tracks_keep_their_clock_and_copy_only_reviewed_inputs() -> StorageResult<()>
+    {
+        let (_dir, settings, mut plan, library) = fixture()?;
+        let source = Uuid::new_v4();
+        let package = library.package(source)?;
+        let start = 800_000_009.375;
+        let clock = package.join("recording-start.json");
+        store::write(&clock, &start)?;
+        let mut recorder = Recorder::new(package.join("recording.wav"), 0.)?;
+        recorder.ingest_speaker(Uuid::from_u128(1), "Finch", &[0.25; 32_000], 0.)?;
+        recorder.ingest_speaker(Uuid::from_u128(2), "Finch", &[0.125; 16_000], 1.125)?;
+        assert!(recorder.finish()?);
+        let (mic, _) = library.recording(source, false)?.expect("room recording");
+        let expected = speakers::list(&mic)?
+            .into_iter()
+            .map(Arc::new)
+            .collect::<Vec<_>>();
+        assert!(stored_tracks(&library, source, &expected[..1]).is_err());
+        assert!(stored_tracks(&library, Uuid::new_v4(), &expected).is_err());
+        let inputs = stored_tracks(&library, source, &expected)?;
+        assert_eq!(inputs.len(), 2);
+        assert_ne!(inputs[0].description, inputs[1].description);
+        let second = expected
+            .iter()
+            .position(|s| s.id == Uuid::from_u128(2))
+            .expect("second");
+        let input = &inputs[second];
+        assert_eq!(input.guest_hint(), Some("Finch"));
+        assert_eq!(input.stored_start(), Some(start));
+        let original = fs::read(&input.path)?;
+        let (_dir, preview) = Alignment {
+            start: 1,
+            lanes: vec![(second, 0)],
+        }
+        .preview(&inputs, &AtomicBool::default())?;
+        let excerpt = fs::read(&preview)?;
+        assert_eq!(&excerpt[44..], &original[44 + 32000..]);
+
+        plan.start = start;
+        plan.tracks = vec![(input.clone(), Assignment::Mix)];
+        assert!(plan.validate(&settings).is_err());
+        plan.tracks[0].1 = Assignment::Guest("Visitor".into());
+        plan.tracks[0].0.offset_ms = 125;
+        assert!(plan.validate(&settings).is_err());
+        plan.tracks[0].0.offset_ms = 0;
+        plan.validate(&settings)?;
+        let mut decode = |_: &SpeechPacket| Some(("A light.".into(), Vec::new()));
+        let copy = transcribe(&plan, &settings, &Progress::default(), &mut decode)?;
+        assert_ne!(copy, source);
+        let (path, time) = library.recording(copy, false)?.expect("new recording");
+        assert_eq!(time, start);
+        let tracks = recording::speaker_tracks(&path)?;
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].speaker, "Visitor");
+        assert_eq!(fs::read(&tracks[0].path)?, original);
+        assert_eq!(fs::read(&input.path)?, original);
+        assert!(!library.feed_path(source).exists());
+        let feed = fs::read_to_string(library.feed_path(copy))?;
+        assert!(feed.contains("Visitor"));
+        assert!(!feed.contains("Finch"));
+        assert!(!feed.contains(&source.to_string()));
+        store::write(&clock, &(start + 1.))?;
+        assert!(input.check().is_err());
+        store::write(&clock, &start)?;
+        input.check()?;
+        fs::write(&input.path, b"changed")?;
+        assert!(input.check().is_err());
+        Ok(())
     }
 
     #[test]
@@ -801,7 +952,15 @@ mod tests {
         let original = fs::read(&paths[0])?;
         let tracks = inspect(&paths)?;
         assert_eq!(tracks.len(), 2);
-        assert!(tracks[0].preview()?.1.is_file());
+        assert!(
+            Alignment {
+                start: 0,
+                lanes: vec![(0, 0)]
+            }
+            .preview(&tracks, &AtomicBool::default())?
+            .1
+            .is_file()
+        );
         let mut decode = |_: &SpeechPacket| Some(("A light.".into(), Vec::new()));
         let progress = Progress::default();
         let id = transcribe(&plan, &settings, &progress, &mut decode)?;
@@ -947,7 +1106,11 @@ mod tests {
         let wav = fs::read(file)?;
         assert_eq!(&wav[44 + 3998..44 + 4000], &4000i16.to_le_bytes());
         assert_eq!(&wav[44 + 4000..44 + 4002], &6000i16.to_le_bytes());
-        let (_dir, path) = tracks[1].preview()?;
+        let (_dir, path) = Alignment {
+            start: 0,
+            lanes: vec![(1, 0)],
+        }
+        .preview(&tracks, &AtomicBool::default())?;
         assert!(fs::read(path)?.ends_with(&2000i16.to_le_bytes().repeat(1024)));
         Ok(())
     }
@@ -975,7 +1138,11 @@ mod tests {
                 .status()?;
             assert!(status.success(), "encode {ext}");
             let tracks = inspect(&[path])?;
-            let (_dir, preview) = tracks[0].preview()?;
+            let (_dir, preview) = Alignment {
+                start: 0,
+                lanes: vec![(0, 0)],
+            }
+            .preview(&tracks, &AtomicBool::default())?;
             assert!(preview.metadata()?.len() > 16000, "decode {ext}");
         }
         let playlist = dir.path().join("invalid.mp4");

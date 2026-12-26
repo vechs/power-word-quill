@@ -7,6 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const DATE: &str = "%Y-%m-%d %H:%M";
 const START: &str = "Enter a whole number of seconds from 0 to 86400.";
 
+#[derive(Clone, Copy)]
+pub(super) enum Source {
+    Files,
+    Craig,
+    Stored(Uuid),
+}
+
 struct Row {
     track: Track,
     assignment: Assignment,
@@ -19,6 +26,7 @@ pub(super) struct Draft {
     campaign: Campaign,
     name: Field,
     date: Field,
+    stored: Option<(Uuid, f64)>,
     rows: Vec<Row>,
     at: Field,
     preview: Option<(Uuid, Option<usize>)>,
@@ -45,7 +53,20 @@ fn local_start(value: &str) -> Option<f64> {
 }
 
 impl Draft {
-    fn new(id: Uuid, campaign: Campaign, tracks: Vec<Track>, cx: &mut Context<Desktop>) -> Self {
+    fn new(
+        id: Uuid,
+        campaign: Campaign,
+        tracks: Vec<Track>,
+        source: Source,
+        cx: &mut Context<Desktop>,
+    ) -> Self {
+        let stored = match source {
+            Source::Stored(session) => tracks
+                .first()
+                .and_then(Track::stored_start)
+                .map(|start| (session, start)),
+            _ => None,
+        };
         let start = tracks
             .first()
             .and_then(|track| track.craig.as_ref())
@@ -54,6 +75,7 @@ impl Draft {
         Self {
             id,
             campaign,
+            stored,
             name: field("", cx),
             date: field(start.format(DATE).to_string(), cx),
             rows: tracks
@@ -61,15 +83,8 @@ impl Draft {
                 .enumerate()
                 .map(|(i, track)| Row {
                     offset: field(track.offset_ms.to_string(), cx),
-                    guest: field(
-                        track
-                            .craig
-                            .as_ref()
-                            .map(|hint| hint.display.clone())
-                            .unwrap_or_default(),
-                        cx,
-                    ),
-                    assignment: if i == 0 && track.craig.is_none() {
+                    guest: field(track.guest_hint().unwrap_or_default(), cx),
+                    assignment: if i == 0 && matches!(source, Source::Files) {
                         Assignment::Mix
                     } else {
                         Assignment::Skip
@@ -91,7 +106,7 @@ impl Draft {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    fn alignment(&self, cx: &Context<Desktop>) -> io::Result<Alignment> {
+    fn alignment(&self, solo: Option<usize>, cx: &Context<Desktop>) -> io::Result<Alignment> {
         let start = self
             .at
             .read(cx)
@@ -101,6 +116,12 @@ impl Draft {
             .ok()
             .filter(|t| *t <= 86_400)
             .ok_or_else(|| io::Error::other(tr(START)))?;
+        if let Some(index) = solo {
+            return Ok(Alignment {
+                start,
+                lanes: vec![(index, 0)],
+            });
+        }
         let lanes = self
             .rows
             .iter()
@@ -120,11 +141,15 @@ impl Draft {
         let plan = Plan {
             campaign: self.campaign.clone(),
             name: self.name.read(cx).as_str().trim().to_owned(),
-            start: local_start(self.date.read(cx).as_str()).ok_or_else(|| {
-                io::Error::other(tr(
-                    "Enter an unambiguous local date and time in YYYY-MM-DD HH:MM format.",
-                ))
-            })?,
+            start: self
+                .stored
+                .map(|(_, start)| start)
+                .or_else(|| local_start(self.date.read(cx).as_str()))
+                .ok_or_else(|| {
+                    io::Error::other(tr(
+                        "Enter an unambiguous local date and time in YYYY-MM-DD HH:MM format.",
+                    ))
+                })?,
             tracks: self
                 .rows
                 .iter()
@@ -163,7 +188,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn inspect_recording(&mut self, craig: bool, cx: &mut Context<Self>) {
+    pub(super) fn inspect_recording(&mut self, source: Source, cx: &mut Context<Self>) {
         self.menu = None;
         let Some(campaign) = self.current_campaign().cloned() else {
             self.inform(tr("Create or choose a campaign first."), cx);
@@ -183,18 +208,32 @@ impl Desktop {
             );
             return;
         }
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: !craig,
-            prompt: Some(
-                if craig {
-                    tr("Import Craig ZIP…")
-                } else {
-                    tr("Import recording")
-                }
-                .into(),
-            ),
+        let stored = if let Source::Stored(session) = source {
+            let (Some(library), Some(p)) = (
+                self.library(),
+                self.exportable_speakers().filter(|p| p.session == session),
+            ) else {
+                return;
+            };
+            Some((library, session, p.speakers.choices.clone()))
+        } else {
+            None
+        };
+        let craig = matches!(source, Source::Craig);
+        let prompt = stored.is_none().then(|| {
+            cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: !craig,
+                prompt: Some(
+                    if craig {
+                        tr("Import Craig ZIP…")
+                    } else {
+                        tr("Import recording")
+                    }
+                    .into(),
+                ),
+            })
         });
         self.pause_playback();
         let runtime = self.runtime.clone();
@@ -203,7 +242,10 @@ impl Desktop {
         self.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = match prompt
+            let result = if let Some((library, session, tracks)) = stored {
+                runtime.spawn_blocking(move || import::stored_tracks(&library, session, &tracks).map_err(|e|e.to_string()))
+                .await.map_err(|e|e.to_string()).and_then(|r|r).map(Some)
+            } else { match prompt.expect("file picker")
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|p| p.map_err(|e| e.to_string()))
@@ -223,15 +265,16 @@ impl Desktop {
                     .map(Some),
                 Ok(_) => Ok(None),
                 Err(error) => Err(error),
-            };
+            }};
             let _ = this.update(cx, |v, cx| {
                 if !matches!(v.import_dialog(),Some(Dialog::InspectRecording(token)) if *token==id)
                 {
                     return;
                 }
                 let next = match result {
-                    Ok(Some(tracks)) if v.current_campaign() == Some(&campaign) => Some(
-                        Dialog::ImportRecording(Box::new(Draft::new(id, campaign, tracks, cx))),
+                    Ok(Some(tracks)) if v.current_campaign() == Some(&campaign)
+                        && !matches!(source, Source::Stored(session) if v.session != Some(session)) => Some(
+                        Dialog::ImportRecording(Box::new(Draft::new(id, campaign, tracks, source, cx))),
                     ),
                     Err(error) => {
                         v.error = Some(error);
@@ -260,6 +303,7 @@ impl Desktop {
             Assignment::Guest(String::new()),
         ]
         .into_iter()
+        .filter(|assignment| draft.stored.is_none() || *assignment != Assignment::Mix)
         .chain(
             draft
                 .campaign
@@ -301,17 +345,13 @@ impl Desktop {
             cx.notify();
             return;
         }
-        let alignment = if index.is_none() {
-            match draft.alignment(cx) {
-                Ok(a) => Some(a),
-                Err(error) => {
-                    self.error = Some(error.to_string());
-                    cx.notify();
-                    return;
-                }
+        let alignment = match draft.alignment(index, cx) {
+            Ok(a) => a,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                cx.notify();
+                return;
             }
-        } else {
-            None
         };
         self.error = None;
         let token = (Uuid::new_v4(), index);
@@ -324,14 +364,9 @@ impl Desktop {
             .map(|r| r.track.clone())
             .collect::<Vec<_>>();
         let selected = alignment.clone();
-        let job = self.runtime.spawn_blocking(move || {
-            match (index, selected) {
-                (Some(i), _) => tracks[i].preview(),
-                (_, Some(a)) => a.preview(&tracks, &stop),
-                _ => unreachable!(),
-            }
-            .map_err(|e| e.to_string())
-        });
+        let job = self
+            .runtime
+            .spawn_blocking(move || selected.preview(&tracks, &stop).map_err(|e| e.to_string()));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let preview = job.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -344,11 +379,7 @@ impl Desktop {
                 if draft.preview != Some(token) {
                     return;
                 }
-                if !visible
-                    || alignment
-                        .as_ref()
-                        .is_some_and(|old| draft.alignment(cx).as_ref().ok() != Some(old))
-                {
+                if !visible || draft.alignment(index, cx).as_ref().ok() != Some(&alignment) {
                     draft.stop_preview();
                     cx.notify();
                     return;
@@ -385,10 +416,7 @@ impl Desktop {
                         if draft.preview != Some(token) {
                             return false;
                         }
-                        if alignment
-                            .as_ref()
-                            .is_some_and(|old| draft.alignment(cx).as_ref().ok() != Some(old))
-                        {
+                        if draft.alignment(index, cx).as_ref().ok() != Some(&alignment) {
                             draft.stop_preview();
                             cx.notify();
                             return false;
@@ -425,6 +453,9 @@ impl Desktop {
             || self.importing_zip
             || self.live.is_some()
             || self.current_campaign() != Some(&draft.campaign)
+            || draft
+                .stored
+                .is_some_and(|(session, _)| self.session != Some(session))
         {
             return;
         }
@@ -498,7 +529,15 @@ impl Desktop {
         draft: &Draft,
         cx: &Context<Self>,
     ) -> (String, Div, Option<Stateful<Div>>) {
-        let title = format!("{} · {}", tr("Import recording"), draft.campaign.name);
+        let title = format!(
+            "{} · {}",
+            if draft.stored.is_some() {
+                tr("Transcribe speaker tracks…")
+            } else {
+                tr("Import recording")
+            },
+            draft.campaign.name
+        );
         if let Some(job) = &draft.running {
             return (
                 title,
@@ -518,7 +557,12 @@ impl Desktop {
                 &draft.name,
                 tr("Session name"),
             )))
-            .child(
+            .child(if let Some((_, start)) = draft.stored {
+                div()
+                    .flex_1()
+                    .child(label(tr("Local start · YYYY-MM-DD HH:MM")))
+                    .child(div().child(format!("{} {}", store::day(start), store::clock(start))))
+            } else {
                 div()
                     .flex_1()
                     .child(label(tr("Local start · YYYY-MM-DD HH:MM")))
@@ -526,14 +570,20 @@ impl Desktop {
                         "recording-date",
                         &draft.date,
                         tr("Local start · YYYY-MM-DD HH:MM"),
-                    )),
-            );
+                    ))
+            });
         let consent = tr(
             "Only import recordings you have permission to use. Linked campaigns may sync new sessions.",
         );
-        let mapping = tr(
-            "Choose one shared mix or assign each included track to a different campaign speaker.",
-        );
+        let mapping = if draft.stored.is_some() {
+            tr(
+                "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.",
+            )
+        } else {
+            tr(
+                "Choose one shared mix or assign each included track to a different campaign speaker.",
+            )
+        };
         let suppress_mix = self.settings.skip_unidentified
             && !self.settings.ignored.is_empty()
             && draft
@@ -547,12 +597,14 @@ impl Desktop {
             .child(label(consent).whitespace_normal())
             .child(fields)
             .child(label(mapping).whitespace_normal())
-            .child(
-                label(tr(
-                    "Positive offsets delay audio. Negative offsets trim the start.",
-                ))
-                .whitespace_normal(),
-            )
+            .when(draft.stored.is_none(), |el| {
+                el.child(
+                    label(tr(
+                        "Positive offsets delay audio. Negative offsets trim the start.",
+                    ))
+                    .whitespace_normal(),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -650,14 +702,18 @@ impl Desktop {
                             tr("Guest name"),
                         )))
                     })
-                    .when(row.assignment != Assignment::Skip, |el| {
-                        el.child(label(tr("Offset (ms)")))
-                            .child(div().w(px(112.)).child(input(
-                                ("track-offset", i),
-                                &row.offset,
-                                tr("Offset (ms)"),
-                            )))
-                    });
+                    .when(
+                        draft.stored.is_none() && row.assignment != Assignment::Skip,
+                        |el| {
+                            el.child(label(tr("Offset (ms)"))).child(
+                                div().w(px(112.)).child(input(
+                                    ("track-offset", i),
+                                    &row.offset,
+                                    tr("Offset (ms)"),
+                                )),
+                            )
+                        },
+                    );
                 div()
                     .flex()
                     .flex_col()

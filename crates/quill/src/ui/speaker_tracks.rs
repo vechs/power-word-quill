@@ -5,7 +5,7 @@ use media::speakers::Track;
 
 #[derive(Default)]
 pub(super) struct Tracks {
-    choices: Vec<Arc<Track>>,
+    pub(super) choices: Vec<Arc<Track>>,
     pub(super) selected: Option<Arc<Track>>,
 }
 

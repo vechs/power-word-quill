@@ -87,6 +87,10 @@ impl Track {
         Ok(track)
     }
 
+    pub(super) fn import_path(&self) -> &Path {
+        &self.path
+    }
+
     pub(crate) fn matches(&self, mix: &Path) -> bool {
         self.mix == mix
     }

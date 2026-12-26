@@ -17,7 +17,7 @@ Use **Transcript actions (…) → Import recording** to add a historical game t
 4. Use **Preview 10 s** to hear the beginning of a stream. Check filenames and track labels before choosing speakers. These are hints only. Power Word Quill never assigns identities from file metadata.
 5. Choose **Shared mix** for one combined recording, or assign each isolated track to a different speaker or [session guest](campaigns.md#aliases-and-session-guests). The first stream starts as a mix and the rest start skipped. For OBS with a combined track and two individual tracks, choose **Skip track** on the combined track and assign the two individuals. Stereo channels inside a stream are combined to mono.
 6. Check each offset in milliseconds. Streams in a file start relative to its first audio stream. Separate files start together. Set `250` to delay a track by a quarter of a second or `-250` to trim that much from its start. The range is one hour either way.
-7. Choose **Preview aligned mix · 10 s** to hear the included streams together at their adjusted times. To check a later cue, enter whole seconds in **Preview from (s)**, up to 86400. Seeking late in a long recording can take time. **Stop** cancels the preview. Each track’s own preview still plays its original beginning.
+7. Choose **Preview aligned mix · 10 s** to hear the included streams together at their adjusted times. To check a later cue, enter whole seconds in **Preview from (s)**, up to 86400. Seeking late in a long recording can take time. **Stop** cancels the preview. **Preview 10 s** uses that same starting time on the individual source, ignoring any trim or delay.
 8. Choose **Import recording**. Local English Whisper uses the primary model and Discord input processing. **Cancel** stops the job before publication. For a long game, allow space for the temporary recording and the final tracks.
 
 Each successful import creates a new session. It preserves the original files and existing history. Power Word Quill keeps the selected audio at 16 kHz, excludes video and skipped tracks, and creates a public JSONL feed when it transcribes speech. Named tracks use roster defaults and stay available locally for isolated Rewhisper. The **Discord** playback channel carries the entire imported mix. The microphone lane is silent.
@@ -25,6 +25,16 @@ Each successful import creates a new session. It preserves the original files an
 Ignored speakers are unavailable for assignment. A shared mix has no speaker identification. If **Skip unidentified Discord audio** is on and your ignore list is nonempty, the app keeps that mix as audio only. Skipping a stream cannot remove a voice heard on another stream. The normal ZIP includes the combined audio and omits private speaker tracks.
 
 The Mac app includes FFmpeg and FFprobe. Install both on Linux and Windows. Codec support depends on the installation. If a file cannot be read, try converting a copy to WAV first.
+
+### Transcribe saved speaker tracks
+
+After [recovering a microphone room](../server/desktop.md) or importing isolated inputs, select the finished session and choose **Transcript actions (…) → Transcribe speaker tracks…**. This creates a fresh transcript from up to 16 independent tracks. For corrections to existing lines, use [Rewhisper](review.md) instead.
+
+1. Name the new session. Check consent and your campaign's sharing choices. Each selected input includes its **entire** recording, including speech moved to the Bin. Linked campaigns may sync the result.
+2. Every input starts skipped. Use **Preview from (s)** to reach a late arrival and **Preview 10 s** to identify each voice. Two inputs with the same label have different numbers.
+3. Assign a different roster speaker or session guest to each input you want. Leave all others skipped. Check **Preview aligned mix · 10 s**, then choose **Import recording**.
+
+The new session starts at the original recording time and retains any silence before a speaker joined. Only selected inputs contribute to the new mix. Existing audio, edits, highlights and transcript history stay in the original session.
 
 ### Import a Craig recording
 

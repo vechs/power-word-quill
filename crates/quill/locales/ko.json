@@ -1717,6 +1717,8 @@
   "Collection": "컬렉션",
   "Tags": "태그",
   "Import recording": "녹음 가져오기",
+  "Transcribe speaker tracks…": "화자별 트랙 전사…",
+  "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.": "선택한 각 트랙에 서로 다른 화자 또는 게스트를 지정하세요. 새 세션에는 휴지통으로 옮긴 발언까지 포함하여 선택한 트랙 전체가 저장됩니다. 원본은 그대로 유지됩니다.",
   "Import Craig ZIP…": "Craig ZIP 가져오기…",
   "Use match": "일치하는 화자 사용",
   "Choose a Craig multitrack ZIP with numbered FLAC or WAV tracks and recording information.": "번호가 매겨진 FLAC 또는 WAV 트랙과 녹음 정보가 담긴 Craig ZIP을 선택하세요.",

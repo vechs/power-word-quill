@@ -1717,6 +1717,8 @@
   "Collection": "Colección",
   "Tags": "Etiquetas",
   "Import recording": "Importar grabación",
+  "Transcribe speaker tracks…": "Transcribir pistas de hablantes…",
+  "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.": "Asigna un hablante o invitado diferente a cada pista incluida. La nueva sesión contendrá las pistas seleccionadas completas, incluso las intervenciones en la papelera. El original se conservará sin cambios.",
   "Import Craig ZIP…": "Importar ZIP de Craig…",
   "Use match": "Usar coincidencia",
   "Choose a Craig multitrack ZIP with numbered FLAC or WAV tracks and recording information.": "Elige un ZIP de Craig con pistas FLAC o WAV numeradas e información de grabación.",

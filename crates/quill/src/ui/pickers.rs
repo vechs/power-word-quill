@@ -1423,6 +1423,17 @@ impl Desktop {
                             app.lock_session(id, !locked, cx)
                         }));
                     }
+                    if self.page == Page::Transcript
+                        && self.copy_ready()
+                        && self.exportable_speakers().is_some()
+                    {
+                        choices.push(Choice::new(
+                            tr("Transcribe speaker tracks…"),
+                            move |v, _, cx| {
+                                v.inspect_recording(recording_import::Source::Stored(id), cx)
+                            },
+                        ));
+                    }
                     if !locked
                         && self.page == Page::Transcript
                         && self.live.is_none()
@@ -1472,10 +1483,10 @@ impl Desktop {
                     v.import_zip(cx)
                 }));
                 choices.push(Choice::new(tr("Import recording…"), |v, _, cx| {
-                    v.inspect_recording(false, cx)
+                    v.inspect_recording(recording_import::Source::Files, cx)
                 }));
                 choices.push(Choice::new(tr("Import Craig ZIP…"), |v, _, cx| {
-                    v.inspect_recording(true, cx)
+                    v.inspect_recording(recording_import::Source::Craig, cx)
                 }));
             }
             Menu::ImportTrack(index) => choices.extend(self.track_choices(*index)),

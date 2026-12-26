@@ -1717,6 +1717,8 @@
   "Collection": "集合",
   "Tags": "标签",
   "Import recording": "导入录音",
+  "Transcribe speaker tracks…": "转录说话人音轨…",
+  "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.": "为每条选中的音轨分配不同的说话人或访客。新会话将包含所选音轨的全部内容，包括已移至回收站的发言。原始会话保持不变。",
   "Import Craig ZIP…": "导入 Craig ZIP…",
   "Use match": "使用匹配项",
   "Choose a Craig multitrack ZIP with numbered FLAC or WAV tracks and recording information.": "请选择带编号的 FLAC 或 WAV 音轨及录音信息的 Craig 多轨 ZIP。",
