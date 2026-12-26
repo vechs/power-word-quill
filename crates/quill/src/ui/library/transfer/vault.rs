@@ -107,6 +107,9 @@ impl Folder {
             return Err(stale().into());
         }
         book.change(path, |book| {
+            for item in &entries {
+                book.remember_claim(item);
+            }
             book.tool_access.retain(|id, _| !changed.contains(id));
             book.items.retain(|entry| !changed.contains(&entry.id));
             book.items.splice(0..0, entries);

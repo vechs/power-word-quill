@@ -1911,5 +1911,11 @@
   "Describe each image in up to 240 UTF-8 bytes.": "각 이미지에 UTF-8 기준 240바이트 이하의 설명을 입력하세요.",
   "All readers can see every attached image.": "모든 독자에게 첨부 이미지가 전부 표시됩니다.",
   "Larger classification buttons": "분류 버튼 확대",
-  "Interface text zoom": "인터페이스 텍스트 확대"
+  "Interface text zoom": "인터페이스 텍스트 확대",
+  "[Image omitted]": "[이미지 생략]",
+  "Cover": "표지",
+  "Inline images": "본문 이미지",
+  "Map pins": "지도 핀",
+  "Image markers become placeholders. Image descriptions stay with the original.": "이미지 표시를 대체 문구로 바꿉니다. 설명은 원본에만 남습니다.",
+  "Existing illustrations move below the new text.": "기존 삽화는 새 본문 아래로 이동합니다."
 }

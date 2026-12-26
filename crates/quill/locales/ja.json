@@ -1911,5 +1911,11 @@
   "Describe each image in up to 240 UTF-8 bytes.": "画像ごとに UTF-8 で 240 バイト以内の説明を入力してください。",
   "All readers can see every attached image.": "添付したすべての画像が全読者に表示されます。",
   "Larger classification buttons": "分類ボタンを大きくする",
-  "Interface text zoom": "インターフェースの文字サイズ"
+  "Interface text zoom": "インターフェースの文字サイズ",
+  "[Image omitted]": "[画像省略]",
+  "Cover": "カバー",
+  "Inline images": "本文内の画像",
+  "Map pins": "地図のピン",
+  "Image markers become placeholders. Image descriptions stay with the original.": "画像のマーカーは代替表示に変わります。説明文は元の項目にのみ残ります。",
+  "Existing illustrations move below the new text.": "既存の挿絵は新しい本文の下に移動します。"
 }

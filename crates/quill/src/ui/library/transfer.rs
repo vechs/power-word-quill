@@ -501,7 +501,7 @@ impl Desktop {
                         div()
                             .text_color(color(MUTED))
                             .line_clamp(4)
-                            .child(item.text.chars().take(600).collect::<String>()),
+                            .child(item.transfer_body().chars().take(600).collect::<String>()),
                     ),
             );
         }
@@ -535,6 +535,9 @@ impl Desktop {
                 .child(tr(
                     "Title and body. Access, private details, comments and approvals stay behind.",
                 ))
+                .when(item.transfer_body() != item.text, |d| {
+                    d.child(tr("Image markers become placeholders. Image descriptions stay with the original."))
+                })
                 .when(!summary.is_empty(), |d| {
                     d.child(label(tr("Included / available"))).child(summary)
                 })
@@ -564,6 +567,7 @@ impl Desktop {
                     .child(div().id("transfer-existing").max_h(px(165.)).overflow_y_scroll()
                         .child(format!("{}\n\n{}", previous.title, previous.text)))
                     .child(tr("Update only the title and body. Keep local details and reset verification and tool access on save."))
+                    .when(!previous.images.is_empty(), |d| d.child(tr("Existing illustrations move below the new text.")))
                     .child(transfer_button("transfer-update", "chevron-right.svg", tr("Review update"), true)
                         .on_click(cx.listener(move |app, _, _, cx| {
                             let materials = &app.materials;
@@ -611,7 +615,7 @@ impl Desktop {
                     }
                     Foundry => app.publish_foundry(
                         source.title.clone(),
-                        source.text.clone(),
+                        source.transfer_body().into_owned(),
                         source.id.to_string(),
                         cx,
                     ),

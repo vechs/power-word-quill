@@ -1911,5 +1911,11 @@
   "Describe each image in up to 240 UTF-8 bytes.": "Describe each image in up to 240 UTF-8 bytes.",
   "All readers can see every attached image.": "All readers can see every attached image.",
   "Larger classification buttons": "Larger classification buttons",
-  "Interface text zoom": "Interface text zoom"
+  "Interface text zoom": "Interface text zoom",
+  "[Image omitted]": "[Image omitted]",
+  "Cover": "Cover",
+  "Inline images": "Inline images",
+  "Map pins": "Map pins",
+  "Image markers become placeholders. Image descriptions stay with the original.": "Image markers become placeholders. Image descriptions stay with the original.",
+  "Existing illustrations move below the new text.": "Existing illustrations move below the new text."
 }

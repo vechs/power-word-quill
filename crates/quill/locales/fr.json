@@ -1911,5 +1911,11 @@
   "Describe each image in up to 240 UTF-8 bytes.": "Décrivez chaque image en 240 octets UTF-8 maximum.",
   "All readers can see every attached image.": "Tous les lecteurs peuvent voir toutes les images jointes.",
   "Larger classification buttons": "Boutons de classification agrandis",
-  "Interface text zoom": "Zoom du texte de l’interface"
+  "Interface text zoom": "Zoom du texte de l’interface",
+  "[Image omitted]": "[Image omise]",
+  "Cover": "Couverture",
+  "Inline images": "Images intégrées",
+  "Map pins": "Repères de carte",
+  "Image markers become placeholders. Image descriptions stay with the original.": "Des espaces réservés remplacent les marqueurs d’image. Les descriptions restent dans l’original.",
+  "Existing illustrations move below the new text.": "Les illustrations existantes passent sous le nouveau texte."
 }

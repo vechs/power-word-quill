@@ -1911,5 +1911,11 @@
   "Describe each image in up to 240 UTF-8 bytes.": "Describe cada imagen en 240 bytes UTF-8 como máximo.",
   "All readers can see every attached image.": "Todos los lectores pueden ver todas las imágenes adjuntas.",
   "Larger classification buttons": "Botones de clasificación más grandes",
-  "Interface text zoom": "Zoom del texto de la interfaz"
+  "Interface text zoom": "Zoom del texto de la interfaz",
+  "[Image omitted]": "[Imagen omitida]",
+  "Cover": "Portada",
+  "Inline images": "Imágenes insertadas",
+  "Map pins": "Marcadores del mapa",
+  "Image markers become placeholders. Image descriptions stay with the original.": "Los marcadores de imagen se sustituyen por texto. Las descripciones se quedan en el original.",
+  "Existing illustrations move below the new text.": "Las ilustraciones existentes pasan debajo del nuevo texto."
 }

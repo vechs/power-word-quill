@@ -217,14 +217,15 @@ impl Desktop {
                     .id(("vault-body", page.index))
                     .max_h(px(280.))
                     .overflow_y_scroll()
-                    .child(page.item.text.clone()),
+                    .child(page.item.transfer_body().into_owned()),
             );
         if let Some(previous) = plan.previous {
             if plan.changed() {
                 choices.push(Decision::Update(previous.id));
                 current = current.child(label(tr("Current copy")))
                     .child(div().id(("vault-previous",page.index)).max_h(px(180.)).overflow_y_scroll().child(format!("{}\n\n{}",previous.title,previous.text)))
-                    .child(tr("Update only the title and body. Keep local details and reset verification and tool access on save."));
+                    .child(tr("Update only the title and body. Keep local details and reset verification and tool access on save."))
+                    .when(!previous.images.is_empty(), |d| d.child(tr("Existing illustrations move below the new text.")));
             } else {
                 current = current.child(tr("Already copied with the same title and body."));
             }

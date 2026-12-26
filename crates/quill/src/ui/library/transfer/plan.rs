@@ -1,12 +1,36 @@
 //! The preview and draft use the same allowlist. Only private, same-campaign
 //! sources may carry private metadata. Sharing always has its own review.
 use super::*;
+use std::borrow::Cow;
+
+impl Material {
+    // Illustration markers are local capabilities in the reader. Do not carry
+    // their IDs to a new document or let foreign text place a local image.
+    pub(in super::super) fn transfer_body(&self) -> Cow<'_, str> {
+        if !self.text.contains("![[image:") {
+            return Cow::Borrowed(&self.text);
+        }
+        let mut body = String::with_capacity(self.text.len());
+        for line in self.text.split_inclusive('\n') {
+            if gallery::marker(line).is_some() {
+                body.push_str(tr("[Image omitted]"));
+                if line.ends_with('\n') {
+                    body.push('\n');
+                }
+            } else {
+                body.push_str(line);
+            }
+        }
+        Cow::Owned(body)
+    }
+}
 
 pub(super) struct Plan<'a> {
     item: &'a Material,
     kind: Option<Kind>,
     origin: Option<TransferOrigin>,
     links: BTreeSet<Uuid>,
+    tool_access: bool,
     pub(super) same_title: bool,
     pub(super) ambiguous: bool,
     pub(super) previous: Option<&'a Material>,
@@ -29,18 +53,19 @@ impl<'a> Plan<'a> {
         let mut same_title = false;
         let mut previous = None;
         let mut ambiguous = false;
-        let requested: BTreeSet<_> = if origin.is_some() {
+        let requested: BTreeSet<_> = if matches!(origin, Some(TransferOrigin::Local(_))) {
             item.links.iter().copied().collect()
         } else {
             BTreeSet::new()
         };
         let mut links = BTreeSet::new();
+        let mut duplicated = BTreeSet::new();
         for entry in &book.items {
             if entry.author.is_some() || entry.id == item.id {
                 continue;
             }
-            if requested.contains(&entry.id) {
-                links.insert(entry.id);
+            if requested.contains(&entry.id) && !links.insert(entry.id) {
+                duplicated.insert(entry.id);
             }
             if Some(entry.kind) == kind {
                 same_title |= entry.title.trim().eq_ignore_ascii_case(item.title.trim());
@@ -49,8 +74,13 @@ impl<'a> Plan<'a> {
                 }
             }
         }
+        links.retain(|id| !duplicated.contains(id));
+        if let Some(target) = previous {
+            ambiguous |= book.items.iter().filter(|e| e.id == target.id).count() != 1;
+        }
         Self {
             item,
+            tool_access: item.author.is_none() && book.tool_access.contains_key(&item.id),
             kind,
             origin,
             links,
@@ -62,15 +92,44 @@ impl<'a> Plan<'a> {
 
     pub(super) fn summary(&self) -> String {
         let item = self.item;
-        let private = self.origin.is_some();
+        let private = matches!(self.origin, Some(TransferOrigin::Local(_)));
+        let markdown = matches!(self.origin, Some(TransferOrigin::Markdown(_)));
         let dates = usize::from(item.event_date.is_some()) + usize::from(item.event_end.is_some());
         let citations = item.sources.len() + usize::from(item.session.is_some());
-        let media = usize::from(item.png.is_some() || item.has_image) + item.images.len();
+        let cover = usize::from(item.png.is_some() || item.has_image);
+        let category = usize::from(item.kind == Kind::Knowledge);
         let keep = |n| if private { n } else { 0 };
         let counts = [
             (tr("Links"), self.links.len(), item.links.len()),
-            (tr("Citations"), keep(citations), citations),
-            (tr("Media"), 0, media),
+            (
+                tr("Citations"),
+                if markdown {
+                    item.sources.len()
+                } else {
+                    keep(citations)
+                },
+                citations,
+            ),
+            (tr("Cover"), 0, cover),
+            (tr("Inline images"), 0, item.images.len()),
+            (tr("Map pins"), 0, item.pins.len()),
+            (
+                tr("Category"),
+                if (private || markdown) && self.kind == Some(Kind::Knowledge) {
+                    category
+                } else {
+                    0
+                },
+                category,
+            ),
+            (tr("Private details"), 0, usize::from(!item.profile.empty())),
+            (tr("Progress"), 0, usize::from(item.progress.is_some())),
+            (tr("Tool access"), 0, usize::from(self.tool_access)),
+            (
+                tr("Status"),
+                0,
+                usize::from(item.status != Status::Unverified),
+            ),
             (tr("Tags"), keep(item.tags.len()), item.tags.len()),
             (tr("Dates"), keep(dates), dates),
             (
@@ -90,12 +149,18 @@ impl<'a> Plan<'a> {
     pub(super) fn copy(&self) -> Option<Material> {
         let kind = self.kind?;
         let item = self.item;
-        let mut copy = Material::new(kind, item.title.clone(), item.text.clone());
-        if self.origin.is_some() {
-            copy.transfer_origin.clone_from(&self.origin);
+        let mut copy = Material::new(kind, item.title.clone(), item.transfer_body().into_owned());
+        copy.transfer_origin.clone_from(&self.origin);
+        if matches!(
+            self.origin,
+            Some(TransferOrigin::Local(_) | TransferOrigin::Markdown(_))
+        ) {
             if kind == Kind::Knowledge {
                 copy.category.clone_from(&item.category);
             }
+            copy.sources.clone_from(&item.sources);
+        }
+        if matches!(self.origin, Some(TransferOrigin::Local(_))) {
             let mut remaining = self.links.clone();
             copy.links = item
                 .links
@@ -106,7 +171,6 @@ impl<'a> Plan<'a> {
             copy.tags.clone_from(&item.tags);
             copy.event_date.clone_from(&item.event_date);
             copy.event_end.clone_from(&item.event_end);
-            copy.sources.clone_from(&item.sources);
             copy.session = item.session;
             copy.line = item.line;
             copy.source_version = item.source_version;
@@ -118,13 +182,13 @@ impl<'a> Plan<'a> {
 
     pub(super) fn changed(&self) -> bool {
         self.previous
-            .is_some_and(|p| p.text != self.item.text || p.title != self.item.title)
+            .is_some_and(|p| p.text != self.item.transfer_body() || p.title != self.item.title)
     }
 
     pub(super) fn update(&self) -> Option<Material> {
         let mut target = self.previous.filter(|_| self.changed())?.clone();
         target.title.clone_from(&self.item.title);
-        target.text.clone_from(&self.item.text);
+        target.text = self.item.transfer_body().into_owned();
         target.status = Status::Unverified;
         Some(target)
     }
@@ -238,5 +302,67 @@ mod tests {
         let ambiguous = Plan::new(&revised, route, &book);
         assert!(ambiguous.ambiguous && ambiguous.update().is_none());
         Ok(())
+    }
+
+    #[test]
+    fn inline_markers_do_not_escape_or_reposition_a_destinations_images() {
+        let mut source = Material::new(Kind::Note, "Clue".into(), "Ferry".into());
+        let id = Uuid::new_v4();
+        let picture = gallery::Illustration {
+            id,
+            alt: "private description".into(),
+            png: Some("private bytes".into()),
+        };
+        source.images.push(picture.clone());
+        source.text = format!("Ferry\r\n  ![[image:{id}]]\r\n![[Beacon.png]]");
+        let expected = format!("Ferry\r\n{}\n![[Beacon.png]]", tr("[Image omitted]"));
+        let route = Route {
+            from: Notebook,
+            to: Notebook,
+        };
+        let mut book = Book::default();
+        let plan = Plan::new(&source, route, &book);
+        let mut copy = plan.copy().expect("private");
+        assert_eq!(copy.text, expected);
+        assert!(copy.images.is_empty());
+        assert!(
+            plan.summary()
+                .contains(&format!("{} 0/1", tr("Inline images")))
+        );
+        assert!(!plan.summary().contains("private description"));
+        assert_eq!(
+            sources::markdown(&source),
+            format!("# Clue\n\n{expected}\n")
+        );
+        copy.images.push(picture);
+        book.items.push(copy);
+        assert!(!Plan::new(&source, route, &book).changed());
+        source.text.push_str("\nEdited");
+        let update = Plan::new(&source, route, &book).update().expect("revision");
+        assert_eq!(update.images.len(), 1);
+        assert_eq!(update.text, format!("{expected}\nEdited"));
+        assert!(
+            update
+                .text
+                .lines()
+                .all(|line| gallery::marker(line).is_none())
+        );
+    }
+
+    #[test]
+    fn duplicate_destination_ids_cannot_be_linked_or_updated() {
+        let mut source = note("Source");
+        let mut book = Book::default();
+        let first = Plan::new(&source, Route::default(), &book)
+            .copy()
+            .expect("copy");
+        source.links.push(first.id);
+        let mut second = note("Unrelated");
+        second.id = first.id;
+        book.items.extend([first, second]);
+        source.text.push_str(" edited");
+        let plan = Plan::new(&source, Route::default(), &book);
+        assert!(plan.ambiguous && plan.update().is_none());
+        assert!(plan.copy().expect("copy").links.is_empty());
     }
 }

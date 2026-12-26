@@ -716,7 +716,7 @@ fn toggle<T: PartialEq>(items: &mut Vec<T>, value: T) {
 }
 
 pub(super) fn markdown(item: &Material) -> String {
-    format!("# {}\n\n{}\n", item.title, item.text)
+    format!("# {}\n\n{}\n", item.title, item.transfer_body())
 }
 
 pub(super) fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {

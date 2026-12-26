@@ -121,6 +121,7 @@ fn updates_keep_local_links_and_drafts_and_require_the_reviewed_book_generation(
     folder.generation = book.generation();
     assert!(folder.save(ROUTE, &mut book, &path).is_err());
     assert_eq!(book.items[0].text, "Old");
+    assert!(book.claims.is_empty());
     book.change(&path, |b| {
         b.drafts[1] = Some(Material::new(
             Kind::Knowledge,
@@ -136,6 +137,7 @@ fn updates_keep_local_links_and_drafts_and_require_the_reviewed_book_generation(
     assert_eq!(book.items.len(), 1);
     assert_eq!(book.items[0].id, id);
     assert_eq!(book.items[0].text, "Revised");
+    assert_eq!(Book::read(&path)?.claims[&id].len(), 1);
     assert_eq!(book.items[0].tags, ["mine"]);
     assert_eq!(book.drafts[1].as_ref().expect("untouched").text, "Draft");
     Ok(())
