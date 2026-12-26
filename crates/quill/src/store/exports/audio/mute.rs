@@ -125,6 +125,7 @@ impl MutedCopy {
     }
 
     pub(crate) fn save(&self, destination: &Path) -> StorageResult<()> {
+        let destination = output_path(destination, None)?;
         self.verify()?;
         let mut temp =
             NamedTempFile::new_in(destination.parent().unwrap_or_else(|| Path::new(".")))?;
@@ -145,6 +146,7 @@ impl MutedCopy {
     }
 
     pub(crate) fn save_html(&self, destination: &Path) -> StorageResult<()> {
+        let destination = output_path(destination, None)?;
         let mut muted = self.render()?.into_file();
         let mut temp =
             NamedTempFile::new_in(destination.parent().unwrap_or_else(|| Path::new(".")))?;

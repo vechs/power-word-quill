@@ -1191,3 +1191,39 @@ fn reviewed_captions_preserve_waypoints_after_deletion_and_only_use_approved_wor
     assert!(scope.approve(&selected, &selected.pages[0]).is_err());
     Ok(())
 }
+
+#[test]
+fn reviewed_and_muted_copies_reject_new_names_inside_a_session_or_public_feed() -> StorageResult<()>
+{
+    let f = Fixture::new()?;
+    let (source, _) = f.library.recording(f.session, false)?.expect("recording");
+    let muted = MutedCopy::prepare(f.library.clone(), f.session, source, (0.1, 0.2))?;
+    let scope = reviewed::Scope {
+        campaign: f.campaign.id,
+        library: f.library.clone(),
+        session: Some(f.session),
+        selection: None,
+        audience: reviewed::Audience::Public,
+        speaker_label: "Speaker",
+    };
+    let preview = scope.load()?;
+    let check = |path: PathBuf| {
+        assert!(muted.save(&path).is_err());
+        assert!(muted.save_html(&path).is_err());
+        assert!(
+            scope
+                .save(&preview, "Hello", reviewed::CopyFormat::Text, &path)
+                .is_err()
+        );
+        assert!(!path.exists());
+    };
+    check(f.library.folder.join("copy.txt"));
+    check(f.root.path().join("fresh.JSONL"));
+    #[cfg(unix)]
+    {
+        let linked_dir = f.root.path().join("package");
+        std::os::unix::fs::symlink(f.library.package(f.session)?, &linked_dir)?;
+        check(linked_dir.join("copy.wav"));
+    }
+    Ok(())
+}

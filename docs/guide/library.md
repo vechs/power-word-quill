@@ -105,7 +105,7 @@ Choose **Export to File → Player copy…** to include speaker and actor labels
 
 1. Finish recording. Choose one session to include its whole transcript, or Shift-click to select specific entries. In **All sessions** a selection is required. Search filters alone do not limit the copy.
 2. Review each page and edit the text directly. **Check for names and secrets in the dialogue itself.** Numbered labels alone cannot anonymise spoken details. Use **Previous** to revisit a page.
-3. On the final page choose **Text**, **Markdown**, **CSV**, **PDF** or **HTML**. Choose **Save copy** and pick a new filename. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
+3. On the final page choose **Text**, **Markdown**, **CSV**, **PDF** or **HTML**. Choose **Save copy** and pick a new filename outside the session folders. Reviewed and muted copies cannot replace an existing file or create a transcript feed. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
 
 When you choose **Next**, save or share, PWQ checks the current page on your computer. This includes anything you typed or pasted. If it finds a likely link, email address, file path or credential, remove it or choose **Keep these details** and continue. A change to that page requires another check. This reminder cannot catch every private detail. It never reads your clipboard in the background.
 

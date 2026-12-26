@@ -360,6 +360,7 @@ impl Scope {
         format: CopyFormat,
         destination: &Path,
     ) -> StorageResult<()> {
+        let destination = output_path(destination, None)?;
         let approved = self.approve(original, edited)?;
         let mut temp =
             NamedTempFile::new_in(destination.parent().unwrap_or_else(|| Path::new(".")))?;
