@@ -173,6 +173,8 @@ impl Reader {
     pub(super) fn search_book(&mut self, q: String) {
         let k = &mut self.knowledge;
         k.query = q;
+        k.alert = None;
+        k.unread_only = false;
         k.collection = None;
         k.status = None;
         k.offset = 0;

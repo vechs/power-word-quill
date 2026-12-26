@@ -1,6 +1,8 @@
 //! While connected, write discussions only to the reviewed server publication.
 //! Keep existing local threads private across reconnects.
 use super::*;
+mod alerts;
+pub(super) use alerts::Jump;
 use quill_sync::{REACTIONS, SharedMaterial, SharedMaterials, material_protocol::COMMENT_PAGE};
 
 const AUDIENCES: [(&str, &str); 4] = [
@@ -347,6 +349,7 @@ impl Reader {
                 }),
         );
         if let Some(p) = page {
+            body = body.children(self.subscription(p, cx));
             let prev = p.after.saturating_sub(COMMENT_PAGE as u64);
             let next = p.comments.last().map_or(p.after, |c| c.seq);
             let previous_id = key.to_owned();
@@ -381,6 +384,12 @@ impl Reader {
                         c.reply_to_seq,
                         &c.text,
                     )
+                    .when(c.unread, |row| {
+                        row.child(
+                            label(tr(if c.mentioned { "@You" } else { "Unread" }))
+                                .text_color(rgb(GOLD)),
+                        )
+                    })
                     .when(interactive, |v| {
                         v.child(action(("reply", index), "Reply", false, cx, move |r| {
                             r.prompt(Input::Comment(id.clone(), version, Some(parent.clone())));
@@ -1023,6 +1032,7 @@ mod tests {
                 writable: true,
                 items: vec![item],
                 discussion: Some(quill_sync::Discussion {
+                    following: None,
                     id: "published".into(),
                     version: 3,
                     after: 0,

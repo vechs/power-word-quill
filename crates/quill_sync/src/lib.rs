@@ -200,8 +200,8 @@ pub use client::remote::edits::{
 };
 #[cfg(feature = "server-client")]
 pub use client::remote::materials::{
-    Discussion, MaterialImage, REACTIONS, SecretChange, SharedComment, SharedMaterial,
-    SharedMaterials, SharedMember, SharedReaction, material_protocol, peer,
+    Discussion, DiscussionAlert, MaterialImage, REACTIONS, SecretChange, SharedComment,
+    SharedMaterial, SharedMaterials, SharedMember, SharedReaction, material_protocol, peer,
 };
 #[cfg(feature = "host")]
 mod host;

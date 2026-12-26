@@ -38,6 +38,12 @@ fn mobile_editing_has_translations_for_each_shipped_language() {
         let messages: HashMap<String, String> =
             serde_json::from_str(catalogue(code).expect("language")).expect("messages");
         for label in [
+            "Unread",
+            "@You",
+            "Comment",
+            "Follow discussion",
+            "Unfollow",
+            "Mark read through",
             "Review & history",
             "Suggest changes",
             "Use this change",

@@ -94,14 +94,14 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         ]);
         let mut gm = members.clone();
         gm[0]["role"] = json!("gm");
-        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","has_image":true,"images":[{"id":C,"alt":"Map","png":"untrusted"}],"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
+        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","alerts":[{"seq":1,"id":PARENT,"mention":true}],"unread":1,"has_image":true,"images":[{"id":C,"alt":"Map","png":"untrusted"}],"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
             "secrets":[{"id":PARENT,"text":"GM only","revealed":false},{"id":C,"text":"Shown","revealed":true}]}]);
         let mut revealed = materials.clone();
         revealed[0]["version"] = json!(4);
         revealed[0]["secrets"][0]["revealed"] = json!(true);
         let mut hidden = materials.clone();
         hidden[0]["version"] = json!(5);
-        let comments = json!({"total":1,"comments":[{"seq":1,"id":PARENT,"author":USER,"text":"Where?","created_at":"Today"}],
+        let comments = json!({"following":false,"total":1,"comments":[{"seq":1,"unread":true,"mentioned":true,"id":PARENT,"author":USER,"text":"Where?","created_at":"Today"}],
             "reactions":[{"emoji":"👍","count":1,"mine":false}],"more":false});
         let list = format!("campaigns/{C}/materials");
         let thread = format!("{list}/{DOC}/discussion");
@@ -145,6 +145,22 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
                 None,
                 json!(PIXEL),
             ),
+            (page.clone(), None, comments.clone()),
+            (
+                format!("{thread}/preferences"),
+                Some(json!({"base":3,"following":true})),
+                ok.clone(),
+            ),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
+            (page.clone(), None, comments.clone()),
+            (
+                format!("{thread}/preferences"),
+                Some(json!({"base":3,"through":PARENT})),
+                ok.clone(),
+            ),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
             (page.clone(), None, comments.clone()),
             (
                 format!("{thread}/comments/"),
@@ -327,6 +343,17 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     let active = client.state();
     let discussion = active.shared.discussion.as_ref().expect("thread");
     assert_eq!(discussion.comments[0].id, PARENT);
+    let mut viewer = client.state().as_ref().clone();
+    Arc::make_mut(&mut viewer.shared).writable = false;
+    assert_eq!(viewer.shared.items[0].unread, 1);
+    assert!(viewer.shared.items[0].alerts[0].mention);
+    assert!(viewer.shared.discussion.as_ref().expect("thread").comments[0].mentioned);
+    client.mark_discussion_read(&viewer, USER);
+    assert!(rx.try_recv().is_err());
+    client.follow_discussion(&viewer, true);
+    run(&mut server);
+    client.mark_discussion_read(&viewer, PARENT);
+    run(&mut server);
     client.comment(DOC, 3, "Here".into(), Some(PARENT.into()));
     run(&mut server);
     client.react(DOC, 3, "👍", true);

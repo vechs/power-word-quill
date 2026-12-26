@@ -19,6 +19,9 @@ fn metadata(e: &Entry) -> Div {
     row()
         .child(label(e.category.clone()).text_color(rgb(e.tint())))
         .child(label(format!("· {state}")))
+        .when(e.shared && e.unread > 0, |v| {
+            v.child(label(format!("{} · {}", tr("Unread"), e.unread)).text_color(rgb(GOLD)))
+        })
         .when(!day.is_empty(), |v| v.child(label(format!("· {day}"))))
         .when(e.category != "Notebook", |v| {
             v.child(
@@ -68,6 +71,9 @@ impl Reader {
             if self.knowledge.sharing {
                 return self.share_panel(entry, cx);
             }
+            if let Some(jump) = &self.knowledge.alert {
+                return self.read_alert(entry, jump, cx);
+            }
             return self.journal_detail(entry, cx);
         }
         let k = &self.knowledge;
@@ -76,6 +82,13 @@ impl Reader {
             k.server_entries_only && self.remote && self.state.status == Status::Connected;
         if server_only {
             entries.retain(|e| e.shared);
+        }
+        let unread = entries
+            .iter()
+            .filter(|e| e.shared)
+            .fold(0u64, |n, e| n.saturating_add(e.unread));
+        if k.unread_only && self.visible_campaign() {
+            entries.retain(|e| e.shared && e.unread > 0);
         }
         let collection = k.collection.and_then(|i| CATEGORIES.get(i));
         let status = k.status.and_then(|i| STATUSES.get(i));
@@ -97,6 +110,24 @@ impl Reader {
                     cx,
                     |r| r.knowledge.filters = !r.knowledge.filters,
                 ))
+                .when(
+                    self.visible_campaign() && (k.unread_only || unread > 0),
+                    |v| {
+                        v.child(
+                            action(
+                                "only-unread",
+                                format!("{} · {unread}", tr("Unread")),
+                                k.unread_only,
+                                cx,
+                                |r| {
+                                    r.knowledge.unread_only = !r.knowledge.unread_only;
+                                    r.knowledge.offset = 0;
+                                },
+                            )
+                            .aria_selected(k.unread_only),
+                        )
+                    },
+                )
                 .child(action("journal-note", "+ Note", false, cx, |r| {
                     r.new_entry("Notebook", STATUSES[0])
                 })),
@@ -225,7 +256,17 @@ impl Reader {
                     card()
                         .id(("journal-reader", i))
                         .role(Role::Button)
-                        .aria_label(format!("{} · {}", e.title, ownership(e)))
+                        .aria_label(if e.shared && e.unread > 0 {
+                            format!(
+                                "{} · {} · {} {}",
+                                e.title,
+                                ownership(e),
+                                tr("Unread"),
+                                e.unread
+                            )
+                        } else {
+                            format!("{} · {}", e.title, ownership(e))
+                        })
                         .children(self.cover(e, 94.))
                         .child(metadata(e))
                         .child(title(e.title.clone()).text_size(px(19.)).line_clamp(2))
@@ -341,6 +382,7 @@ impl Reader {
                     ))
                     .text_size(px(25.)),
             )
+            .children(self.alert_links(entry, cx))
             .children(self.cover(entry, 150.))
             .child(self.journal_text(entry, &links, cx));
         if entry.shared

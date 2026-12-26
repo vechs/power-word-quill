@@ -64,6 +64,8 @@ struct Entry {
     #[serde(skip)]
     changed_at: String,
     #[serde(skip)]
+    unread: u64,
+    #[serde(skip)]
     server_tags: Vec<String>,
     #[serde(skip)]
     version: u64,
@@ -101,6 +103,7 @@ impl Entry {
                 .map(|id| format!("shared:{id}"))
                 .collect(),
             server_tags: item.tags.clone(),
+            unread: item.unread,
             changed_at: item.changed_at.clone().unwrap_or_default(),
             shared: true,
             title: item.title.clone(),
@@ -149,6 +152,8 @@ pub(super) struct Knowledge {
     status: Option<usize>,
     filters: bool,
     server_entries_only: bool,
+    unread_only: bool,
+    alert: Option<discussion::Jump>,
     body_page: usize,
     comment_after: usize,
     notice: String,
@@ -241,6 +246,8 @@ impl Reader {
             self.knowledge.input = None;
             self.knowledge.world = Default::default();
             self.knowledge.mentions = None;
+            self.knowledge.alert = None;
+            self.knowledge.unread_only = false;
             self.knowledge.pending_line = None;
             self.knowledge.transfer = Transfer::default();
             if self.remote
@@ -301,6 +308,11 @@ impl Reader {
         {
             let s = &self.state.shared;
             let k = &mut self.knowledge;
+            if let Some(alert) = &k.alert
+                && !k.entries.iter().any(|e| alert.valid(e, s))
+            {
+                k.alert = None;
+            }
             k.secret_confirmation = None;
             // Android pauses the Activity while its native file picker is open.
             // Hide the draft until the same version and author are verified again.
@@ -405,6 +417,9 @@ impl Reader {
             return true;
         }
         let k = &mut self.knowledge;
+        if k.alert.take().is_some() {
+            return true;
+        }
         if k.secret_confirmation.take().is_some() {
             return true;
         }
@@ -476,6 +491,7 @@ impl Reader {
             .find(|e| Some(&e.id) == self.knowledge.selected.as_ref())
     }
     fn read_entry(&mut self, id: String) {
+        self.knowledge.alert = None;
         self.knowledge.mentions = None;
         self.knowledge.secret_confirmation = None;
         self.knowledge.body_page = 0;
@@ -546,6 +562,7 @@ impl Reader {
         }
         k.secret_confirmation = None;
         k.tab = t;
+        k.alert = None;
         k.notice.clear();
         k.sharing = false;
         k.deleting = false;
@@ -646,6 +663,8 @@ impl Reader {
             review.scroll_id()
         } else if editing {
             if k.picking { 8 } else { 7 }
+        } else if k.alert.is_some() {
+            10000
         } else if k.sharing {
             6
         } else if k.tab == Tab::Journal && k.selected.is_some() {

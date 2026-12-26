@@ -17,6 +17,12 @@ use material_protocol::{COMMENT_PAGE, valid_comment};
 pub struct SharedMaterial {
     /// Material UUID, unique within its campaign.
     pub id: String,
+    /// Unread discussion alerts for the authenticated account.
+    #[serde(default)]
+    pub unread: u64,
+    /// First unread positions, supplied only for this audience and account.
+    #[serde(default)]
+    pub alerts: Vec<DiscussionAlert>,
     /// Pending suggestions for this author on this exact version.
     #[serde(default)]
     pub pending_edits: u64,
@@ -156,9 +162,26 @@ pub struct SharedMaterials {
     pub members: Vec<SharedMember>,
 }
 
+/// Volatile pointer into the current user's discussion. Contains no comment text.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DiscussionAlert {
+    /// Immutable comment ID. Sequences can be reused after audience changes.
+    pub id: String,
+    /// Position within the discussion.
+    pub seq: u64,
+    /// Whether the signed-in user was mentioned.
+    pub mention: bool,
+}
+
 /// One comment and its optional parent.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SharedComment {
+    /// Unread for this account.
+    #[serde(default)]
+    pub unread: bool,
+    /// The alert directly addressed this account.
+    #[serde(default)]
+    pub mentioned: bool,
     /// Comment UUID for replies.
     pub id: String,
     /// Thread-local display number.
@@ -187,6 +210,9 @@ pub struct SharedReaction {
 /// One page of at most fifty comments, plus reaction totals for the material.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Discussion {
+    /// Subscription status, absent on older servers.
+    #[serde(default)]
+    pub following: Option<bool>,
     /// Material UUID.
     #[serde(skip)]
     pub id: String,
@@ -221,7 +247,13 @@ enum Operation {
     Share(Box<SharedMaterial>),
     Update(Box<SharedMaterial>),
     Visibility(SecretChange),
+    Preference(String, u64, Preference),
     Review(Box<peer::Job>),
+}
+
+enum Preference {
+    Follow(bool),
+    Through(String),
 }
 
 impl Client {
@@ -258,6 +290,37 @@ impl Client {
     /// Read a page starting after the specified comment number, zero for the first page.
     pub fn discussion(&self, id: &str, version: u64, after: u64) {
         self.material_action(None, Operation::Open(id.into(), version, after));
+    }
+
+    /// Set this account's subscription, even when read-only. Only the currently
+    /// displayed discussion and account can receive this request.
+    pub fn follow_discussion(&self, state: &ClientState, following: bool) {
+        self.preference(state, Preference::Follow(following));
+    }
+
+    /// Acknowledge alerts through one comment in the currently displayed page.
+    pub fn mark_discussion_read(&self, state: &ClientState, through: &str) {
+        self.preference(state, Preference::Through(through.into()));
+    }
+
+    fn preference(&self, state: &ClientState, preference: Preference) {
+        let Some(d) = &state.shared.discussion else {
+            return;
+        };
+        if state.status != Status::Connected
+            || state.account_id.is_empty()
+            || state
+                .shared
+                .preference(&d.id, d.version, &preference)
+                .is_err()
+        {
+            return;
+        }
+        let _ = self.actions.send(Action::Materials(Box::new(Request {
+            account: state.account_id.clone(),
+            campaign: state.shared.campaign.clone(),
+            operation: Operation::Preference(d.id.clone(), d.version, preference),
+        })));
     }
 
     /// Add a comment or reply to the exact reviewed version.
@@ -414,6 +477,31 @@ impl SharedMaterials {
         Ok(body)
     }
 
+    fn preference(&self, id: &str, version: u64, preference: &Preference) -> io::Result<Value> {
+        let thread = self
+            .discussion
+            .as_ref()
+            .filter(|d| {
+                d.id == id
+                    && d.version == version
+                    && d.following.is_some()
+                    && self.visible(id, version)
+            })
+            .ok_or_else(invalid)?;
+        match preference {
+            Preference::Follow(following) => Ok(json!({"base":version,"following":following})),
+            Preference::Through(through)
+                if thread
+                    .comments
+                    .iter()
+                    .any(|c| &c.id == through && uuid(through)) =>
+            {
+                Ok(json!({"base":version,"through":through}))
+            }
+            _ => Err(invalid()),
+        }
+    }
+
     fn reviewed(&self, id: &str, version: u64) -> io::Result<&Discussion> {
         self.discussion
             .as_ref()
@@ -545,6 +633,8 @@ impl Account {
         // before constructing any reader snapshot.
         let visible: std::collections::HashSet<_> = items.iter().map(|v| v.id.clone()).collect();
         for item in &mut items {
+            item.alerts.retain(|a| uuid(&a.id) && a.seq > 0);
+            item.alerts.truncate(12);
             item.related
                 .retain(|id| id != &item.id && visible.contains(id));
             item.related.sort_unstable();
@@ -663,6 +753,15 @@ impl Account {
                     version,
                 )?;
                 shared.message = Some("Comment posted.".into());
+            }
+            Operation::Preference(id, version, pref) => {
+                let body = shared.preference(&id, version, &pref)?;
+                self.put_material(
+                    http,
+                    &format!("{path}/{id}/discussion/preferences"),
+                    &body,
+                    version,
+                )?;
             }
             Operation::React(id, version, emoji, active) => {
                 shared.reviewed(&id, version)?;
