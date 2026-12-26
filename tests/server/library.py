@@ -7,6 +7,90 @@ import urllib.request
 from media import run, uid
 
 
+def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor):
+    token = player["token"]
+    path = materials + "/" + uid()
+    post = dict(item, visibility="campaign")
+    call(path, token, post, method="PUT")
+    thread = path + "/discussion"
+    first = uid()
+    entry = thread + "/comments/" + first
+    reaction = thread + "/reactions"
+    body = dict(base=1, text="The ferry went east.")
+    like = dict(base=1, emoji="👍", active=True)
+    empty = dict(comments=[], total=0, reactions=[], more=False)
+    assert call(thread + "?base=1", viewer) == empty
+    call(thread + "?base=1&after=-1", gm, status=400)
+    call(entry, viewer, body, method="PUT", status=403)
+    call(reaction, viewer, like, method="PUT", status=403)
+    call(reaction, gm, dict(like, emoji="unsupported"), method="PUT", status=400)
+    call(entry, gm, dict(body, base=2), method="PUT", status=409)
+    call(entry, gm, dict(body, reply_to=first), method="PUT", status=400)
+    call(entry, gm, dict(body, reply_to=uid()), method="PUT", status=404)
+    for bad in ["   ", "a\x00b", "🚢"*1025]:
+        call(entry, gm, dict(body, text=bad), method="PUT", status=400)
+    with ThreadPoolExecutor(4) as pool:
+        def post_once(_):
+            return call(entry, token, body, method="PUT")
+        assert list(pool.map(post_once, range(4))) == [dict(ok=True, version=1)] * 4
+    call(entry, gm, body, method="PUT", status=409)
+    call(entry, token, dict(body, text="Another comment"), method="PUT", status=409)
+    for who in [token, gm, gm]:
+        assert call(reaction, who, like, method="PUT") == dict(ok=True, version=1)
+    mine = call(thread + "?base=1", gm)
+    assert mine["total"] == 1 and not mine["more"]
+    assert mine["reactions"] == [dict(emoji="👍", count=2, mine=True)]
+    assert mine["comments"][0]["author"] == player["user_id"]
+    assert mine["comments"][0]["reply_to_seq"] is None
+    assert call(thread + "?base=1", viewer)["reactions"] == [dict(emoji="👍", count=2, mine=False)]
+    for _ in range(2):
+        call(reaction, gm, dict(like, active=False), method="PUT")
+    assert call(thread + "?base=1", gm)["reactions"] == [dict(emoji="👍", count=1, mine=False)]
+
+    # Concurrent writers share a per-material sequence without advancing the note revision.
+    def reply(n):
+        call(thread + "/comments/" + uid(), editor,
+             dict(body, reply_to=first, text="Clue " + str(n)), method="PUT")
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(reply, range(50)))
+    page = call(thread + "?base=1", viewer)
+    assert page["more"] and page["total"] == 51
+    assert [c["seq"] for c in page["comments"]] == list(range(1, 51))
+    tail = call(thread + "?base=1&after=50", viewer)
+    assert not tail["more"] and len(tail["comments"]) == 1
+    last = tail["comments"][0]
+    assert last["seq"] == 51 and last["reply_to"] == first and last["reply_to_seq"] == 1
+    call(thread + "/comments/" + uid(), token, dict(body, reply_to=last["id"]), method="PUT")
+    call(path, token, dict(post, base=1, title="Second crossing"), method="PUT")
+    call(thread + "?base=1", gm, status=409)
+    assert call(thread + "?base=2", gm)["total"] == 52
+    call(reaction, gm, like, method="PUT", status=409)
+
+    # A different note cannot link to a private or public comment by UUID.
+    other = materials + "/" + uid()
+    call(other, admin, item, method="PUT")
+    call(other + "/discussion/comments/" + uid(), admin,
+         dict(body, reply_to=first), method="PUT", status=404)
+    call(other + "/discussion?base=1", gm, status=404)
+    call(other + "/discussion/reactions", gm, like, method="PUT", status=404)
+    call(other + "?base=1", admin, method="DELETE", status=204)
+
+    call(path + "/unshare", token, dict(base=2), method="PUT")
+    assert call(thread + "?base=3", token) == empty
+    call(thread + "?base=2", admin, status=404)
+    call(entry, gm, body, method="PUT", status=404)
+    call(path, token, dict(post, base=3), method="PUT")
+    assert call(thread + "?base=4", gm) == empty
+    call(entry, gm, dict(body, base=4), method="PUT")
+    call(path + "?base=4", token, method="DELETE", status=204)
+    call(thread + "?base=4", token, status=404)
+    # Sharing the same local note again cannot accept a previous discussion draft.
+    assert call(path, token, post, method="PUT") == dict(version=5)
+    call(entry, gm, body, method="PUT", status=409)
+    assert call(thread + "?base=5", gm) == empty
+    call(path + "?base=5", token, method="DELETE", status=204)
+
+
 def test(base, password):
     def call(path, token=None, data=None, *, method=None, status=200):
         headers = {"Content-Type": "application/json"}
@@ -135,17 +219,34 @@ def test(base, password):
     call(claim_path, player["token"], dict(theory, base=1), method="PUT")
     visible = call(materials, viewer)[0]
     assert visible["time"] == entry["time"] and visible["category"] == "Item"
+    standalone = materials + "/" + uid()
+    knowledge = dict(item, kind="knowledge", category="Session")
+    for malformed in [dict(session=sid), dict(line=entry["id"]), dict(source_version=4)]:
+        call(standalone, gm, dict(knowledge, **malformed), method="PUT", status=400)
+    call(standalone, gm, dict(knowledge, line=entry["id"], session=sid, source_version=3),
+         method="PUT", status=409)
+    call(standalone, gm, knowledge, method="PUT")
+    card = next(m for m in call(materials, gm) if m["id"] == standalone.split("/")[-1])
+    assert card["category"] == "Session" and card["status"] == "unverified"
+    assert not {"session", "line", "time", "source_version"}.intersection(card)
+    exercise_discussion(call, materials, item, player, gm, viewer, admin, editor)
+    thread = handout + "/discussion"
+    call(thread + "/comments/" + uid(), player["token"], dict(base=4, text="Selected only"), method="PUT")
+    call(thread + "?base=4", admin, status=404)
     call(ws + "/members/" + player["user_id"], admin, method="DELETE", status=204)
     call(materials, player["token"], status=404)
+    call(thread + "?base=4", player["token"], status=404)
+    assert call(thread + "?base=5", gm)["total"] == 0
     code = call(ws + "/invitations", admin, dict(role="player", campaign_id=cid))
     call("/join", player["token"], code)
     assert all(m["kind"] != "handout" for m in call(materials, player["token"]))
     call(session + "?base=4", pub, method="DELETE")
     call(session, viewer, status=404)
+    call(thread + "?base=5", gm, status=404)
     assert not call(ws + "/catalog", viewer)["sessions"]
     call("/devices/" + device["id"], admin, method="DELETE", status=204)
     call("/workspaces", pub, status=401)
-    print("Session sync, CAS, device revocation, invite scope and private materials passed")
+    print("Session sync, CAS, revocation, private materials and discussion passed")
 
 
 if __name__ == "__main__":

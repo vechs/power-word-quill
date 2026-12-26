@@ -41,6 +41,9 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible handout’s PNG as a base64 JSON string after checking access and revision |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/unshare` | Author sends `{"base":version}` to withdraw access without changing cited sources |
+| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/discussion?base={version}&after={seq}` | Read up to 50 comments, reply links and the current reaction counts |
+| `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/comments/{comment_id}` | Post a comment or a reply with a client-generated UUID |
+| `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/reactions` | Set or remove one of your emoji reactions |
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 
 Connect to `/api/v1/events` over WSS. Send a first JSON message containing `token` and `wid` within five seconds. Treat change notifications as hints. Refetch the authorised catalogue after a notification or reconnect. The server does not stream private payloads on the event channel.
@@ -48,4 +51,22 @@ Connect to `/api/v1/events` over WSS. Send a first JSON message containing `toke
 Publish and edit requests include a base version and a fresh operation UUID. Retry an identical request with its original ID. On HTTP 409, fetch the latest state before reconciling. A publish can provide `prefix` and `suffix` counts of unchanged rows plus replacement `lines`. Server revisions retain operations. The desktop still owns the local journal, public feed ordering and playback offsets. The executable examples in `tests/server/library.py` cover retries, competing writes, invitations and isolation.
 
 
-A material write uses `base: 0` on creation and the current material version on updates. Knowledge requires a session and line. Pass the published `source_version` to detect a changed source. Optional knowledge categories are `Character`, `Location`, `Faction`, `Item`, `Quest`, `Event`, `Lore` and `Monster`. An optional handout `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` only. Readers must validate the image before rendering it.
+## Campaign materials
+
+A material write uses `base: 0` on creation and the current material version on updates. All types can stand alone. For a transcript citation, supply both `session` and `line` along with the published `source_version` to detect changes. The server looks up the timestamp. Optional knowledge categories are `Session`, `Character`, `Monster`, `Lore`, `Location`, `Faction`, `Item`, `Quest` and `Event` (Timeline). Claims default to unverified.
+
+An optional handout `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` only. Readers must validate the image before rendering it.
+
+### Discussion
+
+Readers can view a discussion whenever they have access to its material. Players, editors, GMs and owners can post. The server checks the current membership, campaign, material audience and exact material version in the same transaction. All requests require the material version as `base`. HTTP 409 means the material changed or a comment ID was reused with different content. Reload and review the current audience before retrying.
+
+Start at `after=0` (the default). The response contains `comments` in ascending sequence order, `total`, `more` and `reactions`. Each comment has `id`, `seq`, `author`, `created_at`, `text`, and nullable `reply_to` and `reply_to_seq`. Use the final `seq` as the next page's `after` value. Each reaction has `emoji`, `count` and `mine`. Absent reactions have count zero.
+
+Send a comment with `{"base":3,"text":"Who drew this map?"}`. To reply, include the parent comment UUID as `reply_to`. Parents must belong to the same material. Text must be nonblank and fit in 4,096 UTF-8 bytes. Retry a lost response using the same comment UUID and payload.
+
+Send a reaction with `{"base":3,"emoji":"👍","active":true}`. Use `false` to withdraw it. The supported emoji are 👍 ❤️ 😂 😮 😢 🎉 👀 🔥. Each account can react once per emoji on a material.
+
+Both writes return `{"ok":true,"version":3}` for a material at version 3. Discussion activity leaves this version unchanged. Visibility changes, changes to the selected recipient set and deletion clear the discussion. Reordering the same recipients or editing the material text preserves it. Warn authors about losing discussions before changing audiences.
+
+Deletion keeps the last material version keyed by workspace, campaign and material UUID. Sharing the same local UUID again advances that version so a delayed reply cannot enter the new discussion. Always read the returned version after creating a material.

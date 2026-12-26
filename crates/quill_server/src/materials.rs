@@ -1,4 +1,5 @@
-//! Attributed handouts, private notes and source-linked knowledge claims.
+//! Attributed handouts, private notes and optionally sourced knowledge claims.
+mod discussion;
 use super::*;
 use axum::{
     extract::{Path, Query},
@@ -8,6 +9,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(discussion::routes())
         .route("/workspaces/{wid}/campaigns/{cid}/materials", get(list))
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}",
@@ -163,6 +165,7 @@ async fn save(
             if !matches!(
                 category.as_str(),
                 "Character"
+                    | "Session"
                     | "Location"
                     | "Faction"
                     | "Item"
@@ -186,9 +189,11 @@ async fn save(
             return Err(DENIED);
         }
         body["status"] = json!(status);
-        if item.line.is_none() {
-            return Err(INVALID);
-        }
+    }
+    // A standalone entry has no source metadata. Partial references cannot
+    // be interpreted as uncited writing or silently drop a version check.
+    if item.line.is_none() && (item.session.is_some() || item.source_version.is_some()) {
+        return Err(INVALID);
     }
     if let Some(line) = item.line {
         let sid = item.session.ok_or(INVALID)?;
@@ -209,9 +214,20 @@ async fn save(
         body["time"] = row["time"].clone();
     }
 
-    let affected = if item.base == 0 {
-        sqlx::query(
-            "INSERT INTO materials VALUES($1,$2,$3,$4,$5,$6,$7,$8,1) ON CONFLICT DO NOTHING",
+    let version: Option<i64> = if item.base == 0 {
+        lock_material_id(&mut tx, wid, cid, id).await?;
+        let previous: Option<i64> = sqlx::query_scalar(
+            "DELETE FROM deleted_material_versions WHERE workspace_id=$1 AND campaign_id=$2
+             AND material_id=$3 RETURNING version",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        sqlx::query_scalar(
+            "INSERT INTO materials VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1)
+             ON CONFLICT DO NOTHING RETURNING version",
         )
         .bind(wid)
         .bind(cid)
@@ -221,18 +237,20 @@ async fn save(
         .bind(item.visibility)
         .bind(item.recipients)
         .bind(body)
-        .execute(&mut *tx)
+        .bind(previous.unwrap_or_default())
+        .fetch_optional(&mut *tx)
         .await?
     } else {
         // The original browser editor sends neither category nor image. Keep
         // these fields in the same revision-checked write, without retaining
         // a stale citation if the author explicitly removed it.
-        sqlx::query(
+        sqlx::query_scalar(
             "UPDATE materials SET body =
                 (CASE WHEN $10 AND body ? 'png' THEN jsonb_build_object('png',body->'png') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'category' THEN jsonb_build_object('category',body->'category') ELSE '{}'::jsonb END)
                 || $8::jsonb, visibility=$6, recipients=$7, version=version+1
-             WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9",
+             WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
+             RETURNING version",
         )
         .bind(wid)
         .bind(cid)
@@ -244,19 +262,28 @@ async fn save(
         .bind(body)
         .bind(item.base)
         .bind(item.png.is_none())
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?
     };
-    if affected.rows_affected() != 1 {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Material changed or unavailable",
-        ));
-    }
+    let version = version.ok_or(ApiError(
+        StatusCode::CONFLICT,
+        "Material changed or unavailable",
+    ))?;
     tx.commit().await?;
     state.changed(wid);
-    Ok(Json(json!({"version":item.base+1})))
+    Ok(Json(json!({"version":version})))
 }
+
+// A material row may not exist during a delete/recreate race. Serialise
+// transitions between the active row and its last deleted revision.
+async fn lock_material_id(tx: &mut auth::Tx, wid: Uuid, cid: Uuid, id: Uuid) -> ApiResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("material/{wid}/{cid}/{id}"))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct Base {
     base: i64,
@@ -271,7 +298,20 @@ async fn remove(
     if role == "viewer" {
         return Err(DENIED);
     }
-    sqlx::query("DELETE FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND version=$5 RETURNING id").bind(wid).bind(cid).bind(id).bind(user.id).bind(q.base).fetch_one(&mut *tx).await?;
+    lock_material_id(&mut tx, wid, cid, id).await?;
+    sqlx::query(
+        "WITH removed AS (
+             DELETE FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3
+             AND author=$4 AND version=$5 RETURNING workspace_id,campaign_id,id,version
+         ) INSERT INTO deleted_material_versions SELECT * FROM removed RETURNING material_id",
+    )
+    .bind(wid)
+    .bind(cid)
+    .bind(id)
+    .bind(user.id)
+    .bind(q.base)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
     state.changed(wid);
     Ok(StatusCode::NO_CONTENT)

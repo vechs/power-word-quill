@@ -28,6 +28,11 @@ small,.muted,#status{color:var(--muted);font-size:.87rem}
 .card,dialog,article{background:var(--paper);padding:1.3rem;border:1px solid var(--edge);border-radius:12px;overflow-wrap:anywhere}
 dialog{width:min(94vw,36rem);color:inherit}
 dialog::backdrop{background:#130910b8}
+.comments{max-height:40vh;overflow-y:auto;overscroll-behavior:contain}
+.comments article{padding:.65rem .85rem;background:var(--bg)}
+#draft .actions{margin-top:.8rem;gap:.3rem}
+#draft button[aria-pressed]{padding:.3rem .55rem}
+#draft button[aria-pressed=true]::after{content:' ✓'}
 #library{display:grid;grid-template-columns:minmax(15rem,24%) 1fr}
 nav{padding:1.3rem;min-height:calc(100vh - 69px);border-right:1px solid var(--edge)}
 .row{justify-content:space-between}

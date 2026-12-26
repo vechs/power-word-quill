@@ -9,7 +9,7 @@ A new member fills in their username, password and invitation code on the sign-i
 | Action within scope | Viewer | Player | Editor | GM | Owner |
 | --- | --- | --- | --- | --- | --- |
 | Read transcripts, shared highlights and visible materials, play uploaded audio | Yes | Yes | Yes | Yes | Yes |
-| Write notes and source-linked knowledge | — | Yes | Yes | Yes | Yes |
+| Write notes and knowledge, comment, reply and react | — | Yes | Yes | Yes | Yes |
 | Edit speech and shared highlights, create handouts, mark a claim confirmed, request jobs | — | — | Yes | Yes | Yes |
 | Use the GMs audience | — | — | — | Yes | — |
 | Publish or withdraw desktop sessions, invite members and register workers | — | — | — | — | Yes |
@@ -21,8 +21,8 @@ The GM role is separate from the speaker marked GM in Campaign Settings. The own
 Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Handouts can include one static PNG up to 2048 × 2048 pixels and 512 KiB after processing. PWQ strips image metadata and file names. Check what is visible in the picture itself before sharing.
 
 - **Save** keeps the material private in this campaign on this computer. Local drafts are saved as you type. Choose **Keep draft** to set one aside, then **Resume draft** to finish it. **Discard draft** leaves any earlier saved version intact.
-- **Source transcript** lets you cite a line. Choose **View in transcript** to check it and return to the draft. A missing or deleted line can no longer be opened.
-- In **Knowledge**, give a claim a subject and category, select a source line and choose its status. The default is **Unverified**. Matching names within a category group claims together. Filter by status or search for a subject or phrase to compare different accounts of the same event.
+- **Link sources** lets you cite a transcript line or connect local notes, Knowledge, highlights and reference sections. **View in transcript** opens the original line if it is still available.
+- In **Knowledge**, give an entry a subject and category and choose its status. The default is **Unverified**. Sources are optional. Filter by category or status to compare different accounts of the same event.
 
 These tools work without a server or an Obsidian vault. Private materials and unfinished local drafts are in the campaign’s `.callnotes/Notebook.json`. Include it when backing up the campaign. Sharing a session or sending it to a paired phone does not publish these notes.
 
@@ -37,13 +37,23 @@ These tools work without a server or an Obsidian vault. Private materials and un
 
 Use **Refresh** to request the latest server materials. The open workspace also checks periodically. When offline, the private notebook remains available. Shared copies require server access. Publishing to Foundry is a separate action with its own audience.
 
+## Discuss a material
+
+Expand **Discussion** on a note, handout or Knowledge entry. Select an emoji to add your reaction and select it again to remove it. Post a comment or choose **Reply** on a comment. Each message can contain up to 4096 UTF-8 bytes. Viewers can read shared discussions. Players, editors, GMs and owners who can see the material can also participate.
+
+Private discussions, local links and event dates stay on the desktop. A shared copy starts its own discussion. A shared transcript citation is checked against the published session. Any excerpt you inserted in the body is visible to everyone who can read the copy.
+
+!!! warning "Changing readers clears the discussion"
+
+    Changing the audience or the set of selected recipients clears all comments and reactions on that copy. This also applies when you stop sharing with others. Editing only the text keeps the discussion. If the server copy changes while you are writing, refresh and check the recipients before posting again.
+
 ## Private notes and shared evidence in the browser
 
 Open a session and select **Materials**. Search across titles, text, type, visibility and status for the entire campaign. Choose **New material** or use **Add note** beside a transcript entry to preselect its source.
 
 - **Note** records a reminder or observation. **Only me** is the default, including for players in a workspace owned by someone else.
 - **Handout** distributes text to the chosen audience. Use **Selected members** to share a clue with a single player or **Campaign members** for the whole party. Use **View image** to open a PNG attached in the desktop app. Editing the text preserves the image.
-- **Knowledge** requires a source line. The server records the session, revision, entry ID and timestamp. If the source changes while you are writing, reload and check the new version before saving. Use **Source** to return to that line. The link can become unavailable if the line or session is removed.
+- **Knowledge** can stand alone. If you cite a transcript, the server records the session, revision, entry ID and timestamp. If the source changes while you are writing, reload and check the new version before saving. Use **Source** to return to that line. The link can become unavailable if the line or session is removed.
 
 Mark a claim as unverified, a theory, a character statement or a contradiction. Authors with editing permission can explicitly mark their own claims confirmed. For example, record a sailor's claim about a missing ferry as a statement. A player can write a theory about it without changing the original. The server makes no automatic judgements about truth. These materials live on the server independently of Obsidian.
 

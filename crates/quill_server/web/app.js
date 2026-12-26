@@ -9,6 +9,7 @@ const token = () => sessionStorage.getItem('pwq.token')
 const uid = () => crypto.randomUUID()
 let refreshNumber=0, accountNumber=0
 let workspace, catalog, selected, socket, tab = 'Transcript', generation = 0, timer, playing
+let discussion
 const root = () => '/workspaces/' + workspace.id
 const sessionPath = () => root() + '/sessions/' + selected.id
 const materialsPath = () => root() + '/campaigns/' + selected.campaign_id + '/materials'
@@ -80,7 +81,7 @@ $('login').onsubmit = async event => {
 }
 $('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
 $('close').onclick=()=>$('popup').close()
-$('popup').onclose=()=>{$('draft').replaceChildren(); $('problem').textContent=''}
+$('popup').onclose=()=>{discussion=null; $('draft').replaceChildren(); $('problem').textContent=''}
 function modal(title, action, save) {
     $('heading').textContent = title
     const form = $('draft')
@@ -131,6 +132,7 @@ async function switchTo(space) {
     refreshNumber++
     accountNumber++
     generation++
+    if(discussion)$('popup').close()
     stopAudio()
     clearTimeout(timer)
     socket?.close()
@@ -187,6 +189,7 @@ async function refresh(){
     renderSessions()
     if(tab==='Settings')return
     if(!selected) {
+        if(discussion)$('popup').close()
         generation++
         stopAudio()
         $('view').replaceChildren(el('h1','Your library is ready'),el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
@@ -289,6 +292,8 @@ function transcript(page,data,path,focusLine){
                 const line=block(row)
                 line.append(el('mark',note.text),el('small',swatch(note.colour)))
                 if(editable)line.append(button('Edit highlight',()=>highlight(l,path,data.version,note)))
+                if(workspace.role!=='viewer')line.append(button('Note from highlight',()=>
+                    materialForm(data,undefined,l,{title:'Highlight · '+l.time,text:note.text})))
             }
             list.append(row)
         }
@@ -332,8 +337,25 @@ function editLine(line,path,version){
 
 async function materials(page,data) {
     const path=materialsPath()
+    const epoch=generation
     const items=await request(path)
-    if(workspace.role!=='viewer')page.append(button('New material',()=>materialForm(data), 'primary'))
+    if(epoch!==generation)return
+    if(discussion && $('popup').open){
+        const current=items.find(item=>item.id===discussion.id)
+        if(path!==discussion.path || !current){
+            $('popup').close()
+            notice('This material is no longer available.')
+        } else if(current.version!==discussion.version){
+            discussion.stale()
+        } else {
+            discussion.refresh()
+        }
+    }
+    if(workspace.role!=='viewer'){
+        const create=block(page,'actions')
+        create.append(button('New material',()=>materialForm(data), 'primary'))
+        if(data.references.length)create.append(button('Note from reference',()=>referenceNote(data)))
+    }
     if(!items.length)page.append(el('p','Add a personal note, share a handout or link a claim to the line where you heard it.','card'))
     const filter=el('input')
     filter.type='search'
@@ -343,9 +365,14 @@ async function materials(page,data) {
     if(items.length)page.append(filter)
     for(const item of items){
         const card=el('article')
-        cards.push([card,[item.kind,item.title,item.text,item.status,item.visibility].join(' ').toLowerCase()])
-        card.append(el('small',[item.kind,item.visibility,item.status].filter(Boolean).join(' · ')),el('h3',item.title),el('p',item.text))
+        cards.push([card,[item.kind,item.category,item.title,item.text,item.status,item.visibility].join(' ').toLowerCase()])
+        card.append(el('small',[item.kind,item.category,item.visibility,item.status].filter(Boolean).join(' · ')),el('h3',item.title),el('p',item.text))
         const actions=block(card,'actions')
+        actions.append(button('Discussion',()=>openDiscussion(path,item)))
+        if(item.kind==='knowledge' && workspace.role!=='viewer'){
+            actions.append(button('Note from knowledge',()=>materialForm(data,undefined,undefined,
+                {title:item.title,text:item.text})))
+        }
         if(item.has_image) {
             const image=el('img')
             image.alt=item.title
@@ -368,13 +395,13 @@ async function materials(page,data) {
         }))
         if(item.author===workspace.user_id&&workspace.role!=='viewer'){
             if(item.visibility!=='private')actions.append(button('Stop sharing',async()=>{
-                if(confirm('Make this material private again?')){
+                if(confirm('Make this material private again? This clears all comments and reactions.')){
                     await request(path+'/'+item.id+'/unshare','PUT',{base:item.version})
                     await draw()
                 }
             }))
             actions.append(button('Edit',()=>materialForm(data,item)),button('Remove',async()=>{
-                if(confirm('Remove this material for everyone who can see it?')){
+                if(confirm('Remove this material, its comments and reactions for everyone who can see it?')){
                     await request(path+'/'+item.id+'?base='+item.version,'DELETE')
                     await draw()
                 }
@@ -391,17 +418,168 @@ async function materials(page,data) {
         empty.hidden=cards.some(([card])=>!card.hidden)
     }
 }
-async function materialForm(data,item,line){
+function referenceNote(data){
+    const add=modal('Note from reference','Continue',()=>{
+        const ref=data.references[Number(source.value)]
+        const title=article.value || ref.name
+        return materialForm(data,undefined,undefined,{title,text:article.value?ref.name+' · '+title:title})
+            .then(()=>false)
+    })
+    const source=add('Reference','0','select',data.references.map((r,i)=>[r.name,String(i)]))
+    const article=add('Article title','','select')
+    source.onchange=()=>{
+        article.replaceChildren(new Option('Whole reference',''))
+        for(const title of data.references[Number(source.value)].articles)article.add(new Option(title,title))
+    }
+    source.onchange()
+}
+const emojis=['👍','❤️','😂','😮','😢','🎉','👀','🔥']
+const commentPage=seq=>Math.floor((Math.max(1,seq)-1)/50)*50
+function audienceChanged(item,visibility,recipients) {
+    return !!item && (item.visibility!==visibility || item.recipients.length!==recipients.length ||
+        recipients.some(id=>!item.recipients.includes(id)))
+}
+function openDiscussion(path,item){
+    if(!selected || path!==materialsPath())return
+    const endpoint=path+'/'+item.id+'/discussion'
+    const base=item.version
+    const canWrite=workspace.role!=='viewer'
+    const popup=$('popup'), form=$('draft')
+    const valid=()=>discussion===session && popup.open && !!selected && path===materialsPath()
+    let after=0, ticket=0, sending=false, stale=false, parent=null, retry
+    const session={id:item.id,path,version:base,refresh:()=>load(after),stale:()=>{
+        stale=true
+        ticket++
+        reactions.replaceChildren()
+        comments.replaceChildren()
+        pager.replaceChildren()
+        submit.disabled=true
+        $('problem').textContent='This material changed. Copy any draft, then reopen Discussion to check the new audience.'
+    }}
+    discussion=session
+    $('heading').textContent=item.title
+    $('problem').textContent=''
+    form.replaceChildren(el('p','Discussion · '+item.visibility,'muted'))
+    const reactions=block(form,'actions')
+    const comments=block(form,'comments')
+    const pager=block(form)
+    const reply=block(form)
+    const field=el('textarea'), submit=el('button','Post comment','primary')
+    if(canWrite){
+        const label=el('label','Add a comment')
+        field.required=true
+        field.maxLength=4096
+        label.append(field)
+        form.append(label,submit)
+    }
+    function setParent(comment){
+        parent=comment?.id || null
+        reply.replaceChildren()
+        if(comment)reply.append(el('small','Replying to #'+comment.seq),button('Cancel reply',()=>setParent(null)))
+        field.focus()
+    }
+    async function write(route,body,posted=false){
+        if(!valid() || sending || stale)return
+        sending=true
+        field.readOnly=submit.disabled=true
+        $('problem').textContent=''
+        try {
+            await request(endpoint+route,'PUT',{base,...body})
+            if(!valid())return
+            if(posted){
+                field.value=''
+                retry=null
+                setParent(null)
+            }
+            await load(after,posted)
+        } catch(e) {
+            if(valid())report(e)
+        } finally {
+            sending=field.readOnly=false
+            submit.disabled=stale
+        }
+    }
+    form.onsubmit=e=>{
+        e.preventDefault()
+        if(!canWrite)return
+        const text=field.value.trim()
+        if(!text || new TextEncoder().encode(text).length>4096){
+            $('problem').textContent='Enter a comment up to 4,096 UTF-8 bytes.'
+            return
+        }
+        if(retry?.text!==text || retry.parent!==parent)retry={id:uid(),text,parent}
+        return write('/comments/'+retry.id,{text,reply_to:parent},true)
+    }
+    let members
+    async function load(cursor,latest=false,focus=null){
+        if(!valid() || stale)return
+        const epoch=++ticket
+        try {
+            members??=request(root()+'/members').then(rows=>new Map(rows.map(m=>[m.user_id,m.name])))
+            const [data,names]=await Promise.all([request(endpoint+'?base='+base+'&after='+cursor),members])
+            if(!valid() || epoch!==ticket)return
+            if(latest && commentPage(data.total)!==cursor)return load(commentPage(data.total),false,data.total)
+            after=cursor
+            reactions.replaceChildren()
+            for(const emoji of emojis){
+                const reaction=data.reactions.find(r=>r.emoji===emoji)
+                if(!reaction && !canWrite)continue
+                const active=!!reaction?.mine
+                const b=button(emoji+' '+(reaction?.count||0),()=>write('/reactions',{emoji,active:!active}),active?'active':'')
+                b.disabled=!canWrite
+                b.setAttribute('aria-pressed',String(active))
+                b.title=(active?'Remove reaction ':'React with ')+emoji
+                reactions.append(b)
+            }
+            const position=comments.scrollTop
+            comments.replaceChildren()
+            if(!data.total)comments.append(el('p','No comments yet.','muted'))
+            for(const c of data.comments){
+                const row=el('article')
+                const top=block(row)
+                top.append(el('small','#'+c.seq+' · '+(names.get(c.author)||'Former member')+' · '+new Date(c.created_at).toLocaleString()))
+                if(canWrite)top.append(button('Reply',()=>setParent(c)))
+                if(c.reply_to_seq)row.append(button('In reply to #'+c.reply_to_seq,()=>load(commentPage(c.reply_to_seq),false,c.reply_to_seq)))
+                row.append(el('p',c.text))
+                comments.append(row)
+                if(c.seq===focus || latest && c.seq===data.total){
+                    row.tabIndex=-1
+                    row.focus()
+                }
+            }
+            if(!focus && !latest)comments.scrollTop=position
+            pager.replaceChildren(el('small',data.total===1?'1 comment':data.total+' comments'))
+            if(cursor)pager.append(button('Previous',()=>load(cursor-50,false,cursor-49)))
+            if(data.more)pager.append(button('Next',()=>load(cursor+50,false,cursor+51)),
+                button('Latest',()=>load(commentPage(data.total),false,data.total)))
+        } catch(e) {
+            if(valid() && epoch===ticket){
+                members=null
+                comments.replaceChildren()
+                reactions.replaceChildren()
+                pager.replaceChildren(button('Retry',()=>load(cursor)))
+                report(e)
+            }
+        }
+    }
+    popup.showModal()
+    return load(0)
+}
+async function materialForm(data,item,line,copy){
     const path=materialsPath()
+    if(data.campaign_id!==selected.campaign_id)return
     const members=await request(root()+'/members')
-    if(path!==materialsPath())return
+    if(!selected || path!==materialsPath())return
     const add=modal(item?'Edit material':'New material','Save material',async()=>{
         const selectedIds=[...people.querySelectorAll('input:checked')].map(box=>box.value)
         const quote=source.value
+        const recipients=audience.value==='selected'?selectedIds:[]
+        if(audienceChanged(item,audience.value,recipients) &&
+            !confirm('Changing the audience clears all comments and reactions. Continue?'))return false
         await request(path+'/'+(item?.id||uid()),'PUT',{
             title:title.value,text:text.value,kind:kind.value,visibility:audience.value,base:item?.version||0,
-            recipients:audience.value==='selected'?selectedIds:[],status:status.value,
-            source_version:quote && (quote!==item?.line || item.session===data.id) ? data.version : undefined,
+            recipients,status:status.value,category:kind.value==='knowledge'?category.value:undefined,
+            source_version:quote ? (quote===item?.line && item.session!==data.id ? item.source_version : data.version) : undefined,
             session:quote?(quote===item?.line?item.session:data.id):null,line:quote||null
         })
         tab='Materials'
@@ -411,16 +589,19 @@ async function materialForm(data,item,line){
     if(editor())kinds.push('handout')
     const kind=add('Type',item?.kind||'note','select',kinds)
     kind.disabled=!!item
-    const title=add('Title',item?.title)
-    const text=add('Text',item?.text,'textarea')
+    const title=add('Title',item?.title??copy?.title)
+    const text=add('Text',item?.text??copy?.text,'textarea')
+    if(copy)title.parentElement.before(el('p','This is an independent copy. Check its contents before sharing.','muted'))
     title.required=text.required=true
     const statuses=['unverified','theory','statement','contradiction']
     if(editor())statuses.push('confirmed')
     const status=add('Claim status',item?.status||'unverified','select',statuses)
+    const category=add('Category',item?.category||'Lore','select',
+        ['Session','Character','Monster','Lore','Location','Faction','Item','Quest',['Timeline','Event']])
     const options=[['No source',''],...data.lines.map(l=>[l.time+' · '+l.speaker+' · '+l.text.slice(0,55),l.id])]
     if(item?.line&&item.session!==data.id)options.push(['Original source · '+item.time,item.line])
     const source=add('Source transcript',item?.line||line?.id||'','select',options)
-    kind.onchange=()=>{status.parentElement.hidden=kind.value!=='knowledge';source.required=kind.value==='knowledge'}
+    kind.onchange=()=>{status.parentElement.hidden=category.parentElement.hidden=kind.value!=='knowledge'}
     kind.onchange()
     const choices=[['Only me','private'],['Campaign members','campaign'],['Selected members','selected']]
     if(workspace.role==='gm')choices.push(['GMs','gm'])
