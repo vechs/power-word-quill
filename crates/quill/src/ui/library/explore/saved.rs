@@ -61,6 +61,7 @@ impl SavedView {
         state.focus = None;
         state.pages.fill(0);
         state.saved_name = None;
+        state.period_editor = None;
         state.tools = false;
         materials.confirm = None;
         match self.screen {

@@ -44,6 +44,7 @@ pub(super) struct State {
     newest_first: bool,
     moment: Option<(Key, Option<NaiveDate>)>,
     calendar: calendar::Calendar,
+    period_editor: Option<calendar::PeriodEditor>,
 }
 
 impl State {
@@ -294,6 +295,7 @@ impl Desktop {
                                 m.explore.routes = None;
                                 m.explore.arrange = None;
                                 m.explore.saved_name = None;
+                                m.explore.period_editor = None;
                                 m.explore.tab = next;
                                 m.explore.tools = false;
                                 cx.notify();
@@ -782,11 +784,14 @@ impl Desktop {
             state.calendar.append(item, sources, &mut events);
         }
         order_events(&mut events, state.newest_first);
-        let (calendar, window) = state.calendar.render(&mut events, cx);
+        let (calendar, window) =
+            state
+                .calendar
+                .render(&mut events, state.period_editor.as_ref(), cx);
         let page = Slice::new(&events, state.pages[3], 60);
         let first = page.items.first();
         let month = first
-            .filter(|_| !state.calendar.open)
+            .filter(|_| window.is_none())
             .and_then(|(m, _)| m.day)
             .map_or_else(
                 || tr("Timeline").to_owned(),
@@ -836,11 +841,13 @@ impl Desktop {
             .child(calendar);
         if events.is_empty() {
             return list
-                .child(label(if query.is_empty() && !state.subjects.active() {
-                    tr("Add a journal entry to start a timeline.")
-                } else {
-                    tr("No matches")
-                }))
+                .child(label(
+                    if query.is_empty() && !state.subjects.active() && state.calendar.unfiltered() {
+                        tr("Add a journal entry to start a timeline.")
+                    } else {
+                        tr("No matches")
+                    },
+                ))
                 .into_any_element();
         }
         let selected = page

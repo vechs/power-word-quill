@@ -183,7 +183,9 @@ Use **Compare another entry** for a second subject. **Either subject** labels ev
 
 On desktop, enter an optional **End date** alongside the event date to cover multiple days. Both dates use the Gregorian calendar. Select **In-world dates** for just the story or **Recording dates** for the real dates of cited passages and highlights. Neither of these filters fills missing dates with the day you wrote the entry. In the recording view, each entry appears once per cited day. Select it and click a time in the inspector to return to that line.
 
-Turn on **Timeline bars** to compare overlapping events on the same scale. The ends of the scale follow the visible page, clipped to the selected month or day. A story event includes its end date. When comparing recordings, the ticks mark actual citations. The line between ticks shows the time between the first and last citation on that day. Undated entries have no bar.
+To focus on part of a story arc, choose **Date range**, enter the first and last dates as `YYYY-MM-DD` and select **Apply dates**. The range includes both dates and any event that spans them. Choose the same date twice to isolate one day. Switch to **Recording dates** to use the same range against cited sessions. A saved Timeline view remembers the applied dates. **Clear** removes the date limit, and **Calendar** replaces it with the monthly view.
+
+Turn on **Timeline bars** to compare overlapping events on the same scale. The ends of the scale follow the visible page, clipped to the selected dates. A story event includes its end date. When comparing recordings, the ticks mark actual citations. The line between ticks shows the time between the first and last citation on that day. Undated entries have no bar.
 
 Choose **Calendar** for a monthly view. A multi-day event counts on each day it spans. Previous and Next skip months with no matching entries. Choose a numbered day to filter to its events. Choose it again to see the whole month. Toggle Calendar off to return to the entire timeline.
 

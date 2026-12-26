@@ -130,6 +130,7 @@ impl Desktop {
                 state.tools = false;
                 state.clear_search(cx);
                 state.calendar = calendar::Calendar::default();
+                state.period_editor = None;
                 state.set_subjects(Subjects::default().plus(id));
                 cx.notify();
             }

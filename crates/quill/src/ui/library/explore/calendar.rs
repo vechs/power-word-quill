@@ -64,6 +64,76 @@ pub(super) struct Calendar {
     month: Option<NaiveDate>,
     #[serde(with = "date")]
     day: Option<NaiveDate>,
+    #[serde(with = "date")]
+    from: Option<NaiveDate>,
+    #[serde(with = "date")]
+    through: Option<NaiveDate>,
+}
+
+pub(super) struct PeriodEditor {
+    start: Field,
+    end: Field,
+    invalid: bool,
+}
+
+fn parse_period(from: &str, through: &str) -> Option<(NaiveDate, NaiveDate)> {
+    let (a, b) = (from.trim(), through.trim());
+    if !quill_sync::knowledge::valid_date(a) || !quill_sync::knowledge::valid_date(b) {
+        return None;
+    }
+    let (a, b) = (a.parse().ok()?, b.parse().ok()?);
+    (a <= b).then_some((a, b))
+}
+
+impl PeriodEditor {
+    fn render(&self, cx: &Context<Desktop>) -> Div {
+        let dates = view::row()
+            .child(
+                input("timeline-from", &self.start, tr("From (YYYY-MM-DD)"))
+                    .flex_1()
+                    .min_w(ui_px(160.)),
+            )
+            .child(
+                input("timeline-through", &self.end, tr("Through (YYYY-MM-DD)"))
+                    .flex_1()
+                    .min_w(ui_px(160.)),
+            )
+            .child(
+                button("timeline-apply-period", tr("Apply dates")).on_click(cx.listener(
+                    |app, _, w, cx| {
+                        let state = &mut app.materials.explore;
+                        let Some(editor) = &mut state.period_editor else {
+                            return;
+                        };
+                        match parse_period(
+                            editor.start.read(cx).as_str(),
+                            editor.end.read(cx).as_str(),
+                        ) {
+                            Some(period) => {
+                                state.set_period(Some(period));
+                                w.focus(&app.focus, cx);
+                            }
+                            None => editor.invalid = true,
+                        }
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                button("timeline-cancel-period", tr("Cancel")).on_click(cx.listener(
+                    |app, _, w, cx| {
+                        app.materials.explore.period_editor = None;
+                        w.focus(&app.focus, cx);
+                        cx.notify();
+                    },
+                )),
+            );
+        view::stack().child(dates).when(self.invalid, |r| {
+            r.child(label(tr(
+                "Enter two dates in YYYY-MM-DD order with the earlier date first.",
+            )))
+        })
+    }
 }
 
 mod date {
@@ -123,6 +193,14 @@ impl Month {
 }
 
 impl Calendar {
+    fn period(self) -> Option<(NaiveDate, NaiveDate)> {
+        self.from
+            .zip(self.through)
+            .filter(|(a, b)| !self.open && a <= b)
+    }
+    pub(super) fn unfiltered(self) -> bool {
+        self.clock == Clock::Mixed && !self.open && self.period().is_none()
+    }
     pub(super) fn reset(&mut self) {
         self.month = None;
         self.day = None;
@@ -160,6 +238,7 @@ impl Calendar {
     pub(super) fn render(
         &self,
         events: &mut Vec<(Moment, &Material)>,
+        editor: Option<&PeriodEditor>,
         cx: &Context<Desktop>,
     ) -> (Div, Option<(NaiveDate, NaiveDate)>) {
         let clock_buttons = view::row()
@@ -195,13 +274,61 @@ impl Calendar {
                 choice("timeline-calendar", tr("Calendar"), self.open).on_click(cx.listener(
                     |app, _, _, cx| {
                         let state = &mut app.materials.explore;
-                        state.calendar.open = !state.calendar.open;
-                        state.reset_calendar();
+                        let open = !state.calendar.open;
+                        state.set_period(None);
+                        state.calendar.open = open;
                         cx.notify();
                     },
                 )),
             );
-        let pane = view::stack().flex_none().mb_4().child(clock_buttons);
+        let period = self.period();
+        let controls = clock_buttons.child(
+            choice(
+                "timeline-period",
+                tr("Date range"),
+                editor.is_some() || period.is_some(),
+            )
+            .on_click(cx.listener(|app, _, w, cx| {
+                let state = &mut app.materials.explore;
+                if state.period_editor.take().is_none() {
+                    let calendar = state.calendar;
+                    let (from, through) = calendar
+                        .period()
+                        .or_else(|| calendar.day.map(|d| (d, d)))
+                        .unzip();
+                    let start = field(from.map_or_else(String::new, |d| d.to_string()), cx);
+                    let end = field(through.map_or_else(String::new, |d| d.to_string()), cx);
+                    state.period_editor = Some(PeriodEditor {
+                        start,
+                        end,
+                        invalid: false,
+                    });
+                } else {
+                    w.focus(&app.focus, cx);
+                }
+                cx.notify();
+            })),
+        );
+        let pane = view::stack()
+            .flex_none()
+            .mb_4()
+            .child(controls)
+            .when_some(editor, |r, e| r.child(e.render(cx)));
+        if let Some((from, through)) = period {
+            events.retain(|(m, _)| m.overlaps(from, through));
+            let summary = view::row()
+                .child(view::chip(format!("{from} – {through}")))
+                .child(
+                    button("timeline-clear-period", tr("Clear")).on_click(cx.listener(
+                        |app, _, w, cx| {
+                            app.materials.explore.set_period(None);
+                            w.focus(&app.focus, cx);
+                            cx.notify();
+                        },
+                    )),
+                );
+            return (pane.child(summary), period);
+        }
         if !self.open {
             return (pane, None);
         }
@@ -307,6 +434,12 @@ impl Calendar {
 }
 
 impl State {
+    fn set_period(&mut self, range: Option<(NaiveDate, NaiveDate)>) {
+        self.period_editor = None;
+        self.calendar.open = false;
+        (self.calendar.from, self.calendar.through) = range.unzip();
+        self.reset_calendar();
+    }
     fn reset_calendar(&mut self) {
         self.calendar.reset();
         self.pages[3] = 0;
@@ -340,6 +473,52 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_period_is_inclusive_survives_search_and_overlaps_spanning_entries() {
+        let (a, b) = parse_period(" 1056-02-29 ", "1056-03-08").expect("leap day");
+        let mut state = State::default();
+        state.calendar.open = true;
+        state.pages[3] = 42;
+        state.set_period(Some((a, b)));
+        state.calendar.reset();
+        assert!(!state.calendar.open);
+        assert_eq!(state.pages[3], 0);
+        let serialized = serde_json::to_string(&state.calendar).expect("save");
+        let saved: Calendar = serde_json::from_str(&serialized).expect("reload");
+        assert_eq!(saved.period(), Some((a, b)));
+        let mut entry = Material::new(Kind::Knowledge, "Crossing".into(), "Travelling".into());
+        for (start, end, expected) in [
+            ("1056-01-01", "1056-02-29", true),
+            ("1056-01-01", "1056-03-10", true),
+            ("1056-03-08", "1056-03-09", true),
+            ("1056-03-09", "1056-03-10", false),
+            ("1056-02-27", "1056-02-28", false),
+        ] {
+            entry.event_date = Some(start.into());
+            entry.event_end = Some(end.into());
+            assert_eq!(
+                Moment::story(&entry).expect("date").overlaps(a, b),
+                expected
+            );
+        }
+        state.set_period(None);
+        assert!(state.calendar.unfiltered());
+    }
+    #[test]
+    fn reject_invalid_periods_and_load_old_calendar_views() {
+        for (a, b) in [
+            ("", "1056-03-01"),
+            ("1055-02-29", "1056-03-01"),
+            ("1056-03-02", "1056-03-01"),
+            ("1056-3-1", "1056-03-01"),
+        ] {
+            assert!(parse_period(a, b).is_none());
+        }
+        assert!(parse_period("1056-03-01", "1056-03-01").is_some());
+        let legacy: Calendar =
+            serde_json::from_str(r#"{"bars":true,"open":false}"#).expect("old calendar");
+        assert!(legacy.bars && legacy.unfiltered());
+    }
     #[test]
     fn event_spans_cover_leap_days_and_the_calendar_skips_empty_years() {
         let mut entry = Material::new(Kind::Knowledge, "Voyage".into(), "Clue".into());
