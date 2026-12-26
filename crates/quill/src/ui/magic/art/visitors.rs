@@ -5,6 +5,9 @@ pub(in crate::ui::magic) enum Visitor {
     Raven,
     Bookworm,
     Mimic,
+    Coins,
+    Notes,
+    Camp,
 }
 
 const RAVEN: &[&str] = &[
@@ -69,6 +72,103 @@ fn mimic(w: &mut Window, center: Point<Pixels>, t: f32, scale: f32) {
     );
 }
 
+fn coins(w: &mut Window, at: Point<Pixels>, t: f32) {
+    // Project a spinning coin onto the caption plane and bounce in short,
+    // successively smaller arcs. Face width stays positive even edge-on.
+    for i in -2..=2 {
+        let x = i as f32;
+        let age = (t - 0.15 * (x + 2.)).max(0.);
+        let u = (age / 0.82).fract();
+        let bounce = 4. * u * (1. - u) * 0.6_f32.powi((age / 0.82) as i32);
+        let spin = (age * 5. * (1. + x / 12.)).cos();
+        let width = 1. + 5. * spin.abs();
+        let center = at + offset(x * 19., 7. - 15. * bounce);
+        // A stack of horizontal strips keeps the graphic pixel sharp.
+        for y in -3..=3 {
+            let edge = width * (1. - (y as f32 / 3.5).powi(2)).sqrt();
+            let ink = match y {
+                -3 => 0xfff1a3,
+                2 | 3 => 0xca7330,
+                _ => 0xffc75c,
+            };
+            let strip = |half| {
+                Bounds::centered_at(
+                    center + offset(0., 2. * y as f32),
+                    size(px(half * 2.), px(2.)),
+                )
+            };
+            w.paint_quad(fill(strip(edge + 1.4), rgb(0x553047)));
+            w.paint_quad(fill(strip(edge), rgb(ink)));
+        }
+        if width > 3.5 {
+            sprite(w, center + offset(-2., -3.), &[".Y.", "YYY", ".Y."], 1.5);
+        }
+    }
+}
+
+fn notes(w: &mut Window, at: Point<Pixels>, t: f32) {
+    let tune = [2., 0., 1., 3., 4., 3., 1., 0.];
+    for line in -2..=2 {
+        w.paint_quad(fill(
+            Bounds::centered_at(at + offset(0., line as f32 * 4.), size(px(132.), px(1.))),
+            color(MUTED).alpha(0.52),
+        ));
+    }
+    for (i, pitch) in tune.into_iter().enumerate() {
+        let beat = (2. * t - i as f32 - 0.4).abs();
+        let jump = (1. - 2. * beat).max(0.);
+        let position = at + offset((i as f32 - 3.5) * 16., 9. - pitch * 2. - 5. * jump);
+        let ink = if jump > 0. {
+            color(ACCENT)
+        } else {
+            color(TEXT)
+        };
+        circle(w, position, 2.8 + jump, ink);
+        w.paint_quad(fill(
+            Bounds::new(position + offset(1., -11.), size(px(1.8), px(11.))),
+            ink,
+        ));
+    }
+}
+
+fn camp(w: &mut Window, at: Point<Pixels>, t: f32) {
+    const PINE: &[&str] = &["..#..", ".#g#.", ".#G#.", "#gGG#", "##y##", "..o.."];
+    let ground = at + offset(0., 12.);
+    for (x, scale) in [(-54., 3.), (-43., 4.), (39., 2.5), (47., 4.)] {
+        sprite(w, ground + offset(x, -6. * scale), PINE, scale);
+    }
+    sprite(
+        w,
+        ground + offset(-29., -22.),
+        &[
+            "     ##      ",
+            "    #yy#     ",
+            "   #yYry#    ",
+            "  #yYYrro#   ",
+            " #yYYYrroo#  ",
+            "#yY#YYrrooo# ",
+            "#y###Yrroooo#",
+            "#############",
+        ],
+        2.75,
+    );
+    let fire = ground + offset(20., -4.);
+    circle(w, fire, 12. + (7. * t).cos(), rgb(0xff8023).alpha(0.19));
+    for i in 0..3 {
+        let rise = (t * 1.5 + i as f32 / 3.).fract();
+        let spark = fire + offset(3. * (t * 6. + i as f32).cos(), -21. * rise);
+        circle(w, spark, 1.6 - rise, rgb(0xffb92d).alpha(1. - rise));
+    }
+    sprite(
+        w,
+        fire + offset(-7., -12.),
+        &[
+            "...o...", "..oyo..", ".oyyo.o", "oyYYyoo", "oyyYyyo", ".oYYYy.", "#######", "o##o##o",
+        ],
+        2.,
+    );
+}
+
 impl Visitor {
     pub(super) fn paint(self, w: &mut Window, top: Point<Pixels>, t: f32, accessory: u8) {
         // Keep the scene in the empty centre of the caption. No hitboxes,
@@ -105,6 +205,9 @@ impl Visitor {
                 sprite(w, at + offset(-17., -2.), BOOK, 2.);
             }
             Self::Mimic => mimic(w, at + offset(travel * 40., -2.), t, 2.),
+            Self::Coins => coins(w, at, t),
+            Self::Notes => notes(w, at, t),
+            Self::Camp => camp(w, at, t),
         }
     }
 }

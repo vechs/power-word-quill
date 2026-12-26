@@ -31,6 +31,9 @@ const SPELLS: &[(&str, Spell)] = &[
     ("zzraven", Spell::Visit(Visitor::Raven)),
     ("zzbookworm", Spell::Visit(Visitor::Bookworm)),
     ("zzmimic", Spell::Visit(Visitor::Mimic)),
+    ("zzcoins", Spell::Visit(Visitor::Coins)),
+    ("zznotes", Spell::Visit(Visitor::Notes)),
+    ("zzcamp", Spell::Visit(Visitor::Camp)),
 ];
 
 #[derive(Default)]
