@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {openRemote} from '../../crates/quill_web/site/server.js'
-import {proposals} from '../../crates/quill_web/site/speech.js'
+import {proposals,comparable,compareSpeech} from '../../crates/quill_web/site/speech.js'
 
 const id='12345678-1234-1234-1234-123456789012'
 const path='?workspace='+id+'&campaign='+id+'&session='+id
@@ -44,7 +44,7 @@ function service(t){
         if(url.endsWith('/jobs?speech=true'))return Response.json([
             {...job,upload_id:'wrong'},{...job,version:2},{...job,kind:'llm'},{...job,status:'queued'},
             {...job,has_speech:false},{...job,track:'microphone'},{...job,result:'private'}])
-        if(url.endsWith('/jobs/'+id))return Response.json(state.detail)
+        if(url.includes('/jobs/'))return Response.json(state.detail)
         if(options.method==='POST'){
             assert.ok(url.endsWith('/edit/speech'))
             state.writes.push(JSON.parse(options.body))
@@ -133,4 +133,43 @@ test('toolbar and linked reviews share one catalogue read, retry failed loads an
     assert.equal((await session.proposals(history[0])).changes.length,1)
     active=false
     await assert.rejects(session.recordings,/Account changed/)
+})
+
+test('alternate runs must match both the original isolated line and the primary interval',()=>{
+    const alternate={...job,id:crypto.randomUUID(),start_ms:100,end_ms:2000}
+    for(const change of [{id:job.id},{version:2},{upload_id:'other'},{track:'microphone'},{start_ms:2000}]){
+        assert.ok(!comparable({...job,end_ms:2000},{...alternate,...change}))
+    }
+    const original=[{...line,recording_offset_ms:500,duration_ms:1000}]
+    const {changes}=proposals(original,'speaker',[{...segment,start_ms:100,end_ms:1100}])
+    assert.equal(changes.length,1)
+    const compare=segments=>compareSpeech(changes,original,'speaker',segments)
+    // Both are individually close enough to the transcript, but span
+    // different parts of the recording and must not be compared.
+    assert.equal(compare([{...segment,start_ms:900,end_ms:1900}]).matches.size,0)
+    assert.equal(compare([segment,segment]).matches.size,0)
+    const identical=compare([{...segment,start_ms:110,end_ms:1120}])
+    assert.equal(identical.matches.get(0),'The ferry')
+    assert.deepEqual(identical.differences,[])
+})
+
+test('the second run can agree with the transcript, but cannot change a checked edit or its source',async t=>{
+    const state=service(t)
+    const session=await openRemote(path)
+    const review=await session.proposals(job)
+    const change=review.changes[0]
+    change.suggested=change.text
+    change.text='Checked spelling'
+    change.keep=true
+    const other={...job,id:crypto.randomUUID()}
+    await assert.rejects(review.compare(other),/Stale review/)
+    state.detail={...other,current_audio:true,segments:[{...segment,text:line.text}]}
+    const compared=await review.compare(other)
+    assert.deepEqual(compared.differences,[0])
+    assert.equal(compared.matches.get(0),line.text)
+    assert.equal(state.writes.length,0)
+    const draft=review.stage()
+    assert.equal(await draft.save(),200)
+    assert.equal(state.writes[0].job_id,id)
+    assert.deepEqual(state.writes[0].changes,[{id:line.id,text:'Checked spelling'}])
 })

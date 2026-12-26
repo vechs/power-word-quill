@@ -1249,6 +1249,8 @@
   "Worker": "Worker",
   "{range} of {total}": "{range} of {total}",
   "{score}% confidence": "{score}% confidence",
+  "Next difference": "Next difference",
+  "No matching passage.": "No matching passage.",
   "Update draft": "Update draft",
   "Saved to server.": "Saved to server.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "Unable to save. Your edits are still open. Retry or save a copy.",

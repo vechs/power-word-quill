@@ -1249,6 +1249,8 @@
   "Worker": "Worker",
   "{range} of {total}": "{range} sur {total}",
   "{score}% confidence": "Confiance de {score} %",
+  "Next difference": "Différence suivante",
+  "No matching passage.": "Aucun passage correspondant.",
   "Update draft": "Mettre à jour le brouillon",
   "Saved to server.": "Enregistré sur le serveur.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "Échec de l’enregistrement. Vos modifications sont conservées. Réessayez ou enregistrez une copie.",

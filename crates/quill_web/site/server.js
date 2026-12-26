@@ -247,6 +247,17 @@ function session(request, {name, lines, version}, review = [], speech) {
         tracks ??= listTracks().catch(error=>{ tracks=undefined; throw error })
         return tracks
     }
+    async function readSegments(job,signal) {
+        const {id,track,upload_id,version} = job
+        if (edits.dirty || version!==base || !uuid.test(id) || !["speaker","microphone"].includes(track) ||
+            !(await recordings()).some(t=>t.track===track && t.upload_id===upload_id)) throw Error("Stale review")
+        const response = await request("/jobs/"+id,undefined,signal)
+        if (!response.ok) throw Error("No speech result")
+        const data = await request.read(response)
+        if (edits.dirty || version!==base || !data.current_audio || data.id!==id || data.version!==base ||
+            data.track!==track || data.upload_id!==upload_id) throw Error("Stale review")
+        return data.segments
+    }
     return {
         name, text:feed(display),
         get active() { return request.active() },
@@ -265,17 +276,15 @@ function session(request, {name, lines, version}, review = [], speech) {
             return jobs.filter(job=>job.track !== "mixed")
         },
         async proposals(job,signal) {
-            const {proposals} = await import("./speech.js")
+            const {proposals,comparable,compareSpeech} = await import("./speech.js")
             const {id,track,upload_id,version} = job
-            if (edits.dirty || version!==base || !uuid.test(id) || !["speaker","microphone"].includes(track) ||
-                !(await recordings()).some(t=>t.track===track && t.upload_id===upload_id)) throw Error("Stale review")
-            const response = await request("/jobs/"+id,undefined,signal)
-            if (!response.ok) throw Error("No speech result")
-            const data = await request.read(response)
-            if (edits.dirty || version!==base || !data.current_audio || data.id!==id || data.version!==base ||
-                data.track!==track || data.upload_id!==upload_id) throw Error("Stale review")
-            const {changes,skipped} = proposals(lines,track,data.segments)
-            return {changes,skipped,stage(){
+            const segments=await readSegments(job,signal)
+            const {changes,skipped} = proposals(lines,track,segments)
+            const compare=async(other,signal)=>{
+                if (!comparable(job,other)) throw Error("Incompatible jobs")
+                return compareSpeech(changes,lines,track,await readSegments(other,signal))
+            }
+            return {changes,skipped,compare,stage(){
                 if (!request.active() || edits.dirty || base!==version) throw Error("Session changed")
                 const fields = changes.filter(c=>c.keep && c.text.trim()!==c.original)
                     .map(c=>({index:c.index,key:"text",mine:c.text.trim(),keep:true}))

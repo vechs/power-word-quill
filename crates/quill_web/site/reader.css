@@ -82,6 +82,7 @@ dialog { overflow-wrap:anywhere }
 #speech select,#speech article { margin-top:.8rem }
 #speech nav:not([hidden]),#speech form:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem }
 #speech form input { width:6.5rem }
+#speech aside { border-left:3px solid var(--gold); padding:.55rem .8rem; background:var(--panel); border-radius:6px }
 #speech article > button { margin-bottom:1rem }
 #speech article > strong { display:block; color:var(--gold) }
 #speech article p { white-space:pre-wrap; margin:.4rem 0 }

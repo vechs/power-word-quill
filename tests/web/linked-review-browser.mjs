@@ -22,7 +22,7 @@ async function probe(id,stale,interrupted){
     const chosen={id,version:2,track:'speaker',upload_id:id,kind:'rewhisper',status:'completed',has_speech:true}
     const newer={...chosen,id:crypto.randomUUID()}
     const api='/api/v1/workspaces/'+id+'/sessions/'+id+'/'+id
-    let requested=0,writes=0,lists=0,audio=0
+    let requested=0,writes=0,lists=0,audio=0,delayed
     const fetchAsset=window.fetch
     window.fetch=(url,options)=>{
         if (!String(url).startsWith('/api/'))return fetchAsset(url,options)
@@ -44,6 +44,13 @@ async function probe(id,stale,interrupted){
         if (url===api+'/jobs/'+id)return Response.json({...chosen,current_audio:true,segments:[
             {start_ms:140,end_ms:960,text:'The ferry',words:[]}
         ]})
+        if (url===api+'/jobs/'+newer.id){
+            const result=Response.json({...newer,current_audio:true,segments:[
+                {start_ms:145,end_ms:965,text:'The <b>fairy</b>',words:[]}
+            ]})
+            if(!delayed)return new Promise(resolve=>delayed=()=>resolve(result))
+            return result
+        }
         throw Error('Unexpected request')
     }
     try{
@@ -66,6 +73,26 @@ async function probe(id,stale,interrupted){
             check($('#speech textarea').value==='The ferry' && $('#speech select').selectedIndex===1 &&
                 requested===(interrupted?2:1),'Not the linked job')
             check(!$('#speech article input').checked && $('#speech .primary').disabled,'Auto-approved result')
+        }
+        if(!stale){
+            const other=$('#speech select:nth-of-type(2)')
+            const edit=$('#speech textarea')
+            edit.value='Private text'
+            edit.dispatchEvent(new Event('input'))
+            check(other.options.length===2 && !other.hidden,'Missing comparison')
+            other.selectedIndex=1
+            const first=other.onchange()
+            await until(()=>delayed,'first comparison')
+            other.selectedIndex=0
+            await other.onchange()
+            delayed()
+            await first
+            check($('#speech aside').hidden && !$('#speech aside p'),'Late run returned after clearing')
+            other.selectedIndex=1
+            await other.onchange()
+            check($('#speech aside p').textContent==='The <b>fairy</b>' && !$('#speech aside b'),'Wrong or unsafe comparison')
+            check($('#speech textarea')===edit && edit.value==='Private text' && !$('#speech article input').checked,
+                'Comparison changed the draft')
         }
         check(!writes && $('#dirty').hidden,'Opening a result must never write')
         check(audio===1 && lists===(interrupted?2:1),'Redundant catalogue or job history request')

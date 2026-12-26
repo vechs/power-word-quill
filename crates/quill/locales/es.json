@@ -1249,6 +1249,8 @@
   "Worker": "Nodo de procesamiento",
   "{range} of {total}": "{range} de {total}",
   "{score}% confidence": "{score} % de confianza",
+  "Next difference": "Siguiente diferencia",
+  "No matching passage.": "No hay ningún pasaje coincidente.",
   "Update draft": "Actualizar borrador",
   "Saved to server.": "Guardado en el servidor.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "No se pudo guardar. Los cambios siguen abiertos. Vuelve a intentarlo o guarda una copia.",

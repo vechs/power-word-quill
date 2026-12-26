@@ -18,7 +18,7 @@ function spans(items, project) {
     return sorted
 }
 
-export function proposals(lines, track, segments) {
+export function proposals(lines, track, segments, includeUnchanged=false) {
     const rows = spans(lines,(line,index)=>{
         const start = line.recording_offset_ms
         if (line.foundry || channel(line.source) !== track || !Number.isSafeInteger(start) || start<0) return
@@ -45,10 +45,33 @@ export function proposals(lines, track, segments) {
         }
         const original = row.line.text
         const text = segment.text.trim()
-        if (text.replace(/\s+/gu," ")===original.trim().replace(/\s+/gu," ")) continue
-        changes.push({index:row.index,start,original,text,speaker:row.line.speaker,words:segment.words})
+        if (!includeUnchanged && text.replace(/\s+/gu," ")===original.trim().replace(/\s+/gu," ")) continue
+        changes.push({index:row.index,start,end,original,text,speaker:row.line.speaker,words:segment.words})
     }
     return {changes,skipped}
+}
+
+export function comparable(primary, other) {
+    return primary.id!==other.id && primary.version===other.version &&
+        primary.track===other.track && primary.upload_id===other.upload_id &&
+        Math.max(primary.start_ms??0,other.start_ms??0)<Math.min(primary.end_ms??Infinity,other.end_ms??Infinity)
+}
+
+// Compare each run to the same original utterance, then to one another.
+// Keep entries where another model agrees with the original transcript.
+export function compareSpeech(changes, lines, track, segments) {
+    const other=proposals(lines,track,segments,true)
+    const aligned=new Map(other.changes.map(item=>[item.index,item]))
+    const matches=new Map(), differences=[]
+    for(const [i,change] of changes.entries()) {
+        const item=aligned.get(change.index)
+        if (!item) continue
+        const overlap=Math.min(item.end,change.end)-Math.max(item.start,change.start)
+        if (2*overlap<=Math.max(item.end-item.start,change.end-change.start)) continue
+        matches.set(i,item.text)
+        if ((change.suggested??change.text).replace(/\s+/gu," ")!==item.text.replace(/\s+/gu," ")) differences.push(i)
+    }
+    return {matches,differences}
 }
 
 const uncertain = word=>Number.isFinite(word.confidence) && word.confidence<0.65
@@ -72,6 +95,55 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     const job = el("select")
     job.setAttribute("aria-label",title)
     job.hidden = true
+    const other = el("select")
+    other.setAttribute("aria-label",tr("Compare another speech result"))
+    other.hidden = true
+    const reading = el("aside")
+    reading.setAttribute("role","status")
+    let compared, comparing
+    const difference = button("Next difference",()=>{
+        const list=compared.differences
+        navigate(list.find(i=>i>index) ?? list[0])
+    })
+    difference.hidden=true
+    function showReading() {
+        reading.replaceChildren()
+        reading.hidden=!compared
+        difference.hidden=!compared?.differences.length
+        if (!compared) return
+        difference.disabled=compared.differences.length===1 && compared.differences[0]===index
+        difference.textContent=tr("Next difference")+" ("+compared.differences.length+")"
+        reading.append(el("strong",tr("Other run")),el("p",compared.matches.get(index)??tr("No matching passage.")))
+    }
+    function clearComparison() {
+        comparing?.abort()
+        comparing=compared=undefined
+        other.selectedIndex=0
+        showReading()
+    }
+    other.onchange=async()=>{
+        const candidate=jobs[Number(other.value)]
+        const enabled=other.selectedIndex>0
+        comparing?.abort()
+        compared=undefined
+        showReading()
+        if (!enabled) return
+        const controller=comparing=new AbortController()
+        reading.hidden=false
+        reading.textContent=tr("Comparing timed results…")
+        try {
+            const values=await result.compare(candidate,controller.signal)
+            if (!controller.signal.aborted && dialog.open) {
+                compared=values
+                showReading()
+            }
+        } catch {
+            if (!controller.signal.aborted && dialog.open) {
+                other.selectedIndex=0
+                reading.textContent=tr("Comparison unavailable. Refresh the session to check access.")
+            }
+        }
+    }
     const message = el("p",tr("Loading…"))
     message.setAttribute("role","status")
     const audio = el("audio")
@@ -159,6 +231,7 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     dialog.onclose = ()=>{
         generation++
         loading?.abort()
+        if (!compared) clearComparison()
         stop()
         window.removeEventListener("beforeunload",unload)
         dialog.remove()
@@ -166,9 +239,9 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
         // element's source, but keeps text edits and selection in tab memory.
         if (dialog.returnValue==="pause") pause(open)
     }
-    navigation.append(back,progress,next,jump,low)
+    navigation.append(back,progress,next,jump,low,difference)
     actions.append(pauseButton,fix,apply,cancel)
-    dialog.append(el("h2",title),job,message,retry,navigation,row,audio,actions)
+    dialog.append(el("h2",title),job,other,message,retry,navigation,row,audio,actions)
     open()
     const failure = ()=>{ message.textContent=tr("Review failed. Check access and compare the latest version.") }
     const update = change=>{
@@ -233,7 +306,8 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
         tick.checked=!!change.keep
         tick.onchange=()=>{change.keep=tick.checked; update(change)}
         choose.append(tick," "+tr("Use this change"))
-        row.append(play,el("strong",change.speaker+" · "+tr("Original")),original,proposal)
+        row.append(play,el("strong",change.speaker+" · "+tr("Original")),original,reading,proposal)
+        if (compared) showReading()
         const flagged = change.words.filter(uncertain)
         if(flagged.length) row.append(el("small",tr("Low transcription confidence")+" · "+
             flagged.map(w=>w.text+" ("+Math.round(w.confidence*100)+"%)").join(", ")))
@@ -242,6 +316,9 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     let selected = 0
     job.onchange = async()=>{
         if (!discard()) { job.selectedIndex=selected; return }
+        clearComparison()
+        other.hidden=true
+        other.replaceChildren(new Option(tr("Compare another result…"),""))
         selected=job.selectedIndex
         const ticket = ++generation
         chosen.clear()
@@ -256,6 +333,10 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
             const comparison = await remote.proposals(jobs[selected],signal)
             if (ticket!==generation || !dialog.open) return
             result=comparison
+            for (const [i,candidate] of jobs.entries()) {
+                if (comparable(jobs[selected],candidate)) other.add(new Option(job.options[i].text,String(i)))
+            }
+            other.hidden=!result.changes.length || other.options.length<2
             result.changes.forEach((change,i)=>{
                 if(change.words.some(uncertain)) uncertainIndices.push(i)
             })
