@@ -1,0 +1,128 @@
+name: PWQ container images
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+      tag_object:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.component }} on Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [server, worker]
+        arch: [amd64, arm64]
+    env:
+      COMPONENT: ${{ matrix.component }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: crates/quill_${{ matrix.component }}
+          file: crates/quill_${{ matrix.component }}/Containerfile
+          platforms: linux/${{ matrix.arch }}
+          tags: pwq-${{ matrix.component }}:test-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ inputs.commit }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          load: true
+          cache-from: ${{ vars.PWQ_CLEAN_BUILD != 'true' && format('type=gha,scope=pwq-{0}-{1}', matrix.component, matrix.arch) || '' }}
+          cache-to: ${{ vars.PWQ_CLEAN_BUILD != 'true' && format('type=gha,scope=pwq-{0}-{1},mode=max,ignore-error=true', matrix.component, matrix.arch) || '' }}
+      - name: Smoke test and save the native image
+        run: |
+          bash tests/server/image.sh "$COMPONENT" "$ARCH"
+          docker save -o "$RUNNER_TEMP/$COMPONENT-$ARCH.tar" "pwq-$COMPONENT:test-$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-${{ matrix.component }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.component }}-${{ matrix.arch }}.tar
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+
+  publish:
+    name: Publish both multi-architecture images
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: container-*
+          merge-multiple: true
+      - name: Upload tested images and assemble manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          TAG_OBJECT: ${{ inputs.tag_object }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          verify_ref() {
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              [[ "$GITHUB_SHA" == "$COMMIT" ]]
+              # A docs-only push should not invalidate the last server change.
+              gh api "$repo/compare/$COMMIT...main" | jq -e '
+                (.status == "identical") or
+                (.status == "ahead" and (.files | length < 300) and
+                 all(.files[].filename; test("^(crates/quill_(server|worker)/|tests/server/|deployment/compose/|[.]github/workflows/server-|rust-toolchain[.]toml)") | not))
+              ' >/dev/null
+            else
+              [[ "$GITHUB_REF_NAME" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+              test "$(gh api "$repo/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)" = "$TAG_OBJECT"
+              gh api "$repo/compare/$COMMIT...main?per_page=1" --jq .status | grep -Ex 'ahead|identical'
+            fi
+          }
+          verify_ref
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pwq"
+          staging="build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for component in server worker; do
+            image="$prefix-$component"
+            for arch in amd64 arm64; do
+              docker load -i "$component-$arch.tar"
+              source="pwq-$component:test-$arch"
+              test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$source")" = "linux/$arch"
+              test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$source")" = "$COMMIT"
+              docker tag "$source" "$image:$staging-$arch"
+              docker push "$image:$staging-$arch"
+            done
+          done
+          verify_ref
+          for component in server worker; do
+            image="$prefix-$component"
+            tags=("$GITHUB_REF_NAME")
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then tags+=(latest); fi
+            args=()
+            for tag in "${tags[@]}"; do args+=(--tag "$image:$tag"); done
+            docker buildx imagetools create "${args[@]}" "$image:$staging-amd64" "$image:$staging-arm64"
+            for tag in "${tags[@]}"; do
+              docker buildx imagetools inspect "$image:$tag" --raw |
+                jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+              echo "Published $image:$tag for Linux AMD64 and ARM64" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done

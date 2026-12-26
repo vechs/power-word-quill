@@ -1,0 +1,8 @@
+# Optional outbound worker. No database credentials, media volume or inbound port.
+services:
+  worker:
+    image: ${PWQ_IMAGE_PREFIX:-ghcr.io/vechs}/pwq-worker:${PWQ_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: worker.env
+    volumes:
+      - ${PWQ_MODELS_DIR:-./models}:/models:ro

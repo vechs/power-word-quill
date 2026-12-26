@@ -1,8 +1,12 @@
 FROM docker.io/library/rust:1.100.0-slim-trixie AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
-COPY src/ ./src/
+# Keep compiled dependencies in a reusable layer when only PWQ changes.
 ARG CARGO_BUILD_JOBS=3
+RUN mkdir src && echo '#![doc = "Dependency cache"] fn main() {}' > src/main.rs \
+    && cargo build --locked --release -j "$CARGO_BUILD_JOBS" \
+    && cargo clean --release --package quill_worker && rm src/main.rs
+COPY src/ ./src/
 RUN cargo build --locked --release -j "$CARGO_BUILD_JOBS"
 
 FROM docker.io/library/debian:trixie-slim AS whisper

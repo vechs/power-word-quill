@@ -1,6 +1,14 @@
 name: Server checks
 
 on:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+      tag_object:
+        required: true
+        type: string
   pull_request:
     paths:
       - 'crates/quill_server/**'
@@ -8,6 +16,8 @@ on:
       - 'tests/server/**'
       - 'deployment/compose/**'
       - '.github/workflows/server-checks.yml'
+      - '.github/workflows/server-images.yml'
+      - 'rust-toolchain.toml'
   push:
     branches: [main]
     paths:
@@ -16,12 +26,14 @@ on:
       - 'tests/server/**'
       - 'deployment/compose/**'
       - '.github/workflows/server-checks.yml'
+      - '.github/workflows/server-images.yml'
+      - 'rust-toolchain.toml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: server-checks-${{ github.event.pull_request.number || github.sha }}
+  group: server-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +49,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.commit || github.sha }}
       - name: Prepare PostgreSQL and Rust
         run: |
           version=$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)
@@ -74,4 +87,23 @@ jobs:
       - name: Validate deployment configuration
         env:
           POSTGRES_PASSWORD: synthetic
-        run: docker compose -f deployment/compose/compose.yaml -f deployment/compose/editor.yaml config --quiet
+        working-directory: deployment/compose
+        run: |
+          cp worker.env.example worker.env
+          docker compose config --quiet
+          docker compose -f compose.yaml -f editor.yaml -f worker.yaml config --quiet
+          PWQ_IMAGE_TAG=1.2.3 docker compose -f compose.yaml -f worker.yaml config --images > "$RUNNER_TEMP/images"
+          for unit in server worker; do
+            grep -Fx "ghcr.io/vechs/pwq-$unit:1.2.3" "$RUNNER_TEMP/images"
+          done
+
+  images:
+    needs: server
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || inputs.tag_object != '')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/server-images.yml
+    with:
+      commit: ${{ inputs.commit || github.sha }}
+      tag_object: ${{ inputs.tag_object || '' }}

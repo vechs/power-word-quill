@@ -14,9 +14,7 @@ services:
       timeout: 5s
       retries: 12
   server:
-    build:
-      context: ../../crates/quill_server
-      dockerfile: Containerfile
+    image: ${PWQ_IMAGE_PREFIX:-ghcr.io/vechs}/pwq-server:${PWQ_IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       db:
