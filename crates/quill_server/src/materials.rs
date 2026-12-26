@@ -2,6 +2,7 @@
 mod discussion;
 mod gallery;
 mod notebook;
+mod presence;
 mod review;
 use super::*;
 use crate::material_protocol::SecretBlock;
@@ -15,6 +16,10 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(discussion::routes())
         .merge(review::routes())
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/review/presence",
+            put(presence::update),
+        )
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block}",
             put(notebook::visibility),

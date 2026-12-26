@@ -110,6 +110,12 @@ Open **Notebook**, choose another member’s entry and select **Suggest changes*
 
 As the author, choose **Review & history**, open a suggestion and compare it with your current version. Check each field you want to publish. Leave both unchecked to reject the suggestion. **Review decision** asks for confirmation. A new material version expires all outstanding suggestions for the previous version. If a conflict occurs, review the latest wording and audience before proposing again.
 
+### Review together
+
+In a shared entry’s **Review & history** or **Suggest changes** dialog, choose **Review together** to join a count for that version. Each participant sees how many **other accounts** joined. Two devices belonging to one person count once. The count never displays names, selections or unsent drafts. In a small group, people may still infer who is present. The server needs the account and device IDs to apply access and count each participant once.
+
+Select **Leave review count** to stop. Hiding the browser tab, closing the review or changing the version ends participation. After a lost connection the count expires within 45 seconds. You can still edit independently when the count is unavailable. The author can refresh new suggestions without closing the review.
+
 The author’s private text history starts with the version present at upgrade or creation. Compare an older version, select the fields to restore and confirm publication to the **current** audience. Restoration creates a new version. It leaves secret blocks, access settings, images, citations, tags and links alone. Check older wording for anything you no longer want to share. Removing a material deletes its history.
 
 ## Discuss a material

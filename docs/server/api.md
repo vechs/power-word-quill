@@ -158,6 +158,8 @@ Send PUT with one of the following bodies.
 
 Each contributor can submit one suggestion per material, with a changed title up to 240 UTF-8 bytes or text up to 1 MiB, or both. Only the author may decide or restore. Two false flags reject a suggestion. A material revision change invalidates pending suggestions. Reload after HTTP 409. A successful write returns the material version.
 
+For optional review presence, PUT to `/review/presence` under the material with `{"base":3,"lease":"<random UUID>","active":true}` every 15 seconds while visible. The response `{"others":1}` counts distinct other participants. Leave with the same lease and `active:false`. A late leave cannot remove a replacement lease. The endpoint rechecks current material access and rejects viewers, stale versions and additional fields. One lease per authenticated device lasts 45 seconds. Expired records are ignored immediately and cleaned up in bounded batches on subsequent joins. The shared PostgreSQL writer stores these short-lived records in an unlogged table. A failover may reset counts. Heartbeats never change the content revision or send workspace refresh notifications.
+
 ### Discussion
 
 Readers can view a discussion whenever they have access to its material. Players, editors, GMs and owners can post. The server checks the current membership, campaign, material audience and exact material version in the same transaction. All requests require the material version as `base`. HTTP 409 means the material changed or a comment ID was reused with different content. Reload and review the current audience before retrying.

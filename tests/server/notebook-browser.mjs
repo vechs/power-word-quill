@@ -114,13 +114,25 @@ async function probe(){
     check(uploads.length===2 && $('popup').open,'stale revision kept')
     $('popup').close()
     await wait(()=>!materialEditor,'close stale note')
-    const proposals=[]
+    const proposals=[], leases=[]
     request=async(path,method,body)=>{
+        if(path.endsWith('/presence')){
+            leases.push(body)
+            return {others:1}
+        }
         if(method==='PUT'){proposals.push(body);return}
         if(path.includes('/images/'))return png
         return {proposals:[]}
     }
-    await materialReview(materialsPath(),{...entry,author:'other',secrets:[{text:'Forbidden'}]})
+    await materialReview(materialsPath(),{...entry,visibility:'campaign',author:'other',secrets:[{text:'Forbidden'}]})
+    check(!leases.length,'Opening the review shared presence')
+    await click('Review together',$('popup'))
+    check(leases.length===1 && leases[0].active && leases[0].base===3 &&
+        Object.keys(leases[0]).sort().join(',')==='active,base,lease','Unexpected presence fields')
+    check($('popup').textContent.includes('One other person is reviewing.'),'Presence count')
+    await click('Leave review count',$('popup'))
+    check(!leases[1].active && leases[1].lease===leases[0].lease,'Incorrect presence leave')
+    await click('Review together',$('popup'))
     const suggestion=form.querySelector('textarea')
     suggestion.focus()
     suggestion.setSelectionRange(3,7)
@@ -129,6 +141,7 @@ async function probe(){
     check(!form.querySelector('.note-preview').textContent.includes('Forbidden'),'no secret preview')
     await click('Edit')
     await click('Send to author')
+    await wait(()=>leases.length===4 && !leases[3].active,'Closing did not end presence')
     check(proposals.length===1 && proposals[0].text.startsWith('At *dusk*') &&
         Object.keys(proposals[0]).sort().join(',')==='action,base,text','proposal sends changed text only')
 }

@@ -64,6 +64,12 @@ def exercise_review(call, materials, item, player, gm, viewer, editor):
     shared = dict(item, visibility="campaign", tags=["voyage"],
                   secrets=[dict(id=uid(), text="Concealed", revealed=False)])
     call(note, gm, shared, method="PUT")
+    presence = path + "/presence"
+    join = dict(base=1, active=True, lease=uid())
+    call(presence, viewer, join, method="PUT", status=403)
+    call(presence, token, dict(join, text="private draft"), method="PUT", status=422)
+    assert call(presence, token, join, method="PUT") == {"others": 0}
+    assert call(presence, gm, join, method="PUT") == {"others": 1}
     patch = dict(action="propose", base=1, title="Harbour", text="New body")
     call(path, viewer, patch, method="PUT", status=403)
     call(path, gm, patch, method="PUT", status=403)
@@ -83,6 +89,8 @@ def exercise_review(call, materials, item, player, gm, viewer, editor):
     call(path, gm, dict(decision, base=2), method="PUT", status=409)
     assert call(path, gm, decision, method="PUT") == dict(version=2)
     call(path, gm, decision, method="PUT", status=409)
+    call(presence, token, join, method="PUT", status=409)
+    assert call(presence, gm, dict(join, base=2), method="PUT") == {"others": 0}
     info = call(path + "?base=2", gm)
     assert not info["proposals"] and info["history"][0]["name"] == "player"
     assert call(path + "?base=2&revision=2", gm) == dict(title="Harbour", text=item["text"])
@@ -98,6 +106,7 @@ def exercise_review(call, materials, item, player, gm, viewer, editor):
     call(path, token, dict(patch, base=3), method="PUT")
     call(note + "/unshare", gm, dict(base=3), method="PUT")
     call(path + "?base=4", token, status=404)
+    call(presence, token, dict(join, base=4), method="PUT", status=404)
     assert not call(path + "?base=4", gm)["proposals"]
     call(note + "?base=4", gm, method="DELETE", status=204)
     call(note, gm, shared, method="PUT")

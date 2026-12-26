@@ -110,7 +110,21 @@ def exercise(env, base, other):
     note = dict(base=0, kind="note", visibility="campaign", title="Link", text="Shared",
                 session=hidden, line=line["id"], source_version=1)
     call(camp + "/materials/" + uid(), editor, note, "PUT", 404)
-    call(camp + "/materials/" + uid(), admin, note, "PUT")
+    material = camp + "/materials/" + uid()
+    call(material, admin, note, "PUT")
+    presence = material + "/review/presence"
+    lease = dict(base=1, active=True, lease=uid())
+    def count(host, who, **kwargs):
+        return api(host, presence, who, dict(lease, **kwargs), "PUT")
+    assert count(base, editor) == {"others": 0}
+    assert count(other, admin) == {"others": 1}
+    assert count(base, device) == {"others": 1}  # same editor, second device
+    assert count(other, admin) == {"others": 1}
+    assert count(base, editor, active=False) == {}
+    assert count(other, admin) == {"others": 1}
+    assert count(other, device, lease=uid()) == {"others": 1}
+    assert count(base, device, active=False) == {}  # stale leave
+    assert count(other, admin) == {"others": 1}
     assert "session" not in call(camp + "/materials", editor)[0]
     assert call(camp + "/materials", admin)[0]["session"] == hidden
 
@@ -155,6 +169,8 @@ def exercise(env, base, other):
     call(ws + "/members/" + account["user_id"], admin,
          dict(expected_role="editor", role="viewer"), "PATCH", 204)
     assert not policy()["publish"]
+    assert count(other, admin) == {"others": 0}
+    call(presence, editor, lease, "PUT", 403)
     call(member, admin, dict(policy(), role="viewer", publish=True), "PUT", 400)
     call(ws + "/publish", editor, snapshot(uid(), "Denied"), "PUT", 403)
     # Both new and returning invitees can start with no sessions visible,

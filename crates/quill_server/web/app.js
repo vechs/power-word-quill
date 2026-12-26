@@ -2110,6 +2110,70 @@ function proposalPatch(item, title, text) {
     if(item.text!==text)patch.text=text
     return patch
 }
+// A review count is opt-in, version-scoped and independent of proposal text.
+// Keep at most one request in flight. Closing or hiding a tab ends the lease.
+function reviewPresence(review, endpoint, base) {
+    const popup=$('popup'), control=el('div',null,'actions')
+    const status=el('small','Join the count for this version. Others see numbers only.','muted')
+    status.setAttribute('role','status')
+    const session=accountNumber
+    let lease, timer, renewing, closed=false
+    const valid=()=>!closed && session===accountNumber && materialEditor===review &&
+        popup.open && selected && review.path===materialsPath() && review.role===effectiveRole()
+    const toggle=button('Review together',async()=>{
+        if(lease)return leave()
+        if(!valid() || document.hidden)return
+        lease=uid()
+        toggle.textContent='Leave review count'
+        toggle.setAttribute('aria-pressed','true')
+        await renew(lease)
+    })
+    toggle.setAttribute('aria-pressed','false')
+    control.append(toggle,status)
+    $('draft').before(control)
+    async function leave(){
+        clearTimeout(timer)
+        if(!lease)return
+        const old=lease
+        lease=null
+        toggle.setAttribute('aria-pressed','false')
+        toggle.textContent='Review together'
+        status.textContent='Stopped. The count may take up to 45 seconds to update.'
+        // A delayed join cannot reinstate presence after a successful leave.
+        await renewing?.catch(()=>{})
+        if(session===accountNumber){
+            await request(endpoint,'PUT',{base,lease:old,active:false},{signal:AbortSignal.timeout(7000)}).catch(()=>{})
+        }
+    }
+    async function renew(id){
+        if(!valid())return dispose()
+        if(document.hidden)return leave()
+        try{
+            renewing=request(endpoint,'PUT',{base,lease:id,active:true},{signal:AbortSignal.timeout(7000)})
+            const {others}=await renewing
+            if(lease!==id || !valid())return
+            status.textContent=others===0?'Only you are in this review.':
+                others===1?'One other person is reviewing.':others+' other people are reviewing.'
+            timer=setTimeout(()=>renew(id),15000)
+        }catch{
+            if(lease!==id || !valid())return
+            leave()
+            status.textContent='Review count unavailable. You can continue editing.'
+        }
+    }
+    function hide(){if(document.hidden)leave()}
+    function dispose(){
+        closed=true
+        leave()
+        document.removeEventListener('visibilitychange',hide)
+        popup.removeEventListener('close',dispose)
+        control.remove()
+    }
+    document.addEventListener('visibilitychange',hide)
+    popup.addEventListener('close',dispose)
+    return dispose
+}
+
 async function materialReview(path,item){
     if(!selected || path!==materialsPath())return
     const endpoint=path+'/'+item.id+'/review'
@@ -2118,6 +2182,7 @@ async function materialReview(path,item){
     let sequence=0, busy=false, pending=null
     const review={path,id:item.id,role:effectiveRole(),author:item.author,onRefresh:current=>{
         if(current.version!==item.version){
+            review.stopPresence?.()
             sequence++
             if(owner){
                 form.replaceChildren()
@@ -2126,6 +2191,9 @@ async function materialReview(path,item){
                 $('problem').textContent='The material changed. Copy your draft and reopen Suggest changes.'
                 form.querySelectorAll('button').forEach(b=>b.disabled=true)
             }
+        }else if(owner && !pending && !busy && current.pending_edits!==review.pendingCount){
+            const refresh=form.querySelector('[data-refresh-proposals]')
+            if(refresh)refresh.hidden=false
         }else if(pending && !busy){
             const ticket=sequence
             request(endpoint+'?base='+item.version).then(info=>{
@@ -2186,6 +2254,13 @@ async function materialReview(path,item){
             },'primary'))
             return
         }
+        if(owner){
+            review.pendingCount=info.proposals.length
+            const refresh=button('Suggestions changed · Refresh',()=>list())
+            refresh.hidden=true
+            refresh.dataset.refreshProposals=''
+            form.append(refresh)
+        }
         form.append(el('h3',owner?'Pending suggestions':'Your pending suggestion'))
         if(!info.proposals.length)form.append(el('small','Nothing pending.'))
         for(const p of info.proposals){
@@ -2238,5 +2313,8 @@ async function materialReview(path,item){
             },'primary'))
         }
     }
-    return list()
+    await list()
+    if(item.visibility!=='private' && active(sequence)){
+        review.stopPresence=reviewPresence(review,endpoint+'/presence',item.version)
+    }
 }
