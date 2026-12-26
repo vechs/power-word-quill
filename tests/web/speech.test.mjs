@@ -102,3 +102,35 @@ test('replaced audio, mismatched details and late results never override a draft
     assert.throws(preview.stage)
     assert.deepEqual(state.writes,[])
 })
+
+test('toolbar and linked reviews share one catalogue read, retry failed loads and cancel obsolete requests', async t=>{
+    let active=true,first=true,reads=0
+    globalThis.sessionStorage={getItem:()=>active?'test':null}
+    t.after(()=>delete globalThis.sessionStorage)
+    t.mock.method(globalThis,'fetch',async(url,options)=>{
+        assert.ok(options.signal)
+        options.signal.throwIfAborted()
+        if(url.endsWith('/audio')){
+            reads++
+            if(first)throw Error('interrupted')
+            return Response.json([job])
+        }
+        if(url.endsWith('/jobs?speech=true'))return Response.json([job])
+        if(url.endsWith('/jobs/'+id))return Response.json({...job,current_audio:true,segments:[segment]})
+        return Response.json({name:'Voyage',version:1,lines:[line]})
+    })
+    const session=await openRemote(path)
+    const failed=await Promise.allSettled([session.recordings(),session.speechJobs()])
+    assert.ok(failed.every(item=>item.status==='rejected'))
+    assert.equal(reads,1)
+    first=false
+    const [,history]=await Promise.all([session.recordings(),session.speechJobs()])
+    assert.equal(reads,2)
+    assert.equal(history.length,1)
+    const cancelled=new AbortController()
+    cancelled.abort()
+    await assert.rejects(session.proposals(history[0],cancelled.signal),{name:'AbortError'})
+    assert.equal((await session.proposals(history[0])).changes.length,1)
+    active=false
+    await assert.rejects(session.recordings,/Account changed/)
+})

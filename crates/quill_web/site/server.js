@@ -94,7 +94,7 @@ export function compare(lines, changes, latest) {
 
 function connection(url, token) {
     const valid = () => sessionStorage.getItem("pwq.token") === token
-    const request = async (suffix = "", post) => {
+    const request = async (suffix = "", post, signal) => {
         if (!valid()) return new Response(null, {status:401})
         const headers = {Authorization:"Bearer " + token}
         const options = {cache:"no-store", redirect:"error", credentials:"omit", mode:"same-origin", headers}
@@ -107,10 +107,8 @@ function connection(url, token) {
             options.body = JSON.stringify(post)
         }
         // An offline server must not keep the draft locked indefinitely.
-        if (typeof AbortSignal.timeout === "function") {
-            if (post) options.signal = AbortSignal.timeout(30000)
-            else if (!suffix) options.signal = AbortSignal.timeout(120000)
-        }
+        const timeout = AbortSignal.timeout?.(post || suffix.endsWith("/listen") ? 30000 : 120000)
+        options.signal = signal && timeout && AbortSignal.any ? AbortSignal.any([signal, timeout]) : timeout ?? signal
         const response = await fetch(url + suffix, options)
         if (!valid()) return new Response(null, {status:401})
         return response
@@ -167,8 +165,8 @@ export function matchWords(lines, tracks, recording, segments, matches) {
     }
 }
 
-async function speechHistory(request, tracks, version) {
-    const response = await request("/jobs?speech=true")
+async function speechHistory(request, tracks, version, signal) {
+    const response = await request("/jobs?speech=true",undefined,signal)
     if (!response.ok) throw Error("Jobs unavailable")
     // Older servers ignore the query. Check every identity here too and
     // never retain unrelated result text in an open or paused review.
@@ -237,11 +235,16 @@ function session(request, {name, lines, version}, review = [], speech) {
     })
     let base = version
     let tracks
-    const recordings = async () => {
-        if (tracks) return tracks
+    const listTracks = async () => {
         const response = await request("/audio")
         if (!response.ok) throw Error("Recordings unavailable")
-        tracks = (await request.read(response)).filter(t=>uuid.test(t.upload_id) && /^[a-zA-Z0-9_-]{1,80}$/.test(t.track))
+        return (await request.read(response)).filter(t=>uuid.test(t.upload_id) && /^[a-zA-Z0-9_-]{1,80}$/.test(t.track))
+    }
+    const recordings = async () => {
+        if (!request.active()) throw Error("Account changed")
+        // The toolbar and a linked review can start together. Share their
+        // read, but never cache a rejected read across an explicit retry.
+        tracks ??= listTracks().catch(error=>{ tracks=undefined; throw error })
         return tracks
     }
     return {
@@ -256,17 +259,17 @@ function session(request, {name, lines, version}, review = [], speech) {
             return changed
         },
         recordings,
-        async speechJobs() {
+        async speechJobs(signal) {
             if (edits.dirty) throw Error("Unsaved changes")
-            const jobs = await speechHistory(request,await recordings(),base)
+            const jobs = await speechHistory(request,await recordings(),base,signal)
             return jobs.filter(job=>job.track !== "mixed")
         },
-        async proposals(job) {
+        async proposals(job,signal) {
             const {proposals} = await import("./speech.js")
             const {id,track,upload_id,version} = job
             if (edits.dirty || version!==base || !uuid.test(id) || !["speaker","microphone"].includes(track) ||
                 !(await recordings()).some(t=>t.track===track && t.upload_id===upload_id)) throw Error("Stale review")
-            const response = await request("/jobs/"+id)
+            const response = await request("/jobs/"+id,undefined,signal)
             if (!response.ok) throw Error("No speech result")
             const data = await request.read(response)
             if (edits.dirty || version!==base || !data.current_audio || data.id!==id || data.version!==base ||

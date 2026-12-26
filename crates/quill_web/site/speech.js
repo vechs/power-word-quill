@@ -120,7 +120,16 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
         } catch { failure() }
     })
     apply.className = "primary"
-    let result, jobs, index=0, generation=0, seek=0
+    let result, jobs, loading, index=0, generation=0, seek=0
+    const retry = button("Retry",()=>jobs ? job.onchange() : loadJobs())
+    retry.hidden=true
+    function beginRead() {
+        loading?.abort()
+        loading=new AbortController()
+        retry.hidden=true
+        message.textContent=tr("Loading…")
+        return loading.signal
+    }
     // Recalculate only the changed suggestion on input, even with thousands
     // of segments. The final staging pass still checks every chosen value.
     const chosen = new Set(), edited = new Set(), invalid = new Set()
@@ -149,6 +158,7 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     }
     dialog.onclose = ()=>{
         generation++
+        loading?.abort()
         stop()
         window.removeEventListener("beforeunload",unload)
         dialog.remove()
@@ -158,7 +168,7 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     }
     navigation.append(back,progress,next,jump,low)
     actions.append(pauseButton,fix,apply,cancel)
-    dialog.append(el("h2",title),job,message,navigation,row,audio,actions)
+    dialog.append(el("h2",title),job,message,retry,navigation,row,audio,actions)
     open()
     const failure = ()=>{ message.textContent=tr("Review failed. Check access and compare the latest version.") }
     const update = change=>{
@@ -241,9 +251,9 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
         result=undefined
         uncertainIndices=[]
         render()
-        message.textContent=tr("Loading…")
+        const signal=beginRead()
         try {
-            const comparison = await remote.proposals(jobs[selected])
+            const comparison = await remote.proposals(jobs[selected],signal)
             if (ticket!==generation || !dialog.open) return
             result=comparison
             result.changes.forEach((change,i)=>{
@@ -253,11 +263,26 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
                 tr("Nothing to review in this section."))+
                 (comparison.skipped ? " "+tr("Skipped {count} unclear timing matches.").replace("{count}",comparison.skipped) : "")
             render()
-        } catch { if (ticket===generation) failure() }
+        } catch {
+            if (ticket===generation && dialog.open) {
+                failure()
+                retry.hidden=false
+            }
+        }
     }
-    render()
-    remote.speechJobs().then(items=>{
-        if (!dialog.open) return
+    async function loadJobs() {
+        const signal=beginRead()
+        let items
+        try {
+            items=await remote.speechJobs(signal)
+        } catch {
+            if (!signal.aborted && dialog.open) {
+                failure()
+                retry.hidden=false
+            }
+            return
+        }
+        if (signal.aborted || !dialog.open) return
         if (!items.length) {
             message.textContent=tr("No matching worker results. Check Jobs in the server library.")
             return
@@ -279,5 +304,7 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
         job.selectedIndex=target
         job.hidden=false
         void job.onchange()
-    }).catch(failure)
+    }
+    render()
+    void loadJobs()
 }
