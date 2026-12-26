@@ -294,11 +294,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Fail readiness and ask sockets to reconnect before the proxy
             // stops routing requests here. Finish accepted HTTP work normally.
             stop.send_replace(true);
+            operations::replica_event("lifecycle", "draining");
             if !drain.is_zero() {
                 tokio::time::sleep(drain).await;
             }
         })
         .await?;
+    operations::replica_event("lifecycle", "stopped");
     Ok(())
 }
 

@@ -16,13 +16,24 @@ use std::{
     io,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
 
 pub(super) const WRITABLE: &str =
     "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'";
+
+// Emit only closed, static vocabularies. Do not interpolate client values,
+// database errors, addresses or storage paths into replica health events.
+pub(super) fn replica_event(component: &'static str, status: &'static str) {
+    eprintln!(
+        "{}",
+        serde_json::json!({
+            "event": "pwq_replica", "component": component, "status": status
+        })
+    );
+}
 
 pub(super) fn drain_delay(raw: Option<&str>) -> Result<Duration, &'static str> {
     raw.unwrap_or("0")
@@ -86,6 +97,7 @@ pub(super) struct Metrics {
     dispatch_us: AtomicU64,
     latency: [AtomicU64; LATENCY_MS.len() + 1],
     unready: [AtomicU64; REASONS.len()],
+    last_probe: AtomicUsize,
     listening: AtomicBool,
     reconnects: AtomicU64,
     responses: [AtomicU64; 5],
@@ -98,9 +110,29 @@ pub(super) struct Metrics {
 
 impl Metrics {
     pub(super) fn listening(&self, on: bool) {
-        self.listening.store(on, Ordering::Relaxed);
+        if self.listening.swap(on, Ordering::Relaxed) == on {
+            return;
+        }
         if !on {
             self.reconnects.fetch_add(1, Ordering::Relaxed);
+            replica_event("listener", "disconnected");
+        } else if self.reconnects.load(Ordering::Relaxed) > 0 {
+            replica_event("listener", "connected");
+        }
+    }
+
+    fn probe_result(&self, failure: Option<usize>) -> StatusCode {
+        // Zero represents health, otherwise store the reason index plus one.
+        // Repeated probes during an outage only increment the counters.
+        let result = failure.map_or(0, |i| i + 1);
+        if self.last_probe.swap(result, Ordering::Relaxed) != result {
+            replica_event("readiness", failure.map_or("ready", |i| REASONS[i]));
+        }
+        if let Some(reason) = failure {
+            self.unready[reason].fetch_add(1, Ordering::Relaxed);
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::NO_CONTENT
         }
     }
 
@@ -262,12 +294,7 @@ pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
             _ => Some(3),
         });
     }
-    if let Some(reason) = failure {
-        state.metrics.unready[reason].fetch_add(1, Ordering::Relaxed);
-        StatusCode::SERVICE_UNAVAILABLE
-    } else {
-        StatusCode::NO_CONTENT
-    }
+    state.metrics.probe_result(failure)
 }
 
 async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
@@ -361,7 +388,7 @@ pub(super) async fn serve(state: AppState) -> io::Result<Option<std::net::Socket
         .with_state(state);
     tokio::spawn(async move {
         if axum::serve(listener, app).await.is_err() {
-            eprintln!("Metrics listener stopped");
+            replica_event("metrics", "stopped");
         }
     });
     Ok(Some(bound))

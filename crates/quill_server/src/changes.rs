@@ -110,7 +110,6 @@ pub(super) async fn start(
             receive(&mut listener, &updates).await;
             metrics.listening(false);
             drop(listener);
-            eprintln!("Database change listener interrupted. Reconnecting.");
             let mut delay = 1;
             loop {
                 tokio::time::sleep(Duration::from_secs(delay)).await;

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import pathlib
 import subprocess
+from tempfile import TemporaryFile
 import time
 import urllib.error
 import urllib.request
@@ -110,9 +111,30 @@ def drain_during_probe(inputs, host):
             lock.wait(timeout=5)
 
 
+def verify_events(log):
+    # Require an exact allowlist for the operational messages, including
+    # recovery and drain. No raw error, ID, URL or connection string here.
+    log.seek(0)
+    events = []
+    for line in log:
+        entry = json.loads(line)
+        if entry["event"] == "pwq_media_failure":
+            assert entry == {"event": "pwq_media_failure", "operation": "read", "count": 1}
+            continue
+        assert set(entry) == {"event", "component", "status"} and entry["event"] == "pwq_replica"
+        events.append((entry["component"], entry["status"]))
+    expected = {("listener", "connected"), ("listener", "disconnected"),
+                ("readiness", "listener"), ("readiness", "ready"), ("readiness", "drain"),
+                ("lifecycle", "draining"), ("lifecycle", "stopped")}
+    assert expected <= set(events) <= expected | {("readiness", "database")}
+    assert events.count(("readiness", "drain")) == 1
+    assert events[-1] == ("lifecycle", "stopped")
+
+
 def test(first, password, env):
     env.update(PWQ_METRICS_LISTEN="127.0.0.1:0", PWQ_DB_MAX_CONNECTIONS="4", PWQ_DRAIN_SECONDS="3")
-    with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as host:
+    with TemporaryFile(mode="w+t") as log, subprocess.Popen(
+            ["quill_server"], env=env, stdout=subprocess.PIPE, stderr=log, text=True) as host:
         try:
             address = host.stdout.readline().strip().split()[-1]
             assert address.startswith("127.0.0.1:")
@@ -138,6 +160,7 @@ def test(first, password, env):
                     drain_during_probe(inputs, host)
                     assert client.wait(timeout=15) == 0
                     assert host.wait(timeout=15) == 0
+                    verify_events(log)
                 finally:
                     client.terminate()
         finally:

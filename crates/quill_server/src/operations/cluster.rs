@@ -31,6 +31,7 @@ impl Sampler {
         let pool = state.pool.clone();
         let mut drain = state.draining.clone();
         tokio::spawn(async move {
+            let mut healthy = true;
             while !*drain.borrow() {
                 let start = Instant::now();
                 let next = tokio::time::timeout(Duration::from_secs(3), collect(&pool))
@@ -38,6 +39,10 @@ impl Sampler {
                     .ok()
                     .and_then(Result::ok)
                     .map(|gauges| Sample { start, gauges });
+                if next.is_some() != healthy {
+                    healthy = next.is_some();
+                    replica_event("sampler", if healthy { "available" } else { "unavailable" });
+                }
                 if send.send(next).is_err() {
                     break;
                 }

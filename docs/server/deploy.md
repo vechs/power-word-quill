@@ -150,6 +150,8 @@ Use `GET /health` for liveness. Direct new requests to a replica only when `GET 
 
 `PWQ_DB_MAX_CONNECTIONS` sets the per-process limit from 4 to 256. Size the combined budget for peak replica count and rolling upgrades. PWQ checks that a connection still goes to a writer before reusing it.
 
+Replica state changes appear on standard error as JSON with `event` set to `pwq_replica`. Inspect `component` and `status` together. A `readiness` transition reports the first failing check (`drain`, `storage`, `listener`, `database` or `schema`) or `ready` on recovery. Repeated identical probes do not emit new messages. The `listener` reports disconnects and reconnects even without probes. A planned shutdown reports `lifecycle` transitions to `draining` and `stopped`. The optional `sampler` reports availability changes and a failed private `metrics` listener reports `stopped`. Add timestamps and replica labels in your log collector. Keep operator reports and startup output private.
+
 To enable a private Prometheus endpoint, set `PWQ_METRICS_LISTEN=127.0.0.1:8701` and scrape `http://127.0.0.1:8701/metrics` from the same network namespace. This listener is disabled by default and has no authentication. Restrict any other bind address to your monitoring network. Never proxy it to the public application hostname. Counters reset on process restart.
 
 | Series | What to check |
