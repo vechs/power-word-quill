@@ -1,0 +1,194 @@
+"""Synthetic end-to-end tests for recording storage and delegated jobs."""
+import io
+import json
+import os
+import pathlib
+import secrets
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+import wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+class Model(BaseHTTPRequestHandler):
+    """Local synthetic Ollama-compatible responder."""
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert body == {"model": "test", "prompt": "Summarise the crossing.", "stream": False}
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"response":"The ferry docked."}')
+
+    def log_message(self, *args):
+        pass
+
+
+def test(base, password):
+    auth = None
+
+    def call(path, method="GET", data=None, status=200, headers=None, token=None):
+        fields = dict(headers or {})
+        if token or auth:
+            fields["Authorization"] = "Bearer " + (token or auth)
+        if isinstance(data, dict):
+            fields["Content-Type"] = "application/json"
+            data = json.dumps(data).encode()
+        req = urllib.request.Request(base + "/api/v1" + path, data=data,
+                                     headers=fields, method=method)
+        try:
+            response = urllib.request.urlopen(req, timeout=15)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            assert response.status == status, (method, path, response.status)
+            payload = response.read()
+            if payload and response.headers.get_content_type() == "application/json":
+                return json.loads(payload)
+            return payload
+
+    auth = call("/login", "POST", {"username": "admin", "password": password})["token"]
+    ws = "/workspaces/" + call("/workspaces")[0]["id"]
+    cid, sid = uid(), uid()
+    call(ws + "/publish", "PUT", {
+        "campaign_id": cid, "id": sid, "campaign": "Harbour", "name": "Voyage",
+        "live": False, "revision": "1", "operation_id": uid(), "base": 0,
+        "references": [], "lines": [],
+    })
+    session = ws + "/sessions/" + cid + "/" + sid
+    track = session + "/audio/microphone"
+    audio = io.BytesIO()
+    with wave.open(audio, "wb") as recording:
+        recording.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+        recording.writeframes(bytes(64000))
+    blob = audio.getvalue()
+    split = len(blob) // 2
+    upload = uid()
+    info = track + "/uploads/" + upload
+
+    def put(start, chunk, status=200):
+        return call(track, "PUT", chunk, status, {
+            "Upload-Id": upload, "Content-Type": "audio/wav",
+            "Content-Range": f"bytes {start}-{start+len(chunk)-1}/{len(blob)}",
+        })
+
+    assert put(0, blob[:split])["offset"] == split
+    call(track, status=404)
+    assert not call(info)["complete"]
+    put(0, bytes(split), 409)
+    assert put(0, blob[:split])["offset"] == split
+    put(split + 1, blob[split+1:], 409)
+    assert put(split, blob[split:])["complete"]
+    assert call(info)["complete"]
+    assert call(session + "/audio")[0]["size"] == len(blob)
+    assert call(track) == blob
+    call(track, "HEAD")
+    assert call(track, status=206, headers={"Range": f"bytes={split-3}-{split+2}"}) == blob[split-3:split+3]
+    call(track, status=416, headers={"Range": "bytes=9999999-"})
+
+    # Browser playback never puts the account token in a URL or an audio element.
+    listen = urllib.request.Request(base + "/api/v1" + track + "/listen", method="POST",
+                                    headers={"Authorization": "Bearer " + auth})
+    with urllib.request.urlopen(listen) as response:
+        cookie = response.headers["Set-Cookie"].split(";")[0]
+    auth, original = None, auth
+    assert call(track, status=206, headers={"Cookie": cookie, "Range": "bytes=0-11"}) == blob[:12]
+    call(session, headers={"Cookie": cookie}, status=401)
+    auth = original
+
+    workers, jobs = ws + "/workers", session + "/jobs"
+    def register(capabilities):
+        return call(workers, "POST", {"name": "Local", "capabilities": capabilities})
+
+    worker = register(["rewhisper"])
+    key = worker["token"]
+    call(track, token=key, status=401)
+    call(jobs, "POST", {"kind": "rewhisper", "track": "microphone"})
+    lease = call("/worker/claim", "POST", token=key)
+    assert call("/worker/claim", "POST", token=key) is None
+    job = "/worker/" + lease["id"]
+    headers = {"Job-Lease": lease["lease"]}
+    assert call(job + "/audio", token=key, headers=headers) == blob
+    call(job + "/heartbeat", "POST", token=key, headers=headers, status=204)
+    call(workers + "/" + worker["id"], "DELETE", status=204)
+    call(job + "/complete", "POST", {"result": "late"}, token=key, headers=headers, status=401)
+    assert call(jobs)[0]["status"] == "cancelled"
+
+    def run(worker, **config):
+        env = dict(os.environ, PWQ_SERVER_URL=base, PWQ_WORKER_TOKEN=worker["token"], **config)
+        subprocess.run(["quill_worker", "--once"], check=True, env=env, timeout=90)
+        assert call(jobs)[0]["status"] == "completed"
+
+    call(jobs, "POST", {"kind": "llm", "prompt": "Summarise the crossing."})
+    with HTTPServer(("127.0.0.1", 0), Model) as model:
+        threading.Thread(target=model.serve_forever, daemon=True).start()
+        try:
+            run(register(["llm"]), PWQ_OLLAMA_URL=f"http://127.0.0.1:{model.server_port}/api/generate",
+                PWQ_OLLAMA_MODEL="test")
+            assert call(jobs)[0]["result"] == "The ferry docked."
+        finally:
+            model.shutdown()
+    if os.environ.get("PWQ_WHISPER_MODEL"):
+        worker = register(["whisper", "rewhisper"])
+        for kind in ("whisper", "rewhisper"):
+            call(jobs, "POST", {"kind": kind, "track": "microphone"})
+            run(worker)
+            print(kind, "completed")
+    # Hold the browser connection past the server's five-second permission
+    # check. Fill the socket first so some chunks are fetched after the wait.
+    previous, upload = upload, uid()
+    part = bytes(1024 * 1024)
+    size = 16 * len(part)
+    for start in range(0, size, len(part)):
+        call(track, "PUT", part, headers={
+            "Upload-Id": upload, "Content-Type": "audio/wav", "If-Match": f'"{previous}"',
+            "Content-Range": f"bytes {start}-{start+len(part)-1}/{size}",
+        })
+    playback = urllib.request.Request(base + "/api/v1" + track, headers={"Cookie": cookie})
+    with urllib.request.urlopen(playback, timeout=15) as stream:
+        assert stream.read(1) == bytes(1)
+        time.sleep(5.2)
+        assert sum(len(data) for data in iter(lambda: stream.read(len(part)), b"")) == size - 1
+    print("Resumable recording, range playback, scoped leases, revocation and inference passed")
+
+
+def run(test, *, storage=None):
+    with tempfile.TemporaryDirectory() as root:
+        pg = pathlib.Path(root) / "postgres"
+        subprocess.run(["initdb", "-D", pg, "-A", "trust", "-U", "test"], check=True,
+                       stdout=subprocess.DEVNULL)
+        subprocess.run(["pg_ctl", "-D", pg, "-l", str(pg / "log"), "-o",
+                        f"-c listen_addresses='' -k '{root}'", "start"], check=True)
+        try:
+            password = secrets.token_hex(18)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("PWQ_")}
+            env.update(PWQ_DATABASE_URL=f"postgresql://test@localhost/postgres?host={root}",
+                       PWQ_LISTEN="127.0.0.1:0", PWQ_MEDIA_DIR=root + "/media",
+                       PWQ_ADMIN_PASSWORD=password)
+            if storage is not None:
+                env.update(storage)
+            with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as host:
+                try:
+                    address = host.stdout.readline().strip().split()[-1]
+                    assert address.startswith("127.0.0.1:")
+                    if storage is None:
+                        test("http://" + address, password)
+                    else:
+                        test("http://" + address, password, env)
+                finally:
+                    host.terminate()
+        finally:
+            subprocess.run(["pg_ctl", "-D", pg, "stop", "-m", "fast"], check=True)
+
+
+if __name__ == "__main__":
+    run(test)
