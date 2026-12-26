@@ -1257,6 +1257,8 @@
   "Tap the profile to cycle colour vision options.": "Touchez le profil pour changer le mode de vision des couleurs.",
   "On": "Activé",
   "Tap to jump. Hold to choose a sticky note colour.": "Touchez pour accéder au passage. Maintenez le doigt pour choisir la couleur du pense-bête.",
+  "Choose the draft fields to keep. All other fields use the server copy.": "Choisissez les champs du brouillon à conserver. Les autres champs proviendront de la copie du serveur.",
+  "Your draft matches the server copy.": "Votre brouillon correspond à la copie du serveur.",
   "PWQ Server": "PWQ Server",
   "Campaign unavailable": "Campagne indisponible",
   "Enter an HTTPS server URL without a path.": "Saisissez une URL HTTPS sans chemin.",

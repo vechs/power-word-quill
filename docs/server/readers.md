@@ -17,7 +17,11 @@ The phone reads transcripts, actors, highlights and reference titles. Long-press
 
 Open a completed session while connected. If your campaign role allows edits, tap the pencil next to a speech row. Change the speaker, actor, dialogue or classification. Clear the actor field to remove the assignment. Confirming a text field only changes the private draft in memory. **Save to server** sends the four fields for that line. The server checks your access and the session version again. Other readers see the published change after refresh. The desktop archive still requires a separate review.
 
-If someone else saves first, your draft stays visible for comparison. Close it and reopen the current row to reapply changes. Unsaved corrections do not survive changing accounts or sessions, or closing the app. Foundry events, live sessions, offline copies and Local Sync are read-only.
+If another edit arrives first, your draft stays private. Once the latest editable version loads, choose **Compare**. Each changed field starts on **Server copy**. Choose **Private draft** for the fields to carry over. **Apply selected** stages another draft, then **Save to server** publishes it. **Back** leaves the original draft alone. If the session changes again, compare the updated version before choosing fields again.
+
+This also works for the text and colour of an existing highlight. The comparison always starts from the server swatch, even if this phone displays another colour. The app never retries a new highlight automatically. If **Compare** is unavailable, check access and reopen the current row before retrying. Deleted, moved or ambiguous highlights cannot be restored from the sheet.
+
+Unsaved corrections do not survive changing accounts or sessions, or closing the app. Foundry events, live sessions, offline copies and Local Sync are read-only.
 
 Android downloads sessions only where your campaign access allows both transcript reading and copying. For view-only access, use the browser. The campaign owner can change [permissions](api.md) there. An edit grant and audio access are independent. If permissions change during playback, the next catalogue refresh closes the player and refreshes the available controls.
 

@@ -172,6 +172,7 @@ fn save_result(status: &'static str, expected: CorrectionOutcome, highlight: boo
             .expect("response");
         }
     });
+    let earlier = revision_on(account(base.clone()), 3, false);
     let account = account(base);
     server.reader.ui.workspace = Some(account.workspace.clone());
     server.reader.ui.account_id = account.scope();
@@ -217,6 +218,24 @@ fn save_result(status: &'static str, expected: CorrectionOutcome, highlight: boo
     assert!(draft.changed(&state));
     assert!(!format!("{draft:?}").contains("Revised"));
     assert_eq!(client.state().lines[0].text, "First");
+    if highlight && expected == CorrectionOutcome::Saved {
+        // An earlier version had no sibling highlight. Force a manual comparison
+        // and make the HTTPS fixture verify that revision 4's sibling survives.
+        let mut stale = earlier.highlight_correction(W).expect("previous note");
+        stale.text.clone_from(&draft.text);
+        stale.set_colour(8);
+        let latest = stale
+            .latest_for_review(&state)
+            .expect("available comparison");
+        draft = stale
+            .stage_fields(
+                &state,
+                &latest,
+                &[CorrectionField::Text, CorrectionField::Colour],
+            )
+            .expect("staged choices");
+        assert!(rx.try_recv().is_err());
+    }
     for expected in [expected, CorrectionOutcome::Conflict] {
         let result = client.save_correction(draft.clone());
         server.action(rx.try_recv().expect("edit")).expect("send");
@@ -226,4 +245,170 @@ fn save_result(status: &'static str, expected: CorrectionOutcome, highlight: boo
         assert_eq!(server.reader.saved.revision, "4");
     }
     fixture.join().expect("fixture");
+}
+
+fn revision(number: u64, foundry: bool) -> ClientState {
+    revision_on(account("https://demo.invalid".into()), number, foundry)
+}
+
+fn revision_on(account: Account, number: u64, foundry: bool) -> ClientState {
+    let mut index = catalog();
+    let session = format!("{C}/{S}");
+    index["sessions"][0]["revision"] = json!(number.to_string());
+    let mut ui = ClientState {
+        account_id: account.scope(),
+        workspace: Some(account.workspace),
+        status: Status::Connected,
+        paired: true,
+        session: Some(session.clone()),
+        catalog: Some(
+            serde_json::from_value::<ServerCatalog>(index)
+                .expect("catalog")
+                .into_catalog(),
+        ),
+        ..Default::default()
+    };
+    let transcript: Transcript = serde_json::from_value(json!({
+    "campaign_id":C,"id":S,"version":number,"lines":[
+        {"id":L,"time":"10:31","speaker":"Robin","text":format!("Draft {number}"),
+         "actor":"Merchant","tag":"ic","foundry":foundry,
+         "notes":[{"text":format!("Note {number}"),"colour":3,"id":W,"start":0,"end":5}]},
+        {"id":C,"time":"10:32","speaker":"Robin","text":"Elsewhere","tag":"ic","notes":[]}
+    ]}))
+    .expect("transcript");
+    ui.edits = Some(Arc::new(TranscriptEdits::new(&ui, &session, &transcript)));
+    ui.lines = Arc::new(transcript.lines.into_iter().map(|r| r.line).collect());
+    ui
+}
+
+#[test]
+fn compare_reordered_rows_and_stage_only_chosen_fields_on_the_reviewed_version() {
+    let mut draft = revision(4, false).correction(0).expect("draft");
+    draft.actor.clear();
+    draft.speaker = "Other".into();
+    draft.text = "New text".into();
+    draft.tag = "rules".into();
+    let mut ui = revision(5, false);
+    Arc::make_mut(&mut ui.lines).reverse();
+    let latest = draft
+        .latest_for_review(&ui)
+        .expect("current authorised row");
+    assert_eq!(latest.text, "Draft 5");
+    let choices = [
+        CorrectionField::Speaker,
+        CorrectionField::Actor,
+        CorrectionField::Tag,
+    ];
+    let staged = draft
+        .stage_fields(&ui, &latest, &choices)
+        .expect("select fields");
+    assert_eq!(staged.text, "Draft 5");
+    assert_eq!(staged.actor, "");
+    assert_eq!(staged.speaker, "Other");
+    assert_eq!(staged.tag, "rules");
+    assert!(staged.current(&ui) && staged.changed(&ui));
+    assert!(!draft.current(&ui));
+    assert_eq!(ui.lines[1].speaker, "Robin");
+    assert!(draft.stage_fields(&ui, &latest, &[]).is_none());
+    assert!(
+        draft
+            .stage_fields(&ui, &latest, &[CorrectionField::Colour])
+            .is_none()
+    );
+    assert!(
+        draft
+            .stage_fields(&ui, &ui.correction(0).expect("other"), &choices)
+            .is_none()
+    );
+    assert!(
+        draft
+            .stage_fields(&revision(6, false), &latest, &choices)
+            .is_none()
+    );
+    assert!(
+        draft
+            .stage_fields(&revision(5, false), &latest, &choices)
+            .is_none()
+    );
+}
+
+#[test]
+fn comparing_highlights_never_retries_an_insert_or_uses_the_phone_swatch() {
+    let original = revision(4, false);
+    let mut ui = revision(5, false);
+    Arc::make_mut(&mut ui.lines)[0].notes[0].colour = 10;
+    assert!(
+        original
+            .new_highlight(0)
+            .expect("new")
+            .latest_for_review(&ui)
+            .is_none()
+    );
+    let mut edit = original.highlight_correction(W).expect("note");
+    edit.text = "Correction".into();
+    edit.set_colour(8);
+    let latest = edit.latest_for_review(&ui).expect("current note");
+    assert_eq!(latest.colour(), Some(3));
+    let revised = edit
+        .stage_fields(&ui, &latest, &[CorrectionField::Text])
+        .expect("text");
+    assert_eq!(revised.text, "Correction");
+    assert_eq!(revised.colour(), Some(3));
+    let coloured = edit
+        .stage_fields(&ui, &latest, &[CorrectionField::Colour])
+        .expect("colour");
+    assert_eq!(coloured.text, "Note 5");
+    assert_eq!(coloured.colour(), Some(8));
+    assert!(
+        edit.stage_fields(&ui, &latest, &[CorrectionField::Tag])
+            .is_none()
+    );
+    let rows = Arc::make_mut(&mut ui.lines);
+    rows[1].notes = rows[0].notes.clone();
+    assert!(edit.latest_for_review(&ui).is_none());
+    Arc::make_mut(&mut ui.lines)[0].notes.clear();
+    assert!(edit.latest_for_review(&ui).is_none());
+}
+
+#[test]
+fn lost_access_changed_identity_and_absent_or_ambiguous_rows_cannot_be_reconciled() {
+    let draft = revision(4, false).correction(0).expect("draft");
+    let current = revision(5, false);
+    let reviewed = draft.latest_for_review(&current).expect("reviewed");
+    let refuse = |ui: &ClientState| {
+        assert!(draft.latest_for_review(ui).is_none());
+        assert!(
+            draft
+                .stage_fields(ui, &reviewed, &[CorrectionField::Text])
+                .is_none()
+        );
+    };
+    refuse(&revision(5, true));
+    refuse(&revision(3, false));
+    let mut next = current.clone();
+    next.account_id = "another account".into();
+    refuse(&next);
+    let mut next = current.clone();
+    next.status = Status::Offline;
+    refuse(&next);
+    let mut next = current.clone();
+    next.access = Some(
+        serde_json::from_value(json!({
+            "revision":S, "copy":true, "transcript":true, "audio":true, "edit":false, "tracks":null
+        }))
+        .expect("read-only"),
+    );
+    refuse(&next);
+    let mut next = current.clone();
+    next.edits = None;
+    refuse(&next);
+    let mut next = current.clone();
+    next.session = None;
+    refuse(&next);
+    let mut next = current.clone();
+    Arc::make_mut(&mut next.lines)[1].id = L.into();
+    refuse(&next);
+    let mut next = current;
+    Arc::make_mut(&mut next.lines).clear();
+    refuse(&next);
 }

@@ -1257,6 +1257,8 @@
   "Tap the profile to cycle colour vision options.": "프로필을 눌러 색각 설정을 전환하세요.",
   "On": "켜짐",
   "Tap to jump. Hold to choose a sticky note colour.": "누르면 해당 위치로 이동합니다. 길게 눌러 메모 색상을 선택하세요.",
+  "Choose the draft fields to keep. All other fields use the server copy.": "보관할 초안 필드를 선택하세요. 나머지 필드에는 서버 값을 사용합니다.",
+  "Your draft matches the server copy.": "초안이 서버 사본과 일치합니다.",
   "PWQ Server": "PWQ 서버",
   "Campaign unavailable": "캠페인을 사용할 수 없음",
   "Enter an HTTPS server URL without a path.": "경로 없이 HTTPS 서버 URL을 입력하세요.",

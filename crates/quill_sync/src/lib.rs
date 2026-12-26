@@ -195,7 +195,9 @@ pub use client::Client;
 #[cfg(feature = "server-client")]
 pub use client::remote::audio::Recordings;
 #[cfg(feature = "server-client")]
-pub use client::remote::edits::{Correction, CorrectionOutcome, SessionAccess, TranscriptEdits};
+pub use client::remote::edits::{
+    Correction, CorrectionField, CorrectionOutcome, SessionAccess, TranscriptEdits,
+};
 #[cfg(feature = "server-client")]
 pub use client::remote::materials::{
     Discussion, MaterialImage, REACTIONS, SecretChange, SharedComment, SharedMaterial,

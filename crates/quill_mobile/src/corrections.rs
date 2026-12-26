@@ -4,6 +4,8 @@ use super::*;
 use quill_sync::{Correction, CorrectionOutcome, Line};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+mod compare;
+
 const TAGS: [(&str, &str); 6] = [
     ("ic", "In Character"),
     ("ooc", "Out of Character"),
@@ -32,6 +34,7 @@ pub(super) struct Editor {
     reply: Option<Receiver<CorrectionOutcome>>,
     outcome: Option<CorrectionOutcome>,
     discard: bool,
+    review: Option<compare::Review>,
 }
 
 impl Editor {
@@ -92,6 +95,7 @@ impl Reader {
             reply: None,
             outcome: None,
             discard: false,
+            review: None,
         })));
     }
 
@@ -140,7 +144,7 @@ impl Reader {
 
     pub(super) fn cancel_correction(&mut self) {
         if let Some(Dialog::Correction(edit)) = &mut self.dialog {
-            if edit.reply.is_some() {
+            if edit.reply.is_some() || edit.review.take().is_some() {
                 return;
             }
             if edit.draft.changed(&self.state) || !edit.draft.current(&self.state) {
@@ -155,6 +159,14 @@ impl Reader {
         let Some(Dialog::Correction(edit)) = &mut self.dialog else {
             return false;
         };
+        if edit
+            .review
+            .as_ref()
+            .is_some_and(|r| !r.server.current(&self.state))
+        {
+            edit.review = None;
+            return true;
+        }
         let Some(reply) = &edit.reply else {
             return false;
         };
@@ -203,6 +215,9 @@ impl Reader {
         if edit.reply.is_some() {
             return sheet.child(tr("Saving…"));
         }
+        if let Some(review) = &edit.review {
+            return self.compare_sheet(sheet, edit, review, cx);
+        }
         let current = edit.draft.current(&self.state);
         if let Some(outcome) = edit.outcome {
             sheet = sheet.child(label(tr(if outcome == CorrectionOutcome::Conflict {
@@ -212,6 +227,16 @@ impl Reader {
             })));
         } else if !current {
             sheet = sheet.child(label(tr("The session changed. Review the latest edits.")));
+        }
+        if !current && edit.pending.is_none() && edit.draft.latest_for_review(&self.state).is_some()
+        {
+            sheet = sheet.child(Self::button(
+                "compare-correction",
+                tr("Compare"),
+                true,
+                cx,
+                Self::begin_comparison,
+            ));
         }
         for (i, field) in [Field::Speaker, Field::Actor, Field::Text]
             .into_iter()

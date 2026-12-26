@@ -1257,6 +1257,8 @@
   "Tap the profile to cycle colour vision options.": "Toca el perfil para cambiar el modo de visión del color.",
   "On": "Activado",
   "Tap to jump. Hold to choose a sticky note colour.": "Toca para ir al texto. Mantén pulsado para elegir el color de la nota.",
+  "Choose the draft fields to keep. All other fields use the server copy.": "Elige los campos del borrador que quieras conservar. Los demás usarán la copia del servidor.",
+  "Your draft matches the server copy.": "El borrador coincide con la copia del servidor.",
   "PWQ Server": "PWQ Server",
   "Campaign unavailable": "Campaña no disponible",
   "Enter an HTTPS server URL without a path.": "Introduce una URL HTTPS sin ruta.",

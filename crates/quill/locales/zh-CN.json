@@ -1257,6 +1257,8 @@
   "Tap the profile to cycle colour vision options.": "点按配置即可切换色觉模式。",
   "On": "开启",
   "Tap to jump. Hold to choose a sticky note colour.": "点按跳转，长按选择便签颜色。",
+  "Choose the draft fields to keep. All other fields use the server copy.": "选择要保留的草稿字段。其余字段将使用服务器上的值。",
+  "Your draft matches the server copy.": "草稿与服务器副本一致。",
   "PWQ Server": "PWQ 服务器",
   "Campaign unavailable": "战役不可用",
   "Enter an HTTPS server URL without a path.": "请输入不带路径的 HTTPS 服务器地址。",

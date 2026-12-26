@@ -1257,6 +1257,8 @@
   "Tap the profile to cycle colour vision options.": "プロファイルをタップして色覚設定を切り替えます。",
   "On": "オン",
   "Tap to jump. Hold to choose a sticky note colour.": "タップして移動し、長押しで付箋の色を選べます。",
+  "Choose the draft fields to keep. All other fields use the server copy.": "下書きから残す項目を選択してください。他の項目はサーバーの値を使用します。",
+  "Your draft matches the server copy.": "下書きはサーバーの内容と一致しています。",
   "PWQ Server": "PWQ サーバー",
   "Campaign unavailable": "キャンペーンが利用できません",
   "Enter an HTTPS server URL without a path.": "パスを含めず HTTPS サーバー URL を入力してください。",

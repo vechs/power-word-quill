@@ -1257,6 +1257,8 @@
   "Tap the profile to cycle colour vision options.": "Tap the profile to cycle colour vision options.",
   "On": "On",
   "Tap to jump. Hold to choose a sticky note colour.": "Tap to jump. Hold to choose a sticky note colour.",
+  "Choose the draft fields to keep. All other fields use the server copy.": "Choose the draft fields to keep. All other fields use the server copy.",
+  "Your draft matches the server copy.": "Your draft matches the server copy.",
   "PWQ Server": "PWQ Server",
   "Campaign unavailable": "Campaign unavailable",
   "Enter an HTTPS server URL without a path.": "Enter an HTTPS server URL without a path.",

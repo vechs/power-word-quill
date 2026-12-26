@@ -170,6 +170,21 @@ struct Highlight {
     new: bool,
 }
 
+/// A field a reader can explicitly carry into a fresh private draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CorrectionField {
+    /// Speaker of a speech row.
+    Speaker,
+    /// Actor of a speech row, including clearing the actor.
+    Actor,
+    /// Speech dialogue or highlight note.
+    Text,
+    /// Classification of a speech row.
+    Tag,
+    /// Server swatch of an existing highlight.
+    Colour,
+}
+
 /// Private draft targeting either speech or a single published highlight.
 #[derive(Clone)]
 pub struct Correction {
@@ -234,7 +249,14 @@ impl ClientState {
     pub fn correction(&self, index: usize) -> Option<Correction> {
         let snapshot = self.edits.as_ref()?;
         let line = self.lines.get(index)?;
-        if self.completed_session()? != snapshot.session || !snapshot.editable(&line.id) {
+        if self.completed_session()? != snapshot.session
+            || self.account_id != snapshot.account
+            || self
+                .access
+                .as_ref()
+                .is_some_and(|a| !a.edit || !a.transcript || !a.copy)
+            || !snapshot.editable(&line.id)
+        {
             return None;
         }
         Some(Correction {
@@ -293,7 +315,83 @@ impl Correction {
             .as_ref()
             .is_some_and(|e| Arc::ptr_eq(e, &self.snapshot))
             && ui.account_id == self.snapshot.account
+            && ui
+                .access
+                .as_ref()
+                .is_none_or(|a| a.edit && a.transcript && a.copy)
             && ui.completed_session() == Some(&self.snapshot.session)
+    }
+
+    /// Fetch a comparison target from an authorised refresh only. Never use
+    /// a stale row index, recreate a missing note or retry an uncertain insert.
+    pub fn latest_for_review(&self, ui: &ClientState) -> Option<Self> {
+        let snapshot = ui.edits.as_ref()?;
+        if Arc::ptr_eq(snapshot, &self.snapshot)
+            || snapshot.account != self.snapshot.account
+            || snapshot.session != self.snapshot.session
+            || snapshot.version < self.snapshot.version
+        {
+            return None;
+        }
+        let mut matches = ui
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.id == self.id);
+        let (index, _) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        if let Some(note) = &self.highlight {
+            if note.new
+                || ui
+                    .lines
+                    .iter()
+                    .flat_map(|row| &row.notes)
+                    .filter(|item| item.id == note.id)
+                    .take(2)
+                    .count()
+                    != 1
+            {
+                return None;
+            }
+            ui.highlight_correction(&note.id)
+                .filter(|latest| latest.id == self.id)
+        } else {
+            ui.correction(index)
+        }
+    }
+
+    /// Stage only the explicitly selected draft fields on the exact server
+    /// snapshot the reader compared. No requests or persistence occur here.
+    pub fn stage_fields(
+        &self,
+        ui: &ClientState,
+        reviewed: &Self,
+        selected: &[CorrectionField],
+    ) -> Option<Self> {
+        if !reviewed.current(ui)
+            || reviewed.id != self.id
+            || reviewed.highlight.as_ref().map(|n| &n.id) != self.highlight.as_ref().map(|n| &n.id)
+            || selected.is_empty()
+        {
+            return None;
+        }
+        // Read the current values again, preserving untouched server fields,
+        // sibling notes and anchors even if the caller mutated its preview.
+        let mut latest = self.latest_for_review(ui)?;
+        let speech = self.highlight.is_none();
+        for field in selected {
+            match field {
+                CorrectionField::Text => latest.text.clone_from(&self.text),
+                CorrectionField::Speaker if speech => latest.speaker.clone_from(&self.speaker),
+                CorrectionField::Actor if speech => latest.actor.clone_from(&self.actor),
+                CorrectionField::Tag if speech => latest.tag.clone_from(&self.tag),
+                CorrectionField::Colour if !speech => latest.set_colour(self.colour()?),
+                _ => return None,
+            }
+        }
+        Some(latest)
     }
 
     /// Whether the fields are complete and have a supported classification.
