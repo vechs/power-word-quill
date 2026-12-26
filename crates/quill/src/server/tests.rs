@@ -236,3 +236,18 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert_eq!(engine.api.get::<Remote>(&path)?.version, 6);
     Ok(())
 }
+
+#[test]
+fn live_server_credentials_are_scoped_to_origin_and_login_generation() {
+    let url = "https://quill.example.org";
+    let stop = Arc::default();
+    let session = Api::new(url, "ab".repeat(32), Arc::clone(&stop)).expect("synthetic token");
+    let notebook = session.clone();
+    assert!(Arc::ptr_eq(&session.token, &notebook.token));
+    assert!(notebook.active_for(url, &stop));
+    assert!(!notebook.active_for("https://other.example.org", &stop));
+    assert!(!notebook.active_for(url, &Arc::default()));
+    stop.store(true, Ordering::Release);
+    assert!(!notebook.active_for(url, &stop));
+    assert!(notebook.request("account").is_err());
+}

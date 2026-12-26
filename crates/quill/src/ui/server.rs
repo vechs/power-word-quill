@@ -26,7 +26,7 @@ enum Login {
     Qr,
     Scan(signin::DesktopRequest),
     Clipboard(String),
-    Resume(String),
+    Resume(Api),
 }
 
 fn initials(username: &str) -> String {
@@ -55,7 +55,7 @@ fn initials(username: &str) -> String {
 struct Choices {
     username: String,
     url: String,
-    token: String,
+    api: Api,
     workspaces: Vec<Workspace>,
 }
 
@@ -75,6 +75,7 @@ pub(super) struct Panel {
     busy: bool,
     next: Instant,
     engine: Option<Engine>,
+    client: Option<Api>,
     review: Option<Box<Review>>,
     status: &'static str,
     stop: Arc<AtomicBool>,
@@ -104,6 +105,7 @@ impl Panel {
             busy: false,
             next: Instant::now(),
             engine: None,
+            client: None,
             review: None,
             status: "",
             stop: Arc::default(),
@@ -190,6 +192,13 @@ impl Panel {
 
 impl Desktop {
     pub(super) fn resume_server(&mut self, cx: &Context<Self>) {
+        self.restore_server(false, cx);
+    }
+
+    fn restore_server(&mut self, interactive: bool, cx: &Context<Self>) {
+        if self.server.busy {
+            return;
+        }
         let Some(saved) = config_file()
             .and_then(|path| store::read::<Saved>(&path))
             .ok()
@@ -217,30 +226,51 @@ impl Desktop {
         self.server.account = Some(url.clone());
         self.server.busy = true;
         self.server.status = "Waiting for the keyring…";
-        let job = cx.read_credentials(&crate::server::credential(&url));
+        let key = crate::server::credential(&url);
+        let existing = self.server.client_for(&url, &self.server.stop);
+        let prompt = interactive || !cfg!(target_os = "macos");
+        let read = (existing.is_none() && prompt).then(|| cx.read_credentials(&key));
+        #[cfg(target_os = "macos")]
+        let silent = (existing.is_none() && !prompt).then(|| {
+            self.runtime
+                .spawn_blocking(move || crate::server::keychain::silent_read(&key))
+        });
         let stop = Arc::clone(&self.server.stop);
         cx.spawn(async move |this, cx| {
-            let token = job
-                .await
-                .ok()
-                .flatten()
-                .and_then(|(_, bytes)| String::from_utf8(bytes).ok());
+            let api = if let Some(api) = existing {
+                Some(api)
+            } else {
+                let bytes = match read {
+                    Some(job) => job.await.ok().flatten().map(|(_, bytes)| bytes),
+                    #[cfg(target_os = "macos")]
+                    None => match silent {
+                        Some(task) => task.await.ok().flatten(),
+                        None => None,
+                    },
+                    #[cfg(not(target_os = "macos"))]
+                    None => None,
+                };
+                bytes
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .and_then(|token| Api::new(&url, token, Arc::clone(&stop)))
+            };
             let _ = this.update(cx, |v, cx| {
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
                 v.server.busy = false;
-                if let Some(token) = token {
+                if let Some(api) = api {
+                    v.server.client = Some(api.clone());
                     if let Some(profile) = v.server.profile.clone() {
                         if profile.workspace.username.is_empty() {
                             // Profiles saved before initials were available need a fresh account name.
                             let stop = Arc::clone(&v.server.stop);
                             let runtime = v.runtime.clone();
-                            let api = Api::new(&profile.url, token.clone(), Arc::clone(&stop));
+                            let api = api.clone();
                             cx.spawn(async move |this, cx| {
                                 let name = runtime
                                     .spawn_blocking(move || {
-                                        api?.get::<serde_json::Value>("account").ok()?["username"]
+                                        api.get::<serde_json::Value>("account").ok()?["username"]
                                             .as_str()
                                             .map(str::to_owned)
                                     })
@@ -260,9 +290,9 @@ impl Desktop {
                             })
                             .detach();
                         }
-                        v.start_server(profile, token, cx);
+                        v.start_server(profile, api, cx);
                     } else {
-                        v.load_server_account(url, Login::Resume(token), cx);
+                        v.load_server_account(url, Login::Resume(api), cx);
                     }
                 } else {
                     v.server.status = "Unlock your desktop keyring and try again.";
@@ -359,20 +389,25 @@ impl Desktop {
             let cancel = Arc::clone(&stop);
             let base = url.clone();
             let job = runtime.spawn_blocking(move || {
-                let token = match method? {
-                    Login::Resume(token) | Login::Clipboard(token) => token,
-                    Login::Password(user, password) => {
-                        signin::password(&base, &user, &password).ok()?
+                let api = match method? {
+                    Login::Resume(api) => api,
+                    method => {
+                        let token = match method {
+                            Login::Clipboard(token) => token,
+                            Login::Password(user, password) => {
+                                signin::password(&base, &user, &password).ok()?
+                            }
+                            Login::Browser(browser) => browser.wait(&cancel).ok()?,
+                            Login::Scan(request) => request.wait(&cancel).ok()?,
+                            Login::Qr | Login::Resume(_) => return None,
+                        };
+                        Api::new(&base, token, Arc::clone(&cancel))?
                     }
-                    Login::Browser(browser) => browser.wait(&cancel).ok()?,
-                    Login::Scan(request) => request.wait(&cancel).ok()?,
-                    Login::Qr => return None,
                 };
-                let api = Api::new(&base, token.clone(), Arc::clone(&cancel));
-                let choices = api.as_ref().and_then(|api| api.workspaces().ok());
+                let choices = api.workspaces().ok();
                 if choices.is_none() || cancel.load(Ordering::Acquire) {
                     if fresh {
-                        let _ = signin::logout(&base, &token);
+                        let _ = api.revoke();
                     }
                     return None;
                 }
@@ -382,21 +417,21 @@ impl Desktop {
                     .find(|w| !w.username.is_empty())
                     .map(|w| w.username.clone())
                     .or_else(|| {
-                        let account = api?.get::<serde_json::Value>("account").ok()?;
+                        let account = api.get::<serde_json::Value>("account").ok()?;
                         account["username"].as_str().map(str::to_owned)
                     })
                     .unwrap_or_default();
                 Some(Choices {
                     username,
                     url: base,
-                    token,
+                    api,
                     workspaces,
                 })
             });
             let result = job.await.ok().flatten();
             if stop.load(Ordering::Acquire) {
                 if fresh && let Some(c) = result {
-                    runtime.spawn_blocking(move || signin::logout(&c.url, &c.token));
+                    runtime.spawn_blocking(move || c.api.revoke());
                 }
                 return;
             }
@@ -427,7 +462,7 @@ impl Desktop {
         self.server.busy = true;
         self.server.status = "Waiting for the keyring…";
         let key = crate::server::credential(&choices.url);
-        let job = cx.write_credentials(&key, "PWQ Server", choices.token.as_bytes());
+        let job = cx.write_credentials(&key, "PWQ Server", choices.api.credential_bytes());
         cx.spawn(async move |this, cx| {
             let saved = job.await.is_ok();
             let _ = this.update(cx, |v, cx| {
@@ -446,6 +481,7 @@ impl Desktop {
                     )
                     .is_some()
                 {
+                    v.server.client = Some(choices.api.clone());
                     v.server.account = Some(choices.url.clone());
                     v.server.confirm = None;
                     v.server.choices = Some(choices);
@@ -455,8 +491,7 @@ impl Desktop {
                         cx.delete_credentials(&key).detach();
                     }
                     if fresh {
-                        v.runtime
-                            .spawn_blocking(move || signin::logout(&choices.url, &choices.token));
+                        v.runtime.spawn_blocking(move || choices.api.revoke());
                     }
                     v.server.status = "Unlock your desktop keyring and try again.";
                 }
@@ -499,14 +534,13 @@ impl Desktop {
             .is_some()
             && let Some(choices) = self.server.choices.take()
         {
-            self.start_server(profile, choices.token, cx);
+            self.start_server(profile, choices.api, cx);
         }
         cx.notify();
     }
 
-    fn start_server(&mut self, profile: Profile, token: String, cx: &mut Context<Self>) {
-        self.server.engine = Api::new(&profile.url, token, Arc::clone(&self.server.stop))
-            .and_then(|api| Engine::new(profile.clone(), api).ok());
+    fn start_server(&mut self, profile: Profile, api: Api, cx: &mut Context<Self>) {
+        self.server.engine = Engine::new(profile.clone(), api).ok();
         self.server.profile = Some(profile);
         self.server.status = "Connecting…";
         if self.server.engine.is_none() {
@@ -525,7 +559,10 @@ impl Desktop {
             return;
         };
         let key = crate::server::credential(&url);
-        let read = cx.read_credentials(&key);
+        let client = self.server.client_for(&url, &self.server.stop);
+        // A user-initiated logout may still need the saved credential if the
+        // OS refused automatic access on launch. Never re-read a live session.
+        let read = client.is_none().then(|| cx.read_credentials(&key));
         let runtime = self.runtime.clone();
         let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
         self.server = Panel::new(cx);
@@ -533,8 +570,10 @@ impl Desktop {
         self.result(result, cx);
         self.server.busy = true;
         cx.spawn(async move |this, cx| {
-            let credential = read.await.ok().flatten();
-            if let Some((_, bytes)) = credential
+            if let Some(api) = client {
+                runtime.spawn_blocking(move || api.revoke());
+            } else if let Some(read) = read
+                && let Some((_, bytes)) = read.await.ok().flatten()
                 && let Ok(token) = String::from_utf8(bytes)
             {
                 runtime.spawn_blocking(move || signin::logout(&url, &token));
@@ -689,6 +728,12 @@ impl Desktop {
                     button("server-logout", tr("Sign out"))
                         .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
                 );
+            if panel.client.is_none() && !panel.busy {
+                group = group.child(
+                    button("retry-publishing-login", tr("Recheck"))
+                        .on_click(cx.listener(|v, _, _, cx| v.restore_server(true, cx))),
+                );
+            }
             if let Some(review) = &panel.review {
                 if self.live.is_some() {
                     return group.child(label(tr("Stop recording before reviewing edits.")));
@@ -777,7 +822,7 @@ impl Desktop {
             let Some(choices) = &panel.choices else {
                 return group.child(
                     button("retry-login", tr("Recheck"))
-                        .on_click(cx.listener(|v, _, _, cx| v.resume_server(cx))),
+                        .on_click(cx.listener(|v, _, _, cx| v.restore_server(true, cx))),
                 );
             };
             if !choices.workspaces.iter().any(|w| {
@@ -906,6 +951,13 @@ impl Desktop {
 }
 
 impl Panel {
+    pub(super) fn client_for(&self, url: &str, stop: &Arc<AtomicBool>) -> Option<Api> {
+        self.client
+            .as_ref()
+            .filter(|api| api.active_for(url, stop))
+            .cloned()
+    }
+
     // Reading campaign materials is independent of becoming its publisher.
     pub(super) fn material_options(&self) -> &[Workspace] {
         self.choices
@@ -936,6 +988,7 @@ impl Panel {
                 })?,
             )
         };
+        self.client_for(url, &self.stop)?;
         Some((url, workspace, Arc::clone(&self.stop)))
     }
 }

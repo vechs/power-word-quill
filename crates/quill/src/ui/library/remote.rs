@@ -147,11 +147,9 @@ pub(super) struct Remote {
     request: Uuid,
     pub writing: bool,
     pub next: Instant,
-    api: Option<Arc<Api>>,
 }
 
 struct Delivery {
-    api: Arc<Api>,
     action: Action,
     ok: bool,
     data: Option<Snapshot>,
@@ -277,7 +275,6 @@ impl Desktop {
                 busy: false,
                 request: Uuid::nil(),
                 writing: false,
-                api: None,
             });
         }
         if remote
@@ -301,30 +298,18 @@ impl Desktop {
         else {
             return;
         };
+        let Some(api) = self.server.client_for(&target.url, &target.stop) else {
+            return;
+        };
         let request = Uuid::new_v4();
         remote.request = request;
         remote.writing = matches!(action, Action::Save(..));
         remote.busy = true;
-        let client = remote.api.clone();
-        let credential = client
-            .is_none()
-            .then(|| cx.read_credentials(&crate::server::credential(&target.url)));
         let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
-            let api = match credential {
-                Some(read) => read
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|(_, bytes)| String::from_utf8(bytes).ok())
-                    .and_then(|token| Api::new(&target.url, token, Arc::clone(&target.stop)))
-                    .map(Arc::new),
-                None => client,
-            };
             let work = target.clone();
             let delivery = runtime
                 .spawn_blocking(move || {
-                    let api = api?;
                     let result = action.run(&api, &work);
                     let data = if matches!(action, Action::Image(..)) && result.is_ok() {
                         None
@@ -343,7 +328,6 @@ impl Desktop {
                         .and_then(|s| s.as_deref())
                         .and_then(decode_image);
                     Some(Delivery {
-                        api,
                         action,
                         ok: result.is_ok(),
                         data,
@@ -387,7 +371,6 @@ impl Desktop {
         }));
         cx.notify();
         let Some(Delivery {
-            api,
             action,
             ok,
             data,
@@ -405,7 +388,6 @@ impl Desktop {
             m.image = None;
             return;
         };
-        remote.api = Some(api);
         if let Action::Image(id, version) = action
             && ok
         {

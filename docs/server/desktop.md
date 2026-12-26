@@ -41,3 +41,9 @@ PWQ_TEST_WORKSPACE="<workspace UUID>" \
 PWQ_TEST_TOKEN_FILE="/path/to/private/token-file" \
 cargo test --locked -p power-word-quill hosted_sync_roundtrip -- --ignored
 ```
+
+## Returning to a saved login
+
+PWQ stores the device token in the operating system keyring. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation.
+
+On macOS, startup requests a non-interactive Keychain read. If the item needs your approval, open **Settings → Connected Devices → Recheck**. Your link stays saved while access is unavailable. If you recognise the signed PWQ app and the server item, macOS can remember your choice with [Always Allow](https://support.apple.com/guide/mac-help/kychn002/mac). Keep access limited to the app. A locked keychain, a changed signing identity or a revoked token can still require attention. For local builds, [reuse the same signing identity](../development/signing.md).

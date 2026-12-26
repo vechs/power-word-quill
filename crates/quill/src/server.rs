@@ -21,6 +21,8 @@ use std::{
 use uuid::Uuid;
 
 mod audio;
+#[cfg(target_os = "macos")]
+pub(crate) mod keychain;
 mod review;
 pub(crate) use review::Review;
 
@@ -74,10 +76,13 @@ pub(crate) fn credential(url: &str) -> String {
     format!("powerwordquill://server/{}", digest(url.as_bytes()))
 }
 
+// Clones share the in-memory device credential and its revocation flag. Do
+// not derive Debug or Serialize, or make another keyring request per view.
+#[derive(Clone)]
 pub(crate) struct Api {
     agent: ureq::Agent,
     url: String,
-    token: String,
+    token: Arc<str>,
     stop: Arc<AtomicBool>,
 }
 
@@ -93,7 +98,7 @@ impl Api {
         }
         Some(Self {
             url: origin(url)?,
-            token,
+            token: token.into(),
             stop,
             agent: ureq::Agent::config_builder()
                 .max_redirects(0)
@@ -101,6 +106,18 @@ impl Api {
                 .build()
                 .new_agent(),
         })
+    }
+
+    pub(crate) fn active_for(&self, url: &str, stop: &Arc<AtomicBool>) -> bool {
+        self.url == url && Arc::ptr_eq(&self.stop, stop) && !stop.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn credential_bytes(&self) -> &[u8] {
+        self.token.as_bytes()
+    }
+
+    pub(crate) fn revoke(&self) -> io::Result<()> {
+        quill_sync::signin::logout(&self.url, &self.token)
     }
 
     fn request(&self, path: &str) -> io::Result<String> {

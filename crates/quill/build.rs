@@ -102,6 +102,7 @@ fn mac_capture() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo must set OUT_DIR"));
     let sources = [
         "../../platform/macos/MacCapture.swift",
+        "../../platform/macos/ServerKeychain.swift",
         "../../platform/macos/AudioNormalizer.swift",
         "../../platform/macos/DiscordCaptureSource.swift",
     ];
