@@ -397,7 +397,6 @@ impl Desktop {
                             Source::Line { .. }
                                 | Source::Material {
                                     key: (false, _),
-                                    comment: None,
                                     ..
                                 }
                         ) || matches!(&record.source, Source::Reference(citation) if self.reference_linkable(citation));

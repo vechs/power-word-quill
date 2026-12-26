@@ -12,6 +12,7 @@ enum Anchor {
     Entry(Uuid, Uuid),
     Audio(Uuid, Uuid, u64),
     Private(Uuid, bool),
+    Comment(Uuid, bool, Uuid),
     Reference(Uuid, usize),
 }
 
@@ -32,6 +33,12 @@ impl Link {
                 format!("{base}/session/{session}/audio/{source}/{ms}")
             }
             Anchor::Reference(doc, index) => format!("{base}/reference/{doc}/section/{index}"),
+            Anchor::Comment(id, knowledge, comment) => {
+                format!(
+                    "{base}/{}/{id}/comment/{comment}",
+                    if knowledge { "claim" } else { "note" }
+                )
+            }
             Anchor::Private(id, knowledge) => {
                 format!("{base}/{}/{id}", if knowledge { "claim" } else { "note" })
             }
@@ -55,6 +62,8 @@ impl Link {
             ["reference", doc, "section", index] => {
                 Anchor::Reference(id(doc)?, index.parse().ok()?)
             }
+            ["claim", e, "comment", c] => Anchor::Comment(id(e)?, true, id(c)?),
+            ["note", e, "comment", c] => Anchor::Comment(id(e)?, false, id(c)?),
             ["claim", e] => Anchor::Private(id(e)?, true),
             ["note", e] => Anchor::Private(id(e)?, false),
             _ => return None,
@@ -174,11 +183,36 @@ impl Desktop {
         }
     }
 
+    pub(in crate::ui::library) fn copy_comment_link(
+        &mut self,
+        key: Key,
+        comment: Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active == self.materials.campaign
+            && !self.materials.failed
+            && !key.0
+            && self.discussion_key(key) == Some(key)
+            && self.materials.local_comment_page(key, comment).is_some()
+            && let Some(Anchor::Private(id, knowledge)) =
+                private_anchor(&self.materials.book.items, key.1)
+        {
+            self.copy_anchor(Anchor::Comment(id, knowledge, comment), cx);
+        } else {
+            self.inform(tr("Source unavailable"), cx);
+        }
+    }
+
     pub(super) fn copy_result_link(&mut self, hit: Hit, cx: &mut Context<Self>) {
         match self.result_source(hit) {
             Some(Source::Line { session, id, .. }) => {
                 self.copy_anchor(Anchor::Entry(session, id), cx)
             }
+            Some(Source::Material {
+                key,
+                comment: Some((id, _)),
+                ..
+            }) => self.copy_comment_link(key, id, cx),
             Some(Source::Reference(citation)) => self.copy_reference_link(&citation, cx),
             Some(Source::Material {
                 key: (false, id),
@@ -318,21 +352,38 @@ impl Desktop {
             self.knowledge_references();
             return self.show_reference(&target, cx);
         }
-        if let Anchor::Private(id, knowledge) = link.anchor {
+        if let Anchor::Private(id, knowledge) | Anchor::Comment(id, knowledge, _) = link.anchor {
             let key = (false, id);
             if !self.prepare_local_book(cx)
-                || private_anchor(&self.materials.book.items, id) != Some(link.anchor)
+                || private_anchor(&self.materials.book.items, id)
+                    != Some(Anchor::Private(id, knowledge))
             {
                 return false;
             }
+            let comment = if let Anchor::Comment(_, _, comment) = link.anchor {
+                // Never follow a server twin of the private discussion.
+                if self.discussion_key(key) != Some(key) {
+                    return false;
+                }
+                let Some(page) = self.materials.local_comment_page(key, comment) else {
+                    return false;
+                };
+                Some((page, comment))
+            } else {
+                None
+            };
             if knowledge {
-                self.materials.journal.sources = true;
+                self.materials.journal.sources = comment.is_none();
                 self.knowledge_read(key, cx);
                 self.open_knowledge(cx);
             } else {
                 self.materials.filters[0] = Filter::default();
                 self.select_material(0, key, cx);
                 self.open_notebook(cx);
+            }
+            if let Some((page, comment)) = comment {
+                self.show_discussion(key, page, cx);
+                self.materials.discussion.highlight = Some(comment);
             }
             return true;
         }
@@ -434,6 +485,8 @@ mod tests {
             Anchor::Audio(session, id, 14560),
             Anchor::Private(id, true),
             Anchor::Private(id, false),
+            Anchor::Comment(id, false, session),
+            Anchor::Comment(id, true, session),
             Anchor::Reference(id, 0),
             Anchor::Reference(id, 47),
         ] {

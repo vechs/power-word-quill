@@ -77,6 +77,19 @@ impl Cursor {
 }
 
 impl Materials {
+    // Page boundaries may move. Resolve the comment again in the same
+    // private thread and reject missing or duplicate identities.
+    pub(super) fn local_comment_page(&self, key: Key, comment: Uuid) -> Option<usize> {
+        if key.0 || comment.is_nil() {
+            return None;
+        }
+        let mut matches = self
+            .visible_comments(key)
+            .filter(|(id, _, _)| *id == comment);
+        let (_, page, _) = matches.next()?;
+        matches.next().is_none().then_some(page)
+    }
+
     pub(super) fn visible_comments(&self, key: Key) -> impl Iterator<Item = (Uuid, usize, &str)> {
         let panel = &self.discussion;
         let local = !key.0;
@@ -722,6 +735,15 @@ impl Desktop {
                 })
                 .unwrap_or_default();
             let mut meta = row().child(label(format!("#{} · {author} · {date}", c.seq)));
+            if !key.0 && !c.id.is_nil() {
+                let comment = c.id;
+                meta = meta.child(
+                    tool_button(("copy-comment-link", c.seq), "link.svg", tr("Copy link"))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.copy_comment_link(key, comment, cx);
+                        })),
+                );
+            }
             if key.0 && c.unread {
                 meta = meta.child(
                     label(if c.mentioned {
@@ -875,6 +897,19 @@ mod tests {
             Some((Uuid::from_u128(PAGE as u128), PAGE, "Ferry"))
         );
         assert!(m.visible_comments((true, local)).next().is_none());
+        let comment = Uuid::from_u128(PAGE as u128);
+        assert_eq!(m.local_comment_page((false, local), comment), Some(PAGE));
+        assert!(m.local_comment_page((true, local), comment).is_none());
+        assert!(m.local_comment_page((false, local), Uuid::nil()).is_none());
+        assert!(
+            m.local_comment_page((false, Uuid::new_v4()), comment)
+                .is_none()
+        );
+        let comments = &mut m.book.discussions.get_mut(&local).expect("thread").comments;
+        comments.swap(0, PAGE);
+        assert_eq!(m.local_comment_page((false, local), comment), Some(0));
+        m.book.discussions.get_mut(&local).expect("thread").comments[1].id = comment;
+        assert!(m.local_comment_page((false, local), comment).is_none());
     }
 
     #[test]
