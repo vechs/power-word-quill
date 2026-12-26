@@ -1602,5 +1602,7 @@
   "Local start · YYYY-MM-DD HH:MM": "현지 시작 시간 · YYYY-MM-DD HH:MM",
   "Enter an unambiguous local date and time in YYYY-MM-DD HH:MM format.": "현지 날짜와 시간을 YYYY-MM-DD HH:MM 형식으로 명확히 입력하세요.",
   "Not enough free space to finish importing this recording.": "녹음을 가져올 여유 공간이 부족합니다.",
-  "Your ignore settings keep the shared mix as audio only.": "무시 설정에 따라 공용 믹스는 오디오로만 저장됩니다."
+  "Your ignore settings keep the shared mix as audio only.": "무시 설정에 따라 공용 믹스는 오디오로만 저장됩니다.",
+  "Confirm and clear discussion": "확인하고 토론 지우기",
+  "Remove this entry, its comments and reactions permanently?": "이 항목과 댓글, 반응을 영구 삭제할까요?"
 }

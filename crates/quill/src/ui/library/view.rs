@@ -464,7 +464,7 @@ impl Desktop {
                                 .filter(|v| v.version == version)
                                 .cloned()
                             {
-                                app.materials.share = Some(v);
+                                app.materials.begin_share(v);
                                 app.materials.confirm = None;
                                 cx.notify();
                             }
@@ -572,7 +572,8 @@ impl Desktop {
                                 tr("Changing the audience removes all comments and reactions.")
                             )
                         } else {
-                            tr("Permanently remove this material?").to_owned()
+                            tr("Remove this entry, its comments and reactions permanently?")
+                                .to_owned()
                         })
                         .whitespace_normal(),
                     )
@@ -937,7 +938,7 @@ impl Desktop {
             footer = footer.child(primary("material-review", tr("Review update")).on_click(
                 cx.listener(|app, _, _, cx| {
                     if let Some(item) = app.materials.current(cx).filter(Material::valid) {
-                        app.materials.share = Some(item);
+                        app.materials.begin_share(item);
                     } else {
                         app.error = Some(
                             tr("Enter a short title and text. Use YYYY-MM-DD for an optional date.")
@@ -1114,6 +1115,7 @@ impl Desktop {
                     move |app, _, _, cx| {
                         if let Some(share) = &mut app.materials.share {
                             share.set_audience(a);
+                            app.materials.audience_confirmation = None;
                             cx.notify();
                         }
                     },
@@ -1138,6 +1140,7 @@ impl Desktop {
                             .on_click(cx.listener(
                                 move |app, _, _, cx| {
                                     if let Some(share) = &mut app.materials.share {
+                                        app.materials.audience_confirmation = None;
                                         if share.recipients.contains(&id) {
                                             share.recipients.retain(|&v| v != id);
                                         } else {
@@ -1151,33 +1154,68 @@ impl Desktop {
                 ),
             );
         }
-        if item.author.is_some()
-            && let Some(saved) = data.items.iter().find(|v| v.id == item.id)
-            && (saved.visibility != audience
-                || saved.recipients.iter().collect::<BTreeSet<_>>()
-                    != item.recipients.iter().collect::<BTreeSet<_>>())
-        {
+        let change = item.audience_change(data);
+        let confirming = change.is_some() && change == self.materials.audience_confirmation;
+        if change.is_some() {
             page = page.child(
                 label(tr(
                     "Changing the audience removes all comments and reactions.",
                 ))
+                .whitespace_normal()
                 .text_color(color(DANGER)),
             );
         }
+        let save = if confirming {
+            tr("Confirm and clear discussion")
+        } else {
+            tr("Save to server")
+        };
         let eligible = audience != Audience::Selected || !item.recipients.is_empty();
         page.child(label(data.audience(item)))
             .child(row().child(cancel).when(eligible && !remote.busy, |r| {
                 r.child(
-                    primary("publish-material", tr("Save to server")).on_click(cx.listener(
-                        |app, _, _, cx| {
-                            if let Some(item) = app.materials.share.clone() {
-                                // Stable IDs and base zero make a lost delivery acknowledgement safe to retry.
-                                let gm = app.materials.server().is_some_and(Snapshot::gm);
-                                app.request_materials(Action::Save(Box::new(item), gm), cx);
-                                cx.notify();
-                            }
+                    primary(
+                        if confirming {
+                            "publish-clear-discussion"
+                        } else {
+                            "publish-material"
                         },
-                    )),
+                        save,
+                    )
+                    .when(confirming, |b| b.bg(color(DANGER)))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(item) = app.materials.share.clone() {
+                            let Some(snapshot) = app.materials.server() else {
+                                return;
+                            };
+                            if !snapshot.may_edit(&item)
+                                || item.author.is_some()
+                                    && !snapshot.items.iter().any(|v| {
+                                        v.id == item.id
+                                            && v.version == item.version
+                                            && v.author == item.author
+                                    })
+                            {
+                                return;
+                            }
+                            let current = item.audience_change(snapshot);
+                            if current != change {
+                                return;
+                            }
+                            if current.is_some()
+                                && (!confirming || current != app.materials.audience_confirmation)
+                            {
+                                app.materials.audience_confirmation = current;
+                                cx.notify();
+                                return;
+                            }
+                            app.materials.audience_confirmation = None;
+                            // Stable IDs and base zero make a lost delivery acknowledgement safe to retry.
+                            let gm = app.materials.server().is_some_and(Snapshot::gm);
+                            app.request_materials(Action::Save(Box::new(item), gm), cx);
+                            cx.notify();
+                        }
+                    })),
                 )
             }))
     }

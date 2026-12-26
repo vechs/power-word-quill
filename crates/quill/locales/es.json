@@ -1602,5 +1602,7 @@
   "Local start · YYYY-MM-DD HH:MM": "Inicio local · YYYY-MM-DD HH:MM",
   "Enter an unambiguous local date and time in YYYY-MM-DD HH:MM format.": "Introduce una fecha y hora local inequívocas en formato YYYY-MM-DD HH:MM.",
   "Not enough free space to finish importing this recording.": "No hay espacio suficiente para terminar de importar esta grabación.",
-  "Your ignore settings keep the shared mix as audio only.": "La configuración de exclusión conserva la mezcla sin transcripción."
+  "Your ignore settings keep the shared mix as audio only.": "La configuración de exclusión conserva la mezcla sin transcripción.",
+  "Confirm and clear discussion": "Confirmar y borrar la conversación",
+  "Remove this entry, its comments and reactions permanently?": "¿Eliminar definitivamente esta entrada, sus comentarios y reacciones?"
 }

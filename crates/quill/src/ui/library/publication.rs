@@ -3,6 +3,36 @@
 use super::*;
 use view::{row, stack};
 
+/// An acknowledgement applies only to one exact revision and set of readers.
+#[derive(PartialEq, Eq)]
+pub(super) struct AudienceChange {
+    id: Uuid,
+    author: Uuid,
+    version: u64,
+    audience: Audience,
+    recipients: BTreeSet<Uuid>,
+}
+
+impl Material {
+    pub(super) fn audience_change(&self, data: &Snapshot) -> Option<AudienceChange> {
+        let author = self.author?;
+        let saved = data
+            .items
+            .iter()
+            .find(|v| v.id == self.id && v.version == self.version && v.author == Some(author))?;
+        let recipients: BTreeSet<_> = self.recipients.iter().copied().collect();
+        (saved.visibility != self.visibility
+            || saved.recipients.iter().copied().collect::<BTreeSet<_>>() != recipients)
+            .then_some(AudienceChange {
+                id: self.id,
+                version: self.version,
+                author,
+                audience: self.visibility,
+                recipients,
+            })
+    }
+}
+
 impl Material {
     pub(super) fn changes_from(&self, saved: &Self) -> Vec<&'static str> {
         let mut fields = vec![];
@@ -117,7 +147,7 @@ impl Desktop {
                                 m.find((false, id)).and_then(|v| v.staged_update(data))
                             && update.version == version
                         {
-                            m.share = Some(update);
+                            m.begin_share(update);
                             m.confirm = None;
                             cx.notify();
                         }
@@ -168,6 +198,29 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn audience_acknowledgement_requires_the_exact_recipient_set_and_revision() {
+        let user = Uuid::new_v4();
+        let mut item = Material::new(Kind::Note, "Letter".into(), "Hello".into());
+        item.author = Some(user);
+        item.visibility = Audience::Selected;
+        item.recipients = vec![Uuid::new_v4(), Uuid::new_v4()];
+        let mut data = Snapshot::for_test(user, "gm", vec![item.clone()]);
+        item.recipients.reverse();
+        assert!(item.audience_change(&data).is_none());
+        item.recipients.pop();
+        let confirmation = item.audience_change(&data);
+        assert!(confirmation.is_some());
+        item.recipients.push(Uuid::new_v4());
+        assert!(item.audience_change(&data) != confirmation);
+        item.recipients.pop();
+        item.version += 1;
+        data.items[0].version = item.version;
+        assert!(item.audience_change(&data) != confirmation);
+        item.author = None;
+        assert!(item.audience_change(&data).is_none());
+    }
+
     #[test]
     fn update_is_author_bound_and_preserves_the_server_audience_and_secrets() {
         let user = Uuid::new_v4();

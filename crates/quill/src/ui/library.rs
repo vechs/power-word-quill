@@ -62,6 +62,7 @@ pub(super) struct Materials {
     filters: [Filter; 2],
     edit: Option<Editor>,
     share: Option<Material>,
+    audience_confirmation: Option<publication::AudienceChange>,
     tool_access_panel: Option<Uuid>,
     secret_confirmation: Option<(Key, u64, Uuid)>,
     confirm: Option<(Key, u64, bool)>,
@@ -84,6 +85,11 @@ impl Materials {
             self.edit = None;
         }
         self.confirm = None;
+    }
+
+    fn begin_share(&mut self, proposal: Material) {
+        self.audience_confirmation = None;
+        self.share = Some(proposal);
     }
 
     fn server(&self) -> Option<&Snapshot> {

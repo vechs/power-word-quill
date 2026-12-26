@@ -1602,5 +1602,7 @@
   "Local start · YYYY-MM-DD HH:MM": "現地の開始時刻 · YYYY-MM-DD HH:MM",
   "Enter an unambiguous local date and time in YYYY-MM-DD HH:MM format.": "現地の日時を YYYY-MM-DD HH:MM 形式で一意に指定してください。",
   "Not enough free space to finish importing this recording.": "録音を読み込むための空き容量が不足しています。",
-  "Your ignore settings keep the shared mix as audio only.": "除外設定により共通ミックスは音声のみ保存されます。"
+  "Your ignore settings keep the shared mix as audio only.": "除外設定により共通ミックスは音声のみ保存されます。",
+  "Confirm and clear discussion": "確認して議論を削除",
+  "Remove this entry, its comments and reactions permanently?": "この項目とコメント、リアクションを完全に削除しますか？"
 }

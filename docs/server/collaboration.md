@@ -67,7 +67,7 @@ When signed in, comments and reactions go to the server. On desktop, a private e
 
 !!! warning "Changing readers clears the discussion"
 
-    Changing the audience or the set of selected recipients clears all comments and reactions on that copy. This also applies when you stop sharing with others. Editing only the text keeps the discussion. If the server copy changes while you are writing, refresh and check the recipients before posting again.
+    Changing the audience or the set of selected recipients clears all comments and reactions on that copy. On desktop, review the names and select **Confirm and clear discussion** after **Save to server**. Choose **Back** to cancel. This also applies when you stop sharing with others. Editing only the text keeps the discussion. If the server copy changes while you are writing, refresh and check the recipients before posting again.
 
 ## Private notes and shared evidence in the browser
 
