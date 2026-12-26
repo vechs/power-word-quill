@@ -217,4 +217,81 @@ mod tests {
         assert!(rx.try_recv().is_err() && pending.file.is_none());
         Ok(())
     }
+
+    #[test]
+    fn twelve_hour_backlog_bursts_retain_pause_offsets_and_speaker_evidence() -> io::Result<()> {
+        // Exercise the bounded live queue at every synthetic checkpoint
+        // without opening Whisper, starting a capture or waiting in real time.
+        let dir = tempfile::tempdir()?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(16);
+        let (events, mut status) = tokio::sync::mpsc::unbounded_channel();
+        let mut pending = Backlog::default();
+        let id = uuid::Uuid::new_v4();
+        for checkpoint in 1..=144 {
+            let boundary = f64::from(checkpoint) * 300.;
+            let paused = |n| 7. * f64::from(checkpoint - i32::from(n < 16));
+            for n in 0..32 {
+                let source = if n % 2 == 0 {
+                    Source::Discord
+                } else {
+                    Source::Microphone
+                };
+                let compact = boundary + f64::from(n - 16);
+                let time = compact + paused(n);
+                let packet = SpeechPacket {
+                    metadata: Metadata {
+                        time,
+                        voiced_at: time + 0.125,
+                        speaker: "Group".to_owned(),
+                        speaker_counts: [("Robin".to_owned(), 1600), ("Taylor".to_owned(), 800)]
+                            .into(),
+                    },
+                    samples: vec![n as f32 / 32.; 3200],
+                };
+                pending.submit(
+                    Some(&tx),
+                    &events,
+                    dir.path(),
+                    (source, packet, 100., paused(n)),
+                );
+            }
+            assert_eq!(pending.len(), 16);
+            assert!(pending.file.is_some());
+            let Event::Incident(marker) = status.try_recv().expect("overrun") else {
+                panic!("missing backlog marker")
+            };
+            assert_eq!(marker.offset, boundary);
+            assert!(matches!(status.try_recv(), Ok(Event::Status(_))));
+            assert!(status.try_recv().is_err());
+            for n in 0..32 {
+                let (source, packet, started, delay) = rx.try_recv().expect("queued burst");
+                assert_eq!(source.mic(), n % 2 != 0);
+                assert_eq!(delay, paused(n));
+                assert!(packet.samples.iter().all(|x| *x == n as f32 / 32.));
+                let (line, winner) = super::super::phrase_line(
+                    id,
+                    started,
+                    delay,
+                    &source,
+                    packet,
+                    "Fixture".into(),
+                    Vec::new(),
+                );
+                assert_eq!(winner.as_deref(), Some("Robin"));
+                assert_eq!(
+                    line.speaker_durations_ms.as_ref().expect("evidence")["Taylor"],
+                    50
+                );
+                let compact = boundary + f64::from(n - 16);
+                assert_eq!(line.time, 100. + compact + delay);
+                assert_eq!(
+                    line.recording_offset.unwrap_or(line.time - started),
+                    compact
+                );
+                pending.drain(&tx, false)?;
+            }
+            assert!(rx.try_recv().is_err() && pending.file.is_none() && pending.len() == 0);
+        }
+        Ok(())
+    }
 }

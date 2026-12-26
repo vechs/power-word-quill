@@ -635,14 +635,76 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "writes about 5.6 GB of synthetic audio"]
+    fn interrupted_mix_can_retry_without_changing_either_source() -> io::Result<()> {
+        struct FullDisk(usize);
+        impl Write for FullDisk {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(io::ErrorKind::StorageFull.into());
+                }
+                let n = self.0.min(bytes.len());
+                self.0 -= n;
+                Ok(n)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("recording.wav");
+        let mut recorder = Recorder::new(path.clone(), 0.)?;
+        recorder.ingest(&[0.5; 1600], true, 0.);
+        recorder.ingest(&[-0.25; 1600], false, 0.);
+        assert!(recorder.finish()?);
+        let [mic, remote] = track_paths(&path);
+        let before = (fs::read(&mic)?, fs::read(&remote)?);
+        let err = mix_pcm(&path, 0, 1600, FullDisk(501)).expect_err("partial output");
+        assert_eq!(err.kind(), io::ErrorKind::StorageFull);
+        let mut bytes = Vec::new();
+        mix_pcm(&path, 0, 1600, &mut bytes)?;
+        assert_eq!(bytes, 5734i16.to_le_bytes().repeat(1600));
+        assert_eq!(before, (fs::read(mic)?, fs::read(remote)?));
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs about 5.6 GB of temporary space for synthetic audio"]
     fn twelve_hour_dual_capture() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let path = root.path().join("recording.wav");
         let mut recorder = Recorder::new(path.clone(), 0.)?;
         const SECONDS: u64 = 12 * 3600 + 1;
+        let directory = root.path().join(DIRECTORY);
+        let started = std::time::Instant::now();
         for i in 0..SECONDS * 50 {
             let t = i as f64 / 50.;
+            if i > 0 && i % 15000 == 0 {
+                // The worker drains pending blocks at a pause and resumes
+                // on this same compacted clock. Verify each actual manifest.
+                recorder.flush(t + 2.5)?;
+                recorder.sync()?;
+                let manifest: Manifest =
+                    serde_json::from_reader(File::open(directory.join(MANIFEST))?)?;
+                manifest.validate()?;
+                assert_eq!(manifest.sealed, i / 15000);
+                assert_eq!(
+                    part(&directory, manifest.sealed - 1).metadata()?.len(),
+                    FRAMES * 4
+                );
+                assert!(pending(root.path()) && !recover(root.path())?);
+            }
+            // Both streams lose two seconds. Delayed buffers from that
+            // window must not alter samples that were already flushed.
+            match i % 15000 {
+                5000..5100 => continue,
+                5500 => {
+                    for mic in [true, false] {
+                        recorder.ingest(&[1.; 320], mic, t - 10.);
+                    }
+                }
+                _ => {}
+            }
             let marker = if i % 15000 == 0 { 0.5 } else { 0.125 };
             recorder.ingest(&[marker; 320], true, t);
             // Drop the remote stream for a second before each checkpoint.
@@ -654,7 +716,9 @@ mod tests {
                 recorder.flush(t)?;
             }
         }
+        let capture = started.elapsed();
         assert!(recorder.finish()?);
+        let joined = started.elapsed();
         assert!(!pending(root.path()) && !path.exists());
         let (mut pair, len) = open_tracks(&path)?.expect("source files");
         assert_eq!(len, SECONDS * 32_000);
@@ -665,20 +729,45 @@ mod tests {
                 input.read_exact(&mut data)?;
                 assert_eq!(data[..640], (level * 4).to_le_bytes().repeat(320));
                 assert_eq!(data[640..], level.to_le_bytes());
+                if part < 144 {
+                    let gap = part * FRAMES + 100 * u64::from(RATE);
+                    input.seek(SeekFrom::Start(44 + (gap - 1) * 2))?;
+                    let mut gap_data = vec![0; 64_004];
+                    input.read_exact(&mut gap_data)?;
+                    assert_eq!(gap_data[..2], level.to_le_bytes());
+                    assert!(gap_data[2..64_002].iter().all(|&byte| byte == 0));
+                    assert_eq!(gap_data[64_002..], level.to_le_bytes());
+                }
             }
             input.seek(SeekFrom::End(-2))?;
             let mut end = [0; 2];
             input.read_exact(&mut end)?;
             assert_eq!(end, level.to_le_bytes());
         }
+        // Render the same mix used by ZIP export into a separate folder.
+        // Seek it as a legacy standalone mono recording and compare every
+        // checkpoint against the on-demand mix.
+        let exported = tempfile::tempdir()?;
+        let mixed = exported.path().join("recording.wav");
+        crate::recording::mix_wav(&path, &mixed)?;
+        let (mut legacy, bytes) = crate::recording::open_mono(&mixed)?;
+        assert_eq!(bytes, len);
+        assert!(open_tracks(&mixed)?.is_none());
+        assert!(crate::recording::mix_wav(&path, &mixed).is_err());
         for part in 1..=144 {
             let mut mix = Vec::new();
             mix_pcm(&path, part * FRAMES - 1, 322, &mut mix)?;
             assert_eq!(mix[..2], 2867i16.to_le_bytes());
             assert_eq!(mix[2..642], 5734i16.to_le_bytes().repeat(320));
             assert_eq!(mix[642..], 1433i16.to_le_bytes());
+            legacy.seek(SeekFrom::Start(44 + (part * FRAMES - 1) * 2))?;
+            let mut encoded = [0; 644];
+            legacy.read_exact(&mut encoded)?;
+            assert_eq!(encoded.as_slice(), mix);
         }
         assert!(!path.exists() && !root.path().join(DIRECTORY).exists());
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
+        println!("Synthetic 12 h + 1 s | 144 checkpoints | capture {:.2?} | join {:.2?} | export and seek checks {:.2?}",capture,joined-capture,started.elapsed()-joined);
         Ok(())
     }
 }

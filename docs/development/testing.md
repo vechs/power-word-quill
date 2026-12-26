@@ -14,7 +14,22 @@ cargo test --locked --workspace
 
 The documentation check validates links in the workspace APIs. The standalone PipeWire reader is built separately on Linux.
 
-The default suites skip the disk-intensive 12-hour recording test and three integration tests that open local sockets. Run the accelerated recording check with `cargo test --locked -p quill_core twelve_hour_dual_capture -- --ignored` with at least 6 GB of temporary space. The synthetic run crosses 144 five-minute boundaries and simulates a one-second remote outage before each. It checks both tracks and the on-demand mix at every boundary, the final sample and cleanup. Separately run a physical overnight test for device reconnects, sleep, disk pressure, capture backlog, pause and resume. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
+The default suites skip the [disk-intensive recording test](#check-long-recordings) and three integration tests that open local sockets. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
+
+## Check long recordings
+
+Use at least 6 GB of free temporary space. These tests use generated samples and disposable files. They need no microphone, Discord session, model or changes to system settings.
+
+```sh
+cargo test --locked -p quill_core -- recording::segments::tests --include-ignored --nocapture --test-threads=1
+cargo test --locked -p power-word-quill -- media::backlog media::space media::tests::paused ui::shell::tests::elapsed media::deferred
+```
+
+The accelerated dual-input recording covers 12 hours and one second of audio. Each five-minute interval includes a two-second interruption on both inputs, late buffers from the gap and a one-second remote outage before the checkpoint. At each boundary the fixture drains settled audio on the compacted clock, validates the on-disk manifest and sealed segment length, and verifies that recovery leaves the active writer alone. It checks the joined sources, exact silent ranges, the last sample, a standalone WAV rendered by the ZIP mix routine and on-demand seeks across all 144 boundaries. Only the original two tracks should remain in the session folder. The printed durations measure test execution on this machine.
+
+The shorter tests simulate a full destination during a mix and retry from unchanged sources, exercise restart after partial publication, and check pause times and space reservations. A second simulated 12-hour timeline repeatedly fills the 16-phrase decoder channel. Each burst contains 32 alternating local and remote packets, with a seven-second pause halfway through. Check all 4,608 packets for speech order, speaker evidence, capture time, compacted offsets, backlog markers and removal of temporary spill files.
+
+Real-device overnight verification remains separate. With a disposable campaign and consent, test 12 hours or longer on each target and device combination. Check actual reconnects, sleep and wake, repeated pause and resume, backend overload, free-space warnings on a capacity-limited test volume, final consolidation and cleanup. Compare the original tracks with a ZIP exported into a separate folder. Verify playback on both sides of each five-minute boundary and open a legacy mixed recording. Keep personal recordings and identifiers out of reports.
 
 ## Evaluate table capture
 
