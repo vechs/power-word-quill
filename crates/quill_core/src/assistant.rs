@@ -11,6 +11,7 @@ use proposals::propose;
 pub use proposals::{HighlightSuggestion, Suggestion};
 mod review;
 mod tools;
+pub use tools::{session_statistics, SessionStatistics, Speech};
 mod usage;
 
 /// Bind tool access to the exact local material fields available for retrieval.

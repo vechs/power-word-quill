@@ -1546,5 +1546,17 @@
   "Rewards": "Belohnungen",
   "Consequences": "Folgen",
   "Relationships": "Beziehungen",
-  "Description": "Beschreibung"
+  "Description": "Beschreibung",
+  "Session statistics": "Sitzungsstatistik",
+  "Could not read session statistics.": "Die Sitzungsstatistik konnte nicht geladen werden.",
+  "Speakers": "Sprechende",
+  "Words": "Wörter",
+  "Entries": "Einträge",
+  "Speech time": "Redezeit",
+  "Overlap": "Überlappung",
+  "All speech": "Gesamte Sprache",
+  "Encounter start": "Beginn der Begegnung",
+  "Encounter end": "Ende der Begegnung",
+  "Timed entries": "Einträge mit Dauer",
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Nur gespeicherte Beiträge. Zeiten können sich überschneiden. Mehrere Sprechende deuten auf gleichzeitiges Sprechen hin, aber nicht zwingend auf eine Unterbrechung."
 }

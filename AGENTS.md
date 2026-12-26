@@ -193,6 +193,8 @@ Multiple readers may keep the same file open. Journal first in `feed-journal.jso
 
 ## Editing, lookup and review
 
+- Share the session statistics calculation between desktop, Assistant and MCP. Use replayed, visible entries for one session. Keep missing timing distinct from zero, exclude Foundry from speech and avoid inferring interruptions from overlapping speakers.
+
 - Keep **Show confidence** optional. Underline uncorrected words below 65% using the vision preset and exact UTF-8 boundaries. Load word details only around visible rows. Keep roster, speaker overlap, actor and reference evidence separate from Whisper scores. Review filters preserve hidden findings. Confidence orders put unknown scores last.
 - Rebuild the Whisper adapter alongside the app when its ABI changes. Store only complete, aligned decoder alternatives. Preserve compatibility with missing `words`, `alternatives` and `corrected`. A word choice must preserve timing, verify the entry and be reversible. Editing a Rewhisper proposal changes the draft only until accepted.
 

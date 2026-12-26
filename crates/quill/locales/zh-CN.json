@@ -1546,5 +1546,17 @@
   "Rewards": "奖励",
   "Consequences": "后果",
   "Relationships": "关系",
-  "Description": "描述"
+  "Description": "描述",
+  "Session statistics": "场次统计",
+  "Could not read session statistics.": "无法读取场次统计。",
+  "Speakers": "发言人",
+  "Words": "词数",
+  "Entries": "条目",
+  "Speech time": "发言时长",
+  "Overlap": "重叠",
+  "All speech": "全部发言",
+  "Encounter start": "遭遇开始",
+  "Encounter end": "遭遇结束",
+  "Timed entries": "有时长的条目",
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "仅统计已保存的发言。时长可能重叠。多人标签表示可能同时发言，不一定是打断。"
 }

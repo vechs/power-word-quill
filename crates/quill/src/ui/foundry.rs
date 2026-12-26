@@ -108,6 +108,25 @@ impl Registration {
     }
 }
 
+pub(super) fn event_label(code: &str) -> &'static str {
+    match code {
+        "hero_point" => tr("Hero Point reroll"),
+        "chat" => tr("Chat"),
+        "roll" => tr("Dice roll"),
+        "attack" => tr("Attack"),
+        "damage" => tr("Damage"),
+        "spell" => tr("Spell"),
+        "check" => tr("Check"),
+        "save" => tr("Save (roll)"),
+        "initiative" => tr("Initiative"),
+        "healing" => tr("Healing"),
+        "encounter_start" | "encounter_end" => tr("Encounter"),
+        "round" => tr("Round"),
+        "turn" => tr("Turn"),
+        _ => tr("Action"),
+    }
+}
+
 fn generate() -> StorageResult<String> {
     Ok(serde_json::from_value(request(
         &json!({"action":"generate"}),
@@ -488,22 +507,7 @@ impl Desktop {
 
     pub(super) fn foundry_card(&self, line: &Line, event: &Event, cx: &Context<Self>) -> Div {
         let id = line.id;
-        let kind = match event.kind.as_str() {
-            "hero_point" => tr("Hero Point reroll"),
-            "chat" => tr("Chat"),
-            "roll" => tr("Dice roll"),
-            "attack" => tr("Attack"),
-            "damage" => tr("Damage"),
-            "spell" => tr("Spell"),
-            "check" => tr("Check"),
-            "save" => tr("Save (roll)"),
-            "initiative" => tr("Initiative"),
-            "healing" => tr("Healing"),
-            "encounter_start" | "encounter_end" => tr("Encounter"),
-            "round" => tr("Round"),
-            "turn" => tr("Turn"),
-            _ => tr("Action"),
-        };
+        let kind = event_label(&event.kind);
         let marker = matches!(
             event.kind.as_str(),
             "encounter_start" | "encounter_end" | "round" | "turn"

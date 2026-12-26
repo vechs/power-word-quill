@@ -42,6 +42,7 @@ mod waveform;
 use settings::{
     PathTarget, SettingsPage, action_button, option_switch, setting_group, setting_row,
 };
+mod statistics;
 mod timeline;
 mod titlebar;
 pub(crate) use titlebar::TRAFFIC_LIGHT_Y;
@@ -163,6 +164,7 @@ enum Dialog {
         title: Field,
         scene: bool,
     },
+    Statistics(Box<statistics::View>),
     Health {
         id: Uuid,
         incidents: Vec<quill_core::health::Incident>,
@@ -4552,6 +4554,7 @@ impl Desktop {
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
             Dialog::Settings { .. }
+            | Dialog::Statistics(_)
             | Dialog::ShareCopy(_)
             | Dialog::Shortcuts(_)
             | Dialog::Room(_)
@@ -4579,6 +4582,7 @@ impl Desktop {
                 self.marker_form(*line, title, *scene, cx),
                 Some(button("save-marker", tr("Save")).on_click(cx.listener(|v,_,_,cx| v.save_marker(cx)))),
             ),
+            Dialog::Statistics(report) => (tr("Session statistics").into(), report.render(cx), None),
             Dialog::Health { id, incidents } => (
                 tr("Recording health").into(), self.health_report(*id, incidents, cx), None,
             ),

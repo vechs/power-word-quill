@@ -3,14 +3,62 @@ use super::*;
 use crate::{assistant::Row, chapters};
 use serde::Serialize;
 
-#[derive(Default, Serialize)]
+/// Aggregate measurements for saved dialogue, excluding Foundry events.
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Speech {
-    entries: usize,
-    words: usize,
-    timed_entries: usize,
-    attributed_ms: u64,
-    overlap_entries: usize,
+pub struct Speech {
+    /// Number of visible speech entries.
+    pub entries: usize,
+    /// Whitespace-separated words in the edited text.
+    pub words: usize,
+    /// Entries with a recorded duration.
+    pub timed_entries: usize,
+    /// Sum of available durations. Simultaneous voices may overlap.
+    pub attributed_ms: u64,
+    /// Entries with multiple speaker labels in the original timing evidence.
+    pub overlap_entries: usize,
+}
+
+/// Counts in a single session, with no dialogue or audio.
+#[derive(Default, Serialize)]
+pub struct SessionStatistics {
+    /// Totals for visible speech.
+    pub speech: Speech,
+    /// Totals grouped by recorded speaker label.
+    pub speakers: BTreeMap<String, Speech>,
+    /// Totals grouped by assigned actor, omitting unassigned entries.
+    pub actors: BTreeMap<String, Speech>,
+    /// Visible speech entry counts by classification code.
+    pub tags: BTreeMap<String, usize>,
+    /// Non-speech event counts by Foundry category.
+    pub foundry: BTreeMap<String, usize>,
+}
+
+debug_summary!(SessionStatistics, "speech" => speech);
+
+/// Measure a replayed session using the same visibility rules as tool retrieval.
+///
+/// # Errors
+/// Returns an error when the session or its bin cannot be read.
+pub fn session_statistics(folder: &Path, id: Uuid) -> StorageResult<SessionStatistics> {
+    let mut report = SessionStatistics::default();
+    for line in rows(folder, Some(id))? {
+        if let Some(event) = line.foundry {
+            *report.foundry.entry(event.kind).or_default() += 1;
+            continue;
+        }
+        report.speech.add(&line);
+        report
+            .speakers
+            .entry(line.speaker.clone())
+            .or_default()
+            .add(&line);
+        if let Some(actor) = line.actor.as_ref().filter(|a| !a.trim().is_empty()) {
+            report.actors.entry(actor.clone()).or_default().add(&line);
+        }
+        *report.tags.entry(line.tag).or_default() += 1;
+    }
+    Ok(report)
 }
 
 impl Speech {
@@ -25,28 +73,6 @@ impl Speech {
     }
 }
 
-fn statistics(lines: &[Row]) -> Value {
-    let mut speech = Speech::default();
-    let mut speakers = BTreeMap::<_, Speech>::new();
-    let mut actors = BTreeMap::<_, Speech>::new();
-    let mut tags = BTreeMap::<_, usize>::new();
-    let mut events = BTreeMap::<_, usize>::new();
-    for line in lines {
-        if let Some(event) = &line.foundry {
-            *events.entry(&event.kind).or_default() += 1;
-            continue;
-        }
-        speech.add(line);
-        speakers.entry(&line.speaker).or_default().add(line);
-        if let Some(actor) = line.actor.as_ref().filter(|a| !a.trim().is_empty()) {
-            actors.entry(actor).or_default().add(line);
-        }
-        *tags.entry(&line.tag).or_default() += 1;
-    }
-    json!({"speech":speech,"speakers":speakers,"actors":actors,"tags":tags,"foundry":events,
-        "measurement":"Words are whitespace-separated. Attributed durations sum timed speech entries and can overlap. Overlap indicates multiple speaker labels, not proven interruptions."})
-}
-
 pub(super) fn call(
     registry: &Registry<'_>,
     name: &str,
@@ -54,10 +80,12 @@ pub(super) fn call(
     args: &Value,
 ) -> StorageResult<Value> {
     let id = session.ok_or_else(|| invalid("Select a session ID."))?;
-    let lines = rows(registry.folder, Some(id))?;
     if name == "session_statistics" {
-        return Ok(statistics(&lines));
+        let mut report = serde_json::to_value(session_statistics(registry.folder, id)?)?;
+        report["measurement"] = json!("Words are whitespace-separated. Attributed durations sum timed speech entries and can overlap. Overlap indicates multiple speaker labels, not proven interruptions.");
+        return Ok(report);
     }
+    let lines = rows(registry.folder, Some(id))?;
     let offset =
         serde_json::from_value::<Option<usize>>(args["offset"].clone())?.unwrap_or_default();
     let limit = if registry.local { 8 } else { 80 };
@@ -131,6 +159,10 @@ mod tests {
                 .is_err());
             assert!(registry.call(name, &json!({})).is_err());
         }
+        let report = session_statistics(&folder, session)?;
+        assert_eq!(report.speech.entries, 1);
+        assert_eq!(report.speech.timed_entries, 1);
+        assert_eq!(report.tags["unclassified"], 1);
         let stats = registry.call("session_statistics", &args)?;
         assert_eq!(stats["speech"]["words"], 2);
         assert_eq!(stats["speakers"]["Reader"]["attributedMs"], 240);

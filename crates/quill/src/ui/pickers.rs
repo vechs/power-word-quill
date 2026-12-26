@@ -1330,6 +1330,9 @@ impl Desktop {
                             v.rewhisper_session(id, cx)
                         }));
                     }
+                    choices.push(Choice::new(tr("Session statistics"), move |v, _, cx| {
+                        v.open_statistics(id, cx)
+                    }));
                     choices.push(Choice::new(tr("Recording health…"), move |v, _, cx| {
                         v.open_health(id, cx)
                     }));

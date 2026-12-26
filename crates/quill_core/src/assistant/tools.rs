@@ -1,6 +1,7 @@
 //! A capability bound to a campaign by the caller, never by tool arguments.
 mod notebook;
 mod session;
+pub use session::{session_statistics, SessionStatistics, Speech};
 mod transcript;
 use super::{campaign, excerpts, proposals::propose_highlights, propose, rows};
 use crate::{archive, classification, invalid, references, search::COLOURS, StorageResult};

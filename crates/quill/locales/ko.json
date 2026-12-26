@@ -1546,5 +1546,17 @@
   "Rewards": "보상",
   "Consequences": "결과",
   "Relationships": "관계",
-  "Description": "설명"
+  "Description": "설명",
+  "Session statistics": "세션 통계",
+  "Could not read session statistics.": "세션 통계를 읽지 못했습니다.",
+  "Speakers": "화자",
+  "Words": "단어 수",
+  "Entries": "항목 수",
+  "Speech time": "발언 시간",
+  "Overlap": "겹침",
+  "All speech": "전체 발언",
+  "Encounter start": "전투 시작",
+  "Encounter end": "전투 종료",
+  "Timed entries": "시간이 기록된 항목",
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "저장된 발언만 집계합니다. 시간이 겹칠 수 있습니다. 화자가 여러 명이면 동시 발언일 수 있으나 반드시 끼어들었다는 뜻은 아닙니다."
 }

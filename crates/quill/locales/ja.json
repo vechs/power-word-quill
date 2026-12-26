@@ -1546,5 +1546,17 @@
   "Rewards": "報酬",
   "Consequences": "結果",
   "Relationships": "関係",
-  "Description": "説明"
+  "Description": "説明",
+  "Session statistics": "セッション統計",
+  "Could not read session statistics.": "セッション統計を読み込めませんでした。",
+  "Speakers": "話者",
+  "Words": "単語数",
+  "Entries": "項目数",
+  "Speech time": "発話時間",
+  "Overlap": "重なり",
+  "All speech": "全発話",
+  "Encounter start": "遭遇開始",
+  "Encounter end": "遭遇終了",
+  "Timed entries": "長さが記録された項目",
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "保存済みの発話のみを集計します。時間が重複する場合があります。複数の話者が示されていても、必ずしも割り込みとは限りません。"
 }

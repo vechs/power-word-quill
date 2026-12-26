@@ -1546,5 +1546,17 @@
   "Rewards": "Rewards",
   "Consequences": "Consequences",
   "Relationships": "Relationships",
-  "Description": "Description"
+  "Description": "Description",
+  "Session statistics": "Session statistics",
+  "Could not read session statistics.": "Could not read session statistics.",
+  "Speakers": "Speakers",
+  "Words": "Words",
+  "Entries": "Entries",
+  "Speech time": "Speech time",
+  "Overlap": "Overlap",
+  "All speech": "All speech",
+  "Encounter start": "Encounter start",
+  "Encounter end": "Encounter end",
+  "Timed entries": "Timed entries",
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption."
 }
