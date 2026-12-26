@@ -1693,6 +1693,8 @@
   "Unresolved": "Sin resolver",
   "Only on server": "Solo en el servidor",
   "Only on desktop": "Solo en el ordenador",
+  "Reordered entries": "Entradas reordenadas",
+  "Start / duration / audio offset (ms)": "Inicio / duración / posición del audio (ms)",
   "Timing, source or event changes": "Cambios de tiempo, origen o evento",
   "Keep desktop order, entries and timing": "Mantener el orden, las entradas y los tiempos del ordenador",
   "Desktop": "Ordenador",

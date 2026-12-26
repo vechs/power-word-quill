@@ -1,7 +1,7 @@
 //! Never import a server-supplied path, event, timestamp or line identity.
 //! Only reviewed changes to local editable fields become journal corrections.
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 const FIELDS: [&str; 5] = ["speaker", "actor", "text", "tag", "notes"];
 
@@ -193,6 +193,9 @@ pub(crate) struct Review {
     pub added: usize,
     pub removed: usize,
     pub changed_structure: usize,
+    pub reordered: usize,
+    pub differences: Vec<(String, String)>,
+    pub difference: usize,
     pub keep_structure: bool,
     pub page: usize,
     pub key: Uuid,
@@ -200,6 +203,72 @@ pub(crate) struct Review {
     baseline: Arc<Vec<Row>>,
     pub checking: bool,
     version: u64,
+}
+
+fn describe_entry(position: usize, row: &Value) -> String {
+    let mut excerpt = row["text"].as_str().unwrap_or_default().chars();
+    let mut sample = excerpt
+        .by_ref()
+        .take(120)
+        .collect::<String>()
+        .replace(['\r', '\n'], " ");
+    if excerpt.next().is_some() {
+        sample.push('…');
+    }
+    let [time, speaker, source] = ["time", "speaker", "source"].map(|key| {
+        row[key]
+            .as_str()
+            .unwrap_or("—")
+            .chars()
+            .take(40)
+            .collect::<String>()
+    });
+    let [start, duration, offset] = ["start_ms", "duration_ms", "recording_offset_ms"].map(|key| {
+        row[key]
+            .as_u64()
+            .map_or_else(|| "—".into(), |n| n.to_string())
+    });
+    format!(
+        "#{} · {time} · {speaker} · {source} · {start} / {duration} / {offset}\n{sample}",
+        position + 1
+    )
+}
+
+// Compare ranks among IDs on both sides. A split or removal should not
+// count every entry that follows as reordered.
+fn compare_positions(
+    local: &[Value],
+    remote: &[Value],
+    changed: &HashSet<&Value>,
+) -> (usize, Vec<(String, String)>) {
+    let remote_ids = remote.iter().map(|v| &v["id"]).collect::<HashSet<_>>();
+    let mut positions = HashMap::new();
+    let mut differences = Vec::new();
+    for (position, row) in local.iter().enumerate() {
+        if remote_ids.contains(&row["id"]) {
+            positions.insert(&row["id"], (position, positions.len()));
+        } else {
+            differences.push((describe_entry(position, row), "—".into()));
+        }
+    }
+    let mut common = 0;
+    let mut reordered = 0;
+    for (position, row) in remote.iter().enumerate() {
+        if let Some(&(index, rank)) = positions.get(&row["id"]) {
+            let moved = rank != common;
+            common += 1;
+            reordered += usize::from(moved);
+            if moved || changed.contains(&row["id"]) {
+                differences.push((
+                    describe_entry(index, &local[index]),
+                    describe_entry(position, row),
+                ));
+            }
+        } else {
+            differences.push(("—".into(), describe_entry(position, row)));
+        }
+    }
+    (reordered, differences)
 }
 
 fn display(value: &Value) -> String {
@@ -302,7 +371,7 @@ impl Review {
         let local_ids = snapshot.original.keys().copied().collect::<BTreeSet<_>>();
         let added = remote_ids.difference(&local_ids).count();
         let removed = local_ids.difference(&remote_ids).count();
-        let mut changed_structure = 0;
+        let mut changed_structure = HashSet::new();
         // Even when all editable fields agree, flag changes to the server's
         // arrangement since the last acknowledgement. Desktop-only insertions
         // need no prompt when the server still matches that baseline.
@@ -328,13 +397,13 @@ impl Review {
             if original.foundry.is_some() || line["foundry"] != local["foundry"] {
                 if line != local {
                     structural = true;
-                    changed_structure += 1;
+                    changed_structure.insert(&line["id"]);
                 }
                 continue;
             }
             let different_structure = row.structure != structure(local)?;
             if different_structure {
-                changed_structure += 1;
+                changed_structure.insert(&line["id"]);
                 if previous.is_none_or(|p| p.structure != row.structure) {
                     structural = true;
                 }
@@ -374,12 +443,20 @@ impl Review {
                 });
             }
         }
+        let (reordered, differences) = if structural {
+            compare_positions(&snapshot.lines, &remote.lines, &changed_structure)
+        } else {
+            (0, Vec::new())
+        };
         Ok(Self {
             changes,
-            structural,
+            structural: !differences.is_empty(),
             added,
             removed,
-            changed_structure,
+            reordered,
+            differences,
+            difference: 0,
+            changed_structure: changed_structure.len(),
             keep_structure: false,
             page: 0,
             key: Uuid::new_v4(),

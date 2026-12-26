@@ -232,6 +232,51 @@ fn reconcile_structural_changes_never_import_identity_or_recording_offsets() -> 
 }
 
 #[test]
+fn reordered_entries_compare_shared_positions_without_counting_insertions() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut second = f.line.clone();
+    second.id = Uuid::new_v4();
+    second.time += 2.;
+    second.text = "The ferry".into();
+    Feed::open(&f.library, f.session)?.speech(&second, 0.)?;
+    let original = f.snapshot()?.lines;
+    let baseline = review::rows(&original)?;
+    let mut remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines: original.clone(),
+    };
+    remote
+        .lines
+        .insert(0, json!({"id":Uuid::new_v4(),"text":"New fragment"}));
+    let insertion = Review::new(f.snapshot()?, &remote, &baseline)?;
+    assert!(insertion.structural);
+    assert_eq!(insertion.reordered, 0);
+    assert_eq!(insertion.differences.len(), 1);
+    assert!(insertion.differences[0].1.contains("New fragment"));
+    remote.lines.remove(0);
+    remote.lines.swap(0, 1);
+    let reorder = Review::new(f.snapshot()?, &remote, &baseline)?;
+    assert_eq!(
+        (reorder.reordered, reorder.added, reorder.removed),
+        (2, 0, 0)
+    );
+    assert!(reorder.structural && !reorder.ready());
+    assert_eq!(reorder.differences.len(), 2);
+    assert!(reorder.differences[0].0.starts_with("#2 "));
+    assert!(reorder.differences[0].1.starts_with("#1 "));
+    assert!(reorder.differences[0].0.contains("The ferry"));
+    // After both sides reach the same order there is nothing to replace.
+    let swapped = review::rows(&remote.lines)?;
+    remote.lines = original;
+    let aligned = Review::new(f.snapshot()?, &remote, &swapped)?;
+    assert!(!aligned.structural);
+    assert!(aligned.ready());
+    Ok(())
+}
+
+#[test]
 fn separate_highlights_on_one_line_merge_without_replacing_siblings() -> StorageResult<()> {
     let f = Fixture::new()?;
     let mut engine = test_engine(&f)?;

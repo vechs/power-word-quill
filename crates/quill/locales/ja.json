@@ -1693,6 +1693,8 @@
   "Unresolved": "未解決",
   "Only on server": "サーバーのみ",
   "Only on desktop": "デスクトップのみ",
+  "Reordered entries": "順序が変わった項目",
+  "Start / duration / audio offset (ms)": "開始 / 長さ / 音声オフセット（ミリ秒）",
   "Timing, source or event changes": "時刻、ソース、イベントの変更",
   "Keep desktop order, entries and timing": "デスクトップの順序、項目、時刻を維持",
   "Desktop": "デスクトップ",

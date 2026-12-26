@@ -863,17 +863,67 @@ impl Desktop {
             group = group.child(label(tr(
                 "Session structure changed. Publishing this copy replaces the server version.",
             )).whitespace_normal().text_color(color(DANGER)))
-                .child(label(format!("{} · {}    {} · {}    {} · {}",
+                .child(label(format!("{} · {}    {} · {}    {} · {}    {} · {}",
                     tr("Only on server"),review.added,tr("Only on desktop"),review.removed,
-                    tr("Timing, source or event changes"),review.changed_structure)).whitespace_normal())
-                .child(button("keep-structure",tr("Keep desktop order, entries and timing"))
-                    .when(review.keep_structure,|b| b.bg(color(ACCENT)).text_color(color(BACKGROUND)))
-                    .on_click(cx.listener(move |v,_,_,cx|{
-                        if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key && !r.checking) {
-                            r.keep_structure = !r.keep_structure;
-                            cx.notify();
-                        }
-                    })));
+                    tr("Reordered entries"),review.reordered,
+                    tr("Timing, source or event changes"),review.changed_structure)).whitespace_normal());
+            if let Some((local, remote)) = review.differences.get(review.difference) {
+                let page = review.difference;
+                let count = review.differences.len();
+                let mut nav = div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(label(format!("{} / {count}", page + 1)));
+                for (target, name) in [
+                    (page.checked_sub(1), "Previous entry"),
+                    ((page + 1 < count).then_some(page + 1), "Next entry"),
+                ] {
+                    if let Some(target) = target {
+                        nav = nav.child(button(("compare-structure", target), tr(name)).on_click(
+                            cx.listener(move |app, _, _, cx| {
+                                if let Some(r) = app
+                                    .server
+                                    .current
+                                    .review
+                                    .as_mut()
+                                    .filter(|r| r.key == key && !r.checking)
+                                {
+                                    r.difference = target;
+                                    cx.notify();
+                                }
+                            }),
+                        ));
+                    }
+                }
+                group = group
+                    .child(nav)
+                    .child(label(tr("Start / duration / audio offset (ms)")).whitespace_normal())
+                    .child(label(format!("{} · {local}", tr("Desktop"))).whitespace_normal())
+                    .child(label(format!("{} · {remote}", tr("Server"))).whitespace_normal());
+            }
+            group = group.child(
+                button(
+                    "keep-structure",
+                    tr("Keep desktop order, entries and timing"),
+                )
+                .when(review.keep_structure, |b| {
+                    b.bg(color(ACCENT)).text_color(color(BACKGROUND))
+                })
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(r) = v
+                        .server
+                        .current
+                        .review
+                        .as_mut()
+                        .filter(|r| r.key == key && !r.checking)
+                    {
+                        r.keep_structure = !r.keep_structure;
+                        cx.notify();
+                    }
+                })),
+            );
         }
         for (index, change) in review
             .changes

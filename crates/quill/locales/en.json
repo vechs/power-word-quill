@@ -1693,6 +1693,8 @@
   "Unresolved": "Unresolved",
   "Only on server": "Only on server",
   "Only on desktop": "Only on desktop",
+  "Reordered entries": "Reordered entries",
+  "Start / duration / audio offset (ms)": "Start / duration / audio offset (ms)",
   "Timing, source or event changes": "Timing, source or event changes",
   "Keep desktop order, entries and timing": "Keep desktop order, entries and timing",
   "Desktop": "Desktop",

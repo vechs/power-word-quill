@@ -1693,6 +1693,8 @@
   "Unresolved": "未解决",
   "Only on server": "仅服务器",
   "Only on desktop": "仅桌面端",
+  "Reordered entries": "顺序变更的条目",
+  "Start / duration / audio offset (ms)": "开始 / 时长 / 音频偏移（毫秒）",
   "Timing, source or event changes": "时间、来源或事件变更",
   "Keep desktop order, entries and timing": "保留桌面端的顺序、条目和时间",
   "Desktop": "桌面端",
