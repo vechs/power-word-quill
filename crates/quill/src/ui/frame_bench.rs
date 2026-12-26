@@ -2,6 +2,7 @@
 //! Excludes the platform compositor and display refresh.
 
 use super::*;
+mod review;
 
 pub(crate) fn validate_fixture() -> Result<(), Box<dyn std::error::Error>> {
     let root =
@@ -18,6 +19,9 @@ pub(crate) fn validate_fixture() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub(super) fn start(window: &Window, cx: &Context<Desktop>) {
+    if std::env::var_os("PWQ_REVIEW_FRAMES").is_some() {
+        return review::start(window, cx);
+    }
     let begin = Instant::now();
     cx.spawn_in(window, async move |weak, cx| {
         let mut preview = None;

@@ -78,7 +78,7 @@ def draw(binary, root, sessions):
     return f"ready {first:.1f} ms{detail}  draw {median:.2f} ms median  {p95:.2f} ms p95  feeds {feeds:.1f} ms  slowest wake {delay:.1f} ms{rss}"
 
 
-def benchmark_frames(binary, stress, recover):
+def benchmark_frames(binary, stress, recover, review=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         folder = root / "Transcripts" / "Synthetic" / ".callnotes"
@@ -89,6 +89,15 @@ def benchmark_frames(binary, stress, recover):
                         channelMembers=["Alex", "Sam"], gm="Sam")
         (root / "Transcripts" / ".call-notes-campaigns.json").write_text(
             json.dumps({"campaigns": [campaign]}), encoding="utf-8")
+        if review:
+            ARCHIVE["synthetic"](folder, 0, 1000, public=True)
+            env = dict(os.environ, CALL_NOTES_PREVIEW_HOME=str(root), PWQ_REVIEW_FRAMES="1")
+            run = subprocess.run([binary], env=env, timeout=150, capture_output=True, text=True)
+            samples = [row for row in run.stdout.splitlines() if row.startswith("PWQ_REVIEW_FRAMES ")]
+            if run.returncode or len(samples) != 4:
+                sys.exit("Unexpected review result. " + run.stdout + run.stderr)
+            print(*samples, sep="\n")
+            return
         for index in range(200 if stress else 5):
             ARCHIVE["synthetic"](folder, index, 1000, public=not recover)
             count = index + 1
@@ -124,10 +133,13 @@ if __name__ == "__main__":
     parser.add_argument("--frames", action="store_true", help="Measure hidden GPUI draws in a graphical session")
     parser.add_argument("--stress", action="store_true", help="Include 50 and 200 sessions for --frames")
     parser.add_argument("--recover", action="store_true", help="Also recover missing public feeds on first open")
+    parser.add_argument("--review", action="store_true", help="With --frames, exercise Rewhisper cards and the paced mixer")
     options = parser.parse_args()
+    if options.review and (not options.frames or options.recover or options.stress):
+        parser.error("--review requires --frames without --recover or --stress")
     if options.frames:
         benchmark_frames(options.binary.resolve() if options.binary else frames_binary(options.release),
-                         options.stress, options.recover)
+                         options.stress, options.recover, options.review)
     elif options.stress or options.recover:
         parser.error("--stress and --recover require --frames")
     else:

@@ -337,6 +337,28 @@ fn restore(library: &Library) -> StorageResult<VecDeque<Proposal>> {
     Ok(drafts)
 }
 
+#[cfg(pwq_frame_bench)]
+impl Batch {
+    pub(super) fn bench_fill(&mut self, lines: &[Line]) {
+        self.proposals = lines
+            .iter()
+            .map(|line| {
+                Proposal::replacement(
+                    line,
+                    line.text.replace("lighthouse", "light house"),
+                    line.words.clone(),
+                )
+            })
+            .collect();
+    }
+
+    pub(super) fn bench_next(&mut self, library: &Library) {
+        let front = self.proposals.front().expect("non-empty queue");
+        assert!(front.revalidate(library).expect("source check"));
+        self.proposals.rotate_left(1);
+    }
+}
+
 impl Batch {
     fn discard(&mut self, all: bool) -> StorageResult<()> {
         while let Some(proposal) = self.proposals.front() {

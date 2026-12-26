@@ -189,6 +189,25 @@ On the development Mac the following single before-and-after comparison used the
 
 Restoring all 1,000 proposals took 730 ms before and 429 ms after. The 20 ms cutoff is a comparison point. This probe excludes GPUI rendering, decoder work, saving accepted edits, operating system audio buffers and physical output. Confirm audible playback separately on each target.
 
+### Check the review panel during playback
+
+Run the combined probe on a graphical desktop.
+
+```sh
+python3 scripts/benchmark-desktop.py --frames --review
+```
+
+The hidden GPUI window scrolls through a disposable 1,000-line transcript while the desktop mixer reads two synthetic tracks at playback speed. Every fifth frame it validates the next proposal against the indexed archive and rotates the queue to keep its size constant. Each three-second pass times 150 blocks of 20 ms each. The no-proposal pass measures the cost of the same scrolling view without a review card.
+
+| Pending | Update and draw p95 | Source check p95 | Longest mixer gap | Late blocks |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 11.12 ms | — | 30.31 ms | 0 |
+| 1,000 | 11.42 ms | 1.35 ms | 30.00 ms | 0 |
+| 876 | 11.85 ms | 1.22 ms | 29.78 ms | 0 |
+| 100 | 11.60 ms | 1.36 ms | 29.91 ms | 0 |
+
+These are single debug runs on the development Mac. A late block means the mixer missed the time a simulated consumer would have needed that block, counting from the first write. The mixer can run ahead by 120 ms, so a 30 ms gap can still leave plenty of buffered samples. Source checks are included in update and draw time. This probe omits physical playback, decoder work, display presentation and accepting or writing edits.
+
 ## Verify confidence and alternatives
 
 Rebuild the native Whisper adapter and the desktop app together after changing the decoder interface. With a synthetic recording, use **Show confidence** in the transcript menu. Compare the highlighted span with the actual spelling, click it, choose an alternative and verify that Undo and Redo preserve the audio waypoint. In a Rewhisper batch, changing a draft must leave the saved transcript alone until approval. Test the [browser build](browser.md) separately.

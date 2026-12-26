@@ -1,6 +1,8 @@
 mod backlog;
 pub(crate) mod deferred;
 pub(crate) mod import;
+#[cfg(pwq_frame_bench)]
+pub(crate) mod review_bench;
 pub(crate) mod sound_check;
 mod space;
 pub(crate) mod speakers;
