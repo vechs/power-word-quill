@@ -2109,7 +2109,6 @@
   "Recording checkpoints": "Recording checkpoints",
   "Other session files": "Other session files",
   "Pending work": "Pending work",
-  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.",
   "Turn timing": "Turn timing",
   "Turns": "Turns",
   "Starts during speech": "Starts during speech",
@@ -2186,5 +2185,10 @@
   "Include in ZIP": "Include in ZIP",
   "Review each Markdown file. Extract the ZIP before importing. No upload.": "Review each Markdown file. Extract the ZIP before importing. No upload.",
   "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "Choose up to 24 private entries, 1 MiB each and 8 MiB total.",
-  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Check the selected entries and choose a new .zip file. Existing files are never overwritten."
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Check the selected entries and choose a new .zip file. Existing files are never overwritten.",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries. Waveform mutes do not apply.": "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries. Waveform mutes do not apply.",
+  "Search filters and selected entries do not limit this export.": "Search filters and selected entries do not limit this export.",
+  "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.": "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.",
+  "Choose export file…": "Choose export file…",
+  "Review export": "Review export"
 }

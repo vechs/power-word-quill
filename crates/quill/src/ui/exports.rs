@@ -2,10 +2,12 @@
 //! encoding and rendering happen on the blocking pool.
 use super::*;
 use store::exports::{Format, Request};
+mod consent;
+pub(super) use consent::FileConsent;
 
 pub(super) fn backup_warning() -> &'static str {
     tr(
-        "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.",
+        "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries. Waveform mutes do not apply.",
     )
 }
 
@@ -119,6 +121,7 @@ impl Desktop {
             self.dialog,
             Some(
                 Dialog::EditorConsent(_)
+                    | Dialog::FileConsent(_)
                     | Dialog::PreparingCopy(_)
                     | Dialog::MutedCopy(_)
                     | Dialog::ShareCopy(_)
@@ -172,12 +175,12 @@ impl Desktop {
             lan,
             audio,
         };
-        let partial = self.selection.active() || !self.search.read(cx).as_str().trim().is_empty();
-        let mute_draft = self
-            .playback
-            .as_ref()
-            .is_some_and(|p| p.wave.mute_draft.is_some() || p.wave.selected_range().is_some());
-        if EditorConsent::required(lan, audio, partial, mute_draft) {
+        if EditorConsent::required(
+            lan,
+            audio,
+            self.partial_transcript(cx),
+            self.audio_selection(),
+        ) {
             self.dialog = Some(Dialog::EditorConsent(request));
             cx.notify();
         } else {
@@ -328,6 +331,16 @@ impl Desktop {
         ))
     }
 
+    fn partial_transcript(&self, cx: &Context<Self>) -> bool {
+        self.selection.active() || !self.search.read(cx).as_str().trim().is_empty()
+    }
+
+    fn audio_selection(&self) -> bool {
+        self.playback
+            .as_ref()
+            .is_some_and(|p| p.wave.mute_draft.is_some() || p.wave.selected_range().is_some())
+    }
+
     pub(super) fn export(&mut self, format: Format, cx: &mut Context<Self>) {
         self.menu = None;
         if format.needs_audio()
@@ -381,9 +394,50 @@ impl Desktop {
             clips,
             multi_track,
         };
+        let range = self.audio_selection();
+        if FileConsent::required(format, self.partial_transcript(cx), range) {
+            let name = match session {
+                Some(id) => data
+                    .sessions
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map(store::Session::label)
+                    .unwrap_or_else(|| tr("Session").into()),
+                None => tr("All sessions").into(),
+            };
+            self.dialog = Some(Dialog::FileConsent(Box::new(FileConsent {
+                id: Uuid::new_v4(),
+                campaign: campaign.id,
+                folder: library.folder,
+                name: format!("{} · {name}", campaign.name),
+                request,
+                offer_text: self.copy_ready() && (session.is_some() || self.selection.active()),
+                offer_mutes: range
+                    && format.needs_audio()
+                    && self
+                        .playback
+                        .as_ref()
+                        .is_some_and(|p| Some(p.session) == session),
+            })));
+            cx.notify();
+            return;
+        }
+        self.save_standard_export(request, cx);
+    }
+
+    fn save_standard_export(&self, request: Request, cx: &Context<Self>) {
+        let (Some(library), Some(campaign)) = (self.library(), self.current_campaign()) else {
+            return;
+        };
+        let session = request.session;
+        let format = request.format;
         let filename = format!("Power Word Quill.{}", request.extension());
         let campaign = campaign.clone();
-        let references = self.references.clone();
+        let references = if matches!(format, Format::Zip | Format::Markdown) {
+            self.references.clone()
+        } else {
+            Default::default()
+        };
         let prompt = cx.prompt_for_new_path(&self.settings.root, Some(&filename));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(destination))) = prompt.await else {

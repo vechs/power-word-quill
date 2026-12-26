@@ -2109,7 +2109,6 @@
   "Recording checkpoints": "녹음 구간",
   "Other session files": "기타 세션 파일",
   "Pending work": "대기 중인 작업",
-  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "ZIP은 비공개로 보관하세요. 멤버, 캐릭터, 참고 자료, 녹음, 로컬 강조 표시, 비공개 메모 및 숨겨진 항목이 포함된 JSONL 기록이 들어 있습니다.",
   "Turn timing": "발언 시점",
   "Turns": "발언 횟수",
   "Starts during speech": "다른 발언 중 시작",
@@ -2186,5 +2185,10 @@
   "Include in ZIP": "ZIP에 포함",
   "Review each Markdown file. Extract the ZIP before importing. No upload.": "각 Markdown 파일을 검토하세요. 가져오기 전에 ZIP의 압축을 푸세요. 업로드하지 않습니다.",
   "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "비공개 항목을 최대 24개 선택하세요. 각 1MiB, 총 8MiB까지 가능합니다.",
-  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "선택한 항목을 확인하고 새 .zip 파일을 선택하세요. 기존 파일은 덮어쓰지 않습니다."
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "선택한 항목을 확인하고 새 .zip 파일을 선택하세요. 기존 파일은 덮어쓰지 않습니다.",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries. Waveform mutes do not apply.": "ZIP은 비공개로 보관하세요. 멤버, 캐릭터, 참고 자료, 녹음, 로컬 강조 표시, 비공개 메모 및 숨겨진 항목이 포함된 JSONL 기록이 들어 있습니다. 파형의 음소거는 적용되지 않습니다.",
+  "Search filters and selected entries do not limit this export.": "검색 필터와 선택한 항목에 관계없이 내보냅니다.",
+  "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.": "클립과 챕터에는 숨겨진 음성이나 겹치는 대화가 포함될 수 있습니다. 파형의 음소거 및 범위 선택은 적용되지 않습니다.",
+  "Choose export file…": "내보낼 파일 선택…",
+  "Review export": "내보내기 검토"
 }

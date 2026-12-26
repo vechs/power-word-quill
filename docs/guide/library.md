@@ -75,6 +75,8 @@ For scheduled backups of the entire transcript library, see [encrypted increment
 
 Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Standard transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.
 
+**Review export** appears for a transfer ZIP, an HTML page with audio and standard exports that go beyond an active filter, selection or waveform mute. Check the campaign and session before choosing **Choose export file…**. To share less, switch to **Player copy…** or **Public copy…** for a reviewed text handout. If you have marked audio intervals, **Review muted ranges** lets you create a separate muted copy. **Selected clips** uses selected passages directly unless waveform ranges or mutes need review.
+
 Save standard exports outside PWQ session packages and the hidden `.callnotes` folder. Standard exports cannot target a JSONL feed or the campaign catalogue. To replace an earlier export, choose a regular file with the matching extension. Reviewed handouts and muted copies always require a new filename.
 
 | Choose | What you get |

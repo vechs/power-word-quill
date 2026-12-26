@@ -169,6 +169,7 @@ enum Menu {
 enum Dialog {
     PreparingCopy(Uuid),
     EditorConsent(exports::EditorConsent),
+    FileConsent(Box<exports::FileConsent>),
     MutedCopy(Arc<exports::MutePreview>),
     ShareCopy(Box<exports::Preview>),
     InspectRecording(Uuid),
@@ -4877,6 +4878,7 @@ impl Desktop {
             Dialog::PreparingCopy(_) => (tr("Preview").into(), div().child(tr("Loading…")), None),
             Dialog::ShareCopy(preview) => preview.dialog(cx),
             Dialog::EditorConsent(preview) => preview.dialog(cx),
+            Dialog::FileConsent(preview) => preview.dialog(cx),
             Dialog::MutedCopy(preview) => preview.dialog(cx),
             Dialog::InspectRecording(_) => (tr("Import recording").into(), div().child(tr("Loading…")), None),
             Dialog::SpeakerCopy(copy) => copy.dialog(cx),

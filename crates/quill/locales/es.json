@@ -2109,7 +2109,6 @@
   "Recording checkpoints": "Segmentos de grabación",
   "Other session files": "Otros archivos de la sesión",
   "Pending work": "Trabajo pendiente",
-  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "Mantén los ZIP en privado. Incluyen miembros, personajes, referencias, grabaciones, resaltados locales, notas privadas y el historial JSONL con entradas ocultas.",
   "Turn timing": "Turnos de palabra",
   "Turns": "Turnos",
   "Starts during speech": "Inicios simultáneos con otra voz",
@@ -2186,5 +2185,10 @@
   "Include in ZIP": "Incluir en ZIP",
   "Review each Markdown file. Extract the ZIP before importing. No upload.": "Revisa cada archivo Markdown. Extrae el ZIP antes de importar. No se sube nada.",
   "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "Elige hasta 24 entradas privadas, de hasta 1 MiB cada una y 8 MiB en total.",
-  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Revisa las entradas elegidas y selecciona un archivo .zip nuevo. Nunca se sobrescriben los archivos existentes."
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Revisa las entradas elegidas y selecciona un archivo .zip nuevo. Nunca se sobrescriben los archivos existentes.",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries. Waveform mutes do not apply.": "Mantén los ZIP en privado. Incluyen miembros, personajes, referencias, grabaciones, resaltados locales, notas privadas y el historial JSONL con entradas ocultas. No se aplican los silencios de la forma de onda.",
+  "Search filters and selected entries do not limit this export.": "Los filtros de búsqueda y las entradas seleccionadas no limitan esta exportación.",
+  "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.": "Los clips y capítulos pueden incluir voces ocultas o superpuestas. No se aplican los silencios ni las selecciones de la forma de onda.",
+  "Choose export file…": "Elegir archivo de exportación…",
+  "Review export": "Revisar exportación"
 }

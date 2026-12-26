@@ -2109,7 +2109,6 @@
   "Recording checkpoints": "Aufnahmeabschnitte",
   "Other session files": "Weitere Sitzungsdateien",
   "Pending work": "Ausstehende Aufgaben",
-  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "Bewahre ZIP-Dateien geschützt auf. Sie enthalten Mitglieder, Figuren, Referenzen, Aufnahmen, lokale Markierungen, private Notizen und den JSONL-Verlauf mit ausgeblendeten Einträgen.",
   "Turn timing": "Redebeiträge",
   "Turns": "Beiträge",
   "Starts during speech": "Beginn während anderer Beiträge",
@@ -2186,5 +2185,10 @@
   "Include in ZIP": "Zur ZIP hinzufügen",
   "Review each Markdown file. Extract the ZIP before importing. No upload.": "Prüfe jede Markdown-Datei. Entpacke die ZIP vor dem Import. Kein Upload.",
   "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "Wähle bis zu 24 private Einträge, höchstens 1 MiB pro Eintrag und 8 MiB insgesamt.",
-  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Prüfe die ausgewählten Einträge und wähle eine neue .zip-Datei. Vorhandene Dateien werden nie überschrieben."
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Prüfe die ausgewählten Einträge und wähle eine neue .zip-Datei. Vorhandene Dateien werden nie überschrieben.",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries. Waveform mutes do not apply.": "Bewahre ZIP-Dateien geschützt auf. Sie enthalten Mitglieder, Figuren, Referenzen, Aufnahmen, lokale Markierungen, private Notizen und den JSONL-Verlauf mit ausgeblendeten Einträgen. Stummschaltungen der Wellenform werden nicht übernommen.",
+  "Search filters and selected entries do not limit this export.": "Suchfilter und ausgewählte Einträge schränken diesen Export nicht ein.",
+  "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.": "Clips und Kapitel können ausgeblendete oder überlappende Stimmen enthalten. Stummgeschaltete Bereiche und die Auswahl in der Wellenform werden nicht berücksichtigt.",
+  "Choose export file…": "Exportdatei auswählen…",
+  "Review export": "Export prüfen"
 }

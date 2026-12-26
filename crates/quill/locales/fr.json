@@ -2109,7 +2109,6 @@
   "Recording checkpoints": "Segments d’enregistrement",
   "Other session files": "Autres fichiers de session",
   "Pending work": "Travail en attente",
-  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "Conservez les ZIP en lieu sûr. Ils contiennent les membres, personnages, références, enregistrements, surlignages locaux, notes privées et l’historique JSONL avec les entrées masquées.",
   "Turn timing": "Tours de parole",
   "Turns": "Tours",
   "Starts during speech": "Débuts en parallèle",
@@ -2186,5 +2185,10 @@
   "Include in ZIP": "Inclure dans le ZIP",
   "Review each Markdown file. Extract the ZIP before importing. No upload.": "Vérifiez chaque fichier Markdown. Décompressez le ZIP avant l’import. Aucun envoi.",
   "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "Sélectionnez jusqu’à 24 entrées privées, 1 Mio par entrée et 8 Mio au total.",
-  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Vérifiez les entrées sélectionnées et choisissez un nouveau fichier .zip. Les fichiers existants ne seront jamais écrasés."
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Vérifiez les entrées sélectionnées et choisissez un nouveau fichier .zip. Les fichiers existants ne seront jamais écrasés.",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries. Waveform mutes do not apply.": "Conservez les ZIP en lieu sûr. Ils contiennent les membres, personnages, références, enregistrements, surlignages locaux, notes privées et l’historique JSONL avec les entrées masquées. Les plages coupées sur la forme d’onde restent audibles.",
+  "Search filters and selected entries do not limit this export.": "Les filtres de recherche et les entrées sélectionnées ne limitent pas cet export.",
+  "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.": "Les extraits et chapitres peuvent inclure des voix masquées ou simultanées. Les plages sélectionnées ou coupées sur la forme d’onde ne s’appliquent pas.",
+  "Choose export file…": "Choisir le fichier d’export…",
+  "Review export": "Vérifier l’export"
 }
