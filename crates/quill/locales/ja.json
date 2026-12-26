@@ -1143,6 +1143,7 @@
   "The decoder scored this word below 65%.": "この語のデコーダースコアは65%未満でした。",
   "Actor in this session’s cast": "このセッションに登場するキャラクター",
   "Activity duration can include a rapid exchange.": "発話時間には短い掛け合いが含まれることがあります。",
+  "Skipped cut or untimed words in {count} entries.": "{count} 件の項目で、途中で切れた語や時刻のない語をスキップしました。",
   "Discard unsaved changes?": "未保存の変更を破棄しますか？",
   "Choose a session feed up to 32 MiB.": "32 MiB 以下のセッションファイルを選択してください。",
   "Preview": "プレビュー",

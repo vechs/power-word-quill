@@ -1143,6 +1143,7 @@
   "The decoder scored this word below 65%.": "El decodificador puntuó esta palabra por debajo del 65 %.",
   "Actor in this session’s cast": "Actor en el reparto de esta sesión",
   "Activity duration can include a rapid exchange.": "El tiempo de actividad puede incluir un intercambio rápido.",
+  "Skipped cut or untimed words in {count} entries.": "Se omitieron palabras cortadas o sin tiempos en {count} entradas.",
   "Discard unsaved changes?": "¿Descartar los cambios sin guardar?",
   "Choose a session feed up to 32 MiB.": "Elige un archivo de sesión de hasta 32 MiB.",
   "Preview": "Vista previa",

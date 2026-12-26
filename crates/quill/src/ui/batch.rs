@@ -8,6 +8,9 @@ use std::{
 };
 use store::TranscriptionMode;
 
+mod range;
+use range::Selection as RangeSelection;
+
 enum Scope {
     Session(Uuid),
     Selection(BTreeSet<Uuid>),
@@ -69,6 +72,8 @@ struct Proposal {
     before: Line,
     draft: EntryContent,
     change: Change,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selection_start_ms: Option<u64>,
 }
 
 impl Proposal {
@@ -109,6 +114,7 @@ impl Proposal {
     fn replacement(line: &Line, text: String, words: Vec<quill_core::timing::Word>) -> Self {
         Self {
             before: line.clone(),
+            selection_start_ms: None,
             draft: EntryContent::for_line(line, text),
             change: Change::Text(words),
         }
@@ -117,6 +123,7 @@ impl Proposal {
     fn recovered(line: &Line, gap: GapDraft, next: &Line) -> Self {
         Self {
             before: line.clone(),
+            selection_start_ms: None,
             draft: EntryContent::recovered(gap.text),
             change: Change::Gap {
                 words: gap.words,
@@ -146,7 +153,7 @@ impl Proposal {
 
     fn playback_offset(&self) -> f64 {
         match self.change {
-            Change::Text(_) => 0.,
+            Change::Text(_) => self.selection_start_ms.unwrap_or_default() as f64 / 1000.,
             Change::Gap { offset, .. } => offset,
         }
     }
@@ -186,6 +193,16 @@ impl Proposal {
         }
     }
 
+    fn timings_match(&self, library: &Library, data: &Transcript) -> StorageResult<bool> {
+        if self.selection_start_ms.is_none() {
+            return Ok(true);
+        }
+        let Some(line) = data.lines.iter().find(|l| l.id == self.before.id) else {
+            return Ok(false);
+        };
+        Ok(library.timed_line(line)?.words == self.before.words)
+    }
+
     fn unchanged(&self, current: &Line) -> bool {
         let old = &self.before;
         current.id == old.id
@@ -210,6 +227,7 @@ struct Progress {
     done: usize,
     total: usize,
     failed: usize,
+    boundaries: usize,
 }
 
 #[derive(Default)]
@@ -253,6 +271,7 @@ fn restore(library: &Library) -> StorageResult<VecDeque<Proposal>> {
                 && proposal.before.session == session
                 && proposal.path(&library.folder)? == path
                 && proposal.matches_archive(&data)
+                && proposal.timings_match(library, &data)?
             {
                 drafts.push_back(proposal);
             }
@@ -473,6 +492,7 @@ fn process(
     let total = targets.len();
     let mut proposals = VecDeque::new();
     let mut failed = 0;
+    let mut boundaries = 0;
     let _ = progress.send(Progress {
         total,
         ..Default::default()
@@ -500,7 +520,7 @@ fn process(
             })
             .collect();
         context.sort_by(|a, b| a.relative_seconds.total_cmp(&b.relative_seconds));
-        let clip = Clip {
+        let mut clip = Clip {
             speaker: line.speaker.clone(),
             recording: item.path,
             offset: item.offset,
@@ -510,21 +530,43 @@ fn process(
             context,
         };
         let previous = proposals.len();
-        match decode(&clip, item.review_gap) {
-            Ok(result) => {
-                if let Some(gap) = result.gap
-                    && let Some(next) = sorted.get(item.index + 1)
-                {
-                    proposals.push_back(Proposal::recovered(line, gap, next));
+        let selection = RangeSelection::prepare(scope, library, line, &mut clip)?;
+        match selection {
+            RangeSelection::Skip => boundaries += 1,
+            RangeSelection::Part(part) => {
+                let mut skipped = part.trimmed;
+                match decode(&clip, false) {
+                    Ok(result) => {
+                        if let Some(text) = result.text {
+                            if let Some(draft) = part.propose(line, &text, result.words) {
+                                if draft.draft.text != line.text {
+                                    proposals.push_back(draft);
+                                }
+                            } else {
+                                skipped = true;
+                            }
+                        }
+                    }
+                    Err(_) => failed += 1,
                 }
-                if let Some(text) = result
-                    .text
-                    .filter(|value| !value.trim().is_empty() && *value != line.text)
-                {
-                    proposals.push_back(Proposal::replacement(line, text, result.words));
-                }
+                boundaries += usize::from(skipped);
             }
-            Err(_) => failed += 1,
+            RangeSelection::Full => match decode(&clip, item.review_gap) {
+                Ok(result) => {
+                    if let Some(gap) = result.gap
+                        && let Some(next) = sorted.get(item.index + 1)
+                    {
+                        proposals.push_back(Proposal::recovered(line, gap, next));
+                    }
+                    if let Some(text) = result
+                        .text
+                        .filter(|value| !value.trim().is_empty() && *value != line.text)
+                    {
+                        proposals.push_back(Proposal::replacement(line, text, result.words));
+                    }
+                }
+                Err(_) => failed += 1,
+            },
         }
         if !cancel.load(Ordering::Relaxed) {
             for proposal in proposals.range(previous..) {
@@ -536,6 +578,7 @@ fn process(
                 done: completed + 1,
                 total,
                 failed,
+                boundaries,
             })
             .is_err()
         {
@@ -734,17 +777,25 @@ impl Desktop {
                         let status = &v.batch.progress;
                         if status.total == 0 {
                             v.inform(tr("No matching transcript entries."), cx);
-                        } else if status.failed > 0 {
-                            v.inform(
-                                format!(
+                        } else if status.failed > 0 || status.boundaries > 0 {
+                            let mut messages = Vec::new();
+                            if status.boundaries > 0 {
+                                let count = status.boundaries;
+                                messages.push(crate::i18n::tr_format!(
+                                    "Skipped cut or untimed words in {count} entries.",
+                                    [count]
+                                ));
+                            }
+                            if status.failed > 0 {
+                                messages.push(format!(
                                     "{} · {}/{} {}",
                                     tr("Rewhisper"),
                                     status.failed,
                                     status.total,
                                     tr("skipped")
-                                ),
-                                cx,
-                            );
+                                ));
+                            }
+                            v.inform(messages.join(" "), cx);
                         } else if v.batch.proposals.is_empty() {
                             v.inform(tr("No text would change."), cx);
                         }
@@ -792,9 +843,10 @@ impl Desktop {
         let library = self.library()?;
         let fresh = library
             .load_session_view(proposal.before.session)
-            .map(|data| {
-                self.batch.folder.as_ref() == Some(&library.folder)
+            .and_then(|data| {
+                Ok(self.batch.folder.as_ref() == Some(&library.folder)
                     && proposal.matches_archive(&data)
+                    && proposal.timings_match(&library, &data)?)
             });
         if !self.result(fresh, cx)? {
             self.discard_proposals(false, cx);
@@ -852,8 +904,11 @@ impl Desktop {
             return;
         };
         let session = proposal.before.session;
-        let saved = library.correct(&proposal.before, proposal.replacement_patch());
-        if self.result(saved, cx).is_some() {
+        let saved = library.correct_entry(&proposal.before, proposal.replacement_patch());
+        if let Some(revision) = self.result(saved, cx) {
+            if let Some(revision) = revision {
+                self.record_revision(revision);
+            }
             self.discard_proposals(false, cx);
             self.refresh_sessions([session], cx);
         }
@@ -1010,6 +1065,148 @@ mod tests {
             indexed_confidence: None,
             absorbed_ids: Vec::new(),
         }
+    }
+
+    fn timed(text: &str, start_ms: u64, end_ms: u64) -> Word {
+        Word {
+            text: text.into(),
+            start_ms,
+            end_ms,
+            confidence: 0.8,
+            alternatives: vec![],
+            corrected: false,
+        }
+    }
+
+    #[test]
+    fn range_splices_only_selected_words_and_keeps_paused_clock_and_annotations()
+    -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let library = Library {
+            folder: temp.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let package = library.package(session)?;
+        store::write(&package.join("recording-start.json"), &100.)?;
+        let path = package.join("recording.wav");
+        std::fs::write(&path, b"synthetic")?;
+        let mut row = line(session, 91.);
+        row.recording_offset = Some(7.);
+        row.text = "Élan  crossed   water.".into();
+        row.actor = Some("Lark".into());
+        row.tag = "ic".into();
+        row.words = vec![
+            timed("Élan", 0, 200),
+            timed("crossed", 300, 600),
+            timed("water.", 800, 990),
+        ];
+        let mut feed = Feed::open(&library, session)?;
+        feed.speech(&row, 0.)?;
+        feed.publish_due(1.)?;
+        library.add_highlight(&row, 16..22)?;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let cancel = AtomicBool::new(false);
+        let drafts = process(
+            &library,
+            &Scope::Range(session, path, 7.2505, 7.7505),
+            &cancel,
+            &tx,
+            |clip, gap| {
+                assert!(!gap);
+                assert_eq!(clip.duration_ms, Some(499));
+                assert!((clip.offset - 7.251).abs() < 1e-8);
+                Ok(Review {
+                    text: Some("waded through".into()),
+                    words: vec![timed("waded", 0, 170), timed("through", 205, 480)],
+                    gap: None,
+                })
+            },
+        )?;
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(rx.try_recv()?.total, 1);
+        assert_eq!(rx.try_recv()?.boundaries, 0);
+        let draft = restore(&library)?.pop_front().expect("range restored");
+        assert_eq!(draft.playback_offset(), 0.251);
+        assert_eq!(draft.draft.text, "Élan  waded through   water.");
+        assert_eq!(
+            draft.words(),
+            &[
+                row.words[0].clone(),
+                timed("waded", 251, 421),
+                timed("through", 456, 731),
+                row.words[2].clone()
+            ]
+        );
+        assert_eq!(library.load(false)?.lines[0].text, row.text);
+        let revision = library
+            .correct_entry(&draft.before, draft.replacement_patch())?
+            .expect("edit");
+        let data = library.load(false)?;
+        let updated = &data.lines[0];
+        assert_eq!(updated.actor, row.actor);
+        assert_eq!(updated.tag, row.tag);
+        assert_eq!(updated.recording_offset, row.recording_offset);
+        assert_eq!(updated.words, draft.words());
+        assert_eq!(data.highlights[0].1.bytes(updated), Some(23..29));
+        let campaign = Uuid::new_v4();
+        let mut history = store::RevisionStack::default();
+        history.record(campaign, revision);
+        history.step(
+            campaign,
+            Some(session),
+            &library,
+            &library.load_session_view(session)?,
+            false,
+        )?;
+        assert_eq!(library.load(false)?.lines[0].words, row.words);
+        Ok(())
+    }
+
+    #[test]
+    fn range_rejects_ambiguous_words_and_trims_only_inward() -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let library = Library {
+            folder: temp.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let path = PathBuf::from("example.wav");
+        let mut row = line(session, 1.);
+        let scope = Scope::Range(session, path.clone(), 1.1, 1.9);
+        let mut clip = Clip {
+            speaker: row.speaker.clone(),
+            recording: path,
+            microphone: Some(true),
+            offset: 1.,
+            duration_ms: Some(1000),
+            seconds_to_next: Some(4.),
+            context: vec![],
+        };
+        assert!(matches!(
+            RangeSelection::prepare(&scope, &library, &row, &mut clip)?,
+            RangeSelection::Skip
+        ));
+        row.text = "One two three".into();
+        row.words = vec![
+            timed("One", 0, 250),
+            timed("other", 250, 650),
+            timed("three", 725, 1000),
+        ];
+        assert!(matches!(
+            RangeSelection::prepare(&scope, &library, &row, &mut clip)?,
+            RangeSelection::Skip
+        ));
+        row.words[1].text = "two".into();
+        let RangeSelection::Part(part) =
+            RangeSelection::prepare(&scope, &library, &row, &mut clip)?
+        else {
+            panic!("middle word")
+        };
+        assert!(part.trimmed);
+        assert_eq!(clip.offset, 1.25);
+        assert_eq!(clip.duration_ms, Some(475));
+        assert!(clip.seconds_to_next.is_none());
+        assert!(part.propose(&row, "three", vec![]).is_none());
+        Ok(())
     }
 
     #[test]
