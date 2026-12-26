@@ -89,6 +89,7 @@ pub(super) async fn logout_others(
     let previous = verify(&state, &user, body.current).await?;
     let mut tx = lock_account(&state.pool, &user, &previous).await?;
     revoke_sessions(&mut tx, user.id, Some(user.device)).await?;
+    activity::record(&mut tx, user.id, "Signed out other devices").await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -104,7 +105,6 @@ async fn revoke_sessions(tx: &mut Tx, uid: Uuid, keep: Option<Uuid>) -> ApiResul
         .bind(keep)
         .execute(&mut **tx)
         .await?;
-    crate::changes::account(tx, uid).await?;
     Ok(())
 }
 
@@ -121,6 +121,16 @@ async fn replace(mut tx: Tx, uid: Uuid, encoded: &str, recovery: bool) -> ApiRes
             .execute(&mut *tx)
             .await?;
     }
+    activity::record(
+        &mut tx,
+        uid,
+        if recovery {
+            "Operator reset password"
+        } else {
+            "Changed password"
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }

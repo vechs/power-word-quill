@@ -1,5 +1,6 @@
 //! Local accounts, revocable sessions and invitation-only membership.
 pub(crate) mod access;
+mod activity;
 pub(crate) mod admin;
 mod departures;
 pub(crate) mod hints;
@@ -36,6 +37,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/devices/{device}", delete(revoke))
         .route("/logout", post(logout))
         .route("/account", get(account))
+        .route("/account/activity", get(activity::list))
         .route("/account/password", post(password::change))
         .route("/account/logout-others", post(password::logout_others))
         .route("/workspaces", get(workspaces).post(create_workspace))
@@ -436,6 +438,16 @@ async fn check_password(
         platform.is_none(),
     )
     .await?;
+    activity::record(
+        &mut tx,
+        uid,
+        if platform.is_none() {
+            "Browser sign-in"
+        } else {
+            "App password sign-in"
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(device)
 }
@@ -546,6 +558,7 @@ async fn register(
     crate::changes::workspace(&mut tx, wid).await?;
     let device = make_device(&mut tx, uid, "Browser", true).await?;
     admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
+    activity::record(&mut tx, uid, "Account registered").await?;
     tx.commit().await?;
     Ok(device)
 }
@@ -581,6 +594,7 @@ async fn issue(
         false,
     )
     .await?;
+    activity::record(&mut tx, user.id, "Created device token").await?;
     tx.commit().await?;
     Ok(device)
 }
@@ -614,12 +628,23 @@ async fn revoke(
         user.lock_device(&mut tx).await?;
         user.account()?
     }
-    sqlx::query("DELETE FROM devices WHERE user_id=$1 AND id=$2")
+    let result = sqlx::query("DELETE FROM devices WHERE user_id=$1 AND id=$2")
         .bind(user.id)
         .bind(device)
         .execute(&mut *tx)
         .await?;
-    crate::changes::account(&mut tx, user.id).await?;
+    if result.rows_affected() == 1 {
+        activity::record(
+            &mut tx,
+            user.id,
+            if user.device == device {
+                "Signed out"
+            } else {
+                "Revoked device"
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

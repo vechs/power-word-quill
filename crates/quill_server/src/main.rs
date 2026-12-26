@@ -180,6 +180,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
         24,
         include_str!("../migrations/0024_invitation_management.sql"),
     ),
+    (25, include_str!("../migrations/0025_account_activity.sql")),
 ];
 
 #[tokio::main]

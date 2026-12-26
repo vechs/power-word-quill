@@ -57,7 +57,10 @@ def passwords(env):
     with server(env) as base:
         api(base, "/account", session, status=401)
         api(base, "/login", body=dict(login, password=next_password), status=401)
-        api(base, "/login", body=dict(login, password=recovered))
+        recovered_session = api(base, "/login", body=dict(login, password=recovered))
+        records = api(base, "/account/activity", recovered_session["token"])
+        assert [r["action"] for r in records[:4]] == ["Browser sign-in", "Operator reset password",
+                                                      "Browser sign-in", "Changed password"]
     print("Account rotation race, revocation and private recovery passed")
 
 
@@ -90,6 +93,41 @@ def sign_out(env):
         api(north, "/account", viewer["token"])
         api(south, "/login", body=credentials)
     print("Reauthenticated sign-out kept one browser across replicas and preserved other accounts")
+
+
+def activity(env):
+    with server(env) as west, server(env) as east:
+        password = env["PWQ_ADMIN_PASSWORD"]
+        auth = api(west, "/login", body=dict(username="admin", password=password))
+        token = auth["token"]
+        path = "/account/activity"
+        workspace = api(east, "/workspaces", token)[0]["id"]
+        code = api(west, "/workspaces/" + workspace + "/invitations", token, dict(role="viewer"))
+        visitor = api(west, "/register", body=dict(code, username="visitor", password=password))
+        assert [e["action"] for e in api(east, path, visitor["token"])] == ["Account registered"]
+        label = "Private device label"
+        def issue(i):
+            return api([west, east][i % 2], "/devices", token, dict(label=label))
+        with ThreadPoolExecutor(6) as pool:
+            devices = list(pool.map(issue, range(55)))
+        current = devices[-1]
+        api(west, path, current["token"], status=403)
+        events = api(east, path, token)
+        assert len(events) == 50 and all(set(e) == {"at", "action"} for e in events)
+        assert all(e["action"] == "Created device token" for e in events)
+        for private in [password, workspace, "admin", token, auth["id"], auth["user_id"], label,
+                        current["id"], current["token"], code["invitation"]]:
+            assert private not in json.dumps(events)
+        api(east, "/devices/" + visitor["id"], token, method="DELETE", status=204)
+        assert api(west, path, token) == events
+        api(west, "/devices/" + current["id"], token, method="DELETE", status=204)
+        assert api(east, path, token)[0]["action"] == "Revoked device"
+        assert len(api(west, path, visitor["token"])) == 1
+        count = subprocess.check_output(["psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", env["PWQ_DATABASE_URL"],
+            "-c", "SELECT max(n) FROM (SELECT count(*) n FROM account_activity GROUP BY user_id) records"],
+            text=True, timeout=10).strip()
+        assert count == "50"
+    print("Private, bounded, cross-replica account activity passed")
 
 
 def administration(env):
@@ -199,6 +237,8 @@ if __name__ == "__main__":
         passwords(instance)
     with database() as instance:
         sign_out(instance)
+    with database() as instance:
+        activity(instance)
     with database() as instance:
         administration(instance)
     with database() as instance:

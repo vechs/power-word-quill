@@ -67,6 +67,7 @@ async fn approve(
     if sqlx::query("UPDATE desktop_requests SET approver=$1 WHERE id=$2 AND approver IS NULL AND expires>clock_timestamp()
         AND EXISTS(SELECT FROM devices WHERE id=$1 AND approved_by IS NULL AND NOT is_login)")
         .bind(user.device).bind(req.id).execute(&mut *tx).await?.rows_affected()!=1 {return Err(DENIED);}
+    activity::record(&mut tx, user.id, "Approved QR sign-in").await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -96,12 +97,15 @@ async fn exchange(State(s): State<AppState>, Json(req): Json<Exchange>) -> ApiRe
             let issued = make_device(&mut tx, uid, "PWQ Desktop (QR)", false).await?;
             sqlx::query("UPDATE devices SET approved_by=$1,expires=least(expires,(SELECT expires FROM devices WHERE id=$1)) WHERE id=$2")
                 .bind(parent).bind(issued["id"].as_str().and_then(|id|Uuid::parse_str(id).ok()).ok_or(INVALID)?).execute(&mut *tx).await?;
+            activity::record(&mut tx, uid, "QR sign-in").await?;
             issued
         }
         Exchange::Oauth { code, verifier } => {
             let (uid,label):(Uuid,String)=sqlx::query_as("DELETE FROM oauth_grants WHERE code=$1 AND challenge=$2 AND expires>clock_timestamp() RETURNING user_id,platform")
                 .bind(digest(&code)).bind(B64.encode(digest(&verifier))).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
-            make_device(&mut tx, uid, &label, false).await?
+            let issued = make_device(&mut tx, uid, &label, false).await?;
+            activity::record(&mut tx, uid, "Provider sign-in").await?;
+            issued
         }
     };
     tx.commit().await?;
@@ -148,11 +152,14 @@ async fn unlink(
 ) -> ApiResult<StatusCode> {
     user.account()?;
     let mut tx = user.begin(&s.pool).await?;
-    sqlx::query("DELETE FROM oauth_identities WHERE user_id=$1 AND provider=$2")
+    let removed = sqlx::query("DELETE FROM oauth_identities WHERE user_id=$1 AND provider=$2")
         .bind(user.id)
         .bind(name)
         .execute(&mut *tx)
         .await?;
+    if removed.rows_affected() == 1 {
+        activity::record(&mut tx, user.id, "Unlinked provider").await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -315,6 +322,7 @@ async fn finish(
             .bind(uid)
             .execute(&mut *tx)
             .await?;
+        activity::record(&mut tx, uid, "Linked provider").await?;
         tx.commit().await?;
         return Ok(Html(
             "Account linked. Return to Power Word Quill to sign in. <a href='/'>Library</a>",

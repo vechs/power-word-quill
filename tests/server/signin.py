@@ -216,6 +216,9 @@ def check(base, password, issuer, roles):
     assert request(suggestions, token=owner) == []
     request('/native/exchange', pending, expect=401)
     assert not request('/oauth/providers', token=web)['linked']
+    actions = {e["action"] for e in request('/account/activity', token=web)}
+    assert {'App password sign-in','Signed out','Browser sign-in','QR sign-in','Approved QR sign-in',
+            'Signed out other devices','Revoked device','Provider sign-in','Linked provider','Unlinked provider'} <= actions
     print('Passed native login, QR consent, delegated revocation and OIDC with a synthetic issuer')
 
 

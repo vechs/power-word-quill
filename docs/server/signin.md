@@ -15,6 +15,14 @@ Open **Settings → Devices** in the browser library. Check when each connection
 
 To keep only the current browser session, choose **Sign out other devices** and enter the current account password. This ends other browser sessions, device tokens, related playback grants and pending sign-in codes for this account across all its workspaces. It leaves linked providers and the password unchanged. If you suspect someone else knows the password, change it and review the linked providers. Revocation prevents further server reads but cannot erase previously downloaded files or offline copies.
 
+### Check account activity
+
+Choose **Settings → Devices → Account activity** in the server browser. You can review your last 50 successful account events across all workspaces. This includes browser, password, QR and provider sign-ins, device grants and revocations, linked provider changes, password changes and operator recovery. QR approval and redemption are separate steps.
+
+The list shows the action and time in your local time zone. It omits IP addresses, device names, provider identities, codes and credentials. It starts when a server upgrades to this version. It excludes failed attempts and older activity. Each new event replaces the oldest once the history fills. Workspace owners cannot read another account’s history.
+
+If you see an unfamiliar event, check your devices and linked providers. Revoke access and change your password from a trusted browser.
+
 ### Change a password
 
 Open the server library in a browser and choose **Settings → Change password**. Enter the current password and a different new one (12 to 512 UTF-8 bytes). This signs you out of every browser and revokes every device token, including QR logins. Sign in again on your devices. Linked providers stay linked. Review them under **Sign in to the app** and unlink any you no longer use.

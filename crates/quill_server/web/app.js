@@ -1428,6 +1428,19 @@ function changeMember(space,member,transfer,hint){
         'The current scope and separate campaign grants stay in place. Switching to player or viewer cancels pending and active jobs for this member.'))
     field.required=true
 }
+async function accountActivity(){
+    const epoch=accountNumber
+    modal('Account activity','Done',()=>{})
+    const list=el('div')
+    $('draft').lastElementChild.before(el('p','Your latest 50 successful sign-ins and security changes on this server, across all workspaces.','muted'),list)
+    const events=await request('/account/activity')
+    if(epoch!==accountNumber||!list.isConnected||!$('popup').open)return
+    if(!events.length)list.append(el('p','No account activity recorded yet.'))
+    for(const event of events){
+        const row=block(list,'row card')
+        row.append(el('strong',event.action),el('small',new Date(event.at).toLocaleString()))
+    }
+}
 async function workspaceActivity(space){
     modal('Workspace activity','Done',()=>{})
     const page=el('div')
@@ -1524,7 +1537,7 @@ async function settings(){
     view.append(el('h3','Devices'))
     const devices=await request('/devices')
     const manageDevices=block(view,'actions')
-    manageDevices.append(button('New device token',()=>{
+    manageDevices.append(button('Account activity',accountActivity),button('New device token',()=>{
         const add=modal('Connect a device','Create token',async()=>{
             const result=await request('/devices','POST',{label:label.value})
             showKey('Device token',result.token)

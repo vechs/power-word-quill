@@ -38,6 +38,19 @@ async function probe(){
     finish([sample])
     await stale
     check(!form.textContent.includes(sample.id.slice(0,8)),'Stale invitation listing')
+    const activity={at:sample.expires,action:'Approved QR sign-in'}
+    request=async path=>{
+        check(path==='/account/activity','Incorrect history endpoint')
+        return [activity]
+    }
+    await accountActivity()
+    check(form.textContent.includes(activity.action),'Missing account activity')
+    request=()=>new Promise(resolve=>finish=resolve)
+    const changing=accountActivity()
+    accountNumber++
+    finish([activity])
+    await changing
+    check(!form.textContent.includes(activity.action),'Previous account activity displayed')
 }
 
 await checkBrowser('Accounts',probe)
