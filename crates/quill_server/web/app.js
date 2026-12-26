@@ -207,11 +207,10 @@ async function start(preferred) {
     const ids=hash.startsWith('#mic=')?hash.slice(5).split('/'):[]
     const invite=ids.length===4 && ids.every(id=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id))
     const space=spaces.find(w=>w.id===(invite?ids[0]:preferred)) || spaces[0]
-    await switchTo(space)
-    if(hash==='#account' && space && workspace===space && epoch===accountNumber){
-        await settings()
-        return
-    }
+    // Choose the destination before loading the catalogue. Switching
+    // workspaces invalidates the previous account generation and would
+    // otherwise display the first session before opening account settings.
+    await switchTo(space,hash==='#account')
     if(invite && workspace===space){
         const session=workspace?.id===ids[0]&&catalog?.sessions.find(s=>s.id===ids[1]+'/'+ids[2])
         if(!session){notice('This microphone invitation is unavailable to this account.');return}
@@ -223,7 +222,7 @@ async function start(preferred) {
         if(selected===session)await microphone(sessionPath(),ids[3])
     }
 }
-async function switchTo(space) {
+async function switchTo(space,openAccount=false) {
     stopJobCheck()
     microphoneModule?.leave()
     refreshNumber++
@@ -240,7 +239,7 @@ async function switchTo(space) {
     $('filter').value=''
     $('sessions').replaceChildren()
     $('view').replaceChildren()
-    tab='Transcript'
+    tab=openAccount?'Settings':'Transcript'
     if(!space) return settings()
     $('workspace').value=space.id
     connect()
@@ -294,6 +293,7 @@ async function refresh(){
     for(const note of next.notebooks||[]) next.sessions.push({
         ...note,id:'notebook/'+note.campaign_id,name:'Notebook',notebook:true,
         access:{revision:note.revision,transcript:false,audio:false,edit:false,copy:false}})
+    const firstCatalog=!catalog
     catalog=next
     const old=selected
     selected=catalog.sessions.find(s=>s.id===old?.id)||catalog.sessions[0]
@@ -312,7 +312,7 @@ async function refresh(){
     }
     renderSessions()
     if(tab==='Settings'){
-        if(changedRole || oldRole!==effectiveRole() || old?.id!==selected?.id)await settings()
+        if(firstCatalog || changedRole || oldRole!==effectiveRole() || old?.id!==selected?.id)await settings()
         return
     }
     if(!selected) {

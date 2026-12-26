@@ -98,16 +98,28 @@ async function probe(){
     settings=restore
     list.remove()
     history.replaceState(null,'','#account')
-    const space={id:uid(),username:'reader'}
-    request=async path=>{check(path==='/workspaces','Unexpected account navigation');return [space]}
-    switchTo=async current=>{workspace=current}
-    let opened=0
+    const space={id:uid(),username:'reader',role:'reader'}
+    let opened=0, drawn=0, sessions=[{campaign_id:uid(),id:uid(),name:'Notes',campaign:'Coast'}]
+    // Exercise real workspace switching and the initial refresh. Neither
+    // transcript data nor a media preview should be requested on this route.
+    connect=()=>{}
+    draw=async()=>{drawn++}
+    request=async path=>{
+        if(path==='/workspaces')return [space]
+        check(path===root()+'/catalog?view=true','Unexpected account navigation')
+        return {sessions}
+    }
     settings=async()=>{opened++}
     await start()
-    check(opened===1,'Did not open account settings')
+    check(opened===1 && !drawn && tab==='Settings','Account link opened a transcript')
+    await refresh()
+    check(opened===1,'Repeated refresh replaced unchanged account settings')
+    sessions=[]
+    await start()
+    check(opened===2 && !drawn && tab==='Settings','Empty workspace hid account settings')
     history.replaceState(null,'','#account-extra')
     await start()
-    check(opened===1,'Unexpected fragment opened settings')
+    check(opened===2 && tab==='Transcript','Unexpected fragment opened settings')
 }
 
 await checkBrowser('Accounts',probe)
