@@ -21,8 +21,8 @@ fn summary(policy: &Scope) -> String {
 
 impl Desktop {
     fn save_publication(&mut self, profile: Profile, cx: &mut Context<Self>) {
-        if self.server.review.is_some()
-            || !self.server.profile.as_ref().is_some_and(|p| {
+        if self.server.current.review.is_some()
+            || !self.server.current.profile.as_ref().is_some_and(|p| {
                 profile.root == p.root
                     && profile.campaign == p.campaign
                     && profile.workspace.id == p.workspace.id
@@ -31,18 +31,15 @@ impl Desktop {
             return;
         }
         if self
-            .result(
-                config_file().and_then(|path| store::write(&path, &profile)),
-                cx,
-            )
+            .result(self.server.save_profiles(&profile), cx)
             .is_none()
         {
             return;
         }
-        self.server.profile = Some(profile);
+        self.server.current.profile = Some(profile);
         self.server.draft = Draft::default();
-        self.server.progress = None;
-        self.server.next = Instant::now();
+        self.server.current.progress = None;
+        self.server.current.next = Instant::now();
         self.poll_server(cx);
         cx.notify();
     }
@@ -57,10 +54,10 @@ impl Desktop {
         let campaign = profile.campaign;
         let paused = profile.scope.paused;
         group = group.child(label(summary(&profile.scope))).when_some(
-            panel.progress.as_ref().filter(|_| !paused),
+            panel.current.progress.as_ref().filter(|_| !paused),
             |g, progress| g.child(label(progress.clone())),
         );
-        if panel.review.is_some() || panel.client.is_none() {
+        if panel.current.review.is_some() || panel.client.is_none() {
             return group;
         }
         if panel.draft.editing && self.active == Some(campaign) {
@@ -72,7 +69,7 @@ impl Desktop {
                     })))
                     .child(button("save-sync-scope",tr("Save sharing choices")).text_color(color(ACCENT))
                         .on_click(cx.listener(move |app,_,_,cx|{
-                            if let Some(mut p)=app.server.profile.clone().filter(|p|p.campaign==campaign)
+                            if let Some(mut p)=app.server.current.profile.clone().filter(|p|p.campaign==campaign)
                             && app.active==Some(campaign) && app.server.draft.editing {
                                 p.scope=app.server.draft.policy.clone();
                                 p.recordings=app.server.draft.recordings;
@@ -92,6 +89,7 @@ impl Desktop {
             .on_click(cx.listener(move |app, _, _, cx| {
                 if let Some(mut p) = app
                     .server
+                    .current
                     .profile
                     .clone()
                     .filter(|p| p.campaign == campaign)
@@ -107,6 +105,7 @@ impl Desktop {
                     move |app, _, _, cx| {
                         if let Some(p) = app
                             .server
+                            .current
                             .profile
                             .as_ref()
                             .filter(|p| p.campaign == campaign)
@@ -123,10 +122,10 @@ impl Desktop {
                 )),
             );
         }
-        if !paused && panel.engine.is_some() {
+        if !paused && panel.current.engine.is_some() {
             controls = controls.child(button("push-now", tr("Sync now")).on_click(cx.listener(
                 |app, _, _, cx| {
-                    app.server.next = Instant::now();
+                    app.server.current.next = Instant::now();
                     app.poll_server(cx);
                     cx.notify();
                 },

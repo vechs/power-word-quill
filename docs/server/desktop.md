@@ -1,6 +1,6 @@
 # Connect a desktop campaign
 
-Use the desktop as the source for one campaign in a PWQ Server workspace. Server sync is off by default. It works independently of the [Local Sync](../guide/local-sync.md) switch and phone pairing.
+Use the desktop as the source for one or more campaigns in a single PWQ Server workspace. Server sync is off by default. It works independently of the [Local Sync](../guide/local-sync.md) switch and phone pairing.
 
 ## Link a campaign
 
@@ -10,7 +10,9 @@ Use the desktop as the source for one campaign in a PWQ Server workspace. Server
 4. Check the campaign and workspace names. Turn off **All current and future sessions** to choose individual sessions. An empty selection shares none. Optionally enable **Upload completed recordings** and choose the microphone, speaker audio or legacy mixed audio. Leave uploads off to share transcripts without audio.
 5. Choose **Sync with** beside the workspace name. Check the campaign, destination, audience and audio setting under **Confirm campaign sharing**. Choose **Publish campaign** to start. Sync resumes when the desktop starts.
 
-The desktop can link one campaign at a time. Selecting another campaign for viewing leaves the original link in place. By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
+To link another campaign, switch to it, open **Connected Devices → Share another campaign**, check the destination and confirm its sharing choices. The same signed-in account and workspace serve all links. Browsing an unlinked campaign keeps it private. Selecting a linked campaign displays its own status, sharing choices and review. Sync rotates through linked campaigns. A pause or unresolved review affects only that campaign.
+
+By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
 
 Optional audio includes completed microphone and Discord tracks or a supported older mixed recording. Recordings can contain people excluded from transcription. Uploads resume in 4 MiB chunks. The desktop replaces a recording only when the server still has the version that desktop previously published. **Recording changed on server** means the remote track was preserved. Check the session's **Audio** tab in the browser. If you intend to replace the remote track, choose it by name in that tab and explicitly confirm the replacement. Other tracks can continue syncing. Incomplete recording segments and spatial microphone data stay local.
 
@@ -36,7 +38,7 @@ The desktop journal remains authoritative. Remote-only sessions are not imported
 
 PWQ retries while running. It compares revisions and sends only changed sessions, skipping matching rows at the beginning and end of a transcript. Unsynced edits survive restarts in your local library. Treat **Session missing on server** as a reason to check access and server history. PWQ avoids automatically recreating a remotely removed session.
 
-Select your initials in the top right to open Connected Devices. **Sign out** stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. To change the destination, rotate a token or change recording uploads, sign out and link again.
+Select your initials in the top right to open Connected Devices. **Sign out** stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. Sign-out ends all campaign links for that account. To switch servers, sign out and link again.
 
 ## Test with a disposable server
 

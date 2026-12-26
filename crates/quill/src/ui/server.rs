@@ -5,12 +5,14 @@ use crate::server::{Api, Engine, Profile, Review, Update, Workspace, config_file
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
+mod publications;
 mod scope;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 enum Saved {
     Publishing(Box<Profile>),
+    Campaigns { campaigns: Vec<Profile> },
     Account { signed_in: String },
 }
 
@@ -60,7 +62,34 @@ struct Choices {
     workspaces: Vec<Workspace>,
 }
 
+struct Publication {
+    profile: Option<Profile>,
+    last_synced: Option<String>,
+    progress: Option<String>,
+    next: Instant,
+    engine: Option<Engine>,
+    review: Option<Box<Review>>,
+    status: &'static str,
+}
+
+impl Default for Publication {
+    fn default() -> Self {
+        Self {
+            profile: None,
+            last_synced: None,
+            progress: None,
+            next: Instant::now(),
+            engine: None,
+            review: None,
+            status: "",
+        }
+    }
+}
+
 pub(super) struct Panel {
+    current: Publication,
+    others: Vec<Publication>,
+    syncing: bool,
     address: Field,
     username: Field,
     password: Field,
@@ -68,18 +97,11 @@ pub(super) struct Panel {
     qr: Option<(Rc<qrcode::QrCode>, String)>,
     account: Option<String>,
     cancellable: bool,
-    profile: Option<Profile>,
     choices: Option<Choices>,
     confirm: Option<(Uuid, Uuid)>,
-    last_synced: Option<String>,
     draft: scope::Draft,
-    progress: Option<String>,
     busy: bool,
-    next: Instant,
-    engine: Option<Engine>,
     client: Option<Api>,
-    review: Option<Box<Review>>,
-    status: &'static str,
     stop: Arc<AtomicBool>,
 }
 
@@ -92,6 +114,9 @@ impl Drop for Panel {
 impl Panel {
     pub(super) fn new(cx: &mut Context<Desktop>) -> Self {
         Self {
+            current: Publication::default(),
+            others: Vec::new(),
+            syncing: false,
             address: field("", cx),
             username: field("", cx),
             password: fields::password_field(cx),
@@ -99,18 +124,11 @@ impl Panel {
             qr: None,
             account: None,
             cancellable: false,
-            profile: None,
             choices: None,
             confirm: None,
-            last_synced: None,
             draft: scope::Draft::default(),
-            progress: None,
             busy: false,
-            next: Instant::now(),
-            engine: None,
             client: None,
-            review: None,
-            status: "",
             stop: Arc::default(),
         }
     }
@@ -127,7 +145,7 @@ impl Panel {
             self.custom = custom;
             self.username = field("", cx);
             self.password = fields::password_field(cx);
-            self.status = "";
+            self.current.status = "";
             cx.notify();
         }
     }
@@ -136,13 +154,13 @@ impl Panel {
         self.stop = Arc::default();
         self.busy = false;
         self.cancellable = false;
-        self.status = "";
+        self.current.status = "";
         self.qr = None;
         self.password = fields::password_field(cx);
     }
 
     pub(super) fn signed_in(&self) -> bool {
-        self.account.is_some() || self.profile.is_some()
+        self.account.is_some() || self.current.profile.is_some()
     }
 
     pub(super) fn avatar(&self) -> Option<String> {
@@ -151,21 +169,27 @@ impl Panel {
             .choices
             .as_ref()
             .map(|c| c.username.as_str())
-            .or_else(|| self.profile.as_ref().map(|p| p.workspace.username.as_str()))
+            .or_else(|| {
+                self.current
+                    .profile
+                    .as_ref()
+                    .map(|p| p.workspace.username.as_str())
+            })
             .unwrap_or_default();
         Some(initials(name))
     }
 
     pub(super) fn publishes(&self, campaign: Option<Uuid>) -> bool {
-        self.profile
+        self.current
+            .profile
             .as_ref()
             .is_some_and(|p| Some(p.campaign) == campaign)
     }
 
     pub(super) fn shares_session(&self, campaign: Uuid, session: Uuid) -> bool {
-        self.profile
-            .as_ref()
-            .is_some_and(|p| p.campaign == campaign && p.scope.includes(session))
+        self.publication(campaign)
+            .and_then(|p| p.profile.as_ref())
+            .is_some_and(|p| p.scope.includes(session))
     }
 
     pub(super) fn clear_confirmation(&mut self) {
@@ -174,19 +198,19 @@ impl Panel {
     }
 
     pub(super) fn badge(&self, active: Option<Uuid>, campaigns: &[Campaign]) -> Option<String> {
-        let p = self.profile.as_ref()?;
+        let p = self.current.profile.as_ref()?;
         let campaign = campaigns
             .iter()
             .find(|c| c.id == p.campaign)
             .map_or_else(|| tr("Campaign unavailable"), |c| c.name.as_str());
         let status = if p.scope.paused {
             tr("Sync paused")
-        } else if self.review.is_some() {
+        } else if self.current.review.is_some() {
             tr("Review server edits")
-        } else if self.status.is_empty() {
+        } else if self.current.status.is_empty() {
             tr("PWQ Server")
         } else {
-            tr(self.status)
+            tr(self.current.status)
         };
         let scope = if p.recordings {
             tr("Transcript and audio")
@@ -219,25 +243,16 @@ impl Desktop {
             return;
         };
         let url = match saved {
-            Saved::Publishing(profile) => {
-                let profile = *profile;
-                self.server.profile = Some(profile.clone());
-                if profile.root != self.settings.root
-                    || !self.campaigns.iter().any(|c| c.id == profile.campaign)
-                {
-                    self.server.status = "Campaign unavailable";
-                    return;
-                }
-                profile.url
-            }
             Saved::Account { signed_in } => signed_in,
+            Saved::Publishing(profile) => self.server.restore_profiles(vec![*profile], self.active),
+            Saved::Campaigns { campaigns } => self.server.restore_profiles(campaigns, self.active),
         };
         if origin(&url).as_ref() != Some(&url) {
             return;
         }
         self.server.account = Some(url.clone());
         self.server.busy = true;
-        self.server.status = "Waiting for the keyring…";
+        self.server.current.status = "Waiting for the keyring…";
         let key = crate::server::credential(&url);
         let existing = self.server.client_for(&url, &self.server.stop);
         let prompt = interactive || !cfg!(any(target_os = "macos", target_os = "linux"));
@@ -285,7 +300,7 @@ impl Desktop {
                 v.server.busy = false;
                 if let Some(api) = api {
                     v.server.client = Some(api.clone());
-                    if let Some(profile) = v.server.profile.clone() {
+                    if let Some(profile) = v.server.current.profile.clone() {
                         if profile.workspace.username.is_empty() {
                             // Profiles saved before initials were available need a fresh account name.
                             let stop = Arc::clone(&v.server.stop);
@@ -305,7 +320,7 @@ impl Desktop {
                                     && let Some(name) = name
                                 {
                                     let _ = this.update(cx, |app, cx| {
-                                        if let Some(p) = &mut app.server.profile {
+                                        if let Some(p) = &mut app.server.current.profile {
                                             p.workspace.username = name;
                                             cx.notify();
                                         }
@@ -314,12 +329,12 @@ impl Desktop {
                             })
                             .detach();
                         }
-                        v.start_server(profile, api, cx);
+                        v.start_server(profile, &api, cx);
                     } else {
                         v.load_server_account(url, Login::Resume(api), cx);
                     }
                 } else {
-                    v.server.status = "Unlock your desktop keyring and try again.";
+                    v.server.current.status = "Unlock your desktop keyring and try again.";
                 }
                 cx.notify();
             });
@@ -366,7 +381,7 @@ impl Desktop {
 
     fn load_server_account(&mut self, url: String, method: Login, cx: &mut Context<Self>) {
         self.server.busy = true;
-        self.server.status = if matches!(method, Login::Browser(_)) {
+        self.server.current.status = if matches!(method, Login::Browser(_)) {
             "Complete sign-in in your browser."
         } else {
             "Connecting…"
@@ -397,7 +412,7 @@ impl Desktop {
                                 return false;
                             };
                             v.server.qr = Some((Rc::new(qr), code));
-                            v.server.status =
+                            v.server.current.status =
                                 "Scan in PWQ Server on your phone and compare the code.";
                             cx.notify();
                             true
@@ -467,11 +482,11 @@ impl Desktop {
                     Some(choices) if resume => {
                         v.server.confirm = None;
                         v.server.choices = Some(choices);
-                        v.server.status = "";
+                        v.server.current.status = "";
                     }
                     Some(choices) => v.remember_account(choices, fresh, cx),
                     None => {
-                        v.server.status =
+                        v.server.current.status =
                             "Sign-in failed or expired. Check your server and try again."
                     }
                 }
@@ -484,7 +499,7 @@ impl Desktop {
 
     fn remember_account(&mut self, choices: Choices, fresh: bool, cx: &Context<Self>) {
         self.server.busy = true;
-        self.server.status = "Waiting for the keyring…";
+        self.server.current.status = "Waiting for the keyring…";
         let key = crate::server::credential(&choices.url);
         let job = cx.write_credentials(&key, "PWQ Server", choices.api.credential_bytes());
         cx.spawn(async move |this, cx| {
@@ -509,7 +524,7 @@ impl Desktop {
                     v.server.account = Some(choices.url.clone());
                     v.server.confirm = None;
                     v.server.choices = Some(choices);
-                    v.server.status = "";
+                    v.server.current.status = "";
                 } else {
                     if saved {
                         cx.delete_credentials(&key).detach();
@@ -517,7 +532,7 @@ impl Desktop {
                     if fresh {
                         v.runtime.spawn_blocking(move || choices.api.revoke());
                     }
-                    v.server.status = "Unlock your desktop keyring and try again.";
+                    v.server.current.status = "Unlock your desktop keyring and try again.";
                 }
                 cx.notify();
             });
@@ -559,18 +574,14 @@ impl Desktop {
             .is_some()
             && let Some(choices) = self.server.choices.take()
         {
-            self.start_server(profile, choices.api, cx);
+            self.start_server(profile, &choices.api, cx);
         }
         cx.notify();
     }
 
-    fn start_server(&mut self, profile: Profile, api: Api, cx: &mut Context<Self>) {
-        self.server.engine = Engine::new(profile.clone(), api).ok();
-        self.server.profile = Some(profile);
-        self.server.status = "Connecting…";
-        if self.server.engine.is_none() {
-            self.server.status = "Check the URL, token and workspace access.";
-        }
+    fn start_server(&mut self, profile: Profile, api: &Api, cx: &mut Context<Self>) {
+        self.server.current.profile = Some(profile);
+        self.server.connect_publications(api);
         self.poll_server(cx);
     }
 
@@ -579,7 +590,7 @@ impl Desktop {
             .server
             .account
             .clone()
-            .or_else(|| self.server.profile.as_ref().map(|p| p.url.clone()))
+            .or_else(|| self.server.current.profile.as_ref().map(|p| p.url.clone()))
         else {
             return;
         };
@@ -607,7 +618,7 @@ impl Desktop {
             let _ = this.update(cx, |v, cx| {
                 v.server.busy = false;
                 if failed {
-                    v.server.status = "Unlock your desktop keyring and try again.";
+                    v.server.current.status = "Unlock your desktop keyring and try again.";
                 }
                 cx.notify();
             });
@@ -617,7 +628,7 @@ impl Desktop {
     }
 
     pub(super) fn poll_server(&mut self, cx: &mut Context<Self>) {
-        if !self.showing_devices() && self.server.profile.is_none() {
+        if !self.showing_devices() && self.server.current.profile.is_none() {
             if self.server.cancellable {
                 self.server.cancel(cx);
             }
@@ -626,26 +637,20 @@ impl Desktop {
             }
             self.server.draft = scope::Draft::default();
         }
-        let Some(profile) = self.server.profile.as_ref() else {
-            return;
-        };
-        if profile.root != self.settings.root
-            || !self.campaigns.iter().any(|c| c.id == profile.campaign)
-        {
-            self.server.stop.store(true, Ordering::Release);
-            self.server.engine = None;
-            self.server.review = None;
-            self.server.status = "Campaign unavailable";
-            return;
-        }
-        if profile.scope.paused || self.server.next > Instant::now() || self.server.review.is_some()
+        if self.server.syncing
+            || self.server.current.profile.is_none()
+            || self.server.client.is_none()
         {
             return;
         }
-        let Some(mut engine) = self.server.engine.take() else {
+        self.server.focus_publication(self.active);
+        let Some((campaign, mut engine)) = self
+            .server
+            .next_upload(&self.settings.root, &self.campaigns)
+        else {
             return;
         };
-        engine.apply_scope(profile);
+        self.server.syncing = true;
         let live = self
             .live
             .as_ref()
@@ -662,10 +667,14 @@ impl Desktop {
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
-                let old = v.server.status;
+                v.server.syncing = false;
+                let Some(link) = v.server.publication_mut(campaign) else {
+                    return;
+                };
+                let old = link.status;
                 if let Some((engine, update)) = response {
-                    v.server.engine = Some(engine);
-                    let prior_progress = v.server.progress.take();
+                    link.engine = Some(engine);
+                    let prior_progress = link.progress.take();
                     let (message, delay) = match update {
                         Some(Update::Audio(track, sent, size)) => {
                             let name = match track {
@@ -673,7 +682,7 @@ impl Desktop {
                                 "speaker" => tr("Speaker audio"),
                                 _ => tr("Legacy mixed audio"),
                             };
-                            v.server.progress = Some(format!(
+                            link.progress = Some(format!(
                                 "{name} · {}%",
                                 (u128::from(sent) * 100) / u128::from(size.max(1))
                             ));
@@ -682,28 +691,28 @@ impl Desktop {
                         Some(Update::AudioConflict) => ("Recording changed on server", 15),
                         Some(Update::Missing) => ("Session missing on server", 5),
                         Some(Update::Idle) => {
-                            if v.server.status != "Up to date" {
-                                v.server.last_synced =
+                            if link.status != "Up to date" {
+                                link.last_synced =
                                     Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string());
                             }
                             ("Up to date", 3)
                         }
                         Some(Update::Uploaded) => ("Synchronising…", 0),
                         Some(Update::Review(review)) => {
-                            v.server.review = Some(review);
+                            link.review = Some(review);
                             ("Review server edits", 0)
                         }
                         None => ("Offline · retrying", 10),
                     };
-                    if prior_progress != v.server.progress {
+                    if prior_progress != link.progress {
                         cx.notify();
                     }
-                    v.server.status = message;
-                    v.server.next = Instant::now() + Duration::from_secs(delay);
+                    link.status = message;
+                    link.next = Instant::now() + Duration::from_secs(delay);
                 } else {
-                    v.server.status = "Check the URL, token and workspace access.";
+                    link.status = "Check the URL, token and workspace access.";
                 }
-                if old != v.server.status {
+                if old != link.status {
                     cx.notify();
                 }
             });
@@ -714,6 +723,7 @@ impl Desktop {
     fn resolve_server(&mut self, key: Uuid, cx: &mut Context<Self>) {
         if !self
             .server
+            .current
             .profile
             .as_ref()
             .is_some_and(|p| Some(p.campaign) == self.active && p.root == self.settings.root)
@@ -728,15 +738,17 @@ impl Desktop {
         };
         if !self
             .server
+            .current
             .review
             .as_ref()
             .is_some_and(|r| r.key == key && r.ready())
         {
             return;
         }
-        let (Some(mut review), Some(engine)) =
-            (self.server.review.take(), self.server.engine.as_mut())
-        else {
+        let (Some(mut review), Some(engine)) = (
+            self.server.current.review.take(),
+            self.server.current.engine.as_mut(),
+        ) else {
             return;
         };
         let id = review.session();
@@ -744,7 +756,7 @@ impl Desktop {
             self.error = Some(tr("The session changed. Review the latest edits.").into());
         }
         self.refresh_sessions([id], cx);
-        self.server.status = "Synchronising…";
+        self.server.current.status = "Synchronising…";
         self.poll_server(cx);
         cx.notify();
     }
@@ -779,7 +791,9 @@ impl Desktop {
                 if let Some(target) = target {
                     header = header.child(button(("review-page", target), tr(name)).on_click(
                         cx.listener(move |v, _, _, cx| {
-                            if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                            if let Some(r) =
+                                v.server.current.review.as_mut().filter(|r| r.key == key)
+                            {
                                 r.page = target;
                                 cx.notify();
                             }
@@ -799,7 +813,7 @@ impl Desktop {
                 .child(button("keep-structure",tr("Keep desktop order, entries and timing"))
                     .when(review.keep_structure,|b| b.bg(color(ACCENT)).text_color(color(BACKGROUND)))
                     .on_click(cx.listener(move |v,_,_,cx|{
-                        if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                        if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key) {
                             r.keep_structure = !r.keep_structure;
                             cx.notify();
                         }
@@ -832,7 +846,7 @@ impl Desktop {
                             .child(" ✓")
                     })
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                        if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key) {
                             r.select(index, server);
                             cx.notify();
                         }
@@ -852,7 +866,7 @@ impl Desktop {
             .on_click(cx.listener(move |v, _, _, cx| v.resolve_server(key, cx)));
         let keep = button("keep-local", tr("Select all desktop values")).on_click(cx.listener(
             move |v, _, _, cx| {
-                if let Some(r) = v.server.review.as_mut().filter(|r| r.key == key) {
+                if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key) {
                     for change in &mut r.changes {
                         change.use_server = Some(false);
                     }
@@ -862,9 +876,14 @@ impl Desktop {
         ));
         let refresh =
             button("refresh-pull", tr("Recheck")).on_click(cx.listener(move |v, _, _, cx| {
-                if v.server.review.as_ref().is_some_and(|r| r.key == key) {
-                    v.server.review = None;
-                    v.server.status = "Synchronising…";
+                if v.server
+                    .current
+                    .review
+                    .as_ref()
+                    .is_some_and(|r| r.key == key)
+                {
+                    v.server.current.review = None;
+                    v.server.current.status = "Synchronising…";
                     v.poll_server(cx);
                     cx.notify();
                 }
@@ -883,10 +902,18 @@ impl Desktop {
     pub(super) fn server_settings(&self, cx: &Context<Self>) -> Div {
         let panel = &self.server;
         let mut group = setting_group(tr("PWQ Server"));
-        if !panel.status.is_empty() {
-            group = group.child(label(tr(panel.status)).text_color(color(ACCENT)));
+        if panel
+            .current
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.scope.paused)
+            && panel.client.is_some()
+        {
+            group = group.child(label(tr("Sync paused")).text_color(color(ACCENT)));
+        } else if !panel.current.status.is_empty() {
+            group = group.child(label(tr(panel.current.status)).text_color(color(ACCENT)));
         }
-        if let Some(profile) = &panel.profile {
+        if let Some(profile) = &panel.current.profile {
             let campaign = self
                 .campaigns
                 .iter()
@@ -900,7 +927,7 @@ impl Desktop {
                     ))
                     .whitespace_normal(),
                 )
-                .when_some(panel.last_synced.as_ref(), |g, at| {
+                .when_some(panel.current.last_synced.as_ref(), |g, at| {
                     g.child(label(format!("{} · {at}", tr("Last synced"))))
                 })
                 .when(profile.recordings, |g| {
@@ -910,6 +937,10 @@ impl Desktop {
                     button("server-logout", tr("Sign out"))
                         .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
                 );
+            group = self.publication_list(group, cx);
+            if self.active != Some(profile.campaign) && panel.client.is_some() && !panel.busy {
+                return self.add_campaign_form(group, profile, cx);
+            }
             group = self.publication_settings(group, profile, cx);
             if panel.client.is_none() && !panel.busy {
                 group = group.child(
@@ -917,7 +948,7 @@ impl Desktop {
                         .on_click(cx.listener(|v, _, _, cx| v.restore_server(true, cx))),
                 );
             }
-            if let Some(review) = &panel.review {
+            if let Some(review) = &panel.current.review {
                 if self.live.is_some() {
                     return group.child(label(tr("Stop recording before reviewing edits.")));
                 }
@@ -1111,8 +1142,9 @@ impl Panel {
         if self.stop.load(Ordering::Acquire) {
             return None;
         }
-        let (url, workspace) = if let Some(profile) = &self.profile {
-            if profile.root != root || profile.campaign != campaign {
+        let (url, workspace) = if self.current.profile.is_some() {
+            let profile = self.publication(campaign)?.profile.as_ref()?;
+            if profile.root != root {
                 return None;
             }
             (&profile.url, &profile.workspace)

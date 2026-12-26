@@ -1687,5 +1687,6 @@
   "No dates to display.": "Keine Datumsangaben vorhanden.",
   "New linked event": "Neues verknüpftes Ereignis",
   "End date (YYYY-MM-DD, optional)": "Enddatum (JJJJ-MM-TT, optional)",
-  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "Verwende JJJJ-MM-TT für beide Daten. Das Ende darf nicht vor dem Anfang liegen."
+  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "Verwende JJJJ-MM-TT für beide Daten. Das Ende darf nicht vor dem Anfang liegen.",
+  "Share another campaign": "Weitere Kampagne teilen"
 }

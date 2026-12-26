@@ -1039,6 +1039,7 @@ impl Desktop {
             self.highlight_view.collapsed.clear();
             self.reset_workspace(cx);
             self.active = Some(campaign);
+            self.server.focus_publication(self.active);
         }
         self.batch.retain_campaign(self.library().as_ref());
         self.session = None;

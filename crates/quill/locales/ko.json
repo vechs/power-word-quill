@@ -1687,5 +1687,6 @@
   "No dates to display.": "표시할 날짜가 없습니다.",
   "New linked event": "새 연결 이벤트",
   "End date (YYYY-MM-DD, optional)": "종료일(YYYY-MM-DD, 선택 사항)",
-  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "두 날짜 모두 YYYY-MM-DD 형식이어야 합니다. 종료일은 시작일보다 빠를 수 없습니다."
+  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "두 날짜 모두 YYYY-MM-DD 형식이어야 합니다. 종료일은 시작일보다 빠를 수 없습니다.",
+  "Share another campaign": "다른 캠페인 공유"
 }

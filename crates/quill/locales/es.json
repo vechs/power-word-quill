@@ -1687,5 +1687,6 @@
   "No dates to display.": "No hay fechas para mostrar.",
   "New linked event": "Nuevo evento vinculado",
   "End date (YYYY-MM-DD, optional)": "Fecha de fin (AAAA-MM-DD, opcional)",
-  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "Usa AAAA-MM-DD en ambas fechas. El fin no puede ser anterior al inicio."
+  "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "Usa AAAA-MM-DD en ambas fechas. El fin no puede ser anterior al inicio.",
+  "Share another campaign": "Compartir otra campaña"
 }
