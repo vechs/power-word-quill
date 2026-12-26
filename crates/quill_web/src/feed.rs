@@ -158,6 +158,40 @@ impl Entry {
 }
 
 impl Feed {
+    // Work in the filtered order, including manual insertions. An elapsed
+    // timestamp describes the displayed clock, not the recording offset.
+    pub(super) fn target(&self, matches: &[usize], input: &str) -> Option<usize> {
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let component = |s: &str| -> Option<u64> {
+            (s.len() == 2 && digits(s)).then_some(())?;
+            s.parse().ok().filter(|n| *n < 60)
+        };
+        let input = input.trim();
+        let Some((head, tail)) = input.split_once(':') else {
+            digits(input).then_some(())?;
+            let index = input.parse::<usize>().ok()?.checked_sub(1)?;
+            return (index < matches.len()).then_some(index);
+        };
+        digits(head).then_some(())?;
+        let first = head.parse::<u64>().ok()?;
+        let seconds = if let Some((minutes, seconds)) = tail.split_once(':') {
+            first
+                .checked_mul(3600)?
+                .checked_add(component(minutes)? * 60)?
+                .checked_add(component(seconds)?)?
+        } else {
+            first.checked_mul(60)?.checked_add(component(tail)?)?
+        };
+        matches
+            .iter()
+            .enumerate()
+            .min_by_key(|&(_, &index)| {
+                let displayed = self.rows[index].elapsed / 1000;
+                (displayed.abs_diff(seconds), displayed)
+            })
+            .map(|(position, _)| position)
+    }
+
     pub fn parse(original: String) -> Option<Self> {
         if original.len() > MAX_BYTES || !original.ends_with('\n') {
             return None;
@@ -418,6 +452,38 @@ mod tests {
         r#"{"seq":3,"words":[{"text":"Then.","confidence":0.4}]}"#,
         "\n"
     );
+
+    #[test]
+    fn jumps_use_matching_positions_and_the_display_clock_even_out_of_order() {
+        let mut feed = Feed::begin_snapshot(FIRST).expect("first rows");
+        feed.append_snapshot(MORE).expect("remaining rows");
+        feed.rows[1].elapsed = 7_200_540;
+        feed.rows[2].elapsed = 6000;
+        let visible = &[1, 2];
+        assert_eq!(feed.target(visible, " 1 "), Some(0));
+        assert_eq!(feed.target(visible, "2"), Some(1));
+        assert_eq!(feed.target(visible, "120:00"), Some(0));
+        assert_eq!(feed.target(visible, "2:00:00"), Some(0));
+        assert_eq!(feed.target(visible, "00:08"), Some(1));
+        assert_eq!(feed.target(&[0, 2], "0:07"), Some(1));
+        assert_eq!(feed.target(&[0, 2], "0:08"), Some(0));
+        assert_eq!(feed.target(&[], "1:30"), None);
+        for bad in [
+            "",
+            "0",
+            "3",
+            "-1",
+            "2:1",
+            "0:60",
+            "1:60:00",
+            ":20",
+            "1:+5",
+            "1:00:03:00",
+            "18446744073709551615:00",
+        ] {
+            assert_eq!(feed.target(visible, bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn streaming_keeps_filtered_positions_and_rejects_partial_batches() {

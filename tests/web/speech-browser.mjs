@@ -67,16 +67,35 @@ async function probe(id,lang,labels) {
         check(attr('#result-0 button','aria-label').includes(labels.play+' · Robin · Mayor · 00:00:04'),'Playback label')
         check(attr('#result-0 button:last-child','aria-label').includes(labels.edit+' · Robin · Mayor'),'Edit label')
         check(!$('#result-1 button') && !$('#result-1 b') && $('#result-1 p').textContent==='<b>船</b> · 0','Unsafe event')
-        check($('#transcript nav button:last-child').textContent===labels.next,'Page label')
-        $('#transcript nav button:last-child').click()
-        check($('#result-25')===document.activeElement && $('#transcript nav button:last-child').disabled,'Page navigation')
+        check($('#transcript nav > button:last-of-type').textContent===labels.next,'Page label')
+        $('#transcript nav > button:last-of-type').click()
+        check($('#result-25')===document.activeElement && $('#transcript nav > button:last-of-type').disabled,'Page navigation')
         $('#transcript nav button').click()
+        check(attr('#transcript nav input','aria-label')===labels.destination,'Untranslated jump field')
+        const jump=value=>{
+            const field=$('#transcript nav input')
+            field.value=value
+            field.dispatchEvent(new Event('input'))
+            $('#transcript nav form').requestSubmit()
+        }
+        jump('27')
+        check($('#result-26[aria-current]')===document.activeElement,'Wrong direct target')
+        $('#readable').click()
+        await until(()=>!$('#readable').disabled,'canvas')
+        $('#readable').click()
+        await until(()=>$('#result-26[aria-current]'),'retained result')
+        jump('0:04')
+        check($('#result-0[aria-current]')===document.activeElement,'First of equal timestamps')
         const search=value=>{
             $('#find').value=value
             $('#find').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))
         }
         search('tag:rules')
         check($('#result-26[aria-current] h3').textContent==='Guide · Mayor' && !$('#result-0'),'Filtered keyboard jump')
+        jump('2')
+        check(!$('#transcript nav input').validity.valid && !$('#result-0'),'Jump outside filter')
+        jump('1')
+        check($('#result-26')===document.activeElement && !$('#result-0'),'Jump ignored filter')
         $('#confidence').click()
         await until(()=>$('#result-26 p button'),'confidence hint')
         check($('#result-26 p button').textContent==='船旅' && attr('#result-26 p button','aria-label').includes('50%'),'Word label')
@@ -157,7 +176,7 @@ const languages=process.argv.includes('--locales')?['en','de','fr','es','ja','ko
 for(const lang of languages) {
     const words=JSON.parse(files.get('locales/'+lang+'.json')[1])
     const labels={mode:words['Server editor'],publish:words['Save to server'],review:words['Review speech'],track:words['Speaker audio'],
-        number:words['Suggestion number'],fix:words['Fix checked suggestion'],
+        destination:words['Go to result number or nearest transcript time'],number:words['Suggestion number'],fix:words['Fix checked suggestion'],
         pause:words['Pause review'],resume:words['Resume review'],finish:words['Finish or cancel the paused review before editing.'],
         text:words['Text view'],transcript:words.Transcript,play:words['Play recording'],edit:words.Edit,next:words['Next page']}
     files.set('probe.js',['text/javascript','('+probe.toString()+')(...'+JSON.stringify([id,lang,labels])+')'])

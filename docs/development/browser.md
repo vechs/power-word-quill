@@ -70,7 +70,9 @@ The standalone editor prompts for a local file. Keep that directory free of tran
 
 Select **Text view** after the session finishes loading. This works in all three editor modes. Text view uses your browser’s fonts, which can help when the canvas is missing characters. It exposes the transcript as a named region with a heading for each speaker and actor, native buttons for editing and playback, and up to 25 matching lines at a time.
 
-Use **Previous page** and **Next page**, or search and press Enter or Shift+Enter to move among matches. **Confidence** turns uncertain words into buttons with their estimated scores. Choose one to edit that passage. Switching back to the canvas retains your search and draft. The same **Save copy** and **Save to server** rules apply in either view.
+Use **Previous page** and **Next page**, or search and press Enter or Shift+Enter to move among matches. For a direct jump, enter a result number starting at 1 or a timestamp such as `4:05` or `01:04:05` and choose **Go**. PWQ focuses the nearest match by displayed time, preferring the earlier time in a tie. This uses the transcript clock even after a recording pause. Use the timestamp button on that result for playback.
+
+**Confidence** turns uncertain words into buttons with their estimated scores. Choose one to edit that passage. Switching back to the canvas retains your search and draft. The same **Save copy** and **Save to server** rules apply in either view.
 
 !!! warning "Treat the entire feed as private"
     The editor processes the files on your device. Keep recordings and feeds outside the served directory. When you open a public JSONL file yourself, the downloaded copy retains the original history and appends corrections, so it can contain earlier wording and entries hidden on the desktop. Review it before sharing. Never replace a desktop feed with a browser copy. The desktop archive has [separate storage](../reference/storage.md), and browser edits do not sync back.

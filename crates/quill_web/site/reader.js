@@ -66,7 +66,9 @@ let textView
 readable.onchange = async () => {
     readable.disabled = true
     try {
-        textView ??= (await import("./text.js")).createTextView(tr,names)
+        textView ??= (await import("./text.js")).createTextView(tr,names,index=>{
+            position = jump_result(index,0)
+        })
         textView.toggle(readable.checked,position)
     } catch {
         readable.checked = false

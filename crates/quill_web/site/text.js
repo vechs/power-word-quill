@@ -1,8 +1,8 @@
 // A paged, semantic presentation of the same filtered WebAssembly rows. No
 // second feed, search implementation, recording lookup or correction history.
-import {text_page} from "./quill_web.js"
+import {text_page,text_target} from "./quill_web.js"
 
-export function createTextView(tr, names) {
+export function createTextView(tr, names, select) {
     const el = (tag, text) => {
         const node = document.createElement(tag)
         if (text != null) node.textContent = text
@@ -25,9 +25,29 @@ export function createTextView(tr, names) {
     count.tabIndex = -1
     const list = el("div")
     let start = 0
+    const jump = el("form")
+    const field = el("input")
+    field.placeholder = tr("Result # or HH:MM:SS")
+    field.setAttribute("aria-label",tr("Go to result number or nearest transcript time"))
+    field.maxLength = 20
+    field.required = true
+    field.oninput = ()=>field.setCustomValidity("")
+    const go = el("button",tr("Go"))
+    go.type = "submit"
+    jump.append(field,go)
+    jump.onsubmit = event=>{
+        event.preventDefault()
+        const index = text_target(field.value)
+        if (index < 0) {
+            field.setCustomValidity(tr("Enter a listed result number or a time like 01:23:45."))
+            field.reportValidity()
+            return
+        }
+        show(index,true,true)
+    }
     const previous = action(tr("Previous page"),()=>show(start-1,true))
     const next = action(tr("Next page"),()=>show(start+list.childElementCount,true))
-    nav.append(previous,count,next)
+    nav.append(previous,count,next,jump)
     root.append(nav,list)
     document.body.append(root)
 
@@ -75,6 +95,9 @@ export function createTextView(tr, names) {
         start = page.start
         const end = start + page.rows.length
         count.value = page.total ? (start+1)+"–"+end+" / "+page.total : tr("No matches")
+        field.setCustomValidity("")
+        field.value = ""
+        go.disabled = field.disabled = !page.total
         previous.disabled = !start
         next.disabled = end >= page.total
         const previousScroll = root.scrollTop
@@ -94,7 +117,10 @@ export function createTextView(tr, names) {
             target.setAttribute("aria-current","true")
             target.scrollIntoView({block:"nearest"})
         }
-        if (target && focus) target.focus({preventScroll:true})
+        if (target && focus) {
+            select(jump ? position : start)
+            target.focus({preventScroll:true})
+        }
     }
     return {
         toggle(enabled,position) {

@@ -29,6 +29,9 @@ async function probe(hosted,feed){
         $('#readable').click()
         await until(()=>$('#result-0'),'semantic text')
         check($('#result-0 p').textContent==='First line.','Missing row')
+        $('#transcript nav input').value='00:00:04'
+        $('#transcript nav form').requestSubmit()
+        check(document.activeElement===$('#result-1') && $('#result-1[aria-current]'),'Wrong displayed time')
         $('#result-1 button:last-child').click()
         await until(()=>$('#entry')?.open,'dialog')
         $('#text').value='Second line corrected.'

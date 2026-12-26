@@ -230,6 +230,18 @@ pub fn jump_result(previous: i32, direction: i32) -> Result<i32, JsError> {
     })
 }
 
+// Resolve a one-based result number or displayed timestamp without
+// serialising the matching set or loading the intervening pages.
+#[wasm_bindgen]
+pub fn text_target(input: &str) -> Result<i32, JsError> {
+    update(|reader, _| {
+        reader
+            .feed
+            .target(&reader.matches, input)
+            .map_or(-1, |position| position as i32)
+    })
+}
+
 // Expose only one page in the current filtered order. Keep entry indices
 // distinct from result positions so a filtered edit updates the correct row.
 #[wasm_bindgen]
