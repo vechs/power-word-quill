@@ -67,6 +67,10 @@ pub(crate) struct Scope {
     // None preserves all-session publication for existing profiles. An empty
     // explicit set is deliberately different and never widens on restart.
     pub sessions: Option<std::collections::BTreeSet<Uuid>>,
+    // An explicit selection never enables the legacy all-recordings flag.
+    // Older desktops reading this profile must skip audio on downgrade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_recordings: Option<std::collections::BTreeSet<Uuid>>,
     pub paused: bool,
     pub omit_microphone: bool,
     pub omit_speaker: bool,
@@ -80,6 +84,14 @@ impl Scope {
             .is_none_or(|ids| ids.contains(&session))
     }
 
+    pub fn has_audio(&self) -> bool {
+        (!self.omit_microphone || !self.omit_speaker || !self.omit_mixed)
+            && self.selected_recordings.as_ref().map_or_else(
+                || self.sessions.as_ref().is_none_or(|ids| !ids.is_empty()),
+                |ids| ids.iter().any(|&id| self.includes(id)),
+            )
+    }
+
     pub fn track(&self, name: &str) -> bool {
         match name {
             "microphone" => !self.omit_microphone,
@@ -91,6 +103,31 @@ impl Scope {
 }
 
 impl Profile {
+    pub fn audio_enabled(&self) -> bool {
+        self.recordings || self.scope.selected_recordings.is_some()
+    }
+
+    pub fn uploads_audio(&self) -> bool {
+        self.audio_enabled() && self.scope.has_audio()
+    }
+
+    pub fn shares_recording(&self, session: Uuid) -> bool {
+        self.scope.includes(session)
+            && self
+                .scope
+                .selected_recordings
+                .as_ref()
+                .map_or(self.recordings, |allowed| allowed.contains(&session))
+    }
+
+    pub fn apply_choices(&mut self, policy: &Scope, enabled: bool) {
+        self.scope = policy.clone();
+        if !enabled {
+            self.scope.selected_recordings = None;
+        }
+        self.recordings = enabled && self.scope.selected_recordings.is_none();
+    }
+
     fn directory(&self) -> StorageResult<PathBuf> {
         Ok(Settings::path()?
             .with_file_name("server-sync")
@@ -493,7 +530,7 @@ impl Engine {
             )?;
             return Ok(Update::Uploaded);
         }
-        if self.profile.recordings
+        if self.profile.uploads_audio()
             && let update = audio::step(self, &storage, &sessions, &versions)?
             && !matches!(update, Update::Idle)
         {

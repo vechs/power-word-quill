@@ -2005,5 +2005,7 @@
   "Unlink file": "Unlink file",
   "Linked files stay on this device.": "Linked files stay on this device.",
   "Your server session ended. Sign out, then sign in again.": "Your server session ended. Sign out, then sign in again.",
-  "Saved login unavailable. Choose Recheck to allow keyring access.": "Saved login unavailable. Choose Recheck to allow keyring access."
+  "Saved login unavailable. Choose Recheck to allow keyring access.": "Saved login unavailable. Choose Recheck to allow keyring access.",
+  "Audio for every shared session": "Audio for every shared session",
+  "Selected recordings only": "Selected recordings only"
 }

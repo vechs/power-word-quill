@@ -2005,5 +2005,7 @@
   "Unlink file": "Délier le fichier",
   "Linked files stay on this device.": "Les fichiers liés restent sur cet appareil.",
   "Your server session ended. Sign out, then sign in again.": "Votre session sur le serveur a pris fin. Déconnectez-vous, puis reconnectez-vous.",
-  "Saved login unavailable. Choose Recheck to allow keyring access.": "Identifiants enregistrés indisponibles. Sélectionnez « Revérifier » pour autoriser l’accès au trousseau."
+  "Saved login unavailable. Choose Recheck to allow keyring access.": "Identifiants enregistrés indisponibles. Sélectionnez « Revérifier » pour autoriser l’accès au trousseau.",
+  "Audio for every shared session": "Audio de toutes les sessions partagées",
+  "Selected recordings only": "Enregistrements sélectionnés uniquement"
 }

@@ -225,7 +225,7 @@ impl Panel {
         } else {
             tr(self.current.status)
         };
-        let scope = if p.recordings {
+        let scope = if p.uploads_audio() {
             tr("Transcript and audio")
         } else {
             tr("Transcript only")
@@ -572,14 +572,15 @@ impl Desktop {
         else {
             return;
         };
-        let profile = Profile {
+        let mut profile = Profile {
             url: choices.url.clone(),
             workspace,
             campaign,
             root: self.settings.root.clone(),
-            recordings: self.server.draft.recordings,
-            scope: self.server.draft.policy.clone(),
+            recordings: false,
+            scope: Default::default(),
         };
+        profile.apply_choices(&self.server.draft.policy, self.server.draft.recordings);
         if self
             .result(
                 config_file().and_then(|path| store::write(&path, &profile)),
@@ -1114,7 +1115,7 @@ impl Desktop {
                 .when_some(panel.current.last_synced.as_ref(), |g, at| {
                     g.child(label(format!("{} · {at}", tr("Last synced"))))
                 })
-                .when(profile.recordings, |g| {
+                .when(profile.uploads_audio(), |g| {
                     g.child(label(tr("Recording uploads enabled")))
                 })
                 .child(
@@ -1207,8 +1208,8 @@ impl Desktop {
                     .child(div().whitespace_normal().child(format!("{} → {}",campaign.name,destination.name)))
                     .child(label(tr("Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
                     .child(self.scope_summary())
-                    .child(label(if panel.draft.recordings{tr("Transcript and audio")}else{tr("Transcript only")}).text_color(color(ACCENT)))
-                    .when(panel.draft.recordings,|g|g.child(warning))
+                    .child(label(if panel.draft.recordings && panel.draft.policy.has_audio(){tr("Transcript and audio")}else{tr("Transcript only")}).text_color(color(ACCENT)))
+                    .when(panel.draft.recordings && panel.draft.policy.has_audio(),|g|g.child(warning))
                     .child(div().flex().gap_2()
                         .child(button("cancel-publish",tr("Cancel")).on_click(cx.listener(|v,_,_,cx|{v.server.confirm=None;cx.notify();})))
                         .child(button("commit-publish",tr("Publish campaign")).bg(color(ACCENT)).text_color(color(BACKGROUND))

@@ -59,7 +59,10 @@ pub(super) fn step(
     let mut uploads = store::read::<BTreeMap<String, Upload>>(&manifest)?.unwrap_or_default();
     let api = &engine.api;
     for (sid, session) in sessions {
-        if session.live || !versions.contains_key(session.id.as_str()) {
+        if session.live
+            || !engine.profile.shares_recording(*sid)
+            || !versions.contains_key(session.id.as_str())
+        {
             continue;
         }
         let package = archive::package(&storage.folder, *sid);

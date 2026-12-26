@@ -2005,5 +2005,7 @@
   "Unlink file": "Verknüpfung lösen",
   "Linked files stay on this device.": "Verknüpfte Dateien bleiben auf diesem Gerät.",
   "Your server session ended. Sign out, then sign in again.": "Deine Serversitzung wurde beendet. Melde dich ab und wieder an.",
-  "Saved login unavailable. Choose Recheck to allow keyring access.": "Gespeicherte Anmeldedaten nicht verfügbar. Wähle „Erneut prüfen“, um den Schlüsselbundzugriff zu erlauben."
+  "Saved login unavailable. Choose Recheck to allow keyring access.": "Gespeicherte Anmeldedaten nicht verfügbar. Wähle „Erneut prüfen“, um den Schlüsselbundzugriff zu erlauben.",
+  "Audio for every shared session": "Audio für jede geteilte Sitzung",
+  "Selected recordings only": "Nur ausgewählte Aufnahmen"
 }

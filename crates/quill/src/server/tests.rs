@@ -527,18 +527,63 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .library
         .package(f.session)?
         .join("recording.microphone.wav");
-    std::fs::write(&track, vec![0u8; 4 * 1024 * 1024 + 32])?;
+    let mut sample = vec![0x15u8; 4 * 1024 * 1024 + 32];
+    sample[4 * 1024 * 1024..].fill(0x39);
+    std::fs::write(&track, &sample)?;
+    let speaker = track.with_file_name("recording.discord.wav");
+    std::fs::write(&speaker, b"excluded recording")?;
+    let mut policy = Scope {
+        selected_recordings: Some(Default::default()),
+        omit_speaker: true,
+        ..Scope::default()
+    };
+    engine.profile.apply_choices(&policy, true);
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(
+        engine
+            .api
+            .get::<Vec<Value>>(&format!("{path}/audio"))?
+            .is_empty()
+    );
+    policy.selected_recordings = Some([f.session].into_iter().collect());
+    engine.profile.apply_choices(&policy, true);
     engine.profile.scope.omit_microphone = true;
     assert!(matches!(engine.cycle(None)?, Update::Idle));
     engine.profile.scope.omit_microphone = false;
     for offset in [4194304, 4194336] {
+        if offset == 4194336 {
+            // Deselecting stops the next chunk and keeps the transcript live.
+            engine.profile.scope.selected_recordings = Some(Default::default());
+            assert!(matches!(engine.cycle(None)?, Update::Idle));
+            assert!(
+                engine
+                    .api
+                    .get::<Vec<Value>>(&format!("{path}/audio"))?
+                    .is_empty()
+            );
+            assert_eq!(engine.api.get::<Remote>(&path)?.version, 4);
+            engine.profile.apply_choices(&policy, true);
+        }
         assert!(
             matches!(engine.cycle(None)?, Update::Audio("microphone", sent, 4194336) if sent == offset)
         );
     }
     assert!(matches!(engine.cycle(None)?, Update::Idle));
     let tracks: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
+    assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0]["size"], 4 * 1024 * 1024 + 32);
+    let uploaded = engine
+        .api
+        .agent
+        .get(engine.api.request(&format!("{path}/audio/microphone"))?)
+        .header("Authorization", engine.api.bearer())
+        .call()?
+        .body_mut()
+        .with_config()
+        .limit(5 * 1024 * 1024)
+        .read_to_vec()?;
+    assert!(uploaded == sample);
+    std::fs::remove_file(&speaker)?;
     assert!(
         stale_plan
             .stage(&engine.api, destination.path(), false)
@@ -660,6 +705,40 @@ fn sharing_preferences_round_trip_without_widening() -> StorageResult<()> {
     assert!(!saved.scope.track("microphone"));
     assert!(!saved.scope.track("unknown"));
     assert!(saved.scope.track("speaker"));
+    Ok(())
+}
+
+#[test]
+fn audio_choices_only_narrow_a_shared_transcript_and_downgrade_safely() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let other = Uuid::new_v4();
+    let mut profile = test_engine(&f)?.profile;
+    let mut scope = Scope::default();
+    assert!(!profile.audio_enabled());
+    profile.apply_choices(&scope, true);
+    assert!(profile.shares_recording(other));
+    scope.selected_recordings = Some(Default::default());
+    profile.apply_choices(&scope, true);
+    assert!(!profile.uploads_audio());
+    assert!(!profile.shares_recording(f.session));
+    assert!(!profile.shares_recording(other));
+    scope.selected_recordings = Some([f.session].into_iter().collect());
+    profile.apply_choices(&scope, true);
+    let bytes = serde_json::to_value(&profile)?;
+    assert_eq!(bytes["recordings"], false);
+    let mut saved: Profile = serde_json::from_value(bytes)?;
+    assert!(saved.audio_enabled());
+    assert!(saved.uploads_audio());
+    assert!(saved.shares_recording(f.session));
+    assert!(!saved.shares_recording(other));
+    scope.sessions = Some([other].into_iter().collect());
+    saved.apply_choices(&scope, true);
+    assert!(!saved.shares_recording(f.session));
+    assert!(!saved.shares_recording(other));
+    scope.sessions = None;
+    saved.apply_choices(&scope, false);
+    assert!(!saved.audio_enabled());
+    assert!(!saved.shares_recording(f.session));
     Ok(())
 }
 

@@ -12,6 +12,50 @@ pub(super) struct Draft {
     page: usize,
 }
 
+impl Draft {
+    fn toggle_recordings(&mut self) {
+        self.recordings = !self.recordings;
+        if self.recordings && self.policy.selected_recordings.is_none() {
+            self.policy.selected_recordings = Some(Default::default());
+        }
+    }
+
+    fn toggle_session(&mut self, id: Uuid) {
+        if let Some(ids) = &mut self.policy.sessions {
+            if ids.remove(&id) {
+                if let Some(audio) = &mut self.policy.selected_recordings {
+                    audio.remove(&id);
+                }
+            } else {
+                ids.insert(id);
+            }
+        }
+    }
+
+    fn toggle_audio(&mut self, id: Uuid) {
+        if self.recordings
+            && self.policy.includes(id)
+            && let Some(ids) = &mut self.policy.selected_recordings
+            && !ids.remove(&id)
+        {
+            ids.insert(id);
+        }
+    }
+}
+
+fn audio_summary(policy: &Scope) -> String {
+    policy.selected_recordings.as_ref().map_or_else(
+        || tr("Audio for every shared session").to_owned(),
+        |ids| {
+            format!(
+                "{} · {}",
+                tr("Selected recordings only"),
+                ids.iter().filter(|&&id| policy.includes(id)).count()
+            )
+        },
+    )
+}
+
 fn summary(policy: &Scope) -> String {
     policy.sessions.as_ref().map_or_else(
         || tr("All current and future sessions").to_owned(),
@@ -57,6 +101,9 @@ impl Desktop {
             panel.current.progress.as_ref().filter(|_| !paused),
             |g, progress| g.child(label(progress.clone())),
         );
+        if profile.audio_enabled() {
+            group = group.child(label(audio_summary(&profile.scope)).whitespace_normal());
+        }
         if panel.current.review.is_some() || panel.client.is_none() {
             return group;
         }
@@ -71,8 +118,7 @@ impl Desktop {
                         .on_click(cx.listener(move |app,_,_,cx|{
                             if let Some(mut p)=app.server.current.profile.clone().filter(|p|p.campaign==campaign)
                             && app.active==Some(campaign) && app.server.draft.editing {
-                                p.scope=app.server.draft.policy.clone();
-                                p.recordings=app.server.draft.recordings;
+                                p.apply_choices(&app.server.draft.policy, app.server.draft.recordings);
                                 app.save_publication(p,cx);
                             }
                         }))));
@@ -113,7 +159,7 @@ impl Desktop {
                             app.server.draft = Draft {
                                 editing: true,
                                 policy: p.scope.clone(),
-                                recordings: p.recordings,
+                                recordings: p.audio_enabled(),
                                 page: 0,
                             };
                             cx.notify();
@@ -140,6 +186,7 @@ impl Desktop {
             .whitespace_normal()
             .text_color(color(ACCENT));
         if draft.recordings {
+            summary = summary.child(format!(" · {}", audio_summary(&draft.policy)));
             for (key, title) in TRACKS {
                 if draft.policy.track(key) {
                     summary = summary.child(format!(" · {}", tr(title)));
@@ -164,11 +211,57 @@ impl Desktop {
                 }
                 let d = &mut app.server.draft;
                 d.policy.sessions = d.policy.sessions.is_none().then(Default::default);
+                if d.policy.sessions.is_some()
+                    && let Some(ids) = &mut d.policy.selected_recordings
+                {
+                    ids.clear();
+                }
                 d.page = 0;
                 cx.notify();
             })),
         );
-        if let Some(ids) = &draft.policy.sessions {
+        group = group.child(
+            option_switch(
+                "send-recordings",
+                tr("Upload completed recordings"),
+                draft.recordings,
+            )
+            .on_click(cx.listener(move |v, _, _, cx| {
+                if v.active == campaign {
+                    v.server.draft.toggle_recordings();
+                    cx.notify();
+                }
+            })),
+        );
+        if draft.recordings {
+            group = group
+                .child(
+                    option_switch(
+                        "share-all-audio",
+                        tr("Audio for every shared session"),
+                        draft.policy.selected_recordings.is_none(),
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if app.active == campaign && app.server.draft.recordings {
+                            let d = &mut app.server.draft;
+                            d.policy.selected_recordings = d
+                                .policy
+                                .selected_recordings
+                                .is_none()
+                                .then(Default::default);
+                            d.page = 0;
+                            cx.notify();
+                        }
+                    })),
+                )
+                .child(
+                    label(audio_summary(&draft.policy))
+                        .whitespace_normal()
+                        .text_color(color(ACCENT)),
+                );
+        }
+        let choose_audio = draft.recordings && draft.policy.selected_recordings.is_some();
+        if draft.policy.sessions.is_some() || choose_audio {
             let sessions = self
                 .transcript
                 .as_ref()
@@ -200,41 +293,59 @@ impl Desktop {
             group = group.child(header);
             for session in sessions.iter().skip(page * PAGE).take(PAGE) {
                 let id = session.id;
-                let selected = ids.contains(&id);
-                group = group.child(
-                    button(
-                        SharedString::from(format!("sharing-session-{id}")),
-                        session.label(),
-                    )
-                    .role(Role::Switch)
-                    .aria_toggled(selected.into())
-                    .when(selected, |b| {
-                        b.bg(color(SELECTED)).text_color(color(ACCENT)).child(" ✓")
-                    })
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if app.active == campaign
-                            && let Some(ids) = &mut app.server.draft.policy.sessions
-                        {
-                            if !ids.remove(&id) {
-                                ids.insert(id);
+                let selected = draft.policy.includes(id);
+                let mut row = div().flex().gap_2().items_center();
+                row = if draft.policy.sessions.is_some() {
+                    row.child(
+                        button(
+                            SharedString::from(format!("sharing-session-{id}")),
+                            session.label(),
+                        )
+                        .min_w_0()
+                        .flex_1()
+                        .role(Role::Switch)
+                        .aria_toggled(selected.into())
+                        .when(selected, |b| {
+                            b.bg(color(SELECTED)).text_color(color(ACCENT)).child(" ✓")
+                        })
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if app.active == campaign {
+                                app.server.draft.toggle_session(id);
+                                cx.notify();
                             }
-                            cx.notify();
-                        }
-                    })),
-                );
+                        })),
+                    )
+                } else {
+                    row.child(label(session.label()).min_w_0().flex_1())
+                };
+                if choose_audio && selected {
+                    let enabled = draft
+                        .policy
+                        .selected_recordings
+                        .as_ref()
+                        .is_some_and(|ids| ids.contains(&id));
+                    row = row.child(
+                        button(
+                            SharedString::from(format!("sharing-recording-{id}")),
+                            tr("Audio"),
+                        )
+                        .role(Role::Switch)
+                        .aria_label(format!("{} · {}", tr("Audio"), session.label()))
+                        .aria_toggled(enabled.into())
+                        .when(enabled, |b| {
+                            b.bg(color(SELECTED)).text_color(color(ACCENT)).child(" ✓")
+                        })
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if app.active == campaign {
+                                app.server.draft.toggle_audio(id);
+                                cx.notify();
+                            }
+                        })),
+                    );
+                }
+                group = group.child(row);
             }
         }
-        group = group.child(
-            option_switch(
-                "send-recordings",
-                tr("Upload completed recordings"),
-                draft.recordings,
-            )
-            .on_click(cx.listener(|v, _, _, cx| {
-                v.server.draft.recordings = !v.server.draft.recordings;
-                cx.notify();
-            })),
-        );
         if draft.recordings {
             for (key, title) in TRACKS {
                 group = group.child(
@@ -269,3 +380,35 @@ const TRACKS: [(&str, &str); 3] = [
     ("speaker", "Speaker audio"),
     ("mixed", "Legacy mixed audio"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toggling_a_transcript_never_reselects_its_recording() {
+        let mut draft = Draft::default();
+        let id = Uuid::new_v4();
+        draft.policy.sessions = Some(Default::default());
+        draft.toggle_recordings();
+        let allowed = |draft: &Draft| {
+            draft
+                .policy
+                .selected_recordings
+                .as_ref()
+                .is_some_and(|ids| ids.contains(&id))
+        };
+        draft.toggle_audio(id);
+        assert!(!allowed(&draft));
+        draft.toggle_session(id);
+        assert!(!allowed(&draft));
+        draft.toggle_audio(id);
+        assert!(allowed(&draft));
+        draft.toggle_session(id);
+        draft.toggle_session(id);
+        assert!(!allowed(&draft));
+        draft.toggle_recordings();
+        draft.toggle_audio(id);
+        assert!(!allowed(&draft));
+    }
+}

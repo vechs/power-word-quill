@@ -181,7 +181,7 @@ impl Desktop {
         if self.server.confirm == Some((id, workspace)) {
             return group.child(self.scope_summary())
                 .child(label(tr("Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
-                .when(self.server.draft.recordings,|g|g.child(label(tr("Recordings can include ignored voices. Confirm everyone agrees to sharing.")).whitespace_normal().text_color(color(DANGER))))
+                .when(self.server.draft.recordings && self.server.draft.policy.has_audio(),|g|g.child(label(tr("Recordings can include ignored voices. Confirm everyone agrees to sharing.")).whitespace_normal().text_color(color(DANGER))))
                 .child(div().flex().gap_2()
                     .child(button("cancel-add-campaign",tr("Cancel")).on_click(cx.listener(|app,_,_,cx|{
                         app.server.confirm=None;cx.notify();
@@ -222,8 +222,7 @@ impl Desktop {
             return;
         };
         profile.campaign = campaign;
-        profile.scope = self.server.draft.policy.clone();
-        profile.recordings = self.server.draft.recordings;
+        profile.apply_choices(&self.server.draft.policy, self.server.draft.recordings);
         let Some(engine) = self.result(Engine::new(profile.clone(), api), cx) else {
             return;
         };

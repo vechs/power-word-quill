@@ -2005,5 +2005,7 @@
   "Unlink file": "リンクを解除",
   "Linked files stay on this device.": "リンクしたファイルはこの端末だけで使用されます。",
   "Your server session ended. Sign out, then sign in again.": "サーバーのセッションが終了しました。サインアウトして再度サインインしてください。",
-  "Saved login unavailable. Choose Recheck to allow keyring access.": "保存したログイン情報を取得できません。「再確認」を選択してキーリングへのアクセスを許可してください。"
+  "Saved login unavailable. Choose Recheck to allow keyring access.": "保存したログイン情報を取得できません。「再確認」を選択してキーリングへのアクセスを許可してください。",
+  "Audio for every shared session": "共有するすべてのセッションの音声",
+  "Selected recordings only": "選択した録音のみ"
 }
