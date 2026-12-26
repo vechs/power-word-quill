@@ -485,9 +485,52 @@ impl Desktop {
     }
 
     fn inference_filters(&self, draft: &Settings, mic: bool, cx: &Context<Self>) -> Div {
+        let group = setting_group(if mic {
+            tr("Microphone processing")
+        } else {
+            tr("Discord processing")
+        })
+        .child(
+            label(tr(
+                "These filters affect transcription only. Recordings stay unchanged.",
+            ))
+            .whitespace_normal(),
+        );
+        Self::filter_controls(group, draft.processing.source(mic), mic, cx, move |view| {
+            if let Some(Dialog::Settings { draft, .. }) = &mut view.dialog {
+                Some(draft.processing.source_mut(mic))
+            } else {
+                None
+            }
+        })
+        .when(mic, |group| {
+            group.child(
+                option_switch(
+                    "mic-echo",
+                    tr("Suppress Discord echo"),
+                    draft.processing.suppress_echo,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(Dialog::Settings { draft, .. }) = &mut view.dialog {
+                        draft.processing.suppress_echo = !draft.processing.suppress_echo;
+                        cx.notify();
+                    }
+                })),
+            )
+        })
+    }
+
+    // Keep the disposable comparison and the saved audio controls on the same
+    // scale. Only the caller decides which draft receives an edit.
+    pub(super) fn filter_controls(
+        group: Div,
+        filters: quill_core::processing::Filters,
+        mic: bool,
+        cx: &Context<Self>,
+        target: impl Fn(&mut Self) -> Option<&mut quill_core::processing::Filters> + Copy + 'static,
+    ) -> Div {
         use quill_core::processing::{Filters, NoiseFloor};
         type Toggle = fn(&mut Filters) -> &mut bool;
-        let filters = draft.processing.source(mic);
         let id = |local, remote| if mic { local } else { remote };
         let options: [(&str, &str, bool, Toggle); 3] = [
             (
@@ -526,8 +569,7 @@ impl Desktop {
                         b.bg(color(ACCENT)).text_color(color(BACKGROUND))
                     })
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
-                            let filters = draft.processing.source_mut(mic);
+                        if let Some(filters) = target(v) {
                             filters.noise_gate = floor.is_some();
                             if let Some(level) = floor {
                                 filters.noise_floor = level;
@@ -557,62 +599,37 @@ impl Desktop {
             .when(!enabled, |b| b.opacity(0.45).cursor_default())
             .when(enabled, |b| {
                 b.on_click(cx.listener(move |v, _, _, cx| {
-                    if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
-                        draft.processing.source_mut(mic).sensitivity = value;
+                    if let Some(filters) = target(v) {
+                        filters.sensitivity = value;
                         cx.notify();
                     }
                 }))
             })
         };
-        setting_group(if mic {
-            tr("Microphone processing")
-        } else {
-            tr("Discord processing")
-        })
-        .child(
-            label(tr(
-                "These filters affect transcription only. Recordings stay unchanged.",
+        group
+            .child(setting_row(
+                tr("Speech sensitivity"),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(label(format!("RMS {:.1} dBFS", 20. * threshold.log10())))
+                    .child(adjust(false))
+                    .child(div().w(px(52.)).text_center().child(format!("{percent}%")))
+                    .child(adjust(true)),
             ))
-            .whitespace_normal(),
-        )
-        .child(setting_row(
-            tr("Speech sensitivity"),
-            div()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap_2()
-                .flex_wrap()
-                .child(label(format!("RMS {:.1} dBFS", 20. * threshold.log10())))
-                .child(adjust(false))
-                .child(div().w(px(52.)).text_center().child(format!("{percent}%")))
-                .child(adjust(true)),
-        ))
-        .child(setting_row(tr("Reduce quiet noise"), gate))
-        .children(options.into_iter().map(|(id, label, enabled, toggle)| {
-            option_switch(id, label, enabled).on_click(cx.listener(move |v, _, _, cx| {
-                if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
-                    let value = toggle(draft.processing.source_mut(mic));
-                    *value = !*value;
-                    cx.notify();
-                }
-            }))
-        }))
-        .when(mic, |group| {
-            group.child(
-                option_switch(
-                    "mic-echo",
-                    tr("Suppress Discord echo"),
-                    draft.processing.suppress_echo,
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(Dialog::Settings { draft, .. }) = &mut view.dialog {
-                        draft.processing.suppress_echo = !draft.processing.suppress_echo;
+            .child(setting_row(tr("Reduce quiet noise"), gate))
+            .children(options.into_iter().map(|(id, label, enabled, toggle)| {
+                option_switch(id, label, enabled).on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(filters) = target(v) {
+                        let value = toggle(filters);
+                        *value = !*value;
                         cx.notify();
                     }
-                })),
-            )
-        })
+                }))
+            }))
     }
 
     pub(super) fn settings_form(&self, cx: &Context<Self>) -> Div {

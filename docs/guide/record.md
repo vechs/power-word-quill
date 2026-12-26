@@ -27,6 +27,10 @@ Tell everyone before testing. Open the arrow beside **Capture** or **Start trans
 3. Check the local Whisper filename and available acceleration options. Quill checks file access, preset size and available drivers. Loading the model during transcription still depends on available memory. Use **Settings → Audio** to switch devices, models or acceleration.
 4. Compare the free space and estimated recording hours for Discord or microphone only with your planned session. The estimate reserves space for finalizing the tracks and for the speech queue in Deferred mode. **Foundry** shows the campaign’s local registration. Connect separately during recording to receive events.
 
+Choose **Try microphone settings…** after a test to compare sensitivity, noise reduction, high-pass filtering, automatic gain and normalization. Choose **Compare** to process the same sample again. Compare the detected voice durations and choose **Listen to preview** to hear the result alongside **Listen to test** and, if available, **Listen with filters**. Sensitivity changes detection only and can leave playback sounding identical. Listen for missed quiet speech and background sounds. More detected audio can also mean more noise.
+
+These controls affect only the preview. **Discard preview** returns to the original test. To keep a change, update **Settings → Audio** or edit a [session template](settings.md#session-templates).
+
 The microphone test stays in memory. Testing again, **Recheck**, changing campaigns or leaving Sound Check discards it. No test session, transcript or feed is created. For a saved test that includes transcription, use the solo option below.
 
 ## Make a solo test

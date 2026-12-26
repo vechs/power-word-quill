@@ -51,6 +51,14 @@ pub(crate) struct Audition {
 }
 
 impl Sample {
+    /// Reuse the immutable original for a new comparison without opening the input again.
+    pub(crate) fn duplicate(&self) -> Self {
+        Self {
+            pcm: Arc::clone(&self.pcm),
+            peak: self.peak,
+        }
+    }
+
     /// Run the same detector on the disposable sample in the background.
     /// There is no Discord reference during this test, so echo removal is unavailable.
     pub(crate) fn audition(self, filters: quill_core::processing::Filters) -> Audition {
@@ -226,22 +234,23 @@ mod tests {
     fn audition_counts_detected_frames_and_filters_only_the_disposable_copy() {
         use quill_core::processing::Filters;
         let original = Arc::new(120i16.to_le_bytes().repeat(48_000));
-        let sample = || Sample {
+        let sample = Sample {
             pcm: Arc::clone(&original),
             peak: 120. / 32767.,
         };
-        let quiet = sample().audition(Filters {
+        let quiet = sample.audition(Filters {
             sensitivity: 50,
             ..Default::default()
         });
         assert!(quiet.filtered.is_none());
-        let test = sample().audition(Filters {
+        let test = quiet.original.duplicate().audition(Filters {
             sensitivity: 200,
             high_pass: true,
             ..Default::default()
         });
         assert_eq!(test.voiced_seconds, 3.);
         assert!(test.voiced_seconds > quiet.voiced_seconds);
+        assert!(Arc::ptr_eq(&test.original.pcm, &quiet.original.pcm));
         assert_eq!(test.original.pcm, original);
         let filtered = test.filtered.expect("filtered sample");
         assert_eq!(filtered.pcm.len(), original.len());

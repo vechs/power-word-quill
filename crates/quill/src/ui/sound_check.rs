@@ -1,8 +1,17 @@
 //! Passive setup checks and an explicitly requested disposable microphone test.
 //! During a session this panel reads the recorder's meters only.
+mod comparison;
 use super::*;
 use crate::media::sound_check::{self as audio, Audition, Meters};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Playback {
+    #[default]
+    Original,
+    Configured,
+    Trial,
+}
 
 struct Checks {
     model: bool,
@@ -22,7 +31,8 @@ pub(super) struct Panel {
     rings: Option<(String, bool)>,
     testing: Option<Arc<AtomicBool>>,
     sample: Option<Audition>,
-    filtered: bool,
+    playing: Playback,
+    comparison: Option<comparison::Trial>,
     voiced: [bool; 2],
     player: Option<media::Player>,
 }
@@ -176,6 +186,7 @@ impl Desktop {
         let cancel = Arc::new(AtomicBool::new(false));
         p.testing = Some(Arc::clone(&cancel));
         p.sample = None;
+        p.comparison = None;
         p.player = None;
 
         let meters = Arc::clone(&p.meters);
@@ -200,20 +211,19 @@ impl Desktop {
         cx.notify();
     }
 
-    fn listen_sample(&mut self, filtered: bool, cx: &mut Context<Self>) {
+    fn listen_sample(&mut self, source: Playback, cx: &mut Context<Self>) {
         let output = self.audio_settings().output_device.clone();
         let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
             return;
         };
-        if (p.player.take().is_none() || filtered != p.filtered)
-            && let Some(test) = &p.sample
-            && let Some(sample) = (if filtered {
-                test.filtered.as_ref()
-            } else {
-                Some(&test.original)
+        if (p.player.take().is_none() || source != p.playing)
+            && let Some(sample) = (match source {
+                Playback::Original => p.sample.as_ref().map(|test| &test.original),
+                Playback::Configured => p.sample.as_ref().and_then(|test| test.filtered.as_ref()),
+                Playback::Trial => p.comparison.as_ref().and_then(comparison::Trial::output),
             })
         {
-            p.filtered = filtered;
+            p.playing = source;
             match sample.play(output.as_deref()) {
                 Ok(player) => p.player = Some(player),
                 Err(_) => self.error = Some(playback_error()),
@@ -307,14 +317,14 @@ impl Desktop {
                 d.child(
                     button(
                         "listen-sample",
-                        if p.player.is_some() && !p.filtered {
+                        if p.player.is_some() && p.playing == Playback::Original {
                             tr("Cancel")
                         } else {
                             tr("Listen to test")
                         },
                     )
                     .bg(color(BACKGROUND))
-                    .on_click(cx.listener(|v, _, _, cx| v.listen_sample(false, cx))),
+                    .on_click(cx.listener(|v, _, _, cx| v.listen_sample(Playback::Original, cx))),
                 )
             });
         let filtered = p.sample.as_ref().and_then(|a| a.filtered.as_ref());
@@ -322,14 +332,14 @@ impl Desktop {
             d.child(
                 button(
                     "listen-filtered",
-                    if p.player.is_some() && p.filtered {
+                    if p.player.is_some() && p.playing == Playback::Configured {
                         tr("Cancel")
                     } else {
                         tr("Listen with filters")
                     },
                 )
                 .bg(color(BACKGROUND))
-                .on_click(cx.listener(|v, _, _, cx| v.listen_sample(true, cx))),
+                .on_click(cx.listener(|v, _, _, cx| v.listen_sample(Playback::Configured, cx))),
             )
         });
         form = form.child(test).child(meter(
@@ -360,6 +370,7 @@ impl Desktop {
                     .whitespace_normal(),
                 );
             }
+            form = form.child(p.compare_controls(audition, cx));
         }
         if let CaptureState::Sharing(source) = self.capture {
             form = form
