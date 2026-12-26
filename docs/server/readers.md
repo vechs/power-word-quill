@@ -9,7 +9,15 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 3. [Sign in](signin.md) using a username and password, a linked browser identity or a device token.
 4. Choose one workspace, then a campaign and session. Open each session you want to keep available offline.
 
-The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. The transcript stays read-only on Android. Recording and audio playback are unavailable.
+The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. The transcript stays read-only on Android. Recording remains on the desktop.
+
+### Play shared audio
+
+With a completed session open and the server connected, tap **Audio**. Choose a track, press **Play** and drag the position slider to seek. The track list shows only [recordings published to that session](media.md). If no tracks are available, the transcript can still be read. Android needs a compatible audio decoder. For older recordings, a WAV copy is a good choice.
+
+Audio streams on demand. The player closes when you leave the app. A replaced track, lost access or interrupted connection can stop playback. Reopen **Audio** to get the current tracks. The phone saves no recording for offline use. Local Sync continues to share text only.
+
+### Knowledge and offline access
 
 Open **Knowledge** in a server campaign to read the notes and claims shared with you. Tap a reaction, add a comment or reply to a comment if your role permits. Shared discussions require a connection. When access or a version changes, reopen the entry before trying again.
 

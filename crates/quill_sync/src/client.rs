@@ -17,6 +17,8 @@ enum Action {
     #[cfg(feature = "server-client")]
     Materials(Box<remote::materials::Request>),
     #[cfg(feature = "server-client")]
+    Audio(remote::audio::Request),
+    #[cfg(feature = "server-client")]
     Login(String, String),
     #[cfg(feature = "server-client")]
     Approve(String),
@@ -258,6 +260,7 @@ impl Worker {
         match a {
             #[cfg(feature = "server-client")]
             Action::Materials(_)
+            | Action::Audio(_)
             | Action::Login(..)
             | Action::Workspace(..)
             | Action::Approve(..)

@@ -21,6 +21,7 @@ public final class QuillActivity extends GpuiInputActivity {
     private boolean linked;
     private boolean scanRequested;
     private boolean desktopScan;
+    private RecordingPlayer player;
     private Nearby nearby;
     private PairScanner scanner;
     private final JournalInput journal = new JournalInput(this);
@@ -68,6 +69,7 @@ public final class QuillActivity extends GpuiInputActivity {
     }
 
     @Override protected void onDestroy() {
+        closePlayer();
         journal.cancel();
         super.onDestroy();
     }
@@ -107,9 +109,27 @@ public final class QuillActivity extends GpuiInputActivity {
 
     @Override protected void onPause() {
         active = false;
+        closePlayer();
         refresh();
         if (scanner != null) scanner.dismiss();
         super.onPause();
+    }
+
+    public void openRecordings(long id) {
+        runOnUiThread(() -> {
+            if (!active || isFinishing() || isDestroyed()) {
+                RecordingPlayer.nativeClose(id);
+                return;
+            }
+            closePlayer();
+            player = new RecordingPlayer(this, id);
+            player.show();
+        });
+    }
+
+    private void closePlayer() {
+        if (player != null) player.close();
+        player = null;
     }
 
     private void refresh() {

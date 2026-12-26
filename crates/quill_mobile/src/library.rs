@@ -238,6 +238,17 @@ impl Reader {
                         format!("{} entries  ·  Read only", entries.len())
                     })),
             )
+            .when(
+                self.remote && self.state.recorded_session().is_some(),
+                |d| {
+                    d.child(Self::button("recordings", "Audio", false, cx, |_reader| {
+                        #[cfg(target_os = "android")]
+                        if let Some(id) = _reader.state.recorded_session() {
+                            android::open_recordings(&_reader.state.account_id, id);
+                        }
+                    }))
+                },
+            )
             .when(live, |d| {
                 d.child(Self::button("follow", "Live", true, cx, |reader| {
                     reader.transcript.set_follow_mode(FollowMode::Tail);

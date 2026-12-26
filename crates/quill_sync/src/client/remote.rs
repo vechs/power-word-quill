@@ -1,6 +1,7 @@
 //! Server mode has a separate encrypted cache and credentials from Local Sync.
 //! Only the user-selected HTTPS origin can receive a device token. Service
 //! discovery and desktop pairing are deliberately unavailable on this client.
+pub(crate) mod audio;
 pub(crate) mod materials;
 use super::*;
 use std::net::ToSocketAddrs;
@@ -183,6 +184,7 @@ impl Client {
 
 struct Remote {
     reader: Worker,
+    playback: Option<Arc<()>>,
     http: ureq::Agent,
     account: Option<Account>,
     pending: Option<(String, String)>,
@@ -231,6 +233,7 @@ impl Remote {
         };
         Ok(Self {
             reader: worker,
+            playback: None,
             http: agent(),
             account,
             pending: None,
@@ -257,6 +260,7 @@ impl Remote {
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
             };
             if let Err(error) = result {
+                self.playback = None;
                 self.socket = None;
                 self.refresh = Instant::now() + Duration::from_secs(6);
                 self.reader.ui.loading = false;
@@ -283,7 +287,14 @@ impl Remote {
     }
 
     fn action(&mut self, action: Action) -> io::Result<()> {
+        if matches!(
+            action,
+            Action::Active(false) | Action::Forget | Action::Open(_)
+        ) {
+            self.playback = None;
+        }
         match action {
+            Action::Audio(request) => self.authorise_playback(&request),
             Action::Materials(request) => self.material_request(*request)?,
             Action::SigningIn if self.account.is_none() => {
                 self.reader.ui.status = Status::Connecting;
@@ -464,6 +475,9 @@ impl Remote {
                 .receive(Ok(Received::Data(Event::Commit(doc.version.to_string()))))?;
         }
         self.reader.ui.loading = false;
+        if self.reader.ui.recorded_session().is_none() {
+            self.playback = None;
+        }
         self.refresh_materials()?;
         let account = self.account.as_ref().ok_or_else(invalid)?;
         self.reader.publish();
@@ -487,6 +501,7 @@ mod tests {
         net::TcpListener,
     };
 
+    mod audio;
     mod shared;
 
     #[test]

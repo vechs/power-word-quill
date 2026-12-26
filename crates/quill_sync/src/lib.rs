@@ -187,6 +187,8 @@ pub mod signin;
 mod wire;
 pub use client::Client;
 #[cfg(feature = "server-client")]
+pub use client::remote::audio::Recordings;
+#[cfg(feature = "server-client")]
 pub use client::remote::materials::{
     Discussion, REACTIONS, SharedComment, SharedMaterial, SharedMaterials, SharedMember,
     SharedReaction, material_protocol,
