@@ -21,7 +21,7 @@ python3 tests/server/failover.py  # Requires pg_basebackup and psql
 python3 tests/server/media.py
 python3 tests/server/worker.py --slow  # Stalled transfers and lease cancellation
 python3 tests/server/microphone.py
-node --test tests/server/microphone.test.mjs
+node tests/server/notebook-browser.mjs  # Disposable Chrome profile, synthetic drafts
 node tests/server/microphone-browser.mjs  # Disposable Chrome profile, mocked microphone
 python3 tests/server/consistency.py
 python3 tests/server/shared_media.py  # Requires curl with AWS SigV4, pg_dump and pg_restore

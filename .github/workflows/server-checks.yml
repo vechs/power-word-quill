@@ -93,12 +93,18 @@ jobs:
           /usr/bin/python3 tests/server/deployment.py
           python3 tests/server/media.py
           python3 tests/server/worker.py
+          python3 tests/server/microphone.py
           python3 tests/server/consistency.py
           python3 tests/server/shared_media.py
           python3 tests/server/recovery.py
           python3 tests/server/opaque_backup.py
           python3 tests/server/upgrade.py
           node --test tests/server/*.test.mjs
+      - name: Test the server UI with synthetic notes and microphone input
+        timeout-minutes: 2
+        run: |
+          node tests/server/notebook-browser.mjs
+          node tests/server/microphone-browser.mjs
       - name: Validate deployment configuration
         env:
           POSTGRES_PASSWORD: synthetic

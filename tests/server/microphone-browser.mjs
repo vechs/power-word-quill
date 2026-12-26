@@ -1,12 +1,4 @@
-// Exercise the real server UI in an isolated Chrome profile. No PWQ instance,
-// password or existing browser session is used.
-import {spawn} from 'node:child_process'
-import {once} from 'node:events'
-import {mkdtemp,readFile,rm} from 'node:fs/promises'
-import {createServer} from 'node:http'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
-import {setTimeout as delay} from 'node:timers/promises'
+import {checkBrowser} from './browser.mjs'
 
 async function probe(){
     const check=(condition,reason)=>{if(!condition)throw Error(reason)}
@@ -90,47 +82,4 @@ async function probe(){
     await source.close()
 }
 
-const web=new URL('../../crates/quill_server/web/',import.meta.url)
-const assets=new Map()
-for(const name of ['index.html','app.js','style.css','microphone.js','pcm.js']){
-    const body=await readFile(new URL(name,web),'utf8')
-    assets.set('/'+name,body)
-}
-assets.set('/app.js',assets.get('/app.js')+'\n;('+probe.toString()+`)().then(()=>'',error=>error.message).then(body=>fetch('/result',{method:'POST',body}))`)
-const chrome=process.env.PWQ_CHROME||({darwin:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',win32:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'})[process.platform]||'google-chrome'
-const dir=await mkdtemp(join(tmpdir(),'pwq-mic-'))
-const server=createServer()
-let browser,timer,origin
-try{
-    const result=new Promise((resolve,reject)=>{
-        timer=setTimeout(()=>reject(Error('Microphone test timed out')),20000)
-        server.on('request',(req,res)=>{
-            if(req.url==='/result' && req.method==='POST' && req.headers.origin===origin){
-                let text=''
-                req.on('data',chunk=>{if(text.length<500)text+=chunk})
-                req.on('end',()=>{res.writeHead(204).end();if(text)reject(Error(text));else resolve()})
-            }else if(assets.has(req.url)){
-                const mime={js:'text/javascript',css:'text/css',html:'text/html'}[req.url.split('.').pop()]
-                res.setHeader('Content-Type',mime+';charset=utf-8')
-                res.end(assets.get(req.url))
-            }else res.writeHead(404).end()
-        })
-    })
-    server.listen(0,'127.0.0.1')
-    await once(server,'listening')
-    origin='http://127.0.0.1:'+server.address().port
-    browser=spawn(chrome,['--headless','--autoplay-policy=no-user-gesture-required','--disable-background-networking','--disable-extensions','--disable-sync',
-        '--no-first-run','--no-default-browser-check','--user-data-dir='+dir,origin+'/index.html'],{stdio:'ignore'})
-    await Promise.race([result,once(browser,'exit').then(()=>{throw Error('Browser exited')})])
-    console.log('Microphone browser checks passed')
-}finally{
-    clearTimeout(timer)
-    server.close()
-    server.closeAllConnections()
-    if(browser?.pid && browser.exitCode==null && browser.signalCode==null){
-        const exit=once(browser,'exit')
-        browser.kill()
-        await Promise.race([exit,delay(3000,null,{ref:false})])
-    }
-    await rm(dir,{recursive:true,force:true,maxRetries:3})
-}
+await checkBrowser('Microphone',probe,{extra:['microphone.js','pcm.js'],options:['--autoplay-policy=no-user-gesture-required']})
