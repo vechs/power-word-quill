@@ -1,0 +1,46 @@
+services:
+  db:
+    image: docker.io/library/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pwq
+      POSTGRES_DB: pwq
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pwq", "-d", "pwq"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  server:
+    build:
+      context: ../../crates/quill_server
+      dockerfile: Containerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PWQ_DATABASE_URL: postgresql://pwq:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/pwq
+      PWQ_ADMIN_USER: ${PWQ_ADMIN_USER:-admin}
+      PWQ_ADMIN_PASSWORD: ${PWQ_ADMIN_PASSWORD:-}
+      PWQ_LISTEN: 0.0.0.0:8700
+      PWQ_PUBLIC_ORIGIN: ${PWQ_PUBLIC_ORIGIN:-}
+      PWQ_OIDC_ISSUER: ${PWQ_OIDC_ISSUER:-}
+      PWQ_DISCORD_CLIENT_ID: ${PWQ_DISCORD_CLIENT_ID:-}
+      PWQ_DISCORD_CLIENT_SECRET: ${PWQ_DISCORD_CLIENT_SECRET:-}
+      PWQ_GOOGLE_CLIENT_ID: ${PWQ_GOOGLE_CLIENT_ID:-}
+      PWQ_GOOGLE_CLIENT_SECRET: ${PWQ_GOOGLE_CLIENT_SECRET:-}
+      PWQ_FACEBOOK_CLIENT_ID: ${PWQ_FACEBOOK_CLIENT_ID:-}
+      PWQ_FACEBOOK_CLIENT_SECRET: ${PWQ_FACEBOOK_CLIENT_SECRET:-}
+      PWQ_OIDC_CLIENT_ID: ${PWQ_OIDC_CLIENT_ID:-}
+      PWQ_OIDC_CLIENT_SECRET: ${PWQ_OIDC_CLIENT_SECRET:-}
+      PWQ_MEDIA_DIR: /var/lib/pwq/media
+    ports:
+      - "127.0.0.1:8700:8700"
+    volumes:
+      - media:/var/lib/pwq
+volumes:
+  postgres:
+  media:

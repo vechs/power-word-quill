@@ -1,0 +1,6 @@
+services:
+  server:
+    environment:
+      PWQ_EDITOR_DIR: /opt/pwq/editor
+    volumes:
+      - ../../dist/web:/opt/pwq/editor:ro
