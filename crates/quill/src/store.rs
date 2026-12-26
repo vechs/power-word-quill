@@ -1179,10 +1179,8 @@ impl Library {
                 // comparing the published prefix. Recheck discrepancies and
                 // report persistent conflicts on the serialized writer path.
                 let complete =
-                    Feed::read(self, id, package.join("feed-journal.jsonl")).is_ok_and(|feed| {
-                        feed.read_cursor()
-                            .is_ok_and(|(seen, _)| seen == feed.entries.len())
-                    });
+                    publication::complete(&package.join("feed-journal.jsonl"), &self.feed_path(id))
+                        .unwrap_or(false);
                 if !complete {
                     pending.push(id);
                 }
@@ -1323,12 +1321,12 @@ fn markdown_text(text: &str) -> String {
 }
 
 #[derive(Deserialize, Serialize)]
-struct JournalEntry {
+struct JournalEntry<Record = Value> {
     #[serde(rename = "lineID")]
     line_id: Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<Line>,
-    record: Value,
+    record: Record,
     #[serde(rename = "editGroup", skip_serializing_if = "Option::is_none")]
     edit_group: Option<Uuid>,
     #[serde(rename = "publishAt")]

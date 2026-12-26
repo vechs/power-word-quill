@@ -28,7 +28,7 @@ gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-featu
 gpui-base = "=1.1.0"
 png = "0.18"
 serde = { workspace = true, features = ["rc"] }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net", "io-util", "fs", "time", "macros"] }
 uuid.workspace = true

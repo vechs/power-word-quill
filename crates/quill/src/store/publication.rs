@@ -2,7 +2,53 @@
 //! never writes. At most one session's byte snapshots cross back to the writer.
 
 use super::*;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+
+/// Discovery normally compares identical JSON bytes. Validate the typed
+/// envelope but avoid constructing two JSON trees and the writer's indexes.
+/// Older feeds may have different whitespace or field ordering.
+pub(super) fn complete(journal: &Path, output: &Path) -> StorageResult<bool> {
+    if !ordinary(journal)? {
+        return Ok(false);
+    }
+    let mut entries = BufReader::new(fs::File::open(journal)?);
+    let mut rows = if ordinary(output)? {
+        Some(BufReader::new(fs::File::open(output)?))
+    } else {
+        None
+    };
+    let mut entry = Vec::new();
+    let mut row = Vec::new();
+    loop {
+        entry.clear();
+        entries.read_until(b'\n', &mut entry)?;
+        if !entry.ends_with(b"\n") {
+            return match rows {
+                Some(mut rows) => Ok(rows.fill_buf()?.is_empty()),
+                None => Ok(true),
+            };
+        }
+        if entry.len() == 1 {
+            continue;
+        }
+        let Some(rows) = rows.as_mut() else {
+            return Ok(false);
+        };
+        row.clear();
+        rows.read_until(b'\n', &mut row)?;
+        let Some(raw) = row.strip_suffix(b"\n") else {
+            return Ok(false);
+        };
+        let record = serde_json::from_slice::<JournalEntry<&serde_json::value::RawValue>>(&entry)?
+            .record
+            .get();
+        if raw != record.as_bytes()
+            && serde_json::from_slice::<Value>(raw)? != serde_json::from_str::<Value>(record)?
+        {
+            return Ok(false);
+        }
+    }
+}
 
 pub(crate) struct Publication {
     journal: Vec<u8>,
@@ -92,5 +138,41 @@ impl Publication {
         }
         file.write_all(&self.suffix)?;
         Ok(self.pending)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_legacy_order_and_skip_only_unterminated_private_records() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let journal = tmp.path().join("journal");
+        let feed = tmp.path().join("feed");
+        let row = json!({"seq":1,"type":"correction","ref":1,"text":"Bridge"});
+        let encoded = encoded(&JournalEntry {
+            line_id: Uuid::new_v4(),
+            record: row,
+            line: None,
+            edit_group: None,
+            publish_at: 0.,
+        })?;
+        fs::write(&journal, [encoded.as_slice(), b"\n{unfinished"].concat())?;
+        assert!(!complete(&journal, &feed)?);
+        let legacy = b"{ \"type\":\"correction\", \"seq\":1, \"text\":\"Bridge\", \"ref\":1 }\r\n";
+        fs::write(&feed, legacy)?;
+        assert!(complete(&journal, &feed)?);
+        assert_eq!(fs::read(&feed)?, legacy);
+        fs::write(&feed, &legacy[..legacy.len() - 1])?;
+        assert!(!complete(&journal, &feed)?);
+        fs::write(&feed, [legacy.as_slice(), b"{extra"].concat())?;
+        assert!(!complete(&journal, &feed)?);
+        fs::write(&feed, legacy)?;
+        fs::write(&journal, [encoded.as_slice(), b"{}\n"].concat())?;
+        assert!(!complete(&journal, &feed)?);
+        fs::write(&journal, b"{}\n")?;
+        assert!(complete(&journal, &feed).is_err());
+        Ok(())
     }
 }
