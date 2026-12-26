@@ -1,5 +1,6 @@
 """Interrupt startup inside a migration and retry with two real PWQ processes."""
 import contextlib
+import json
 from pathlib import Path
 import subprocess
 import time
@@ -23,6 +24,41 @@ def until(predicate):
     while not predicate():
         assert time.monotonic() < deadline, "Timed out waiting for the migration barrier"
         time.sleep(0.05)
+
+
+def commands(env):
+    def sql(query):
+        return subprocess.check_output(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+                                        env["PWQ_DATABASE_URL"], "-c", query],
+                                       text=True, timeout=15).strip()
+
+    def run(*args, success=True):
+        result = subprocess.run(["quill_server", *args], env=env, capture_output=True,
+                                text=True, timeout=15)
+        assert (result.returncode == 0) == success, result.stderr
+        if success:
+            return json.loads(result.stdout)
+
+    target = sorted(int(p.name.split("_")[0]) for p in Path("crates/quill_server/migrations").glob("*.sql"))
+    inspect = ("--check-schema",)
+    upgrade = ("--migrate-only", "--confirm-database", "postgres")
+    initial = run(*inspect)
+    assert initial == dict(installed=None, target=target[-1], current=False, pending=target)
+    run("--migrate-only", success=False)
+    run("--migrate-only", "--confirm-database", "other", success=False)
+    assert sql("SELECT to_regclass('schema_versions') IS NULL") == "t"
+    current = dict(installed=target[-1], target=target[-1], current=True, pending=[])
+    assert run(*upgrade) == run(*inspect) == run(*upgrade) == current
+    assert sql("SELECT count(*) FROM users") == "0"
+    assert sql("SELECT count(*) FROM workspaces") == "0"
+    sql("INSERT INTO schema_versions VALUES (99999)")
+    run(*inspect, success=False)
+    run(*upgrade, success=False)
+    sql("DELETE FROM schema_versions WHERE version IN (99999, 2)")
+    run(*inspect, success=False)
+    run(*upgrade, success=False)
+    assert sql("SELECT count(*) FROM schema_versions WHERE version=2") == "0"
+    print("Schema preflight, confirmed migration and incompatible history checks passed")
 
 
 def exercise(env):
@@ -77,5 +113,7 @@ def exercise(env):
 
 
 if __name__ == "__main__":
+    with database() as instance:
+        commands(instance)
     with database() as instance:
         exercise(instance)

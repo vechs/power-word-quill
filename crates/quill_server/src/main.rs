@@ -7,6 +7,7 @@ mod materials;
 mod media;
 mod operations;
 mod restore;
+mod schema;
 
 use auth::User;
 use axum::{
@@ -172,34 +173,24 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (22, include_str!("../migrations/0022_microphone_clocks.sql")),
 ];
 
-async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(80818283)")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("CREATE TABLE IF NOT EXISTS schema_versions (version int PRIMARY KEY)")
-        .execute(&mut *tx)
-        .await?;
-    for &(version, sql) in MIGRATIONS {
-        if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
-            .bind(version)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
-            == 1
-        {
-            sqlx::raw_sql(sql).execute(&mut *tx).await?;
-        }
-    }
-    tx.commit().await
-}
-
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database = env::var("PWQ_DATABASE_URL")
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
     if let Some(arg) = env::args().nth(1) {
+        if arg == "--check-schema" && env::args().len() == 2 {
+            return schema::check(&pool).await;
+        }
+        if arg == "--migrate-only" {
+            if env::args().len() != 4 || env::args().nth(2).as_deref() != Some("--confirm-database")
+            {
+                return Err("Expected --migrate-only --confirm-database DATABASE".into());
+            }
+            let name = env::args().nth(3).ok_or("Specify database name")?;
+            schema::migrate(&pool, Some(&name)).await?;
+            return schema::check(&pool).await;
+        }
         if arg == "--invalidate-restored-credentials" {
             if env::args().len() != 4 || env::args().nth(2).as_deref() != Some("--confirm-database")
             {
@@ -225,7 +216,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if arg == "--init-media-probe" && env::args().len() == 2 {
             media::configure().map_err(|e| e.1)?;
-            migrate(&pool).await?;
+            schema::migrate(&pool, None).await?;
             media::probe::initialize(&pool).await.map_err(|_|"Shared media check failed. Verify the original S3 bucket, its permissions and the database backup.")?;
             println!("Shared media identity verified.");
             return Ok(());
@@ -243,7 +234,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     auth::hints::validate()?;
-    migrate(&pool).await?;
+    schema::migrate(&pool, None).await?;
     auth::bootstrap(&pool).await.map_err(|e| e.1)?;
     media::configure().map_err(|e| e.1)?;
     media::probe::configure(&pool, true)

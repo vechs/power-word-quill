@@ -232,6 +232,22 @@ The command checks the database name, schema and connected clients. It signs out
 
 Before restoring traffic, check passwords, linked identities, memberships, access policies and shared content against your records. These remain as of the backup. Use [account recovery](signin.md#recover-a-self-hosted-account) where needed, issue fresh invitations and register trusted workers again. Verify old tokens fail and new sign-ins work. Previously downloaded copies remain on client devices.
 
+### Check and apply schema updates separately
+
+Use the target version of `quill_server` with the restored or staging writer's private `PWQ_DATABASE_URL`. `--check-schema` reads migration markers without starting HTTP, provisioning an account or touching media. It also works on a fresh database. Inspect the JSON `installed`, `target`, `current` and `pending` fields. An exit status of zero means the history is compatible. Require `current` to be true for a deployment that must start without pending migrations.
+
+```sh
+quill_server --check-schema
+```
+
+For an explicit rollout step, verify a backup, stop replicas and writers, confirm the database host and replace the example database name below. This name check cannot distinguish two hosts with identically named databases.
+
+```sh
+quill_server --migrate-only --confirm-database pwq_rehearsal
+```
+
+This applies pending migrations in one transaction and prints the resulting schema report. Running it again against a current database leaves the schema unchanged. Normal startup still applies migrations automatically. Both paths refuse migration histories with unknown versions or missing intermediate markers. Check against a verified backup if the history is inconsistent. Migration markers alone cannot detect manual changes to tables.
+
 ### Recover an interrupted upgrade
 
 For a schema change, pause writes and start **one** upgraded replica first. PostgreSQL serialises schema upgrades in a transaction. If startup stops during migration, PostgreSQL rolls the transaction back when that database session ends. Check for a blocked or disconnected session and wait for rollback before retrying the same release. Do not manually insert migration markers. A failed start after the transaction commits can leave the new schema in place. Verify readiness and the media audit before starting other replicas. Only roll back the binary alone if it supports that schema. Otherwise restore the matching database and media backup together on a separate host before switching traffic.

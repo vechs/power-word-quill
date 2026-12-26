@@ -1,6 +1,6 @@
 //! Operator-only invalidation on a fenced, restored database. Never run at
 //! startup. No public route, implicit migrations, storage access or bootstrap.
-use crate::MIGRATIONS;
+use crate::schema;
 use sqlx::{PgPool, Postgres, Transaction};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -22,13 +22,7 @@ async fn offline(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
 
 pub(super) async fn invalidate(pool: &PgPool, name: &str) -> Result<()> {
     let mut tx = pool.begin().await?;
-    let matches: bool = sqlx::query_scalar("SELECT current_database()::text = $1")
-        .bind(name)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !matches || name.trim().is_empty() {
-        return Err("Database name does not match. Verify the isolated restore target.".into());
-    }
+    schema::confirm(&mut tx, name).await?;
     // Serialize with startup migrations. Lock contention fails closed.
     sqlx::query("SET LOCAL lock_timeout = '3s'")
         .execute(&mut *tx)
@@ -37,16 +31,7 @@ pub(super) async fn invalidate(pool: &PgPool, name: &str) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     offline(&mut tx).await?;
-    let schema: Vec<i32> =
-        sqlx::query_scalar("SELECT version FROM schema_versions ORDER BY version")
-            .fetch_all(&mut *tx)
-            .await?;
-    if !schema
-        .into_iter()
-        .eq(MIGRATIONS.iter().map(|&(version, _)| version))
-    {
-        return Err("Use the PWQ Server release matching the restored schema.".into());
-    }
+    schema::current(&mut tx).await?;
     // Device removal also invalidates playback streams. Revoking microphone
     // rooms retires interrupted takes, preserving already completed tracks.
     sqlx::raw_sql(
