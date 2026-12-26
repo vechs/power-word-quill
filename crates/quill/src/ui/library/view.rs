@@ -666,6 +666,7 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Option<Div> {
         let (id, sid) = (item.line?, item.session?);
+        let campaign = self.materials.campaign;
         let mut source = stack()
             .gap_1()
             .p_3()
@@ -706,7 +707,11 @@ impl Desktop {
                     .child(
                         button(("material-cite", index), tr("View in transcript")).on_click(
                             cx.listener(move |app, _, _, cx| {
-                                if app.line(id).is_some_and(|v| v.session == sid) {
+                                if campaign.is_some()
+                                    && campaign == app.active
+                                    && campaign == app.materials.campaign
+                                    && app.line(id).is_some_and(|v| v.session == sid)
+                                {
                                     app.jump_to_entry(id, cx);
                                 } else {
                                     app.error = Some(tr("Source unavailable").into());

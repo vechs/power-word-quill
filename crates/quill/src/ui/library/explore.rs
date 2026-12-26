@@ -37,7 +37,7 @@ pub(super) struct State {
     history: graph::History,
     filters: bool,
     search: Option<(Field, Subscription)>,
-    pages: [usize; 6],
+    pages: [usize; 7],
     subjects: subjects::Subjects,
     subject_search: Option<(Field, Subscription)>,
     tools: bool,
@@ -61,6 +61,7 @@ impl State {
         self.focus = Some(id);
         self.pages[0..2].fill(0);
         self.pages[4] = 0;
+        self.pages[6] = 0;
     }
 }
 
@@ -621,23 +622,18 @@ impl Desktop {
                             )
                         }),
                 )
+                .children(self.inspector_sources(center, cx))
                 .child(divider())
                 .child(
-                    view::row().child(heading(tr("Sources")).flex_1()).child(
-                        explore_action("graph-link", "add.svg", tr("Link"))
-                            .text_color(color(ACCENT))
-                            .on_click(
-                                cx.listener(move |app, _, _, cx| app.knowledge_link(key, cx)),
-                            ),
-                    ),
-                )
-                .when_some(center.line, |p, _| p.child(label(tr("Source transcript"))))
-                .children(
-                    center
-                        .sources
-                        .iter()
-                        .take(4)
-                        .map(|s| label(s.label.clone()).truncate()),
+                    view::row()
+                        .child(heading(tr("Connections")).flex_1())
+                        .child(
+                            explore_action("graph-link", "add.svg", tr("Link"))
+                                .text_color(color(ACCENT))
+                                .on_click(
+                                    cx.listener(move |app, _, _, cx| app.knowledge_link(key, cx)),
+                                ),
+                        ),
                 );
             let on_ring = |m: &&Material| ring.items.iter().any(|item| item.id == m.id);
             for item in outgoing.iter().copied().filter(on_ring) {
@@ -746,6 +742,38 @@ impl Desktop {
                 .current(self.materials.explore.newest_first == (i == 1))
             })
             .collect()
+    }
+
+    fn inspector_sources(&self, item: &Material, cx: &Context<Self>) -> Option<Div> {
+        if item.author.is_some() {
+            return None;
+        }
+        let primary = self.material_source(item, 0, cx);
+        let evidence = inspector_evidence(item);
+        if primary.is_none() && evidence.is_empty() {
+            return None;
+        }
+        let page = Slice::new(&evidence, self.materials.explore.pages[6], 6);
+        Some(
+            view::stack()
+                .flex_none()
+                .child(divider())
+                .child(
+                    view::row()
+                        .child(heading(tr("Sources")).flex_1())
+                        .child(page.pager(6, cx)),
+                )
+                .children(primary)
+                .when(!page.items.is_empty(), |panel| {
+                    panel.child(self.source_buttons(
+                        item.id,
+                        0,
+                        false,
+                        page.items.iter().copied(),
+                        cx,
+                    ))
+                }),
+        )
     }
 
     fn knowledge_timeline(&self, cx: &Context<Self>) -> AnyElement {
@@ -874,6 +902,7 @@ impl Desktop {
                     app.knowledge_read(key, cx);
                 } else {
                     app.materials.explore.moment = Some(selected_key);
+                    app.materials.explore.pages[6] = 0;
                     cx.notify();
                 }
             });
@@ -965,8 +994,12 @@ impl Desktop {
                 .children(self.knowledge_cover(item, 155.))
                 .child(display_heading(item.title.clone()))
                 .child(summary(item))
-                .when(!moment.anchors.is_empty(), |panel| {
-                    panel.child(self.recording_links(moment, cx))
+                .map(|panel| {
+                    if !moment.anchors.is_empty() {
+                        panel.child(self.recording_links(moment, cx))
+                    } else {
+                        panel.children(self.inspector_sources(item, cx))
+                    }
                 });
             if !key.0 {
                 inspector = inspector.child(
@@ -1427,6 +1460,18 @@ fn graph_canvas(
     .size_full()
 }
 
+fn inspector_evidence(item: &Material) -> Vec<&Source> {
+    // Hide a repeated primary citation only if its original wording also agrees.
+    // A different saved digest needs the Journal's changed-source warning.
+    item.sources
+        .iter()
+        .filter(|source| {
+            !matches!(&source.target, SourceTarget::Passage {session,line,digest}
+            if Some(*session) == item.session && Some(*line) == item.line && *digest == item.digest)
+        })
+        .collect()
+}
+
 struct Slice<'a, T> {
     items: &'a [T],
     number: usize,
@@ -1451,6 +1496,9 @@ impl<'a, T> Slice<'a, T> {
             let choice = |id: &'static str, title: &'static str, to: usize| {
                 button((id, col), title).on_click(cx.listener(move |app, _, _, cx| {
                     app.materials.explore.pages[col] = to;
+                    if col == 3 {
+                        app.materials.explore.pages[6] = 0;
+                    }
                     cx.notify();
                 }))
             };
@@ -1647,6 +1695,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn inspector_paginates_all_sources_without_masking_changed_citations() {
+        let mut item = Material::new(Kind::Knowledge, "Charts".into(), "Clue".into());
+        let session = Uuid::new_v4();
+        let line = Uuid::new_v4();
+        item.session = Some(session);
+        item.line = Some(line);
+        let mut add = |session, digest| {
+            item.sources.push(Source {
+                label: "Source".into(),
+                target: SourceTarget::Passage {
+                    session,
+                    line,
+                    digest,
+                },
+            })
+        };
+        add(session, None);
+        add(session, Some("different".into()));
+        add(Uuid::new_v4(), None);
+        for i in 0..5 {
+            item.sources.push(Source {
+                label: i.to_string(),
+                target: SourceTarget::Markdown,
+            });
+        }
+        let evidence = inspector_evidence(&item);
+        assert_eq!(evidence.len(), 7);
+        assert_eq!(Slice::new(&evidence, 1, 6).items[0].label, "4");
+        assert!(matches!(
+            &evidence[0].target,
+            SourceTarget::Passage {
+                digest: Some(_),
+                ..
+            }
+        ));
     }
 
     #[test]

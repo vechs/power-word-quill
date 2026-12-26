@@ -500,58 +500,19 @@ impl Desktop {
         )
     }
 
-    pub(super) fn material_links(
+    // The regular editor and the compact graph and timeline inspectors must use
+    // identical source resolution and freshness checks.
+    pub(super) fn source_buttons<'a>(
         &self,
-        item: &Material,
+        material: Uuid,
         index: usize,
         editing: bool,
+        sources: impl IntoIterator<Item = &'a Source>,
         cx: &Context<Self>,
-    ) -> Option<Div> {
-        if item.author.is_some() {
-            return None;
-        }
-        let mut links = row();
-        let mut any = false;
-        if let Some(date) = item.date_range()
-            && !editing
-        {
-            links = links.child(label(date));
-            any = true;
-        }
-        for (i, id) in item.links.iter().copied().enumerate() {
-            any = true;
-            let title = self
-                .materials
-                .find((false, id))
-                .map_or_else(|| tr("Source unavailable"), |m| &m.title);
-            let mut entry = row().gap_1();
-            if editing {
-                entry = entry.child(self.private_relation_picker(item, id, cx));
-            } else if item.relation(id) != Relation::Link {
-                entry = entry.child(label(item.relation(id).label()));
-            }
-            links = links.child(
-                entry.child(
-                    button(
-                        SharedString::from(format!("journal-link-{index}-{i}")),
-                        format!("{} {title}", if editing { "×" } else { "↗" }),
-                    )
-                    .truncate()
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if editing {
-                            if let Some(e) = &mut app.materials.edit {
-                                e.item.unlink(id);
-                                app.material_changed(cx);
-                            }
-                        } else {
-                            app.open_material_link((false, id), cx);
-                        }
-                    })),
-                ),
-            );
-        }
-        for (i, s) in item.sources.iter().enumerate() {
-            any = true;
+    ) -> Div {
+        let campaign = self.materials.campaign;
+        let mut links = row().min_w_0();
+        for (i, s) in sources.into_iter().enumerate() {
             let kind = match &s.target {
                 SourceTarget::Foundry => "Foundry VTT",
                 SourceTarget::Markdown => "Markdown",
@@ -566,7 +527,6 @@ impl Desktop {
                 s.label
             );
             if !editing && matches!(s.target, SourceTarget::Foundry | SourceTarget::Markdown) {
-                let material = item.id;
                 if matches!(s.target, SourceTarget::Foundry)
                     && self.foundry_copy_source(material).is_some()
                 {
@@ -575,13 +535,20 @@ impl Desktop {
                             SharedString::from(format!("journal-source-{index}-{i}")),
                             format!("↗ {caption}"),
                         )
+                        .min_w_0()
+                        .max_w_full()
                         .truncate()
                         .on_click(cx.listener(move |app, _, _, cx| {
-                            app.open_foundry_copy_source(material, cx);
+                            if campaign.is_some()
+                                && campaign == app.active
+                                && campaign == app.materials.campaign
+                            {
+                                app.open_foundry_copy_source(material, cx);
+                            }
                         })),
                     );
                 } else {
-                    links = links.child(label(caption).truncate());
+                    links = links.child(label(caption).min_w_0().max_w_full().truncate());
                 }
                 continue;
             }
@@ -591,10 +558,21 @@ impl Desktop {
                     SharedString::from(format!("journal-source-{index}-{i}")),
                     caption,
                 )
+                .min_w_0()
+                .max_w_full()
                 .truncate()
                 .on_click(cx.listener(move |app, _, window, cx| {
+                    if campaign.is_none()
+                        || campaign != app.active
+                        || campaign != app.materials.campaign
+                    {
+                        app.inform(tr("Source unavailable"), cx);
+                        return;
+                    }
                     if editing {
-                        if let Some(e) = &mut app.materials.edit {
+                        if let Some(e) = &mut app.materials.edit
+                            && e.item.id == material
+                        {
                             e.item.sources.retain(|s| s != &source);
                             app.material_changed(cx);
                         }
@@ -669,6 +647,63 @@ impl Desktop {
                     cx.notify();
                 })),
             );
+        }
+        links
+    }
+
+    pub(super) fn material_links(
+        &self,
+        item: &Material,
+        index: usize,
+        editing: bool,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        if item.author.is_some() {
+            return None;
+        }
+        let mut links = row();
+        let mut any = false;
+        if let Some(date) = item.date_range()
+            && !editing
+        {
+            links = links.child(label(date));
+            any = true;
+        }
+        for (i, id) in item.links.iter().copied().enumerate() {
+            any = true;
+            let title = self
+                .materials
+                .find((false, id))
+                .map_or_else(|| tr("Source unavailable"), |m| &m.title);
+            let mut entry = row().gap_1();
+            if editing {
+                entry = entry.child(self.private_relation_picker(item, id, cx));
+            } else if item.relation(id) != Relation::Link {
+                entry = entry.child(label(item.relation(id).label()));
+            }
+            links = links.child(
+                entry.child(
+                    button(
+                        SharedString::from(format!("journal-link-{index}-{i}")),
+                        format!("{} {title}", if editing { "×" } else { "↗" }),
+                    )
+                    .truncate()
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if editing {
+                            if let Some(e) = &mut app.materials.edit {
+                                e.item.unlink(id);
+                                app.material_changed(cx);
+                            }
+                        } else {
+                            app.open_material_link((false, id), cx);
+                        }
+                    })),
+                ),
+            );
+        }
+        if !item.sources.is_empty() {
+            links = links.child(self.source_buttons(item.id, index, editing, &item.sources, cx));
+            any = true;
         }
         if editing {
             return any.then_some(links);
