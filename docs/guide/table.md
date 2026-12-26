@@ -6,6 +6,12 @@ This mode uses a single four-microphone array without Discord or screen sharing.
 
 The reSpeaker XVF3800 with XIAO ESP32-S3 [ships in I²S mode](https://wiki.seeedstudio.com/respeaker_xvf3800_xiao_getting_started/). Connect the array’s USB port to the computer with **six-channel 16 kHz USB firmware** and [route channels 3–6 to raw microphones 0–3](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/blob/master/python_control/readme.md). Check that the OS exposes six discrete channels. On Linux use a multichannel PipeWire source without remixing. On Windows use a six-channel 16 kHz shared-mode endpoint. PWQ does not flash firmware, configure the array or receive wireless audio.
 
+### Wireless feasibility
+
+Wi-Fi and Bluetooth capture are unsupported. The [XIAO ESP32-S3 bridge example](https://wiki.seeedstudio.com/respeaker_xvf3800_i2s_usb_bridge/) carries stereo. PWQ requires four separate raw channels on one sample clock. [ESP32-S3 I²S controllers support time-division multiplexing](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/i2s.html), but the required four-channel path through the XVF3800 firmware and board wiring is unverified. Keep using six-channel USB for experiments.
+
+Any future prototype should carry audio over Wi-Fi and reserve Bluetooth Low Energy for optional setup and control. Both share [one 2.4 GHz radio](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/coexist.html). See the [offline bandwidth and timing check](../development/testing.md#estimate-wireless-table-transport) for the assumptions and outstanding measurements. The placement tool needs only the existing table geometry.
+
 ## Plan the layout
 
 [![In-person table. Compare positions for a microphone shared by six people.](../images/in-person.png)](../images/in-person.png)

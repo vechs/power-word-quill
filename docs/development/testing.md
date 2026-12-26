@@ -37,6 +37,46 @@ Real-device verification is outstanding. Use a temporary campaign and only synth
 3. Count correct, wrong, unknown and false-active 20 ms windows separately. Compare aligned clean playback references against a single raw element and the beam output at matched gain. Measure both Rewhisper targets and an unassigned target on the same retained overlap. Confirm original playback remains unchanged.
 4. Disconnect and reconnect between turns and during overlap. Record the interruption length, time to first valid buffer, channel order, health warnings, timestamps and whether stale steering leaks across reconnection. Test pause and resume. Repeat on macOS, Wayland and Windows before claiming platform coverage.
 
+## Estimate wireless table transport
+
+[Wireless table hardware](../guide/table.md#wireless-feasibility) is a feasibility study. The offline tool reads timing metadata only. It does not contact a device, send packets, capture audio or modify firmware.
+
+```sh
+python3 tests/array/wireless.py --self-test
+python3 tests/array/wireless.py
+```
+
+Four interleaved signed 16-bit channels at 16 kHz require 1.024 Mbit/s of payload. Five milliseconds contain 80 four-channel samples, giving 640 bytes per packet and 200 packets per second. Allowing 16 bytes of sample and sequence metadata plus 28 bytes of IPv4 and UDP headers yields 1.0944 Mbit/s before authentication, encryption, Wi-Fi framing, contention and retries. Preserving 32-bit samples doubles payload bandwidth. A nominal radio rate cannot establish usable capacity.
+
+The built-in 60-second simulation deliberately injects delay spikes, loss and a fast source clock. It yields 48 missing, 33 duplicate and 92 reordered packets. With a 30 ms first-sample deadline, 92 unique packets arrive late. A constant 50 ppm rate error would accumulate 2.16 seconds over 12 hours. These numbers describe generated inputs, with no measured wireless or hardware performance.
+
+### Analyse lab traces
+
+Collect a local ASCII CSV with the header below. Start a separate file per uninterrupted run. Use at most 720,000 rows per file. Keep samples, device identifiers, credentials and network addresses out of traces.
+
+```csv
+first_sample,capture_us,arrival_us
+0,0,7000
+160,10000,17000
+80,5000,18000
+320,20000,30000
+```
+
+Each row records the zero-based first sample number of a complete 80-frame packet, the capture time of that sample in microseconds and the microsecond timestamp when the whole packet arrived. Log in arrival order including duplicates. Use a monotonic capture timer independent of the sampling oscillator. Timestamps synthesized from sample numbers would conceal drift. The tool counts missing packets between the first and last observed positions. It cannot identify losses outside those endpoints. Received payload rate counts each packet once. Relative transit variation includes timer drift.
+
+```sh
+python3 tests/array/wireless.py --trace timing.csv
+python3 tests/array/wireless.py --trace synchronised.csv --shared-clock --deadline-ms 30
+```
+
+Only use `--shared-clock` after independently verifying a common timebase and documenting its uncertainty. Otherwise absolute capture-to-arrival latency and missed deadlines remain unavailable. This timing includes packet assembly and excludes playout buffering, processing and transcription.
+
+### Hardware decision
+
+1. First prove that four simultaneous unprocessed element streams reach the ESP32-S3. Check channel order, sample width and clock edges against the USB reference using synthetic directional cues. Reject mixed, duplicated or alternating pairs. Do not infer synchrony from packet arrival.
+2. Preserve the four channels as one unit through packet numbering, gap detection and rate correction. Reject stale or duplicate packets and mark gaps explicitly. Re-establish timing after every reconnect. Require authenticated, encrypted transport and explicit local recording consent before carrying any microphone audio.
+3. Benchmark Wi-Fi alone, then with Bluetooth setup and control active, other traffic and variable distance. Run long enough to observe warming and drift. Record throughput, loss, reordering, timing percentiles, clock uncertainty, CPU load, battery life and recovery after an access point restart. Compare the same [array measurements](#evaluate-table-capture) over USB and wireless, including attribution after deliberate loss. No support claim is warranted without a repeatable physical comparison.
+
 ## Check recording import
 
 With FFmpeg and FFprobe on PATH, run the synthetic import tests. The container test needs a full host FFmpeg with AAC, MP3 and Opus encoders. The reduced Mac bundle only needs to decode these fixtures.
