@@ -33,11 +33,12 @@ Offline copies live on your group's relay. You can read them when Foundry or the
 1. Open **Foundry → Connect** and check the displayed world, account and role. Choose **Sync offline → Confirm**. PWQ remembers this choice for this campaign and paired account on this device.
 2. Keep the live library and paired browser connected during sync. PWQ copies eligible journal pages, actor summaries and items in the background, even while you use another workspace. Browsing takes priority. Changes trigger updates, and copies nearing expiry are checked again while connected.
 3. To include a compendium, open it under **Compendiums** and choose **Sync this pack offline**. You can select up to 32 packs. **Stop syncing this pack** removes it from the next sync plan and the relay drops its copies.
-4. Check the count next to **Stop sync**. **Partial sync** means some content may be missing. Check access, [relay limits](relay.md#optional-offline-copies) and whether the directory was truncated. Use **Refresh** to check again.
+4. On desktop, select the count next to **Stop sync**. It shows current copies out of the known eligible entries as pack indexes arrive. Expand it to see the relay's copy limit, how many cached entries still need refreshing, unsuccessful requests and the earliest expiry among current copies. **Partial sync** can also indicate an incomplete directory or a busy or full relay. Check access and [relay limits](relay.md#optional-offline-copies).
+5. Choose **Resync** to recheck your live permissions and rebuild the plan. This closes the current document and keeps your pack selection. PWQ reuses copies still current on the relay.
 
 For just one world journal page, actor or item, use **Save offline → Confirm** on the open document. Both modes check access through the paired browser. Neither saves scenes, pins, GM secret sections, link targets or editing controls.
 
-Disconnect the live library and choose **Open offline copies** using the same campaign registration. The read-only view groups saved compendium entries by pack. Copies can be outdated. When the first expires, reconnect to see any others.
+Disconnect the live library and choose **Open offline copies** using the same campaign registration. The desktop read-only view counts available copies and groups saved compendium entries by pack. Copies can be outdated. When the first expires, reconnect to see any others.
 
 **Stop sync** stops scheduling copies. To erase them too, stop sync on each desktop, disconnect, then choose **Open offline copies → Clear offline copies → Confirm**. If you leave automatic sync enabled, the next live connection can recreate them.
 

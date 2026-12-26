@@ -12,6 +12,24 @@ fn expiry(end: i64) -> String {
         .unwrap_or_default()
 }
 
+fn coverage_summary(coverage: SyncCoverage) -> String {
+    let mut details = vec![
+        format!("{} {}", tr("Copy limit"), coverage.limit),
+        format!("{} {}", tr("Stale or expiring"), coverage.stale),
+        format!("{} {}", tr("Failures"), coverage.failures),
+    ];
+    if let Some(end) = coverage.expires {
+        details.push(format!("{} {}", tr("First expiry"), expiry(end)));
+    }
+    if coverage.truncated {
+        details.push(tr("Incomplete directory").to_owned());
+    }
+    if coverage.limited {
+        details.push(tr("Relay busy or full").to_owned());
+    }
+    details.join(" · ")
+}
+
 fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
@@ -229,14 +247,35 @@ impl Desktop {
                     AutoSyncStatus::Unavailable => tr("Sync unavailable").to_owned(),
                     AutoSyncStatus::Off => tr("Syncing…").to_owned(),
                 };
-                tabs = tabs.child(label(status)).child(
-                    button("stop-library-sync", tr("Stop sync")).on_click(cx.listener(
-                        |v, _, _, cx| {
-                            v.world.change_sync(None);
-                            cx.notify();
-                        },
-                    )),
-                );
+                tabs = tabs
+                    .child(
+                        control("show-library-coverage")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(status)
+                            .child(glyph(
+                                if w.show_coverage {
+                                    "chevron-down.svg"
+                                } else {
+                                    "chevron-right.svg"
+                                },
+                                12.,
+                                MUTED,
+                            ))
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.world.show_coverage = !v.world.show_coverage;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        button("stop-library-sync", tr("Stop sync")).on_click(cx.listener(
+                            |v, _, _, cx| {
+                                v.world.change_sync(None);
+                                cx.notify();
+                            },
+                        )),
+                    );
             } else if !busy && w.confirming.is_none() {
                 tabs = tabs.child(button("start-library-sync", tr("Sync offline")).on_click(
                     cx.listener(|v, _, _, cx| {
@@ -247,15 +286,45 @@ impl Desktop {
             }
         }
         let mut header = div().flex().flex_col().flex_none().child(bar).child(tabs);
-        let offline = w.catalog.as_ref().is_some_and(|c| c.offline);
-        if offline && let Some(end) = w.catalog.as_ref().and_then(|c| c.expires) {
+        if w.show_coverage && w.sync_preference().is_some() && w.draft.is_none() {
+            header = header.child(
+                row()
+                    .px_4()
+                    .py_1()
+                    .bg(color(SIDEBAR))
+                    .child(
+                        label(w.coverage.map(coverage_summary).unwrap_or_else(
+                            || match w.sync_status {
+                                AutoSyncStatus::Unavailable => tr("Sync unavailable").to_owned(),
+                                _ => tr("Syncing…").to_owned(),
+                            },
+                        ))
+                        .flex_1()
+                        .whitespace_normal(),
+                    )
+                    .when(!busy && w.confirming.is_none(), |r| {
+                        r.child(
+                            action_button("retry-library-sync", "refresh.svg", tr("Resync"))
+                                .on_click(cx.listener(|v, _, _, cx| {
+                                    v.world.refresh();
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            );
+        }
+        if let Some(catalog) = w.catalog.as_ref().filter(|c| c.offline)
+            && let Some(end) = catalog.expires
+        {
             header = header.child(
                 row()
                     .px_4()
                     .py_1()
                     .child(
                         label(format!(
-                            "{} · {}",
+                            "{} {} · {} · {}",
+                            tr("Saved copies"),
+                            catalog.docs.len(),
                             tr("Saved copies may be outdated. Access ends"),
                             expiry(end)
                         ))

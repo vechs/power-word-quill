@@ -3,7 +3,7 @@
 mod automatic;
 mod packs;
 
-pub use automatic::AutoSyncStatus;
+pub use automatic::{AutoSyncStatus, SyncCoverage};
 
 use super::*;
 use protocol::{expected, unix_seconds};
@@ -109,10 +109,17 @@ impl Client {
 
     /// Return the latest background progress without consuming an interactive reply.
     pub fn auto_sync_status(&self) -> AutoSyncStatus {
+        self.auto_sync_progress().0
+    }
+
+    /// Return progress and coverage from the same snapshot of the active grant.
+    pub fn auto_sync_progress(&self) -> (AutoSyncStatus, Option<SyncCoverage>) {
         self.connection
             .automatic
             .lock()
-            .map_or(AutoSyncStatus::Unavailable, |c| c.status)
+            .map_or((AutoSyncStatus::Unavailable, None), |c| {
+                (c.status, c.coverage)
+            })
     }
 
     /// Submit a single library operation after receiving the previous reply.

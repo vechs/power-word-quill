@@ -1,7 +1,7 @@
 //! Explicit document browsing is independent of record-time event capture.
 //! The paired Foundry user, never the transcript GM flag, determines access.
 use super::*;
-use quill_core::foundry::library::{AutoSyncStatus, Client};
+use quill_core::foundry::library::{AutoSyncStatus, Client, SyncCoverage};
 use serde::Deserialize;
 
 mod catalog;
@@ -83,6 +83,8 @@ pub(super) struct World {
     stale_retries: u8,
     confirming: Option<Confirmation>,
     sync_status: AutoSyncStatus,
+    coverage: Option<SyncCoverage>,
+    show_coverage: bool,
     saved_until: Option<i64>,
     notice: Option<&'static str>,
     tab: Kind,
@@ -117,6 +119,8 @@ impl World {
         self.leave();
         self.catalog = None;
         self.sync_status = AutoSyncStatus::Off;
+        self.coverage = None;
+        self.show_coverage = false;
         self.links = None;
         self.back.clear();
         self.selected.clear();
@@ -353,6 +357,7 @@ impl World {
         }
         self.notice =
             stop.then(|| tr("Sync stopped. Existing copies remain until cleared or expired."));
+        self.show_coverage = false;
         self.configure_sync();
     }
 
@@ -467,9 +472,10 @@ impl Desktop {
             cx.notify();
         }
         if let Some(client) = &self.world.client {
-            let status = client.auto_sync_status();
-            if status != self.world.sync_status {
+            let (status, coverage) = client.auto_sync_progress();
+            if status != self.world.sync_status || coverage != self.world.coverage {
                 self.world.sync_status = status;
+                self.world.coverage = coverage;
                 if self.workspace == Workspace::Foundry {
                     cx.notify();
                 }

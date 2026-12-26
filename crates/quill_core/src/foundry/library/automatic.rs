@@ -1,7 +1,7 @@
 //! Background copies share the ordered library socket. Only UUIDs, revisions
 //! and expiry times are needed here. Bodies never pass through this queue.
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Progress for this live connection. Counts cover permitted directory rows,
 /// excluding scenes, and include compendiums as their indexes arrive.
@@ -33,11 +33,30 @@ pub enum AutoSyncStatus {
     Unavailable,
 }
 
+/// Last checked automatic copy coverage for this live authorisation.
+/// Counts are limited to eligible directory entries, with no document data.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncCoverage {
+    /// Maximum documents allowed for this account by the relay.
+    pub limit: usize,
+    /// Cached copies due for replacement, including near-expiry copies.
+    pub stale: usize,
+    /// Number of unsuccessful reads, saves and pack checks during this pass.
+    pub failures: usize,
+    /// A world or pack directory was incomplete.
+    pub truncated: bool,
+    /// The relay reported a full/busy store or no document slots remain.
+    pub limited: bool,
+    /// Earliest expiry of a current copy, in Unix seconds.
+    pub expires: Option<i64>,
+}
+
 #[derive(Default)]
 pub(super) struct Control {
     selection: Option<Vec<String>>,
     changed: bool,
     pub status: AutoSyncStatus,
+    pub coverage: Option<SyncCoverage>,
 }
 
 impl Control {
@@ -55,6 +74,7 @@ impl Control {
             } else {
                 AutoSyncStatus::Off
             };
+            self.coverage = None;
             self.selection = selection;
             self.changed = true;
         }
@@ -162,7 +182,8 @@ struct Pass {
     inventory: Vec<(String, String, bool)>,
     saved: usize,
     total: usize,
-    partial: bool,
+    coverage: SyncCoverage,
+    stale: BTreeSet<String>,
     free: usize,
     reserved: usize,
     margin: i64,
@@ -174,7 +195,7 @@ impl Pass {
         let Self { saved, total, .. } = *self;
         if !self.copies.is_empty() || !self.packs.is_empty() {
             AutoSyncStatus::Syncing { saved, total }
-        } else if self.partial || saved < total {
+        } else if self.coverage.truncated || self.coverage.failures > 0 || saved < total {
             AutoSyncStatus::Partial { saved, total }
         } else {
             AutoSyncStatus::Ready { saved }
@@ -182,6 +203,7 @@ impl Pass {
     }
 
     fn expire_at(&mut self, expires: i64) {
+        self.coverage.expires = Some(self.coverage.expires.map_or(expires, |t| t.min(expires)));
         let next = expires.saturating_sub(self.margin);
         self.renew = Some(self.renew.map_or(next, |t| t.min(next)));
     }
@@ -205,10 +227,12 @@ impl Pass {
                     self.expire_at(hit.expires);
                     continue;
                 }
+                self.stale.insert(uuid.clone());
             }
             if uuid.starts_with("Actor.") && uuid.contains(".Item.") {
                 if cached.is_none() {
                     if slots == 0 {
+                        self.coverage.limited = true;
                         continue;
                     }
                     slots -= 1;
@@ -218,6 +242,8 @@ impl Pass {
             } else if cached.is_some() || self.free > 0 {
                 self.free -= usize::from(cached.is_none());
                 self.copies.push_back((uuid.clone(), revision.clone()));
+            } else {
+                self.coverage.limited = true;
             }
         }
     }
@@ -228,7 +254,11 @@ impl Pass {
         let reserved = usize::try_from(reply["reserved"].as_u64()?).ok()?;
         let cached = Vec::<Cached>::deserialize(&reply["cached"]).ok()?;
         let mut pass = Self {
-            partial: dir.truncated,
+            coverage: SyncCoverage {
+                limit,
+                truncated: dir.truncated,
+                ..SyncCoverage::default()
+            },
             margin: (ttl / 10).min(300),
             free: limit.checked_sub(reserved)?.checked_sub(cached.len())?,
             reserved,
@@ -243,10 +273,13 @@ impl Pass {
                     .clone()
                     .filter(|c| c.expires > now + pass.margin)
                     .count();
-                if current == count || (pass.free == 0 && current == hits.clone().count()) {
+                if current == hits.clone().count()
+                    && (current == count || (pass.free == 0 && current < count))
+                {
+                    pass.coverage.limited |= current < count;
                     pass.saved += current;
                     pass.total += count;
-                    pass.partial |= truncated;
+                    pass.coverage.truncated |= truncated;
                     if let Some(end) = hits.map(|c| c.expires).min() {
                         pass.expire_at(end);
                     }
@@ -290,6 +323,12 @@ impl Planner {
         let mut state = control.lock().unwrap_or_else(|e| e.into_inner());
         if !state.changed && state.selection.is_some() {
             state.status = status;
+            state.coverage = (self.pass.coverage.limit != 0
+                && status != AutoSyncStatus::Unavailable)
+                .then_some(SyncCoverage {
+                    stale: self.pass.stale.len(),
+                    ..self.pass.coverage
+                });
         }
     }
 
@@ -360,6 +399,7 @@ impl Planner {
                 && self.pass.renew.is_some_and(|t| now >= t))
         {
             self.plan_due = false;
+            self.pass = Pass::default();
             self.status(
                 control,
                 AutoSyncStatus::Syncing {
@@ -393,6 +433,8 @@ impl Planner {
                 if cached || self.pass.free > 0 {
                     self.pass.free -= usize::from(!cached);
                     self.pass.copies.push_back((uuid, revision));
+                } else {
+                    self.pass.coverage.limited = true;
                 }
             }
         }
@@ -416,7 +458,10 @@ impl Planner {
             "saved" if request["uuid"] == reply["uuid"] => {
                 let end = reply["expires"].as_i64()?;
                 self.pass.expire_at(end);
-                self.pass.saved += usize::from(end > now);
+                if end > now {
+                    self.pass.saved += 1;
+                    self.pass.stale.remove(reply["uuid"].as_str()?);
+                }
             }
             "pack" if request["pack"] == reply["pack"] => {
                 let id = request["pack"].as_str()?;
@@ -434,7 +479,7 @@ impl Planner {
                     .saturating_sub(cached.len());
                 self.pass.reserved = reserved;
                 *dir.packs.get_mut(id)? = Some((docs.len(), truncated));
-                self.pass.partial |= truncated;
+                self.pass.coverage.truncated |= truncated;
                 self.pass.enqueue(&docs, &cached, now);
             }
             "error" if request["op"] != "autosync" => {
@@ -448,12 +493,19 @@ impl Planner {
                     self.directory = None;
                     return None;
                 }
-                self.pass.partial = true;
+                self.pass.coverage.failures += 1;
+                if let Some(uuid) = request["uuid"]
+                    .as_str()
+                    .filter(|_| reply["code"] == "stale")
+                {
+                    self.pass.stale.insert(uuid.to_owned());
+                }
                 if reply["code"] == "busy" {
                     // Byte and shared store quotas are known only to the
                     // relay. Still reconcile other selected pack indexes.
                     self.pass.copies.clear();
                     self.pass.inventory.clear();
+                    self.pass.coverage.limited = true;
                     self.pass.free = 0;
                 }
             }
@@ -512,6 +564,10 @@ mod tests {
         fn set(&self, ids: &[&str]) {
             let mut ui = self.ui.lock().expect("control");
             assert!(ui.set(Some(ids.iter().map(|id| (*id).to_owned()).collect())));
+        }
+
+        fn coverage(&self) -> Option<SyncCoverage> {
+            self.ui.lock().expect("control").coverage
         }
 
         fn status(&self) -> AutoSyncStatus {
@@ -601,6 +657,58 @@ mod tests {
         assert_eq!(
             f.worker.next(&f.ui, 1000).expect("renewal")["op"],
             "autosync"
+        );
+    }
+
+    #[test]
+    fn coverage_tracks_stale_replacements_failures_and_grant_changes() {
+        let mut f = Fixture::live();
+        f.set(&[]);
+        let mut expired = cached("Item.two");
+        expired["expires"] = json!(905);
+        let mut changed = cached("Actor.one");
+        changed["revision"] = json!("b".repeat(64));
+        f.answer(&plan(&[expired, changed]));
+        let mut check = SyncCoverage {
+            limit: 128,
+            stale: 2,
+            ..SyncCoverage::default()
+        };
+        assert_eq!(f.coverage(), Some(check));
+        f.answer(&json!({"op":"saved","uuid":"Actor.one","expires":1000}));
+        check.stale = 1;
+        check.expires = Some(1000);
+        assert_eq!(f.coverage(), Some(check));
+        f.answer(&json!({"op":"error","code":"busy"}));
+        check.failures = 1;
+        check.limited = true;
+        assert_eq!(f.coverage(), Some(check));
+        f.worker.foreground(&list(), &f.ui);
+        assert_eq!(f.coverage(), None);
+        f.set(&[]);
+        f.answer(&plan(&[cached("Actor.one"), cached("Item.two")]));
+        assert_eq!(f.coverage().expect("new pass").stale, 0);
+        assert!(f.ui.lock().expect("control").set(None));
+        assert_eq!(f.coverage(), None);
+    }
+
+    #[test]
+    fn truncated_directory_is_distinct_from_copy_limits() {
+        let mut f = Fixture::default();
+        let mut truncated = list();
+        truncated["truncated"] = json!(true);
+        f.worker.foreground(&truncated, &f.ui);
+        f.set(&[]);
+        f.answer(&plan(&[cached("Actor.one"), cached("Item.two")]));
+        assert_eq!(f.status(), AutoSyncStatus::Partial { saved: 2, total: 2 });
+        assert_eq!(
+            f.coverage(),
+            Some(SyncCoverage {
+                limit: 128,
+                truncated: true,
+                expires: Some(1000),
+                ..SyncCoverage::default()
+            })
         );
     }
 
@@ -697,6 +805,7 @@ mod tests {
         let write = f.answer(&json!({"op":"saved","uuid":"Actor.one","expires":1000}));
         assert_eq!(write["op"], "snapshot");
         assert_eq!(f.status(), AutoSyncStatus::Partial { saved: 1, total: 2 });
+        assert!(f.coverage().expect("copy limit").limited);
         assert!(f.next().is_none());
         f.worker.foreground(&list(), &f.ui);
         f.set(&[]);
