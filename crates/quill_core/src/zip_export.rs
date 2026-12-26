@@ -52,6 +52,41 @@ impl std::fmt::Debug for Entry {
 /// Rejects an empty manifest or unsafe member names. Reading an input, writing the ZIP or
 /// publishing the completed file can also fail.
 pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
+    write_zip(manifest, |_| Ok(()))
+}
+
+/// Append a private JSON index without building a second copy in memory.
+pub(crate) fn write_indexed_archive(
+    manifest: Manifest,
+    name: &str,
+    index: &impl serde::Serialize,
+) -> crate::StorageResult<()> {
+    validate_name(name)?;
+    write_zip(manifest, |archive| {
+        archive.start_file(
+            name,
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        )?;
+        let mut writer = io::BufWriter::with_capacity(64 * 1024, archive);
+        serde_json::to_writer(&mut writer, index)?;
+        writer.flush()?;
+        Ok(())
+    })
+}
+
+fn validate_name(name: &str) -> crate::StorageResult<()> {
+    if name.contains(['\\', ':', '\0'])
+        || name.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        return Err("The ZIP contains an invalid relative filename.".into());
+    }
+    Ok(())
+}
+
+fn write_zip(
+    manifest: Manifest,
+    append: impl FnOnce(&mut ZipWriter<&mut File>) -> crate::StorageResult<()>,
+) -> crate::StorageResult<()> {
     if manifest.entries.is_empty() {
         return Err("Choose a session with a transcript or recording.".into());
     }
@@ -70,11 +105,7 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
             let name = match &entry {
                 Entry::Text { name, .. } | Entry::File { name, .. } => name,
             };
-            if name.contains(['\\', ':'])
-                || name.split('/').any(|part| matches!(part, "" | "." | ".."))
-            {
-                return Err("The ZIP contains an invalid relative filename.".into());
-            }
+            validate_name(name)?;
             match entry {
                 Entry::Text { name, text } => {
                     archive.start_file(name, options)?;
@@ -87,6 +118,7 @@ pub fn write_archive(manifest: Manifest) -> Result<(), Box<dyn Error>> {
                 }
             }
         }
+        append(&mut archive)?;
         archive.finish()?;
     }
     temporary.as_file().sync_all()?;
@@ -100,6 +132,26 @@ mod tests {
     use std::fs;
     use std::io::Read;
     use zip::ZipArchive;
+
+    #[test]
+    fn index_write_failure_discards_the_staged_zip() -> crate::StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let destination = root.path().join("previous.zip");
+        fs::write(&destination, b"previous")?;
+        let manifest = || Manifest {
+            destination: destination.clone(),
+            entries: vec![Entry::Text {
+                name: "transcript.md".into(),
+                text: "Hello".into(),
+            }],
+        };
+        let invalid_keys = std::collections::BTreeMap::from([((1, 2), "value")]);
+        assert!(write_indexed_archive(manifest(), "index.json", &invalid_keys).is_err());
+        assert!(write_indexed_archive(manifest(), "../index.json", &true).is_err());
+        assert_eq!(fs::read(&destination)?, b"previous");
+        assert_eq!(fs::read_dir(root.path())?.count(), 1);
+        Ok(())
+    }
 
     #[test]
     fn streams_audio_and_markdown_without_changing_bytes() -> crate::StorageResult<()> {

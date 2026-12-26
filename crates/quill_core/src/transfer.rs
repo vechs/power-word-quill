@@ -70,6 +70,21 @@ struct Index {
     recordings: BTreeMap<Uuid, Recording>,
 }
 
+// Count the exact serialized bytes, including JSON escapes, before spending
+// time compressing any audio. Each packed session takes a single write here.
+#[derive(Default)]
+struct IndexSize(u64);
+
+impl Write for IndexSize {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len() as u64);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -448,9 +463,9 @@ pub fn export_with_encoder(
         }
     }
     // Keep export and import limits symmetric so we never produce an unreadable bundle.
-    let text = serde_json::to_string(&index)?;
-    drop(index);
-    let mut total = text.len() as u64;
+    let mut size = IndexSize::default();
+    serde_json::to_writer(&mut size, &index)?;
+    let mut total = size.0;
     let mut feeds = 0u64;
     for entry in &entries {
         total = total.saturating_add(match entry {
@@ -463,23 +478,19 @@ pub fn export_with_encoder(
             }
         });
     }
-    if entries.len() >= MAX_FILES
-        || total > MAX_TOTAL
-        || feeds > MAX_TEXT
-        || text.len() as u64 > MAX_TEXT
-    {
+    if entries.len() >= MAX_FILES || total > MAX_TOTAL || feeds > MAX_TEXT || size.0 > MAX_TEXT {
         return Err(invalid(
             "This campaign is too large for one ZIP. Export sessions separately.",
         ));
     }
-    entries.push(Entry::Text {
-        name: INDEX.into(),
-        text,
-    });
-    zip_export::write_archive(Manifest {
-        destination,
-        entries,
-    })
+    zip_export::write_indexed_archive(
+        Manifest {
+            destination,
+            entries,
+        },
+        INDEX,
+        &index,
+    )
 }
 
 fn inspect(zip: &mut ZipArchive<File>) -> StorageResult<Vec<String>> {
