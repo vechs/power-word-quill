@@ -15,6 +15,7 @@ mod locale;
 use locale::tr;
 mod library;
 mod navigation;
+mod review;
 mod settings;
 pub use settings::Preferences;
 
@@ -36,6 +37,7 @@ enum Page {
     Knowledge,
     Sessions,
     Transcript,
+    Review,
     Actors,
     Highlights,
     References,
@@ -51,6 +53,7 @@ impl Page {
             Self::Knowledge => "Knowledge",
             Self::Sessions => "Sessions",
             Self::Transcript => "Transcript",
+            Self::Review => "Review session",
             Self::Highlights => "Highlights",
             Self::Actors => "Actors",
             Self::References => "References",
@@ -59,7 +62,10 @@ impl Page {
     }
 
     fn needs_session(self) -> bool {
-        matches!(self, Self::Transcript | Self::Actors | Self::Highlights)
+        matches!(
+            self,
+            Self::Transcript | Self::Review | Self::Actors | Self::Highlights
+        )
     }
 }
 
@@ -80,6 +86,7 @@ pub struct Reader {
     remote: bool,
     state: Arc<ClientState>,
     transcript: ListState,
+    review: review::Review,
     selected: Option<String>,
     opening: Option<String>,
     campaign: Option<String>,
@@ -146,6 +153,7 @@ impl Reader {
             alternate: None,
             remote: false,
             state: Arc::default(),
+            review: Default::default(),
             transcript: ListState::new(0, ListAlignment::Top, px(180.)),
             selected: None,
             opening: None,
@@ -169,6 +177,7 @@ impl Reader {
             || self.state.desktop_id != old.desktop_id
         {
             self.returns.clear();
+            self.review = Default::default();
         }
         if !self.state.paired && old.paired {
             self.campaign = None;
@@ -202,6 +211,12 @@ impl Reader {
             && matches!(self.dialog, Some(Dialog::Correction(_)))
         {
             self.dialog = None;
+        }
+        if switched || self.session().is_none() {
+            self.review = Default::default();
+        }
+        if self.page == Page::Review && self.session().is_some() {
+            self.review.refresh(lines);
         }
         if switched {
             self.selected = None;
@@ -294,7 +309,7 @@ impl Reader {
             } else if page == Page::Settings
                 || (self.page == Page::Knowledge
                     && (page.needs_session() || page == Page::References))
-                || (matches!(self.page, Page::Actors | Page::Highlights)
+                || (matches!(self.page, Page::Actors | Page::Highlights | Page::Review)
                     && page == Page::Transcript)
             {
                 self.returns.push(self.page);
@@ -320,6 +335,12 @@ impl Reader {
             self.reference = None;
             self.invitation_error = false;
             self.transcript.reset(0);
+            self.review = Default::default();
+        }
+        if self.session().is_none() {
+            self.review = Default::default();
+        } else if page == Page::Review {
+            self.review.refresh(&self.state.lines);
         }
         self.knowledge_navigation(page);
         self.drawer = false;
@@ -341,6 +362,10 @@ impl Reader {
             self.drawer = false;
             return true;
         }
+        if self.page == Page::Review && self.review.filters_open {
+            self.review.filters_open = false;
+            return true;
+        }
         if self.page == Page::Knowledge && self.knowledge_back() {
             return true;
         }
@@ -355,7 +380,11 @@ impl Reader {
         }
         self.navigate(
             match self.page {
-                Page::Settings | Page::Actors | Page::Highlights | Page::References
+                Page::Settings
+                | Page::Actors
+                | Page::Highlights
+                | Page::References
+                | Page::Review
                     if self.session().is_some() =>
                 {
                     Page::Transcript
@@ -475,6 +504,8 @@ impl Render for Reader {
                     .map(|root| {
                         if self.page == Page::Transcript {
                             root.child(self.transcript_panel(cx))
+                        } else if self.page == Page::Review {
+                            root.child(self.review_panel(cx))
                         } else if self.page == Page::Knowledge {
                             let viewport = window.viewport_size();
                             let scroll_header = knowledge::scroll_header(
@@ -514,7 +545,9 @@ impl Render for Reader {
                                                 }
                                                 Page::References => self.references(cx),
                                                 Page::Settings => self.settings(cx),
-                                                Page::Transcript | Page::Knowledge => {
+                                                Page::Transcript
+                                                | Page::Knowledge
+                                                | Page::Review => {
                                                     unreachable!()
                                                 }
                                             }),

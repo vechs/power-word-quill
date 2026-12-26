@@ -168,6 +168,7 @@ impl Reader {
                 Page::Actors,
                 Page::Highlights,
                 Page::Transcript,
+                Page::Review,
             ] {
                 if !p.needs_session() || self.session().is_some() {
                     tools = tools.child(action(

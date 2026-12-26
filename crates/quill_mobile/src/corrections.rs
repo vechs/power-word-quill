@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 mod compare;
 
-const TAGS: [(&str, &str); 6] = [
+pub(super) const TAGS: [(&str, &str); 6] = [
     ("ic", "In Character"),
     ("ooc", "Out of Character"),
     ("narration", "Narration"),
@@ -130,7 +130,9 @@ impl Reader {
             .child(svg().data(PENCIL).size(px(20.)).text_color(rgb(GOLD)))
             .on_click(move |_, _, cx| {
                 owner.update(cx, |reader, cx| {
-                    if reader.page == Page::Transcript
+                    if matches!(reader.page, Page::Transcript | Page::Review)
+                        && reader.dialog.is_none()
+                        && !reader.drawer
                         && reader.remote
                         && Arc::ptr_eq(&snapshot, &reader.state.lines)
                         && let Some(draft) = reader.state.correction(index)

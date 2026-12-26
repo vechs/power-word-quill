@@ -177,10 +177,10 @@ pub(super) fn scroll_header(width: gpui::Pixels, height: gpui::Pixels) -> bool {
 fn stack() -> Div {
     div().flex().flex_col().gap_2().flex_none().min_w_0()
 }
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div().flex().flex_wrap().items_center().gap_1()
 }
-fn action(
+pub(super) fn action(
     id: impl Into<gpui::ElementId>,
     text: impl Into<String>,
     active: bool,

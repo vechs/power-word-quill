@@ -267,6 +267,7 @@ impl Reader {
                                 panel
                                     .child(label(session.name.clone()).pt_2().pb_1())
                                     .child(button(Page::Transcript))
+                                    .child(button(Page::Review))
                                     .child(button(Page::Actors))
                                     .child(button(Page::Highlights))
                             })

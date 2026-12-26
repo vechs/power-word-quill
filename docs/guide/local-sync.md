@@ -21,6 +21,18 @@ The phone saves sessions as you open them. Look for **Saved offline** before dis
 
 Open [Knowledge](knowledge.md#knowledge-on-android) to write in the selected campaign’s private phone journal. It stays separate from desktop files and server publications.
 
+### Review session on Android
+
+With a session open, choose **Review session → Filters** from the drawer. For example, combine **In Character** and **No actor** to find passages that might need a character. Choose a specific actor or limit results to entries with or without highlights. **Show results** returns to the matching entries. Tap the dialogue to see it in context. Android Back returns to the filtered list.
+
+These filters work offline on the loaded transcript. They do not use confidence scores or modify the desktop Review Queue. They reset when you switch sessions or libraries. Local Sync stays read-only. With a [server session](../server/readers.md#correct-a-server-transcript), authorised editors can also use the pencil beside a result.
+
+In this synthetic 600-entry session the filters find 50 highlighted lines spoken as Captain Lark. Selecting the third match opens the transcript at 18:00:33.
+
+| Combine filters | Read the source |
+| --- | --- |
+| [![Review filters for In Character, With highlights and Captain Lark](../images/android-review.png)](../images/android-review.png) | [![The selected passage at 18:00:33 with nearby lines in the transcript](../images/android-review-jump.png)](../images/android-review-jump.png) |
+
 ## Stop sharing or change computers
 
 - **Share on local network** takes effect immediately, starts off and remembers your choice across desktop launches. Turning it off disconnects everyone while keeping pairings.

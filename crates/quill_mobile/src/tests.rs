@@ -43,7 +43,7 @@ fn line(id: &str) -> Line {
     }
 }
 
-fn live() -> Reader {
+pub(super) fn live() -> Reader {
     let mut reader = Reader::new(Preferences::default());
     let mut update = state();
     reader.apply(Arc::new(update.clone()));

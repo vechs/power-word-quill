@@ -2,7 +2,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
-fn row_summary(line: &quill_sync::Line, details: &str) -> String {
+pub(super) fn row_summary(line: &quill_sync::Line, details: &str) -> String {
     [line.speaker.as_str(), &line.time, details, &line.text]
         .into_iter()
         .filter(|v| !v.is_empty())
@@ -10,7 +10,7 @@ fn row_summary(line: &quill_sync::Line, details: &str) -> String {
         .join(" · ")
 }
 
-fn heading(name: &str, time: &str) -> Div {
+pub(super) fn heading(name: &str, time: &str) -> Div {
     div()
         .flex()
         .items_center()
