@@ -18,6 +18,13 @@ enum Spell {
     Runes,
     Quill,
     Visit(Visitor),
+    Aurora,
+}
+
+impl Spell {
+    fn is_extra(self) -> bool {
+        matches!(self, Self::Visit(_) | Self::Aurora)
+    }
 }
 
 const KONAMI: &str = "↑↑↓↓←→←→ba";
@@ -36,6 +43,7 @@ const SPELLS: &[(&str, Spell)] = &[
     ("zzcamp", Spell::Visit(Visitor::Camp)),
     ("zzward", Spell::Visit(Visitor::Ward)),
     ("zzink", Spell::Visit(Visitor::Ink)),
+    ("zzaurora", Spell::Aurora),
 ];
 
 #[derive(Default)]
@@ -134,6 +142,9 @@ pub(super) struct Magic {
     last_tap: Option<Instant>,
     streak: Streak,
     accessory: u8,
+    // One bit for each visitor. Like the streak, the collection lives only
+    // in this window. It never goes into preferences or campaign metadata.
+    collection: u8,
     active: Option<Spell>,
     started: Option<Instant>,
     elapsed: f32,
@@ -204,8 +215,14 @@ impl Magic {
         if self.foundry || (self.reduced && spell != Spell::Roll) {
             return;
         }
-        if spell == Spell::Visit(Visitor::Raven) {
-            self.accessory = (self.accessory + 1) % 3;
+        if spell == Spell::Aurora && self.collection != u8::MAX {
+            return;
+        }
+        if let Spell::Visit(visitor) = spell {
+            self.collection |= 1 << visitor as u8;
+            if visitor == Visitor::Raven {
+                self.accessory = (self.accessory + 1) % 3;
+            }
         }
         let previous = self.active;
         self.clear();
@@ -246,6 +263,9 @@ impl Magic {
             return;
         }
         self.stolen = self.streak.roll(face, now);
+        if self.triple() {
+            self.collection = u8::MAX;
+        }
     }
 
     fn triple(&self) -> bool {
@@ -346,6 +366,9 @@ impl Magic {
         match self.active {
             Some(Spell::Disco) => base.disco(self.elapsed * 0.14, light),
             Some(Spell::Arcade) => palette::Palette::arcade(light),
+            Some(Spell::Aurora | Spell::Visit(_)) if self.collection == u8::MAX => {
+                palette::Palette::aurora(light)
+            }
             _ => base,
         }
     }
@@ -372,11 +395,11 @@ impl Desktop {
 
     pub(super) fn magic_frame(&mut self, window: &Window, cx: &Context<Self>) {
         if (self.magic.sequence.prefix.starts_with('z')
-            || matches!(self.magic.active, Some(Spell::Visit(_))))
+            || self.magic.active.is_some_and(Spell::is_extra))
             && !self.extra_context(window, cx)
         {
             self.magic.reset_input();
-            if matches!(self.magic.active, Some(Spell::Visit(_))) {
+            if self.magic.active.is_some_and(Spell::is_extra) {
                 self.magic.clear();
             }
         }
@@ -696,6 +719,65 @@ mod tests {
         assert_eq!(m.face, 12);
         assert_eq!(m.queued_faces, [(20, None)]);
         assert!(m.foundry && !m.stolen && !m.triple());
+    }
+
+    #[test]
+    fn collection_and_local_streak_unlock_only_a_temporary_palette() {
+        let now = Instant::now();
+        let mut m = Magic::default();
+        m.cast(Spell::Aurora, now);
+        assert_eq!(m.active, None);
+        for _ in 0..12 {
+            m.cast(Spell::Visit(Visitor::Raven), now);
+            m.foundry_roll(20, None);
+            m.clear();
+        }
+        assert_ne!(m.collection, u8::MAX);
+        for &(_, spell) in SPELLS {
+            if matches!(spell, Spell::Visit(_)) {
+                m.cast(spell, now);
+            }
+        }
+        assert_eq!(m.collection, u8::MAX);
+        for light in [true, false] {
+            let base = palette::themes()[0].palette(light);
+            m.clear();
+            assert_eq!(m.palette(base, light), base);
+            m.cast(Spell::Aurora, now);
+            let overlay = m.palette(base, light);
+            assert_ne!(overlay, base);
+            for surface in [
+                overlay.paper,
+                overlay.sidebar,
+                overlay.panel,
+                overlay.selected,
+                overlay.border,
+            ] {
+                for ink in [
+                    overlay.text,
+                    overlay.muted,
+                    overlay.accent,
+                    overlay.secondary,
+                    overlay.danger,
+                ] {
+                    assert!(palette::contrast(surface, ink) >= 4.5);
+                }
+            }
+            m.motion(true);
+            m.cast(Spell::Aurora, now);
+            assert_eq!(m.palette(base, light), base);
+            m.motion(false);
+            m.cast(Spell::Aurora, now);
+            m.cast(Spell::Aurora, now);
+            assert_eq!(m.palette(base, light), base);
+        }
+        let mut lucky = Magic::default();
+        for _ in 0..3 {
+            lucky.local_roll(9, now);
+        }
+        lucky.cast(Spell::Aurora, now);
+        assert_eq!(lucky.active, Some(Spell::Aurora));
+        assert_eq!(Magic::default().collection, 0);
     }
 
     #[test]

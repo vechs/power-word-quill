@@ -200,6 +200,16 @@ impl Palette {
         )
     }
 
+    pub(super) fn aurora(light: bool) -> Self {
+        static PAIR: OnceLock<[Palette; 2]> = OnceLock::new();
+        PAIR.get_or_init(|| {
+            [
+                Self::new(Inks(0x0d192b, 0xe7f8ff, 0x78f1c3, 0xdc9cff), false, None),
+                Self::new(Inks(0xeaf7f7, 0x172743, 0x00675e, 0x7632a6), true, None),
+            ]
+        })[usize::from(light)]
+    }
+
     pub(super) fn arcade(light: bool) -> Self {
         let inks = if light {
             Inks(0xfff3cd, 0x251a51, 0x7322ac, 0xac143f)
