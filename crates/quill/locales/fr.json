@@ -1609,6 +1609,8 @@
   "Rerolled": "Relancé",
   "World item": "Objet du monde",
   "Inventory": "Inventaire",
+  "Record item": "Enregistrer l’objet",
+  "Keep a private item record with the current carrier and quantity when available.": "Conserver une fiche privée de l’objet avec son porteur actuel et la quantité, si disponibles.",
   "Carried by": "Porté par",
   "Current Foundry page": "Page Foundry actuelle",
   "Proposed handout": "Document proposé",

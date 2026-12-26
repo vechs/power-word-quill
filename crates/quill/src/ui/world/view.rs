@@ -1122,6 +1122,27 @@ impl Desktop {
                     cx,
                 ));
             }
+            if self.can_import_foundry()
+                && let Some(target) = file.item_target(page, catalog)
+            {
+                let target = Rc::new(target);
+                explain = explain.child(label(tr("Keep a private item record with the current carrier and quantity when available.")).whitespace_normal());
+                actions = actions.child(button("world-record-item", tr("Record item")).on_click(
+                    cx.listener(move |v, _, _, cx| {
+                        if v.can_import_foundry()
+                            && v.world.importing
+                            && v.world
+                                .page
+                                .as_ref()
+                                .is_some_and(|p| p.doc.uuid == target.id)
+                        {
+                            v.world
+                                .read(&target.id, Intent::ObserveItem(Rc::clone(&target)));
+                            cx.notify();
+                        }
+                    }),
+                ));
+            }
             if catalog.gm && d.kind == Kind::Journal && !page.text.trim().is_empty() {
                 let uuid = d.uuid.clone();
                 explain=explain.child(label(tr("A private copy keeps the page text without secret blocks, even if access changes.")).whitespace_normal());

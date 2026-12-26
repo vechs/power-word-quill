@@ -76,6 +76,7 @@ enum Intent {
     Compare,
     Link,
     BindActor(Rc<catalog::ActorTarget>, String),
+    ObserveItem(Rc<catalog::ItemTarget>),
     Copy,
     Scene {
         level: Option<String>,
@@ -723,6 +724,28 @@ impl Desktop {
                             ));
                         }
                         return true;
+                    }
+                    Intent::ObserveItem(target) => {
+                        if self.can_import_foundry()
+                            && let Some(file) = &self.world.links
+                            && file.item_target(&doc, catalog).as_ref() == Some(&target)
+                        {
+                            let previous = file
+                                .links
+                                .copied
+                                .iter()
+                                .filter_map(|(material, source)| {
+                                    (source == &id).then_some(*material)
+                                })
+                                .collect();
+                            if let Some(material) =
+                                self.import_foundry_item(&target.observation, &previous, cx)
+                            {
+                                self.remember_foundry_copy(material, id);
+                            }
+                        } else {
+                            self.world.notice = Some(tr("This document changed. Open it again."));
+                        }
                     }
                     Intent::BindActor(target, actor) => {
                         let saved = self.workspace == Workspace::Foundry

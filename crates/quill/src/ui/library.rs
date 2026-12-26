@@ -12,6 +12,8 @@ mod files;
 mod gallery;
 mod handouts;
 pub(super) use handouts::FoundrySource;
+mod inventory;
+pub(super) use inventory::FoundryItem;
 mod journal;
 mod lookup;
 mod tool_review;

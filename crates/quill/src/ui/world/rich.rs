@@ -11,6 +11,34 @@ pub(super) struct Detail {
     value: String,
 }
 
+/// Only the identified item projection includes typed fields. A name,
+/// parent label or legacy fallback body alone is insufficient.
+pub(super) fn item_fields(details: &[Detail]) -> Option<(String, Option<u32>)> {
+    let mut kind = None;
+    let mut quantity = None;
+    for field in details {
+        match field.label.as_str() {
+            "Type" => {
+                if kind.is_some()
+                    || field.value.trim().is_empty()
+                    || field.value.contains(char::is_control)
+                {
+                    return None;
+                }
+                kind = Some(field.value.clone());
+            }
+            "Quantity" => {
+                if quantity.is_some() {
+                    return None;
+                }
+                quantity = Some(field.value.parse().ok()?);
+            }
+            _ => {}
+        }
+    }
+    Some((kind?, quantity))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum BlockKind {

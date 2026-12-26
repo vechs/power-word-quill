@@ -651,7 +651,7 @@ impl Links {
         }
         catalog
             .get(self.copied.get(&material)?)
-            .filter(|doc| matches!(doc.tab(), Kind::Journal | Kind::Scene))
+            .filter(|doc| matches!(doc.tab(), Kind::Journal | Kind::Scene | Kind::Item))
     }
 
     /// A PWQ map holds one position per linked note. Skip ambiguous
@@ -715,6 +715,14 @@ pub(super) struct LinkFile {
     actors: BTreeMap<String, String>,
 }
 
+#[derive(PartialEq)]
+pub(super) struct ItemTarget {
+    key: String,
+    pub id: String,
+    revision: String,
+    pub observation: library::FoundryItem,
+}
+
 pub(super) struct ActorTarget {
     key: String,
     pub id: String,
@@ -731,6 +739,50 @@ impl ActorTarget {
 }
 
 impl LinkFile {
+    pub(super) fn item_target(&self, page: &Page, catalog: &Catalog) -> Option<ItemTarget> {
+        let doc = &page.doc;
+        if catalog.offline
+            || !catalog.gm
+            || doc.tab() != Kind::Item
+            || !catalog.matches(&doc.uuid, page)
+            || doc.name.trim().is_empty()
+            || doc.name.contains(char::is_control)
+            || doc.revision.len() != 64
+            || !doc.revision.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        let carrier = match doc.item_owner() {
+            Some(id) => {
+                let owner = catalog.get(id)?;
+                if owner.tab() != Kind::Actor
+                    || doc.parent != owner.name
+                    || owner.name.trim().is_empty()
+                    || owner.name.contains(char::is_control)
+                    || !doc.links.contains(&owner.uuid)
+                    || !owner.links.contains(&doc.uuid)
+                {
+                    return None;
+                }
+                Some(owner.name.clone())
+            }
+            None if doc.uuid.starts_with("Item.") && doc.parent.is_empty() => None,
+            _ => return None,
+        };
+        let (item_type, quantity) = rich::item_fields(&page.details)?;
+        Some(ItemTarget {
+            key: self.key.clone(),
+            id: doc.uuid.clone(),
+            revision: doc.revision.clone(),
+            observation: library::FoundryItem {
+                name: doc.name.clone(),
+                carrier,
+                item_type,
+                quantity,
+            },
+        })
+    }
+
     pub(super) fn refresh_cast(&mut self, names: &[String]) {
         self.actors = names
             .iter()
@@ -895,6 +947,59 @@ mod tests {
             panic!("missing catalog")
         };
         catalog
+    }
+
+    #[test]
+    fn inventory_observation_requires_a_current_typed_item_and_exact_carrier() -> StorageResult<()>
+    {
+        let temp = tempfile::tempdir()?;
+        let mut c = listed();
+        let owned = "Actor.guide.Item.map";
+        let mut item = json!({
+            "uuid":owned, "kind":"item", "parent":"Guide", "name":"Map",
+            "links":["Actor.guide"], "access":"owner", "managed":false, "revision":"a".repeat(64),
+            "text":"Description", "secret":"", "details":[{"label":"Type","value":"gear"},{"label":"Quantity","value":"3"}]
+        });
+        let mut page: Page = serde_json::from_value(item.clone())?;
+        c.docs.push(serde_json::from_value(item.clone())?);
+        c.docs.push(serde_json::from_value(json!({
+            "uuid":"Actor.guide", "kind":"actor", "parent":"", "name":"Guide", "links":[owned],
+            "access":"owner", "managed":false, "revision":"b".repeat(64)
+        }))?);
+        item["uuid"] = json!("Item.map");
+        item["parent"] = json!("");
+        item["links"] = json!([]);
+        c.docs.push(serde_json::from_value(item.clone())?);
+        assert!(c.validate());
+        let file = LinkFile::load(temp.path(), "one", &c)?;
+        assert!(file.item_target(&page, &c).is_none());
+        c.gm = true;
+        let target = file.item_target(&page, &c).expect("typed inventory");
+        assert_eq!(target.observation.carrier.as_deref(), Some("Guide"));
+        assert_eq!(target.observation.quantity, Some(3));
+        let world: Page = serde_json::from_value(item)?;
+        let separate = file.item_target(&world, &c).expect("typed world item");
+        assert!(separate.observation.carrier.is_none());
+        assert!(separate != target);
+        let other = LinkFile::load(temp.path(), "two", &c)?;
+        assert!(other.item_target(&page, &c).as_ref() != Some(&target));
+        c.offline = true;
+        assert!(file.item_target(&page, &c).is_none());
+        c.offline = false;
+        page.doc.revision = "c".repeat(64);
+        assert!(file.item_target(&page, &c).as_ref() != Some(&target));
+        page.doc.revision = "a".repeat(64);
+        let old = std::mem::take(&mut page.details);
+        assert!(file.item_target(&page, &c).is_none());
+        page.details = serde_json::from_value(
+            json!([{"label":"Type","value":"gear"},{"label":"Quantity","value":"4"}]),
+        )?;
+        assert!(file.item_target(&page, &c).as_ref() != Some(&target));
+        page.details = old;
+        c.docs.retain(|doc| doc.uuid != "Actor.guide");
+        assert!(c.validate());
+        assert!(file.item_target(&page, &c).is_none());
+        Ok(())
     }
 
     #[test]
