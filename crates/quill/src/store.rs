@@ -1154,16 +1154,24 @@ impl Library {
         Ok(Some(edit))
     }
 
-    pub fn undo_group(&self, session: Uuid, group: Uuid, redo: bool) -> StorageResult<()> {
-        let actions = quill_core::revisions::undo_group(&self.folder, session, group)?;
+    /// Reverse a group as one new, keyboard-reversible correction.
+    ///
+    /// # Errors
+    /// Rejects stale, missing or binned rows and reports journal and publication errors.
+    pub fn undo_group(&self, session: Uuid, group: Uuid, redo: bool) -> StorageResult<Revision> {
         let mut feed = Feed::open(self, session)?;
+        let actions = quill_core::revisions::undo_group(&self.folder, session, group)?;
+        let anchor = actions[0].id;
+        let start = feed.entries.len();
         let new_group = Uuid::new_v4();
         for action in actions {
             let source = if redo { "Redo group" } else { "Undo group" };
             let patch = json!({(action.field): action.value, "edit_source": source});
             feed.correct_group(action.id, patch, Some(new_group))?;
         }
-        feed.publish_due(now())
+        let revision = feed.turn_revision(session, anchor, start)?;
+        feed.publish_due(now())?;
+        Ok(revision)
     }
 
     pub fn recover_feeds(&self) -> StorageResult<Vec<Uuid>> {

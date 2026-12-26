@@ -69,7 +69,7 @@ In **Multi-Select**, select two or more consecutive entries and choose **Merge**
 
 Outside text fields, **⌘Z** on macOS or **Ctrl+Z** on Linux and Windows undoes the most recent cascade, split, trim, merge or single-entry edit. Redo with **⌘⇧Z** on macOS or **Ctrl+Shift+Z** or **Ctrl+Y** on Linux and Windows. In a selected session, these keys follow that session’s edits. **All sessions** follows edit order across sessions. A new edit clears redo for its session. Zooming and seeking leave this history alone.
 
-A speaker, actor or classification cascade counts as **one undo step**, whether you used the keyboard or the mouse. Each affected entry gets its own previous value back, including entries hidden by a search. If another edit has changed any affected entry, check its Revision History before continuing.
+A speaker, actor or classification cascade counts as **one undo step**, whether you used the keyboard or the mouse. Multi-Select speaker and actor changes count as one step per affected session. Single-entry Rewhisper changes, accepted Rewhisper corrections and Revision History restores also join this order. Each affected entry gets its own previous value back, including entries hidden by a search. If another edit has changed any affected entry, check its Revision History before continuing.
 
 Power Word Quill remembers the shortcut history in memory while you work in a campaign. Switching campaigns or quitting clears that history. The session journal preserves earlier revisions, including undo and redo corrections.
 

@@ -1417,7 +1417,12 @@ mod tests {
         proposal.draft.actor = Some("Lark".into());
         proposal.draft.tag = "ic".into();
         assert!(proposal.matches_archive(&library.load(false)?));
-        library.correct(&proposal.before, proposal.replacement_patch())?;
+        let edit = library
+            .correct_entry(&proposal.before, proposal.replacement_patch())?
+            .expect("changed");
+        let campaign = Uuid::new_v4();
+        let mut stack = store::RevisionStack::default();
+        stack.record(campaign, edit);
         let data = library.load(false)?;
         assert!(!proposal.matches_archive(&data));
         assert_eq!(data.lines.len(), 2);
@@ -1433,6 +1438,22 @@ mod tests {
         let events =
             archive::read_complete_lines(&library.package(session)?.join("feed-journal.jsonl"))?;
         assert_eq!(events.len(), 3);
+        for (redo, expected) in [(false, &first), (true, updated)] {
+            stack.step(
+                campaign,
+                Some(session),
+                &library,
+                &library.load(false)?,
+                redo,
+            )?;
+            let current = library.load(false)?;
+            let actual = &current.lines[0];
+            assert_eq!(actual.speaker, expected.speaker);
+            assert_eq!(actual.actor, expected.actor);
+            assert_eq!(actual.tag, expected.tag);
+            assert_eq!(actual.text, expected.text);
+            assert_eq!(current.lines[1].text, next.text);
+        }
         Ok(())
     }
 

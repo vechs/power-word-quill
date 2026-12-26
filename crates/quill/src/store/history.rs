@@ -89,6 +89,31 @@ fn changed() -> io::Error {
     io::Error::other(crate::i18n::tr("This entry changed. Reopen its history."))
 }
 
+impl Library {
+    /// Validate and append a History restore under the same session edit guard.
+    ///
+    /// # Errors
+    /// Rejects missing, stale, binned and read-only rows and unsafe split or merge restores.
+    pub fn restore_entry(
+        &self,
+        line: &Line,
+        target: u64,
+        expected: u64,
+        action: &str,
+    ) -> StorageResult<Revision> {
+        let mut feed = Feed::open(self, line.session)?;
+        let (current, restored) =
+            revisions::restore_pair(&self.folder, line.session, line.id, target, expected)?;
+        let revision = feed.revision(line.session, line.id)?;
+        feed.correct(
+            line.id,
+            restored.patch(&current, &format!("{action} #{target}")),
+        )?;
+        feed.publish_due(now())?;
+        Ok(revision)
+    }
+}
+
 impl Revision {
     fn patches(&self, feed: &Feed, rows: &[Line], redo: bool) -> StorageResult<Vec<Value>> {
         if rows.len() != self.changes.len() || rows.iter().any(|line| line.foundry.is_some()) {
@@ -120,14 +145,14 @@ impl Revision {
             ]);
         }
 
-        // Cascades change exactly one field. Reconstruct its original values
+        // Cascades and grouped History restores change exactly one field. Reconstruct its original values
         // together instead of replaying the whole journal once per entry.
         let first = feed
             .entries
             .get(self.changes[&self.anchor].after as usize - 1)
             .filter(|entry| entry.line_id == self.anchor && entry.edit_group.is_some())
             .ok_or_else(changed)?;
-        let field = ["tag", "actor", "speaker"]
+        let field = ["tag", "actor", "speaker", "text"]
             .into_iter()
             .find(|field| first.record.get(*field).is_some())
             .ok_or_else(changed)?;
@@ -180,6 +205,7 @@ impl Revision {
                 let visible = match field {
                     "actor" => line.actor.as_deref(),
                     "speaker" => Some(line.speaker.as_str()),
+                    "text" => Some(line.text.as_str()),
                     _ => Some(line.tag.as_str()),
                 };
                 if visible != expected.as_str() {

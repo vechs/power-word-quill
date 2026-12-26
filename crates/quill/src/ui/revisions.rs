@@ -2,6 +2,63 @@ use super::*;
 use quill_core::revisions::{self, Version};
 pub(super) use store::RevisionStack as Stack;
 
+impl TurnEdit<'_> {
+    // Keyboard and pointer actions use the same unfiltered turn.
+    pub(super) fn apply(
+        self,
+        library: &Library,
+        transcript: &Transcript,
+        scope: Option<Uuid>,
+        session: Uuid,
+        id: Uuid,
+    ) -> StorageResult<Option<(store::Revision, usize)>> {
+        if scope.is_some_and(|selected| selected != session) || transcript.binned.contains(&id) {
+            return Ok(None);
+        }
+        let snapshot = transcript.scope(Some(session))?;
+        // An All Sessions cascade stops at an intervening session and
+        // must not edit merged copies hidden by their original entries.
+        let lines = transcript.turn_context(&snapshot, scope, session, id);
+        let Some(index) = lines.iter().position(|line| line.id == id) else {
+            return Ok(None);
+        };
+        let line = lines[index];
+        let same = |other: &Line| {
+            other.shares_panel(line)
+                && (scope.is_some() || store::day(other.time) == store::day(line.time))
+        };
+        let start = if !matches!(self, TurnEdit::Speaker(_)) {
+            index
+        } else {
+            lines[..index]
+                .iter()
+                .rposition(|line| !same(line))
+                .map_or(0, |pos| pos + 1)
+        };
+        let affected: Vec<_> = lines[start..]
+            .iter()
+            .copied()
+            .take_while(|other| same(other))
+            .filter(|item| !transcript.binned.contains(&item.id))
+            .filter(|item| match self {
+                TurnEdit::Tag(tag) => tag != item.tag,
+                TurnEdit::Actor(actor) => item.actor.as_deref() != actor,
+                TurnEdit::Speaker(name) => name != item.speaker,
+            })
+            .collect();
+        let patch = match self {
+            TurnEdit::Tag(tag) => json!({"tag":tag}),
+            TurnEdit::Actor(actor) => json!({"actor":actor}),
+            TurnEdit::Speaker(name) => json!({"speaker":name}),
+        };
+        let session = line.session;
+        let count = affected.len();
+        Ok(library
+            .correct_many(session, &affected, patch)?
+            .map(|edit| (edit, count)))
+    }
+}
+
 impl Desktop {
     pub(super) fn merge_selection(&mut self, cx: &mut Context<Self>) {
         let ids = self.selection.ids().clone();
@@ -129,11 +186,9 @@ impl Desktop {
             return;
         }
         let session = line.session;
-        let result =
-            revisions::restore(&library.folder, session, id, seq, current.seq).and_then(|next| {
-                library.correct(&line, next.patch(current, &format!("{action} #{seq}")))
-            });
-        if self.result(result, cx).is_some() {
+        let result = library.restore_entry(&line, seq, current.seq, action);
+        if let Some(edit) = self.result(result, cx) {
+            self.record_revision(edit);
             self.refresh_sessions([session], cx);
             self.revision_history(id, cx);
         }
@@ -152,7 +207,8 @@ impl Desktop {
         }
         let session = line.session;
         let result = library.undo_group(session, group, redo);
-        if self.result(result, cx).is_some() {
+        if let Some(edit) = self.result(result, cx) {
+            self.record_revision(edit);
             self.refresh_sessions([session], cx);
             self.revision_history(id, cx);
         }

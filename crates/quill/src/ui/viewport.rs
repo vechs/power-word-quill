@@ -430,6 +430,151 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_and_pointer_turns_survive_a_sparse_search_and_scope_change() -> StorageResult<()> {
+        let (_tmp, library, session) = fixture(520)?;
+        let campaign = Uuid::new_v4();
+        let mut stack = store::RevisionStack::default();
+        let refs = ReferenceLibrary::default();
+        let selected = Some(session);
+        let other = Some(Uuid::new_v4());
+        let mut timeline = Timeline {
+            query: "harbour".into(),
+            compiled: Some(Query::compile("harbour")),
+            ..Default::default()
+        };
+        let data = library.open_timeline(|_| {})?;
+        timeline.candidates = Candidates::Paged(timeline.matching_ids(&data, &refs)?);
+        timeline.rebuild(Some(&data), &refs, None);
+        assert_eq!(timeline.rows.len(), 2);
+        let anchor = timeline.rows[1].id;
+        assert!(
+            TurnEdit::Tag("ic")
+                .apply(&library, &data, other, session, anchor)?
+                .is_none()
+        );
+        for (action, size) in [
+            (TurnEdit::Speaker("Robin"), 269),
+            (TurnEdit::Tag("ic"), 13),
+            (TurnEdit::Actor(None), 13),
+        ] {
+            let snapshot = library.open_timeline(|_| {})?;
+            let (revision, count) = action
+                .apply(&library, &snapshot, selected, session, anchor)?
+                .expect("turn");
+            assert_eq!(count, size);
+            stack.record(campaign, revision);
+        }
+        let snapshot = library.open_timeline(|_| {})?;
+        assert!(
+            stack
+                .step(campaign, other, &library, &snapshot, false)?
+                .is_none()
+        );
+        let check = |speaker, tag, actor| -> StorageResult<()> {
+            let data = library.load_view()?;
+            assert_eq!(data.lines[250].speaker, "Sam");
+            assert_eq!(data.lines[251].speaker, speaker);
+            assert_eq!(data.lines[506].tag, "unclassified");
+            assert_eq!(data.lines[506].actor.as_deref(), Some("The Captain"));
+            assert_eq!(data.lines[507].tag, tag);
+            assert_eq!(data.lines[519].actor.as_deref(), actor);
+            Ok(())
+        };
+        check("Robin", "ic", None)?;
+        let mut step = |scope, redo| -> StorageResult<()> {
+            let mut snapshot = library.open_timeline(|_| {})?;
+            snapshot.pages.as_mut().expect("paged").clear();
+            assert!(
+                stack
+                    .step(campaign, scope, &library, &snapshot, redo)?
+                    .is_some()
+            );
+            Ok(())
+        };
+        step(None, false)?;
+        check("Robin", "ic", Some("The Captain"))?;
+        step(selected, false)?;
+        step(None, false)?;
+        check("Taylor", "unclassified", Some("The Captain"))?;
+        step(selected, true)?;
+        step(None, true)?;
+        step(selected, true)?;
+        check("Robin", "ic", None)
+    }
+
+    #[test]
+    fn history_and_shortcut_restores_share_order_and_refuse_a_stale_dialog() -> StorageResult<()> {
+        use quill_core::revisions;
+        let (_tmp, library, session) = fixture(3)?;
+        let campaign = Uuid::new_v4();
+        let mut stack = store::RevisionStack::default();
+        let rows = library.load_view()?.lines;
+        let a = &rows[0];
+        let (revision, _) = TurnEdit::Tag("narration")
+            .apply(
+                &library,
+                &library.load_view()?,
+                Some(session),
+                session,
+                a.id,
+            )?
+            .expect("cascade");
+        stack.record(campaign, revision);
+        let versions = revisions::history(&library.folder, session, a.id)?;
+        let turn = &versions[1];
+        stack.record(
+            campaign,
+            library.undo_group(session, turn.batch.expect("batch"), false)?,
+        );
+        assert!(
+            library
+                .restore_entry(a, versions[0].seq, turn.seq, "Restore")
+                .is_err()
+        );
+        let seq = revisions::history(&library.folder, session, a.id)?
+            .last()
+            .expect("latest")
+            .seq;
+        stack.record(
+            campaign,
+            library.restore_entry(a, turn.seq, seq, "Restore")?,
+        );
+        let check = |expected: [&str; 3]| -> StorageResult<()> {
+            let data = library.load_view()?;
+            assert_eq!(
+                data.lines
+                    .iter()
+                    .map(|l| l.tag.as_str())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            Ok(())
+        };
+        let one = ["narration", "unclassified", "unclassified"];
+        let all = ["narration"; 3];
+        let none = ["unclassified"; 3];
+        check(one)?;
+        for (redo, expected) in [
+            (false, none),
+            (false, all),
+            (false, none),
+            (true, all),
+            (true, none),
+            (true, one),
+        ] {
+            stack.step(
+                campaign,
+                Some(session),
+                &library,
+                &library.load_view()?,
+                redo,
+            )?;
+            check(expected)?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cross_page_merge_undo_and_stale_snapshot_recovery() -> StorageResult<()> {
         let (_tmp, library, session) = fixture(530)?;
         let mut data = library.open_timeline(|_| {})?;

@@ -2194,7 +2194,7 @@ impl Desktop {
             actor,
             tag,
             target,
-            ..
+            source,
         }) = &self.dialog
         else {
             return;
@@ -2241,6 +2241,16 @@ impl Desktop {
             return;
         };
         let session = line.session;
+        if *source != exchange::revision(&line)
+            || self
+                .transcript
+                .as_ref()
+                .is_none_or(|data| data.binned.contains(&id))
+        {
+            self.error = Some(tr("This entry changed. Reopen its history.").into());
+            cx.notify();
+            return;
+        }
         let patch = draft.patch(&line);
         let content = draft.text.as_str();
         let result = library.correct_entry(&line, patch).map(|edit| {
@@ -2288,52 +2298,8 @@ impl Desktop {
         let Some(session) = self.line(id).map(|l| l.session) else {
             return;
         };
-        let snapshot = match transcript.scope(Some(session)) {
-            Ok(value) => value,
-            Err(error) => {
-                self.error = Some(error.to_string());
-                return;
-            }
-        };
-        // An All Sessions cascade stops at an intervening session and
-        // must not edit merged copies hidden by their original entries.
-        let lines = transcript.turn_context(&snapshot, self.session, session, id);
-        let Some(index) = lines.iter().position(|line| line.id == id) else {
-            return;
-        };
-        let line = lines[index];
-        let same = |other: &Line| {
-            other.shares_panel(line)
-                && (self.session.is_some() || store::day(other.time) == store::day(line.time))
-        };
-        let start = if !matches!(edit, TurnEdit::Speaker(_)) {
-            index
-        } else {
-            lines[..index]
-                .iter()
-                .rposition(|line| !same(line))
-                .map_or(0, |pos| pos + 1)
-        };
-        let affected: Vec<_> = lines[start..]
-            .iter()
-            .copied()
-            .take_while(|other| same(other))
-            .filter(|item| !transcript.binned.contains(&item.id))
-            .filter(|item| match edit {
-                TurnEdit::Tag(tag) => tag != item.tag,
-                TurnEdit::Actor(actor) => item.actor.as_deref() != actor,
-                TurnEdit::Speaker(name) => name != item.speaker,
-            })
-            .collect();
-        let patch = match edit {
-            TurnEdit::Tag(tag) => json!({"tag":tag}),
-            TurnEdit::Actor(actor) => json!({"actor":actor}),
-            TurnEdit::Speaker(name) => json!({"speaker":name}),
-        };
-        let session = line.session;
-        let count = affected.len();
-        let result = library.correct_many(session, &affected, patch);
-        if let Some(Some(edit)) = self.result(result, cx) {
+        let result = edit.apply(&library, transcript, self.session, session, id);
+        if let Some(Some((edit, count))) = self.result(result, cx) {
             self.record_revision(edit);
             self.error = None;
             self.inform(format!("{} · {count}", tr("Entries updated")), cx);
@@ -3062,7 +3028,7 @@ impl Desktop {
                             .as_deref()
                             .filter(|text| *text != current.text)
                             .map(|text| {
-                                library.correct(
+                                library.correct_entry(
                                     &current,
                                     json!({"text": text,"edit_source":"Rewhisper","words": result.words}),
                                 )
@@ -3071,7 +3037,8 @@ impl Desktop {
                             view.recovered_speech = Some((id, draft));
                         }
                         if let Some(saved) = saved {
-                            if view.result(saved, cx).is_some() {
+                            if let Some(Some(edit)) = view.result(saved, cx) {
+                                view.record_revision(edit);
                                 view.inform(tr("Transcription updated."), cx);
                                 view.refresh_sessions([session], cx);
                             }
