@@ -1,4 +1,5 @@
 """Synthetic end-to-end tests for recording storage and delegated jobs."""
+import contextlib
 import io
 import json
 import os
@@ -219,7 +220,8 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
     print("Resumable recording, range playback, scoped leases, revocation and inference passed")
 
 
-def run(test, *, storage=None):
+@contextlib.contextmanager
+def database():
     with tempfile.TemporaryDirectory() as root:
         pg = pathlib.Path(root) / "postgres"
         subprocess.run(["initdb", "-D", pg, "-A", "trust", "-U", "test"], check=True,
@@ -232,20 +234,31 @@ def run(test, *, storage=None):
             env.update(PWQ_DATABASE_URL=f"postgresql://test@localhost/postgres?host={root}",
                        PWQ_LISTEN="127.0.0.1:0", PWQ_MEDIA_DIR=root + "/media",
                        PWQ_ADMIN_PASSWORD=password)
-            if storage is not None:
-                env.update(storage)
-            with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as host:
-                try:
-                    address = host.stdout.readline().strip().split()[-1]
-                    assert address.startswith("127.0.0.1:")
-                    if storage is None:
-                        test("http://" + address, password)
-                    else:
-                        test("http://" + address, password, env)
-                finally:
-                    host.terminate()
+            yield env
         finally:
             subprocess.run(["pg_ctl", "-D", pg, "stop", "-m", "fast"], check=True)
+
+
+@contextlib.contextmanager
+def server(env):
+    with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as host:
+        try:
+            address = host.stdout.readline().strip().split()[-1]
+            assert address.startswith("127.0.0.1:")
+            yield "http://" + address
+        finally:
+            host.terminate()
+
+
+def run(test, *, storage=None):
+    with database() as env:
+        if storage is not None:
+            env.update(storage)
+        with server(env) as base:
+            if storage is None:
+                test(base, env["PWQ_ADMIN_PASSWORD"])
+            else:
+                test(base, env["PWQ_ADMIN_PASSWORD"], env)
 
 
 if __name__ == "__main__":

@@ -156,6 +156,40 @@ Stop the server to pause uploads and writes while leaving PostgreSQL running. Ba
 
 To upgrade, update `PWQ_IMAGE_TAG` if pinned and rebuild the editor if used. Run `docker compose pull` followed by `docker compose up -d`, keeping the same override files for both commands. Schema migrations run at startup. Keep the same PostgreSQL major version until you have planned a database upgrade. Avoid removing persistent volumes during ordinary updates.
 
+### Automate an offline filesystem backup
+
+The repository includes [deployment/backup.py](https://github.com/vechs/power-word-quill/blob/main/deployment/backup.py) for hosts with a private, dedicated filesystem media root. Use Python 3.10+ with PostgreSQL client tools matching your server. Run it from the checkout under a trusted account. Keep the backup root private and on separate encrypted storage. The dump includes password hashes, access records and private campaign data. Protect backup copies accordingly.
+
+1. Stop all workers, regional replicas and maintenance jobs. Block reconnects until the snapshot completes. Leave the database running. Disconnect other clients, including connection poolers.
+2. Provide standard libpq settings. Set `PGHOST`, `PGUSER`, `PGDATABASE`, `PGSSLMODE` and a private `PGPASSFILE` as appropriate. Use the writer and an account with access to all PWQ tables. The script does not read `PWQ_DATABASE_URL`. Point `--media` at the directory containing `audio/`.
+3. Schedule the following commands in that maintenance window. Use a **new** directory each time.
+
+```sh
+snapshot="/private/backups/pwq-$(date -u +%Y%m%dT%H%M%SZ)"
+python3 deployment/backup.py create --media /srv/pwq/media "$snapshot"
+python3 deployment/backup.py verify "$snapshot"
+```
+
+Creation checks for other database clients at the start and end. Keep writers stopped throughout, including during database failover. The tool rejects symlinks below the media root and verifies each database chunk against its stored SHA-256. It copies other media files under `audio/` too, including interrupted uploads. Verification requires only the backup and `pg_restore`. It checks the manifest, file inventory, checksums and dump catalogue. Protect the manifest from modification independently. It can detect accidental damage but cannot establish who created a backup. Keep a previous verified copy when a job fails. Inspect partial directories manually and retry with a new path.
+
+For **S3**, use provider snapshots or a separately backed-up versioned bucket for the whole `audio/` prefix. Record the object versions, including deletion markers, at the same stopped-writer boundary as the database dump. Restore to a dedicated bucket. Keep older object versions at least as long as the database backups which refer to them. Test your provider’s retention policy and delete permissions independently.
+
+### Rehearse recovery
+
+On an isolated host, verify a trusted backup. Use a **new** empty database and an unused media path. Run the following under the recovery service account or adjust ownership for the server UID. Keep the public endpoint, worker access and outbound integrations disabled.
+
+```sh
+createdb pwq_rehearsal
+pg_restore --single-transaction --exit-on-error --no-owner --no-privileges \
+  --dbname=pwq_rehearsal "$snapshot/database.dump"
+mkdir -m 0700 /srv/pwq/restored-media
+cp -R "$snapshot/audio" /srv/pwq/restored-media/
+```
+
+Configure the matching PWQ Server release with a private `PWQ_DATABASE_URL` for the restored database and `PWQ_MEDIA_DIR=/srv/pwq/restored-media`. Leave `PWQ_S3_BUCKET` unset for local media. Run `quill_server --audit-media` and investigate any missing or invalid chunks. Start one isolated replica, verify login, access boundaries, session playback and upload resumption. Account changes and revocations after the backup may be absent. Reconcile these before routing users to the restored service. Keep production separate until verification succeeds.
+
+Schedule regular rehearsals and monitor the age of the most recent successful restore. For example, retain seven daily and four weekly copies on encrypted storage with a second independently protected copy. Use a storage lifecycle rule appropriate for your recovery goals. The script never removes old backups.
+
 ### Upgrading from the first server preview
 
 Update the desktop and server together. Migration 4 preserves completed recordings and retires incomplete pre-migration uploads because their original track version is unknown. The updated desktop restarts a retired upload with a fresh ID. Older clients cannot overwrite an existing track without a version. See [recording maintenance](media.md#audit-and-clean-up-recordings) before removing abandoned data.

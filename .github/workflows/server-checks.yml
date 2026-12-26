@@ -89,6 +89,7 @@ jobs:
           /usr/bin/python3 tests/server/deployment.py
           python3 tests/server/media.py
           python3 tests/server/consistency.py
+          python3 tests/server/recovery.py
           node --test tests/server/refresh.test.mjs
       - name: Validate deployment configuration
         env:
