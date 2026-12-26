@@ -1,11 +1,8 @@
 //! Outbound PWQ inference worker. Reads only the input for its current lease.
+mod download;
 mod plan;
 mod speech;
-use reqwest::{
-    Url,
-    blocking::{Client, RequestBuilder},
-    redirect,
-};
+use reqwest::{Client, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::Deserialize;
 use serde_json::json;
 use speech::Completion;
@@ -13,18 +10,26 @@ use std::{
     env,
     fs::File,
     io::Read,
-    process::{Command, ExitCode, Stdio},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    thread,
-    time::{Duration, Instant},
+    process::{ExitCode, Stdio},
+    time::Duration,
+};
+use tokio::{
+    process::Command,
+    time::{sleep, timeout},
 };
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const LIMIT: usize = 524288;
+#[derive(Debug)]
+struct LostLease;
+impl std::fmt::Display for LostLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Worker lost its lease")
+    }
+}
+impl std::error::Error for LostLease {}
+
 struct Worker {
     server: Url,
     token: String,
@@ -67,32 +72,52 @@ fn read_limited(reader: impl Read) -> Result<String> {
     }
     Ok(text)
 }
-fn command(mut cmd: Command, cancelled: &AtomicBool) -> Result<()> {
-    // The host controls the executable and arguments. Never invoke a shell or
-    // pass user text, credentials or remote object names as command arguments.
-    let mut child = cmd
-        .env_clear()
-        .env("PATH", env::var_os("PATH").unwrap_or_default())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return if status.success() {
-                Ok(())
-            } else {
-                Err("Decoder failed".into())
-            };
-        }
-        if cancelled.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(6 * 3600) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Decoder timed out".into());
-        }
-        thread::sleep(Duration::from_millis(250));
+async fn command(mut cmd: Command) -> Result<()> {
+    // Cancellation drops the status future and terminates its child.
+    let status = timeout(
+        Duration::from_secs(6 * 3600),
+        cmd.env_clear()
+            .env("PATH", env::var_os("PATH").unwrap_or_default())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await??;
+    if !status.success() {
+        return Err("Decoder failed".into());
     }
+    Ok(())
+}
+
+fn transient(status: StatusCode) -> bool {
+    status.is_server_error()
+        || matches!(
+            status,
+            StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT
+        )
+}
+
+// Only an idempotent exchange on a single lease can be retried. A claim,
+// a prompt or an unauthorised request must never be replayed.
+async fn send(request: RequestBuilder) -> Result<Response> {
+    for delay in [0, 1, 2] {
+        sleep(Duration::from_secs(delay)).await;
+        let sent = request
+            .try_clone()
+            .ok_or("Missing request body")?
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await;
+        match sent {
+            Ok(reply) if reply.status().is_success() => return Ok(reply),
+            Ok(reply) if transient(reply.status()) => continue,
+            Err(e) if e.is_timeout() || e.is_connect() || e.is_request() => continue,
+            _ => return Err("Lease refused".into()),
+        }
+    }
+    Err("Lease unavailable".into())
 }
 
 impl Worker {
@@ -127,79 +152,56 @@ impl Worker {
             .bearer_auth(&self.token)
             .header("Job-Lease", job.lease.to_string()))
     }
-    fn llm(&self, job: &Job) -> Result<String> {
+    async fn llm(&self, job: &Job) -> Result<String> {
         let url = endpoint(
             &env::var("PWQ_OLLAMA_URL")
                 .unwrap_or_else(|_| "http://127.0.0.1:11434/api/generate".into()),
         )?;
         let model = env::var("PWQ_OLLAMA_MODEL")?;
         let prompt = job.prompt.as_ref().ok_or("Missing prompt")?;
-        let reply = self
+        let mut reply = self
             .http
             .post(url)
             .json(&json!({"model":model,"prompt":prompt,"stream":false}))
             .timeout(Duration::from_secs(1800))
-            .send()?
+            .send()
+            .await?
             .error_for_status()?;
         #[derive(Deserialize)]
         struct Output {
             response: String,
         }
-        let result: Output = serde_json::from_str(&read_limited(reply)?)?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = reply.chunk().await? {
+            if bytes.len() + chunk.len() > LIMIT {
+                return Err("Worker result too large".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let result: Output = serde_json::from_slice(&bytes)?;
         Ok(result.response)
     }
-    fn speech(
-        &self,
-        job: &Job,
-        cancelled: &AtomicBool,
-        progress: &mpsc::Sender<&'static str>,
-    ) -> Result<Completion> {
+    async fn heartbeat(&self, job: &Job, phase: Option<&str>) -> Result<()> {
+        let req = self.request(job, "heartbeat")?;
+        send(match phase {
+            Some(name) => req.header("Job-Phase", name),
+            None => req,
+        })
+        .await
+        .map_err(|_| LostLease)?;
+        Ok(())
+    }
+
+    async fn speech(&self, job: &Job) -> Result<Completion> {
         let model = job.model()?;
         let window = job.window()?;
         let dir = tempfile::tempdir()?;
         let input = dir.path().join("recording");
         let wave = dir.path().join("audio.wav");
         let result = dir.path().join("words");
-        let mut reply = self
-            .request(job, "audio")?
-            .timeout(Duration::from_secs(7200))
-            .send()?
-            .error_for_status()?;
-        let upload = if job.speech_version == Some(1) {
-            let etag = reply
-                .headers()
-                .get("etag")
-                .and_then(|value| value.to_str().ok())
-                .and_then(|v| v.strip_prefix('"'))
-                .and_then(|v| v.strip_suffix('"'))
-                .ok_or("Missing recording identity")?;
-            Some(Uuid::parse_str(etag)?)
-        } else {
-            None
-        };
-        // Only permit the single audio demuxer indicated by the accepted MIME.
-        // In particular do not auto-detect playlists or follow network URLs.
-        let format = match reply
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-        {
-            Some("audio/ogg") => "ogg",
-            Some("audio/wav") => "wav",
-            Some("audio/flac") => "flac",
-            Some("audio/mpeg") => "mp3",
-            Some("audio/aiff") => "aiff",
-            Some("audio/mp4") => "mov",
-            _ => return Err("Unsupported media".into()),
-        };
-        let size = reply
-            .content_length()
-            .filter(|s| *s <= 64 * 1024 * 1024 * 1024)
-            .ok_or("Invalid size")?;
-        if reply.copy_to(&mut File::create(&input)?)? != size {
-            return Err("Incomplete recording".into());
-        }
-        progress.send("preparing")?;
+        let (format, upload) =
+            timeout(Duration::from_secs(7200), self.download(job, &input)).await??;
+        self.heartbeat(job, Some("preparing")).await?;
         let mut ff = Command::new(env::var_os("PWQ_FFMPEG").unwrap_or_else(|| "ffmpeg".into()));
         ff.args([
             "-nostdin",
@@ -222,8 +224,8 @@ impl Worker {
         }
         ff.args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
             .arg(&wave);
-        command(ff, cancelled)?;
-        progress.send("transcribing")?;
+        command(ff).await?;
+        self.heartbeat(job, Some("transcribing")).await?;
         let mut whisper =
             Command::new(env::var_os("PWQ_WHISPER_CLI").unwrap_or_else(|| "whisper-cli".into()));
         if job.compute.as_deref() == Some("cpu") {
@@ -241,67 +243,59 @@ impl Worker {
             .arg("-otxt")
             .arg("-of")
             .arg(&result);
-        command(whisper, cancelled)?;
-        let text = read_limited(File::open(result.with_extension("txt"))?)?;
-        let speech = upload
-            .and_then(|id| speech::read(&result.with_extension("json"), id, &text))
-            .and_then(|s| s.rebase(window));
-        Ok(Completion::new(text, speech))
+        command(whisper).await?;
+        tokio::task::spawn_blocking(move || {
+            let _keep_staging = dir;
+            let text = read_limited(File::open(result.with_extension("txt"))?)?;
+            let speech = upload
+                .and_then(|id| speech::read(&result.with_extension("json"), id, &text))
+                .and_then(|s| s.rebase(window));
+            Ok(Completion::new(text, speech))
+        })
+        .await?
     }
-    fn once(&self) -> Result<bool> {
+    async fn once(&self) -> Result<bool> {
         let job: Option<Job> = plan::offer(self.http.post(self.server.join("claim")?))
             .bearer_auth(&self.token)
-            .send()?
+            .send()
+            .await?
             .error_for_status()?
-            .json()?;
+            .json()
+            .await?;
         let Some(job) = job else { return Ok(false) };
-        let (progress, updates) = mpsc::channel::<&'static str>();
-        let lost_lease = AtomicBool::new(false);
-        let result = thread::scope(|scope| {
-            let cancelled = &lost_lease;
-            let job = &job;
-            scope.spawn(move || {
-                loop {
-                    let phase = match updates.recv_timeout(Duration::from_secs(30)) {
-                        Ok(phase) => Some(phase),
-                        Err(mpsc::RecvTimeoutError::Timeout) => None,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    };
-                    if self
-                        .request(job, "heartbeat")
-                        .and_then(|r| {
-                            let request = if let Some(phase) = phase {
-                                r.header("Job-Phase", phase)
-                            } else {
-                                r
-                            };
-                            Ok(request.send()?.error_for_status()?)
-                        })
-                        .is_err()
-                    {
-                        cancelled.store(true, Ordering::Relaxed);
-                        break;
-                    }
+        // Keep the renewals active across *all* blocking stages, including
+        // audio transfer and an Ollama reply. A lost lease drops the job.
+        let renew = async {
+            loop {
+                sleep(Duration::from_secs(30)).await;
+                if self.heartbeat(&job, None).await.is_err() {
+                    break;
                 }
-            });
-            let result = match job.kind.as_str() {
-                "whisper" | "rewhisper" => self.speech(job, cancelled, &progress),
-                "llm" => self.llm(job).map(|text| Completion::new(text, None)),
+            }
+        };
+        let work = async {
+            match job.kind.as_str() {
+                "whisper" | "rewhisper" => self.speech(&job).await,
+                "llm" => self.llm(&job).await.map(|text| Completion::new(text, None)),
                 _ => Err("Unknown capability".into()),
-            };
-            drop(progress);
-            result
-        });
-        if lost_lease.load(Ordering::Relaxed) {
-            return Err("Worker lost its lease".into());
+            }
+        };
+        let result = tokio::select! {
+            biased;
+            () = renew => return Err(LostLease.into()),
+            result = work => result,
+        };
+        if result.as_ref().is_err_and(|e| e.is::<LostLease>()) {
+            return Err(LostLease.into());
         }
         let success = result.is_ok();
         let body = result.unwrap_or_default().body(8 * 1024 * 1024)?;
-        self.request(&job, "complete")?
-            .header("Content-Type", "application/json")
-            .body(body)
-            .send()?
-            .error_for_status()?;
+        send(
+            self.request(&job, "complete")?
+                .header("Content-Type", "application/json")
+                .body(body),
+        )
+        .await?;
         if success {
             Ok(true)
         } else {
@@ -310,14 +304,15 @@ impl Worker {
     }
 }
 
-fn main() -> ExitCode {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
     let Ok(worker) = Worker::new() else {
         eprintln!("Set PWQ_SERVER_URL and PWQ_WORKER_TOKEN to connect.");
         return ExitCode::FAILURE;
     };
     let once = env::args().nth(1).as_deref() == Some("--once");
     loop {
-        let result = worker.once();
+        let result = worker.once().await;
         if result.is_err() {
             eprintln!(
                 "Worker operation failed. Check connectivity, credentials and model configuration."
@@ -331,7 +326,7 @@ fn main() -> ExitCode {
             };
         }
         if !matches!(result, Ok(true)) {
-            thread::sleep(Duration::from_secs(5))
+            sleep(Duration::from_secs(5)).await
         }
     }
 }

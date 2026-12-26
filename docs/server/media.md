@@ -207,6 +207,12 @@ A claim advertising `speech_version` 1 accepts an optional `speech` object along
 
 Workers renew their two-minute lease every 30 seconds. An interrupted job can be leased up to three times. To retire a worker, list `GET /api/v1/workspaces/{workspace}/workers`, then send `DELETE` to that route with `/{worker-id}` appended. This prevents new claims and invalidates running leases. It cannot recall data already sent.
 
+During a download or a model request the worker continues to check its lease. A refused renewal stops the local operation and discards the staged result. Disconnecting from Ollama cannot guarantee that a remote model has stopped computing. Transient renewal and result delivery failures get two retries. A lost response to a claim or model request does not trigger an immediate replay.
+
+An interrupted audio download can resume twice within the same lease, including after 45 seconds without data. The worker accepts the remaining bytes only if the upload ID, content type, size and exact range match the first response. It abandons the download after two hours in total. Temporary audio stays on that worker and is discarded when the job ends. A new lease starts a fresh download.
+
 ## Test in isolation
 
 Put `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` and run `python3 tests/server/media.py`. The test creates its own temporary PostgreSQL cluster on a private socket, starts a loopback server and exercises synthetic audio, seek requests, worker revocation, simulated speech timings, recording replacement and a simulated Ollama endpoint. Run `python3 tests/server/consistency.py` to also exercise concurrent operations and interrupted writes against a local directory and a synthetic S3 endpoint. Set `PWQ_WHISPER_MODEL` and install FFmpeg and whisper.cpp to also run both speech jobs on generated silence.
+
+Use `python3 tests/server/worker.py` for interrupted downloads, incorrect resume ranges, changed recordings and transient request failures. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.

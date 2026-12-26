@@ -92,6 +92,7 @@ jobs:
           python3 tests/server/failover.py
           /usr/bin/python3 tests/server/deployment.py
           python3 tests/server/media.py
+          python3 tests/server/worker.py
           python3 tests/server/consistency.py
           python3 tests/server/shared_media.py
           python3 tests/server/recovery.py
