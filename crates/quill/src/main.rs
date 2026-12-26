@@ -154,6 +154,14 @@ fn icons() -> Icons {
         };
     }
     let mut assets: std::collections::HashMap<_,_> = [
+        outline!("copy.svg", r#"<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>"#),
+        outline!("type-heading.svg", r#"<path stroke-width="2.6" d="M5 4v16M19 4v16M5 12h14"/>"#),
+        outline!("type-bold.svg", r#"<path stroke-width="3" d="M6 12h8a4 4 0 0 0 0-8H6v16h9a4 4 0 0 0 0-8Z"/>"#),
+        outline!("type-italic.svg", r#"<path stroke-width="2.4" d="M11 4h9M4 20h9M15.5 4l-7 16"/>"#),
+        outline!("type-list.svg", r#"<path d="M9 5h12M9 12h12M9 19h12"/><path stroke-width="3.5" d="M4 5h.1M4 12h.1M4 19h.1"/>"#),
+        outline!("type-callout.svg", r#"<path d="M4 4v16M9 7h11M9 12h11M9 17h7"/>"#),
+        outline!("preview.svg", r#"<path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>"#),
+        outline!("cloud.svg", r#"<path d="M6 19a5 5 0 1 1 0-10 6 6 0 0 1 12 1 4.5 4.5 0 0 1 0 9Z"/>"#),
         outline!("clock.svg", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l5 3"/>"#),
         outline!("swap.svg", r#"<path d="M3 8h18l-4-4M21 16H3l4 4"/>"#),
         outline!("lock.svg", r#"<rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/>"#),

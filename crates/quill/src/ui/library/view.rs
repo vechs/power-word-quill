@@ -383,8 +383,13 @@ impl Desktop {
                 Kind::Knowledge
             };
             actions = actions.child(
-                button(
+                tool_button(
                     ("material-copy", index),
+                    if knowledge {
+                        "book.svg"
+                    } else {
+                        "knowledge.svg"
+                    },
                     if knowledge {
                         tr("Copy to Notebook")
                     } else {
@@ -406,27 +411,28 @@ impl Desktop {
                 );
             }
             if !knowledge {
-                actions = actions.child(button(("material-edit", index), tr("Edit")).on_click(
-                    cx.listener(move |app, _, _, cx| {
-                        if let Some(v) = app
-                            .materials
-                            .find(key)
-                            .filter(|v| v.version == version)
-                            .cloned()
-                        {
-                            app.edit_material(v, cx);
-                        }
-                    }),
-                ));
+                actions = actions.child(
+                    tool_button(("material-edit", index), "edit.svg", tr("Edit")).on_click(
+                        cx.listener(move |app, _, _, cx| {
+                            if let Some(v) = app
+                                .materials
+                                .find(key)
+                                .filter(|v| v.version == version)
+                                .cloned()
+                            {
+                                app.edit_material(v, cx);
+                            }
+                        }),
+                    ),
+                );
             }
             let existing = !key.0 && m.find((true, key.1)).is_some();
             if existing {
                 actions = actions.child(
-                    button(("server-copy", index), tr("View server copy")).on_click(cx.listener(
-                        move |app, _, _, cx| {
+                    tool_button(("server-copy", index), "cloud.svg", tr("View server copy"))
+                        .on_click(cx.listener(move |app, _, _, cx| {
                             app.select_material(usize::from(knowledge), (true, key.1), cx);
-                        },
-                    )),
+                        })),
                 );
             }
             if !existing && !m.busy() && server.is_some_and(|s| s.may_edit(item)) {
@@ -772,10 +778,8 @@ impl Desktop {
                     ),
                 );
         }
-        if !knowledge {
-            page = page.child(self.notebook_tools(edit, cx));
-        }
-        if edit.preview && !knowledge {
+        page = page.child(self.notebook_tools(edit, cx));
+        if edit.preview {
             if let Some(draft) = self.materials.current(cx) {
                 page = page.child(self.journal_prose(&draft, cx));
             }

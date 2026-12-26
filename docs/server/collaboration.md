@@ -39,7 +39,7 @@ These tools work without a server or an Obsidian vault. Private materials and un
 
 ## Format and connect notes
 
-Select text in a note or handout and use **Heading**, **Bold**, **Italic**, **List** or **Callout**. **Preview** shows the formatted text. You can also type Markdown such as `## Next stop`, `**Clue**`, `*emphasis*`, `- A task` or `> A warning`. Enter tags separated by commas. Use **Link source** for local connections. For server copies, select **Related** entries during review or in the browser editor. Readers can follow links in both directions with **Backlinks**. A link never grants access to its target.
+Notebook and Knowledge share a formatting toolbar. Hover over an icon to see its name. Select text in a note, handout or journal entry and use **Heading**, **Bold**, **Italic**, **List** or **Callout**. The eye icon opens **Preview**, including links and emphasis. Use the pencil to return to editing. You can also type Markdown such as `## Next stop`, `**Clue**`, `*emphasis*`, `- A task` or `> A warning`. Enter tags separated by commas. Use **Link source** for local connections. For server copies, select **Related** entries during review or in the browser editor. Readers can follow links in both directions with **Backlinks**. A link never grants access to its target.
 
 ### Secrets
 

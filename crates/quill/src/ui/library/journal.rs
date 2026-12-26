@@ -348,14 +348,8 @@ impl Desktop {
         if editable && knowledge {
             let version = item.version;
             bar = bar.child(
-                control("journal-edit-button")
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .bg(color(BACKGROUND))
-                    .text_color(color(MUTED))
-                    .child(glyph("edit.svg", 15., MUTED))
-                    .child(tr("Edit"))
+                tool_button("journal-edit-button", "edit.svg", tr("Edit"))
+                    .p(px(6.))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         if let Some(v) = app
                             .materials
@@ -375,17 +369,8 @@ impl Desktop {
         }
         if owned {
             bar = bar.child(
-                control("journal-copy")
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .border_1()
-                    .border_color(color(BORDER))
-                    .text_color(color(MUTED))
-                    .child(glyph("export.svg", 16., MUTED))
-                    .child(tr("Copy"))
+                tool_button("journal-copy", "copy.svg", tr("Copy"))
+                    .p(px(6.))
                     .on_click(cx.listener(move |app, _, _, cx| app.knowledge_copy(key, cx))),
             );
         }
@@ -519,13 +504,16 @@ impl Desktop {
                 } else {
                     (div(), line)
                 };
-            let (plain, matches) = quill_sync::knowledge::inline_links(text, &links);
+            let (raw, mut matches) = quill_sync::knowledge::inline_links(text, &links);
+            let (plain, styles) = notebook::markup(&raw, &mut matches);
             if matches.is_empty() {
-                body = body.child(element.child(notebook::styled(&plain)));
+                body =
+                    body.child(element.child(gpui::StyledText::new(plain).with_highlights(styles)));
                 continue;
             }
-            let styled =
-                gpui::StyledText::new(plain).with_highlights(matches.iter().map(|(range, _)| {
+            let styled = gpui::StyledText::new(plain).with_highlights(gpui::combine_highlights(
+                styles,
+                matches.iter().map(|(range, _)| {
                     (
                         range.clone(),
                         gpui::HighlightStyle {
@@ -538,7 +526,8 @@ impl Desktop {
                             ..Default::default()
                         },
                     )
-                }));
+                }),
+            ));
             body = body.child(element.child(
                 gpui::InteractiveText::new(("journal-inline", i), styled).on_click(
                     matches.iter().map(|(r, _)| r.clone()).collect(),

@@ -24,9 +24,13 @@ pub(super) fn secret_field(
     (id, input, watch)
 }
 
-fn markup(text: &str) -> (String, Vec<(std::ops::Range<usize>, gpui::HighlightStyle)>) {
+pub(super) fn markup<K>(
+    text: &str,
+    links: &mut Vec<(std::ops::Range<usize>, K)>,
+) -> (String, Vec<(std::ops::Range<usize>, gpui::HighlightStyle)>) {
     let mut spans = vec![];
     let mut output = String::new();
+    let mut removed = Vec::new();
     let mut tail = text;
     while let Some(i) = tail.find('*') {
         output.push_str(&tail[..i]);
@@ -41,7 +45,13 @@ fn markup(text: &str) -> (String, Vec<(std::ops::Range<usize>, gpui::HighlightSt
             tail = &tail[delim.len()..];
             continue;
         }
+        // Link ranges refer to the original UTF-8 text, including Markdown.
+        // Track removed ASCII delimiter bytes to keep click targets aligned.
         let start = output.len();
+        let marker = text.len() - tail.len();
+        removed.extend(marker..marker + delim.len());
+        let closing = marker + delim.len() + value.len();
+        removed.extend(closing..closing + delim.len());
         output.push_str(value);
         spans.push((
             start..output.len(),
@@ -54,12 +64,12 @@ fn markup(text: &str) -> (String, Vec<(std::ops::Range<usize>, gpui::HighlightSt
         tail = rest;
     }
     output.push_str(tail);
+    for (link, _) in links.iter_mut() {
+        link.start -= removed.partition_point(|&i| i < link.start);
+        link.end -= removed.partition_point(|&i| i < link.end);
+    }
+    links.retain(|(range, _)| !range.is_empty());
     (output, spans)
-}
-
-pub(super) fn styled(text: &str) -> gpui::StyledText {
-    let (text, spans) = markup(text);
-    gpui::StyledText::new(text).with_highlights(spans)
 }
 
 fn wrap(
@@ -99,40 +109,48 @@ impl Desktop {
     pub(super) fn notebook_tools(&self, edit: &Editor, cx: &Context<Self>) -> Div {
         let mut tools = row();
         if !edit.preview {
-            for (i, (name, before, after)) in [
-                (tr("Heading"), "## ", ""),
-                (tr("Bold"), "**", "**"),
-                (tr("Italic"), "*", "*"),
-                (tr("List"), "- ", ""),
-                (tr("Callout"), "> ", ""),
+            for (i, (name, icon, before, after)) in [
+                (tr("Heading"), "type-heading.svg", "## ", ""),
+                (tr("Bold"), "type-bold.svg", "**", "**"),
+                (tr("Italic"), "type-italic.svg", "*", "*"),
+                (tr("List"), "type-list.svg", "- ", ""),
+                (tr("Callout"), "type-callout.svg", "> ", ""),
             ]
             .into_iter()
             .enumerate()
             {
                 let field = edit.body.clone();
-                tools = tools.child(button(("format-note", i), name).on_click(cx.listener(
-                    move |_, _, window, cx| {
-                        field.update(cx, |state, cx| {
-                            let end = state.as_str().encode_utf16().count();
-                            let range = state.selected_range(window, cx).unwrap_or(end..end);
-                            let value = wrap(state.as_str(), range, before, after, tr("Text"));
-                            state.emplace(&value, cx);
-                        });
-                        field.focus_handle(cx).focus(window, cx);
-                    },
-                )));
+                tools = tools.child(
+                    tool_button(("format-note", i), icon, name)
+                        .p(px(6.))
+                        .on_click(cx.listener(move |_, _, window, cx| {
+                            field.update(cx, |state, cx| {
+                                let end = state.as_str().encode_utf16().count();
+                                let range = state.selected_range(window, cx).unwrap_or(end..end);
+                                let value = wrap(state.as_str(), range, before, after, tr("Text"));
+                                state.emplace(&value, cx);
+                            });
+                            field.focus_handle(cx).focus(window, cx);
+                        })),
+                );
             }
         }
         tools.child(
-            choice(
+            tool_button(
                 "note-preview",
+                if edit.preview {
+                    "edit.svg"
+                } else {
+                    "preview.svg"
+                },
                 if edit.preview {
                     tr("Edit")
                 } else {
                     tr("Preview")
                 },
-                edit.preview,
             )
+            .p(px(6.))
+            .when(edit.preview, |b| b.bg(color(SELECTED)))
             .on_click(cx.listener(|app, _, _, cx| {
                 if let Some(e) = &mut app.materials.edit {
                     e.preview = !e.preview;
@@ -356,12 +374,24 @@ mod tests {
     }
 
     #[test]
+    fn link_ranges_follow_formatting_and_unicode_aliases() {
+        let (raw, mut links) = quill_sync::knowledge::inline_links(
+            "**East** *[[Beacon|灯台]]* and Beacon",
+            &[("Beacon", 1)],
+        );
+        let (plain, runs) = markup(&raw, &mut links);
+        assert_eq!(plain, "East 灯台 and Beacon");
+        assert_eq!(links[0].0, runs[1].0);
+        assert_eq!(&plain[links[1].0.clone()], "Beacon");
+    }
+
+    #[test]
     fn selection_preserves_unicode_and_formatting() {
         let text = wrap("🌊 East", 3..7, "**", "**", "Text");
         assert_eq!(text, "🌊 **East**");
-        let (plain, runs) = markup(&text);
+        let (plain, runs) = markup::<()>(&text, &mut vec![]);
         assert_eq!(&plain[runs[0].0.clone()], "East");
-        assert_eq!(markup("*open").0, "*open");
+        assert_eq!(markup::<()>("*open", &mut vec![]).0, "*open");
         assert_eq!(tags("Rumour, rumour, , harbour"), ["Rumour", "harbour"]);
     }
 }
