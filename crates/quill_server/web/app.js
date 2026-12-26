@@ -962,6 +962,36 @@ async function recordings(page,path){
         }))
     }
 }
+function taskLabel(kind){
+    switch(kind){
+    case 'whisper': return 'Whisper'
+    case 'rewhisper': return tr('Rewhisper')
+    case 'llm': return tr('Language model')
+    default: return kind
+    }
+}
+function trackLabel(track){
+    switch(track){
+    case 'microphone': return tr('Microphone')
+    case 'speaker': return tr('Speaker audio')
+    case 'mixed': return tr('Mixed recording')
+    default: return track
+    }
+}
+function jobLabel(value){
+    switch(value){
+    case 'queued': return tr('Queued')
+    case 'running': return tr('Running')
+    case 'completed': return tr('Completed')
+    case 'cancelled': return tr('Cancelled')
+    case 'failed': return tr('Failed')
+    case 'downloading': return tr('Downloading')
+    case 'preparing': return tr('Preparing audio')
+    case 'transcribing': return tr('Transcribing')
+    case 'generating': return tr('Generating')
+    default: return value
+    }
+}
 function speechTime(ms) {
     const total=Math.floor(ms/1000)
     return [Math.floor(total/3600),Math.floor(total/60)%60,total%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -1053,19 +1083,20 @@ function speechDifferences(primary,other){
     return {differences,compared}
 }
 function speechScore(word){
-    return word.confidence==null?'No confidence estimate':Math.round(word.confidence*100)+'% confidence'
+    return word.confidence==null?tr('No confidence estimate'):tr('{score}% confidence').replace('{score}',Math.round(word.confidence*100))
 }
 function reviewSpeech(panel,path,detail,alternatives=[]){
     const {segments,upload_id,current_audio}=detail
     const source=path+'/audio/'+encodeURIComponent(detail.track)
     const audio=el('audio')
     audio.controls=true
+    audio.setAttribute('aria-label',tr('Recording'))
     const status=el('p',null,'muted')
     status.setAttribute('role','status')
     if(current_audio){
         panel.append(audio)
-        audio.onerror=()=>status.textContent='Could not play the original recording. Check access and refresh this session.'
-    }else panel.append(el('p','This track was replaced. The timings below refer to the previous recording.'))
+        audio.onerror=()=>status.textContent=tr('Could not play the original recording. Check access and refresh this session.')
+    }else panel.append(el('p',tr('This track was replaced. The timings below refer to the previous recording.')))
     let seekNumber=0
     const play=async(start,description)=>{
         const seek=++seekNumber
@@ -1084,20 +1115,21 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
     const low=segments.filter(s=>s.words.some(uncertain))
     const controls=block(panel,'row')
     const count=el('small')
+    count.setAttribute('role','status')
     const rows=el('div')
     let shown=segments, offset=0
     const size=15
     const previous=button(tr('Previous'),()=>{offset-=size; render()})
     const next=button(tr('Next'),()=>{offset+=size; render()})
     controls.append(previous,count,next)
-    const toggle=button('Uncertain passages ('+low.length+')',()=>{
+    const toggle=button(tr('Uncertain passages')+' ('+low.length+')',()=>{
         shown=shown===low?segments:low
         offset=0
         render()
     })
     if(low.length){
         controls.append(toggle)
-        panel.append(el('small','Underlined words have a token confidence below 65%. Select a word to inspect its estimate.'))
+        panel.append(el('small',tr('Underlined words have a token confidence below 65%. Select a word to inspect its estimate.')))
     }
     let comparison=0,differences=new Map(),different=[]
     const changed=button('',()=>{
@@ -1107,12 +1139,12 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
     })
     if(alternatives.length){
         const selector=el('select')
-        selector.setAttribute('aria-label','Compare another speech result')
-        selector.append(el('option','Compare another result…'))
+        selector.setAttribute('aria-label',tr('Compare another speech result'))
+        selector.append(el('option',tr('Compare another result…')))
         for(const job of alternatives){
-            const range=job.start_ms==null?'Whole track':job.start_ms/1000+'–'+job.end_ms/1000+' s'
-            const date=job.started_ms?new Date(job.started_ms).toLocaleString():job.id.slice(0,8)
-            selector.append(el('option',[job.kind,job.model||'Worker default',range,date].join(' · ')))
+            const range=job.start_ms==null?tr('Whole track'):job.start_ms/1000+'–'+job.end_ms/1000+' s'
+            const date=job.started_ms?new Date(job.started_ms).toLocaleString(language):job.id.slice(0,8)
+            selector.append(el('option',[taskLabel(job.kind),job.model||tr('Worker default'),range,date].join(' · ')))
         }
         changed.hidden=true
         controls.append(selector,changed)
@@ -1123,7 +1155,7 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
             changed.hidden=true
             shown=segments
             offset=0
-            status.textContent=job?'Comparing timed results…':''
+            status.textContent=job?tr('Comparing timed results…'):''
             render()
             if(!job)return
             try{
@@ -1132,16 +1164,16 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
                 const match=speechDifferences(segments,other.segments)
                 differences=match.differences
                 different=[...differences.keys()]
-                changed.textContent='Differences ('+different.length+')'
+                changed.textContent=tr('Differences')+' ('+different.length+')'
                 changed.hidden=!different.length
                 status.textContent=match.compared?
-                    'Compared '+match.compared+' matching time spans. Ambiguous timings are skipped.':
-                    'No matching time spans. Try another result.'
+                    tr('Compared {count} matching time spans. Ambiguous timings are skipped.').replace('{count}',match.compared):
+                    tr('No matching time spans. Try another result.')
                 render()
             }catch(error){
                 if(ticket!==comparison || !panel.isConnected)return
                 selector.selectedIndex=0
-                status.textContent='Comparison unavailable. Refresh the session to check access.'
+                status.textContent=tr('Comparison unavailable. Refresh the session to check access.')
             }
         }
     }
@@ -1153,14 +1185,16 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
         }
         previous.disabled=offset===0
         next.disabled=offset+size>=shown.length
-        count.textContent=(offset+1)+'–'+Math.min(offset+size,shown.length)+' of '+shown.length
+        count.textContent=tr('{range} of {total}').replace('{range}',(offset+1)+'–'+Math.min(offset+size,shown.length))
+            .replace('{total}',shown.length)
         rows.replaceChildren()
         for(const segment of shown.slice(offset,offset+size)){
             const row=block(rows,'speech-segment')
             const stamp=speechTime(segment.start_ms)
             const seek=button(stamp,()=>play(segment.start_ms,stamp+' · '+segment.text),'speech-time')
             seek.disabled=!current_audio
-            seek.title='Play from '+stamp
+            seek.title=tr('Play from {time}').replace('{time}',stamp)
+            seek.setAttribute('aria-label',seek.title)
             const phrase=el('p')
             row.append(seek,phrase)
             if(!segment.words.length)phrase.textContent=segment.text
@@ -1178,7 +1212,7 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
                 const original=button(describe(left),()=>play(left.start_ms,describe(left)))
                 const alternate=button(describe(right),()=>play(right.start_ms,describe(right)))
                 original.disabled=alternate.disabled=!current_audio
-                pair.append(original,el('small','Other run'),alternate)
+                pair.append(original,el('small',tr('Other run')),alternate)
                 phrase.append(pair)
             }
         }
@@ -1188,9 +1222,11 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
 }
 function timedReview(card,path,job,history){
     const panel=el('section',null,'speech-review')
+    panel.id='speech-'+job.id
+    panel.setAttribute('aria-labelledby',card.id+'-heading')
     panel.hidden=true
     let close
-    const open=button('Review segments',async()=>{
+    const open=button(tr('Review segments'),async()=>{
         if(!panel.hidden){
             close()
             panel.replaceChildren()
@@ -1204,17 +1240,18 @@ function timedReview(card,path,job,history){
                 panel.hidden=false
             }finally{open.disabled=false}
         }
-        open.textContent=panel.hidden?'Review segments':'Close review'
+        open.textContent=panel.hidden?tr('Review segments'):tr('Close review')
         open.setAttribute('aria-expanded',String(!panel.hidden))
     },'primary')
     open.setAttribute('aria-expanded','false')
+    open.setAttribute('aria-controls',panel.id)
     card.append(open,panel)
 }
 function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled) {
     const job={kind,version}
     if (scheduled) {
         const time=new Date(scheduled).getTime()
-        if(!Number.isSafeInteger(time))throw Error('Choose a valid local date and time.')
+        if(!Number.isSafeInteger(time))throw Error(tr('Choose a valid local date and time.'))
         job.not_before_ms=time
     }
     if (kind==='llm')return {...job,prompt}
@@ -1224,7 +1261,7 @@ function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled
     if(start || end){
         const from=Math.round(Number(start)*1000),to=Math.round(Number(end)*1000)
         if(!end || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from<0 || from>=to || to>4294967295)
-            throw Error('Set an end time after the start, in seconds.')
+            throw Error(tr('Set an end time after the start, in seconds.'))
         Object.assign(job,{start_ms:from,end_ms:to})
     }
     return job
@@ -1293,9 +1330,9 @@ async function jobs(page,path,version,access,reader){
     }
     page.refreshJobs=()=>update()
     if(editor()){
-        page.append(button('Submit a job',()=>{
+        page.append(button(tr('Submit a job'),()=>{
             const tracks=available
-            const add=modal('Send to a registered worker','Submit',async()=>{
+            const add=modal(tr('Send to a registered worker'),tr('Submit'),async()=>{
                 const body=jobSpec(kind.value,version,tracks[track.selectedIndex],prompt.value,
                     model.value,compute.value,start.value,end.value,scheduled.value)
                 if(!active())throw Error(tr('Job changed. Reload the session.'))
@@ -1304,17 +1341,17 @@ async function jobs(page,path,version,access,reader){
                 // leave a live form that can enqueue the same request again.
                 update().catch(error=>notice(error.message))
             })
-            const kind=add('Task',tracks.length?'whisper':'llm','select',tracks.length?['whisper','rewhisper','llm']:['llm'])
-            const track=add(tr('Recording'),tracks[0]?.track,'select',tracks.map(t=>t.track))
-            const model=add('Speech model','','select',[['Worker default',''],'small','medium','turbo','large'])
-            const compute=add('Worker','','select',[['Any compatible worker',''],['CPU','cpu'],['GPU enabled','gpu']])
-            const start=add('Start in seconds (optional)')
-            const end=add('End in seconds (optional)')
+            const kind=add(tr('Task'),tracks.length?'whisper':'llm','select',(tracks.length?['whisper','rewhisper','llm']:['llm']).map(t=>[taskLabel(t),t]))
+            const track=add(tr('Recording'),tracks[0]?.track,'select',tracks.map(t=>[trackLabel(t.track),t.track]))
+            const model=add(tr('Speech model'),'','select',[[tr('Worker default'),''],'small','medium','turbo','large'])
+            const compute=add(tr('Worker'),'','select',[[tr('Any compatible worker'),''],['CPU','cpu'],[tr('GPU enabled'),'gpu']])
+            const start=add(tr('Start in seconds (optional)'))
+            const end=add(tr('End in seconds (optional)'))
             for(const input of [start,end]) Object.assign(input,{type:'number',min:0,step:0.001})
-            const info=el('p','The worker receives the complete recording even for a selected range. A request waits for a worker configured with your chosen model and hardware.','muted')
+            const info=el('p',tr('The worker receives the complete recording even for a selected range. A request waits for a worker configured with your chosen model and hardware.'),'muted')
             end.parentElement.after(info)
-            const prompt=add('Prompt sent to the worker','','textarea')
-            const scheduled=add('Start no earlier than (local time, optional)')
+            const prompt=add(tr('Prompt sent to the worker'),'','textarea')
+            const scheduled=add(tr('Start no earlier than (local time, optional)'))
             scheduled.type='datetime-local'
             kind.onchange=()=>{
                 const llm=kind.value==='llm'
@@ -1328,30 +1365,36 @@ async function jobs(page,path,version,access,reader){
             kind.onchange()
         },'primary'))
     }
-    page.append(el('p','Only you can see your results. Review them before editing the transcript.','muted'))
+    page.append(el('p',tr('Only you can see your results. Review them before editing the transcript.'),'muted'))
     page.append(list)
     await update(true)
 }
 function jobCard(path,version,job,history,update,review){
-    const card=el('article')
-    card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
+    const card=el('article',null,'job')
+    card.id='job-'+job.id
+    const heading=el('h2',[taskLabel(job.kind),trackLabel(job.track),jobLabel(job.status),
+        tr('Revision {version}').replace('{version}',job.version)].filter(Boolean).join(' · '))
+    heading.id=card.id+'-heading'
+    card.setAttribute('aria-labelledby',heading.id)
+    card.append(heading)
     const plan=[job.model,job.compute?.toUpperCase()]
+    if(job.started_ms && job.status==='completed')plan.push(new Date(job.started_ms).toLocaleString(language))
     if(job.start_ms!=null)plan.push(job.start_ms/1000+'–'+job.end_ms/1000+' s')
-    if(job.not_before_ms)plan.push('Scheduled for '+new Date(job.not_before_ms).toLocaleString())
-    if(job.status==='queued' && job.earlier>0)plan.push('Your earlier jobs in this session: '+job.earlier)
-    if(job.phase)plan.push(job.phase+' · attempt '+job.attempts)
-    if(job.started_ms && job.status==='running')plan.push('Started '+new Date(job.started_ms).toLocaleTimeString())
-    if(job.estimate_seconds)plan.push('Estimated processing time '+speechTime(job.estimate_seconds*1000))
+    if(job.not_before_ms)plan.push(tr('Scheduled for {time}').replace('{time}',new Date(job.not_before_ms).toLocaleString(language)))
+    if(job.status==='queued' && job.earlier>0)plan.push(tr('Earlier jobs in this session')+' · '+job.earlier)
+    if(job.phase)plan.push(jobLabel(job.phase)+' · '+tr('Attempt {count}').replace('{count}',job.attempts))
+    if(job.started_ms && job.status==='running')plan.push(tr('Started {time}').replace('{time}',new Date(job.started_ms).toLocaleTimeString(language)))
+    if(job.estimate_seconds)plan.push(tr('Estimated processing time')+' · '+speechTime(job.estimate_seconds*1000))
     if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
-    if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
+    if(job.version!==version)card.append(el('p',tr('This result belongs to an earlier transcript revision.'),'muted'))
     if(job.status==='completed')fullResult(card,path,job)
     if(job.has_speech)timedReview(card,path,job,history)
     if(review)card.append(link(tr('Review in editor'),review))
     const running=['queued','running'].includes(job.status)
     const control=action=>async()=>{
-        const messages={cancel:'Cancel this job? The worker may have received its input already.',
-            retry:'Queue this job now with its original recording and settings?',
-            remove:'Remove this job and its result?'}
+        const messages={cancel:tr('Cancel this job? The worker may have received its input already.'),
+            retry:tr('Queue this job now with its original recording and settings?'),
+            remove:tr('Remove this job and its result?')}
         if(!confirm(messages[action]))return
         const url=path+'/jobs/'+job.id
         if(action==='remove')await request(url,'DELETE')
@@ -1359,8 +1402,11 @@ function jobCard(path,version,job,history,update,review){
         await update()
     }
     if(editor() && job.version===version && job.upload_id && ['cancelled','failed'].includes(job.status))
-        card.append(button('Retry now',control('retry')))
+        card.append(button(tr('Retry now'),control('retry')))
     card.append(running?button(tr('Cancel'),control('cancel')):button(tr('Remove'),control('remove')))
+    for(const action of card.children){
+        if(action.tagName==='BUTTON'||action.tagName==='A')action.setAttribute('aria-describedby',heading.id)
+    }
     return card
 }
 async function leaveCampaign(cid,name){

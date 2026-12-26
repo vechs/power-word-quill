@@ -45,3 +45,13 @@ test('translate form labels and accessible names only, never campaign content',(
         assert.equal(tr('Not in the small bundle'),'Not in the small bundle')
     }
 })
+
+test('localised labels retain all formatting placeholders',()=>{
+    const variables=text=>text.match(/{\w+}/g)?.sort()??[]
+    for(const [code,labels] of Object.entries(messages)){
+        for(const [key,label] of Object.entries(labels)){
+            assert.ok(label.trim(),code+' blank '+key)
+            assert.deepEqual(variables(label),variables(key),code+' placeholders in '+key)
+        }
+    }
+})

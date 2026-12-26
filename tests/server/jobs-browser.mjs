@@ -25,8 +25,12 @@ async function probe(){
     const tracks=[{track:'speaker',upload_id:speech.upload_id}]
     const body='<b>Untrusted text</b>'
     const path=sessionPath()
-    let history=[speech],refuse=false,wait,reads=0
-    request=async(url,method='GET')=>{
+    let history=[speech],refuse=false,wait,reads=0,submission
+    request=async(url,method='GET',payload)=>{
+        if(url===path+'/jobs' && method==='POST' && !submission){
+            submission=payload
+            return
+        }
         check(method==='GET','Unexpected write')
         if(url===root()+'/catalog?view=true')return {sessions:[structuredClone(published)]}
         if(url===path+'?view=true' && tab==='Transcript')return {lines:[]}
@@ -53,18 +57,27 @@ async function probe(){
     const review=card.querySelector('a')
     check(review.hash==='#review='+speech.id && new URL(review.href).searchParams.get('session')===session,'Review link identity')
     check(review.textContent===tr('Review in editor'),'Review link label')
+    const heading=card.querySelector('h2')
+    check(heading.id===card.getAttribute('aria-labelledby') && review.getAttribute('aria-describedby')===heading.id,'Job label')
+    check(heading.textContent.includes(tr('Completed')) && heading.textContent.includes(tr('Speaker audio')),'Track or state')
+    check(!heading.textContent.includes('{version}'),'Revision placeholder')
     const full=card.querySelector('details')
+    check(full.querySelector('summary').textContent===tr('Full text'),'Result disclosure label')
     const toggle=card.querySelector('.primary')
     full.open=true
     await until(()=>full.textContent.endsWith(body),'full result')
     check(!full.querySelector('b'),'Interpreted result as markup')
+    check(toggle.textContent===tr('Review segments'),'Review label')
     await toggle.onclick()
+    check(toggle.textContent===tr('Close review') && $(toggle.getAttribute('aria-controls'))===query('section.speech-review'),'Review toggle')
+    check(card.scrollWidth<=card.clientWidth+1,'Overflow at phone width')
     const next=Array.from(card.querySelectorAll('button')).find(node=>node.textContent===tr('Next'))
     await next.onclick()
     const row=card.querySelector('.speech-segment')
     check(row.textContent.endsWith('Passage 15'),'Wrong page')
     const audio=playing=card.querySelector('audio')
     const stamp=row.querySelector('button')
+    check(stamp.getAttribute('aria-label')===tr('Play from {time}').replace('{time}','00:00:15'),'Playback label')
     stamp.focus()
     history=[unrelated,speech]
     await refresh()
@@ -75,6 +88,22 @@ async function probe(){
     unrelated.status='running'
     await refresh()
     check(row.isConnected && playing===audio && reads===2,'Progress update interrupted review')
+    const submit=query('button.primary')
+    check(submit.textContent===tr('Submit a job'),'Missing job control')
+    await submit.onclick()
+    const [task,track,model,hardware]=$('draft').querySelectorAll('select')
+    check(track.selectedOptions[0].text===tr('Speaker audio') && track.value==='speaker','Localised track ID')
+    check($('heading').textContent===tr('Send to a registered worker') && task.labels[0].textContent.startsWith(tr('Task')),'Job form')
+    task.value='llm'
+    task.onchange()
+    check(model.disabled && track.disabled && hardware.disabled,'Hidden job fields still enabled')
+    task.value='rewhisper'
+    task.onchange()
+    model.value='turbo'
+    hardware.value='gpu'
+    await $('draft').onsubmit({preventDefault(){}})
+    check(submission.kind==='rewhisper' && submission.model==='turbo' && submission.track==='speaker' &&
+        submission.upload_id===speech.upload_id && submission.compute==='gpu' && submission.version===3,'Changed wire values')
     wait=true
     const older=$('view').firstElementChild.refreshJobs()
     const finish=wait
@@ -97,4 +126,6 @@ async function probe(){
     check(tab!=='Jobs' && !query('.speech-review'),'Kept revoked Jobs tab')
 }
 
-await checkBrowser('Jobs',probe,{editor:true,options:['--window-size=390,740']})
+const languages=process.argv.includes('--locales')?['en','de','fr','es','ja','ko','zh-CN']:['en']
+for(const locale of languages)
+    await checkBrowser('Jobs '+locale,probe,{locale,editor:true,options:['--window-size=390,740']})

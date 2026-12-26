@@ -148,7 +148,7 @@ Set `PWQ_WHISPER_CLI` or `PWQ_FFMPEG` for executable paths outside `PATH`. Rewhi
 
 ## Submit and review jobs
 
-In the browser open the session and choose **Jobs → Submit a job**. To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
+In the browser open the session and choose **Jobs → Submit a job**. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language. To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
 
 ```json
 {"kind":"whisper","track":"microphone"}
