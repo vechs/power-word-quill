@@ -25,6 +25,14 @@ Any future prototype should carry audio over Wi-Fi and reserve Bluetooth Low Ene
 
 Below the map, check **Calibrated** for progress and the next step. The numbers refer to seats on the map. Assign one current speaker per seat. Leave at least 10 cm between each seat and the microphone, and at least 12° between directions. If measured directions still sound too close, check that each person spoke alone from the correct seat. Try a wider angle and recalibrate. You can save an incomplete plan. Reconnect a missing array or choose another input before calibrating or starting.
 
+## Check the microphone channels
+
+Click **Calibrate** on one seat and speak steadily from that position. Progress counts audio received from the array. Click **Cancel** to discard the check. Cancellation or an interrupted connection leaves the previous calibration in place. A complete check that cannot establish a direction clears that seat’s calibration. **Undo** restores the previous one.
+
+The latest check shows **USB peaks (dBFS)** below the seat. Each number from 3 through 6 identifies a raw USB channel. Levels closer to 0 are louder. A warning means at least one sample reached the clipping threshold. Lower the input level and retry. If a channel reads −∞ it received digital silence. If all four inputs are identical, check the firmware mode and disable input remixing. Matching peak readings alone need not indicate duplicated audio.
+
+If the direction changed between the two halves, sit still and have others stay quiet for all three seconds. For an unclear direction, check for echoes or obstructions, then adjust the seat or array and recalibrate. The result is temporary. Another check, plan edit or closing the editor clears the feedback.
+
 ## What calibration saves
 
 Calibration keeps relative arrival times and signal level. It discards the sound-check audio and does not train on voices. The live beam follows confident directions. Unknown voices may appear as **Microphone**. Two simultaneous directions can trigger a recording health marker and a Review Queue entry. For a missed or misattributed voice, assign the intended speaker to the entry and run **Rewhisper**. It attenuates the other direction only for detected overlap. The original playback audio stays intact. Similar directions, three or more voices and reverberation can defeat separation.

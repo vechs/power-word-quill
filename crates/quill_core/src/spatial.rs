@@ -1,4 +1,6 @@
 //! Spatial cues only. No speaker embeddings or enrollment audio.
+mod calibration;
+pub use calibration::{CalibrationIssue, CalibrationReport};
 pub mod placement;
 mod room;
 pub use room::{Room, SizeError};
@@ -154,77 +156,6 @@ fn spectrum(fft: &dyn Fft<f32>, raw: &Frame) -> Spectrum {
         fft.process(&mut channel);
         channel
     })
-}
-
-impl Calibration {
-    fn valid(self) -> bool {
-        (0.00005..0.95).contains(&self.rms)
-            && self.delay[0] == 0.
-            && self.delay.iter().all(|d| d.abs() <= 5.)
-            && distance(self.delay, [0.; 4]) > 0.35
-    }
-
-    /// Estimate time differences from two independent halves of a solo sound check.
-    /// Reject silence, duplicate channels, weak coherence and moving sources.
-    pub fn measure(frames: &[Frame]) -> Option<Self> {
-        if frames.len() < 20 {
-            return None;
-        }
-        let fft = FftPlanner::new().plan_fft_forward(N);
-        let half = |frames: &[Frame]| {
-            let mut cross = [[C::default(); N]; 4];
-            let mut levels = Vec::new();
-            for frame in frames {
-                let rms = (frame.iter().map(|x| x[0] * x[0]).sum::<f32>() / N as f32).sqrt();
-                if rms < 0.00005 || frame.iter().flatten().any(|x| x.abs() >= 0.999) {
-                    continue;
-                }
-                let x = spectrum(fft.as_ref(), frame);
-                levels.push(rms);
-                for m in 1..4 {
-                    for k in BAND {
-                        let z = x[m][k] * x[0][k].conj();
-                        cross[m][k] += z / (z.norm() + rms * rms * 2.);
-                    }
-                }
-            }
-            if levels.len() < 8 {
-                return None;
-            }
-            levels.sort_by(f32::total_cmp);
-            let mut delay = [0.; 4];
-            for m in 1..4 {
-                let weight = BAND.map(|k| cross[m][k].norm()).sum::<f32>();
-                if weight < levels.len() as f32 * 2. {
-                    return None;
-                }
-                let (d, score) = (-50..=50)
-                    .map(|i| {
-                        let d = i as f32 / 10.;
-                        (
-                            d,
-                            BAND.map(|k| (cross[m][k] * rotation(k, d)).re).sum::<f32>() / weight,
-                        )
-                    })
-                    .max_by(|a, b| a.1.total_cmp(&b.1))?;
-                if score < 0.74 {
-                    return None;
-                }
-                delay[m] = d;
-            }
-            let result = Self {
-                delay,
-                rms: levels[levels.len() * 3 / 4],
-            };
-            result.valid().then_some(result)
-        };
-        let (first, last) = frames.split_at(frames.len() / 2);
-        let (a, b) = (half(first)?, half(last)?);
-        (distance(a.delay, b.delay) < 0.7).then(|| Self {
-            delay: std::array::from_fn(|i| (a.delay[i] + b.delay[i]) / 2.),
-            rms: (a.rms + b.rms) / 2.,
-        })
-    }
 }
 
 struct Beam {
@@ -554,6 +485,41 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn solo_check_distinguishes_raw_routing_clipping_motion_and_silence() {
+        let mut frames: Vec<_> = (0..150).map(|f| voice(0, f)).collect();
+        let report = CalibrationReport::analyse(&frames);
+        assert!(report.outcome.is_ok());
+        assert_eq!(report.outcome.ok(), Calibration::measure(&frames));
+        assert!(report
+            .peaks
+            .iter()
+            .all(|&peak| (0.01..0.15).contains(&peak)));
+        assert_eq!(report.clipped_frames, 0);
+        for (f, frame) in frames.iter_mut().enumerate().skip(75) {
+            *frame = voice(1, f);
+        }
+        let issue = |frames: &[Frame]| CalibrationReport::analyse(frames).outcome;
+        assert_eq!(issue(&frames), Err(CalibrationIssue::Moved));
+        frames[75..].fill([[0.; 4]; N]);
+        assert_eq!(issue(&frames), Err(CalibrationIssue::Insufficient));
+        for frame in &mut frames[..75] {
+            frame[0][2] = -1.;
+        }
+        let clipped = CalibrationReport::analyse(&frames);
+        assert_eq!(clipped.clipped_frames, 75);
+        assert_eq!(clipped.peaks[2], 1.);
+        assert_eq!(clipped.outcome, Err(CalibrationIssue::Insufficient));
+        for row in frames.iter_mut().flatten() {
+            row[2] = 0.;
+        }
+        assert_eq!(issue(&frames), Err(CalibrationIssue::Silent(5)));
+        for row in frames.iter_mut().flatten() {
+            *row = [row[0]; 4];
+        }
+        assert_eq!(issue(&frames), Err(CalibrationIssue::Duplicated));
     }
 
     #[test]

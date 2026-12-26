@@ -1,3 +1,4 @@
+mod check;
 mod dimensions;
 mod heat;
 mod setup;
@@ -5,7 +6,6 @@ mod view;
 use super::*;
 use gpui::{Bounds, PathBuilder, Pixels, point};
 use quill_core::spatial::{Layout, Seat};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 const CENTER: [f32; 2] = [300., 150.];
 
@@ -35,15 +35,8 @@ pub(super) struct Editor {
     redo: Vec<Snapshot>,
     heat: heat::Heat,
     cursor: Option<[f32; 2]>,
-    checking: Option<Arc<AtomicBool>>,
-}
-
-impl Drop for Editor {
-    fn drop(&mut self) {
-        if let Some(check) = &self.checking {
-            check.store(true, Ordering::Release);
-        }
-    }
+    checking: Option<check::Pending>,
+    latest: Option<check::Latest>,
 }
 
 fn preset(index: usize) -> Vec<[f32; 2]> {
@@ -87,6 +80,7 @@ impl Editor {
         }
         self.undo.push(before);
         self.redo.clear();
+        self.latest = None;
         self.heat.invalidate();
     }
 
@@ -111,6 +105,7 @@ impl Editor {
                 layout: std::mem::replace(&mut self.layout, layout),
                 tool: self.tool,
             });
+            self.latest = None;
             self.heat.invalidate();
             self.cursor = None;
             self.tool = tool;
@@ -494,6 +489,7 @@ impl Desktop {
             tool: Tool::Add,
             cursor: None,
             checking: None,
+            latest: None,
             heat: Default::default(),
             view: Default::default(),
             units: dimensions::Units(self.settings.imperial_units),
@@ -536,61 +532,6 @@ impl Desktop {
         if start {
             self.begin_recording(true, Some(layout), cx);
         }
-        cx.notify();
-    }
-
-    fn sound_check(&mut self, i: usize, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
-        if !self.permissions.allows_microphone() {
-            self.recheck_permissions(cx);
-            return;
-        }
-        let Some(Dialog::Room(editor)) = &mut self.dialog else {
-            return;
-        };
-        if editor.checking.is_some() || self.live.is_some() {
-            return;
-        }
-        let device = editor.layout.device.clone();
-        if let Some(issue) = editor.input_issue(self.devices.as_ref(), self.device_error.is_some())
-        {
-            self.error = Some(issue.into());
-            cx.notify();
-            return;
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        editor.checking = Some(Arc::clone(&cancel));
-        self.error = None;
-        self.pause_playback();
-        let runtime = self.runtime.clone();
-        cx.spawn(async move |this, cx| {
-            let token = Arc::clone(&cancel);
-            let result = runtime
-                .spawn_blocking(move || media::calibrate(&device, &token))
-                .await
-                .ok()
-                .flatten();
-            let _ = this.update(cx, |view, cx| {
-                let dialog = match view.dialog.as_mut() {
-                    Some(Dialog::Shortcuts(guide)) => guide.parent.as_deref_mut(),
-                    other => other,
-                };
-                if let Some(Dialog::Room(editor)) = dialog
-                    && editor.checking.as_ref().is_some_and(|a| Arc::ptr_eq(a, &cancel))
-                {
-                    editor.checking = None;
-                    let before = editor.snapshot();
-                    editor.layout.seats[i].calibration = result;
-                    editor.remember(before);
-                    if result.is_none() {
-                        view.error = Some(
-                            tr("No clear direction. Check the six-channel input and speak alone for three seconds.").into(),
-                        );
-                    }
-                    cx.notify();
-                }
-            });
-        }).detach();
         cx.notify();
     }
 
@@ -771,57 +712,49 @@ impl Desktop {
             } else {
                 s.speaker.clone()
             };
-            form = form.child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .items_center()
-                    .child(label((i + 1).to_string()).w(px(24.)))
-                    .child(self.picker(
-                        Menu::Seat(i),
-                        picker_button(("seat", i), speaker).flex_1(),
-                        cx,
-                    ))
-                    .child(
-                        button(("move-seat", i), tr("Move"))
-                            .when(e.tool == Tool::Move(i), |b| b.bg(color(SELECTED)))
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                if let Some(Dialog::Room(e)) = &mut v.dialog
-                                    && !busy
-                                {
-                                    e.heat.draft = None;
-                                    e.tool = Tool::Move(i);
-                                    cx.notify();
-                                }
-                            })),
-                    )
-                    .child(
-                        button(
-                            ("check-seat", i),
-                            if s.calibration.is_some() {
-                                tr("✓ Recalibrate")
-                            } else {
-                                tr("Calibrate")
-                            },
+            form = form
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .child(label((i + 1).to_string()).w(px(24.)))
+                        .child(self.picker(
+                            Menu::Seat(i),
+                            picker_button(("seat", i), speaker).flex_1(),
+                            cx,
+                        ))
+                        .child(
+                            button(("move-seat", i), tr("Move"))
+                                .when(e.tool == Tool::Move(i), |b| b.bg(color(SELECTED)))
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    if let Some(Dialog::Room(e)) = &mut v.dialog
+                                        && !busy
+                                    {
+                                        e.heat.draft = None;
+                                        e.tool = Tool::Move(i);
+                                        cx.notify();
+                                    }
+                                })),
                         )
-                        .on_click(cx.listener(move |v, _, _, cx| v.sound_check(i, cx))),
-                    )
-                    .child(
-                        button(("remove-seat", i), tr("Remove")).on_click(cx.listener(
-                            move |v, _, _, cx| {
-                                if let Some(Dialog::Room(e)) = &mut v.dialog
-                                    && !busy
-                                {
-                                    let before = e.snapshot();
-                                    e.layout.seats.remove(i);
-                                    e.remember(before);
-                                    e.tool = Tool::Add;
-                                    cx.notify();
-                                }
-                            },
-                        )),
-                    ),
-            );
+                        .child(e.check_button(i, cx))
+                        .child(
+                            button(("remove-seat", i), tr("Remove")).on_click(cx.listener(
+                                move |v, _, _, cx| {
+                                    if let Some(Dialog::Room(e)) = &mut v.dialog
+                                        && !busy
+                                    {
+                                        let before = e.snapshot();
+                                        e.layout.seats.remove(i);
+                                        e.remember(before);
+                                        e.tool = Tool::Add;
+                                        cx.notify();
+                                    }
+                                },
+                            )),
+                        ),
+                )
+                .children(e.check_feedback(i));
         }
         form.child(
             div().flex().child(
@@ -836,12 +769,13 @@ impl Desktop {
 mod tests {
     use super::*;
 
-    fn editor() -> Editor {
+    pub(super) fn editor() -> Editor {
         Editor {
             campaign: Uuid::new_v4(),
             tool: Tool::Draw,
             cursor: None,
             checking: None,
+            latest: None,
             heat: Default::default(),
             view: Default::default(),
             units: Default::default(),
@@ -974,11 +908,10 @@ mod tests {
         let saved = serde_json::to_string(&editor.layout).expect("layout");
         let loaded: Layout = serde_json::from_str(&saved).expect("read");
         assert_eq!(loaded.blocked, editor.layout.blocked);
-        let token = Arc::new(AtomicBool::new(false));
-        editor.checking = Some(Arc::clone(&token));
+        let token = editor.begin_check(0);
         editor.place([120., 100.]);
         assert_eq!(editor.layout.seats.len(), 2);
         drop(editor);
-        assert!(token.load(Ordering::Acquire));
+        assert!(token.cancelled());
     }
 }

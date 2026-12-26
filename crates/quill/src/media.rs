@@ -6,13 +6,14 @@ pub(crate) mod review_bench;
 pub(crate) mod sound_check;
 mod space;
 pub(crate) mod speakers;
+pub(crate) mod table_check;
 use crate::store::{self, Library, Line, Settings};
 use quill_core::{
     StorageResult,
     health::{Incident, Monitor},
     recording::{Input as Source, Recorder},
     rewhisper::{Clip, Review},
-    spatial::{Array, Calibration, Frame, Layout},
+    spatial::{Array, Frame, Layout},
     speech::{SpeechGate, SpeechPacket},
 };
 #[cfg(any(test, target_os = "linux"))]
@@ -963,25 +964,6 @@ fn array_frame(bytes: &[u8]) -> Box<Frame> {
     frame
 }
 
-pub fn calibrate(device: &str, cancel: &AtomicBool) -> Option<Calibration> {
-    let (send, recv) = mpsc::channel();
-    let input = AudioInput::open(Source::Array, Some(device), send, None).ok()?;
-    let deadline = Instant::now() + Duration::from_secs(8);
-    let mut frames = Vec::with_capacity(150);
-    while frames.len() < 150 {
-        if Instant::now() >= deadline || cancel.load(Ordering::Acquire) {
-            return None;
-        }
-        match recv.recv_timeout(Duration::from_millis(80)) {
-            Ok(block) => frames.push(*block.raw?),
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
-        }
-    }
-    drop(input);
-    Calibration::measure(&frames)
-}
-
 fn wait_for_inputs(
     ready: &mpsc::Receiver<Source>,
     mut need_discord: bool,
@@ -1910,6 +1892,7 @@ mod tests {
     #[test]
     #[ignore = "Requires the recorded fixture prepared by tests/microphone/check.sh"]
     fn recorded_microphone_pipeline() -> StorageResult<()> {
+        use quill_core::spatial::Calibration;
         use quill_core::whisper::{Acceleration, Whisper};
         let input = std::fs::read(std::env::var("PWQ_FIXTURE_PCM")?)?;
         assert!(!input.is_empty() && input.len() % 4 == 0);

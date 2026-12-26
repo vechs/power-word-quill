@@ -69,6 +69,7 @@ impl Desktop {
                                     v.device_error = Some(error);
                                 }
                             }
+                            v.check_table_connection();
                             cx.notify();
                         })
                         .is_err()
