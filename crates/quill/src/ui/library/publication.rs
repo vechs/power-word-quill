@@ -4,7 +4,7 @@ use super::*;
 use view::{row, stack};
 
 /// An acknowledgement applies only to one exact revision and set of readers.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct AudienceChange {
     id: Uuid,
     author: Uuid,
@@ -34,6 +34,26 @@ impl Material {
 }
 
 impl Material {
+    pub(super) fn can_separate(&self, data: &Snapshot) -> bool {
+        self.author == Some(data.user)
+            && data.may_edit(self)
+            && self.visibility != Audience::Private
+            && data
+                .items
+                .iter()
+                .any(|v| v.id == self.id && v.visibility != Audience::Private)
+    }
+
+    /// Start from a clean private record, never a clone of server-only metadata.
+    pub(super) fn separate_draft(
+        &self,
+        data: &Snapshot,
+        expected: &AudienceChange,
+    ) -> Option<Self> {
+        (self.can_separate(data) && self.audience_change(data).as_ref() == Some(expected))
+            .then(|| Self::new(self.kind, self.title.clone(), self.text.clone()))
+    }
+
     pub(super) fn changes_from(&self, saved: &Self) -> Vec<&'static str> {
         let mut fields = vec![];
         if self.title != saved.title {
@@ -219,6 +239,49 @@ mod tests {
         assert!(item.audience_change(&data) != confirmation);
         item.author = None;
         assert!(item.audience_change(&data).is_none());
+    }
+
+    #[test]
+    fn separate_drafts_keep_the_original_thread_and_leave_metadata_behind()
+    -> Result<(), &'static str> {
+        let author = Uuid::new_v4();
+        let mut saved = Material::new(Kind::Handout, "Letter".into(), "Draft".into());
+        saved.author = Some(author);
+        saved.version = 2;
+        saved.visibility = Audience::Selected;
+        saved.recipients.push(Uuid::new_v4());
+        saved.unread = 1;
+        saved.has_image = true;
+        saved.tags.push("Hidden".into());
+        saved.related.push(Uuid::new_v4());
+        saved.secrets.push(SecretBlock {
+            id: Uuid::new_v4(),
+            text: "Secret".into(),
+            revealed: true,
+        });
+        let mut proposal = saved.clone();
+        proposal.set_audience(Audience::Campaign);
+        let mut data = Snapshot::for_test(author, "gm", vec![saved]);
+        let change = proposal
+            .audience_change(&data)
+            .ok_or("no audience change")?;
+        let draft = proposal.separate_draft(&data, &change).ok_or("no draft")?;
+        assert!(draft.id != proposal.id && draft.author.is_none());
+        assert!(draft.kind == Kind::Handout && draft.visibility == Audience::Private);
+        assert!(draft.text == "Draft" && draft.title == "Letter");
+        assert!(draft.secrets.is_empty() && draft.tags.is_empty() && draft.related.is_empty());
+        assert!(!draft.has_image && draft.unread == 0 && draft.recipients.is_empty());
+        assert_eq!(data.items[0].unread, 1);
+        proposal.set_audience(Audience::Private);
+        let stop = proposal.audience_change(&data).ok_or("no revocation")?;
+        assert!(proposal.separate_draft(&data, &stop).is_none());
+        proposal.set_audience(Audience::Campaign);
+        data.user = Uuid::new_v4();
+        assert!(proposal.separate_draft(&data, &change).is_none());
+        data.user = author;
+        data.items[0].version += 1;
+        assert!(proposal.separate_draft(&data, &change).is_none());
+        Ok(())
     }
 
     #[test]

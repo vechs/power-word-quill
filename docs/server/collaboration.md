@@ -152,6 +152,12 @@ Use **Unread** to filter the notebook. Select an entry, then choose a numbered c
 
 These alerts appear in the browser and desktop app. No emails or device notifications are sent. Changing the audience clears follows and alerts along with the thread. Role and membership changes also clear the affected member’s subscriptions and alerts.
 
+### Keep the original discussion
+
+To prepare a different version for new readers, open your published entry on desktop, choose **Share** and change the audience. Choose **Start a separate draft** before saving. This opens a private editor with the proposed title and body. Give the draft a distinct name and check the wording, including any links typed into the body. Save it, then share it separately and select its readers. The new entry starts without attachments, citations, secret blocks, tags or a discussion.
+
+The original stays available to its existing audience with its comments and reactions intact. Use **Stop sharing** on the original if you need to withdraw access. When already editing a server entry, return to the editor and use **Save private copy** to preserve your edits.
+
 !!! warning "Changing readers clears the discussion"
 
     Changing the audience or the set of selected recipients clears all comments and reactions on that copy. On desktop, review the names and select **Confirm and clear discussion** after **Save to server**. Choose **Back** to cancel. This also applies when you stop sharing with others. Editing only the text keeps the discussion. If the server copy changes while you are writing, refresh and check the recipients before posting again.

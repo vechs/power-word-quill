@@ -2144,5 +2144,7 @@
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.",
   "Keep these details": "Keep these details",
   "Stage update": "Stage update",
-  "Prepare draft": "Prepare draft"
+  "Prepare draft": "Prepare draft",
+  "Start a separate draft": "Start a separate draft",
+  "Keep the original readers and discussion by starting a private draft with just the title and text.": "Keep the original readers and discussion by starting a private draft with just the title and text."
 }

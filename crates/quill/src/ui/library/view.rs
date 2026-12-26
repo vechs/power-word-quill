@@ -1248,6 +1248,23 @@ impl Desktop {
                 .text_color(color(DANGER)),
             );
         }
+        if let Some(expected) = change.clone()
+            && item.can_separate(data)
+            && self.materials.edit.is_none()
+            && !remote.busy
+        {
+            page = page
+                .child(label(tr("Keep the original readers and discussion by starting a private draft with just the title and text.")).whitespace_normal())
+                .child(button("separate-draft", tr("Start a separate draft")).on_click(cx.listener(move |app, _, _, cx| {
+                    let m = &app.materials;
+                    if m.edit.is_some() || m.busy() { return; }
+                    if let Some(draft) = m.share.as_ref().zip(m.server())
+                        .and_then(|(item, data)| item.separate_draft(data, &expected))
+                    {
+                        app.edit_material(draft, cx);
+                    }
+                })));
+        }
         let save = if confirming {
             tr("Confirm and clear discussion")
         } else {

@@ -2144,5 +2144,7 @@
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "Prüfe diese Seite auf Links, E-Mail-Adressen, Dateipfade oder Zugangsdaten. Entferne private Angaben vor dem Teilen.",
   "Keep these details": "Diese Angaben beibehalten",
   "Stage update": "Änderung vormerken",
-  "Prepare draft": "Entwurf vorbereiten"
+  "Prepare draft": "Entwurf vorbereiten",
+  "Start a separate draft": "Separaten Entwurf erstellen",
+  "Keep the original readers and discussion by starting a private draft with just the title and text.": "Ein privater Entwurf nur mit Titel und Text erhält den bisherigen Leserkreis und die Diskussion im Original."
 }

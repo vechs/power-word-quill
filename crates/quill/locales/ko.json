@@ -2144,5 +2144,7 @@
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "이 페이지의 링크, 이메일 주소, 파일 경로 및 인증 정보를 확인하세요. 공유하기 전에 개인 정보를 삭제하세요.",
   "Keep these details": "이 정보 유지",
   "Stage update": "업데이트 준비",
-  "Prepare draft": "초안 준비"
+  "Prepare draft": "초안 준비",
+  "Start a separate draft": "별도 초안 만들기",
+  "Keep the original readers and discussion by starting a private draft with just the title and text.": "제목과 본문만 담은 비공개 초안을 만들어 원본의 독자와 토론을 유지하세요."
 }
