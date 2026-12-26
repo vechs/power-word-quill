@@ -27,7 +27,8 @@ def synthetic(folder, session, count, *, public=False):
     sid = uid(10_000_000 + session)
     package = folder / (sid.upper() + ".session")
     package.mkdir()
-    start = 700_000_000 + session * 604_800
+    # Keep all 200 sessions in the past so scheduled publication can drain.
+    start = 600_000_000 + session * 604_800
     first = 1_000_000 + session * count
     path = package / "feed-journal.jsonl"
     feed_path = folder.parent / (sid.upper() + ".jsonl")
