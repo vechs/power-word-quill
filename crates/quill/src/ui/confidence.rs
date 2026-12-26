@@ -61,7 +61,27 @@ fn uncertain(text: &str, words: &[Word]) -> Vec<Span> {
 pub(super) fn score(value: Option<f32>) -> String {
     value.map_or_else(
         || tr("No word scores").into(),
-        |p| format!("Whisper {:.0}%", p * 100.),
+        |p| {
+            let percent = p * 100.;
+            if p < timing::UNCERTAIN && percent.round() >= timing::UNCERTAIN * 100. {
+                "Whisper <65%".into()
+            } else {
+                format!("Whisper {percent:.0}%")
+            }
+        },
+    )
+}
+
+fn breakdown(words: &[Word]) -> String {
+    let scored = words.iter().filter(|w| !w.corrected).count();
+    let low = words
+        .iter()
+        .filter(|w| !w.corrected && w.confidence < timing::UNCERTAIN)
+        .count();
+    let corrected = words.len() - scored;
+    crate::i18n::tr_format!(
+        "Scored words {scored} · Below 65% {low} · Corrected {corrected}",
+        [scored, low, corrected]
     )
 }
 
@@ -74,7 +94,7 @@ fn help(span: &Span) -> String {
     format!(
         "{} · {} {hint}",
         score(Some(span.confidence)),
-        tr("Low transcription confidence")
+        tr("The decoder scored this word below 65%.")
     )
 }
 
@@ -191,19 +211,35 @@ impl Desktop {
                 .any(|s| s.eq_ignore_ascii_case(&line.speaker))
         });
         let mut evidence = vec![score(line.confidence())];
+        let words = self.displayed_words(line);
+        if !words.is_empty() {
+            evidence.push(breakdown(words));
+        }
+        if line.confidence().is_some() {
+            evidence.push(tr("Whisper averages unedited words. Speaker, actor and reference evidence is separate.").into());
+        }
         let speaker = if known {
             tr("Speaker matches roster")
-        } else if line.speaker == "You" {
+        } else if line.speaker == "You" && line.source.eq_ignore_ascii_case("microphone") {
             tr("Microphone")
         } else {
             tr("Speaker unverified")
         };
         evidence.push(speaker.into());
         if let Some(durations) = &line.speaker_durations_ms
-            && durations.len() > 1
+            && !durations.is_empty()
         {
-            evidence.push(tr("Multiple speakers detected").into());
-            for (who, ms) in durations.iter().take(5) {
+            if durations.len() > 1 {
+                if line.source.eq_ignore_ascii_case("microphone") {
+                    evidence.push(tr("Overlapping table speech").into());
+                } else {
+                    evidence.push(tr("Multiple speakers detected").into());
+                    evidence.push(tr("Activity duration can include a rapid exchange.").into());
+                }
+            }
+            let mut ranked = durations.iter().collect::<Vec<_>>();
+            ranked.sort_by_key(|&(_, ms)| std::cmp::Reverse(*ms));
+            for (who, ms) in ranked.into_iter().take(5) {
                 evidence.push(format!("{} · {:.1} s", who, *ms as f64 / 1000.));
             }
         }
@@ -211,6 +247,15 @@ impl Desktop {
             None => tr("No actor"),
             Some(a) if roster.and_then(|c| c.default_actors.get(&line.speaker)) == Some(a) => {
                 tr("Matches default actor")
+            }
+            Some(a)
+                if self
+                    .cast
+                    .as_ref()
+                    .and_then(|c| c.stages.get(&line.session))
+                    .is_some_and(|cast| cast.contains(a)) =>
+            {
+                tr("Actor in this session’s cast")
             }
             Some(a) if self.cast.as_ref().is_some_and(|c| c.actors.contains(a)) => {
                 tr("Actor in campaign")
@@ -519,6 +564,22 @@ mod tests {
             alternatives: vec!["Harbour".into()],
             corrected: false,
         }
+    }
+
+    #[test]
+    fn explain_threshold_without_rounding_low_words_up_or_counting_edits() {
+        let mut words = [
+            heard("Blue", 0.6499),
+            heard("water", timing::UNCERTAIN),
+            heard("today.", 0.2),
+        ];
+        words[2].corrected = true;
+        assert_eq!(score(Some(0.6499)), "Whisper <65%");
+        assert_eq!(score(Some(timing::UNCERTAIN)), "Whisper 65%");
+        assert_eq!(
+            breakdown(&words),
+            "Scored words 2 · Below 65% 1 · Corrected 1"
+        );
     }
 
     #[test]

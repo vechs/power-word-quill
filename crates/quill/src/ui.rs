@@ -2735,7 +2735,13 @@ impl Desktop {
                                     store::day_label(line.time),
                                     store::clock(line.time)
                                 )))
-                                .child(label(confidence::score(finding.confidence)))
+                                .map(|row| {
+                                    if self.settings.show_confidence {
+                                        row.child(self.confidence_badge(line, 0))
+                                    } else {
+                                        row.child(label(confidence::score(finding.confidence)))
+                                    }
+                                })
                                 .child(
                                     tool_button(
                                         SharedString::from(format!("review-edit-{id}")),
