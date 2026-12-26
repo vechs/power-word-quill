@@ -136,7 +136,7 @@ The window defaults to zero for a single host. Valid values are 0 to 120 seconds
 
 ### Health probes and monitoring
 
-Use `GET /health` for liveness. Direct new requests to a replica only when `GET /ready` returns HTTP 204. A 503 means the change listener is disconnected or the database pool could not supply a writable connection within two seconds. Configure the balancer to allow at least three seconds for a probe. Readiness does not test S3, inference workers or sign-in providers. Monitor those independently.
+Use `GET /health` for liveness. Direct new requests to a replica only when `GET /ready` returns HTTP 204. A 503 means the change listener is disconnected or the database pool could not supply a writable connection within two seconds. Configure the balancer to allow at least three seconds for a probe. By default readiness excludes S3. Enable the [shared recording store check](media.md#bind-a-shared-recording-store) to require the expected S3 bucket as well. Monitor inference workers and sign-in providers independently.
 
 `PWQ_DB_MAX_CONNECTIONS` sets the per-process limit from 4 to 256. Size the combined budget for peak replica count and rolling upgrades. PWQ checks that a connection still goes to a writer before reusing it.
 
@@ -149,6 +149,7 @@ To enable a private Prometheus endpoint, set `PWQ_METRICS_LISTEN=127.0.0.1:8701`
 | `pwq_db_connections`, `pwq_db_idle_connections` | Pool size and spare capacity per replica |
 | `pwq_event_subscriptions` | WebSocket subscriptions on this replica |
 | `pwq_http_responses_total` | Response counts by HTTP status class, including probes |
+| `pwq_media_probe_enabled`, `pwq_media_probe_up`, `pwq_media_probe_failures_total` | Alert when enabled and down, or when the expected S3 marker cannot be verified |
 | `pwq_media_chunks_total` | Attempted reads or writes of recording chunks |
 | `pwq_media_failures_total` | Failed reads, writes or background purge passes |
 

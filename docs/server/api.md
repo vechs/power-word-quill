@@ -19,6 +19,9 @@ python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/media.py
 python3 tests/server/consistency.py
+python3 tests/server/shared_media.py  # Requires curl with AWS SigV4 support
+# Optional integration on a machine with an installed MinIO binary
+python3 tests/server/shared_media.py --minio
 python3 tests/server/recovery.py  # Requires pg_dump and pg_restore
 python3 tests/server/upgrade.py  # Interrupt startup and retry on two replicas
 python3 tests/server/deployment.py  # Requires PyYAML

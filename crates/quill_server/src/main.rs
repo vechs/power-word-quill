@@ -174,6 +174,7 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         (17, include_str!("../migrations/0017_discussion_alerts.sql")),
         (18, include_str!("../migrations/0018_campaign_access.sql")),
         (19, include_str!("../migrations/0019_invitation_scope.sql")),
+        (20, include_str!("../migrations/0020_media_probe.sql")),
     ] {
         if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(version)
@@ -205,10 +206,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if arg == "--reset-password" && env::args().len() == 3 {
             return auth::recover(&pool, &env::args().nth(2).ok_or("Specify the username")?).await;
         }
+        if arg == "--init-media-probe" && env::args().len() == 2 {
+            media::configure().map_err(|e| e.1)?;
+            migrate(&pool).await?;
+            media::probe::initialize(&pool).await.map_err(|_|"Shared media check failed. Verify the original S3 bucket, its permissions and the database backup.")?;
+            println!("Shared media identity verified.");
+            return Ok(());
+        }
         if !matches!(arg.as_str(), "--audit-media" | "--clean-media") || env::args().len() != 2 {
-            return Err("Expected --audit-media, --clean-media, --reset-password USER or --set-recording-limit WORKSPACE BYTES".into());
+            return Err("Expected --init-media-probe, --audit-media, --clean-media, --reset-password USER or --set-recording-limit WORKSPACE BYTES".into());
         }
         media::configure().map_err(|e| e.1)?;
+        media::probe::configure(&pool, false)
+            .await
+            .map_err(|e| e.1)?;
         media::maintain(&pool, arg == "--clean-media")
             .await
             .map_err(|e| e.1)?;
@@ -218,6 +229,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     migrate(&pool).await?;
     auth::bootstrap(&pool).await.map_err(|e| e.1)?;
     media::configure().map_err(|e| e.1)?;
+    media::probe::configure(&pool, true)
+        .await
+        .map_err(|e| e.1)?;
     let metrics = Arc::new(operations::Metrics::default());
     media::schedule_purge(pool.clone(), Arc::clone(&metrics));
     let drain = operations::drain_delay(env::var("PWQ_DRAIN_SECONDS").ok().as_deref())?;

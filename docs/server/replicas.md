@@ -4,6 +4,8 @@ These deployments run PWQ Server and its optional inference worker. The [Foundry
 
 ## Prepare a shared service
 
+For a shared S3 deployment, [bind the recording store](media.md#bind-a-shared-recording-store) before starting replicas to catch regional bucket mismatches.
+
 All three examples use one PostgreSQL writer, a private S3-compatible bucket and one stable HTTPS origin. Users sign in once. For multiple regions, route that hostname to the nearest healthy proxy or ingress. Use the same release, sign-in providers, database, bucket and public origin in every region. Use TLS for cross-host traffic. Limit administrative access to the database and object store to trusted operators.
 
 1. Configure [replica routing and PostgreSQL failover](deploy.md#run-multiple-server-replicas). Reserve capacity for the rollout surge and draining replicas. Supply an external database and backups. Keep your application database role separate from the database administrator.

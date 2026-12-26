@@ -99,7 +99,7 @@ impl Metrics {
         Self::media_failure(&self.purge_failures, "purge");
     }
 
-    fn media_failure(counter: &AtomicU64, operation: &'static str) {
+    pub(crate) fn media_failure(counter: &AtomicU64, operation: &'static str) {
         let count = counter.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         // Sample on powers of two. A storage outage must not fill up logs.
         if count.is_power_of_two() {
@@ -154,6 +154,7 @@ impl Metrics {
 pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
     // Acquisition checks writability for both new and reused connections.
     if !*state.draining.borrow()
+        && crate::media::probe::ready()
         && state.metrics.listening.load(Ordering::Relaxed)
         && matches!(
             tokio::time::timeout(Duration::from_secs(2), state.pool.acquire()).await,
@@ -169,6 +170,14 @@ pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
 async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     let mut text = String::new();
     for (name, value) in [
+        (
+            "pwq_media_probe_enabled",
+            u64::from(crate::media::probe::enabled()),
+        ),
+        (
+            "pwq_media_probe_up",
+            u64::from(crate::media::probe::enabled() && crate::media::probe::ready()),
+        ),
         ("pwq_draining", u64::from(*state.draining.borrow())),
         ("pwq_db_connections", u64::from(state.pool.size())),
         ("pwq_db_idle_connections", state.pool.num_idle() as u64),
@@ -187,6 +196,12 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
         text,
         "# TYPE pwq_event_disconnects_total counter\npwq_event_disconnects_total {}",
         state.metrics.reconnects.load(Ordering::Relaxed)
+    )
+    .expect("format metrics");
+    writeln!(
+        text,
+        "# TYPE pwq_media_probe_failures_total counter\npwq_media_probe_failures_total {}",
+        crate::media::probe::failures()
     )
     .expect("format metrics");
     state.metrics.append_media(&mut text);

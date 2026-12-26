@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 mod jobs;
 mod maintenance;
+pub(crate) mod probe;
 pub(crate) mod quota;
 mod storage;
 pub(crate) use maintenance::{maintain, request_purge, schedule_purge};
@@ -223,6 +224,9 @@ async fn upload(
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<Json<Value>> {
+    if !probe::ready() {
+        return Err(unavailable());
+    }
     let expected = expected_track(&headers)?;
     let id: Uuid = header(&headers, "upload-id")?.parse().map_err(|_| bad())?;
     let mime = header(&headers, "content-type")?;

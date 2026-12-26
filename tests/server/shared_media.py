@@ -1,0 +1,164 @@
+"""Check shared media on two replicas. --minio uses a real, isolated local bucket."""
+from argparse import ArgumentParser
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import threading
+import time
+import urllib.request
+from urllib.parse import urlsplit
+
+from accounts import api
+from consistency import Bucket
+from media import database, server, uid
+from replicas import probe
+
+
+class Storage(Bucket):
+    def do_PUT(self):
+        if self.path in ["/synthetic", "/different"]:
+            self.answer()
+        else:
+            super().do_PUT()
+
+    def do_GET(self):
+        if 'list-type' in self.path or urlsplit(self.path).path in self.objects:
+            super().do_GET()
+        else:
+            self.answer(status=404)
+
+
+@contextmanager
+def fake(env):
+    with ThreadingHTTPServer(("127.0.0.1", 0), Storage) as storage:
+        threading.Thread(target=storage.serve_forever, daemon=True).start()
+        try:
+            yield "http://127.0.0.1:" + str(storage.server_port)
+        finally:
+            storage.shutdown()
+
+
+def wait(predicate):
+    end = time.monotonic() + 30
+    while not predicate():
+        assert time.monotonic() < end, "Health check timed out"
+        time.sleep(0.15)
+
+
+@contextmanager
+def minio(env):
+    root = Path(env["PWQ_MEDIA_DIR"]).parent
+    with socket.socket() as local:
+        local.bind(("127.0.0.1", 0))
+        address = "127.0.0.1:" + str(local.getsockname()[1])
+    options = {"PATH": env["PATH"], "HOME": str(root), "MINIO_BROWSER": "off",
+               "MINIO_ROOT_USER": env["AWS_ACCESS_KEY_ID"], "MINIO_ROOT_PASSWORD": env["AWS_SECRET_ACCESS_KEY"]}
+    with subprocess.Popen(["minio", "server", "--address", address, str(root / "s3")],
+                          env=options, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as service:
+        origin = "http://" + address
+
+        def online():
+            assert service.poll() is None, "Local MinIO stopped"
+            try:
+                return probe(origin + "/minio/health/live") in [200, 204]
+            except OSError:
+                return False
+        try:
+            wait(online)
+            yield origin
+        finally:
+            service.terminate()
+            service.wait(timeout=15)
+
+
+def exercise(env, origin):
+    env.update(AWS_ENDPOINT=origin, PWQ_METRICS_LISTEN="127.0.0.1:0")
+
+    def put(name, payload):
+        # The control client is independent of the Rust S3 client. Always
+        # use loopback, per-test credentials and an isolated bucket.
+        auth = env["AWS_ACCESS_KEY_ID"] + ":" + env["AWS_SECRET_ACCESS_KEY"]
+        data = Path(env["PWQ_MEDIA_DIR"]).parent / "payload"
+        data.write_bytes(payload)
+        subprocess.run(["curl", "-q", "--noproxy", "*", "--config", "-", "--fail", "--silent",
+                        "--aws-sigv4", "aws:amz:us-east-1:s3", "--upload-file", data,
+                        origin + "/" + name], input=f'user = "{auth}"\n', text=True,
+                       stdout=subprocess.DEVNULL, timeout=8, check=True)
+
+    for bucket in ["synthetic", "different"]:
+        put(bucket, b"")
+
+    def command(action, success=True, **changes):
+        result = subprocess.run(["quill_server", action], env=dict(env, **changes),
+                                capture_output=True, text=True, timeout=30)
+        assert (result.returncode == 0) == success, action
+        return result.stdout
+
+    command("--init-media-probe")
+    command("--init-media-probe")
+    command("--init-media-probe", False, PWQ_S3_BUCKET="different")
+    command("--clean-media", False, PWQ_S3_BUCKET="different")
+    marker = subprocess.check_output(["psql", "-XAtq", env["PWQ_DATABASE_URL"], "-c",
+                                      "SELECT marker FROM media_probe"], text=True).strip()
+    key = "synthetic/pwq/probe/" + marker
+    with server(env) as primary, server(dict(env, PWQ_S3_BUCKET="different")) as wrong:
+        wait(lambda: probe(primary + "/ready") == 204)
+        assert probe(wrong + "/health") == 204 and probe(wrong + "/ready") == 503
+        admin = api(primary, "/login", body=dict(username="admin", password=env["PWQ_ADMIN_PASSWORD"]))["token"]
+        ws = "/workspaces/" + api(primary, "/workspaces", admin)[0]["id"]
+        sid, cid, upload = uid(), uid(), uid()
+        api(primary, ws + "/publish", admin, dict(campaign_id=cid, id=sid, campaign="Harbour", name="One",
+            live=False, revision="1", operation_id=uid(), base=0, references=[], lines=[]), "PUT")
+        track = "/api/v1" + ws + "/sessions/" + cid + "/" + sid + "/audio/microphone"
+        headers = {"Authorization": "Bearer " + admin}
+
+        def chunk(host, start, status=200):
+            req = urllib.request.Request(host + track, bytes([start])*8, method="PUT", headers={
+                **headers, "Upload-Id": upload, "Content-Type": "audio/wav",
+                "Content-Range": f"bytes {start}-{start + 7}/16"})
+            assert probe(req) == status
+
+        chunk(wrong, 0, 503)
+        chunk(primary, 0)
+        with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as second:
+            try:
+                replica = "http://" + second.stdout.readline().split()[-1]
+                monitor = "http://" + second.stdout.readline().split()[-1]
+                wait(lambda: probe(replica + "/ready") == 204)
+                chunk(replica, 8)
+                req = urllib.request.Request(primary + track, headers={**headers, "Range": "bytes=6-9"})
+                with urllib.request.urlopen(req, timeout=5) as result:
+                    assert result.status == 206 and result.read() == bytes([0, 0, 8, 8])
+                put(key, b"X"*16)
+                wait(lambda: probe(replica + "/ready") == 503)
+                assert probe(replica + "/health") == 204
+                with urllib.request.urlopen(monitor + "/metrics", timeout=5) as result:
+                    text = result.read().decode()
+                    assert "pwq_media_probe_up 0" in text and "pwq_media_probe_enabled 1" in text
+                    assert "pwq_media_probe_failures_total 0" not in text
+                    assert not any(value in text for value in [marker, admin, sid, upload, origin])
+                command("--init-media-probe", False)
+                put(key, bytes.fromhex(marker.replace("-", "")))
+                wait(lambda: probe(replica + "/ready") == 204 and probe(primary + "/ready") == 204)
+                assert probe(req) == 206
+            finally:
+                second.terminate()
+    assert "Verified chunks: 2, invalid: 0" in command("--audit-media")
+    print("Shared media identity, wrong bucket, resumed upload, readiness and recovery passed")
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser()
+    parser.add_argument("--minio", action="store_true", help="Use an installed MinIO binary and a throwaway bucket")
+    backend = minio if parser.parse_args().minio else fake
+    with database() as settings:
+        for key in list(settings):
+            if key.startswith(("AWS_", "MINIO_")) or key.lower().endswith("_proxy"):
+                del settings[key]
+        settings.update(PWQ_S3_BUCKET="synthetic", AWS_ALLOW_HTTP="true", AWS_REGION="us-east-1",
+                        AWS_ACCESS_KEY_ID=secrets.token_hex(8), AWS_SECRET_ACCESS_KEY=secrets.token_hex(20))
+        with backend(settings) as endpoint:
+            exercise(settings, endpoint)

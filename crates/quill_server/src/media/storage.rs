@@ -42,6 +42,9 @@ impl Storage {
         digest: &str,
         data: Bytes,
     ) -> ApiResult<()> {
+        if !probe::ready() {
+            return Err(unavailable());
+        }
         match self {
             #[cfg(unix)]
             Self::Local(root) => {
@@ -67,7 +70,7 @@ impl Storage {
         len: i64,
         digest: &str,
     ) -> ApiResult<Bytes> {
-        if !(1..=CHUNK as i64).contains(&len) || !valid_digest(digest) {
+        if !probe::ready() || !(1..=CHUNK as i64).contains(&len) || !valid_digest(digest) {
             return Err(unavailable());
         }
         let data = match self {

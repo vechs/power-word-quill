@@ -149,6 +149,9 @@ async fn purge(pool: &PgPool, store: &'static storage::Storage) -> ApiResult<()>
         if pending.is_empty() {
             return Ok(());
         }
+        // A wrong bucket may report every delete as successful. Verify the
+        // binding before consuming a batch of durable deletion intents.
+        probe::check().await?;
         for (id, start, digest) in pending {
             let mut tx = upload_lock(pool, id).await?;
             let removed = sqlx::query(

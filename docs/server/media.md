@@ -16,6 +16,18 @@ Only jobs submitted through **Jobs** or the server API need a worker. Uploading 
 
 The [worker image](deploy.md#optional-inference-worker) runs speech jobs on a CPU and includes FFmpeg and whisper.cpp. You supply the models. Each worker processes one job at a time. Allow temporary space for the original track and the WAV file. Long recordings and larger models can take time on a CPU. The worker limits each FFmpeg and whisper.cpp command to six hours and each Ollama request to 30 minutes. Results are suggestions for review and never update a transcript automatically.
 
+## Bind a shared recording store
+
+A replica can have a healthy database connection while pointing to an empty bucket. To keep that replica out of rotation, optionally bind the PostgreSQL database to its S3-compatible recording store.
+
+1. Stop all servers, workers and maintenance jobs. Back up the database and bucket together. Confirm that the server environment points to the intended writer and bucket.
+2. Run `quill_server --init-media-probe` once with the same environment. The command applies schema migrations, audits existing audio, writes and verifies one 16-byte marker under `pwq/probe/`, then records its opaque ID in PostgreSQL. It needs permission to list and read recordings and write and read the marker. Use a dedicated bucket. Running the command again verifies the existing marker and cannot replace it.
+3. Start **all** replicas with the upgraded build and route traffic only to [ready replicas](deploy.md#health-probes-and-monitoring). Each replica needs read access to the marker. It starts unready, checks every 15 seconds after success and retries three seconds after a failed check. Each read has a five-second timeout. Health checks do not generate additional object requests.
+
+While verification fails, the replica refuses new media uploads and recording reads. A separate verification before each deletion batch protects pending cleanup when a bucket is missing or wrong. Maintenance commands verify the marker too. This check detects mismatches after the polling interval. It cannot establish that every object exists, that a replicated bucket is current or that writes will succeed. Continue to monitor media failures.
+
+Include the original marker in every bucket backup and migration. Restore it with the matching database. If verification fails, check the endpoint, credentials, region, bucket and marker before restarting traffic. Never issue a new marker to work around a failed restore. The binding stays in effect across restarts. Local filesystem deployments do not use it.
+
 ## Choose where to store audio
 
 The server writes to `PWQ_MEDIA_DIR`, which defaults to `./data/media`. Mount this directory on persistent, private storage. For S3-compatible storage, set these environment variables on the server instead.
