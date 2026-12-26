@@ -150,6 +150,7 @@ enum Menu {
 
 enum Dialog {
     PreparingCopy(Uuid),
+    MutedCopy(Arc<exports::MutePreview>),
     ShareCopy(Box<exports::Preview>),
     Room(Box<room::Editor>),
     Obsidian(chapters::Popup),
@@ -4568,6 +4569,7 @@ impl Desktop {
             ),
             Dialog::PreparingCopy(_) => (tr("Preview").into(), div().child(tr("Loading…")), None),
             Dialog::ShareCopy(preview) => preview.dialog(cx),
+            Dialog::MutedCopy(preview) => preview.dialog(cx),
             Dialog::About(about) => (tr("About").into(), about.form(cx), None),
             Dialog::Obsidian(popup) => self.obsidian_dialog(popup, cx),
             Dialog::Shortcuts(guide) => (tr("Keyboard shortcuts").into(), self.shortcut_guide(guide,cx), None),

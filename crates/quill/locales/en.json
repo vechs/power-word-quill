@@ -1522,5 +1522,9 @@
   "The transcript changed. Review the copy again.": "The transcript changed. Review the copy again.",
   "The copy is empty.": "The copy is empty.",
   "Find links": "Find links",
-  "No new links found": "No new links found"
+  "No new links found": "No new links found",
+  "Mute range in copy (.wav)": "Mute range in copy (.wav)",
+  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.",
+  "The recording changed. Select the range again.": "The recording changed. Select the range again.",
+  "Shift-drag on the session waveform to select a range first.": "Shift-drag on the session waveform to select a range first."
 }

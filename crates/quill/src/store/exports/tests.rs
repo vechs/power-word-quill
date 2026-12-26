@@ -420,3 +420,77 @@ fn reviewed_copies_only_export_current_visible_speech_and_selected_labels() -> S
     assert!(!next.exists());
     Ok(())
 }
+
+#[test]
+fn muted_copy_keeps_source_timing_and_refuses_stale_or_existing_destinations() -> StorageResult<()>
+{
+    let f = Fixture::new()?;
+    let (path, _) = f
+        .library
+        .recording(f.session, false)?
+        .expect("fixture audio");
+    let before = fs::read(&path)?;
+    let full = fs::read(f.export(Format::Recording, &[])?)?;
+    let prepare = |range| MutedCopy::prepare(f.library.clone(), f.session, path.clone(), range);
+    let copy = prepare((0.1253, 0.6247))?;
+    assert_eq!(copy.bounds(), "00:00:00.125 – 00:00:00.625");
+    let dest = f.root.path().join("muted.wav");
+    copy.save(&dest)?;
+    let redacted = fs::read(&dest)?;
+    assert_eq!(redacted.len(), full.len());
+    let range = 80 + 125 * 32..80 + 625 * 32;
+    assert_eq!(redacted[..range.start], full[..range.start]);
+    assert_eq!(redacted[range.end..], full[range.end..]);
+    assert!(redacted[range.clone()].iter().all(|&b| b == 0));
+    assert!(full[range].iter().any(|&b| b != 0));
+    assert!(copy.save(&path).is_err());
+    assert_eq!(fs::read(&path)?, before);
+    assert!(prepare((0.2, 0.2)).is_err());
+    assert!(prepare((0.5, f64::NAN)).is_err());
+    assert!(MutedCopy::prepare(f.library.clone(), f.session, dest, (0., 1.)).is_err());
+    let changed = f.root.path().join("changed.wav");
+    write(
+        &f.library.package(f.session)?.join("recording-start.json"),
+        &101.,
+    )?;
+    assert!(copy.save(&changed).is_err());
+    assert!(!changed.exists());
+    Ok(())
+}
+
+#[test]
+fn muted_copy_also_filters_solo_and_legacy_decoder_output() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    for legacy in [false, true] {
+        if legacy
+            && crate::media::command("ffmpeg")
+                .arg("-version")
+                .output()
+                .is_err()
+        {
+            continue;
+        }
+        let session = Uuid::new_v4();
+        let folder = f.library.package(session)?;
+        write(&folder.join("recording-start.json"), &100.)?;
+        let path = folder.join("recording.wav");
+        if legacy {
+            let mut wav = recording::wav_header(32000);
+            wav.extend([1; 32000]);
+            fs::write(path, wav)?;
+        } else {
+            let mut recorder = recording::Recorder::start(path, 0., true)?;
+            recorder.ingest(&vec![0.25; 16000], true, 0.);
+            assert!(recorder.finish()?);
+        }
+        let (source, _) = f.library.recording(session, false)?.expect("fixture audio");
+        let mute = MutedCopy::prepare(f.library.clone(), session, source, (0., 0.5))?;
+        let export = f.root.path().join(format!("{session}.wav"));
+        mute.save(&export)?;
+        let bytes = fs::read(export)?;
+        assert_eq!(bytes.len(), 32080);
+        assert!(bytes[80..16080].iter().all(|&b| b == 0));
+        assert!(bytes[16080..].iter().any(|&b| b != 0));
+    }
+    Ok(())
+}

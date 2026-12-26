@@ -1280,6 +1280,12 @@ impl Desktop {
             Menu::ExportAudio => {
                 choices.push(Choice::export(tr("Full recording"), Format::Recording));
                 choices.push(Choice::export(tr("Selected clips"), Format::Clips));
+                choices.push(Choice::new(
+                    tr("Mute range in copy (.wav)"),
+                    |app, _, cx| {
+                        app.preview_mute(cx);
+                    },
+                ));
                 for (index, (id, title)) in self.chapters.audio_chapters(self.session).enumerate() {
                     let mut chapter =
                         Choice::export(format!("{} · {title}", tr("Chapter")), Format::Chapter(id));

@@ -1,6 +1,7 @@
 //! Human-readable exports from the replayed archive. The lossless transfer
 //! ZIP continues to use its own index, feed and source-track handling.
 mod audio;
+pub(crate) use audio::MutedCopy;
 mod html;
 mod pdf;
 pub(crate) mod reviewed;

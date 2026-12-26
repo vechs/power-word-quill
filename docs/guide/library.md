@@ -17,7 +17,7 @@ Choose a session or **All sessions**. Open **Export** (the up arrow between **�
 | **Export to ZIP** | A [transfer archive](#transfer-sessions-between-computers) with session data, history and available recordings. |
 | [**Export to File**](#export-to-file) | A transcript in Markdown, plain text, CSV, PDF or standalone HTML. |
 | [**Export to Subtitle**](#export-to-subtitle) | **SRT (.srt)** or **WebVTT (.vtt)** subtitles with speaker names. |
-| [**Export Audio**](#export-audio) | A mixed WAV of the full recording, selected clips or a named chapter. |
+| [**Export Audio**](#export-audio) | A mixed WAV of the full recording, selected clips, a named chapter or a copy with a muted range. |
 
 **Before sharing audio**, finish recording and let pending writes complete. Binning transcript entries leaves the original sound intact. Audio exports can include hidden conversations or other voices speaking at the same time.
 
@@ -47,6 +47,7 @@ Both formats follow the recording clock so pauses don’t move the cues. **All s
 
 - **Full recording** uses one session. Select a specific session in the picker first.
 - **Selected clips** uses entries selected with Shift-click, or a selected segment in the waveform when no entries are selected. One clip produces a WAV. Multiple clips produce a ZIP of individual WAVs. For older entries without a duration, clips run up to five seconds or until the next entry from that source.
+- **Mute range in copy (.wav)** silences one interval across all voices in a finished session. Shift-drag on the waveform, choose the export, check the start and end times, then choose **Save copy** and a new filename. The WAV keeps the original timing. Everything outside the interval remains audible, including binned dialogue. Listen to the saved copy before sharing. This requires a session with its own recording. For a text-only merge, select a source session.
 - Choose a **Chapter** by name to start at its marker and stop at the next chapter or the recording’s end. Scenes don’t interrupt chapters. Add chapter markers under **Curate**.
 
 ## Obsidian notes when emptying the Bin

@@ -1522,5 +1522,9 @@
   "The transcript changed. Review the copy again.": "转录已更改。请重新检查副本。",
   "The copy is empty.": "副本为空。",
   "Find links": "查找链接",
-  "No new links found": "未找到新链接"
+  "No new links found": "未找到新链接",
+  "Mute range in copy (.wav)": "在副本中静音所选范围 (.wav)",
+  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "所选范围内的所有声音都将静音。录音的其余部分（包括已移到回收站的对话）仍然可以听到。原始录音保持不变。",
+  "The recording changed. Select the range again.": "录音已更改。请重新选择范围。",
+  "Shift-drag on the session waveform to select a range first.": "请先按住 Shift 在场次波形上拖动以选择范围。"
 }

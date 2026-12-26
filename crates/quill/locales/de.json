@@ -1522,5 +1522,9 @@
   "The transcript changed. Review the copy again.": "Das Transkript hat sich geändert. Prüfe die Kopie erneut.",
   "The copy is empty.": "Die Kopie ist leer.",
   "Find links": "Verknüpfungen suchen",
-  "No new links found": "Keine neuen Verknüpfungen gefunden"
+  "No new links found": "Keine neuen Verknüpfungen gefunden",
+  "Mute range in copy (.wav)": "Bereich in Kopie stummschalten (.wav)",
+  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "Alle Stimmen in diesem Bereich werden stummgeschaltet. Der Rest der Aufnahme bleibt hörbar, auch Gespräche im Papierkorb. Das Original bleibt unverändert.",
+  "The recording changed. Select the range again.": "Die Aufnahme hat sich geändert. Wähle den Bereich erneut aus.",
+  "Shift-drag on the session waveform to select a range first.": "Wähle zuerst mit Umschalttaste und Ziehen einen Bereich der Sitzungswellenform aus."
 }

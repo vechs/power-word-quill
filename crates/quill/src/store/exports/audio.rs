@@ -1,7 +1,9 @@
 //! Use the same source identities and compact recording clock as playback.
 //! Read isolated PCM directly and decode legacy mixes through local FFmpeg.
 use super::*;
+mod mute;
 use crate::media;
+pub(crate) use mute::MutedCopy;
 use quill_core::recording;
 use std::{
     fs::File,
@@ -28,8 +30,7 @@ fn locate(lookup: &mut AudioLookup<'_>, line: &Line) -> StorageResult<Span> {
     })
 }
 
-fn append_pcm(span: &Span, output: &mut File) -> StorageResult<()> {
-    let position = output.stream_position()?;
+fn append_pcm(span: &Span, output: &mut impl Write) -> StorageResult<()> {
     let start = span.start.saturating_mul(16);
     let frames = span.end.map_or(u64::MAX, |end| {
         end.saturating_sub(span.start).saturating_mul(16)
@@ -58,19 +59,20 @@ fn append_pcm(span: &Span, output: &mut File) -> StorageResult<()> {
             cmd.arg("-t")
                 .arg(format!("{:.3}", (end - span.start) as f64 / 1000.));
         }
-        let status = cmd
+        let mut child = cmd
             .args([
                 "-map", "0:a:0", "-vn", "-ar", "16000", "-ac", "1", "-f", "s16le", "pipe:1",
             ])
-            .stdout(Stdio::from(output.try_clone()?))
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .status()?;
+            .spawn()?;
+        // Never let the decoder write unfiltered samples to a shared path.
+        let copied = io::copy(&mut child.stdout.take().ok_or_else(absent)?, output);
+        let status = child.wait()?;
+        copied?;
         if !status.success() {
             return Err(absent().into());
         }
-    }
-    if output.stream_position()? <= position {
-        return Err(absent().into());
     }
     Ok(())
 }
@@ -233,8 +235,18 @@ fn write_wav(parts: &[Span], destination: &Path) -> StorageResult<()> {
     let file = temp.as_file_mut();
     file.seek(SeekFrom::Start(80))?;
     for span in parts {
+        let position = file.stream_position()?;
         append_pcm(span, file)?;
+        if file.stream_position()? <= position {
+            return Err(absent().into());
+        }
     }
+    finish_wav(file)?;
+    temp.persist(destination)?;
+    Ok(())
+}
+
+fn finish_wav(file: &mut File) -> StorageResult<()> {
     let bytes = file
         .stream_position()?
         .checked_sub(80)
@@ -250,7 +262,6 @@ fn write_wav(parts: &[Span], destination: &Path) -> StorageResult<()> {
     file.rewind()?;
     file.write_all(&header)?;
     file.sync_all()?;
-    temp.persist(destination)?;
     Ok(())
 }
 

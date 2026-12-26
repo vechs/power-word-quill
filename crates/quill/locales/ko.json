@@ -1522,5 +1522,9 @@
   "The transcript changed. Review the copy again.": "녹취록이 변경되었습니다. 사본을 다시 검토하세요.",
   "The copy is empty.": "사본이 비어 있습니다.",
   "Find links": "링크 찾기",
-  "No new links found": "새 링크가 없습니다"
+  "No new links found": "새 링크가 없습니다",
+  "Mute range in copy (.wav)": "사본의 선택 구간 음소거 (.wav)",
+  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "이 구간의 모든 목소리가 음소거됩니다. 휴지통에 있는 대화를 포함해 나머지 녹음은 그대로 들립니다. 원본은 변경되지 않습니다.",
+  "The recording changed. Select the range again.": "녹음이 변경되었습니다. 구간을 다시 선택하세요.",
+  "Shift-drag on the session waveform to select a range first.": "먼저 Shift 키를 누른 채 세션 파형을 드래그하여 구간을 선택하세요."
 }

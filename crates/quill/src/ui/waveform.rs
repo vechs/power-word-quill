@@ -255,7 +255,7 @@ impl Waveform {
         std::mem::take(&mut self.resume_scroll)
     }
 
-    fn selected_range(&self) -> Option<(f64, f64)> {
+    pub(super) fn selected_range(&self) -> Option<(f64, f64)> {
         self.range.filter(|(a, b)| self.drag.is_none() && a < b)
     }
 

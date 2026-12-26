@@ -324,7 +324,9 @@ impl Preview {
         } else {
             editor.child(field_view(&self.draft, tr("Preview"), true, false))
         };
-        let notice = tr("Edit this copy only. Search filters do not apply. No audio, history, notes or events.");
+        let notice = tr(
+            "Edit this copy only. Search filters do not apply. No audio, history, notes or events.",
+        );
         let form = div()
             .flex()
             .flex_col()
@@ -415,7 +417,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |app, cx| {
-                if !matches!(app.dialog,Some(Dialog::PreparingCopy(current)) if current==id) {
+                if !matches!(app.dialog, Some(Dialog::PreparingCopy(current)) if current == id) {
                     return;
                 }
                 app.dialog = None;
@@ -522,5 +524,148 @@ impl Desktop {
         })
         .detach();
         cx.notify();
+    }
+}
+
+pub(super) struct MutePreview {
+    campaign: Uuid,
+    selection: (f64, f64),
+    copy: store::exports::MutedCopy,
+}
+
+impl MutePreview {
+    fn current(&self, app: &Desktop) -> bool {
+        app.copy_ready()
+            && app.active == Some(self.campaign)
+            && app.session == Some(self.copy.session)
+            && app
+                .library()
+                .is_some_and(|l| l.folder == self.copy.library.folder)
+            && app.playback.as_ref().is_some_and(|p| {
+                p.session == self.copy.session
+                    && p.path == self.copy.path
+                    && p.wave.selected_range() == Some(self.selection)
+            })
+    }
+
+    pub(super) fn dialog(&self, cx: &Context<Desktop>) -> (String, Div, Option<Stateful<Div>>) {
+        let notice = tr(
+            "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.",
+        );
+        (
+            tr("Mute range in copy (.wav)").into(),
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(self.copy.bounds())
+                .child(div().whitespace_normal().child(notice)),
+            Some(
+                button("save-muted-copy", tr("Save copy"))
+                    .on_click(cx.listener(|app, _, _, cx| app.save_muted_copy(cx))),
+            ),
+        )
+    }
+}
+
+impl Desktop {
+    pub(super) fn preview_mute(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
+        if !self.copy_ready() {
+            self.inform(
+                tr("Finish recording and saving before exporting audio."),
+                cx,
+            );
+            return;
+        }
+        let (Some(library), Some(campaign), Some(session), Some(playback)) =
+            (self.library(), self.active, self.session, &self.playback)
+        else {
+            self.inform(tr("Select a single session for this export."), cx);
+            return;
+        };
+        let Some(selection) = playback
+            .wave
+            .selected_range()
+            .filter(|_| playback.session == session)
+        else {
+            self.inform(
+                tr("Shift-drag on the session waveform to select a range first."),
+                cx,
+            );
+            return;
+        };
+        let path = playback.path.clone();
+        let id = Uuid::new_v4();
+        self.dialog = Some(Dialog::PreparingCopy(id));
+        let job = self.runtime.spawn_blocking(move || {
+            store::exports::MutedCopy::prepare(library, session, path, selection)
+                .map(|copy| MutePreview {
+                    campaign,
+                    selection,
+                    copy,
+                })
+                .map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |app, cx| {
+                if !matches!(app.dialog, Some(Dialog::PreparingCopy(current)) if current == id) {
+                    return;
+                }
+                app.dialog = None;
+                match result {
+                    Ok(p) if p.current(app) => app.dialog = Some(Dialog::MutedCopy(Arc::new(p))),
+                    Ok(_) => {
+                        app.error =
+                            Some(tr("The recording changed. Select the range again.").into())
+                    }
+                    Err(e) => app.error = Some(i18n::diagnostic(&e)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn save_muted_copy(&self, cx: &Context<Self>) {
+        let Some(Dialog::MutedCopy(preview)) = &self.dialog else {
+            return;
+        };
+        let preview = Arc::clone(preview);
+        let prompt = cx.prompt_for_new_path(&self.settings.root, Some("Muted copy.wav"));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(destination))) = prompt.await else {
+                return;
+            };
+            let Ok(Some(runtime)) = this.update(cx, |app, cx| {
+                if !matches!(&app.dialog, Some(Dialog::MutedCopy(p)) if Arc::ptr_eq(p, &preview)) {
+                    return None;
+                }
+                app.dialog = None;
+                if !preview.current(app) {
+                    app.inform(tr("The recording changed. Select the range again."), cx);
+                    return None;
+                }
+                app.inform(tr("Exporting…"), cx);
+                Some(app.runtime.clone())
+            }) else {
+                return;
+            };
+            let result = runtime
+                .spawn_blocking(move || preview.copy.save(&destination).map_err(|e| e.to_string()))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+            let _ = this.update(cx, |app, cx| match result {
+                Ok(()) => app.inform(tr("Export finished"), cx),
+                Err(e) => {
+                    app.error = Some(i18n::diagnostic(&e));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 }
