@@ -22,9 +22,12 @@ Pass a session UUID to these read-only tools. They follow the same session and B
 
 | Tool | Result |
 | --- | --- |
+| `read_passage` | One visible entry and up to five neighbours on each side. Supply its UUID as `line` and set `context` from 0 to 5. The default is 1. |
 | `session_statistics` | Speech entries, whitespace-separated word counts, timed duration and overlap indicators by speaker and actor, plus counts by classification and Foundry event type. |
 | `list_markers` | Chapters and scenes anchored to visible entries in transcript order. |
 | `list_foundry_events` | Public events saved in this session, including the natural d20 face and modified total when recorded. No live Foundry connection is needed. |
+
+Use `read_passage` with the session and line IDs from a marker or recorded event. To quote one entry, set `context` to 0. The response excludes all highlight metadata. If PWQ knows the campaign UUID, an external client also receives `sessionLink` and `entryLink`. These are private PWQ links for the local campaign. Paste a link inside PWQ to navigate. A link does not grant access or start playback.
 
 If public d20 results were recorded, `session_statistics` also returns `d20FacesByUser`. Each Foundry display name maps to 20 counts in order from 1 to 20. Discarded dice, replaced faces and totals without face data are excluded. For a single roll, check `list_foundry_events` for context.
 

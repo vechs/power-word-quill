@@ -21,6 +21,7 @@ fn readonly(tool: &str) -> bool {
         "campaign_context"
             | "list_sessions"
             | "read_session"
+            | "read_passage"
             | "search_transcripts"
             | "session_statistics"
             | "list_markers"
@@ -182,7 +183,9 @@ impl Supplied {
         }
         for entry in result["entries"].as_array().into_iter().flatten() {
             match name {
-                "read_session" | "search_transcripts" => self.add(&entry["session"], &entry["id"]),
+                "read_session" | "read_passage" | "search_transcripts" => {
+                    self.add(&entry["session"], &entry["id"])
+                }
                 "list_markers" | "list_foundry_events" => {
                     self.add(&result["session"], &entry["line"])
                 }

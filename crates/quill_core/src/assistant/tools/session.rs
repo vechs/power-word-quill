@@ -99,6 +99,64 @@ impl Speech {
     }
 }
 
+pub(super) fn passage(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        session: Uuid,
+        line: Uuid,
+        context: Option<usize>,
+    }
+    let Request {
+        session,
+        line,
+        context,
+    } = serde_json::from_value(args.clone())?;
+    let context = context.unwrap_or(1);
+    if context > 5 {
+        return Err(invalid("Use up to five neighbouring entries per side."));
+    }
+    let missing = || invalid("Passage unavailable.");
+    let indexed = || -> StorageResult<Vec<Row>> {
+        let index = crate::storage::Index::open_session(registry.folder, session)?;
+        Ok(serde_json::from_value(Value::Array(
+            index.passage(line, context)?,
+        ))?)
+    };
+    let found = match indexed() {
+        Ok(found) => found,
+        Err(_) => {
+            let all = rows(registry.folder, Some(session))?;
+            let mut hits = all.iter().enumerate().filter(|(_, row)| row.id == line);
+            let (pos, _) = hits.next().ok_or_else(missing)?;
+            if hits.next().is_some() {
+                return Err(missing());
+            }
+            all[pos.saturating_sub(context)..all.len().min(pos + context + 1)].to_vec()
+        }
+    };
+    let hidden = crate::bin_cleanup::ids(
+        &archive::package(registry.folder, session).join("binned-entries.json"),
+    )?;
+    if !found.iter().any(|r| r.id == line)
+        || found
+            .iter()
+            .any(|r| r.session != session || hidden.contains(&r.id))
+    {
+        return Err(missing());
+    }
+    let mut result = json!({"session":session,"line":line,"entries":found});
+    if registry.external {
+        if let Some(campaign) = crate::assistant::party(registry.folder)?.filter(|c| !c.id.is_nil())
+        {
+            let link = format!("pwq://campaign/{}/session/{session}", campaign.id);
+            result["entryLink"] = json!(format!("{link}/entry/{line}"));
+            result["sessionLink"] = json!(link);
+        }
+    }
+    Ok(result)
+}
+
 pub(super) fn call(
     registry: &Registry<'_>,
     name: &str,
@@ -154,6 +212,72 @@ pub(super) fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passage_is_exact_visible_scoped_and_excludes_all_sticky_metadata() -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().join("Game/.callnotes");
+        let campaign = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let pkg = archive::prepare_package(&folder, session)?;
+        archive::write_json(
+            &temp.path().join(".call-notes-campaigns.json"),
+            &json!({"campaigns":[{"id":campaign,"name":"Game","serverName":"Demo"}]}),
+        )?;
+        let ids = (0..5).map(|_| Uuid::new_v4()).collect::<Vec<_>>();
+        for (time, id) in ids.iter().enumerate() {
+            archive::append_line(
+                &folder,
+                session,
+                &json!({"session":session,"id":id,"speaker":"Robin","time":time,"text":format!("Clue {time}")}),
+            )?;
+        }
+        archive::write_json(&pkg.join("binned-entries.json"), &json!([ids[1]]))?;
+        archive::write_json(
+            &pkg.join("highlights.json"),
+            &json!([{"lineID":ids[2],"localOnly":true,"colour":1,"quote":"Clue","note":"private"}]),
+        )?;
+        let index = crate::storage::Index::open_session(&folder, session)?;
+        assert_eq!(index.passage(ids[2], 1)?.len(), 3);
+        assert!(index.passage(ids[1], 1)?.is_empty());
+        drop(index);
+        let external = Registry::campaign(&folder);
+        let scoped = Registry::assistant(&folder, &json!({"session":session}))?;
+        let other = Registry::assistant(&folder, &json!({"session":Uuid::new_v4()}))?;
+        let args = json!({"session":session,"line":ids[2]});
+        let tool = "read_passage";
+        assert!(other.call(tool, &args).is_err());
+        let local = scoped.call(tool, &args)?;
+        assert!(local.get("entryLink").is_none() && local.get("sessionLink").is_none());
+        let output = external.call(tool, &args)?;
+        assert_eq!(
+            output["entryLink"],
+            format!(
+                "pwq://campaign/{campaign}/session/{session}/entry/{}",
+                ids[2]
+            )
+        );
+        assert_eq!(output["entries"][0]["id"], json!(ids[0]));
+        assert_eq!(output["entries"][2]["id"], json!(ids[3]));
+        assert_eq!(output["entries"].as_array().expect("entries").len(), 3);
+        assert!(
+            !output.to_string().contains("highlights") && !output.to_string().contains("private")
+        );
+        assert!(external
+            .call(tool, &json!({"session":session,"line":ids[1]}))
+            .is_err());
+        assert!(external
+            .call(tool, &json!({"session":session,"line":ids[2],"context":6}))
+            .is_err());
+        assert_eq!(
+            external.call(tool, &json!({"session":session,"line":ids[2],"context":0}))?["entries"]
+                .as_array()
+                .expect("single")
+                .len(),
+            1
+        );
+        Ok(())
+    }
 
     #[test]
     fn kept_faces_do_not_double_count_mixed_dice_or_infer_from_totals() -> StorageResult<()> {

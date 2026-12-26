@@ -150,6 +150,34 @@ impl Index {
         Ok(result)
     }
 
+    // Decode only the visible neighbourhood requested by the Assistant.
+    // Both scans use the (session, position) index and the same snapshot.
+    pub(crate) fn passage(&self, id: Uuid, radius: usize) -> StorageResult<Vec<Value>> {
+        let scope = self
+            .scope(None)?
+            .ok_or_else(|| invalid("Select a session."))?;
+        let mut stmt=self.conn.prepare_cached(
+            "WITH anchor AS (SELECT position FROM entries WHERE session=?1 AND id=?2 AND binned=0),
+             earlier AS (SELECT position,data FROM entries WHERE session=?1 AND binned=0
+                  AND position < (SELECT position FROM anchor) ORDER BY position DESC LIMIT ?3),
+             later AS (SELECT position,data FROM entries WHERE session=?1 AND binned=0
+                  AND position >= (SELECT position FROM anchor) ORDER BY position LIMIT ?4)
+             SELECT position,data FROM earlier UNION ALL SELECT position,data FROM later ORDER BY position"
+        )?;
+        let radius = i64::try_from(radius)?;
+        let mut rows = stmt.query(params![
+            scope,
+            id.to_string(),
+            radius,
+            radius.saturating_add(1)
+        ])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            result.push(serde_json::from_str(row.get_ref(1)?.as_str()?)?);
+        }
+        Ok(result)
+    }
+
     /// Read one visible proposal anchor with timings. For a recovery gap,
     /// require the original next visible anchor and an unchanged empty interval.
     /// Binned rows inside the gap still prevent an accidental reinsertion.
