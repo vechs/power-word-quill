@@ -54,7 +54,7 @@ If access, a reviewed revision or an audio upload changes during recovery, check
 
 ## Offline and sign-out
 
-PWQ retries while running. It compares revisions and sends only changed sessions, skipping matching rows at the beginning and end of a transcript. Unsynced edits survive restarts in your local library. Treat **Session missing on server** as a reason to check access and server history. PWQ avoids automatically recreating a remotely removed session.
+PWQ retries while running. It compares revisions and sends only changed sessions, skipping matching rows at the beginning and end of a transcript. After publication, editing a private note or creating a [local highlight](../guide/notebook.md#annotate-a-passage) by itself leaves the shared version unchanged. Changing a shared highlight to local still removes the mark from the shared copy on the next successful sync. Unsynced edits survive restarts in your local library. Treat **Session missing on server** as a reason to check access and server history. PWQ avoids automatically recreating a remotely removed session.
 
 Select your initials in the top right to open Connected Devices. **Sign out** stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. Sign-out ends all campaign links for that account. To switch servers, sign out and link again.
 

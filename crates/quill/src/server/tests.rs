@@ -489,6 +489,24 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     let first = engine.api.get::<Remote>(&path)?;
     assert_eq!(first.version, 1);
     assert_eq!(first.lines.len(), 1);
+    f.library.add_local_highlight(&f.line, 2..5)?;
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    let mark = f
+        .library
+        .load(false)?
+        .highlights
+        .into_iter()
+        .find(|(_, h)| h.local_only)
+        .expect("private mark")
+        .1;
+    f.library
+        .note_highlight(f.session, &mark, "Private note", "Unpublished", true)?;
+    drop(engine);
+    let mut engine = Engine::new(profile.clone(), connect()?)?;
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    let unchanged = engine.api.get::<Remote>(&path)?;
+    assert_eq!(unchanged.version, first.version);
+    assert_eq!(unchanged.lines, first.lines);
     let destination = tempfile::tempdir()?;
     let stale_plan = engine.api.recovery_options(workspace_id)?.remove(0);
     let mut second = f.line.clone();
@@ -568,7 +586,22 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert_eq!(merged.lines[0]["speaker"], "Alex");
     assert_eq!(merged.lines[0]["notes"][0]["text"], "Look here");
     assert_eq!(merged.lines[0]["notes"][1]["colour"], 3);
-    assert!(!serde_json::to_string(&merged.lines)?.contains("Private clue"));
+    let published = serde_json::to_string(&merged.lines)?;
+    for private in [
+        "Private clue",
+        "Private note",
+        "Unpublished",
+        &mark.id.to_string(),
+    ] {
+        assert!(!published.contains(private));
+    }
+    assert!(
+        f.library
+            .load(false)?
+            .highlights
+            .iter()
+            .any(|(_, h)| h.id == mark.id && h.local_only)
+    );
     let track = f
         .library
         .package(f.session)?
@@ -703,6 +736,31 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     archive::move_session(&f.library.folder, f.session, false)?;
     assert!(matches!(engine.cycle(None)?, Update::Uploaded));
     assert_eq!(engine.api.get::<Remote>(&path)?.version, 6);
+    // A real public metadata change still updates the server without new dialogue.
+    archive::rename_session(&f.library.folder, f.session, "Crossing")?;
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert_eq!(engine.api.get::<Remote>(&path)?.version, 7);
+    // Withdrawing an existing public mark is a real change. Preserve its
+    // sibling and the withdrawn text locally, without exposing it again.
+    let shared = f
+        .library
+        .load(false)?
+        .highlights
+        .into_iter()
+        .find(|(_, h)| h.shared_note.as_deref() == Some("Look here"))
+        .expect("shared mark")
+        .1;
+    f.library
+        .note_highlight(f.session, &shared, "", "Look here", true)?;
+    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    let withdrawn = engine.api.get::<Remote>(&path)?;
+    assert_eq!(withdrawn.version, 8);
+    assert_eq!(
+        withdrawn.lines[0]["notes"].as_array().expect("notes").len(),
+        1
+    );
+    assert!(!withdrawn.lines[0].to_string().contains("Look here"));
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
     if std::env::var_os("PWQ_TEST_MICROPHONE_ROOM").is_some() {
         microphone_roundtrip(&engine.api, &path, workspace_id)?;
         if std::env::var_os("PWQ_TEST_REVOKE_DISPOSABLE_LOGIN").is_some() {

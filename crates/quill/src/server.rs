@@ -302,6 +302,10 @@ struct Remote {
 struct Head {
     version: u64,
     revision: String,
+    // Only the metadata included in a publication. Archive stamps can also
+    // change when a desktop-only note is edited.
+    #[serde(default)]
+    public_summary: String,
     deleted: bool,
 }
 
@@ -455,7 +459,9 @@ impl Engine {
                 continue;
             }
             let path = self.dir.join(format!("{sid}.json"));
-            let mut baseline = store::read::<Baseline>(&path)?.unwrap_or_default();
+            let stored = store::read::<Baseline>(&path)?;
+            let have_baseline = stored.is_some();
+            let mut baseline = stored.unwrap_or_default();
             let snapshot = review::Snapshot::read(&storage, sid, session)?;
             let rows = review::rows(&snapshot.lines)?;
             if version.is_some_and(|v| v != base) {
@@ -479,19 +485,41 @@ impl Engine {
                 self.acknowledge(sid, remote.version, original)?;
                 return Ok(Update::Uploaded);
             }
-            if known.is_some_and(|h| h.revision.is_empty() && !h.deleted) && rows == baseline.rows {
-                // The user accepted all incoming edits. Map our fresh file stamp
-                // to the same server version without bouncing edits back.
+            let public_summary = stamp(&(
+                campaign,
+                &session.campaign,
+                sid,
+                &session.name,
+                snapshot.start(),
+                session.live,
+                &refs,
+            ))?;
+            let accepted = known.is_some_and(|h| h.revision.is_empty() && !h.deleted);
+            if version == Some(base)
+                && have_baseline
+                && (accepted
+                    || known.is_some_and(|h| !h.deleted && h.public_summary == public_summary))
+                && baseline.pending.is_none()
+                && rows == baseline.rows
+            {
+                // A private edit can change the archive stamp without changing
+                // a single public field. Also map newly accepted server edits
+                // to their existing version instead of sending them back.
+                snapshot.verify(&storage)?;
                 self.checkpoint(
                     sid,
                     Head {
                         version: base,
                         revision,
+                        public_summary,
                         deleted: false,
                     },
                     &baseline,
                 )?;
-                return Ok(Update::Uploaded);
+                if accepted {
+                    return Ok(Update::Uploaded);
+                }
+                continue;
             }
             let (prefix, suffix) = splice(&baseline.rows, &rows);
             let mut payload = json!({
@@ -521,6 +549,7 @@ impl Engine {
                 Head {
                     version,
                     revision,
+                    public_summary,
                     deleted: false,
                 },
                 &Baseline {
