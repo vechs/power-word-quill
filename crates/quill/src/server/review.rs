@@ -13,6 +13,9 @@ pub(super) struct Row {
     // Older checkpoints contain only full and editable field fingerprints.
     #[serde(default)]
     structure: String,
+    // An absent map denotes a legacy checkpoint with only whole-list hashes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    notes: Option<BTreeMap<Uuid, String>>,
 }
 
 pub(super) fn rows(values: &[Value]) -> StorageResult<Vec<Row>> {
@@ -36,9 +39,28 @@ pub(super) fn rows(values: &[Value]) -> StorageResult<Vec<Row>> {
                     .map(|f| stamp(&canonical[f]))
                     .collect::<StorageResult<_>>()?,
                 structure: structure(&canonical)?,
+                notes: Some(
+                    note_entries(&canonical)?
+                        .into_iter()
+                        .map(|(id, value)| Ok((id, stamp(value)?)))
+                        .collect::<StorageResult<_>>()?,
+                ),
             })
         })
         .collect()
+}
+
+fn note_entries(row: &Value) -> StorageResult<BTreeMap<Uuid, &Value>> {
+    let mut marks = BTreeMap::new();
+    if let Some(items) = row.get("notes") {
+        for item in items.as_array().ok_or_else(invalid)? {
+            let id = serde_json::from_value::<Uuid>(item["id"].clone())?;
+            if marks.insert(id, item).is_some() {
+                return Err(invalid().into());
+            }
+        }
+    }
+    Ok(marks)
 }
 
 fn structure(row: &Value) -> StorageResult<String> {
@@ -161,7 +183,8 @@ pub(crate) struct Change {
     field: &'static str,
     value: Value,
     // Ranges in an incoming highlight are offsets into this exact text.
-    note_source: Option<String>,
+    note_source: Option<Arc<str>>,
+    mark: Option<Uuid>,
 }
 
 pub(crate) struct Review {
@@ -180,20 +203,67 @@ pub(crate) struct Review {
 }
 
 fn display(value: &Value) -> String {
-    if let Some(notes) = value.as_array() {
-        return notes
-            .iter()
-            .filter_map(|v| {
-                Some(format!(
-                    "{} · #{}",
-                    v["text"].as_str()?,
-                    v["colour"].as_u64()?
-                ))
-            })
-            .collect::<Vec<_>>()
-            .join(" · ");
+    if let (Some(text), Some(colour)) = (value["text"].as_str(), value["colour"].as_u64()) {
+        return match (value["start"].as_u64(), value["end"].as_u64()) {
+            (Some(start), Some(end)) => format!("{text} · #{colour} · {start}–{end}"),
+            _ => format!("{text} · #{colour}"),
+        };
     }
     value.as_str().unwrap_or("—").to_owned()
+}
+
+fn highlight_changes(
+    local: &Value,
+    remote: &Value,
+    original: &store::Line,
+    previous: Option<&Row>,
+    current: &Row,
+    structural: bool,
+) -> StorageResult<Vec<Change>> {
+    let local_marks = note_entries(local)?;
+    let remote_marks = note_entries(remote)?;
+    let prior = previous.and_then(|p| p.notes.as_ref());
+    let snapshot = current.notes.as_ref().ok_or_else(invalid)?;
+    let mut changes = Vec::new();
+    let source = (local["text"] != remote["text"])
+        .then(|| remote["text"].as_str().map(Arc::from))
+        .flatten();
+    for id in remote_marks.keys().chain(
+        local_marks
+            .keys()
+            .filter(|id| !remote_marks.contains_key(id)),
+    ) {
+        let before = local_marks.get(id).copied().unwrap_or(&Value::Null);
+        let after = remote_marks.get(id).copied().unwrap_or(&Value::Null);
+        if before == after || prior.is_some_and(|p| p.get(id) == snapshot.get(id)) {
+            continue;
+        }
+        let local_hash = if before.is_null() {
+            None
+        } else {
+            let mut canonical = before.clone();
+            canonical.sort_all_objects();
+            Some(stamp(&canonical)?)
+        };
+        // Old checkpoints cannot prove whether a missing mark is a local
+        // deletion or a server addition. Ask instead of restoring it silently.
+        let conflict = structural
+            || source.is_some()
+            || prior.is_none_or(|p| p.get(id) != local_hash.as_ref());
+        changes.push(Change {
+            label: store::clock(original.time),
+            before: display(before),
+            after: display(after),
+            conflict,
+            use_server: (!conflict).then_some(true),
+            id: current.id,
+            field: "notes",
+            value: after.clone(),
+            note_source: source.as_ref().map(Arc::clone),
+            mark: Some(*id),
+        });
+    }
+    Ok(changes)
 }
 
 /// Revalidation runs off the GPUI writer. Only an authenticated reread of
@@ -274,13 +344,22 @@ impl Review {
                 if line[field] == local[field] || prior == Some(&row.fields[i]) {
                     continue;
                 }
+                if *field == "notes" {
+                    changes.extend(highlight_changes(
+                        local,
+                        line,
+                        original,
+                        previous.copied(),
+                        row,
+                        different_structure,
+                    )?);
+                    continue;
+                }
                 let mut canonical = local[field].clone();
                 canonical.sort_all_objects();
                 // Merged and split passages can retain a line ID. A change to
                 // its timing makes even an independent edit worth checking.
-                let conflict = different_structure
-                    || prior != Some(&stamp(&canonical)?)
-                    || (*field == "notes" && local["text"] != line["text"]);
+                let conflict = different_structure || prior != Some(&stamp(&canonical)?);
                 changes.push(Change {
                     label: store::clock(original.time),
                     before: display(&local[field]),
@@ -290,9 +369,8 @@ impl Review {
                     id: row.id,
                     field,
                     value: line[field].clone(),
-                    note_source: (*field == "notes" && line["text"] != local["text"])
-                        .then(|| line["text"].as_str().map(str::to_owned))
-                        .flatten(),
+                    note_source: None,
+                    mark: None,
                 });
             }
         }
@@ -412,7 +490,10 @@ impl Review {
         let mut annotations = BTreeMap::new();
         for change in self.changes.iter().filter(|c| c.use_server == Some(true)) {
             if change.field == "notes" {
-                annotations.insert(change.id, change);
+                annotations
+                    .entry(change.id)
+                    .or_insert_with(Vec::new)
+                    .push(change);
                 continue;
             }
             let valid = match change.field {
@@ -436,7 +517,11 @@ impl Review {
             None
         } else {
             let mut values: Vec<store::Highlight> = store::read(&file)?.unwrap_or_default();
-            for (id, change) in annotations {
+            for (id, changes) in annotations {
+                let selected = changes
+                    .iter()
+                    .filter_map(|c| c.mark)
+                    .collect::<BTreeSet<_>>();
                 let text = patches
                     .get(&id)
                     .and_then(|p| p["text"].as_str())
@@ -444,11 +529,12 @@ impl Review {
                 // Resolve server offsets against the quoted server text. The
                 // existing highlight reader relocates a unique quote or
                 // leaves a missing/ambiguous quote unattached.
-                merge_notes(
+                patch_notes(
                     &mut values,
                     id,
-                    &change.value,
-                    change.note_source.as_deref().unwrap_or(text),
+                    changes.iter().map(|c| &c.value).filter(|v| !v.is_null()),
+                    changes[0].note_source.as_deref().unwrap_or(text),
+                    Some(&selected),
                 )?;
             }
             Some(values)
@@ -492,9 +578,25 @@ pub(super) fn merge_notes(
     notes: &Value,
     text: &str,
 ) -> StorageResult<()> {
+    patch_notes(
+        values,
+        line,
+        notes.as_array().ok_or_else(invalid)?,
+        text,
+        None,
+    )
+}
+
+fn patch_notes<'a>(
+    values: &mut Vec<store::Highlight>,
+    line: Uuid,
+    notes: impl IntoIterator<Item = &'a Value>,
+    text: &str,
+    selected: Option<&BTreeSet<Uuid>>,
+) -> StorageResult<()> {
     let mut incoming = Vec::new();
     let units = text.encode_utf16().collect::<Vec<_>>();
-    for item in notes.as_array().ok_or_else(invalid)? {
+    for item in notes {
         let data: quill_sync::Note = serde_json::from_value(item.clone())?;
         let id = Uuid::parse_str(&data.id)?;
         if data.colour > 10
@@ -543,10 +645,14 @@ pub(super) fn merge_notes(
     // A remote deletion may remove the shared mark but never a private
     // annotation. Retain a detached copy without republishing the deletion.
     values.retain_mut(|old| {
-        if old.line != line {
+        if old.line != line || selected.is_some_and(|ids| !ids.contains(&old.id)) {
             return true;
         }
-        if old.note.is_none() || incoming.iter().any(|h| h.id == old.id) {
+        if let Some(index) = incoming.iter().position(|h| h.id == old.id) {
+            *old = incoming.remove(index);
+            return true;
+        }
+        if old.note.is_none() {
             return false;
         }
         old.shared_note = None;

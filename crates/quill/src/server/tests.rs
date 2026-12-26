@@ -3,8 +3,9 @@ use super::*;
 #[test]
 fn reordered_jsonb_keys_are_not_user_edits() -> StorageResult<()> {
     let id = Uuid::new_v4();
-    let a = json!({"id":id,"notes":[{"text":"Hello","colour":4}]});
-    let b = json!({"notes":[{"colour":4,"text":"Hello"}],"id":id});
+    let mark = Uuid::new_v4();
+    let a = json!({"id":id,"notes":[{"id":mark,"text":"Hello","colour":4}]});
+    let b = json!({"notes":[{"colour":4,"text":"Hello","id":mark}],"id":id});
     assert!(review::rows(&[a])? == review::rows(&[b])?);
     Ok(())
 }
@@ -231,6 +232,74 @@ fn reconcile_structural_changes_never_import_identity_or_recording_offsets() -> 
 }
 
 #[test]
+fn separate_highlights_on_one_line_merge_without_replacing_siblings() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut engine = test_engine(&f)?;
+    f.library.add_highlight(&f.line, 0..1)?;
+    let mut lines = f.snapshot()?.lines;
+    let base = review::rows(&lines)?;
+    let first = serde_json::from_value(lines[0]["notes"][0]["id"].clone())?;
+    f.library.colour_highlight(f.session, first, Some(4))?;
+    lines[0]["notes"][1]["text"] = json!("Server annotation");
+    let mut remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines,
+    };
+    let mut review = Review::new(f.snapshot()?, &remote, &base)?;
+    assert_eq!(review.changes.len(), 1);
+    assert!(review.ready());
+    review.resolve(&mut engine, &f.library)?;
+    let merged = f.snapshot()?.lines;
+    assert_eq!(merged[0]["notes"][0]["colour"], 5);
+    assert_eq!(merged[0]["notes"][1]["text"], "Server annotation");
+
+    let base = review::rows(&remote.lines)?;
+    remote.lines[0]["notes"]
+        .as_array_mut()
+        .expect("notes")
+        .clear();
+    remote.version += 1;
+    let mut review = Review::new(f.snapshot()?, &remote, &base)?;
+    assert_eq!(review.changes.len(), 2);
+    let conflict = review
+        .changes
+        .iter()
+        .position(|c| c.conflict)
+        .expect("edited locally and removed on server");
+    assert!(!review.ready());
+    review.select(conflict, false);
+    assert!(review.ready());
+    review.resolve(&mut engine, &f.library)?;
+    let remaining = f.snapshot()?.lines;
+    assert_eq!(remaining[0]["notes"].as_array().expect("notes").len(), 1);
+    assert_eq!(remaining[0]["notes"][0]["id"], json!(first));
+    assert_eq!(remaining[0]["notes"][0]["colour"], 5);
+    Ok(())
+}
+
+#[test]
+fn legacy_review_baselines_require_a_choice_for_ambiguous_highlights() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut lines = f.snapshot()?.lines;
+    let mut legacy = serde_json::to_value(review::rows(&lines)?)?;
+    legacy[0].as_object_mut().expect("baseline").remove("notes");
+    let base: Vec<review::Row> = serde_json::from_value(legacy)?;
+    lines[0]["notes"][0]["text"] = json!("Shared clue");
+    let remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines,
+    };
+    let review = Review::new(f.snapshot()?, &remote, &base)?;
+    assert_eq!(review.changes.len(), 1);
+    assert!(!review.ready());
+    Ok(())
+}
+
+#[test]
 fn simultaneous_text_and_note_edits_anchor_to_the_server_quote() -> StorageResult<()> {
     let f = Fixture::new()?;
     let mut engine = test_engine(&f)?;
@@ -365,6 +434,8 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         panic!("expected edit")
     };
     f.library.correct(&f.line, json!({"actor":"Scout"}))?;
+    f.library
+        .add_coloured_highlight(&f.line, 0..1, Some(2), Some("Private clue"))?;
     let Verification::Current(check) = stale.recheck(&engine)() else {
         panic!("expected current server copy")
     };
@@ -404,6 +475,9 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert_eq!(merged.version, 4);
     assert_eq!(merged.lines[0]["actor"], "Scout");
     assert_eq!(merged.lines[0]["speaker"], "Alex");
+    assert_eq!(merged.lines[0]["notes"][0]["text"], "Look here");
+    assert_eq!(merged.lines[0]["notes"][1]["colour"], 3);
+    assert!(!serde_json::to_string(&merged.lines)?.contains("Private clue"));
     let track = f
         .library
         .package(f.session)?
