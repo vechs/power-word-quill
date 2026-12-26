@@ -33,8 +33,8 @@ def run(binary, folder, sessions, prime=False):
     args = [binary, TEST, "--exact", "--ignored", "--nocapture"]
     if prime:
         env["PWQ_BENCH_PRIME"] = "1"
-    elif sys.platform in ("darwin", "linux"):
-        args = [sys.executable, "-c", ARCHIVE["MEASURE"], *args]
+    else:
+        args = ARCHIVE["with_memory"](args)
     child = subprocess.run(args, env=env, capture_output=True, text=True)
     if child.returncode:
         sys.exit(child.stdout + child.stderr)
@@ -64,16 +64,14 @@ def frames_binary(release):
 
 def draw(binary, root, sessions):
     env = dict(os.environ, CALL_NOTES_PREVIEW_HOME=str(root))
-    args = [binary]
-    if sys.platform in ("darwin", "linux"):
-        args = [sys.executable, "-c", ARCHIVE["MEASURE"], *args]
+    args = ARCHIVE["with_memory"]([binary])
     sample = subprocess.run(args, env=env, timeout=300, capture_output=True, text=True)
     result = re.search(r"PWQ_FRAMES ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) (\d+)", sample.stdout)
     if sample.returncode or not result or int(result[7]) != sessions * 1000:
         sys.exit("Unexpected GPUI result. " + sample.stdout + sample.stderr)
     preview, first, median, p95, feeds, delay = map(float, result.groups()[:6])
     peak = re.search(r"peak: (\d+)", sample.stderr)
-    rss = f"  {int(peak[1]) / 1048576:.1f} MiB peak RSS" if peak else ""
+    rss = f"  {int(peak[1]) / 1048576:.1f} MiB peak memory" if peak else ""
     detail = f"  preview {preview:.1f} ms" if preview else ""
     return f"ready {first:.1f} ms{detail}  draw {median:.2f} ms median  {p95:.2f} ms p95  feeds {feeds:.1f} ms  slowest wake {delay:.1f} ms{rss}"
 
@@ -120,7 +118,7 @@ def benchmark(binary):
                 times, rows, peaks, first, jumps = zip(*samples)
                 detail = (f"  {statistics.median(first):.3f} ms preview  "
                           f"{statistics.median(jumps):.3f} ms page" if first[0] else "")
-                rss = f"{statistics.median(peaks):.1f} MiB peak RSS" if peaks[0] else ""
+                rss = f"{statistics.median(peaks):.1f} MiB peak memory" if all(peaks) else ""
                 print(f"{count:3} sessions  {statistics.median(times):9.3f} ms  "
                       f"{statistics.median(rows):6} resident rows  {rss}{detail}", flush=True)
 

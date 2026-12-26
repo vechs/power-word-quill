@@ -117,6 +117,10 @@ In a temporary preview home, [import a recording](../guide/library.md#import-an-
 
 ## Compare archive reads
 
+The manual **Archive benchmarks** workflow runs the growth and ZIP tests on all five native desktop runners. In GitHub Actions, select a branch, then **Run workflow**. Optionally include cold rebuilds or desktop paging. Each runner reports its commit, compiler and timings in the job summary and saves a text report for 14 days. It does not publish a build or run on a branch push, pull request or tag.
+
+On macOS and Linux the memory column is peak resident memory. Windows samples the operating system’s [peak working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters) every 10 ms and once on exit. Short runs can finish before a sample is available. Missing measurements are omitted. Compare repeated runs on the same OS and architecture. Hosted runners vary in load.
+
 Use a release build and Python 3. The driver starts with three synthetic sessions and grows the same campaign to five. Each completed session contains 1,000 six-word lines with word timings and 100 actor corrections. Adjust the binary path for a custom Cargo target directory or the Windows `.exe` suffix.
 
 ```sh
@@ -130,7 +134,7 @@ The default run reports medians over five disposable campaigns. It adds the four
 
 Add `--stress` to simulate losing the cache and rebuilding at 1, 10, 100 and 200 sessions. Allow about 2 GB of available memory and 1 GB of temporary disk space. A ZIP import creates its own campaign, so a large import can also require a cold build.
 
-Compare **raw** (direct journal replay) with **full** (indexed retrieval with all word timings). Both reconstruct the complete archive. **Cold** builds a new index and reads the first 100 compact rows once. The other modes report the median of three reads with fresh connections. Linux and macOS also report peak process memory for each mode.
+Compare **raw** (direct journal replay) with **full** (indexed retrieval with all word timings). Both reconstruct the complete archive. **Cold** builds a new index and reads the first 100 compact rows once. The other modes report the median of three reads with fresh connections. Each mode runs in a separate child for memory measurements.
 
 - **Page** reads the first 100 compact rows. **Stream** consumes the entire archive in 512-row pages and discards each page. Use the desktop benchmark below to include the navigation directory and page cache.
 - **Edit** times refreshing one session and reading its last line after a new correction has been appended. **Search** finds the one edited line through the trigram index across the whole campaign.
@@ -141,7 +145,7 @@ These measurements exclude rendering, recording recovery, feed verification and 
 
 Run `python3 scripts/benchmark-archive.py target/release/examples/archive-scale --transfer` to export and restore 5, 25 and 100 sessions. Each session has 1,000 lines with timed words, 100 corrections, a matching published feed and pre-rendered Markdown. The driver uses temporary folders and a fresh process for each operation. It checks the restored session and journal counts before deleting the fixtures.
 
-Times cover one call to the portable ZIP writer or importer at each size. Peak memory on Linux and macOS includes the entire child process, including verification. Run several times on an idle machine before comparing changes. This test excludes audio, Markdown rendering and UI latency.
+Times cover one call to the portable ZIP writer or importer at each size. Peak memory includes the entire child process, including verification. Run several times on an idle machine before comparing changes. This test excludes audio, Markdown rendering and UI latency.
 
 ## Measure desktop paging
 
@@ -155,7 +159,7 @@ The script creates synthetic campaigns of 5, 50 and 200 sessions with 1,000 line
 
 - **Preview** measures when the first page becomes available. **Open time** includes building the navigation directory and grouping the All Sessions timeline.
 - **Page** measures fetching and caching a page by ID over eight jumps. The test checks that each requested page reaches the cache and that at most 2,560 archived rows remain resident.
-- **Peak RSS** on macOS and Linux covers the entire test process, including jumps. Navigation metadata still grows with the archive.
+- **Peak memory** covers the entire test process, including jumps. Navigation metadata still grows with the archive.
 
 This measures desktop data handling. It excludes drawing the window, playing audio, opening the Bin and building the initial index.
 

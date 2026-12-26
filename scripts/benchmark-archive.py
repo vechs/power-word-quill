@@ -61,25 +61,26 @@ def synthetic(folder, session, count, *, public=False):
     return path.stat().st_size
 
 
-# Isolate the child high-water mark per mode. macOS reports bytes, Linux KiB.
-MEASURE = """
-import resource, subprocess, sys
-subprocess.run(sys.argv[1:], check=True)
-rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-print('peak:', rss * (1 if sys.platform == 'darwin' else 1024), file=sys.stderr)
-"""
+def with_memory(args):
+    """Run a single process so earlier children cannot affect the peak."""
+    if sys.platform in ("darwin", "linux", "win32"):
+        return [sys.executable, Path(__file__).with_name("benchmark-memory.py"), *args]
+    return args
 
 
-def measure(binary, folder, count, mode, memory=False):
+def measure(binary, folder, count, mode):
     args = [binary, folder, str(count), mode]
-    if memory and sys.platform in ("linux", "darwin"):
-        args = [sys.executable, "-c", MEASURE, *args]
+    args = with_memory(args)
     run = subprocess.run(args, capture_output=True, text=True)
     if run.returncode:
         sys.exit(run.stderr)
     rss = re.search(r"peak: (\d+)", run.stderr)
-    peak = f"{int(rss[1]) / 1048576:.1f} MiB" if rss else ""
+    peak = int(rss[1]) / 1048576 if rss else None
     return statistics.median(map(float, run.stdout.split())), peak
+
+
+def memory_label(peak):
+    return f"  {peak:5.1f} MiB" if peak else ""
 
 
 def stress(binary):
@@ -94,8 +95,8 @@ def stress(binary):
                 journal = folder / (uid(10_000_000 + session).upper() + ".session") / "feed-journal.jsonl"
                 original = journal.read_bytes()
                 for mode in ("raw", "cold", "page", "stream", "full", "edit", "search"):
-                    value, peak = measure(binary, folder, (session + 1) * 1000, mode, memory=True)
-                    print(mode, value, "ms", peak, flush=True)
+                    value, peak = measure(binary, folder, (session + 1) * 1000, mode)
+                    print(mode, value, "ms" + memory_label(peak), flush=True)
                 cache = folder / "campaign.sqlite3"
                 print("cache MiB", round(cache.stat().st_size / 1048576, 1), flush=True)
                 cache.unlink()
@@ -113,16 +114,19 @@ def transfer(binary):
                 synthetic(folder, session, 1000, public=True)
             print("sessions", sessions, flush=True)
             for mode in ("export", "restore"):
-                elapsed, peak = measure(binary, folder, sessions * 1000, mode, memory=True)
-                print(mode, elapsed, "ms", peak, flush=True)
+                elapsed, peak = measure(binary, folder, sessions * 1000, mode)
+                print(mode, elapsed, "ms" + memory_label(peak), flush=True)
 
 
 def typical(binary):
     """Watch the same index grow throughout each independent trial."""
     samples = {}
+    peaks = {}
 
     def time_read(label, count, mode):
-        elapsed, _ = measure(binary, folder, count, mode)
+        elapsed, peak = measure(binary, folder, count, mode)
+        if peak:
+            peaks.setdefault(label, []).append(peak)
         samples.setdefault(label, []).append(elapsed)
 
     for _ in range(5):
@@ -168,7 +172,8 @@ def typical(binary):
             time_read("5 sessions, warm full read", 5000, "full")
             time_read("5 sessions, warm compact stream", 5000, "stream")
     for label, times in samples.items():
-        print(f"{label:40} {statistics.median(times):7.3f} ms")
+        rss = memory_label(statistics.median(peaks[label])) if peaks.get(label) else ""
+        print(f"{label:40} {statistics.median(times):7.3f} ms{rss}")
 
 
 if __name__ == "__main__":

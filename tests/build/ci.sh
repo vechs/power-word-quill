@@ -137,6 +137,24 @@ check_runner linux-amd64 Linux X64 x86_64-unknown-linux-gnu
 check_runner linux-arm64 Linux ARM64 aarch64-unknown-linux-gnu
 check_runner windows-amd64 Windows X64 x86_64-pc-windows-msvc
 check_runner windows-arm64 Windows ARM64 aarch64-pc-windows-msvc
+# Manual benchmarks should exercise the same targets without running a
+# release or gaining repository write access.
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+def workflow(name):
+    return Path(".github/workflows", name + ".yml").read_text(encoding="utf-8")
+
+def hosts(text):
+    return sorted(re.findall(r"- target: ([\w-]+)\s+runner: ([\w-]+)", text))
+
+manual = workflow("archive-benchmarks")
+assert hosts(manual) == hosts(workflow("desktop-release"))
+assert len(hosts(manual)) == 5
+assert re.findall(r"^  ([\w-]+):", manual.split("on:\n", 1)[1].split("\npermissions:", 1)[0], re.M) == ["workflow_dispatch"]
+assert "contents: read" in manual and ": write" not in manual and "secrets." not in manual
+PY
 if RUNNER_OS=macOS RUNNER_ARCH=ARM64 bash .github/scripts/prepare-runner.sh windows-arm64 2>/dev/null; then exit 1; fi
 if RUNNER_OS=Windows RUNNER_ARCH=X64 bash .github/scripts/prepare-runner.sh windows-arm64 2>/dev/null; then exit 1; fi
 
