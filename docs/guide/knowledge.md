@@ -165,6 +165,10 @@ Choose **Layers** for a scrollable diagram. Adjust the depth from one to eight l
 
 Page through direct neighbours twelve at a time. Each diagram shows up to 64 entries. Choose any neighbour to continue exploring from there, then use **Back** to retrace your steps.
 
+Choose **Arrange** below a diagram to reposition its cards. Drag a card to empty space or select two cards to swap them. In **Layers** each card stays in its column, so a prerequisite never jumps ahead of its dependants. PWQ rejects placements that would overlap at the minimum window size. **Undo** steps back through recent moves. Choose **Save layout** to keep the arrangement, or **Cancel** to discard the preview. To return to automatic placement, choose **Reset layout** and save.
+
+Layouts are private to this campaign, centre, filter, page and scale. Returning to the same diagram restores the positions if the same cards still fit. Changed membership or layers can restore automatic placement. Save before switching tabs or changing your search.
+
 **Save view** keeps the centre, direction, relationship filter, layout, page and scale on this device for the current campaign. Open **Saved views** to switch between diagrams using the latest entries. Removing a view leaves the entries untouched.
 
 [![Graph centred on the Hollow Beacon with its sources and incoming links](../images/knowledge-graph.png)](../images/knowledge-graph.png)

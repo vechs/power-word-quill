@@ -427,6 +427,8 @@ pub(super) struct Book {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub graph_views: Vec<(Uuid, explore::GraphView, usize)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrangements: Vec<explore::Arrangement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_views: Vec<explore::SavedView>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tool_access: BTreeMap<Uuid, ToolAccess>,

@@ -1,5 +1,7 @@
 //! Campaign-wide navigation and shared session tools.
 use super::*;
+mod arrange;
+pub(super) use arrange::Arrangement;
 mod calendar;
 mod saved;
 pub(super) use saved::SavedView;
@@ -26,6 +28,7 @@ pub(super) struct State {
     focus: Option<Uuid>,
     graph: GraphView,
     viewport: GraphViewport,
+    arrange: Option<arrange::Draft>,
     saved_open: bool,
     saved_name: Option<Field>,
     trail: Vec<(Uuid, GraphView, usize)>,
@@ -47,6 +50,7 @@ impl State {
         }
     }
     fn center(&mut self, id: Uuid) {
+        self.arrange = None;
         self.focus = Some(id);
         self.pages[0..2].fill(0);
         self.pages[4] = 0;
@@ -281,6 +285,7 @@ impl Desktop {
                                 {
                                     m.explore.center(id);
                                 }
+                                m.explore.arrange = None;
                                 m.explore.saved_name = None;
                                 m.explore.tab = next;
                                 m.explore.tools = false;
@@ -371,6 +376,7 @@ impl Desktop {
         let sub = cx.subscribe(&f, |app, _, _: &TextChanged, cx| {
             let m = &mut app.materials;
             m.explore.pages.fill(0);
+            m.explore.arrange = None;
             m.explore.focus = None;
             m.explore.moment = None;
             m.explore.calendar.reset();
@@ -486,7 +492,7 @@ impl Desktop {
                     .book
                     .items
                     .iter()
-                    .find(|m| !m.links.is_empty() && m.matches(&query))
+                    .find(|m| m.author.is_none() && !m.links.is_empty() && m.matches(&query))
             })
             .or_else(|| choices.first().copied())
         {
@@ -505,30 +511,55 @@ impl Desktop {
                 },
             );
             let mut truncated = false;
-            let (visible, mut layout) = if view.depth() > 0 {
+            let mut height = 460.;
+            let (visible, original) = if view.depth() > 0 {
                 let layers = network::Network::build(view, &links, center, ring.items);
                 stage = stage.min_w(ui_px(layers.width)).min_h(ui_px(layers.height));
+                height = layers.height;
                 truncated = layers.truncated;
                 (layers.nodes, layers.positions)
             } else {
                 if view.expanded {
-                    stage = stage.min_w(ui_px(935.)).min_h(ui_px(770.));
+                    height = 770.;
+                    stage = stage.min_w(ui_px(935.)).min_h(ui_px(height));
                 }
                 view.layout(&links, center, ring.items)
             };
+            let canvas = arrange::Canvas::new(&visible, original, view, ring.number, height);
+            let draft = state
+                .arrange
+                .as_ref()
+                .filter(|draft| draft.matches(&canvas));
+            let mut layout = canvas.layout(&self.materials.book, draft);
+            if let Some(draft) = draft {
+                stage = draft.stage(stage, cx);
+            } else if visible.len() > 1 {
+                footer = footer.child(canvas.edit_button(&layout, cx));
+            }
             // The edge endpoints and buttons must use the same scaled heights.
             for pos in &mut layout {
                 pos.height = f32::from(ui_px(pos.height));
             }
-            stage = stage
-                .child(graph_canvas(&visible, &layout, view, &state.viewport))
-                .children(
-                    visible
-                        .iter()
-                        .zip(layout)
-                        .enumerate()
-                        .map(|(index, (item, pos))| graph_node(item, center.id, index, pos, cx)),
-                );
+            stage =
+                stage
+                    .child(graph_canvas(&visible, &layout, view, &state.viewport))
+                    .children(visible.iter().zip(layout).enumerate().map(
+                        |(index, (item, pos))| graph_node(item, center.id, index, pos, draft, cx),
+                    ));
+            if let Some(draft) = draft {
+                return graph_stage(
+                    stage,
+                    draft.footer(cx),
+                    &state.viewport.scroll,
+                    format!("graph-layout-{}", center.id),
+                    if view.depth() > 0 {
+                        tr("Drag vertically or select two cards in a layer to swap them.")
+                    } else {
+                        tr("Drag cards or select two to swap them.")
+                    },
+                )
+                .into_any_element();
+            }
             let initial = self.materials.selected[1].and_then(|(remote, id)| {
                 (!remote && choices.iter().any(|m| m.id == id)).then_some(id)
             });
@@ -649,6 +680,7 @@ impl Desktop {
                     footer,
                     &state.viewport.scroll,
                     format!("graph-{}-{}-{}", center.id, view.depth(), ring.number),
+                    tr("Choose a node to follow its links."),
                 ))
                 .child(inspector);
         } else {
@@ -674,6 +706,7 @@ impl Desktop {
                 footer.child(self.knowledge_tools_button(cx)),
                 &state.viewport.scroll,
                 "empty-graph".into(),
+                tr("Choose a node to follow its links."),
             ));
         }
         pane.into_any_element()
@@ -1070,7 +1103,13 @@ fn link_chip(item: &Material, column: usize, cx: &Context<Desktop>) -> Stateful<
 
 // Keep navigation in the viewport. A long translated hint must never
 // cover a node, even when the user scrolls a large dependency diagram.
-fn graph_stage(stage: Div, footer: Div, scroll: &gpui::ScrollHandle, id: String) -> Div {
+fn graph_stage(
+    stage: Div,
+    footer: Div,
+    scroll: &gpui::ScrollHandle,
+    id: String,
+    hint: &'static str,
+) -> Div {
     div()
         .flex()
         .flex_col()
@@ -1083,7 +1122,7 @@ fn graph_stage(stage: Div, footer: Div, scroll: &gpui::ScrollHandle, id: String)
                 .px_4()
                 .pt_2()
                 .child(display_heading(tr("Connections")))
-                .child(label(tr("Choose a node to follow its links.")).whitespace_normal()),
+                .child(label(hint).whitespace_normal()),
         )
         .child(
             div()
@@ -1100,7 +1139,7 @@ fn graph_stage(stage: Div, footer: Div, scroll: &gpui::ScrollHandle, id: String)
 
 // The canvas and the interactive controls share the same geometry. The
 // fractional widths leave room for every card at the minimum stage size.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Position {
     x: f32,
     y: f32,
@@ -1143,12 +1182,13 @@ fn graph_node(
     from: Uuid,
     index: usize,
     pos: Position,
+    draft: Option<&arrange::Draft>,
     cx: &Context<Desktop>,
 ) -> Stateful<Div> {
     let key = item.key();
     let center = index == 0;
     let title = item.title.clone();
-    control(("graph-node", index))
+    let node = control(("graph-node", index))
         .absolute()
         .left(gpui::relative(pos.x - pos.width * 0.5))
         .top(gpui::relative(pos.y))
@@ -1178,15 +1218,18 @@ fn graph_node(
                 .child(title.clone()),
         )
         .aria_label(title.clone())
-        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into())
-        .on_click(cx.listener(move |app, _, _, cx| {
-            if center {
-                app.knowledge_read(key, cx);
-            } else {
-                app.materials.explore.follow(from, key.1);
-                cx.notify();
-            }
-        }))
+        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into());
+    if let Some(draft) = draft {
+        return draft.node(node, item, cx);
+    }
+    node.on_click(cx.listener(move |app, _, _, cx| {
+        if center {
+            app.knowledge_read(key, cx);
+        } else {
+            app.materials.explore.follow(from, key.1);
+            cx.notify();
+        }
+    }))
 }
 
 #[derive(Clone, Copy, PartialEq)]

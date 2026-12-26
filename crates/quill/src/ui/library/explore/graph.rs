@@ -65,6 +65,7 @@ impl Book {
         self.graph_views.insert(0, selected);
     }
     pub(in crate::ui::library) fn forget_graph_center(&mut self, id: Uuid) {
+        self.arrangements.retain(|a| !a.includes(id));
         self.graph_views.retain(|(k, _, _)| *k != id);
         if self.graph_view.is_some_and(|(k, _)| k == id) {
             self.graph_view = None;
