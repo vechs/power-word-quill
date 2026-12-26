@@ -2142,5 +2142,7 @@
   "Could not combine these suggestions. Check for overlapping edits or review each separately.": "无法合并这些建议。请检查修改是否重叠，或分别审阅。",
   "Name checks are unavailable. Review names manually.": "无法检查姓名。请手动核对姓名。",
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "请检查此页中的链接、电子邮件地址、文件路径或凭据。分享前请移除私人信息。",
-  "Keep these details": "保留这些信息"
+  "Keep these details": "保留这些信息",
+  "Stage update": "暂存更新",
+  "Prepare draft": "准备草稿"
 }

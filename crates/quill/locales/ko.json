@@ -2142,5 +2142,7 @@
   "Could not combine these suggestions. Check for overlapping edits or review each separately.": "제안을 합칠 수 없습니다. 편집 내용이 겹치는지 확인하거나 각각 검토하세요.",
   "Name checks are unavailable. Review names manually.": "이름을 확인할 수 없습니다. 직접 확인하세요.",
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "이 페이지의 링크, 이메일 주소, 파일 경로 및 인증 정보를 확인하세요. 공유하기 전에 개인 정보를 삭제하세요.",
-  "Keep these details": "이 정보 유지"
+  "Keep these details": "이 정보 유지",
+  "Stage update": "업데이트 준비",
+  "Prepare draft": "초안 준비"
 }

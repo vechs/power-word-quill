@@ -248,7 +248,11 @@ mod tests {
         book.items.push(copy);
         input["content"] = json!("Tonight");
         let revised = read(&input)?;
-        assert!(Plan::new(&revised, route, &book).update().is_some());
+        assert!(
+            Plan::new(&revised, route, &book)
+                .update([true; 2])
+                .is_some()
+        );
         input["world"]["id"] = json!(Uuid::new_v4());
         assert!(Plan::new(&read(&input)?, route, &book).previous.is_none());
         input["world"]["id"] = serde_json::Value::Null;

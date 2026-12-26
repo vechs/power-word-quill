@@ -194,15 +194,31 @@ impl<'a> Plan<'a> {
         Some(copy)
     }
 
-    pub(super) fn changed(&self) -> bool {
-        self.previous
-            .is_some_and(|p| p.text != self.item.transfer_body() || p.title != self.item.title)
+    pub(super) fn differences(&self) -> [bool; 2] {
+        self.previous.map_or([false; 2], |p| {
+            [
+                p.title != self.item.title,
+                p.transfer_body() != self.item.transfer_body(),
+            ]
+        })
     }
 
-    pub(super) fn update(&self) -> Option<Material> {
-        let mut target = self.previous.filter(|_| self.changed())?.clone();
-        target.title.clone_from(&self.item.title);
-        target.text = self.item.transfer_body().into_owned();
+    pub(super) fn changed(&self) -> bool {
+        self.differences().contains(&true)
+    }
+
+    pub(super) fn update(&self, take: [bool; 2]) -> Option<Material> {
+        let [title, body] = self.differences();
+        let mut target = self.previous?.clone();
+        if !(take[0] && title || take[1] && body) {
+            return None;
+        }
+        if take[0] && title {
+            target.title.clone_from(&self.item.title);
+        }
+        if take[1] && body {
+            target.text = self.item.transfer_body().into_owned();
+        }
         target.status = Status::Unverified;
         Some(target)
     }
@@ -270,10 +286,14 @@ mod tests {
         book.save(&path, copy, 0)?;
         book.set_tool_access(&path, id, true, true)?;
         let mut stale = Book::read(&path)?;
-        assert!(Plan::new(&from, Route::default(), &book).update().is_none());
+        assert!(
+            Plan::new(&from, Route::default(), &book)
+                .update([true; 2])
+                .is_none()
+        );
         from.text = "Last crossing".into();
         let update = Plan::new(&from, Route::default(), &book)
-            .update()
+            .update([true; 2])
             .expect("revision");
         assert!(update.status == Status::Unverified);
         assert_eq!(update.id, id);
@@ -310,11 +330,11 @@ mod tests {
         std::fs::write(&path, "# New title\nRevised")?;
         let revised = sources::read_markdown(&path, Kind::Knowledge).expect("revised");
         let plan = Plan::new(&revised, route, &book);
-        assert_eq!(plan.update().expect("revision").id, copy.id);
+        assert_eq!(plan.update([true; 2]).expect("revision").id, copy.id);
         let second = plan.copy().expect("intentional duplicate");
         book.items.push(second);
         let ambiguous = Plan::new(&revised, route, &book);
-        assert!(ambiguous.ambiguous && ambiguous.update().is_none());
+        assert!(ambiguous.ambiguous && ambiguous.update([true; 2]).is_none());
         Ok(())
     }
 
@@ -352,7 +372,9 @@ mod tests {
         book.items.push(copy);
         assert!(!Plan::new(&source, route, &book).changed());
         source.text.push_str("\nEdited");
-        let update = Plan::new(&source, route, &book).update().expect("revision");
+        let update = Plan::new(&source, route, &book)
+            .update([true; 2])
+            .expect("revision");
         assert_eq!(update.images.len(), 1);
         assert_eq!(update.text, format!("{expected}\nEdited"));
         assert!(
@@ -377,7 +399,7 @@ mod tests {
             &book,
         );
         assert!(plan.same_title);
-        assert!(plan.previous.is_none() && plan.update().is_none());
+        assert!(plan.previous.is_none() && plan.update([true; 2]).is_none());
         assert!(!matching_titles("Côte", "Cote"));
         assert!(matching_titles(" ΣΤΟΑ ", "στοα"));
     }
@@ -395,7 +417,7 @@ mod tests {
         book.items.extend([first, second]);
         source.text.push_str(" edited");
         let plan = Plan::new(&source, Route::default(), &book);
-        assert!(plan.ambiguous && plan.update().is_none());
+        assert!(plan.ambiguous && plan.update([true; 2]).is_none());
         assert!(plan.copy().expect("copy").links.is_empty());
     }
 
@@ -423,7 +445,7 @@ mod tests {
         book.items.push(copy);
         from.text = "Changed".into();
         let update = Plan::new(&from, Route::default(), &book)
-            .update()
+            .update([true; 2])
             .expect("update");
         assert_eq!(update.local_files.len(), 1);
         Ok(())

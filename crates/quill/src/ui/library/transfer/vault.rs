@@ -10,13 +10,13 @@ use files::{Index, LoadError, MAX_SELECTION};
 enum Decision {
     Skip,
     Copy,
-    Update(Uuid),
+    Update(Uuid, [bool; 2]),
     Link(Uuid),
 }
 
 impl Decision {
     fn writes(self) -> bool {
-        matches!(self, Self::Copy | Self::Update(_))
+        matches!(self, Self::Copy | Self::Update(..))
     }
 }
 
@@ -35,7 +35,7 @@ impl Page {
         match self.action {
             Decision::Skip => None,
             Decision::Copy => Some(self.item.id),
-            Decision::Update(id) | Decision::Link(id) => Some(id),
+            Decision::Update(id, _) | Decision::Link(id) => Some(id),
         }
     }
 }
@@ -60,6 +60,21 @@ impl Folder {
             generation: 0,
             page: 0,
             invalid: None,
+        }
+    }
+
+    pub(super) fn review_item(&self, generation: u64) -> Option<&Material> {
+        (self.generation == generation).then_some(&self.pages.get(self.current)?.item)
+    }
+
+    pub(super) fn stage_update(&mut self, source: Key, target: Uuid, fields: [bool; 2]) {
+        if let Some(page) = self
+            .pages
+            .get_mut(self.current)
+            .filter(|p| p.item.key() == source)
+        {
+            page.action = Decision::Update(target, fields);
+            page.cover = None;
         }
     }
 
@@ -108,7 +123,10 @@ impl Folder {
                 }
                 item
             } else {
-                plan.update()
+                let Decision::Update(_, take) = page.action else {
+                    return Err(stale().into());
+                };
+                plan.update(take)
                     .filter(|item| item.id == id)
                     .ok_or_else(stale)?
             };

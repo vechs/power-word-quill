@@ -2142,5 +2142,7 @@
   "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Could not combine these suggestions. Check for overlapping edits or review each separately.",
   "Name checks are unavailable. Review names manually.": "Name checks are unavailable. Review names manually.",
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.",
-  "Keep these details": "Keep these details"
+  "Keep these details": "Keep these details",
+  "Stage update": "Stage update",
+  "Prepare draft": "Prepare draft"
 }

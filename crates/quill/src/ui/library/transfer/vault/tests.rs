@@ -110,7 +110,7 @@ fn updates_keep_local_links_and_drafts_and_require_the_reviewed_book_generation(
     let id = book.items[0].id;
     fs::write(&note, "Revised")?;
     let mut folder = review(root, &book);
-    folder.pages[0].action = Decision::Update(id);
+    folder.pages[0].action = Decision::Update(id, [false, true]);
     let mut stale = Book::read(&path)?;
     book.change(&path, |b| {
         b.items[0].tags.push("mine".into());
@@ -130,9 +130,9 @@ fn updates_keep_local_links_and_drafts_and_require_the_reviewed_book_generation(
         ))
     })?;
     folder.generation = book.generation();
-    folder.pages[0].action = Decision::Update(Uuid::new_v4());
+    folder.pages[0].action = Decision::Update(Uuid::new_v4(), [false, true]);
     assert!(folder.save(ROUTE, &mut book, &path).is_err());
-    folder.pages[0].action = Decision::Update(id);
+    folder.pages[0].action = Decision::Update(id, [false, true]);
     folder.save(ROUTE, &mut book, &path)?;
     assert_eq!(book.items.len(), 1);
     assert_eq!(book.items[0].id, id);
@@ -362,7 +362,7 @@ fn provider_batches_use_the_same_origins_as_single_files_and_never_follow_links(
         incoming.text.push_str(" revised");
         assert_eq!(
             Plan::new(&incoming, route, &book)
-                .update()
+                .update([true; 2])
                 .expect("update")
                 .id,
             id
@@ -407,5 +407,35 @@ fn provider_selection_reports_the_bad_file_and_never_substitutes_another_format(
         assert!(WorldAnvil.read_file(&invalid, Kind::Note).is_none());
         assert!(index.load(&[1].into(), Kind::Note).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn a_staged_folder_update_preserves_the_unselected_field_until_explicit_save() -> StorageResult<()>
+{
+    let root = tempfile::tempdir()?;
+    let note = root.path().join("Pier.md");
+    let path = root.path().join("Notebook.json");
+    fs::write(&note, "# Pier\nOld timetable")?;
+    let mut book = Book::default();
+    let mut first = review(root.path(), &book);
+    first.pages[0].action = Decision::Copy;
+    first.save(ROUTE, &mut book, &path)?;
+    let saved = book.items[0].id;
+    fs::write(&note, "# New pier\nNew timetable")?;
+    let mut folder = review(root.path(), &book);
+    let source = folder.review_item(book.generation()).expect("item").key();
+    folder.stage_update((false, Uuid::new_v4()), saved, [true, true]);
+    assert!(folder.pages[0].action == Decision::Skip);
+    folder.stage_update(source, saved, [false, false]);
+    assert!(folder.save(ROUTE, &mut book, &path).is_err());
+    folder.stage_update(source, saved, [false, true]);
+    assert_eq!(Book::read(&path)?.items[0].text, "Old timetable");
+    folder.save(ROUTE, &mut book, &path)?;
+    let verified = Book::read(&path)?;
+    assert_eq!(verified.items[0].id, saved);
+    assert_eq!(verified.items[0].title, "Pier");
+    assert_eq!(verified.items[0].text, "New timetable");
+    assert_eq!(fs::read_to_string(note)?, "# New pier\nNew timetable");
     Ok(())
 }

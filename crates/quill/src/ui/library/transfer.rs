@@ -2,6 +2,7 @@
 //! generation-checked batch. Files and Foundry keep their existing save and approval boundaries.
 mod plan;
 mod providers;
+mod revision;
 mod vault;
 use super::view::{row, stack};
 use super::*;
@@ -83,6 +84,7 @@ pub(super) struct Transfer {
     folder: Option<vault::Folder>,
     choosing: bool,
     reviewing: Option<(Key, u64)>,
+    revision: Option<revision::Review>,
 }
 
 impl Transfer {
@@ -251,6 +253,7 @@ impl Desktop {
                 pickers::Choice::new(endpoint.label(), move |app, _, cx| {
                     let state = &mut app.materials.transfer;
                     state.reviewing = None;
+                    state.revision = None;
                     state.choosing = false;
                     if source && endpoint != state.route.from {
                         state.source(endpoint);
@@ -565,23 +568,23 @@ impl Desktop {
         if let Some(previous) = plan.previous {
             let id = previous.id;
             if plan.changed() {
-                pane = pane.child(label(tr("Current copy")))
-                    .child(div().id("transfer-existing").max_h(px(165.)).overflow_y_scroll()
-                        .child(format!("{}\n\n{}", previous.title, previous.text)))
-                    .child(tr("Update only the title and body. Keep local details and reset verification and tool access on save."))
-                    .when(!previous.images.is_empty(), |d| d.child(tr("Existing illustrations move below the new text.")))
-                    .child(transfer_button("transfer-update", "chevron-right.svg", tr("Review update"), true)
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            let materials = &app.materials;
-                            let Some(source) = materials.transfer_item(&app.campaign_query(cx))
-                                .filter(|v| current(app, v)) else {
-                                    return;
-                                };
-                            let plan = Plan::new(source, route, &materials.book);
-                            if let Some(draft) = plan.update().filter(|d| d.id == id) {
-                                app.new_material(draft, cx);
-                            }
-                        })));
+                pane = pane.child(
+                    transfer_button(
+                        "transfer-update",
+                        "chevron-right.svg",
+                        tr("Review update"),
+                        false,
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if app
+                            .materials
+                            .transfer_item(&app.campaign_query(cx))
+                            .is_some_and(|source| current(app, source))
+                        {
+                            app.review_transfer_update(key, id, [false; 2], cx);
+                        }
+                    })),
+                );
             } else {
                 pane = pane.child(tr("Already copied with the same title and body."));
             }
@@ -625,6 +628,9 @@ impl Desktop {
         let query = self.campaign_query(cx);
         let item = self.materials.transfer_item(&query);
         let state = &self.materials.transfer;
+        if let Some(review) = &state.revision {
+            return self.transfer_comparison(review, &query, cx);
+        }
         if let Some(folder) = &state.folder {
             return self.vault_review(folder, &query, cx);
         }

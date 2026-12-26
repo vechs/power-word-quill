@@ -2142,5 +2142,7 @@
   "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Impossible de combiner ces suggestions. Vérifiez les chevauchements ou examinez chaque suggestion séparément.",
   "Name checks are unavailable. Review names manually.": "La vérification des noms est indisponible. Vérifiez-les manuellement.",
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "Vérifiez les liens, adresses e-mail, chemins de fichiers ou identifiants sur cette page. Retirez les données privées avant de partager.",
-  "Keep these details": "Conserver ces informations"
+  "Keep these details": "Conserver ces informations",
+  "Stage update": "Préparer la mise à jour",
+  "Prepare draft": "Préparer le brouillon"
 }

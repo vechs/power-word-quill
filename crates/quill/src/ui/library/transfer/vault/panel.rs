@@ -7,7 +7,7 @@ impl Decision {
         match self {
             Self::Skip => tr("Skip"),
             Self::Copy => tr("New copy"),
-            Self::Update(_) => tr("Review update"),
+            Self::Update(_, _) => tr("Review update"),
             Self::Link(_) => tr("Link existing"),
         }
     }
@@ -197,6 +197,14 @@ impl Desktop {
             .overflow_y_scroll()
             .children(folder.pages.iter().enumerate().map(|(i, p)| {
                 let mut title = format!("{}  ·  {}", p.action.label(), folder.index.notes[p.index]);
+                if let Decision::Update(_, take) = p.action {
+                    for (selected, field) in take.into_iter().zip([tr("Title"), tr("Text")]) {
+                        if selected {
+                            title.push_str(" · ");
+                            title.push_str(field);
+                        }
+                    }
+                }
                 if p.action == Decision::Copy {
                     let mut destinations: Vec<_> = folder
                         .pages
@@ -248,11 +256,11 @@ impl Desktop {
                 ));
             }
             if plan.changed() {
-                choices.push(Decision::Update(previous.id));
-                current = current.child(label(tr("Current copy")))
-                    .child(div().id(("vault-previous",page.index)).max_h(px(180.)).overflow_y_scroll().child(format!("{}\n\n{}",previous.title,previous.text)))
-                    .child(tr("Update only the title and body. Keep local details and reset verification and tool access on save."))
-                    .when(!previous.images.is_empty(), |d| d.child(tr("Existing illustrations move below the new text.")));
+                let take = match page.action {
+                    Decision::Update(id, take) if id == previous.id => take,
+                    _ => [false; 2],
+                };
+                choices.push(Decision::Update(previous.id, take));
             } else {
                 current = current.child(tr("Already copied with the same title and body."));
             }
@@ -268,6 +276,10 @@ impl Desktop {
                     page.action == decision,
                 )
                 .on_click(cx.listener(move |app, _, _, cx| {
+                    if let Decision::Update(target, take) = decision {
+                        app.review_transfer_update((false, id), target, take, cx);
+                        return;
+                    }
                     let state = &mut app.materials.transfer;
                     state.pending = None;
                     if let Some(folder) = &mut state.folder

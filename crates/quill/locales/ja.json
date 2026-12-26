@@ -2142,5 +2142,7 @@
   "Could not combine these suggestions. Check for overlapping edits or review each separately.": "提案をまとめられませんでした。編集箇所の重複を確認するか、個別に確認してください。",
   "Name checks are unavailable. Review names manually.": "名前を確認できません。手動で確認してください。",
   "Check this page for links, email addresses, file paths or credentials. Remove private details before sharing.": "このページのリンク、メールアドレス、ファイルパス、認証情報を確認し、共有前に個人情報を削除してください。",
-  "Keep these details": "この情報を残す"
+  "Keep these details": "この情報を残す",
+  "Stage update": "更新を保留",
+  "Prepare draft": "下書きを作成"
 }
