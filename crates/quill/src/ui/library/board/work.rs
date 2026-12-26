@@ -20,7 +20,7 @@ impl Progress {
     }
 }
 
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) enum Group {
     #[default]
     Status,

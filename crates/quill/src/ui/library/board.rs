@@ -9,7 +9,8 @@ use view::{row, stack};
 pub(super) use work::Progress;
 use work::{Group, Tasks};
 
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub(super) struct BoardView {
     group: Group,
     compact: bool,
@@ -18,6 +19,15 @@ pub(super) struct BoardView {
 }
 
 impl BoardView {
+    pub(super) fn checked(mut self) -> Self {
+        self.focus = self.focus.filter(|&lane| lane < self.lanes());
+        self
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        self.group.label()
+    }
+
     fn lanes(self) -> usize {
         match self.group {
             Group::Status => 3,
@@ -316,6 +326,7 @@ impl Desktop {
                     .flex_1(),
             )
             .child(self.knowledge_tools_button(cx))
+            .child(self.bookmark_button(cx))
             .child(
                 tool_button(
                     "board-compact",

@@ -1,6 +1,8 @@
 //! Campaign-wide navigation and shared session tools.
 use super::*;
 mod calendar;
+mod saved;
+pub(super) use saved::SavedView;
 mod graph;
 mod network;
 mod ranges;
@@ -25,6 +27,7 @@ pub(super) struct State {
     graph: GraphView,
     viewport: GraphViewport,
     saved_open: bool,
+    saved_name: Option<Field>,
     trail: Vec<(Uuid, GraphView, usize)>,
     filters: bool,
     search: Option<(Field, Subscription)>,
@@ -278,6 +281,7 @@ impl Desktop {
                                 {
                                     m.explore.center(id);
                                 }
+                                m.explore.saved_name = None;
                                 m.explore.tab = next;
                                 m.explore.tools = false;
                                 cx.notify();
@@ -362,23 +366,28 @@ impl Desktop {
         self.new_material(entry, cx);
     }
 
+    fn campaign_search_field(value: &str, cx: &mut Context<Self>) -> (Field, Subscription) {
+        let f = field(value, cx);
+        let sub = cx.subscribe(&f, |app, _, _: &TextChanged, cx| {
+            let m = &mut app.materials;
+            m.explore.pages.fill(0);
+            m.explore.focus = None;
+            m.explore.moment = None;
+            m.explore.calendar.reset();
+            m.board.reset_pages();
+            m.confirm = None;
+            cx.notify();
+        });
+        (f, sub)
+    }
+
     pub(super) fn explore_knowledge(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let ready = self.prepare_materials(cx);
         let tab = self.materials.explore.tab;
-        self.materials.explore.search.get_or_insert_with(|| {
-            let f = field("", cx);
-            let sub = cx.subscribe(&f, |app, _, _: &TextChanged, cx| {
-                let m = &mut app.materials;
-                m.explore.pages.fill(0);
-                m.explore.focus = None;
-                m.explore.moment = None;
-                m.explore.calendar.reset();
-                m.board.reset_pages();
-                m.confirm = None;
-                cx.notify();
-            });
-            (f, sub)
-        });
+        self.materials
+            .explore
+            .search
+            .get_or_insert_with(|| Self::campaign_search_field("", cx));
         let header = self.knowledge_header(cx);
         let strip = self.materials.explore.tools || matches!(tab, Tab::Tool(_));
         let tools = strip.then(|| {
@@ -424,6 +433,9 @@ impl Desktop {
             .min_h_0()
             .min_w_0()
             .child(header)
+            .when(ready && matches!(tab, Tab::Board | Tab::Timeline), |v| {
+                v.children(self.saved_views(cx))
+            })
             .children(tools)
             .child(
                 div()
@@ -751,6 +763,7 @@ impl Desktop {
                     .child(display_heading(title).flex_1().min_w_0().truncate())
                     .child(page.pager(3, cx))
                     .child(self.knowledge_tools_button(cx))
+                    .child(self.bookmark_button(cx))
                     .child(
                         self.picker(
                             Menu::KnowledgeOrder,

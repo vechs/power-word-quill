@@ -3,7 +3,7 @@
 use super::*;
 use chrono::{Datelike, Months};
 
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Clock {
     #[default]
     Mixed,
@@ -54,13 +54,34 @@ impl Moment {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub(super) struct Calendar {
     clock: Clock,
     pub(super) open: bool,
     pub(super) bars: bool,
+    #[serde(with = "date")]
     month: Option<NaiveDate>,
+    #[serde(with = "date")]
     day: Option<NaiveDate>,
+}
+
+mod date {
+    use chrono::NaiveDate;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        date: &Option<NaiveDate>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        date.map(|d| d.to_string()).serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<NaiveDate>, D::Error> {
+        Ok(Option::<String>::deserialize(d)?.and_then(|s| s.parse().ok()))
+    }
 }
 
 #[derive(Default)]

@@ -127,6 +127,14 @@ In a local draft, open **Link sources**. Cite a transcript line or link private 
 
 **References**, **Highlights**, **Actors** and **Curate** also open directly in Knowledge. Use the session picker to set the scope for Actors and Curate. The same controls remain available under **Sessions → Session tools**.
 
+### Save a Board or Timeline view
+
+On desktop, filter the campaign and open **Board** or **Timeline**. Select the bookmark icon **Saved views**, give the view a unique name and choose **Save view**. Both tabs share the same private list on this device. Select a name to open that view. Remove it with the bin icon to forget the settings and leave the entries in place.
+
+For example, focus the **Blocked** column under **Quests**, type a faction name into **Search campaign** and save this view. The next time you open it, PWQ shows the current matching quests. Board views keep the grouping, focus, card density and empty-column preference. Timeline views keep the clock, date order, bars and calendar selection. A saved day without any remaining matches falls back to the month or the first available date.
+
+Views store your search and display preferences in the private campaign folder. Opening one uses the latest entries you can access. It never restores a withdrawn server copy.
+
 ### Compare accounts on the Board
 
 **Board** groups cards under **Confirmed**, **Open questions** and **Player theories**. Open questions include unverified claims, character statements and contradictions. Switch to **Group by collection** to compare entries by subject. Open a card to read it in Journal or use **+** on a column to start a draft there.
