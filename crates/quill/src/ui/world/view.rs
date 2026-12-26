@@ -30,6 +30,17 @@ fn coverage_summary(coverage: SyncCoverage) -> String {
     details.join(" · ")
 }
 
+fn item_origin(d: &catalog::Document) -> Option<String> {
+    if d.tab() != Kind::Item {
+        return None;
+    }
+    if d.item_owner().is_some() {
+        Some(format!("{} · {}", tr("Inventory"), d.parent))
+    } else {
+        Some(tr("World item").to_owned())
+    }
+}
+
 fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
@@ -126,7 +137,17 @@ impl Desktop {
                 links = links.child(label(tr("My Foundry links")).text_color(color(FOUNDRY)));
                 found = true;
             }
-            links = links.child(link(&doc.uuid, section, &doc.name, doc.kind.icon(), cx).w_full());
+            let title = item_origin(doc).map(|origin| format!("{} · {origin}", doc.name));
+            links = links.child(
+                link(
+                    &doc.uuid,
+                    section,
+                    title.as_deref().unwrap_or(&doc.name),
+                    doc.kind.icon(),
+                    cx,
+                )
+                .w_full(),
+            );
         }
         if found {
             links.mt_3().into_any_element()
@@ -643,6 +664,9 @@ impl Desktop {
                         if active { ACCENT } else { FOUNDRY },
                     ))
                     .child(div().min_w_0().flex_1().truncate().child(d.name.clone()))
+                    .when(d.tab() == Kind::Item && d.item_owner().is_none(), |row| {
+                        row.child(label(tr("World item")).text_size(ui_px(11.)).truncate())
+                    })
                     .when_some(d.subtype, |row, kind| {
                         row.child(label(kind.label()).text_size(ui_px(11.)).truncate())
                     })
@@ -725,11 +749,13 @@ impl Desktop {
         strip = strip
             .child(glyph(d.kind.icon(), 15., FOUNDRY))
             .child(
-                label(if d.parent.is_empty() {
-                    d.kind.label().to_owned()
-                } else {
-                    d.parent.clone()
-                })
+                label(item_origin(d).unwrap_or_else(|| {
+                    if d.parent.is_empty() {
+                        d.kind.label().to_owned()
+                    } else {
+                        d.parent.clone()
+                    }
+                }))
                 .flex_1()
                 .truncate(),
             )
@@ -1212,6 +1238,8 @@ impl Desktop {
                 .child(
                     label(if d.kind == Kind::Scene {
                         tr("Map notes")
+                    } else if d.kind == Kind::Actor {
+                        tr("Inventory")
                     } else {
                         tr("Related")
                     })
@@ -1224,9 +1252,11 @@ impl Desktop {
         if count > 0 {
             const LIMIT: usize = 24;
             let start = page.backlink_offset.min((count - 1) / LIMIT * LIMIT);
-            let mut heading = row()
-                .mt_4()
-                .child(label(format!("{} · {count}", tr("Linked from"))));
+            let mut heading = row().mt_4().child(label(if d.item_owner().is_some() {
+                tr("Carried by").to_owned()
+            } else {
+                format!("{} · {count}", tr("Linked from"))
+            }));
             for (show, offset, icon, title) in [
                 (
                     start > 0,
@@ -1422,6 +1452,48 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_actor_names_have_separate_inventories_and_world_items() -> StorageResult<()> {
+        let item = |uuid: &str, name: &str| {
+            json!({
+                "uuid":uuid, "name":name, "kind":"item", "access":"observer",
+                "parent":if uuid.starts_with("Actor.") { "Guard" } else { "" },
+                "managed":false,"links":[],"revision":"a".repeat(64)
+            })
+        };
+        let mut c: Catalog = serde_json::from_value(json!({
+            "world":"port","user":"reader","name":"Robin","gm":false,"players":[],
+            "docs":[item("Actor.a.Item.z","Shield"),item("Actor.b.Item.b","Map"),
+                item("Actor.a.Item.a","Axe"),item("Actor.b.Item.a","Axe"),item("Item.a","Axe")],
+            "truncated":false
+        }))?;
+        assert!(c.validate());
+        let mut world = World::default();
+        let docs = c.docs.iter().collect::<Vec<_>>();
+        let groups = |w: &World| {
+            w.directory_rows(&docs, false)
+                .into_iter()
+                .map(|(d, n)| (d.uuid.as_str(), n))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            groups(&world),
+            [
+                ("Item.a", 0),
+                ("Actor.a.Item.a", 2),
+                ("Actor.a.Item.a", 0),
+                ("Actor.a.Item.z", 0),
+                ("Actor.b.Item.a", 2),
+                ("Actor.b.Item.a", 0),
+                ("Actor.b.Item.b", 0)
+            ]
+        );
+        world.collapsed.insert("Actor.a".into());
+        assert_eq!(groups(&world).len(), 5);
+        assert_eq!(groups(&world)[4], ("Actor.b.Item.b", 0));
+        Ok(())
+    }
 
     #[test]
     fn duplicate_journal_names_keep_separate_books_and_page_order() -> StorageResult<()> {

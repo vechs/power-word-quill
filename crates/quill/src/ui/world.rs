@@ -269,7 +269,7 @@ impl World {
             self.expanded_books.insert(doc.group_key().to_owned());
             self.search_collapsed.remove(doc.group_key());
         } else {
-            self.collapsed.remove(&doc.parent);
+            self.collapsed.remove(doc.group_key());
         }
         if remember {
             self.clear_search(cx);

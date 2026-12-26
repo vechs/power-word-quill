@@ -130,13 +130,21 @@ pub(super) struct Document {
 }
 
 impl Document {
+    pub(super) fn item_owner(&self) -> Option<&str> {
+        if self.tab() != Kind::Item {
+            return None;
+        }
+        let (owner, _) = self.uuid.split_once(".Item.")?;
+        owner.starts_with("Actor.").then_some(owner)
+    }
+
     pub(super) fn group_key(&self) -> &str {
         if self.tab() == Kind::Journal
             && let Some((id, _)) = self.uuid.split_once(".JournalEntryPage.")
         {
             return id;
         }
-        &self.parent
+        self.item_owner().unwrap_or(&self.parent)
     }
 
     pub(super) fn tab(&self) -> Kind {
@@ -308,13 +316,13 @@ impl Catalog {
         }
         self.docs.sort_by_cached_key(|d| {
             // Stable sort preserves Foundry page order inside a book.
-            // Two journals with the same name remain separate.
-            let key = if d.tab() == Kind::Journal {
-                d.group_key().to_owned()
+            // Distinct books and inventories can have identical names.
+            let (group, name) = if d.tab() == Kind::Journal {
+                (Some(d.group_key().to_owned()), String::new())
             } else {
-                d.name.to_lowercase()
+                (d.item_owner().map(str::to_owned), d.name.to_lowercase())
             };
-            (d.tab(), d.parent.to_lowercase(), key)
+            (d.tab(), d.parent.to_lowercase(), group, name)
         });
         self.by_uuid.extend(0..self.docs.len());
         self.by_uuid.sort_unstable_by_key(|&i| &self.docs[i].uuid);
