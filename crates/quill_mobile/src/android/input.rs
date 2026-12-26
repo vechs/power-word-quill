@@ -15,6 +15,7 @@ enum Operation {
     Import,
     Export,
     Cover,
+    Markdown,
 }
 
 pub(crate) fn edit(id: u64, title: &str, value: &str, multiline: bool) -> bool {
@@ -24,6 +25,27 @@ pub(crate) fn edit(id: u64, title: &str, value: &str, multiline: bool) -> bool {
         Operation::Single
     };
     request(id, operation, title, value)
+}
+
+/// Markdown is an explicit operation. Never infer formatting tools from
+/// multiline input, which also includes dialogue and plain comments.
+pub(crate) fn markdown(id: u64, value: &str) -> bool {
+    let labels = [
+        "Markdown",
+        "Heading",
+        "Bold",
+        "Italic",
+        "List",
+        "Callout",
+        "Undo",
+        "Redo",
+        "Text",
+        "Text is too long.",
+        "Select text outside the image marker.",
+    ]
+    .map(tr);
+    serde_json::to_string(&labels)
+        .is_ok_and(|title| request(id, Operation::Markdown, &title, value))
 }
 
 pub(crate) fn token(id: u64, title: &str) -> bool {

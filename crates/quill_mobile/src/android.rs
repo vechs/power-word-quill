@@ -13,7 +13,9 @@ use std::sync::{Mutex, Weak};
 mod audio;
 mod input;
 pub(super) use audio::open_recordings;
-pub(super) use input::{edit, export_markdown, import_markdown, pick_cover, take_input, token};
+pub(super) use input::{
+    edit, export_markdown, import_markdown, markdown, pick_cover, take_input, token,
+};
 
 static SERVER: Mutex<Weak<Client>> = Mutex::new(Weak::new());
 static MOBILE: Mutex<Weak<Client>> = Mutex::new(Weak::new());

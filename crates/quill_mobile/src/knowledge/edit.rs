@@ -157,9 +157,9 @@ impl Reader {
             Input::ServerBody => k
                 .update
                 .as_ref()
-                .is_some_and(|v| native::edit(token, tr("Text"), &v.text, true)),
-            Input::Title => d.is_some_and(|v| native::edit(token, "Title", &v.title, false)),
-            Input::Body => d.is_some_and(|v| native::edit(token, "Body · Markdown", &v.text, true)),
+                .is_some_and(|v| native::markdown(token, &v.text)),
+            Input::Title => d.is_some_and(|v| native::edit(token, tr("Title"), &v.title, false)),
+            Input::Body => d.is_some_and(|v| native::markdown(token, &v.text)),
             Input::Date => {
                 d.is_some_and(|v| native::edit(token, "Event date · YYYY-MM-DD", &v.date, false))
             }
@@ -607,6 +607,9 @@ use crate::android as native;
 #[cfg(not(target_os = "android"))]
 mod native {
     pub(super) fn edit(_: u64, _: &str, _: &str, _: bool) -> bool {
+        false
+    }
+    pub(super) fn markdown(_: u64, _: &str) -> bool {
         false
     }
     pub(super) fn import_markdown(_: u64) -> bool {

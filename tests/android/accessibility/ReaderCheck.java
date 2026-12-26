@@ -3,6 +3,7 @@ package local.powerwordquill.accesscheck;
 import android.app.Activity;
 import android.app.Instrumentation;
 import dev.gpui.mobile.PlaybackCheck;
+import dev.gpui.mobile.MarkdownCheck;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -102,6 +103,12 @@ public final class ReaderCheck extends Instrumentation {
             expect("100%", false);
             sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             expect("Captain Lark raises", false);
+            String[] error = {null};
+            runOnMainSync(() -> {
+                try { MarkdownCheck.run(activity); }
+                catch (AssertionError e) { error[0] = e.getMessage(); }
+            });
+            if (error[0] != null) throw new AssertionError(error[0]);
             checkPlayback(activity);
             result.putString("result", "PASS");
             finish(-1, result);

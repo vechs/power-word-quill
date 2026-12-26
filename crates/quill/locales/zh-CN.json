@@ -1300,6 +1300,8 @@
   "Both ways": "双向",
   "Explore entries": "浏览条目",
   "No matching journal entries.": "没有匹配的日志条目。",
+  "Text is too long.": "文本过长。",
+  "Select text outside the image marker.": "请选择图片标记以外的文字。",
   "PWQ Server": "PWQ 服务器",
   "Campaign unavailable": "战役不可用",
   "Enter an HTTPS server URL without a path.": "请输入不带路径的 HTTPS 服务器地址。",

@@ -623,13 +623,14 @@ impl Reader {
                 .or_else(|| line.strip_prefix("## "))
                 .or_else(|| line.strip_prefix("### "))
             {
-                let size = if line.starts_with("# ") {
-                    23.
-                } else if line.starts_with("## ") {
-                    20.
-                } else {
-                    18.
-                };
+                let size = self.prefs.text_size()
+                    + if line.starts_with("# ") {
+                        7.
+                    } else if line.starts_with("## ") {
+                        4.
+                    } else {
+                        2.
+                    };
                 (
                     div()
                         .font_family("Noto Serif")
@@ -655,25 +656,35 @@ impl Reader {
             } else {
                 (div(), line)
             };
-            if targets.is_empty() {
-                body = body.child(element.child(gpui::text!(
-                    id = ("journal-body", index),
-                    content.to_owned()
-                )));
-                continue;
-            }
-            let (plain, spans) = rules::inline_links(content, &targets);
-            if spans.is_empty() {
+            let (text, mut spans) = rules::inline_links(content, &targets);
+            let (plain, emphasis) = rules::emphasis(&text, &mut spans);
+            if spans.is_empty() && emphasis.is_empty() {
                 body = body.child(element.child(gpui::text!(id = ("journal-body", index), plain)));
                 continue;
             }
-            let styled =
-                gpui::StyledText::new(plain).with_highlights(spans.iter().map(|(range, _)| {
+            // StyledText has no accessibility ID. The containing element speaks
+            // the rendered text, including the human-readable wiki aliases.
+            let element = element
+                .id(("journal-body", index))
+                .role(Role::Label)
+                .aria_label(plain.clone());
+            let styles = emphasis.into_iter().map(|(range, bold)| {
+                (
+                    range,
+                    gpui::HighlightStyle {
+                        font_weight: bold.then_some(FontWeight::BOLD),
+                        font_style: (!bold).then_some(gpui::FontStyle::Italic),
+                        ..Default::default()
+                    },
+                )
+            });
+            let styled = gpui::StyledText::new(plain).with_highlights(gpui::combine_highlights(
+                styles,
+                spans.iter().map(|(range, _)| {
                     (
                         range.clone(),
                         gpui::HighlightStyle {
                             color: Some(rgb(GOLD).into()),
-                            font_weight: Some(FontWeight::SEMIBOLD),
                             underline: Some(gpui::UnderlineStyle {
                                 thickness: px(1.),
                                 ..Default::default()
@@ -681,13 +692,32 @@ impl Reader {
                             ..Default::default()
                         },
                     )
-                }));
+                }),
+            ));
+            if spans.is_empty() {
+                body = body.child(element.child(styled));
+                continue;
+            }
             let ranges = spans.iter().map(|(range, _)| range.clone()).collect();
             let ids: Vec<_> = spans.into_iter().map(|(_, id)| id.to_owned()).collect();
+            let source = entry.id.clone();
+            let version = entry.version;
             let interactive = gpui::InteractiveText::new(("journal-text", index), styled).on_click(
                 ranges,
                 cx.processor(move |r, i: usize, _, cx| {
-                    if let Some(id) = ids.get(i) {
+                    if let Some(id) = ids.get(i)
+                        && r.page == Page::Knowledge
+                        && r.knowledge.tab == Tab::Journal
+                        && r.selected_entry().is_some_and(|source_entry| {
+                            source_entry.id == source
+                                && source_entry.version == version
+                                && source_entry.links.contains(id)
+                                && r.knowledge
+                                    .entries
+                                    .iter()
+                                    .any(|e| &e.id == id && e.shared == source_entry.shared)
+                        })
+                    {
                         r.read_entry(id.clone());
                         cx.notify();
                     }
@@ -765,6 +795,20 @@ mod tests {
                 .iter()
                 .all(|p| p.len() <= 10_000 && p.lines().count() <= 60)
         );
+    }
+
+    #[test]
+    fn emphasis_keeps_the_visible_unicode_link_clickable() {
+        let (source, mut links) =
+            rules::inline_links("**[[Signal|灯]]** at *dusk* by Signal", &[("Signal", 1)]);
+        let (plain, styles) = rules::emphasis(&source, &mut links);
+        assert_eq!(plain, "灯 at dusk by Signal");
+        assert_eq!(&plain[styles[0].0.clone()], "灯");
+        assert!(styles[0].1);
+        assert_eq!(&plain[styles[1].0.clone()], "dusk");
+        assert!(!styles[1].1);
+        assert_eq!(&plain[links[0].0.clone()], "灯");
+        assert_eq!(&plain[links[1].0.clone()], "Signal");
     }
 
     #[test]

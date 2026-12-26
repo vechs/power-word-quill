@@ -1300,6 +1300,8 @@
   "Both ways": "양방향",
   "Explore entries": "항목 탐색",
   "No matching journal entries.": "일치하는 일지 항목이 없습니다.",
+  "Text is too long.": "텍스트가 너무 깁니다.",
+  "Select text outside the image marker.": "이미지 표시 바깥의 텍스트를 선택하세요.",
   "PWQ Server": "PWQ 서버",
   "Campaign unavailable": "캠페인을 사용할 수 없음",
   "Enter an HTTPS server URL without a path.": "경로 없이 HTTPS 서버 URL을 입력하세요.",

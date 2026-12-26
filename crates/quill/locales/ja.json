@@ -1300,6 +1300,8 @@
   "Both ways": "双方向",
   "Explore entries": "項目を探す",
   "No matching journal entries.": "一致する項目はありません。",
+  "Text is too long.": "テキストが長すぎます。",
+  "Select text outside the image marker.": "画像マーカー以外のテキストを選択してください。",
   "PWQ Server": "PWQ サーバー",
   "Campaign unavailable": "キャンペーンが利用できません",
   "Enter an HTTPS server URL without a path.": "パスを含めず HTTPS サーバー URL を入力してください。",

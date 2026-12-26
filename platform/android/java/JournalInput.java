@@ -29,8 +29,8 @@ import java.util.Locale;
 /** One user-initiated edit or Storage Access Framework grant at a time. */
 final class JournalInput {
     // Keep in sync with android/input.rs.
-    private static final int SINGLE = 0, MULTI = 1, PASSWORD = 2, IMPORT = 3, EXPORT = 4, COVER = 5;
-    private static final int MARKDOWN_LIMIT = 1024 * 1024;
+    private static final int SINGLE = 0, MULTI = 1, PASSWORD = 2, IMPORT = 3, EXPORT = 4, COVER = 5, MARKDOWN = 6;
+    private static final int MARKDOWN_LIMIT = MarkdownBar.MARKDOWN_LIMIT;
     private static final int IMAGE_LIMIT = 10 * 1024 * 1024;
     private static final byte[] EMPTY = new byte[0];
 
@@ -55,8 +55,8 @@ final class JournalInput {
         pending = true;
         operation = action;
         try {
-            if (action == SINGLE || action == MULTI || action == PASSWORD) {
-                edit(title, content, action == MULTI);
+            if (action == SINGLE || action == MULTI || action == PASSWORD || action == MARKDOWN) {
+                edit(title, content, action == MULTI || action == MARKDOWN);
                 return;
             }
             Intent intent = new Intent(action == EXPORT
@@ -82,6 +82,8 @@ final class JournalInput {
     private void edit(String title, String value, boolean multiline) {
         final long id = token;
         EditText input = new EditText(activity);
+        MarkdownBar formatting = operation == MARKDOWN ? new MarkdownBar(input, title) : null;
+        if (formatting != null) title = formatting.title();
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         input.setSaveEnabled(false);
         input.setSingleLine(!multiline);
@@ -104,7 +106,8 @@ final class JournalInput {
         int inset = (int) (20 * activity.getResources().getDisplayMetrics().density);
         FrameLayout container = new FrameLayout(activity);
         container.setPadding(inset, inset / 2, inset, 0);
-        container.addView(input, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        View content = formatting == null ? input : formatting.panel();
+        container.addView(content, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         dialog = new AlertDialog.Builder(activity).setTitle(title)
                 .setView(container)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -140,7 +143,8 @@ final class JournalInput {
     }
 
     boolean receive(int code, int result, Intent data) {
-        if (!pending || operation < IMPORT || code != requestCode) return false;
+        if (!pending || code != requestCode
+                || (operation != IMPORT && operation != EXPORT && operation != COVER)) return false;
         final long id = token;
         final int action = operation;
         final String body = exportBody;

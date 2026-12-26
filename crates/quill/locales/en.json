@@ -1300,6 +1300,8 @@
   "Both ways": "Both ways",
   "Explore entries": "Explore entries",
   "No matching journal entries.": "No matching journal entries.",
+  "Text is too long.": "Text is too long.",
+  "Select text outside the image marker.": "Select text outside the image marker.",
   "PWQ Server": "PWQ Server",
   "Campaign unavailable": "Campaign unavailable",
   "Enter an HTTPS server URL without a path.": "Enter an HTTPS server URL without a path.",
