@@ -213,7 +213,9 @@ A missing score appears as `null`. Segments without reliable word timing have an
 
 A claim advertising `speech_version` 1 accepts an optional `speech` object alongside the worker's `result`. It contains the `upload_id` from the input ETag and the aligned `segments`. The completion request limit is 8 MiB. PWQ drops word details first and falls back to text if timings still exceed the limit. The worker uses whisper.cpp's full JSON locally and excludes its model path and machine details from the completion.
 
-Workers renew their two-minute lease every 30 seconds. An interrupted job can be leased up to three times. To retire a worker, list `GET /api/v1/workspaces/{workspace}/workers`, then send `DELETE` to that route with `/{worker-id}` appended. This prevents new claims and invalidates running leases. It cannot recall data already sent.
+Workers renew their two-minute lease every 30 seconds. An interrupted speech job can be leased up to three times. To retire a worker, list `GET /api/v1/workspaces/{workspace}/workers`, then send `DELETE` to that route with `/{worker-id}` appended. This prevents new claims and invalidates running leases. It cannot recall data already sent.
+
+Language jobs are single-use. PWQ keeps the prompt in the queue until a worker claims it, including while waiting for a scheduled start. The claim removes the prompt from the queue before replying to the worker. If that response is lost or the worker stops, the next worker poll after the lease expires marks the job failed. Submit a fresh prompt if needed. Removing the queue copy does not erase backups or data already sent to a worker.
 
 During a download or a model request the worker continues to check its lease. A refused renewal stops the local operation and discards the staged result. Disconnecting from Ollama cannot guarantee that a remote model has stopped computing. Transient renewal and result delivery failures get two retries. A lost response to a claim or model request does not trigger an immediate replay.
 

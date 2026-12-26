@@ -195,34 +195,21 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
     let offer = plan::Offer::parse(&headers)?;
     let (worker,w,caps):(Uuid,Uuid,Vec<String>)=sqlx::query_as("UPDATE inference_workers SET last_seen=now(),compute=$2,models=$3 WHERE token_hash=$1 RETURNING id,workspace_id,capabilities")
         .bind(hash(&headers)?).bind(offer.compute).bind(&offer.models).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
-    // Requeue a stalled lease at most twice. An old lease can never commit.
-    let failed = sqlx::query("UPDATE inference_jobs SET status='failed',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND status='running' AND expires<now() AND attempts>=3")
+    // Requeue a stalled speech lease at most twice. An old lease can never commit.
+    let failed = sqlx::query("UPDATE inference_jobs SET status='failed',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND status='running' AND expires<now() AND (attempts>=3 OR kind='llm')")
         .bind(w).execute(&mut *tx).await?;
     let lease = Uuid::new_v4();
     // All changes to the source, requester or worker cancel pending jobs
     // in the same transaction. Claim only a current job under its row lock.
-    let row=sqlx::query("UPDATE inference_jobs SET status='running',worker_id=$1,lease=$2,
-            expires=clock_timestamp()+interval '2 minutes',attempts=attempts+1,
-            started_at=clock_timestamp(),phase=CASE WHEN kind='llm' THEN 'generating' ELSE 'downloading' END
-            WHERE id=(SELECT j.id FROM inference_jobs j
-                JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
-                JOIN memberships m ON m.user_id=j.requester AND m.workspace_id=j.workspace_id
-                LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=(j.workspace_id,j.campaign_id,j.requester)
-                WHERE j.workspace_id=$3 AND j.kind=ANY($4) AND s.version=j.version AND NOT s.deleted
-                AND (j.not_before IS NULL OR j.not_before <= now())
-                AND (j.compute IS NULL OR j.compute=$5)
-                AND (($5::text IS NULL AND j.start_ms IS NULL AND j.model IS NULL) OR
-                     ($5 IS NOT NULL AND COALESCE(j.model,j.kind)=ANY($6)))
-                AND (COALESCE(d.rejoined_as,m.role) IN ('owner','gm','editor') OR EXISTS (SELECT FROM campaign_owners o
-                 WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
-             AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
-             AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
-             AND pwq_job_access(j.workspace_id,j.campaign_id,j.requester,j.session_id,j.track)
-                AND (j.upload_id IS NULL OR EXISTS (SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
-                AND (j.status='queued' OR (j.status='running' AND j.expires<now()))
-                ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
-            RETURNING id,kind,prompt,model,compute,start_ms,end_ms")
-        .bind(worker).bind(lease).bind(w).bind(caps).bind(offer.compute).bind(&offer.models).fetch_optional(&mut *tx).await?;
+    let row = sqlx::query(include_str!("jobs/claim.sql"))
+        .bind(worker)
+        .bind(lease)
+        .bind(w)
+        .bind(caps)
+        .bind(offer.compute)
+        .bind(&offer.models)
+        .fetch_optional(&mut *tx)
+        .await?;
     if row.is_some() || failed.rows_affected() > 0 {
         crate::changes::workspace(&mut tx, w).await?;
     }

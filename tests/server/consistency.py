@@ -184,6 +184,29 @@ def test(base, password, env):
         api(job + "/complete", dict(result="stale"), headers=headers, token=worker, status=401)
         assert api(jobs)[0]["status"] == "cancelled"
 
+    # Atomically remove the prompt on claim, even if the response is lost.
+    # A later worker cannot receive it. Audio on the same version is retryable.
+    other = api(ws + "/workers", dict(name="Standby", capabilities=["llm", "whisper"]))["token"]
+    owner = api(ws + "/workers", dict(name="Lab", capabilities=["llm"]))["token"]
+    prompt = api(jobs, dict(kind="llm", prompt="Summarise a synthetic crossing."))["id"]
+    with ThreadPoolExecutor(2) as tasks:
+        replies = list(tasks.map(lambda token:api("/worker/claim", method="POST", token=token), [owner,other]))
+    assert replies.count(None) == 1
+    issued = next(item for item in replies if item)
+    assert issued["id"] == prompt and issued["prompt"] == "Summarise a synthetic crossing."
+    assert sql(f"SELECT prompt IS NULL FROM inference_jobs WHERE id='{prompt}'") == "t"
+    sql(f"UPDATE inference_jobs SET expires=now()-interval '1 second' WHERE id='{prompt}'")
+    assert api("/worker/claim", method="POST", token=other) is None
+    assert api(jobs)[0]["status"] == "failed"
+    api(jobs+"/"+prompt+"/retry", method="POST", status=409)
+
+    job, old = claim(next_id, version)
+    sql("UPDATE inference_jobs SET expires=now()-interval '1 second' WHERE status='running'")
+    retry = api("/worker/claim", method="POST", token=other)
+    assert job == "/worker/"+retry["id"] and retry["lease"] != old["Job-Lease"]
+    api(job+"/heartbeat", method="POST", token=worker, headers=old, status=401)
+    api(job+"/complete", dict(result="Recovered"), token=other,
+        headers={"Job-Lease": retry["lease"]}, status=204)
     job = claim(next_id, version)
     current = uid()
     send(current, b"87654321", previous=next_id)
