@@ -1,7 +1,9 @@
 //! The opt-in hosted connection is independent of LAN device sharing. Keep
 //! bearer credentials out of settings, text fields, errors and diagnostics.
 use super::*;
-use crate::server::{Api, Engine, Profile, Review, Update, Workspace, config_file, origin};
+use crate::server::{
+    Api, Engine, Profile, Review, Update, Verification, Workspace, config_file, origin,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
@@ -724,30 +726,82 @@ impl Desktop {
     }
 
     fn resolve_server(&mut self, key: Uuid, cx: &mut Context<Self>) {
-        if !self
-            .server
-            .current
-            .profile
-            .as_ref()
-            .is_some_and(|p| Some(p.campaign) == self.active && p.root == self.settings.root)
+        let Some(campaign) = self.active else { return };
+        let link = &mut self.server.current;
+        if self.live.is_some()
+            || !link
+                .profile
+                .as_ref()
+                .is_some_and(|p| p.campaign == campaign && p.root == self.settings.root)
         {
             return;
         }
-        if self.live.is_some() {
+        let (Some(review), Some(engine)) = (link.review.as_mut(), link.engine.as_ref()) else {
+            return;
+        };
+        if review.checking || review.key != key || !review.ready() {
+            return;
+        }
+        review.checking = true;
+        let stop = Arc::clone(&self.server.stop);
+        let task = self.runtime.spawn_blocking(review.recheck(engine));
+        cx.spawn(async move |this, cx| {
+            let response = task.await.unwrap_or(Verification::Offline);
+            let _ = this.update(cx, |v, cx| {
+                if !stop.load(Ordering::Acquire) {
+                    v.finish_server_review(campaign, key, response, cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_server_review(
+        &mut self,
+        campaign: Uuid,
+        key: Uuid,
+        response: Verification,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(link) = self.server.publication_mut(campaign) else {
+            return;
+        };
+        let Some(review) = link.review.as_mut().filter(|r| r.key == key && r.checking) else {
+            return;
+        };
+        review.checking = false;
+        cx.notify();
+        let confirmation = match response {
+            Verification::Changed => {
+                link.review = None;
+                link.status = "Synchronising…";
+                self.error = Some(tr("The session changed. Review the latest edits.").into());
+                self.poll_server(cx);
+                return;
+            }
+            Verification::Offline => {
+                self.error = Some(tr("Check the URL, token and workspace access.").into());
+                return;
+            }
+            Verification::Current(confirmation) => confirmation,
+        };
+        // The user may have switched campaigns or started a recording while
+        // waiting. Keep the choices without applying to a different writer.
+        if self.live.is_some()
+            || Some(campaign) != self.active
+            || !self
+                .server
+                .current
+                .profile
+                .as_ref()
+                .is_some_and(|p| p.campaign == campaign && p.root == self.settings.root)
+        {
             return;
         }
         let Some(library) = self.library() else {
             return;
         };
-        if !self
-            .server
-            .current
-            .review
-            .as_ref()
-            .is_some_and(|r| r.key == key && r.ready())
-        {
-            return;
-        }
         let (Some(mut review), Some(engine)) = (
             self.server.current.review.take(),
             self.server.current.engine.as_mut(),
@@ -755,13 +809,12 @@ impl Desktop {
             return;
         };
         let id = review.session();
-        if review.resolve(engine, &library).is_err() {
+        if review.apply(confirmation, engine, &library).is_err() {
             self.error = Some(tr("The session changed. Review the latest edits.").into());
         }
         self.refresh_sessions([id], cx);
         self.server.current.status = "Synchronising…";
         self.poll_server(cx);
-        cx.notify();
     }
 
     fn server_comparison(&self, mut group: Div, review: &Review, cx: &Context<Self>) -> Div {
@@ -816,7 +869,7 @@ impl Desktop {
                 .child(button("keep-structure",tr("Keep desktop order, entries and timing"))
                     .when(review.keep_structure,|b| b.bg(color(ACCENT)).text_color(color(BACKGROUND)))
                     .on_click(cx.listener(move |v,_,_,cx|{
-                        if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key) {
+                        if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key && !r.checking) {
                             r.keep_structure = !r.keep_structure;
                             cx.notify();
                         }
@@ -849,7 +902,13 @@ impl Desktop {
                             .child(" ✓")
                     })
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key) {
+                        if let Some(r) = v
+                            .server
+                            .current
+                            .review
+                            .as_mut()
+                            .filter(|r| r.key == key && !r.checking)
+                        {
                             r.select(index, server);
                             cx.notify();
                         }
@@ -869,7 +928,13 @@ impl Desktop {
             .on_click(cx.listener(move |v, _, _, cx| v.resolve_server(key, cx)));
         let keep = button("keep-local", tr("Select all desktop values")).on_click(cx.listener(
             move |v, _, _, cx| {
-                if let Some(r) = v.server.current.review.as_mut().filter(|r| r.key == key) {
+                if let Some(r) = v
+                    .server
+                    .current
+                    .review
+                    .as_mut()
+                    .filter(|r| r.key == key && !r.checking)
+                {
                     for change in &mut r.changes {
                         change.use_server = Some(false);
                     }
@@ -883,7 +948,7 @@ impl Desktop {
                     .current
                     .review
                     .as_ref()
-                    .is_some_and(|r| r.key == key)
+                    .is_some_and(|r| r.key == key && !r.checking)
                 {
                     v.server.current.review = None;
                     v.server.current.status = "Synchronising…";
@@ -953,6 +1018,9 @@ impl Desktop {
                 );
             }
             if let Some(review) = &panel.current.review {
+                if review.checking {
+                    return group.child(label(tr("Synchronising…")));
+                }
                 if self.live.is_some() {
                     return group.child(label(tr("Stop recording before reviewing edits.")));
                 }

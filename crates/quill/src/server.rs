@@ -27,7 +27,7 @@ pub(crate) mod keychain;
 pub(crate) mod keyring;
 pub(crate) mod recovery;
 mod review;
-pub(crate) use review::Review;
+pub(crate) use review::{Review, Verification};
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Workspace {

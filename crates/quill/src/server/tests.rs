@@ -342,6 +342,11 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     let second = engine.api.get::<Remote>(&path)?;
     assert_eq!(second.version, 2);
     assert_eq!(second.lines.len(), 2);
+    let earlier = Review::new(f.snapshot()?, &second, &[])?;
+    assert!(matches!(
+        earlier.recheck(&engine)(),
+        Verification::Current(_)
+    ));
     let mut notes = second.lines[0]["notes"].clone();
     notes[0]["text"] = json!("Look here");
     notes[0]["colour"] = json!(9);
@@ -355,15 +360,40 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .header("Content-Type", "application/json")
         .send(serde_json::to_vec(&body)?)?;
     assert_eq!(Api::decode::<Committed>(response)?.version, 3);
+    assert!(matches!(earlier.recheck(&engine)(), Verification::Changed));
     let Update::Review(mut stale) = engine.cycle(None)? else {
         panic!("expected edit")
     };
     f.library.correct(&f.line, json!({"actor":"Scout"}))?;
-    assert!(stale.resolve(&mut engine, &f.library).is_err());
+    let Verification::Current(check) = stale.recheck(&engine)() else {
+        panic!("expected current server copy")
+    };
+    assert!(stale.apply(check, &mut engine, &f.library).is_err());
     let Update::Review(mut proposal) = engine.cycle(None)? else {
         panic!("expected fresh edit")
     };
-    proposal.resolve(&mut engine, &f.library)?;
+    // Even a successful check must not cross a login generation or a
+    // different comparison of the same session.
+    let confirmed = |review: &Review, engine: &Engine| {
+        let Verification::Current(check) = review.recheck(engine)() else {
+            panic!("expected current server copy")
+        };
+        check
+    };
+    let other = Review::new(f.snapshot()?, &engine.api.get(&path)?, &[])?;
+    assert!(
+        proposal
+            .apply(confirmed(&other, &engine), &mut engine, &f.library)
+            .is_err()
+    );
+    let prior_login = confirmed(&proposal, &engine);
+    engine.api = connect()?;
+    assert!(
+        proposal
+            .apply(prior_login, &mut engine, &f.library)
+            .is_err()
+    );
+    proposal.apply(confirmed(&proposal, &engine), &mut engine, &f.library)?;
     let local = f.snapshot()?;
     assert_eq!(local.lines[0]["actor"], "Scout");
     assert_eq!(local.lines[0]["speaker"], "Alex");
@@ -446,6 +476,15 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert_eq!(engine.api.get::<Remote>(&path)?.version, 6);
     if std::env::var_os("PWQ_TEST_MICROPHONE_ROOM").is_some() {
         microphone_roundtrip(&engine.api, &path, workspace_id)?;
+        if std::env::var_os("PWQ_TEST_REVOKE_DISPOSABLE_LOGIN").is_some() {
+            let latest = Review::new(f.snapshot()?, &engine.api.get(&path)?, &[])?;
+            assert!(matches!(
+                latest.recheck(&engine)(),
+                Verification::Current(_)
+            ));
+            engine.api.revoke()?;
+            assert!(matches!(latest.recheck(&engine)(), Verification::Changed));
+        }
     }
     Ok(())
 }

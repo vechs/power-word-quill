@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 const FIELDS: [&str; 5] = ["speaker", "actor", "text", "tag", "notes"];
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct Row {
     id: Uuid,
     full: String,
@@ -174,7 +174,8 @@ pub(crate) struct Review {
     pub page: usize,
     pub key: Uuid,
     snapshot: Snapshot,
-    baseline: Vec<Row>,
+    baseline: Arc<Vec<Row>>,
+    pub checking: bool,
     version: u64,
 }
 
@@ -193,6 +194,21 @@ fn display(value: &Value) -> String {
             .join(" · ");
     }
     value.as_str().unwrap_or("—").to_owned()
+}
+
+/// Revalidation runs off the GPUI writer. Only an authenticated reread of
+/// the exact session and contents can produce a confirmation.
+pub(crate) enum Verification {
+    Current(Confirmation),
+    Changed,
+    Offline,
+}
+
+pub(crate) struct Confirmation {
+    key: Uuid,
+    login: Arc<AtomicBool>,
+    workspace: Uuid,
+    campaign: Uuid,
 }
 
 impl Review {
@@ -290,7 +306,8 @@ impl Review {
             page: 0,
             key: Uuid::new_v4(),
             snapshot,
-            baseline,
+            baseline: Arc::new(baseline),
+            checking: false,
             version: remote.version,
         })
     }
@@ -306,9 +323,81 @@ impl Review {
         }
     }
 
+    /// A reviewer can leave the comparison open indefinitely. Recheck copy
+    /// permission, version and all ordered rows, including on a database
+    /// restore where a previously seen version number might be reused.
+    pub fn recheck(&self, engine: &Engine) -> impl FnOnce() -> Verification + use<> {
+        let api = engine.api.clone();
+        let id = self.session();
+        let version = self.version;
+        let baseline = Arc::clone(&self.baseline);
+        let confirmation = Confirmation {
+            key: self.key,
+            login: Arc::clone(&api.stop),
+            workspace: engine.profile.workspace.id,
+            campaign: engine.profile.campaign,
+        };
+        move || {
+            let path = format!(
+                "workspaces/{}/sessions/{}/{id}",
+                confirmation.workspace, confirmation.campaign
+            );
+            match api.get::<Remote>(&path) {
+                Ok(remote)
+                    if remote.id == id
+                        && remote.campaign_id == confirmation.campaign
+                        && remote.version == version
+                        && rows(&remote.lines).is_ok_and(|fresh| fresh == *baseline)
+                        && !api.stop.load(Ordering::Acquire) =>
+                {
+                    Verification::Current(confirmation)
+                }
+                Ok(_) => Verification::Changed,
+                Err(error)
+                    if matches!(
+                        error.downcast_ref::<ureq::Error>(),
+                        Some(ureq::Error::StatusCode(401 | 403 | 404 | 410))
+                    ) =>
+                {
+                    Verification::Changed
+                }
+                Err(_) => Verification::Offline,
+            }
+        }
+    }
+
+    pub fn apply(
+        &mut self,
+        confirmation: Confirmation,
+        engine: &mut Engine,
+        library: &store::Library,
+    ) -> StorageResult<()> {
+        let Confirmation {
+            key,
+            login,
+            workspace,
+            campaign,
+        } = confirmation;
+        if key != self.key
+            || !Arc::ptr_eq(&login, &engine.api.stop)
+            || login.load(Ordering::Acquire)
+            || workspace != engine.profile.workspace.id
+            || campaign != engine.profile.campaign
+            || engine.profile.scope.paused
+            || !engine.profile.scope.includes(self.session())
+        {
+            return Err(invalid().into());
+        }
+        self.resolve(engine, library)
+    }
+
     /// Local state is checked again on the serialized writer path. The next
     /// push uses the reviewed server revision as its compare-and-set base.
-    pub fn resolve(&mut self, engine: &mut Engine, library: &store::Library) -> StorageResult<()> {
+    pub(super) fn resolve(
+        &mut self,
+        engine: &mut Engine,
+        library: &store::Library,
+    ) -> StorageResult<()> {
         let _edit = self
             .changes
             .iter()
@@ -380,7 +469,7 @@ impl Review {
         engine.acknowledge(
             self.snapshot.id,
             self.version,
-            std::mem::take(&mut self.baseline),
+            Arc::unwrap_or_clone(std::mem::take(&mut self.baseline)),
         )
     }
 }
