@@ -51,6 +51,52 @@ async function probe(){
     finish([activity])
     await changing
     check(!form.textContent.includes(activity.action),'Previous account activity displayed')
+    // A reference is only a lookup hint. Test a collision, a hostile display
+    // name, duplicated labels and a stale confirmation against a new account.
+    $('popup').close()
+    const list=el('div')
+    document.body.append(list)
+    const stamp='2029-01-01T00:00:00Z'
+    const phone={id:'b1234567'+uid().slice(8),kind:'device',label:'Tablet',created:stamp,expires:sample.expires}
+    const qr={...phone,id:'a1234567'+uid().slice(8),kind:'qr',approved_by:phone.id,label:'<img src="unknown">'}
+    const browser={...phone,id:'a1234567'+uid().slice(8),kind:'browser',current:true}
+    tab='Settings'
+    deviceList(list,[phone,qr,browser],generation)
+    const filter=value=>{
+        const search=list.querySelector('input')
+        search.value=value
+        search.oninput()
+        return [...list.querySelectorAll('.card:not([hidden])')]
+    }
+    const search=list.querySelector('input')
+    check(search.type==='search' && search.getAttribute('aria-label'),'Missing device filter label')
+    check(!list.querySelector('img'),'Device name rendered as markup')
+    check(filter(' tABlet ').length===2 && filter(' #A1234567 ').length===2,'Device name or reference collision')
+    check(filter('a1234567').length===2,'Reference without hash')
+    check(filter('#missing').length===0 && list.querySelector('[role=status]').textContent===tr('No matching devices.'),'No matches')
+    const [parent,child,here]=filter('')
+    check(!here.querySelector('button') && child.textContent.includes('#'+phone.id.slice(0,8)),'Current or delegated device')
+    let deleted
+    request=async(path,method)=>{check(method==='DELETE','Unexpected device action');deleted=path}
+    await parent.querySelector('button').onclick()
+    check(!deleted && form.textContent.includes('QR') && form.textContent.includes('#'+phone.id.slice(0,8)),'Missing parent confirmation')
+    $('popup').close()
+    await child.querySelector('button').onclick()
+    accountNumber++
+    await form.onsubmit({preventDefault(){}})
+    check(!deleted && $('problem').textContent===tr('Your session changed.'),'Stale confirmation')
+    $('popup').close()
+    list.replaceChildren()
+    deviceList(list,[phone,qr,browser],generation)
+    const restore=settings
+    let refreshed=0
+    settings=async()=>{refreshed++}
+    await filter('#a1234567')[0].querySelector('button').onclick()
+    check(!deleted && form.textContent.includes(qr.label),'Child confirmation')
+    await form.onsubmit({preventDefault(){}})
+    check(deleted==='/devices/'+qr.id && refreshed===1,'Revocation must use the selected full ID')
+    settings=restore
+    list.remove()
     history.replaceState(null,'','#account')
     const space={id:uid(),username:'reader'}
     request=async path=>{check(path==='/workspaces','Unexpected account navigation');return [space]}

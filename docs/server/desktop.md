@@ -82,7 +82,7 @@ Open **Connected Devices → Check this login** to verify the current desktop se
 
 [![Checking a QR login and expiry in Connected Devices](../images/server-login-check.png)](../images/server-login-check.png)
 
-To manage devices while signed in, select **Manage account in browser**. Sign in independently to the same account, then compare the reference and expiry in **Devices** before revoking an old login. The button sends no token or device identifier to your browser. If two devices have the same reference, compare their labels and dates too.
+To manage devices while signed in, select **Manage account in browser**. Sign in independently to the same account. Under **Devices**, type the eight-character reference shown by **Check this login**, with or without the leading `#`. Compare the expiry and device name before confirming **Revoke**. The button sends no token or device identifier to your browser. If two devices have the same reference, compare their labels and dates too.
 
 PWQ stores the device token in the operating system keyring under the **PWQ Server** account for that server address. It checks the account label and token format before using a saved login, including during sign-out. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation. If PWQ cannot confirm revocation, open the same server in your browser and check **Settings → Devices**. Revoke the old device there if it is still listed. A separate notice tells you if the OS could not delete the saved login.
 

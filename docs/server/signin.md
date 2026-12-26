@@ -11,7 +11,9 @@ Use the same account as in the server library. If you have an invitation, create
 
 ### Manage signed-in devices
 
-Open **Settings → Devices** in the browser library. Check when each connection was created, when it expires and which phone approved a QR login. A device name is a label supplied by its creator. Use **Revoke** to sign out an individual device. If it approved a desktop QR login, confirm that those sessions will end as well.
+Open **Settings → Devices** in the browser library. Search by device name or the short reference from [Check this login](desktop.md#returning-to-a-saved-login). Start with `#` to match only references. For example, `#a1234567` finds every device with that reference. The search runs in your browser.
+
+Check when each connection was created, when it expires and which phone approved a QR login. Device names are supplied by their creators, and short references can repeat. Choose **Revoke**, check the details and confirm to sign out one login. Revoking a phone also ends QR logins it approved. To sign out only the desktop, revoke its QR login directly.
 
 To keep only the current browser session, choose **Sign out other devices** and enter the current account password. This ends other browser sessions, device tokens, related playback grants and pending sign-in codes for this account across all its workspaces. It leaves linked providers and the password unchanged. If you suspect someone else knows the password, change it and review the linked providers. Revocation prevents further server reads but cannot erase previously downloaded files or offline copies.
 

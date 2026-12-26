@@ -19,6 +19,18 @@ async function probe(){
     await page.querySelector('button').onclick()
     check($('heading').textContent===tr('Edit transcript'),'Translated dialog')
     check($('draft').querySelector('select').value==='ic','Stable tag value')
+    $('popup').close()
+    tab='Settings'
+    const list=el('div')
+    document.body.append(list)
+    const label='Devices'
+    deviceList(list,[{id:uid(),label,kind:'device',expires:'2030-01-01T00:00:00Z'}],generation)
+    check(list.querySelector('bdi').textContent===label,'Device label is user data')
+    check(list.querySelector('input').placeholder===tr('Find a device by name or #reference'),'Translated search')
+    check(list.querySelector('[role=status]').textContent==='Geräte · 1 / 1','Translated device count')
+    await list.querySelector('button').onclick()
+    check($('heading').textContent===tr('Revoke this login?'),'Translated confirmation')
+    check($('popup').scrollWidth<=$('popup').clientWidth,'Device details must wrap on mobile')
 }
 
 await checkBrowser('Locale',probe,{locale:'de-AT',options:['--window-size=390,740']})

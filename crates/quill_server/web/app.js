@@ -1697,12 +1697,12 @@ function changeMember(space,member,transfer,hint){
 }
 async function accountActivity(){
     const epoch=accountNumber
-    modal('Account activity','Done',()=>{})
+    modal(tr('Account activity'),tr('Done'),()=>{})
     const list=el('div')
-    $('draft').lastElementChild.before(el('p','Your latest 50 successful sign-ins and security changes on this server, across all workspaces.','muted'),list)
+    $('draft').lastElementChild.before(el('p',tr('Your latest 50 successful sign-ins and security changes on this server, across all workspaces.'),'muted'),list)
     const events=await request('/account/activity')
     if(epoch!==accountNumber||!list.isConnected||!$('popup').open)return
-    if(!events.length)list.append(el('p','No account activity recorded yet.'))
+    if(!events.length)list.append(el('p',tr('No account activity recorded yet.')))
     for(const event of events){
         const row=block(list,'row card')
         row.append(el('strong',event.action),el('small',new Date(event.at).toLocaleString()))
@@ -1767,6 +1767,70 @@ function recordingUsage(view,space,data){
         field.parentElement.after(el('p','Server limit · '+size(data.operator_limit)+'. The lower limit applies. Clear to remove the workspace limit or enter zero to stop new uploads. Existing recordings and reservations stay available.'))
     }),button('Refresh usage',settings))
 }
+// Match the eight-character reference shown by the desktop. It is a hint,
+// never an identifier for revocation. Keep collisions visible for comparison.
+function deviceList(view,devices,epoch){
+    const account=accountNumber
+    const current=()=>account===accountNumber && epoch===generation && tab==='Settings' && view.isConnected
+    const names=new Map(devices.map(d=>[d.id,d.label]))
+    const search=el('input')
+    search.type='search'
+    search.autocomplete='off'
+    search.spellcheck=false
+    search.placeholder=tr('Find a device by name or #reference')
+    search.setAttribute('aria-label',search.placeholder)
+    const status=el('small')
+    status.setAttribute('role','status')
+    view.append(search,status)
+    const rows=devices.map(d=>{
+        const row=block(view,'row card')
+        const reference='#'+d.id.slice(0,8)
+        const dates=[d.created && tr('Connected')+' '+new Date(d.created).toLocaleString(),
+            tr('Expires')+' '+new Date(d.expires).toLocaleString()].filter(Boolean).join(' · ')
+        const title=el('strong')
+        title.append(el('bdi',d.label),' · ',el('code',reference))
+        if(d.current)title.append(' · '+tr('Current'))
+        const details=el('small')
+        if(d.kind==='qr'){
+            details.append(tr('QR login'))
+            if(names.has(d.approved_by))details.append(' · '+tr('Approved by')+' ',el('bdi',names.get(d.approved_by)),' #'+d.approved_by.slice(0,8))
+        }else details.append(d.kind==='browser'?tr('Browser'):tr('App or token'))
+        details.append(' · '+dates)
+        row.append(title,details)
+        if(!d.current){
+            const revoke=button(tr('Revoke'),()=>{
+                if(!current()||row.hidden)return
+                modal(tr('Revoke this login?'),tr('Revoke'),async()=>{
+                    if(!current())throw Error(tr('Your session changed.'))
+                    await request('/devices/'+d.id,'DELETE')
+                    if(current())await settings()
+                })
+                const form=$('draft')
+                const summary=el('div',null,'card')
+                summary.append(title.cloneNode(true),el('br'),details.cloneNode(true))
+                form.prepend(summary)
+                if(d.kind==='device')form.lastElementChild.before(
+                    el('p',tr('This also ends any QR logins approved by this device.')))
+            })
+            revoke.setAttribute('aria-label',tr('Revoke')+' '+reference+' · '+d.label)
+            row.append(revoke)
+        }
+        return {row,reference,name:d.label.toLowerCase()}
+    })
+    search.oninput=()=>{
+        const query=search.value.trim().toLowerCase()
+        const byReference=query.startsWith('#')
+        const prefix=byReference?query:'#'+query
+        let count=0
+        for(const {row,name,reference} of rows){
+            row.hidden=!reference.startsWith(prefix) && (byReference||!name.includes(query))
+            if(!row.hidden)count++
+        }
+        status.textContent=count?tr('Devices')+' · '+count+' / '+rows.length:tr('No matching devices.')
+    }
+    search.oninput()
+}
+
 async function settings(){
     stopJobCheck()
     tab='Settings'
@@ -1794,7 +1858,7 @@ async function settings(){
             reset()
             notice('Password changed. Sign in again on each device.')
         })
-        const current=add('Current password')
+        const current=add(tr('Current password'))
         const next=add('New password (12 to 512 bytes)')
         const again=add('Repeat new password')
         for(const input of [current,next,again]){
@@ -1802,43 +1866,32 @@ async function settings(){
         }
         again.parentElement.after(el('p','All browser sessions and device tokens will be revoked. Linked sign-in providers stay connected.','muted'))
     }))
-    view.append(el('h3','Devices'))
+    view.append(el('h3',tr('Devices')))
     const devices=await request('/devices')
+    if(epoch!==generation)return
     const manageDevices=block(view,'actions')
-    manageDevices.append(button('Account activity',accountActivity),button('New device token',()=>{
-        const add=modal('Connect a device','Create token',async()=>{
+    manageDevices.append(button(tr('Account activity'),accountActivity),button(tr('New device token'),()=>{
+        const add=modal(tr('Connect a device'),tr('Create token'),async()=>{
             const result=await request('/devices','POST',{label:label.value})
-            showKey('Device token',result.token)
+            showKey(tr('Device token'),result.token)
             await settings()
             return false
         })
-        const label=add('Device name')
+        const label=add(tr('Device name'))
         label.required=true
     },'primary'))
-    if(devices.some(d=>!d.current))manageDevices.append(button('Sign out other devices…',()=>{
-        const add=modal('Keep only this browser session','Sign out other devices',async()=>{
+    if(devices.some(d=>!d.current))manageDevices.append(button(tr('Sign out other devices…'),()=>{
+        const add=modal(tr('Keep only this browser session'),tr('Sign out other devices'),async()=>{
             await request('/account/logout-others','POST',{current:password.value})
             password.value=''
             await settings()
-            notice('Other devices signed out.')
+            notice(tr('Other devices signed out.'))
         })
-        const password=add('Current password')
+        const password=add(tr('Current password'))
         Object.assign(password,{type:'password',required:true,autocomplete:'current-password'})
-        password.parentElement.after(el('p','Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.','muted'))
+        password.parentElement.after(el('p',tr('Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.'),'muted'))
     }))
-    const labels=new Map(devices.map(d=>[d.id,d.label]))
-    const parentIds=new Set(devices.map(d=>d.approved_by).filter(Boolean))
-    for(const d of devices){
-        const row=block(view,'row card')
-        const kind=({browser:'Browser',qr:'QR via '+(labels.get(d.approved_by)||'another device'),device:'App or token'})[d.kind]
-        const dates=(d.created?'Connected '+new Date(d.created).toLocaleString()+' · ':'')+'Expires '+new Date(d.expires).toLocaleString()
-        row.append(el('strong',d.label+(d.current?' · Current':'')),el('small',[kind,'#'+d.id.slice(0,8),dates].filter(Boolean).join(' · ')))
-        if(!d.current)row.append(button(tr('Revoke'),async()=>{
-            if(parentIds.has(d.id)&&!confirm('Revoke '+d.label+' and all QR sessions approved by that device?'))return
-            await request('/devices/'+d.id,'DELETE')
-            await settings()
-        }))
-    }
+    deviceList(view,devices,epoch)
     const {enabled,linked}=await request('/oauth/providers')
     const providers=[...new Set([...enabled,...linked])]
     if(providers.length){
@@ -1900,7 +1953,7 @@ async function settings(){
         }
         recordingUsage(view,space,await request(path+'/usage'))
         view.append(el('h3','Workers'),button('Register worker',()=>{
-            const add=modal('Register worker','Create token',async()=>{
+            const add=modal('Register worker',tr('Create token'),async()=>{
                 const result=await request(path+'/workers','POST',{name:name.value,capabilities:kind.value==='all'?['whisper','rewhisper','llm']:kind.value.split(',')})
                 showKey('Worker token',result.token)
                 await settings()
