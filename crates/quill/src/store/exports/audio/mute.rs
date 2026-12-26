@@ -1,12 +1,12 @@
 //! Mute the mixed PCM before it reaches even the temporary destination.
 //! Never modify an archive, renumber waypoints or trim time from the copy.
 use super::*;
-use std::{collections::VecDeque, ops::Range, time::SystemTime};
+use std::{collections::VecDeque, ops::Range};
 
 #[derive(Clone, PartialEq)]
 struct Source {
     start: f64,
-    files: Vec<(PathBuf, u64, SystemTime)>,
+    files: Vec<TrackStamp>,
 }
 
 impl Source {
@@ -23,11 +23,10 @@ impl Source {
         } else {
             vec![path.to_owned()]
         };
-        let mut files = Vec::new();
-        for p in paths {
-            let meta = fs::metadata(&p)?;
-            files.push((p, meta.len(), meta.modified()?));
-        }
+        let files = paths
+            .into_iter()
+            .map(TrackStamp::read)
+            .collect::<io::Result<_>>()?;
         Ok(Self { start, files })
     }
 }

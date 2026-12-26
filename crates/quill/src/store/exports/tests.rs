@@ -185,6 +185,51 @@ fn html_can_embed_one_local_mp3_and_seek_multiple_rows() -> StorageResult<()> {
     Ok(())
 }
 
+fn read_share(share: &web::Share, name: &str, extra: &str) -> StorageResult<Vec<u8>> {
+    use std::{io::Read, net::TcpStream, time::Duration};
+    let (host, key) = share
+        .url
+        .trim_start_matches("http://")
+        .split_once('/')
+        .expect("private URL");
+    let addr = host.parse::<std::net::SocketAddr>()?;
+    assert!(addr.ip().is_loopback());
+    let mut client = TcpStream::connect(addr)?;
+    client.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write!(
+        client,
+        "GET /{key}{name} HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n"
+    )?;
+    let mut result = Vec::new();
+    client.read_to_end(&mut result)?;
+    Ok(result)
+}
+
+#[cfg(pwq_web)]
+#[test]
+fn editor_link_denies_changed_audio_and_private_highlights_on_new_requests() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (share, publish) = web::Share::start(runtime.handle(), false)?;
+    publish.ready(web::SnapshotCache::default().prepare(
+        &f.library,
+        f.session,
+        true,
+        web::SearchContext::default(),
+    )?);
+    let audio = || read_share(&share, "audio/0.wav", "Range: bytes=90-99\r\n");
+    assert!(audio()?.starts_with(b"HTTP/1.1 206"));
+    assert!(read_share(&share, "search.json", "")?.starts_with(b"HTTP/1.1 200"));
+    let (source, _) = f.library.recording(f.session, false)?.expect("source");
+    fs::write(&recording::track_paths(&source)[1], b"replacement")?;
+    assert!(audio()?.starts_with(b"HTTP/1.1 409"));
+    f.library.add_local_highlight(&f.entries[0], 0..1)?;
+    for name in ["session.jsonl", "search.json"] {
+        assert!(read_share(&share, name, "")?.starts_with(b"HTTP/1.1 409"));
+    }
+    Ok(())
+}
+
 #[test]
 fn reviewed_web_share_has_no_editor_metadata_or_media_endpoints() -> StorageResult<()> {
     use std::{io::Read, net::TcpStream, time::Duration};
@@ -363,6 +408,25 @@ fn web_share_is_scoped_read_only_and_stops() -> StorageResult<()> {
         &format!("{key}audio/0.wav"),
     ] {
         assert!(text("GET", path, &host)?.starts_with("HTTP/1.1 404"));
+    }
+    fixture.library.set_line_bin(&fixture.entries[0], true)?;
+    for path in [
+        "session.json",
+        "session.jsonl",
+        "flags.json",
+        "search.json",
+        "confidence.jsonl",
+    ] {
+        for method in ["GET", "HEAD"] {
+            let denied = request(
+                method,
+                &format!("{key}{path}"),
+                &host,
+                "Range: bytes=0-2\r\n",
+            )?;
+            assert!(denied.starts_with(b"HTTP/1.1 409"));
+            assert!(denied.ends_with(b"Content-Length: 0\r\n\r\n"));
+        }
     }
     drop(share);
     for _ in 0..100 {

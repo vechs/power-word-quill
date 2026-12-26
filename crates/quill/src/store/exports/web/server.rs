@@ -309,6 +309,20 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
     } else {
         return reply(&mut stream, "404 Not Found", "").await;
     };
+    // Recheck even warmed metadata, HEAD requests and byte ranges. Never
+    // silently refresh a link with content the owner has not shared.
+    if let Some(site) = &site {
+        let snapshot = Arc::clone(&site.snapshot);
+        let wave = audio.map(Arc::clone);
+        if !tokio::task::spawn_blocking(move || {
+            snapshot.current() && wave.is_none_or(|w| w.current())
+        })
+        .await
+        .unwrap_or(false)
+        {
+            return reply(&mut stream, "409 Conflict", "").await;
+        }
+    }
     let (code, extra, span) = if let Some(value) = field("range") {
         let Some(span) = std::str::from_utf8(value).ok().and_then(|s| range(s, len)) else {
             return reply(

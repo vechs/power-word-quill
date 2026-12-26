@@ -15,6 +15,7 @@ pub(super) enum Recording {
     Native(Arc<Wave>),
     Legacy {
         source: PathBuf,
+        stamp: audio::TrackStamp,
         decoded: OnceCell<io::Result<Arc<Wave>>>,
     },
 }
@@ -28,15 +29,26 @@ impl Recording {
                 (File::open(&recording::track_paths(&source)[0])?, None, len)
             } else {
                 return Ok(Self::Legacy {
+                    stamp: audio::TrackStamp::read(source.clone())?,
                     source,
                     decoded: OnceCell::new(),
                 });
             };
+        let [a, b] = recording::track_paths(&source);
+        let first = audio::TrackStamp::read(a)?;
+        first.verify(Some(&mic))?;
+        let mut stamps = vec![first];
+        if let Some(file) = &remote {
+            let second = audio::TrackStamp::read(b)?;
+            second.verify(Some(file))?;
+            stamps.push(second);
+        }
         let header = recording::wav_header(len);
         Ok(Self::Native(Arc::new(Wave {
             len: len + header.len() as u64,
             header,
             inputs: Mutex::new((mic, remote)),
+            stamps,
             _staging: None,
         })))
     }
@@ -46,19 +58,27 @@ impl Recording {
     pub(super) async fn stream(&self) -> io::Result<&Arc<Wave>> {
         match self {
             Self::Native(wave) => Ok(wave),
-            Self::Legacy { source, decoded } => decoded
+            Self::Legacy {
+                source,
+                decoded,
+                stamp,
+            } => decoded
                 .get_or_init(|| async {
                     let source = source.clone();
+                    let stamp = stamp.clone();
                     tokio::task::spawn_blocking(move || {
+                        stamp.verify(None)?;
                         let staging = tempfile::tempdir()?;
                         let path = staging.path().join("legacy.wav");
                         audio::decode_wav(source, &path)
                             .map_err(|e| io::Error::other(e.to_string()))?;
+                        stamp.verify(None)?;
                         let file = File::open(path)?;
                         Ok(Arc::new(Wave {
                             len: file.metadata()?.len(),
                             header: Vec::new(),
                             inputs: Mutex::new((file, None)),
+                            stamps: vec![stamp],
                             _staging: Some(staging),
                         }))
                     })
@@ -76,12 +96,17 @@ pub(super) struct Wave {
     len: u64,
     header: Vec<u8>,
     inputs: Mutex<(File, Option<File>)>,
+    stamps: Vec<audio::TrackStamp>,
     _staging: Option<tempfile::TempDir>,
 }
 
 impl Wave {
     pub(super) fn len(&self) -> u64 {
         self.len
+    }
+
+    pub(super) fn current(&self) -> bool {
+        self.stamps.iter().all(|s| s.verify(None).is_ok())
     }
 
     fn block(&self, span: Range<u64>) -> io::Result<Vec<u8>> {
@@ -109,6 +134,11 @@ impl Wave {
                 remote.read_exact(&mut other)?;
                 recording::mix_block(&mut mic, &other);
             }
+            // A request may keep its connection open for an entire recording.
+            // Check after reading each block, before releasing its bytes.
+            for stamp in &self.stamps {
+                stamp.verify(None)?;
+            }
             bytes.extend_from_slice(&mic[(start - from) as usize..(span.end - from) as usize]);
         }
         Ok(bytes)
@@ -133,6 +163,18 @@ impl Wave {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replacement_before_first_play_cannot_reach_legacy_decoder() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("old.aiff");
+        std::fs::write(&source, b"original")?;
+        let recording = Recording::open(source.clone())?;
+        std::fs::write(&source, b"new content")?;
+        let result = tokio::runtime::Runtime::new()?.block_on(recording.stream());
+        assert_eq!(result.err().map(|e| e.kind()), Some(io::ErrorKind::Other));
+        Ok(())
+    }
+
     #[test]
     fn mixed_and_solo_ranges_match_pcm_even_at_odd_boundaries() -> io::Result<()> {
         for solo in [false, true] {

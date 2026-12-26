@@ -11,6 +11,53 @@ use std::{
     process::Stdio,
 };
 
+// Guard delayed conversion and streaming against replacement or editing
+// after the owner reviewed a source. Do not follow a substituted symlink.
+#[derive(Clone, PartialEq)]
+pub(super) struct TrackStamp {
+    path: PathBuf,
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+impl TrackStamp {
+    pub(super) fn read(path: PathBuf) -> io::Result<Self> {
+        let meta = fs::symlink_metadata(&path)?;
+        if !meta.is_file() {
+            return Err(absent());
+        }
+        Self::from_metadata(path, &meta)
+    }
+
+    fn from_metadata(path: PathBuf, meta: &fs::Metadata) -> io::Result<Self> {
+        Ok(Self {
+            path,
+            len: meta.len(),
+            modified: meta.modified()?,
+            #[cfg(unix)]
+            identity: {
+                use std::os::unix::fs::MetadataExt;
+                (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+            },
+        })
+    }
+
+    pub(super) fn verify(&self, open: Option<&File>) -> io::Result<()> {
+        let replaced = match open {
+            Some(file) => *self != Self::from_metadata(self.path.clone(), &file.metadata()?)?,
+            None => false,
+        };
+        if replaced || *self != Self::read(self.path.clone())? {
+            return Err(io::Error::other(tr(
+                "The recording changed. Select the range again.",
+            )));
+        }
+        Ok(())
+    }
+}
+
 struct Span {
     path: PathBuf,
     start: u64,
