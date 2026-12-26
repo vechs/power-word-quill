@@ -317,7 +317,29 @@ impl Desktop {
                 && s.results.limited.contains(workspace)
                 && s.workspace.is_none_or(|filter| filter == *workspace)
         });
-        if counts.len() > 1 || s.workspace.is_some() {
+        let request = s.results.request;
+        let offset = s.results.page.offset;
+        let unchanged = s.field.read(cx).as_str().trim() == s.typed;
+        let group = s.workspace.or_else(|| {
+            if counts.len() == 1 {
+                counts.keys().next().copied()
+            } else {
+                None
+            }
+        });
+        if let Some(workspace) = s.results.page.workspace {
+            view = view.child(
+                row()
+                    .child(
+                        button("campaign-page-reset", tr("All")).on_click(cx.listener(
+                            move |app, _, _, cx| {
+                                app.change_search_page(request, SearchPage::default(), cx);
+                            },
+                        )),
+                    )
+                    .child(label(Record::workspace_label(workspace))),
+            );
+        } else if counts.len() > 1 || s.workspace.is_some() {
             let choices = std::iter::once((None, tr("All"), visible.len())).chain(
                 counts
                     .into_iter()
@@ -349,19 +371,46 @@ impl Desktop {
         } else {
             tr("Save current search")
         };
-        let summary = row()
+        let mut summary = row()
             .child(heading(format!("{}  ·  {}", visible.len(), s.applied)))
             .child(
                 button("campaign-save-query", save)
                     .on_click(cx.listener(|app, _, _, cx| app.save_campaign_query(cx))),
             );
+        if let Some(workspace) = group
+            && unchanged
+            && (limited || offset != 0)
+        {
+            if !visible.is_empty() {
+                summary =
+                    summary.child(label(format!("{}–{}", offset + 1, offset + visible.len())));
+            }
+            for (next, icon, tip) in [
+                (false, "previous.svg", "Previous page"),
+                (true, "next.svg", "Next page"),
+            ] {
+                if (next && limited) || (!next && offset > 0) {
+                    let page = SearchPage {
+                        workspace: Some(workspace),
+                        offset: if next { offset + LIMIT } else { offset - LIMIT },
+                    };
+                    summary = summary.child(
+                        tool_button(("campaign-page", usize::from(next)), icon, tr(tip)).on_click(
+                            cx.listener(move |app, _, _, cx| {
+                                app.change_search_page(request, page, cx)
+                            }),
+                        ),
+                    );
+                }
+            }
+        }
         let cursor = s
             .cursor
             .filter(|_| s.options.is_none() && s.field.read(cx).as_str().trim() == s.typed);
         view.child(summary)
-            .when(limited, |d| {
+            .when(limited && group.is_none() && unchanged, |d| {
                 d.child(label(tr(
-                    "Showing up to 50 matches per workspace. Refine the search for more.",
+                    "Choose a workspace to see more than 50 matches.",
                 )))
             })
             .when(s.results.transcript_error, |d| {

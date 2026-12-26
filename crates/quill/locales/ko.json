@@ -2328,5 +2328,6 @@
   "Check shared source": "공유 출처 확인",
   "Current entry": "현재 항목",
   "Job received": "작업이 접수되었습니다",
-  "No receipt available yet. Check again before creating another job.": "아직 접수를 확인할 수 없습니다. 다른 작업을 만들기 전에 다시 확인하세요."
+  "No receipt available yet. Check again before creating another job.": "아직 접수를 확인할 수 없습니다. 다른 작업을 만들기 전에 다시 확인하세요.",
+  "Choose a workspace to see more than 50 matches.": "51번째 결과부터 보려면 작업 공간을 선택하세요."
 }

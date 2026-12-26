@@ -123,7 +123,11 @@ impl Record {
     }
 
     fn label(&self) -> &'static str {
-        match self.workspace {
+        Self::workspace_label(self.workspace)
+    }
+
+    fn workspace_label(workspace: &str) -> &'static str {
+        match workspace {
             "sessions" => tr("Sessions"),
             "notebook" => tr("Notebook"),
             "knowledge" => tr("Knowledge"),
@@ -140,8 +144,21 @@ struct Hit {
     index: usize,
 }
 
+#[derive(Clone, Copy, Default)]
+struct SearchPage {
+    workspace: Option<&'static str>,
+    offset: usize,
+}
+
+impl SearchPage {
+    fn includes(self, workspace: &str) -> bool {
+        self.workspace.is_none_or(|w| w == workspace)
+    }
+}
+
 #[derive(Default)]
 struct Results {
+    page: SearchPage,
     request: Uuid,
     hits: Vec<Record>,
     counts: BTreeMap<&'static str, usize>,
@@ -197,11 +214,20 @@ impl Results {
 
     fn add(&mut self, query: &Query, mut record: Record) {
         let count = self.counts.entry(record.workspace).or_default();
-        if *count >= LIMIT {
+        *count += 1;
+        // The transcript reader already skips to this page before loading rows.
+        let offset = if record.workspace == "sessions" {
+            0
+        } else {
+            self.page.offset
+        };
+        if *count <= offset {
+            return;
+        }
+        if *count - offset > LIMIT {
             self.limited.insert(record.workspace);
             return;
         }
-        *count += 1;
         let cue = query.concept_cue(&record.body);
         if let Some(hit) = cue
             .as_ref()
@@ -275,7 +301,7 @@ impl Desktop {
             .and_then(|remote| Some((target, remote.data.as_ref()?.user)))
     }
 
-    fn campaign_records(&self, campaign: Uuid, connected: bool) -> Vec<Record> {
+    fn campaign_records(&self, campaign: Uuid, connected: bool, page: SearchPage) -> Vec<Record> {
         let mut records = Vec::new();
         let book = &self.materials;
         for item in book.all().filter(|item| item.author.is_none() || connected) {
@@ -287,8 +313,14 @@ impl Desktop {
                 version: item.version,
                 comment,
             };
-            records.push(Record::material(item));
-            if self.discussion_key(key) == Some(key) {
+            if page.includes(if item.kind == Kind::Knowledge {
+                "knowledge"
+            } else {
+                "notebook"
+            }) {
+                records.push(Record::material(item));
+            }
+            if page.includes("comments") && self.discussion_key(key) == Some(key) {
                 for (id, after, text) in book.visible_comments(key) {
                     records.push(Record::new(
                         source(Some((id, after))),
@@ -299,13 +331,29 @@ impl Desktop {
                 }
             }
         }
-        self.world.search_documents(campaign, |key, name, text| {
-            records.push(Record::new(Source::Foundry(key), "foundry", name, text));
-        });
+        if page.includes("foundry") {
+            self.world.search_documents(campaign, |key, name, text| {
+                records.push(Record::new(Source::Foundry(key), "foundry", name, text));
+            });
+        }
         records
     }
 
     fn run_campaign_search(&mut self, cx: &mut Context<Self>) {
+        self.search_campaign_page(SearchPage::default(), cx);
+    }
+
+    fn change_search_page(&mut self, request: Uuid, page: SearchPage, cx: &mut Context<Self>) {
+        if self.campaign_search.as_ref().is_some_and(|s| {
+            s.request.is_none()
+                && s.results.request == request
+                && s.field.read(cx).as_str().trim() == s.typed
+        }) {
+            self.search_campaign_page(page, cx);
+        }
+    }
+
+    fn search_campaign_page(&mut self, page: SearchPage, cx: &mut Context<Self>) {
         let Some(state) = &self.campaign_search else {
             return;
         };
@@ -341,19 +389,25 @@ impl Desktop {
         }
         let typed = raw.to_owned();
         let server = self.visible_material_target();
-        let records = self.campaign_records(campaign, server.is_some());
+        let records = self.campaign_records(campaign, server.is_some(), page);
         let refs = self.references.clone();
-        let scan = query.uses_flags().then(|| self.review_scan(None)).flatten();
+        let lines_needed = page.includes("sessions");
+        let scan = (lines_needed && query.uses_flags())
+            .then(|| self.review_scan(None))
+            .flatten();
         let lists = self
             .current_campaign()
             .zip(self.cast.as_ref())
-            .filter(|_| query.uses_lists())
+            .filter(|_| lines_needed && query.uses_lists())
             .map(|(campaign, cast)| search::Lists::new(campaign, cast));
         let snapshot = self
             .transcript
             .as_ref()
             .filter(|t| {
-                t.pages.is_some() || self.live.is_some() || t.count() <= store::pages::PAGE_SIZE
+                lines_needed
+                    && (t.pages.is_some()
+                        || self.live.is_some()
+                        || t.count() <= store::pages::PAGE_SIZE)
             })
             .map(|data| {
                 let mut snap = data.search_snapshot();
@@ -370,12 +424,13 @@ impl Desktop {
         state.cursor = None;
         state.generation = self.materials.book.generation();
         state.server = server;
-        state.workspace = None;
+        state.workspace = page.workspace;
         state.options = None;
         state.results = Results::default();
         state.scroll = gpui::ScrollHandle::new();
         let job = self.runtime.spawn_blocking(move || {
             let mut results = Results {
+                page,
                 request,
                 ..Default::default()
             };
@@ -389,22 +444,24 @@ impl Desktop {
                     results.add(&query, record);
                 }
             }
-            for doc in refs.documents.iter().filter(|d| d.active && !d.archived()) {
-                for (section, s) in doc.sections.iter().enumerate() {
-                    let title = format!("{} · {}", doc.title, s.heading);
-                    if query.matches_document("references", &title, &s.body, &[]) {
-                        results.add(
-                            &query,
-                            Record::new(
-                                Source::Reference(Citation {
-                                    document: doc.id,
-                                    section,
-                                }),
-                                "references",
-                                &title,
-                                &s.body,
-                            ),
-                        );
+            if page.includes("references") {
+                for doc in refs.documents.iter().filter(|d| d.active && !d.archived()) {
+                    for (section, s) in doc.sections.iter().enumerate() {
+                        let title = format!("{} · {}", doc.title, s.heading);
+                        if query.matches_document("references", &title, &s.body, &[]) {
+                            results.add(
+                                &query,
+                                Record::new(
+                                    Source::Reference(Citation {
+                                        document: doc.id,
+                                        section,
+                                    }),
+                                    "references",
+                                    &title,
+                                    &s.body,
+                                ),
+                            );
+                        }
                     }
                 }
             }
@@ -421,7 +478,7 @@ impl Desktop {
                     lists,
                     findings,
                     &library.folder,
-                    LIMIT + 1,
+                    page.offset..page.offset + LIMIT + 1,
                 )? {
                     let Some(session) = data.sessions.iter().find(|s| s.id == line.session) else {
                         continue;
@@ -441,7 +498,7 @@ impl Desktop {
                 }
                 Ok(())
             };
-            results.transcript_error = lines().is_err();
+            results.transcript_error = lines_needed && lines().is_err();
             results
         });
         cx.spawn(async move |this, cx| {
@@ -721,6 +778,30 @@ mod tests {
         assert_eq!(results.hits.len(), LIMIT);
         assert!(results.limited.contains("knowledge"));
     }
+    #[test]
+    fn later_document_pages_keep_only_one_window_and_check_for_another() {
+        let mut item = Material::new(Kind::Knowledge, "Beacon".into(), "Ferry".into());
+        let mut page = Results {
+            page: SearchPage {
+                workspace: Some("knowledge"),
+                offset: LIMIT,
+            },
+            ..Default::default()
+        };
+        assert!(!page.page.includes("comments"));
+        for n in 0..2 * LIMIT {
+            item.title = n.to_string();
+            page.add(&Query::default(), Record::material(&item));
+        }
+        assert_eq!(page.hits.len(), LIMIT);
+        assert_eq!(page.hits[0].title, LIMIT.to_string());
+        assert_eq!(page.hits[LIMIT - 1].title, (2 * LIMIT - 1).to_string());
+        assert!(page.limited.is_empty());
+        page.add(&Query::default(), Record::material(&item));
+        assert!(page.limited.contains("knowledge"));
+        assert_eq!(page.hits.len(), LIMIT);
+    }
+
     #[test]
     fn keyword_excerpt_and_shared_results_are_bound_to_the_viewed_revision_and_author() {
         let mut item = Material::new(

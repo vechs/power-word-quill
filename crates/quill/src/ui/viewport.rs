@@ -362,6 +362,43 @@ mod tests {
     }
 
     #[test]
+    fn campaign_search_pages_cross_the_archive_and_live_boundary_once() -> StorageResult<()> {
+        let (_tmp, library, session) = fixture(1030)?;
+        let mut data = library.open_timeline(|_| {})?;
+        assert!(data.pages.is_some());
+        assert!(data.cached(1014).is_none());
+        for n in 1031..=1034 {
+            let line = serde_json::from_value(json!({
+                "id": Uuid::from_u128(n), "time": 100.0 + n as f64,
+                "session": session, "sessionStart": 100., "speaker": "Robin",
+                "text": "North harbour", "source": "Discord"
+            }))?;
+            assert!(data.append_live(line));
+        }
+        let search = |window| -> StorageResult<Vec<u128>> {
+            Ok(Timeline::campaign_lines(
+                "harbour",
+                &data,
+                &ReferenceLibrary::default(),
+                None,
+                vec![],
+                &library.folder,
+                window,
+            )?
+            .iter()
+            .map(|line| line.id.as_u128())
+            .collect())
+        };
+        assert_eq!(search(0..2)?, [1, 508]);
+        assert_eq!(search(2..4)?, [1015, 1031]);
+        assert_eq!(search(4..6)?, [1032, 1033]);
+        assert_eq!(search(6..8)?, [1034]);
+        assert!(search(8..10)?.is_empty());
+        assert!(data.cached(1014).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn paged_rows_match_resident_search_and_grouping_across_hidden_breaks() -> StorageResult<()> {
         let (_tmp, library, session) = fixture(1030)?;
         let mut preview = 0;

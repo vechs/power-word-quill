@@ -623,7 +623,7 @@ impl Desktop {
 }
 
 // Reuse Find's revision checks, metadata and final matcher. Keep only the
-// visible result prefix, never an open index, while the search view is shown.
+// requested result window, never an open index, while the search view is shown.
 impl Timeline {
     pub(super) fn campaign_lines(
         expression: &str,
@@ -632,8 +632,10 @@ impl Timeline {
         lists: Option<Lists>,
         findings: Vec<Finding>,
         folder: &std::path::Path,
-        limit: usize,
+        window: std::ops::Range<usize>,
     ) -> StorageResult<Vec<Line>> {
+        let limit = window.len();
+        let mut offset = window.start;
         let mut filter = Self {
             query: expression.to_owned(),
             compiled: Some(Query::compile(expression)),
@@ -648,6 +650,15 @@ impl Timeline {
                 .display_indices(None)
                 .map(|i| pages.directory[i].id)
                 .filter(|id| matches.contains(id))
+                // The in-memory live tail follows these indexed rows. A page
+                // can straddle the boundary, so carry any remaining skip.
+                .filter(|_| {
+                    if offset == 0 {
+                        return true;
+                    }
+                    offset -= 1;
+                    false
+                })
                 .take(limit)
                 .collect::<Vec<_>>();
             if !ids.is_empty() {
@@ -667,7 +678,11 @@ impl Timeline {
                 break;
             }
             if !data.binned.contains(&line.id) && filter.matches(0, line, None, data, refs) {
-                rows.push(line.clone());
+                if offset > 0 {
+                    offset -= 1;
+                } else {
+                    rows.push(line.clone());
+                }
             }
         }
         Ok(rows)
@@ -701,11 +716,15 @@ mod tests {
         };
         let hits = run(
             "workspace:(sessions comments) (speaker:A OR speaker:B) ferry",
-            1,
+            0..1,
         )?;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, Uuid::from_u128(3));
-        assert!(run("workspace:notebook OR title:ferry", 50)?.is_empty());
+        let second = run("ferry", 1..2)?;
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].id, Uuid::from_u128(4));
+        assert!(run("ferry", 2..52)?.is_empty());
+        assert!(run("workspace:notebook OR title:ferry", 0..50)?.is_empty());
         Ok(())
     }
 

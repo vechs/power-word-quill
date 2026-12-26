@@ -2328,5 +2328,6 @@
   "Check shared source": "Vérifier la source partagée",
   "Current entry": "Entrée actuelle",
   "Job received": "Tâche reçue",
-  "No receipt available yet. Check again before creating another job.": "Aucune confirmation disponible pour le moment. Vérifiez à nouveau avant de créer une autre tâche."
+  "No receipt available yet. Check again before creating another job.": "Aucune confirmation disponible pour le moment. Vérifiez à nouveau avant de créer une autre tâche.",
+  "Choose a workspace to see more than 50 matches.": "Choisissez un espace de travail pour voir plus de 50 résultats."
 }

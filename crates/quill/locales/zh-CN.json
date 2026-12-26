@@ -2328,5 +2328,6 @@
   "Check shared source": "检查共享来源",
   "Current entry": "当前条目",
   "Job received": "已收到任务",
-  "No receipt available yet. Check again before creating another job.": "暂无回执。创建其他任务前请再次检查。"
+  "No receipt available yet. Check again before creating another job.": "暂无回执。创建其他任务前请再次检查。",
+  "Choose a workspace to see more than 50 matches.": "选择工作区以查看更多匹配项（超过 50 条）。"
 }
