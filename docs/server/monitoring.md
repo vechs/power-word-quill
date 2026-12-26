@@ -2,6 +2,25 @@
 
 Use the same private monitoring setup for a home server or several regions behind one HTTPS origin. The server, clients and optional inference workers operate without Prometheus. These examples do not install a service or send notifications.
 
+## Check a rollout
+
+Run the [smoke check](examples/smoke.py){ download="smoke.py" } from a trusted host against your configured origin. It needs Python 3.10+ and the standard library. It sends five GET requests with no credentials, follows no redirects, does not log in, and closes the WebSocket after checking the upgrade. Its JSON report contains fixed check names, outcomes and HTTP statuses. Exit codes are 0 for success, 1 for a failed check and 2 for invalid configuration.
+
+```sh
+python3 deployment/smoke.py https://quill.example.org
+```
+
+The check expects `/health` and `/ready` to return 204, anonymous workspace access to return 401 and public `/metrics` access to return 403 or 404. It checks for a valid WebSocket handshake on `/api/v1/events`. If your proxy redirects all unauthenticated users to a sign-in page, verify the native client and API routes before enabling traffic. Keep certificate checks enabled. For an internal HTTPS service, pass `--ca /private/ca.pem` with your trusted CA bundle.
+
+You can also run it inside a replica's network namespace over numeric loopback HTTP. The following example requires private gauges at 127.0.0.1:8701. Use `--require-bucket` only for a bound S3 deployment and `--require-sampler` only on the designated sampler. Wait for its first successful reading.
+
+```sh
+python3 deployment/smoke.py http://127.0.0.1:8700 --metrics-port 8701 \
+    --require-bucket --require-sampler
+```
+
+The optional checks verify that the local replica is accepting traffic and listening for database events. A failed configured bucket probe or aggregate sample also fails the check. Local gauges describe that replica alone, even if the origin is load-balanced. Check each region independently and test an authenticated publish, recording and playback with synthetic data before wider rollout. The smoke check cannot prove that users have the right grants or that all replicas serve the same media.
+
 ## Collect metrics
 
 1. Set `PWQ_METRICS_LISTEN=127.0.0.1:8701` on each replica. The endpoint has no authentication. Run the collector on the same host or in the same network namespace. In Kubernetes use a local collector sidecar. Keep port 8701 off the public Service and Ingress.

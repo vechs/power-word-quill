@@ -13,7 +13,7 @@ All three examples use one PostgreSQL writer, a private S3-compatible bucket and
 3. Choose a published server image containing the readiness and drain changes. Replace `latest` with your validated version or digest everywhere. For a first installation, start one replica in one region, sign in, then remove the bootstrap password from the private file and runtime settings. Restart that replica before adding others.
 4. For optional inference, register a worker from the browser. Prepare a separate [worker.env](examples/worker.env.example){ download="worker.env.example" } with that worker’s token, HTTPS origin and supported model settings. Give each worker its own credential. Workers need outbound network access and private scratch space for recordings. They do not need inbound ports, server secrets, PostgreSQL or bucket access.
 
-The server runs as UID 10001 with a read-only root filesystem. Supply the bucket even if you rarely upload recordings. Test a small upload and playback through different replicas before sharing real data. The [readiness probe](deploy.md#health-probes-and-monitoring) checks PostgreSQL, event delivery and the S3 marker when configured.
+The server runs as UID 10001 with a read-only root filesystem. Supply the bucket even if you rarely upload recordings. Run the [deployment smoke check](monitoring.md#check-a-rollout) from each region. Test a small upload and playback through different replicas before sharing real data. The [readiness probe](deploy.md#health-probes-and-monitoring) checks PostgreSQL, event delivery and the S3 marker when configured.
 
 ## Kubernetes
 

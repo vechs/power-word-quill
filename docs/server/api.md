@@ -13,6 +13,7 @@ done
 export PATH="$CARGO_TARGET_DIR/debug:$PATH"
 python3 tests/server/signin.py  # Requires the Python cryptography package
 python3 tests/server/lifecycle.py  # Same package, temporary loopback CA
+python3 tests/server/smoke.py  # Same package, temporary HTTPS gateway
 python3 tests/server/library.py
 python3 tests/server/accounts.py
 python3 tests/server/invitations.py

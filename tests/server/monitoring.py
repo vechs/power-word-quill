@@ -16,8 +16,8 @@ rules = {item["alert"]: item for group in yaml.safe_load(rules_path.read_text())
          for item in group["rules"]}
 
 
-def check_download(name):
-    source = assets / name
+def check_download(name, folder=assets):
+    source = folder / name
     assert (downloads / name).resolve(strict=True) == source
     assert f"examples/{name}" in (downloads.parent / "monitoring.md").read_text()
 
@@ -34,6 +34,7 @@ def expected(alert, labels):
 
 
 def test_rules():
+    check_download("smoke.py", assets.parent)
     check_download("prometheus.yaml")
     check_download("pwq.rules.yaml")
     subprocess.run(["promtool", "check", "config", assets / "prometheus.yaml"], check=True)

@@ -91,6 +91,7 @@ jobs:
           export PATH="$CARGO_TARGET_DIR/debug:$PATH"
           /usr/bin/python3 tests/server/signin.py
           /usr/bin/python3 tests/server/lifecycle.py
+          /usr/bin/python3 tests/server/smoke.py
           python3 tests/server/library.py
           python3 tests/server/accounts.py
           python3 tests/server/invitations.py
