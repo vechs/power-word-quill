@@ -12,7 +12,7 @@ Save the files you need in one new directory on the host. If you already have a 
 | Optional [inference worker](#optional-inference-worker) | [worker.yaml](examples/worker.yaml){ download="worker.yaml" } | Copy [worker.env.example](examples/worker.env.example){ download="worker.env.example" } to `worker.env` and set the worker token and model settings |
 | Optional [GPUI editor](#optional-gpui-editor) | [editor.yaml](examples/editor.yaml){ download="editor.yaml" } | Set the host directory containing the built editor |
 
-The base file includes the browser library, collaboration, recording uploads and playback. Add the [worker](media.md#when-do-i-need-a-worker) only to process jobs submitted through the browser or API.
+The base file includes the browser library, collaboration, recording uploads and playback. Only `POSTGRES_PASSWORD` and a first-run `PWQ_ADMIN_PASSWORD` are needed in `.env`. Compose constructs `PWQ_DATABASE_URL` for the server. Set `PWQ_PUBLIC_ORIGIN` only for [provider sign-in](signin.md), using a root HTTPS address such as `https://quill.example.org`. See [audio storage](media.md#choose-where-to-store-audio) for optional S3 configuration. Add the [worker](media.md#when-do-i-need-a-worker) only to process jobs submitted through the browser or API.
 
 ## Choose an image
 
@@ -45,7 +45,7 @@ docker compose up -d
 curl --retry 12 --retry-connrefused --retry-delay 2 -fsS -o /dev/null http://127.0.0.1:8700/health
 ```
 
-A healthy server returns HTTP 204. Check `docker compose logs server` if the service is unavailable. Keep the generated administrator password in a password manager. After signing in successfully, clear `PWQ_ADMIN_PASSWORD` in `.env` and recreate the server with `docker compose up -d --force-recreate server`. Keep `POSTGRES_PASSWORD` unchanged.
+A healthy server returns HTTP 204. Open the server in a browser and choose **Sign in** with `admin` (or your chosen `PWQ_ADMIN_USER`) and the original bootstrap password. Leave **Invitation code** blank. For additional accounts, the owner can [invite a member](collaboration.md#invite-someone). Check `docker compose logs server` if the service is unavailable. Keep the generated administrator password in a password manager. After signing in successfully, clear `PWQ_ADMIN_PASSWORD` in `.env` and recreate the server with `docker compose up -d --force-recreate server`. Keep `POSTGRES_PASSWORD` unchanged.
 
 The first launch creates an administrator account and workspace. Changing the bootstrap password later will not change the existing account. To use a mounted secret instead of `PWQ_ADMIN_PASSWORD`, add the mount to the `server` service and set `PWQ_ADMIN_PASSWORD_FILE` in its `environment` block to the path inside the container. Restrict the mount to the server's UID 10001.
 
@@ -100,7 +100,7 @@ docker build -t localhost/pwq-worker:local -f crates/quill_worker/Containerfile 
 
 To use these local images with Compose, set `PWQ_IMAGE_PREFIX=localhost` and `PWQ_IMAGE_TAG=local` in `.env` and skip the pull step. Both recipes support `podman build`. Use a native builder on each target or a configured cross-architecture builder with `--platform linux/amd64` or `--platform linux/arm64`. Reduce parallelism on memory-constrained builders with `--build-arg CARGO_BUILD_JOBS=1`.
 
-To run the prebuilt images directly with an existing PostgreSQL database, give the server a private environment file with `PWQ_DATABASE_URL`, `PWQ_ADMIN_USER` and a first-run `PWQ_ADMIN_PASSWORD`. The database role must be able to create tables and run migrations. For the worker, set `PWQ_SERVER_URL`, `PWQ_WORKER_TOKEN` and the appropriate model variables in a **separate** environment file. Use paths inside the container, for example `PWQ_WHISPER_MODEL=/models/ggml-small.en-q5_1.bin`. Run each service as needed.
+To run the prebuilt images directly with an existing PostgreSQL database, give the server a private environment file with `PWQ_DATABASE_URL` and a first-run `PWQ_ADMIN_PASSWORD`. The optional `PWQ_ADMIN_USER` defaults to `admin`. The database role must be able to create tables and run migrations. For the worker, set `PWQ_SERVER_URL`, `PWQ_WORKER_TOKEN` and the appropriate model variables in a **separate** environment file. Use paths inside the container, for example `PWQ_WHISPER_MODEL=/models/ggml-small.en-q5_1.bin`. Run each service as needed.
 
 ```sh
 docker run -d --name pwq-server --restart unless-stopped \

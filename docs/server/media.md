@@ -27,6 +27,22 @@ The server writes to `PWQ_MEDIA_DIR`, which defaults to `./data/media`. Mount th
 | `AWS_ENDPOINT` | Optional HTTPS endpoint for an S3-compatible service |
 | `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` | Storage credentials if the server has no instance role |
 
+With the [Compose reference](deploy.md#compose-reference), put those variables in a private `s3.env` beside `compose.yaml`. Compose only injects variables listed in the service definition or its environment files. Create `s3.yaml` alongside it and run `docker compose -f compose.yaml -f s3.yaml up -d`. Keep using both files for subsequent operations.
+
+```yaml
+services:
+  server:
+    env_file:
+      - ./s3.env
+```
+
+For example, a host with an instance role can use the following `s3.env` after substituting its own bucket and region. Omit `PWQ_S3_BUCKET` entirely for local storage. An empty value still selects S3.
+
+```dotenv
+PWQ_S3_BUCKET=example-private-pwq-audio
+AWS_REGION=us-east-1
+```
+
 Allow object reads and writes under `audio/`. The audit command also needs permission to list that prefix. Grant object deletion only to the process running explicit cleanup. Keep the bucket private. All playback requests go through the server’s session permission check. The server operator and storage administrator can access the recordings. Enable encryption at rest in the storage layer.
 
 Back up both PostgreSQL and the media directory or bucket. The database contains the ordered chunk manifest. Switching storage settings does not copy existing objects. Copy the complete `audio/` tree while the server is stopped before switching backends. Incomplete uploads, replaced tracks and deleted sessions may retain stored objects. Collection is manual. Keep the storage root dedicated to one PWQ database. On Linux and macOS the server opens chunk directories relative to the configured root and refuses symbolic links below it. Use a private volume with file locking, atomic rename and directory sync support.
