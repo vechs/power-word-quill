@@ -1,5 +1,6 @@
 mod dimensions;
 mod heat;
+mod setup;
 mod view;
 use super::*;
 use gpui::{Bounds, PathBuilder, Pixels, point};
@@ -516,11 +517,8 @@ impl Desktop {
             return;
         }
         let layout = editor.layout.clone();
-        if start && !layout.ready(&layout.device, &campaign.channel_members) {
-            self.error = Some(
-                tr("Select the array, assign one member per seat and calibrate distinct directions.")
-                    .into(),
-            );
+        if start && let Some(issue) = editor.setup_issue(self) {
+            self.error = Some(issue);
             cx.notify();
             return;
         }
@@ -554,8 +552,9 @@ impl Desktop {
             return;
         }
         let device = editor.layout.device.clone();
-        if device.is_empty() {
-            self.error = Some(tr("Select the six-channel 16 kHz USB array.").into());
+        if let Some(issue) = editor.input_issue(self.devices.as_ref(), self.device_error.is_some())
+        {
+            self.error = Some(issue.into());
             cx.notify();
             return;
         }
@@ -760,6 +759,7 @@ impl Desktop {
             )
             .child(e.placement_controls(cx))
             .child(e.map(cx))
+            .when(!busy, |d| d.child(e.setup_status(self)))
             .child(label(if busy {
                 tr("Speak now from this seat for three seconds…")
             } else {
@@ -857,6 +857,20 @@ mod tests {
                 seats: vec![],
             },
         }
+    }
+
+    #[test]
+    fn table_input_must_still_exist_even_when_the_saved_id_matches() {
+        let mut plan = editor();
+        let mut devices = media::Devices::default();
+        devices.outputs.insert("test".into(), "Speakers".into());
+        assert!(plan.input_issue(None, false).is_some());
+        assert!(plan.input_issue(Some(&devices), false).is_some());
+        devices.inputs.insert("test".into(), "Array".into());
+        assert!(plan.input_issue(Some(&devices), true).is_some());
+        assert_eq!(plan.input_issue(Some(&devices), false), None);
+        plan.layout.device.clear();
+        assert!(plan.input_issue(Some(&devices), false).is_some());
     }
 
     #[test]

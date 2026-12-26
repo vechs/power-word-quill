@@ -58,28 +58,78 @@ pub struct Calibration {
     rms: f32,
 }
 
+/// First blocking table setup issue. Seat indices are zero-based and contain no roster data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupIssue {
+    /// No explicit matching input.
+    Device,
+    /// The plan has no listening directions.
+    NoSeats,
+    /// Assign a current campaign member.
+    Speaker(usize),
+    /// Two seats have the same speaker.
+    Duplicate(usize, usize),
+    /// Move the seat away from the array.
+    Near(usize),
+    /// The planned directions are too close.
+    Angle(usize, usize),
+    /// Missing or invalid calibration.
+    Calibration(usize),
+    /// Measured delays are indistinguishable even if planned bearings differ.
+    Similar(usize, usize),
+}
+
+/// Minimum distance in centimetres between the array and an occupied seat.
+pub const MIN_SEAT_DISTANCE: f32 = 10.;
+
 impl Layout {
     /// Validate input, membership, unique assignments and distinct bearings before starting.
     pub fn ready(&self, device: &str, roster: &[String]) -> bool {
-        !device.is_empty()
-            && self.device == device
-            && !self.seats.is_empty()
-            && self.seats.iter().enumerate().all(|(i, s)| {
-                let Some(a) = s.calibration else { return false };
-                let bearing = |p: [f32; 2]| (p[1] - self.mic[1]).atan2(p[0] - self.mic[0]);
-                roster.contains(&s.speaker)
-                    && !s.speaker.is_empty()
-                    && (s.point[0] - self.mic[0]).hypot(s.point[1] - self.mic[1]) >= 10.
-                    && a.valid()
-                    && self.seats[..i].iter().all(|other| {
-                        s.speaker != other.speaker
-                            && (bearing(s.point) - bearing(other.point)).cos()
-                                <= placement::MIN_DEGREES.to_radians().cos()
-                            && other
-                                .calibration
-                                .is_some_and(|b| distance(a.delay, b.delay) > 0.48)
-                    })
-            })
+        self.setup_issue(device, roster).is_none()
+    }
+
+    /// Check geometry before asking players to calibrate an unusable layout.
+    pub fn setup_issue(&self, device: &str, roster: &[String]) -> Option<SetupIssue> {
+        if device.is_empty() || self.device != device {
+            return Some(SetupIssue::Device);
+        }
+        if self.seats.is_empty() {
+            return Some(SetupIssue::NoSeats);
+        }
+        let bearing = |p: [f32; 2]| (p[1] - self.mic[1]).atan2(p[0] - self.mic[0]);
+        for (i, seat) in self.seats.iter().enumerate() {
+            if seat.speaker.is_empty() || !roster.contains(&seat.speaker) {
+                return Some(SetupIssue::Speaker(i));
+            }
+            let range = (seat.point[0] - self.mic[0]).hypot(seat.point[1] - self.mic[1]);
+            if !range.is_finite() || range < MIN_SEAT_DISTANCE {
+                return Some(SetupIssue::Near(i));
+            }
+            for (j, other) in self.seats[..i].iter().enumerate() {
+                if seat.speaker == other.speaker {
+                    return Some(SetupIssue::Duplicate(j, i));
+                }
+                if (bearing(seat.point) - bearing(other.point)).cos()
+                    > placement::MIN_DEGREES.to_radians().cos()
+                {
+                    return Some(SetupIssue::Angle(j, i));
+                }
+            }
+        }
+        for (i, seat) in self.seats.iter().enumerate() {
+            let Some(a) = seat.calibration.filter(|c| c.valid()) else {
+                return Some(SetupIssue::Calibration(i));
+            };
+            for (j, other) in self.seats[..i].iter().enumerate() {
+                if other
+                    .calibration
+                    .is_some_and(|b| distance(a.delay, b.delay) <= 0.48)
+                {
+                    return Some(SetupIssue::Similar(j, i));
+                }
+            }
+        }
+        None
     }
 }
 
@@ -504,6 +554,31 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn setup_identifies_affected_seats_before_asking_for_calibration() {
+        let names = ["Robin".into(), "Taylor".into()];
+        let mut plan = layout();
+        let issue = |l: &Layout| l.setup_issue("usb", &names);
+        assert_eq!(issue(&plan), None);
+        assert_eq!(plan.setup_issue("", &names), Some(SetupIssue::Device));
+        plan.seats[1].calibration = plan.seats[0].calibration;
+        assert_eq!(issue(&plan), Some(SetupIssue::Similar(0, 1)));
+        plan.seats[0].calibration = None;
+        assert_eq!(issue(&plan), Some(SetupIssue::Calibration(0)));
+        plan.seats[1].point = [10., 109.];
+        assert_eq!(issue(&plan), Some(SetupIssue::Angle(0, 1)));
+        plan.seats[1].speaker.clone_from(&names[0]);
+        assert_eq!(issue(&plan), Some(SetupIssue::Duplicate(0, 1)));
+        plan.seats[1].point = plan.mic;
+        assert_eq!(issue(&plan), Some(SetupIssue::Near(1)));
+        plan.seats[1].point = [f32::NAN, 20.];
+        assert_eq!(issue(&plan), Some(SetupIssue::Near(1)));
+        plan.seats[1].speaker.clear();
+        assert_eq!(issue(&plan), Some(SetupIssue::Speaker(1)));
+        plan.seats.clear();
+        assert_eq!(issue(&plan), Some(SetupIssue::NoSeats));
     }
 
     #[test]
