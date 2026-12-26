@@ -1,5 +1,6 @@
 //! Single transfers use the private draft editor. Folder imports stage a
 //! generation-checked batch. Files and Foundry keep their existing save and approval boundaries.
+mod bundle;
 mod plan;
 mod providers;
 mod revision;
@@ -85,6 +86,7 @@ pub(super) struct Transfer {
     choosing: bool,
     reviewing: Option<(Key, u64)>,
     revision: Option<revision::Review>,
+    bundle: Option<bundle::Batch>,
 }
 
 impl Transfer {
@@ -458,6 +460,17 @@ impl Desktop {
             _ => to.location().to_owned(),
         };
         pane = pane.child(label(crumb));
+        if matches!(to, Obsidian | LegendKeeper) {
+            pane = pane.child(
+                transfer_button(
+                    "transfer-bundle",
+                    "export.svg",
+                    tr("Review multiple entries"),
+                    false,
+                )
+                .on_click(cx.listener(move |app, _, _, cx| app.open_markdown_batch(route, cx))),
+            );
+        }
         if let Some((item, (category_name, category_icon, category_tint))) = item.zip(category) {
             let tint = if to == Journal {
                 rgb(category_tint)
@@ -626,8 +639,11 @@ impl Desktop {
 
     pub(super) fn knowledge_transfer(&self, cx: &Context<Self>) -> AnyElement {
         let query = self.campaign_query(cx);
-        let item = self.materials.transfer_item(&query);
         let state = &self.materials.transfer;
+        if let Some(batch) = &state.bundle {
+            return self.markdown_batch(batch, &query, cx);
+        }
+        let item = self.materials.transfer_item(&query);
         if let Some(review) = &state.revision {
             return self.transfer_comparison(review, &query, cx);
         }

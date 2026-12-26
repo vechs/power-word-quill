@@ -197,6 +197,15 @@ Saving updates the same entry, keeps local metadata and discussions, resets veri
 
 Changes to one copy do not automatically update the others. PWQ does not connect directly to LegendKeeper or World Anvil.
 
+#### Export several Markdown pages
+
+On desktop, choose **PWQ** or **Notebook** as the source and **Obsidian** or **LegendKeeper** as the destination. Choose **Review multiple entries**.
+
+1. Find a saved private entry and select it to preview the exact Markdown. Review the whole body for sensitive text. Only the title and ordinary body are exported. Separate secret blocks, attachments, permissions and source pointers stay private.
+2. Choose **Include in ZIP** for each page. The selection starts empty. Check the file list under **Included in this copy**. Select an included filename and choose **Remove** to leave it out. The limit is 24 entries, 1 MiB per page and 8 MiB total.
+3. Choose **Export to ZIP** and select a new file. PWQ rechecks the saved notebook and will stop if the selection has gone stale. A number before each filename keeps identical titles separate.
+4. Extract the ZIP locally. Review the resulting `.md` files before importing them into the destination. The ZIP contains Markdown pages only. PWQ does not upload it or write the pages into your vault.
+
 #### LegendKeeper and World Anvil files
 
 These desktop options work with local UTF-8 files, with or without a byte-order mark. Choose a provider under **Source**. The destination list shows the supported directions. No token or account connection is required in PWQ. Only select material you have permission to copy. Review the entire text, including any hidden information present in the body, before saving or sharing.

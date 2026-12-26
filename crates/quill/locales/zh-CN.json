@@ -2181,5 +2181,10 @@
   "Note from knowledge": "从知识库创建笔记",
   "New material": "新建资料",
   "Search notebook": "搜索笔记本",
-  "Add a personal note, share a handout or link a claim to the line where you heard it.": "添加个人笔记、分享讲义，或将某条说法链接到听到它的那行对话。"
+  "Add a personal note, share a handout or link a claim to the line where you heard it.": "添加个人笔记、分享讲义，或将某条说法链接到听到它的那行对话。",
+  "Review multiple entries": "检查多个条目",
+  "Include in ZIP": "加入 ZIP",
+  "Review each Markdown file. Extract the ZIP before importing. No upload.": "请检查每个 Markdown 文件。导入前请解压 ZIP。不会上传文件。",
+  "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "选择最多 24 个私密条目，每个最多 1 MiB，合计最多 8 MiB。",
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "请检查所选条目并选择新的 .zip 文件。不会覆盖现有文件。"
 }

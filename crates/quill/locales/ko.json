@@ -2181,5 +2181,10 @@
   "Note from knowledge": "지식으로 노트 만들기",
   "New material": "새 자료",
   "Search notebook": "노트북 검색",
-  "Add a personal note, share a handout or link a claim to the line where you heard it.": "개인 노트를 추가하거나, 자료를 공유하거나, 주장을 들었던 대사에 연결하세요."
+  "Add a personal note, share a handout or link a claim to the line where you heard it.": "개인 노트를 추가하거나, 자료를 공유하거나, 주장을 들었던 대사에 연결하세요.",
+  "Review multiple entries": "여러 항목 검토",
+  "Include in ZIP": "ZIP에 포함",
+  "Review each Markdown file. Extract the ZIP before importing. No upload.": "각 Markdown 파일을 검토하세요. 가져오기 전에 ZIP의 압축을 푸세요. 업로드하지 않습니다.",
+  "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "비공개 항목을 최대 24개 선택하세요. 각 1MiB, 총 8MiB까지 가능합니다.",
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "선택한 항목을 확인하고 새 .zip 파일을 선택하세요. 기존 파일은 덮어쓰지 않습니다."
 }

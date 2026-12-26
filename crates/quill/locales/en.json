@@ -2181,5 +2181,10 @@
   "Note from knowledge": "Note from knowledge",
   "New material": "New material",
   "Search notebook": "Search notebook",
-  "Add a personal note, share a handout or link a claim to the line where you heard it.": "Add a personal note, share a handout or link a claim to the line where you heard it."
+  "Add a personal note, share a handout or link a claim to the line where you heard it.": "Add a personal note, share a handout or link a claim to the line where you heard it.",
+  "Review multiple entries": "Review multiple entries",
+  "Include in ZIP": "Include in ZIP",
+  "Review each Markdown file. Extract the ZIP before importing. No upload.": "Review each Markdown file. Extract the ZIP before importing. No upload.",
+  "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "Choose up to 24 private entries, 1 MiB each and 8 MiB total.",
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Check the selected entries and choose a new .zip file. Existing files are never overwritten."
 }

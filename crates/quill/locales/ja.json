@@ -2181,5 +2181,10 @@
   "Note from knowledge": "知識からノートを作成",
   "New material": "資料を作成",
   "Search notebook": "ノートブックを検索",
-  "Add a personal note, share a handout or link a claim to the line where you heard it.": "個人ノートの追加、配布資料の共有、発言と台詞のリンクができます。"
+  "Add a personal note, share a handout or link a claim to the line where you heard it.": "個人ノートの追加、配布資料の共有、発言と台詞のリンクができます。",
+  "Review multiple entries": "複数の項目を確認",
+  "Include in ZIP": "ZIP に含める",
+  "Review each Markdown file. Extract the ZIP before importing. No upload.": "各 Markdown ファイルを確認してください。インポート前に ZIP を展開します。アップロードは行いません。",
+  "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "非公開項目を最大 24 件選択します。各 1 MiB、合計 8 MiB までです。",
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "選択した項目を確認し、新しい .zip ファイルを選んでください。既存のファイルは上書きされません。"
 }

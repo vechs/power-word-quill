@@ -2181,5 +2181,10 @@
   "Note from knowledge": "Note à partir des connaissances",
   "New material": "Nouveau contenu",
   "Search notebook": "Rechercher dans le carnet",
-  "Add a personal note, share a handout or link a claim to the line where you heard it.": "Ajoutez une note personnelle, partagez un document ou reliez une affirmation à la réplique où vous l’avez entendue."
+  "Add a personal note, share a handout or link a claim to the line where you heard it.": "Ajoutez une note personnelle, partagez un document ou reliez une affirmation à la réplique où vous l’avez entendue.",
+  "Review multiple entries": "Vérifier plusieurs entrées",
+  "Include in ZIP": "Inclure dans le ZIP",
+  "Review each Markdown file. Extract the ZIP before importing. No upload.": "Vérifiez chaque fichier Markdown. Décompressez le ZIP avant l’import. Aucun envoi.",
+  "Choose up to 24 private entries, 1 MiB each and 8 MiB total.": "Sélectionnez jusqu’à 24 entrées privées, 1 Mio par entrée et 8 Mio au total.",
+  "Check the selected entries and choose a new .zip file. Existing files are never overwritten.": "Vérifiez les entrées sélectionnées et choisissez un nouveau fichier .zip. Les fichiers existants ne seront jamais écrasés."
 }
