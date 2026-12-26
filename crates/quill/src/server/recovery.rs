@@ -410,6 +410,9 @@ fn restore_event(
         }
         return Ok(None);
     }
+    if !from_foundry || text.trim().is_empty() {
+        return Err(invalid().into());
+    }
     let mut event = Event {
         id: id.to_string(),
         kind: "chat".into(),
@@ -428,7 +431,7 @@ fn restore_event(
         event.d20 = details.d20;
         event.dice = details.dice;
         event.die_style = details.die_style;
-        if !from_foundry || !event.valid() {
+        if !event.valid() {
             return Err(invalid().into());
         }
     }
@@ -456,7 +459,12 @@ fn recover_line(session: Uuid, start: f64, row: &Value) -> StorageResult<store::
         Ok(n)
     };
     let actor: Option<String> = serde_json::from_value(row["actor"].clone())?;
-    let text = required("text")?;
+    // An inserted transcript row is a valid playback anchor before its first edit.
+    let text = row["text"]
+        .as_str()
+        .filter(|s| !s.contains('\0'))
+        .ok_or_else(invalid)?
+        .to_owned();
     let speaker = required("speaker")?;
     let foundry = restore_event(row, id, &speaker, actor.as_deref(), &text)?;
     Ok(store::Line {
@@ -530,6 +538,46 @@ mod tests {
         track.track = "mixed".into();
         track.content_type = "text/html".into();
         assert!(track.filename().is_err());
+    }
+
+    #[test]
+    fn blank_insertions_survive_recovery_as_editable_waypoints() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = store::Library {
+            folder: dir.path().join(".callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let anchor = Uuid::new_v4();
+        let mut row = json!({
+            "id":anchor, "speaker":"Taylor", "tag":"unclassified", "text":"",
+            "source":"Discord", "start_ms":5500, "recording_offset_ms":3200, "notes":[]
+        });
+        let published = Published {
+            id,
+            campaign_id: Uuid::new_v4(),
+            name: "Crossing".into(),
+            version: 1,
+            live: false,
+            session_start: Some(100.),
+            lines: vec![row.clone()],
+        };
+        published.write(&library, 300.)?;
+        let data = library.load(false)?;
+        assert_eq!(data.lines.len(), 1);
+        let line = &data.lines[0];
+        assert_eq!(
+            (line.id, line.time, line.recording_offset),
+            (anchor, 105.5, Some(3.2))
+        );
+        assert!(line.text.is_empty());
+        for text in [Value::Null, json!(0), json!("a\0b")] {
+            row["text"] = text;
+            assert!(recover_line(id, 100., &row).is_err());
+        }
+        row["source"] = json!("Foundry");
+        row["text"] = json!("");
+        assert!(recover_line(id, 100., &row).is_err());
+        Ok(())
     }
 
     #[test]
