@@ -16,7 +16,8 @@ export function createEditor(tr, names, changed) {
         event.preventDefault()
         if (!input.value.trim()) return input.focus()
         try {
-            if (edit(current, field("speaker").value, field("actor").value, input.value, field("tag").value)) changed()
+            const values = [current, field("speaker").value, field("actor").value, input.value, field("tag").value]
+            if (edit(...values)) changed(...values)
             dialog.close()
         } catch {
             field("error").textContent = tr("Choose a session feed up to 32 MiB.")

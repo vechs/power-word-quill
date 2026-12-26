@@ -12,7 +12,10 @@ const download = byId("download")
 const supported = ["en", "de", "fr", "es", "ja", "ko", "zh-CN"]
 const lang = navigator.language.split("-")[0]
 const locale = lang === "zh" ? "zh-CN" : supported.includes(lang) ? lang : "en"
-const hosted = document.documentElement.hasAttribute("data-hosted")
+const server = location.pathname === "/editor/" && new URLSearchParams(location.search).has("workspace")
+const hosted = !server && document.documentElement.hasAttribute("data-hosted")
+let remote, saving = false
+const publish = byId("publish")
 // Fetch the first page in parallel with locale and renderer startup.
 const data = hosted && snapshot().catch(() => null)
 const frame = () => new Promise(resolve => {
@@ -142,25 +145,77 @@ async function openShare() {
         byId("splash").hidden = true
     }
 }
+async function openServer() {
+    loading = true
+    try {
+        const {openRemote} = await import("./server.js")
+        remote = await openRemote(location.search)
+        total = begin_session(remote.text, remote.name, false)
+        refresh()
+        byId("shared").textContent = remote.name
+        byId("shared").hidden = false
+        find.disabled = tags.disabled = download.disabled = false
+        publish.hidden = false
+        ready(true)
+    } catch {
+        status("Could not open this session. Return to the server to sign in or choose another session.")
+        ready(false)
+    } finally {
+        loading = false
+        byId("splash").hidden = true
+    }
+}
+
+publish.onclick = async () => {
+    if (saving || !remote || !dirty || byId("entry")?.open) return
+    publish.disabled = saving = true
+    status("Saving…")
+    try {
+        const result = await remote.save()
+        if (result === 200) {
+            dirty = false
+            status("Saved to server.")
+        } else if (result === 409) {
+            status("This session changed. Save a copy of your edits before reloading.")
+        } else if ([401,403,404].includes(result)) {
+            status("No edit access. Save a copy before returning to the server.")
+        } else throw Error()
+    } catch {
+        status("Unable to save. Your edits are still open. Retry or save a copy.")
+    } finally {
+        saving = false
+        publish.disabled = !dirty
+    }
+}
+
 window.pwq_translate = tr
 window.pwq_ready = ok => {
     performance.mark("pwq-renderer")
-    byId("open").disabled = !ok || hosted
-    byId("open").hidden = hosted
+    byId("open").disabled = !ok || hosted || server
+    byId("open").hidden = hosted || server
+    if (server) {
+        byId("library").hidden = false
+        confidence.parentElement.hidden = true
+        byId("attach").hidden = true
+    }
     if (!ok) status("Could not start the browser renderer.")
-    if (ok && hosted) void openShare()
+    if (ok && server) void openServer()
+    else if (ok && hosted) void openShare()
     else byId("splash").hidden = true
 }
 
 let editor, editRequest = 0
 window.pwq_editor = async (...args) => {
     if (loading) return status("Loading…")
+    if (saving || (server && !remote)) return
     const request = ++editRequest
     try {
         const {createEditor} = await import("./editor.js")
-        if (request !== editRequest || loading) return
-        editor ??= createEditor(tr, names, () => {
-            dirty = true
+        if (request !== editRequest || loading || saving) return
+        editor ??= createEditor(tr, names, (...change) => {
+            dirty = remote ? remote.edit(...change) : true
+            publish.disabled = !dirty
+            if (remote) status("")
             refresh()
         })
         editor(...args)
@@ -173,7 +228,7 @@ byId("attach").onclick = () => recording.click()
 session.onchange = async () => {
     const file = session.files[0]
     session.value = ""
-    if (!file || loading || hosted) return
+    if (!file || loading || hosted || server) return
     if (file.size > 32 * 1024 * 1024) return status("Choose a session feed up to 32 MiB.")
     if (dirty && !confirm(tr("Discard unsaved changes?"))) return
     ++editRequest
@@ -238,7 +293,7 @@ download.onclick = async () => {
     a.download = "transcript-copy.jsonl"
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 60000)
-    dirty = false
+    if (!server) dirty = false
 }
 confidence.onchange = async () => {
     if (confidence.checked && !await withConfidence()) confidence.checked = false
