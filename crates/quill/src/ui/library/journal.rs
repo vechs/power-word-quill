@@ -473,8 +473,11 @@ impl Desktop {
     }
 
     pub(super) fn journal_prose(&self, item: &Material, cx: &Context<Self>) -> Div {
-        let mut links: Vec<_> = item
-            .links
+        self.render_prose(&item.text, &item.links, cx)
+    }
+
+    pub(super) fn render_prose(&self, text: &str, linked: &[Uuid], cx: &Context<Self>) -> Div {
+        let mut links: Vec<_> = linked
             .iter()
             .filter_map(|&id| self.materials.find((false, id)))
             .filter(|v| !v.title.is_empty())
@@ -482,7 +485,7 @@ impl Desktop {
             .collect();
         links.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
         let mut body = stack().gap_3().text_size(px(16.)).line_height(px(27.));
-        for (i, line) in item.text.lines().enumerate() {
+        for (i, line) in text.lines().enumerate() {
             if line.trim().is_empty() {
                 continue;
             }

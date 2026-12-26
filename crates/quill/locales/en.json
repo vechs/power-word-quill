@@ -1604,5 +1604,8 @@
   "Not enough free space to finish importing this recording.": "Not enough free space to finish importing this recording.",
   "Your ignore settings keep the shared mix as audio only.": "Your ignore settings keep the shared mix as audio only.",
   "Confirm and clear discussion": "Confirm and clear discussion",
-  "Remove this entry, its comments and reactions permanently?": "Remove this entry, its comments and reactions permanently?"
+  "Remove this entry, its comments and reactions permanently?": "Remove this entry, its comments and reactions permanently?",
+  "Preview as": "Preview as",
+  "Links without verified reader access are omitted.": "Links without verified reader access are omitted.",
+  "Readers may keep copies even after you hide or withdraw content.": "Readers may keep copies even after you hide or withdraw content."
 }

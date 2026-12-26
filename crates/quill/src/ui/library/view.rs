@@ -1018,6 +1018,9 @@ impl Desktop {
     }
 
     pub(super) fn share_review(&self, item: &Material, cx: &Context<Self>) -> Div {
+        if let Some(reader) = self.materials.preview_recipient {
+            return self.reader_preview(item, reader, cx);
+        }
         let mut page = stack()
             .children(
                 self.materials
@@ -1152,6 +1155,15 @@ impl Desktop {
                             ))
                         }),
                 ),
+            );
+        }
+        page = page.children(self.reader_choices(item, data, cx));
+        if item.visibility != Audience::Private {
+            page = page.child(
+                label(tr(
+                    "Readers may keep copies even after you hide or withdraw content.",
+                ))
+                .whitespace_normal(),
             );
         }
         let change = item.audience_change(data);

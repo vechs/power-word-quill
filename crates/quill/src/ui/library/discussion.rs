@@ -244,7 +244,56 @@ impl Desktop {
         }
     }
 
-    fn show_discussion(&mut self, key: Key, after: usize, cx: &mut Context<Self>) {
+    pub(super) fn preview_discussion(
+        &self,
+        item: &Material,
+        data: &Snapshot,
+        cx: &Context<Self>,
+    ) -> Div {
+        let panel = &self.materials.discussion;
+        let mut view = stack().child(heading(tr("Discussion")));
+        if self.materials.busy() {
+            return view.child(label(tr("Loading…")));
+        }
+        let Some(thread) = panel
+            .page
+            .as_ref()
+            .filter(|_| panel.active == Some(item.key()))
+        else {
+            return view.child(label(tr("Could not load the discussion.")));
+        };
+        for comment in &thread.comments {
+            view = view
+                .child(label(data.name(comment.author).to_owned()))
+                .child(div().child(comment.text.clone()).whitespace_normal());
+        }
+        let mut footer = row().child(label(thread.total.to_string()));
+        for reaction in &thread.reactions {
+            footer = footer.child(label(format!("{} {}", reaction.emoji, reaction.count)));
+        }
+        let key = item.key();
+        for (id, offset, title) in [
+            (
+                "earlier-preview",
+                panel.after.checked_sub(PAGE),
+                tr("Previous"),
+            ),
+            (
+                "later-preview",
+                (panel.after + PAGE < thread.total).then_some(panel.after + PAGE),
+                tr("Next"),
+            ),
+        ] {
+            if let Some(after) = offset {
+                footer = footer.child(button(id, title).on_click(
+                    cx.listener(move |app, _, _, cx| app.show_discussion(key, after, cx)),
+                ));
+            }
+        }
+        view.child(footer)
+    }
+
+    pub(super) fn show_discussion(&mut self, key: Key, after: usize, cx: &mut Context<Self>) {
         let Some(base) = self.materials.find(key).map(|v| v.version) else {
             return;
         };

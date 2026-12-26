@@ -1604,5 +1604,8 @@
   "Not enough free space to finish importing this recording.": "No hay espacio suficiente para terminar de importar esta grabación.",
   "Your ignore settings keep the shared mix as audio only.": "La configuración de exclusión conserva la mezcla sin transcripción.",
   "Confirm and clear discussion": "Confirmar y borrar la conversación",
-  "Remove this entry, its comments and reactions permanently?": "¿Eliminar definitivamente esta entrada, sus comentarios y reacciones?"
+  "Remove this entry, its comments and reactions permanently?": "¿Eliminar definitivamente esta entrada, sus comentarios y reacciones?",
+  "Preview as": "Vista previa como",
+  "Links without verified reader access are omitted.": "Se omiten los enlaces sin acceso de lectura verificado.",
+  "Readers may keep copies even after you hide or withdraw content.": "Los lectores pueden conservar copias aunque ocultes o retires el contenido."
 }

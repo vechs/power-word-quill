@@ -14,6 +14,7 @@ mod explore;
 mod model;
 mod notebook;
 use quill_sync::material_protocol::SecretBlock;
+mod preview;
 mod publication;
 mod remote;
 mod sources;
@@ -62,6 +63,7 @@ pub(super) struct Materials {
     filters: [Filter; 2],
     edit: Option<Editor>,
     share: Option<Material>,
+    preview_recipient: Option<Uuid>,
     audience_confirmation: Option<publication::AudienceChange>,
     tool_access_panel: Option<Uuid>,
     secret_confirmation: Option<(Key, u64, Uuid)>,
@@ -88,6 +90,7 @@ impl Materials {
     }
 
     fn begin_share(&mut self, proposal: Material) {
+        self.preview_recipient = None;
         self.audience_confirmation = None;
         self.share = Some(proposal);
     }

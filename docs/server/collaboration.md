@@ -47,6 +47,12 @@ As a GM, use **Add secret block** to keep text out of the public body. Save the 
 
 The server withholds hidden text from non-GM readers. A GM also needs permission to read the note itself. Only the GM author can reveal or hide blocks. Hiding cannot erase copies a reader already saved. Keep sensitive details out of the title, tags, pictures, comments and ordinary text. Private desktop drafts can include secret blocks before sign-in. Only a GM can publish those drafts.
 
+## Preview a reader’s copy
+
+During desktop review, set the audience and select a non-GM member under **Preview as**. The preview stays local. It shows the proposed text, tags, shared image, citation time and unchanged, previously revealed secrets. When the audience stays the same, you can page through the server discussion. Select **Back** to return to review. Nothing is saved by previewing.
+
+The preview omits private links, Knowledge covers and relations where the reader’s access cannot be verified. It uses the latest available membership list and leaves the surrounding editor visible. Keep your screen private. The server checks permissions again at access time.
+
 ## Share from the desktop
 
 [Sign in](desktop.md) and open the campaign you want to share. A linked publisher uses its configured workspace. Other signed-in members can choose a workspace under **Connect materials for this campaign** for this visit. PWQ requires the same campaign ID on both sides and at least one published session. An unrelated campaign with the same name will not work. If you do not have the campaign locally, use the server browser interface.

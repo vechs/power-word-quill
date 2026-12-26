@@ -1604,5 +1604,8 @@
   "Not enough free space to finish importing this recording.": "녹음을 가져올 여유 공간이 부족합니다.",
   "Your ignore settings keep the shared mix as audio only.": "무시 설정에 따라 공용 믹스는 오디오로만 저장됩니다.",
   "Confirm and clear discussion": "확인하고 토론 지우기",
-  "Remove this entry, its comments and reactions permanently?": "이 항목과 댓글, 반응을 영구 삭제할까요?"
+  "Remove this entry, its comments and reactions permanently?": "이 항목과 댓글, 반응을 영구 삭제할까요?",
+  "Preview as": "미리 볼 사용자",
+  "Links without verified reader access are omitted.": "독자의 접근 권한을 확인할 수 없는 링크는 표시되지 않습니다.",
+  "Readers may keep copies even after you hide or withdraw content.": "콘텐츠를 숨기거나 회수한 뒤에도 독자가 사본을 보관할 수 있습니다."
 }

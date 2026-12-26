@@ -59,6 +59,12 @@ pub(super) struct Member {
     campaign_id: Option<Uuid>,
 }
 
+impl Member {
+    pub(super) fn is_gm(&self) -> bool {
+        self.role.as_deref() == Some("gm")
+    }
+}
+
 pub(super) struct Snapshot {
     pub items: Vec<Material>,
     pub members: Vec<Member>,

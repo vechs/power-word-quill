@@ -1604,5 +1604,8 @@
   "Not enough free space to finish importing this recording.": "録音を読み込むための空き容量が不足しています。",
   "Your ignore settings keep the shared mix as audio only.": "除外設定により共通ミックスは音声のみ保存されます。",
   "Confirm and clear discussion": "確認して議論を削除",
-  "Remove this entry, its comments and reactions permanently?": "この項目とコメント、リアクションを完全に削除しますか？"
+  "Remove this entry, its comments and reactions permanently?": "この項目とコメント、リアクションを完全に削除しますか？",
+  "Preview as": "プレビューするユーザー",
+  "Links without verified reader access are omitted.": "読者のアクセス権を確認できないリンクは省略されます。",
+  "Readers may keep copies even after you hide or withdraw content.": "非表示や公開停止の後も読者がコピーを持っている場合があります。"
 }
