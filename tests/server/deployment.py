@@ -20,6 +20,17 @@ worker = yaml.safe_load((kube / "worker-kubernetes.yaml").read_text())
 ingress = yaml.safe_load((kube / "ingress.yaml").read_text())
 assert server["spec"]["replicas"] >= 2
 assert service["spec"]["type"] == "ClusterIP"
+assert service["spec"]["sessionAffinity"] == "None"
+spread = server["spec"]["template"]["spec"]["topologySpreadConstraints"]
+assert {rule["topologyKey"] for rule in spread} == {"kubernetes.io/hostname", "topology.kubernetes.io/zone"}
+assert all(rule["labelSelector"]["matchLabels"] == service["spec"]["selector"] for rule in spread)
+scale = yaml.safe_load((kube / "autoscale.yaml").read_text())["spec"]
+assert scale["scaleTargetRef"] == {"apiVersion": "apps/v1", "kind": "Deployment", "name": server["metadata"]["name"]}
+assert scale["minReplicas"] > budget["spec"]["minAvailable"]
+assert scale["minReplicas"] <= server["spec"]["replicas"] <= scale["maxReplicas"]
+assert scale["metrics"][0]["resource"]["name"] == "cpu"
+assert server["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["cpu"]
+assert scale["behavior"]["scaleDown"]["policies"][0]["periodSeconds"] >= server["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
 assert service["spec"]["selector"] == budget["spec"]["selector"]["matchLabels"]
 assert service["spec"]["selector"] == server["spec"]["selector"]["matchLabels"]
 assert service["metadata"]["name"] == ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"]

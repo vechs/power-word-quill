@@ -13,7 +13,7 @@ All three examples use one PostgreSQL writer, a private S3-compatible bucket and
 3. Choose a published server image containing the readiness and drain changes. Replace `latest` with your validated version or digest everywhere. For a first installation, start one replica in one region, sign in, then remove the bootstrap password from the private file and runtime settings. Restart that replica before adding others.
 4. For optional inference, register a worker from the browser. Prepare a separate [worker.env](examples/worker.env.example){ download="worker.env.example" } with that worker’s token, HTTPS origin and supported model settings. Give each worker its own credential. Workers need outbound network access and private scratch space for recordings. They do not need inbound ports, server secrets, PostgreSQL or bucket access.
 
-The server runs as UID 10001 with a read-only root filesystem. Supply the bucket even if you rarely upload recordings. Test a small upload and playback through different replicas before sharing real data. The [readiness probe](deploy.md#health-probes-and-monitoring) checks PostgreSQL and event delivery, without checking the object store.
+The server runs as UID 10001 with a read-only root filesystem. Supply the bucket even if you rarely upload recordings. Test a small upload and playback through different replicas before sharing real data. The [readiness probe](deploy.md#health-probes-and-monitoring) checks PostgreSQL, event delivery and the S3 marker when configured.
 
 ## Kubernetes
 
@@ -23,6 +23,7 @@ Save these public templates together in `deployment/kubernetes/`. Keep private f
 | --- | --- |
 | [kustomization.yaml](examples/kustomization.yaml){ download="kustomization.yaml" } | Select resources and pin images |
 | [server.yaml](examples/server.yaml){ download="server.yaml" } | Two replicas, internal Service and disruption budget |
+| [autoscale.yaml](examples/autoscale.yaml){ download="autoscale.yaml" } | Optional per-region scaling policy for server pods |
 | [ingress.yaml](examples/ingress.yaml){ download="ingress.yaml" } | Optional TLS ingress |
 | [worker-kubernetes.yaml](examples/worker-kubernetes.yaml){ download="worker-kubernetes.yaml" } | Optional worker with a read-only model claim |
 
@@ -49,6 +50,25 @@ kubectl -n pwq rollout status deployment/pwq-server
 If a field manager retains the old bootstrap key, remove it explicitly with `kubectl -n pwq patch secret pwq-server --type=merge -p '{"data":{"PWQ_ADMIN_PASSWORD":null}}'` and restart again. Restore the desired replica count in the manifest and reapply it. With only one replica, the disruption budget can prevent a voluntary eviction.
 
 To add inference, create Secret `pwq-worker` from the private worker file. Provide a pre-populated `pwq-models` PersistentVolumeClaim readable by UID 10001. Enable `worker-kubernetes.yaml` in the Kustomization and reapply. For a language-model-only worker remove the model volume and matching mount. Adjust CPU, memory and ephemeral storage requests for the largest model and recording you expect. Keep scratch storage encrypted and restrict pod access.
+
+### Add a second region
+
+Deploy the same server release in each regional cluster. Use the same public hostname and shared PostgreSQL writer and recording store. Route the hostname through a geographic or latency-based traffic manager to the regional ingress endpoints. Verify the host header and certificate at each origin. Use direct checks of each region’s `/ready` path so the traffic manager cannot accidentally probe a different region through its own public DNS name. Keep session affinity disabled. Use a single writer during normal operation and failover.
+
+The server Deployment requests placement across zones and hosts where the cluster can do so. The Service can route each request independently. A healthy region must have capacity to take traffic from a failed region. Before using live data, take one region out of rotation. Resume a synthetic recording upload, check a byte range through the surviving region and verify that existing logins and session permissions still work. Check the shared store before restoring traffic.
+
+### Autoscale a regional deployment
+
+After bootstrap, check the cluster has CPU resource metrics. Remove `spec.replicas` from the server Deployment so subsequent applies do not override the autoscaler. Enable `autoscale.yaml` in the Kustomization and inspect the rendered configuration before applying it. The example targets 70% of the requested CPU. It scales between two and six pods, adds at most two per minute and waits five minutes for sustained lower demand before removing at most one pod every two minutes. It never scales workers.
+
+```sh
+kubectl kustomize deployment/kubernetes
+kubectl -n pwq apply -k deployment/kubernetes
+kubectl -n pwq get hpa pwq-server
+kubectl -n pwq get pods -l app.kubernetes.io/name=pwq-server -o wide
+```
+
+Budget database connections **across regions**. Two regions at six pods each plus one surge pod per region can use 224 connections at the default limit of 16 per pod. Reserve additional capacity for terminating pods, backups, migrations and operator access. Reduce the maximum pod count or `PWQ_DB_MAX_CONNECTIONS` if necessary. Measure [regional API latency and pool use](deploy.md#health-probes-and-monitoring) before adjusting CPU targets. During a database or storage outage, resolve the failed readiness dependency first.
 
 ## Podman Quadlet
 
