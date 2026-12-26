@@ -11,6 +11,7 @@ struct Event {
     kind: String,
     roll: Option<(u8, i64, i32)>,
     die_style: Option<quill_core::foundry::DieStyle>,
+    dice: Option<(quill_core::foundry::Dice, i64, i32)>,
 }
 
 impl Event {
@@ -23,6 +24,7 @@ impl Event {
             text: line.text.clone(),
             roll: event.roll(),
             die_style: event.die_style,
+            dice: event.breakdown().map(|(d, m, t)| (d.clone(), m, t)),
             kind: event.kind.replace('_', " "),
             who: event.token.as_ref().map_or_else(
                 || event.user.clone(),
@@ -232,6 +234,7 @@ impl Desktop {
                                 &event.text,
                                 event.roll,
                                 event.die_style,
+                                event.dice.as_ref().map(|(d, m, t)| (d, *m, *t)),
                             )),
                     )
                     .child(

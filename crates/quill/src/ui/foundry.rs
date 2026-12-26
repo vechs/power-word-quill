@@ -1,7 +1,7 @@
 //! Campaign editor draft and explicit, recording-scoped Foundry connection.
 //! The shared backend owns credentials on disk, TLS and event validation.
 use super::*;
-use quill_core::foundry::{DieStyle, Event, request};
+use quill_core::foundry::{Dice, DieStyle, Event, FaceState, Keep, request};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -573,19 +573,19 @@ impl Desktop {
                         )
                     }),
             )
-            .child(event_body(&line.text, event.roll(), event.die_style))
+            .child(event_body(
+                &line.text,
+                event.roll(),
+                event.die_style,
+                event.breakdown(),
+            ))
     }
 }
 
-/// The live and archived readers share the same result. Only incoming events animate.
-pub(super) fn event_body(text: &str, roll: Option<(u8, i64, i32)>, style: Option<DieStyle>) -> Div {
-    let Some((face, modifier, total)) = roll else {
-        return div().whitespace_normal().child(text.to_owned());
-    };
-    let sign = if modifier < 0 { "−" } else { "+" };
+fn natural_face(face: u8, style: Option<DieStyle>) -> Div {
     let tone = color(FOUNDRY);
     let colours = magic::die::Colours::new(style, tone, color(BACKGROUND));
-    let die = div()
+    div()
         .relative()
         .flex_none()
         .size(px(58.))
@@ -612,34 +612,110 @@ pub(super) fn event_body(text: &str, roll: Option<(u8, i64, i32)>, style: Option
                 .text_color(colours.label)
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(face.to_string()),
-        );
-    div()
+        )
+}
+
+/// The live and archived readers share the same result. Only incoming events animate.
+pub(super) fn event_body(
+    text: &str,
+    roll: Option<(u8, i64, i32)>,
+    style: Option<DieStyle>,
+    detail: Option<(&Dice, i64, i32)>,
+) -> Div {
+    let tone = color(FOUNDRY);
+    let mut row = div()
         .flex()
         .items_center()
         .gap_3()
         .flex_wrap()
         .text_size(px(19.))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(die)
-        .child(div().text_color(color(MUTED)).child(sign))
-        .child(modifier.unsigned_abs().to_string())
-        .child(div().text_color(color(MUTED)).child("="))
-        .child(
-            div()
-                .rounded_lg()
-                .px_3()
-                .py_1()
-                .border_1()
-                .border_color(tone.opacity(0.4))
-                .bg(tone.opacity(0.1))
-                .text_color(tone)
-                .text_size(px(24.))
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(total.to_string()),
-        )
-        .when_some(text.rsplit_once(" · "), |row, (title, _)| {
-            row.child(label(format!("d20  ·  {title}")))
-        })
+        .font_weight(gpui::FontWeight::SEMIBOLD);
+    let (modifier, total) = if let Some((face, modifier, total)) = roll {
+        row = row.child(natural_face(face, style));
+        (modifier, total)
+    } else if let Some((dice, modifier, total)) = detail {
+        for (i, f) in dice
+            .faces
+            .iter()
+            .filter(|f| f.state == FaceState::Kept)
+            .enumerate()
+        {
+            if i > 0 {
+                row = row.child(div().text_color(color(MUTED)).child("+"));
+            }
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .py_1()
+                    .px_2()
+                    .rounded_md()
+                    .bg(tone.opacity(0.1))
+                    .child(label(format!("d{}", f.sides)))
+                    .child(f.value.to_string()),
+            );
+        }
+        (modifier, total)
+    } else {
+        return div().whitespace_normal().child(text.to_owned());
+    };
+    if modifier != 0 || roll.is_some() {
+        row = row
+            .child(
+                div()
+                    .text_color(color(MUTED))
+                    .child(if modifier < 0 { "−" } else { "+" }),
+            )
+            .child(modifier.unsigned_abs().to_string());
+    }
+    let mut body = div().flex().flex_col().gap_1().child(
+        row.child(div().text_color(color(MUTED)).child("="))
+            .child(
+                div()
+                    .rounded_lg()
+                    .px_3()
+                    .py_1()
+                    .border_1()
+                    .border_color(tone.opacity(0.4))
+                    .bg(tone.opacity(0.1))
+                    .text_color(tone)
+                    .text_size(px(24.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(total.to_string()),
+            )
+            .when_some(text.rsplit_once(" · "), |row, (title, _)| {
+                row.child(label(if roll.is_some() {
+                    format!("d20  ·  {title}")
+                } else {
+                    title.to_owned()
+                }))
+            }),
+    );
+    if let Some((dice, _, _)) = detail {
+        let mut notes = Vec::new();
+        if let Some(keep) = dice.keep {
+            notes.push(
+                match keep {
+                    Keep::Highest => tr("Keep highest"),
+                    Keep::Lowest => tr("Keep lowest"),
+                }
+                .to_owned(),
+            );
+        }
+        for f in &dice.faces {
+            let action = match f.state {
+                FaceState::Kept => continue,
+                FaceState::Dropped => tr("Dropped"),
+                FaceState::Rerolled => tr("Rerolled"),
+            };
+            notes.push(format!("{action} d{} ({})", f.sides, f.value));
+        }
+        if !notes.is_empty() {
+            body = body.child(label(notes.join("  ·  ")).whitespace_normal());
+        }
+    }
+    body
 }
 
 #[cfg(test)]
@@ -648,7 +724,8 @@ mod tests {
 
     fn receipt(id: &str, received: f64) -> Value {
         json!({"id":id, "received":received, "kind":"hero_point", "user":"Taylor",
-            "token":"Marigold","text":"Reroll with Hero Point · 14 + 5 = 19", "total":19, "d20":14, "dieStyle":{"body":0x334455,"label":0xffffff}})
+            "token":"Marigold","text":"Reroll with Hero Point · 14 + 5 = 19", "total":19, "d20":14, "dieStyle":{"body":0x334455,"label":0xffffff},
+            "dice":{"faces":[{"sides":20,"value":5,"state":"rerolled"},{"sides":20,"value":14,"state":"kept"}]}})
     }
 
     #[test]
@@ -773,6 +850,8 @@ mod tests {
         assert_eq!(row["foundry"]["kind"], "hero_point");
         assert_eq!(row["foundry"]["total"], 19);
         assert_eq!(row["foundry"]["d20"], 14);
+        assert_eq!(row["foundry"]["dice"]["faces"][0]["state"], "rerolled");
+        assert_eq!(row["foundry"]["dice"]["faces"][1]["value"], 14);
         assert_eq!(row["foundry"]["dieStyle"]["body"], 0x334455);
         assert_eq!(row["type"], "foundry");
         assert_eq!(row["start_ms"], 3500);

@@ -151,6 +151,9 @@ class Desktop(test_server.Session):
             # This fixture can also run against a pre-colour companion checkout.
             if subscription.get("dieStyle") == 1:
                 event.update(d20=11, dieStyle={"body": 0x335577, "label": 0xffffff})
+            if subscription.get("dice") == 1:
+                event.update(d20=11, dice={"faces": [{"sides": 20, "value": 4, "state": "rerolled"},
+                                                    {"sides": 20, "value": 11, "state": "kept"}]})
             await publisher.send_json({"kind": "chat", "id": "filtered", "user": "Player", "text": "Excluded"})
             for _ in range(2):
                 await publisher.send_json(event)

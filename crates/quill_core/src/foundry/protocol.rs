@@ -68,6 +68,8 @@ pub(super) fn handshake(
             .insert("x-pwq-rolls", HeaderValue::from_static("1"));
         req.headers_mut()
             .insert("x-pwq-die-style", HeaderValue::from_static("1"));
+        req.headers_mut()
+            .insert("x-pwq-dice", HeaderValue::from_static("1"));
     } else if version == "2" {
         req.headers_mut()
             .insert("x-pwq-library", HeaderValue::from_static("sync1"));
@@ -147,6 +149,8 @@ mod tests {
         let event_req = handshake(events, &token, "1", false).expect("event headers");
         assert_eq!(event_req.headers()["x-pwq-rolls"], "1");
         assert_eq!(event_req.headers()["x-pwq-die-style"], "1");
+        assert_eq!(event_req.headers()["x-pwq-dice"], "1");
+        assert!(!live.headers().contains_key("x-pwq-dice"));
         let req = handshake(uri, &token, "2", true).expect("valid headers");
         assert!(req.headers()[AUTHORIZATION].is_sensitive());
         assert_eq!(req.headers()["x-pwq-offline"], "1");

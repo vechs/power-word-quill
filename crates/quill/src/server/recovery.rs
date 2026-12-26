@@ -262,6 +262,7 @@ fn recover_line(session: Uuid, start: f64, row: &Value) -> StorageResult<store::
         total: None,
         d20: None,
         die_style: None,
+        dice: None,
     });
     Ok(store::Line {
         id,

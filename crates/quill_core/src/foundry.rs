@@ -41,6 +41,51 @@ impl DieStyle {
     }
 }
 
+/// Foundry's evaluated result state for one public die.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FaceState {
+    /// Contributed its face value to the total.
+    Kept,
+    /// Discarded by a keep/drop modifier.
+    Dropped,
+    /// Replaced by another roll.
+    Rerolled,
+}
+
+/// A bounded result with no formula, label, target or actor data.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Face {
+    /// Number of sides, between two and twenty.
+    pub sides: u8,
+    /// Natural face on this die.
+    pub value: u8,
+    /// Whether and how this result was used.
+    pub state: FaceState,
+}
+
+/// An explicit two-d20 keep operation.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Keep {
+    /// Keep the higher result.
+    Highest,
+    /// Keep the lower result.
+    Lowest,
+}
+
+/// Optional additive breakdown of a single evaluated public roll.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Dice {
+    /// In roll order, including explicitly discarded results.
+    pub faces: Vec<Face>,
+    /// Present only for a verified keep-highest or keep-lowest pair.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<Keep>,
+}
+
 /// Public timeline event received from the Foundry relay.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +110,9 @@ pub struct Event {
     /// Dice So Nice colours for this face when available.
     #[serde(rename = "dieStyle", default, skip_serializing_if = "Option::is_none")]
     pub die_style: Option<DieStyle>,
+    /// Public face breakdown when negotiated and unambiguous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<Box<Dice>>,
 }
 
 const GROUPS: &[&str] = &[
@@ -89,6 +137,49 @@ impl Event {
         let face = self.d20.filter(|n| (1..=20).contains(n))?;
         let total = self.total?;
         Some((face, i64::from(total) - i64::from(face), total))
+    }
+
+    /// Returns a checked list of faces, net adjustment and total.
+    /// Never use an inactive face for animation or as part of the sum.
+    pub fn breakdown(&self) -> Option<(&Dice, i64, i32)> {
+        let dice = self.dice.as_deref()?;
+        let total = self.total?;
+        if !(2..=16).contains(&dice.faces.len())
+            || dice
+                .faces
+                .iter()
+                .any(|f| !(2..=20).contains(&f.sides) || !(1..=f.sides).contains(&f.value))
+        {
+            return None;
+        }
+        let mut kept = dice.faces.iter().filter(|f| f.state == FaceState::Kept);
+        let first = kept.next()?.value;
+        if let Some(face) = self.d20 {
+            if first != face
+                || kept.clone().next().is_some()
+                || dice.faces.iter().any(|f| f.sides != 20)
+            {
+                return None;
+            }
+        }
+        if let Some(keep) = dice.keep {
+            let face = self.d20?;
+            let dropped = dice
+                .faces
+                .iter()
+                .find(|f| f.state == FaceState::Dropped)?
+                .value;
+            if dice.faces.len() != 2
+                || match keep {
+                    Keep::Highest => face < dropped,
+                    Keep::Lowest => face > dropped,
+                }
+            {
+                return None;
+            }
+        }
+        let sum = i64::from(first) + kept.map(|f| i64::from(f.value)).sum::<i64>();
+        Some((dice, i64::from(total) - sum, total))
     }
 
     fn group(&self) -> &str {
@@ -138,6 +229,7 @@ impl Event {
         };
         self.valid_kind()
             && (self.d20.is_none() || self.roll().is_some())
+            && (self.dice.is_none() || self.breakdown().is_some())
             && self
                 .die_style
                 .is_none_or(|style| self.d20.is_some() && style.valid())
@@ -625,6 +717,42 @@ mod tests {
     }
 
     #[test]
+    fn public_dice_use_only_kept_results_and_validate_keep_rules() -> StorageResult<()> {
+        let mut raw = json!({
+            "id":"dice", "kind":"check", "user":"Taylor", "text":"Check · 19", "total":19,
+            "dice":{"faces":[{"sides":6,"value":5,"state":"kept"},
+                      {"sides":8,"value":7,"state":"rerolled"},{"sides":8,"value":3,"state":"kept"}]}
+        });
+        let read = |v: &Value| serde_json::from_value::<Event>(v.clone());
+        let event = read(&raw)?;
+        assert!(event.valid());
+        assert_eq!(event.roll(), None);
+        let (_, adjustment, total) = event.breakdown().expect("valid dice");
+        assert_eq!((adjustment, total), (11, 19));
+        assert_eq!(serde_json::to_value(event)?, raw);
+        raw["d20"] = json!(5);
+        assert!(!read(&raw)?.valid());
+        raw["dice"] = json!({"keep":"lowest", "faces":[
+            {"sides":20,"value":5,"state":"kept"},{"sides":20,"value":17,"state":"dropped"}
+        ]});
+        assert!(read(&raw)?.valid());
+        raw["dice"]["keep"] = json!("highest");
+        assert!(!read(&raw)?.valid());
+        raw["dice"]["keep"] = json!("lowest");
+        for patch in [json!(0), json!(21)] {
+            raw["dice"]["faces"][1]["value"] = patch;
+            assert!(!read(&raw)?.valid());
+        }
+        raw["dice"]["faces"][1]["value"] = json!(17);
+        raw["dice"]["faces"][1]["formula"] = json!("private");
+        assert!(read(&raw).is_err());
+        raw["dice"] = json!({"faces": vec![json!({"sides":20,"value":5,"state":"kept"});17]});
+        raw.as_object_mut().expect("object").remove("d20");
+        assert!(!read(&raw)?.valid());
+        Ok(())
+    }
+
+    #[test]
     fn die_style_is_bounded_and_only_valid_on_public_faces() -> StorageResult<()> {
         let mut raw = json!({
             "id":"style", "kind":"check", "user":"Taylor", "text":"Check · 19", "total":19,
@@ -764,6 +892,10 @@ mod tests {
                 rows[0]["dieStyle"],
                 json!({"body":0x335577, "label":0xffffff})
             );
+        }
+        if rows[0].get("dice").is_some() {
+            assert_eq!(rows[0]["dice"]["faces"][0]["state"], "rerolled");
+            assert_eq!(rows[0]["dice"]["faces"][1]["value"], 11);
         }
         assert!(rows[0]["received"].is_f64());
         Ok(())
