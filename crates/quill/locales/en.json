@@ -1115,6 +1115,7 @@
   "Unable to save. Your edits are still open. Retry or save a copy.": "Unable to save. Your edits are still open. Retry or save a copy.",
   "This session changed. Save a copy of your edits before reloading.": "This session changed. Save a copy of your edits before reloading.",
   "No edit access. Save a copy before returning to the server.": "No edit access. Save a copy before returning to the server.",
+  "No matching word confidence for this revision.": "No matching word confidence for this revision.",
   "Discard unsaved changes?": "Discard unsaved changes?",
   "Choose a session feed up to 32 MiB.": "Choose a session feed up to 32 MiB.",
   "Preview": "Preview",

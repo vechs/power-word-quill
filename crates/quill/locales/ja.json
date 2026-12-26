@@ -1115,6 +1115,7 @@
   "Unable to save. Your edits are still open. Retry or save a copy.": "保存できません。編集内容は残っています。再試行するかコピーを保存してください。",
   "This session changed. Save a copy of your edits before reloading.": "セッションが変更されました。再読み込み前にコピーを保存してください。",
   "No edit access. Save a copy before returning to the server.": "編集権限がありません。サーバーに戻る前にコピーを保存してください。",
+  "No matching word confidence for this revision.": "この版に一致する単語の信頼度がありません。",
   "Discard unsaved changes?": "未保存の変更を破棄しますか？",
   "Choose a session feed up to 32 MiB.": "32 MiB 以下のセッションファイルを選択してください。",
   "Preview": "プレビュー",

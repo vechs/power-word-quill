@@ -1115,6 +1115,7 @@
   "Unable to save. Your edits are still open. Retry or save a copy.": "No se pudo guardar. Los cambios siguen abiertos. Vuelve a intentarlo o guarda una copia.",
   "This session changed. Save a copy of your edits before reloading.": "La sesión cambió. Guarda una copia antes de volver a cargar.",
   "No edit access. Save a copy before returning to the server.": "Sin permiso de edición. Guarda una copia antes de volver al servidor.",
+  "No matching word confidence for this revision.": "No hay datos de confianza por palabra para esta revisión.",
   "Discard unsaved changes?": "¿Descartar los cambios sin guardar?",
   "Choose a session feed up to 32 MiB.": "Elige un archivo de sesión de hasta 32 MiB.",
   "Preview": "Vista previa",

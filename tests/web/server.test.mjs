@@ -110,3 +110,57 @@ test('deleted and newly protected events cannot be restored by a conflict choice
         assert.equal(review.resolve().dirty,false)
     }
 })
+
+test("server playback pins the upload and requests a path-scoped grant only for a recorded offset",async t=>{
+    let token = "test"
+    globalThis.sessionStorage = {getItem:()=>token}
+    t.after(()=>delete globalThis.sessionStorage)
+    const calls = []
+    t.mock.method(globalThis,"fetch", async(url,init)=>{
+        calls.push(url)
+        assert.equal(init.headers.Authorization,"Bearer test")
+        if (url.endsWith("/listen")) {
+            assert.equal(init.credentials,"same-origin")
+            assert.equal(init.method,"POST")
+            assert.ok(url.endsWith("/audio/speaker/listen"))
+            return new Response(null,{status:204})
+        }
+        assert.equal(init.credentials,"omit")
+        if (url.endsWith("/audio")) return Response.json([{track:"speaker",upload_id:id},{track:"../bad",upload_id:id}])
+        const lines = sample()
+        lines[0].source="Discord"
+        return Response.json({name:"Trial",version:1,lines})
+    })
+    const remote = await openRemote(link)
+    assert.deepEqual(await remote.recordings(),[{track:"speaker",upload_id:id}])
+    await assert.rejects(remote.listen(1,"speaker"))
+    await assert.rejects(remote.listen(0,"../bad"))
+    assert.equal(await remote.listen(0),address(link)+"/audio/speaker?upload_id="+id)
+    token="other"
+    await assert.rejects(remote.listen(0))
+    assert.equal(calls.length,3)
+})
+
+test("only scores from the original matching segment, revision and upload enter the snapshot",async t=>{
+    globalThis.sessionStorage = {getItem:()=>"test"}
+    t.after(()=>delete globalThis.sessionStorage)
+    const job = {id,track:"microphone",upload_id:id,version:1,has_speech:true}
+    const line = {...sample()[0],source:"microphone"}
+    const words = [{text:"Try",confidence:0.3},{text:"again",confidence:0.9}]
+    const segment = {start_ms:550,end_ms:900,text:"Try again",words}
+    let detail = {...job,current_audio:true,segments:[segment]}
+    t.mock.method(globalThis,"fetch",async url=>{
+        if(url.endsWith("/audio")) return Response.json([job])
+        if(url.endsWith("/jobs")) return Response.json([job])
+        if(url.endsWith("/jobs/"+id)) return Response.json(detail)
+        return Response.json({name:"Trial",version:1,lines:[line]})
+    })
+    const remote = await openRemote(link)
+    assert.equal(JSON.parse(await remote.confidence()).words[0].confidence,0.3)
+    for(const mismatch of [{version:2},{upload_id:"new"},{current_audio:false},
+        {segments:[segment,segment]},{segments:[{...segment,start_ms:2000,end_ms:2400}]},
+        {segments:[{...segment,text:"Not this"}]},{segments:[{...segment,words:[words[1]]}]}]){
+        detail = {...job,current_audio:true,segments:[segment],...mismatch}
+        assert.equal(await remote.confidence(),"")
+    }
+})

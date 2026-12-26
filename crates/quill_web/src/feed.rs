@@ -317,8 +317,12 @@ impl Feed {
                 }
             }
             let ranges = uncertain(record["text"].as_str()?, &words)?;
-            if !row.text_edited && !ranges.is_empty() {
-                updates.push((index, ranges));
+            if !row.text_edited {
+                let mut fields = Fields::new(&record);
+                if fields.mean.is_none() {
+                    fields.words(&words);
+                }
+                updates.push((index, ranges, fields.mean));
             }
             record["words"] = words;
             serde_json::to_writer(&mut copy, &record).ok()?;
@@ -334,8 +338,9 @@ impl Feed {
             copy.extend_from_slice(line.as_bytes());
         }
         self.original = String::from_utf8(copy).ok()?;
-        for (index, ranges) in updates {
+        for (index, ranges, mean) in updates {
             self.rows[index].uncertain = ranges;
+            self.rows[index].fields.mean = mean;
         }
         self.pending_snapshot = false;
         Some(())
@@ -457,6 +462,8 @@ mod tests {
         assert!(feed.append_snapshot(MORE).is_none());
         feed.attach_confidence(WORDS).expect("aligned records");
         assert!(feed.attach_confidence(WORDS).is_none());
+        assert_eq!(feed.rows[0].fields.mean, Some(0.3));
+        assert_eq!(feed.rows[2].fields.mean, None);
         assert_eq!(feed.rows[0].uncertain.len(), 1);
         assert!(feed.rows[2].uncertain.is_empty());
         let saved: Value = serde_json::from_str(feed.original.lines().next().expect("first"))

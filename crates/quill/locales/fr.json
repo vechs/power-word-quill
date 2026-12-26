@@ -1115,6 +1115,7 @@
   "Unable to save. Your edits are still open. Retry or save a copy.": "Échec de l’enregistrement. Vos modifications sont conservées. Réessayez ou enregistrez une copie.",
   "This session changed. Save a copy of your edits before reloading.": "Cette session a changé. Enregistrez une copie avant de recharger.",
   "No edit access. Save a copy before returning to the server.": "Modification interdite. Enregistrez une copie avant de retourner au serveur.",
+  "No matching word confidence for this revision.": "Aucun score de confiance par mot pour cette version.",
   "Discard unsaved changes?": "Ignorer les modifications non enregistrées ?",
   "Choose a session feed up to 32 MiB.": "Choisissez un fichier de session de 32 Mio maximum.",
   "Preview": "Aperçu",

@@ -1115,6 +1115,7 @@
   "Unable to save. Your edits are still open. Retry or save a copy.": "저장할 수 없습니다. 편집 내용이 남아 있습니다. 다시 시도하거나 사본을 저장하세요.",
   "This session changed. Save a copy of your edits before reloading.": "세션이 변경되었습니다. 새로고침 전에 사본을 저장하세요.",
   "No edit access. Save a copy before returning to the server.": "편집 권한이 없습니다. 서버로 돌아가기 전에 사본을 저장하세요.",
+  "No matching word confidence for this revision.": "이 버전과 일치하는 단어 신뢰도가 없습니다.",
   "Discard unsaved changes?": "저장하지 않은 변경 사항을 취소할까요?",
   "Choose a session feed up to 32 MiB.": "32 MiB 이하의 세션 파일을 선택하세요.",
   "Preview": "미리 보기",

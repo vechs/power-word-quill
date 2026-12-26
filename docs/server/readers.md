@@ -47,7 +47,11 @@ Edit the dialogue, speaker, actor or classification in a speech row and choose *
 
 When someone else changes the transcript, **Review server edits** compares your draft with the latest version by entry ID. Changes to different fields can coexist. For each conflicting field, choose **Keep draft** or **Server copy**. If an entry disappeared or became read-only, save a copy before discarding that change. **Cancel** keeps the original draft intact. **Update draft** rebuilds the local preview. Check it before choosing **Save to server** again.
 
-The browser editor opens a snapshot of the transcript. It does not load recordings, private desktop sidecars or word confidence from this endpoint. The standalone JSONL editor and desktop **Open in Browser** shares remain independent of PWQ Server.
+For sessions with uploaded recordings, select a timestamp to play from the recorded offset. **Auto** uses the matching microphone or speaker track, then a mixed recording if available. Choose a specific uploaded track to override it. Playback requires current server access. If a track is replaced, reopen the session to use the new recording. Entries without a recording offset cannot seek.
+
+**Confidence** looks for word scores in the snapshot and the most recent matching [speech jobs](media.md#review-a-speech-result) among your 25 latest jobs for this session. No job starts automatically. The recording and revision must match. PWQ uses only unambiguous segments with the same words and starting within half a second of the line. Review underlined words below 65% and search with `confidence:<0.65` for low averages. Scores from a second pass describe that model’s estimate. They can differ from desktop confidence. **Save copy** includes any scores loaded into the editor. The original server transcript remains unchanged.
+
+The standalone JSONL editor and desktop **Open in Browser** shares remain independent of PWQ Server.
 
 ### Enable the editor on a self-hosted server
 

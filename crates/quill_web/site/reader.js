@@ -42,7 +42,9 @@ const names = {ic:"In Character",ooc:"Out of Character",narration:"Narration",ru
 for (const [code, name] of Object.entries(names)) tags.add(new Option(tr(name), code))
 
 let total, dirty = false, loading = hosted
-let tracks = [], activeTrack
+let tracks = [], activeTrack, seek = 0
+const trackPicker = byId("track")
+trackPicker.setAttribute("aria-label", tr("Recording"))
 const showCount = matches => { byId("count").value = matches + " / " + total }
 let applied = "", position = -1, ready
 const complete = new Promise(resolve => { ready = resolve })
@@ -72,6 +74,7 @@ const loadError = "Open a complete Power Word Quill session JSONL file."
 const shareError = "Could not open the shared session. Check Power Word Quill and try again."
 const audioError = "Choose a matching audio file to play this entry."
 const unloadAudio = () => {
+    ++seek
     activeTrack = undefined
     player.pause()
     if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src)
@@ -86,16 +89,34 @@ const loadTrack = track => {
     player.hidden = false
     activeTrack = track
 }
-window.pwq_play = (ms, external, position) => {
-    if (tracks.length) {
+trackPicker.onchange = unloadAudio
+const unavailable = "No audio recording is available for this entry."
+window.pwq_play = async (ms, external, position) => {
+    if (server) {
+        if (!remote || external) return status(unavailable)
+        const ticket = ++seek
+        try {
+            const url = await remote.listen(position, trackPicker.value)
+            if (ticket !== seek) return
+            if (url !== activeTrack || player.error) {
+                unloadAudio()
+                player.src = activeTrack = url
+                player.hidden = false
+            }
+        } catch {
+            if (ticket === seek) { unloadAudio(); status(unavailable) }
+            return
+        }
+    } else if (tracks.length) {
         const track = tracks[position]
         if (!Number.isInteger(track)) return status(audioError)
         loadTrack(track)
     } else if (external) return status("This entry needs its original source recording.")
-    if (!player.src || ms >= player.duration * 1000) return status(audioError)
+    if (!player.src || ms >= player.duration * 1000) return status(server ? unavailable : audioError)
     status("")
     player.currentTime = ms / 1000
-    player.play().catch(() => status(audioError))
+    const current = seek
+    player.play().catch(() => { if (current === seek) status(server ? unavailable : audioError) })
 }
 
 const firstPage = hosted && data.then(page => {
@@ -153,6 +174,16 @@ function markDirty(value) {
 function mountRemote(next) {
     total = begin_session(next.text, next.name, false)
     remote = next
+    unloadAudio()
+    trackPicker.hidden = true
+    trackPicker.replaceChildren(new Option(tr("Auto"),""))
+    next.recordings().then(items=>{
+        if (remote !== next) return
+        for (const item of items) trackPicker.add(new Option(item.track, item.track))
+        trackPicker.hidden = !items.length
+    }).catch(()=>{})
+    confidenceRequest = undefined
+    confidence.disabled = confidence.checked = false
     markDirty(next.dirty)
     refresh()
     byId("shared").textContent = next.name
@@ -247,7 +278,6 @@ window.pwq_ready = ok => {
     byId("open").hidden = hosted || server
     if (server) {
         byId("library").hidden = false
-        confidence.parentElement.hidden = true
         byId("attach").hidden = true
     }
     if (!ok) status("Could not start the browser renderer.")
@@ -310,7 +340,7 @@ recording.onchange = () => {
     player.hidden = false
     status("")
 }
-player.onerror = () => { if (player.src) status(audioError) }
+player.onerror = () => { if (player.src) status(server ? unavailable : audioError) }
 
 // Share one request between Confidence and Save copy. An interrupted transfer
 // leaves the editable transcript intact and can be retried.
@@ -321,6 +351,26 @@ async function loadConfidence() {
     attach_confidence(await response.text())
 }
 async function withConfidence() {
+    if (server) {
+        const snapshot = remote
+        confidence.disabled = true
+        try {
+            await (confidenceRequest ??= snapshot.confidence().then(words=>{
+                if (remote !== snapshot) return
+                if (!words) throw Error()
+                attach_confidence(words)
+            }))
+            return remote === snapshot
+        } catch {
+            if (remote === snapshot) {
+                confidenceRequest = undefined
+                status("No matching word confidence for this revision.")
+            }
+            return false
+        } finally {
+            if (remote === snapshot) confidence.disabled = false
+        }
+    }
     if (!hosted) return true
     confidence.disabled = download.disabled = true
     status("Loading…")
@@ -338,7 +388,7 @@ async function withConfidence() {
 }
 download.onclick = async () => {
     if (loading) return
-    if (!await withConfidence() && !confirm(tr("Save a copy without word confidence data?"))) return
+    if (!server && !await withConfidence() && !confirm(tr("Save a copy without word confidence data?"))) return
     const a = document.createElement("a")
     a.href = URL.createObjectURL(new Blob([save_copy()], {type:"application/x-ndjson"}))
     a.download = "transcript-copy.jsonl"
@@ -347,7 +397,8 @@ download.onclick = async () => {
     if (!server) markDirty(false)
 }
 confidence.onchange = async () => {
-    if (confidence.checked && !await withConfidence()) confidence.checked = false
+    const snapshot = remote
+    if (confidence.checked && !await withConfidence() && remote === snapshot) confidence.checked = false
     refresh()
 }
 tags.onchange = refresh

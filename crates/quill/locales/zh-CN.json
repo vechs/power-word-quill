@@ -1115,6 +1115,7 @@
   "Unable to save. Your edits are still open. Retry or save a copy.": "无法保存。编辑内容仍保留。请重试或保存副本。",
   "This session changed. Save a copy of your edits before reloading.": "会话已更改。重新加载前请保存副本。",
   "No edit access. Save a copy before returning to the server.": "没有编辑权限。返回服务器前请保存副本。",
+  "No matching word confidence for this revision.": "此版本没有匹配的单词置信度。",
   "Discard unsaved changes?": "放弃未保存的更改？",
   "Choose a session feed up to 32 MiB.": "请选择不超过 32 MiB 的会话文件。",
   "Preview": "预览",

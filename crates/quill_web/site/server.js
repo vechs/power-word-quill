@@ -17,6 +17,7 @@ export function feed(lines) {
         const start_ms = line.start_ms ?? line.time.split(":").reduce((t, n) => 60*t + Number(n), 0)*1000
         const record = {seq:index+1, start_ms, source, recording_offset_ms:recording_offset_ms ?? null}
         if (Number.isSafeInteger(duration_ms)) record.end_ms = start_ms + duration_ms
+        if (!event(line) && score(line.confidence)) record.confidence = line.confidence
         if (event(line)) {
             record.type = "foundry"
             record.foundry = {user:speaker, token:actor, text}
@@ -45,7 +46,7 @@ export function corrections(lines) {
             return {base, operation_id:operation, changes:Array.from(pending.values())}
         },
         commit() {
-            for (const [index, change] of pending) Object.assign(lines[index], change)
+            for (const [index, change] of pending) lines[index] = {...lines[index], ...change}
             pending.clear()
             operation = undefined
         }
@@ -75,11 +76,14 @@ export function compare(lines, changes, latest) {
 
 function connection(url, token) {
     const valid = () => sessionStorage.getItem("pwq.token") === token
-    return async (suffix = "", post) => {
+    const request = async (suffix = "", post) => {
         if (!valid()) return new Response(null, {status:401})
         const headers = {Authorization:"Bearer " + token}
         const options = {cache:"no-store", redirect:"error", credentials:"omit", mode:"same-origin", headers}
-        if (post) {
+        if (suffix.endsWith("/listen")) {
+            options.method = "POST"
+            options.credentials = "same-origin"
+        } else if (post) {
             headers["Content-Type"] = "application/json"
             options.method = "POST"
             options.body = JSON.stringify(post)
@@ -88,6 +92,74 @@ function connection(url, token) {
         if (!valid()) return new Response(null, {status:401})
         return response
     }
+    request.url = url
+    return request
+}
+
+const score = n => Number.isFinite(n) && n >= 0 && n <= 1
+const aligned = (line, words) => Array.isArray(words) && words.length &&
+    words.every(w => typeof w.text === "string" && w.text.trim() && score(w.confidence)) &&
+    words.map(w => w.text).join(" ") === line.text.trim().replace(/\s+/gu, " ")
+
+function automatic(line, tracks) {
+    const source = {Microphone:"microphone", microphone:"microphone", speaker:"speaker", Discord:"speaker"}[line.source]
+    return tracks.find(t => t.track === source) ?? tracks.find(t => t.track === "mixed")
+}
+
+// Worker results are private, independent transcriptions. Borrow their scores
+// only when one segment identifies one complete unchanged line on this track.
+export function matchWords(lines, tracks, recording, segments, matches) {
+    const buckets = new Map()
+    lines.forEach((line, index) => {
+        const offset = line.recording_offset_ms
+        if (event(line) || !Number.isSafeInteger(offset) || offset < 0 ||
+            automatic(line, tracks)?.upload_id !== recording.upload_id) return
+        const bucket = Math.floor(offset/500)
+        if (!buckets.has(bucket)) buckets.set(bucket, [])
+        buckets.get(bucket).push(index)
+    })
+    const candidates = new Map()
+    for (const segment of segments) {
+        const near = Math.floor(segment.start_ms/500)
+        const ids = [near-1,near,near+1].flatMap(key => buckets.get(key) ?? []).filter(index => {
+            const line = lines[index], offset = line.recording_offset_ms
+            return Math.abs(offset-segment.start_ms) <= 500 && segment.end_ms > offset &&
+                (!line.duration_ms || segment.start_ms < offset+line.duration_ms) &&
+                segment.text.trim() === line.text.trim()
+        })
+        if (ids.length !== 1) continue
+        const index = ids[0]
+        candidates.set(index, candidates.has(index) ? null : segment.words)
+    }
+    for (const [index, words] of candidates) {
+        if (!matches.has(index) && aligned(lines[index], words)) matches.set(index, words)
+    }
+}
+
+async function timing(request, lines, version, tracks) {
+    const matches = new Map()
+    lines.forEach((line,index) => {
+        if (!event(line) && aligned(line,line.words)) matches.set(index,line.words)
+    })
+    if (tracks.length && lines.some((l,i) => !event(l) && !matches.has(i))) {
+        const response = await request("/jobs")
+        const jobs = response.ok ? await response.json() : []
+        for (const recording of tracks.filter(t=>["microphone","speaker","mixed"].includes(t.track))) {
+            const job = jobs.find(j => j.has_speech && j.version === version && uuid.test(j.id) &&
+                j.upload_id === recording.upload_id && j.track === recording.track)
+            if (!job) continue
+            const result = await request("/jobs/"+job.id)
+            if (!result.ok) continue
+            const detail = await result.json()
+            if (detail.current_audio && detail.version === version && detail.id === job.id &&
+                detail.upload_id === recording.upload_id && detail.track === recording.track) {
+                matchWords(lines, tracks, recording, detail.segments, matches)
+            }
+        }
+    }
+    return Array.from(matches).sort(([a],[b])=>a-b).map(([i, words]) =>
+        JSON.stringify({seq:i+1, words:words.map(({text,confidence,corrected})=>
+            ({text,confidence,corrected:corrected===true}))})+"\n").join("")
 }
 
 async function snapshot(request) {
@@ -104,15 +176,43 @@ function session(request, {name, lines, version}, review = []) {
     const display = lines.slice()
     for (const {index, key, mine, keep, missing} of review) {
         if (keep == null || (missing && keep)) throw Error("Unresolved conflict")
-        if (keep) display[index] = {...display[index], [key]:mine}
+        if (keep) {
+            display[index] = {...display[index], [key]:mine}
+            if (key === "text") {
+                delete display[index].confidence
+                delete display[index].words
+            }
+        }
     }
     let dirty = false
     display.forEach((line, index) => {
         if (line !== lines[index]) dirty = edits.edit(index, line.speaker, line.actor ?? "", line.text, line.tag)
     })
     let base = version
+    let tracks
+    const recordings = async () => {
+        if (tracks) return tracks
+        const response = await request("/audio")
+        if (!response.ok) throw Error("Recordings unavailable")
+        tracks = (await response.json()).filter(t=>uuid.test(t.upload_id) && /^[a-zA-Z0-9_-]{1,80}$/.test(t.track))
+        return tracks
+    }
     return {
         name, text:feed(display), edit:edits.edit, dirty,
+        recordings,
+        async listen(index, selected) {
+            const line = display[index]
+            if (!Number.isSafeInteger(line?.recording_offset_ms) || line.recording_offset_ms < 0) throw Error("No offset")
+            const list = await recordings()
+            const source = selected ? list.find(t => t.track === selected) : automatic(line, list)
+            if (!source) throw Error("No recording")
+            const path = "/audio/"+source.track
+            if (!(await request(path+"/listen")).ok) throw Error("Playback unavailable")
+            return request.url+path+"?upload_id="+source.upload_id
+        },
+        async confidence() {
+            return timing(request,display,version,await recordings().catch(()=>[]))
+        },
         async review() {
             const latest = await snapshot(request)
             const fields = compare(lines, edits.request(base).changes, latest.lines)
