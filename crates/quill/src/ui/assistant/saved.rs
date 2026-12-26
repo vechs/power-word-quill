@@ -55,6 +55,7 @@ enum Action {
     Open,
     Note,
     Knowledge,
+    ReadMaterial(usize),
     Locate { index: usize, copy: bool },
 }
 
@@ -159,6 +160,9 @@ impl Desktop {
                         }
                         Action::Note | Action::Knowledge => {
                             app.draft_answer(&answer, matches!(action, Action::Knowledge), cx)
+                        }
+                        Action::ReadMaterial(index) => {
+                            app.visit_answer_material(answer.material_citations.get(index), cx)
                         }
                         Action::Locate { index, copy } => {
                             if let Some(&(session, line)) = answer.citations.get(index)
@@ -348,12 +352,13 @@ impl Desktop {
         body = body
             .child(row)
             .child(label(current.question.clone()).whitespace_normal());
-        if !current.citations.is_empty() {
+        let count = current.citations.len() + current.material_citations.len();
+        if count > 0 {
             let open = state.sources == Some(id);
             body = body.child(
                 button(
                     "assistant-evidence",
-                    format!("{} · {}", tr("Sources"), current.citations.len()),
+                    format!("{} · {}", tr("Sources"), count),
                 )
                 .aria_expanded(open)
                 .self_start()
@@ -363,6 +368,18 @@ impl Desktop {
                 })),
             );
             if open {
+                for index in 0..current.material_citations.len() {
+                    body = body.child(
+                        button(
+                            ("answer-material", index),
+                            format!("[M{}] {}", index + 1, tr("Open entry")),
+                        )
+                        .self_start()
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.use_bookmark(id, Action::ReadMaterial(index), cx)
+                        })),
+                    );
+                }
                 for (index, &(session, line)) in current.citations.iter().enumerate() {
                     let number = index + 1;
                     let Some(title) = self.citation_label(session, line) else {

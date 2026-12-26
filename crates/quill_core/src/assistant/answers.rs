@@ -50,6 +50,9 @@ pub struct Answer {
     /// Validated session and line pairs for inline citations in this answer.
     #[serde(default)]
     pub citations: Vec<(Uuid, Uuid)>,
+    /// Private entry identities and exact approved revisions for material citations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub material_citations: Vec<(Uuid, String)>,
     scope: Value,
     provenance: Vec<Evidence>,
 }
@@ -113,7 +116,12 @@ impl Answer {
                 sources.tool(&lookup.tool, &result);
             }
             if i + 1 == self.provenance.len()
-                && (self.citations.len() > 40
+                && (self.material_citations.len() > MAX_TOOL_LIMIT
+                    || self
+                        .material_citations
+                        .iter()
+                        .any(|(id, rev)| sources.material(*id) != Some(rev))
+                    || self.citations.len() > 40
                     || self
                         .citations
                         .iter()
@@ -131,6 +139,7 @@ impl Answer {
 #[derive(Default)]
 struct Supplied {
     lines: HashMap<Uuid, Option<Uuid>>,
+    materials: HashMap<Uuid, Option<String>>,
 }
 
 impl Supplied {
@@ -155,6 +164,22 @@ impl Supplied {
         }
     }
     fn tool(&mut self, name: &str, result: &Value) {
+        if name == "read_material" {
+            if let (Some(id), Some(revision)) = (
+                result["id"].as_str().and_then(|v| Uuid::parse_str(v).ok()),
+                result["revision"].as_str(),
+            ) {
+                self.materials
+                    .entry(id)
+                    .and_modify(|old| {
+                        if old.as_deref() != Some(revision) {
+                            *old = None;
+                        }
+                    })
+                    .or_insert_with(|| Some(revision.to_owned()));
+            }
+            return;
+        }
         for entry in result["entries"].as_array().into_iter().flatten() {
             match name {
                 "read_session" | "search_transcripts" => self.add(&entry["session"], &entry["id"]),
@@ -164,6 +189,9 @@ impl Supplied {
                 _ => {}
             }
         }
+    }
+    fn material(&self, id: Uuid) -> Option<&str> {
+        self.materials.get(&id)?.as_deref()
     }
     fn session(&self, id: Uuid) -> Option<Uuid> {
         self.lines.get(&id).copied().flatten()
@@ -236,6 +264,27 @@ pub(super) fn finish(
             answer = answer.replace(&format!("[[line:{id}]]"), &format!("[{number}]"));
         }
     }
+    let mut material_citations = Vec::new();
+    for marker in raw.split("[[material:").skip(1).take(40) {
+        let Some((value, _)) = marker.split_once("]]") else {
+            continue;
+        };
+        let Ok(id) = Uuid::parse_str(value) else {
+            continue;
+        };
+        let Some(revision) = receipt.supplied.material(id) else {
+            continue;
+        };
+        let n = material_citations
+            .iter()
+            .position(|(key, _)| *key == id)
+            .unwrap_or_else(|| {
+                material_citations.push((id, revision.to_owned()));
+                material_citations.len() - 1
+            })
+            + 1;
+        answer = answer.replace(&format!("[[material:{value}]]"), &format!("[M{n}]"));
+    }
     let mut result = json!({"answer":answer});
     if input["bookmarkable"] == true && question.len() <= 8192 && answer.len() <= 64 * 1024 {
         provenance.push(Evidence {
@@ -248,6 +297,7 @@ pub(super) fn finish(
             question,
             answer,
             citations,
+            material_citations,
             scope: scope(input),
             provenance,
         })?;
@@ -300,6 +350,36 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn material_citations_need_an_approved_read_and_are_rechecked_on_reuse() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let folder = tmp.path().join("Game/.callnotes");
+        archive::directory(&folder)?;
+        let file = folder.join("Notebook.json");
+        let id = Uuid::new_v4();
+        let revision = super::super::material_revision(id, "note", "Beacon", "At dusk", "", "");
+        let mut data = json!({"items":[{"id":id,"visibility":"private","title":"Beacon","kind":"note","text":"At dusk"}],"tool_access":{id.to_string():{"assistant":revision}}});
+        archive::write_json(&file, &data)?;
+        let input = json!({"prompt":"When?","bookmarkable":true});
+        let result = ask_with_receipt(&folder, &input, |_, _, receipt| {
+            let args = json!({"id":id});
+            let output =
+                tools::Registry::assistant(&folder, &input)?.call("read_material", &args)?;
+            receipt.record("read_material", &args, &output);
+            Ok(format!(
+                "At dusk [[material:{id}]] [[material:{id}]] [[material:{}]]",
+                Uuid::new_v4()
+            ))
+        })?;
+        let answer: Answer = serde_json::from_value(result["bookmark"].clone())?;
+        assert!(answer.answer.starts_with("At dusk [M1] [M1]"));
+        assert_eq!(answer.material_citations, [(id, revision)]);
+        answer.check(&folder, &input)?;
+        data["tool_access"] = json!({});
+        archive::write_json(&file, &data)?;
+        assert!(answer.check(&folder, &input).is_err());
+        Ok(())
+    }
     #[test]
     fn ambiguous_and_non_transcript_results_cannot_supply_a_transcript_link() {
         let mut ids = Supplied::default();

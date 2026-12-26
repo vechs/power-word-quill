@@ -294,13 +294,45 @@ impl Desktop {
         knowledge: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(item) = Material::from_answer(answer, knowledge, |s, id| self.answer_entry(s, id))
+        let Some(mut item) =
+            Material::from_answer(answer, knowledge, |s, id| self.answer_entry(s, id))
         else {
             self.error = Some(tr("Source unavailable").into());
             cx.notify();
             return;
         };
+        if !answer.material_citations.is_empty() {
+            if !self.prepare_local_book(cx)
+                || answer
+                    .material_citations
+                    .iter()
+                    .any(|(id, rev)| self.materials.book.answer_source(*id, rev).is_none())
+            {
+                self.error = Some(tr("These sources changed or access was revoked.").into());
+                cx.notify();
+                return;
+            }
+            item.links
+                .extend(answer.material_citations.iter().map(|(id, _)| *id));
+        }
         self.new_material(item, cx);
+    }
+
+    pub(super) fn visit_answer_material(
+        &mut self,
+        source: Option<&(Uuid, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.prepare_local_book(cx)
+            && let Some((id, revision)) = source
+            && self.materials.book.answer_source(*id, revision).is_some()
+        {
+            self.open_knowledge(cx);
+            self.knowledge_read((false, *id), cx);
+        } else {
+            self.error = Some(tr("These sources changed or access was revoked.").into());
+            cx.notify();
+        }
     }
 
     pub(super) fn import_foundry_note(

@@ -461,6 +461,18 @@ impl Book {
         lock.unlock()?;
         Ok(())
     }
+    pub(super) fn answer_source(&self, id: Uuid, revision: &str) -> Option<&Material> {
+        if self.tool_access.get(&id)?.assistant.as_deref() != Some(revision) {
+            return None;
+        }
+        self.items.iter().find(|item| {
+            item.id == id
+                && item.author.is_none()
+                && item.visibility == Audience::Private
+                && item.tool_revision() == revision
+        })
+    }
+
     pub fn set_tool_access(
         &mut self,
         path: &std::path::Path,
@@ -573,6 +585,20 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn cited_notes_need_assistant_access_to_the_same_revision() {
+        let note = Material::new(Kind::Note, "Beacon".into(), "At dusk".into());
+        let id = note.id;
+        let revision = note.tool_revision();
+        let mut book = Book::default();
+        book.items.push(note);
+        book.tool_access.entry(id).or_default().mcp = Some(revision.clone());
+        assert!(book.answer_source(id, &revision).is_none());
+        book.tool_access.entry(id).or_default().assistant = Some(revision.clone());
+        assert!(book.answer_source(id, &revision).is_some());
+        book.items[0].text.push('!');
+        assert!(book.answer_source(id, &revision).is_none());
+    }
     #[test]
     fn grants_require_the_saved_revision_and_are_independent() -> StorageResult<()> {
         let d = tempfile::tempdir()?;
