@@ -80,6 +80,7 @@ jobs:
             cargo build --manifest-path "$manifest" --locked
           done
           node --check crates/quill_server/web/app.js
+          python3 scripts/server-locales.py --check
       - name: Test disposable workspaces, publication, recordings and workers
         run: |
           export PATH="$CARGO_TARGET_DIR/debug:$PATH"
@@ -107,6 +108,7 @@ jobs:
         timeout-minutes: 2
         run: |
           node tests/server/accounts-browser.mjs
+          node tests/server/locale-browser.mjs
           node tests/server/notebook-browser.mjs
           node tests/server/microphone-browser.mjs
       - name: Validate deployment configuration

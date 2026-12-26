@@ -8,14 +8,16 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
-export async function checkBrowser(suite,probe,{extra=[],options=[]}={}){
+export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en'}={}){
     const web=new URL('../../crates/quill_server/web/',import.meta.url)
     const assets=new Map()
     for(const name of ['index.html','app.js','style.css',...extra]){
         const body=await readFile(new URL(name,web),'utf8')
         assets.set('/'+name,body)
     }
-    assets.set('/app.js',assets.get('/app.js')+'\n;('+probe.toString()+`)().then(()=>'ok',error=>'failed: '+String(error)).then(body=>fetch('/result',{method:'POST',body}))`)
+    const messages=await readFile(new URL('messages.json',web),'utf8')
+    const prefix="Object.defineProperty(navigator,'languages',{value:["+JSON.stringify(locale)+"]});\nconst pwqMessages = "+messages+";\n"
+    assets.set('/app.js',prefix+assets.get('/app.js')+'\n;('+probe.toString()+`)().then(()=>'ok',error=>'failed: '+String(error)).then(body=>fetch('/result',{method:'POST',body}))`)
     const chrome=process.env.PWQ_CHROME||({darwin:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',win32:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'})[process.platform]||'google-chrome'
     const dir=await mkdtemp(join(tmpdir(),'pwq-'+suite.toLowerCase()+'-'))
     const server=createServer()

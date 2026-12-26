@@ -108,3 +108,7 @@ If you submitted a [Whisper or Rewhisper job](media.md#submit-and-review-jobs), 
 ### Enable the editor on a self-hosted server
 
 Build the browser bundle with `./scripts/build.sh web`. Make the complete `dist/web/` directory available to the server and set `PWQ_EDITOR_DIR` to its absolute path before starting the server. The editor must share the same HTTPS origin as the library. Keep the contents of this directory restricted to trusted application assets. Forward `/editor/`, `/api/v1/` and WebSocket upgrades for `/api/v1/events` to the server.
+
+### Browser language
+
+On each page load, the sign-in screen, main navigation and common transcript and notebook actions use the first supported language in your browser preferences. PWQ supports English, German, French, Spanish, Simplified Chinese, Japanese and Korean. English is the fallback. Some administrative actions and error messages still use English. Changing the interface language leaves campaign content and the transcription language unchanged.

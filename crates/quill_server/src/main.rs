@@ -240,7 +240,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../web/app.js"),
+                    concat!(
+                        "const pwqMessages = ",
+                        include_str!("../web/messages.json"),
+                        ";\n",
+                        include_str!("../web/app.js"),
+                    ),
                 )
             }),
         )

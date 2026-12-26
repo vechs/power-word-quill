@@ -81,3 +81,5 @@ The five root workspace crates share a [Cargo workspace](https://github.com/vech
 ### Check translated labels
 
 Use the same English key in the desktop and phone code. Edit the seven JSON files in `crates/quill/locales` together. Run `python3 tests/build/test_translations.py` to check literal `tr("…")` calls, duplicate keys and missing translations. Dynamic labels still need specific tests. The desktop Rust catalogue tests also check placeholder names.
+
+The standalone server image builds from its own folder. Wrap fixed text in `tr('…')` in its browser client, or mark an initial label with `data-message` in the HTML. Run `python3 scripts/server-locales.py` and include the generated `crates/quill_server/web/messages.json`. This small subset comes from the same seven JSON files. Invite codes, protocol values and user content stay unchanged.
