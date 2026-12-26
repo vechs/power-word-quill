@@ -1,5 +1,7 @@
 //! Knowledge rules shared by the desktop journal and the Android companion.
 //! These helpers never send the private document or its links to a peer.
+mod comparison;
+pub use comparison::changes;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
