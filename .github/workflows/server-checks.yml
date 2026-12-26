@@ -87,6 +87,7 @@ jobs:
           /usr/bin/python3 tests/server/lifecycle.py
           python3 tests/server/library.py
           python3 tests/server/accounts.py
+          python3 tests/server/invitations.py
           python3 tests/server/operations.py
           python3 tests/server/access.py
           python3 tests/server/replicas.py
@@ -101,9 +102,10 @@ jobs:
           python3 tests/server/opaque_backup.py
           python3 tests/server/upgrade.py
           node --test tests/server/*.test.mjs
-      - name: Test the server UI with synthetic notes and microphone input
+      - name: Test the server UI with synthetic accounts, notes and microphone input
         timeout-minutes: 2
         run: |
+          node tests/server/accounts-browser.mjs
           node tests/server/notebook-browser.mjs
           node tests/server/microphone-browser.mjs
       - name: Validate deployment configuration

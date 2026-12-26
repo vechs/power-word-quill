@@ -1349,7 +1349,7 @@ function inviteCampaign(path,campaigns){
     const add=modal('New invitation','Create invitation',async()=>{
         const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null,
             hold_sessions:!!campaign.value && start.value==='hold'})
-        showKey('Single-use invitation · 24 hours',result.invitation)
+        if(campaign.isConnected && $('popup').open)showKey('Single-use invitation · 24 hours · #'+result.id.slice(0,8),result.invitation)
         return false
     })
     const role=add('Role','viewer','select',['viewer','player','editor','gm'])
@@ -1365,6 +1365,46 @@ function inviteCampaign(path,campaigns){
             'Members can read and copy transcripts and recordings as soon as they join.'
     }
     campaign.onchange()
+}
+async function pendingInvitations(space,campaign=null){
+    const title=campaign?.name||'All current and future campaigns'
+    const base='/workspaces/'+space.id+'/invitations'
+    const scope=campaign?'?campaign_id='+encodeURIComponent(campaign.id):''
+    modal('Pending invitations · '+title,'Done',()=>{})
+    const list=el('div')
+    const more=button('Load more invitations',load)
+    $('draft').lastElementChild.before(el('p','Match the reference shown when the code was created. Private codes cannot be displayed again.','muted'),list,more)
+    const current=()=>workspace===space&&list.isConnected&&$('popup').open
+    let after=''
+    async function load(){
+        if(!current())return
+        more.disabled=true
+        try{
+            const rows=await request(base+scope+(after?(scope?'&':'?')+'after='+after:''))
+            if(!current())return
+            if(!after&&!rows.length)list.append(el('p','No pending invitations.'))
+            for(const item of rows){
+                const card=block(list,'card')
+                const label='#'+item.id.slice(0,8)+' · '+item.role
+                const scopeText=item.hold_sessions?'Notebook only until configured':'Role defaults'
+                const revoke=button('Revoke',async()=>{
+                    if(!current()||!confirm('Revoke invitation '+label+' for '+title+'?'))return
+                    revoke.disabled=true
+                    try{
+                        await request(base+'/'+item.id+scope,'DELETE')
+                        if(current())card.replaceChildren(el('p',label+' · Revoked'))
+                    } catch(error){
+                        if(current()&&error.status===404)card.replaceChildren(el('p',label+' · No longer pending. Check membership before sending another code.'))
+                        else if(current()){revoke.disabled=false;throw error}
+                    }
+                })
+                card.append(el('strong',label),el('p',scopeText+' · Expires '+new Date(item.expires).toLocaleString()),revoke)
+                after=item.id
+            }
+            more.hidden=rows.length<50
+        } finally {more.disabled=false}
+    }
+    await load()
 }
 function changeMember(space,member,transfer,hint){
     const path='/workspaces/'+space.id+'/members/'+member.user_id
@@ -1462,7 +1502,8 @@ async function settings(){
         row.append(el('strong',name),el('small',owned?'Campaign owner':'Member'))
         const actions=block(row,'row')
         if(owned)actions.append(button('Session access…',()=>campaignAccess(id,name)),
-            button('Invite',()=>inviteCampaign(path,[[name,id]])))
+            button('Invite',()=>inviteCampaign(path,[[name,id]])),
+            button('Pending invitations',()=>pendingInvitations(workspace,{name,id})))
         actions.append(button('Leave campaign…',()=>leaveCampaign(id,name)))
     }
     view.append(el('h3','Password'),button('Change password…',()=>{
@@ -1557,7 +1598,12 @@ async function settings(){
         const users=block(view,'actions')
         const space=workspace
         users.append(button('Workspace activity',()=>workspaceActivity(space)),button('Invite member',()=>inviteCampaign(path,[...campaigns.filter(([,id])=>ownsCampaign(id)),['All current and future campaigns','']])),
-            button('Expire all invitations',async()=>{await request(path+'/invitations','DELETE');notice('Unused invitations expired.')}))
+            button('Pending workspace invitations',()=>pendingInvitations(space)),
+            button('Expire all invitations',async()=>{
+                if(workspace!==space||!confirm('Expire all unused invitations for '+space.name+', including campaign invitations?'))return
+                await request(path+'/invitations','DELETE')
+                if(workspace===space)notice('Unused invitations expired.')
+            }))
         for(const m of members){
             const row=block(view,'row card')
             row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))

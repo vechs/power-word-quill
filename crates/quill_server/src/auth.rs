@@ -3,6 +3,7 @@ pub(crate) mod access;
 pub(crate) mod admin;
 mod departures;
 pub(crate) mod hints;
+mod invitations;
 mod password;
 mod provision;
 mod retention;
@@ -40,7 +41,13 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/workspaces", get(workspaces).post(create_workspace))
         .route(
             "/workspaces/{wid}/invitations",
-            post(invite).delete(clear_invitations),
+            get(invitations::list)
+                .post(invitations::invite)
+                .delete(invitations::clear),
+        )
+        .route(
+            "/workspaces/{wid}/invitations/{id}",
+            delete(invitations::revoke),
         )
         .route("/join", post(join))
         .route(
@@ -477,7 +484,7 @@ async fn consume(
 ) -> ApiResult<Uuid> {
     sqlx::query("SELECT w.id FROM workspaces w JOIN invitations i ON i.workspace_id=w.id WHERE i.digest=$1 FOR SHARE OF w")
         .bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
-    let (wid,role,cid,hold):(Uuid,String,Option<Uuid>,bool)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>now() RETURNING workspace_id,role,campaign_id,hold_sessions").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    let (wid,role,cid,hold):(Uuid,String,Option<Uuid>,bool)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>clock_timestamp() RETURNING workspace_id,role,campaign_id,hold_sessions").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
     let mut rejoined = false;
     if let Some(campaign) = cid {
         // A scoped invitation can restore only a previously left campaign.
@@ -674,84 +681,6 @@ async fn create_workspace(
     .await?;
     tx.commit().await?;
     Ok(Json(json!({"id":wid,"operator_limit":cap})))
-}
-#[derive(Deserialize)]
-struct Invite {
-    role: String,
-    campaign_id: Option<Uuid>,
-    #[serde(default)]
-    hold_sessions: bool,
-}
-async fn invite(
-    State(state): State<AppState>,
-    user: User,
-    Path(wid): Path<Uuid>,
-    Json(body): Json<Invite>,
-) -> ApiResult<Json<Value>> {
-    user.account()?;
-    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    if let Some(cid) = body.campaign_id {
-        m.check(cid, false)?;
-        if !m.owns(cid) {
-            return Err(DENIED);
-        }
-    } else if m.role != "owner" {
-        return Err(DENIED);
-    }
-    if body.hold_sessions && body.campaign_id.is_none()
-        || !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer")
-    {
-        return Err(INVALID);
-    }
-    if let Some(cid) = body.campaign_id {
-        sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted LIMIT 1 FOR SHARE").bind(wid).bind(cid).fetch_one(&mut *tx).await?;
-    }
-    let code = secret();
-    sqlx::query(
-        "INSERT INTO invitations(digest,workspace_id,role,campaign_id,hold_sessions) VALUES($1,$2,$3,$4,$5)",
-    )
-    .bind(digest(&code))
-    .bind(wid)
-    .bind(&body.role)
-    .bind(body.campaign_id)
-    .bind(body.hold_sessions)
-    .execute(&mut *tx)
-    .await?;
-    admin::audit(
-        &mut tx,
-        wid,
-        user.id,
-        "Created invitation",
-        None,
-        None,
-        Some(&body.role),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(Json(json!({"invitation":code})))
-}
-async fn clear_invitations(
-    State(state): State<AppState>,
-    user: User,
-    Path(wid): Path<Uuid>,
-) -> ApiResult<StatusCode> {
-    let mut tx = user.owner(&state.pool, wid).await?;
-    sqlx::query("DELETE FROM invitations WHERE workspace_id=$1")
-        .bind(wid)
-        .execute(&mut *tx)
-        .await?;
-    admin::audit(
-        &mut tx,
-        wid,
-        user.id,
-        "Expired invitations",
-        None,
-        None,
-        None,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 #[derive(Deserialize)]
 struct MemberFilter {

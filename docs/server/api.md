@@ -15,6 +15,7 @@ python3 tests/server/signin.py  # Requires the Python cryptography package
 python3 tests/server/lifecycle.py  # Same package, temporary loopback CA
 python3 tests/server/library.py
 python3 tests/server/accounts.py
+python3 tests/server/invitations.py
 python3 tests/server/operations.py  # Local operator commands against a temporary database
 python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
@@ -22,6 +23,7 @@ python3 tests/server/failover.py  # Requires pg_basebackup and psql
 python3 tests/server/media.py
 python3 tests/server/worker.py --slow  # Stalled transfers and lease cancellation
 python3 tests/server/microphone.py
+node tests/server/accounts-browser.mjs
 node tests/server/notebook-browser.mjs  # Disposable Chrome profile, synthetic drafts
 node tests/server/microphone-browser.mjs  # Disposable Chrome profile, mocked microphone
 python3 tests/server/consistency.py
@@ -65,7 +67,9 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |
 | `GET /account` | Username and user ID, including for accounts that have left their last workspace |
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation. A new workspace response includes the assigned `operator_limit` in bytes or `null`. |
-| `/workspaces/{w}/invitations`, `/workspaces/{w}/members` | Create or expire invitations, list members and remove a member by ID |
+| `/workspaces/{w}/invitations` | POST returns the one-time code and an independent management ID. GET returns up to 50 unused workspace codes by ID without secrets. Pass `campaign_id` to list only that campaign and `after` with the last ID to page. DELETE expires all scopes for a workspace owner. |
+| `DELETE /workspaces/{w}/invitations/{id}` | Revoke one pending invitation. Include `campaign_id` for a campaign invitation. The caller must own that exact scope. Already used or expired invitations return 404. |
+| `/workspaces/{w}/members` | List members and remove a member by ID |
 | `PATCH /workspaces/{w}/members/{id}` | Browser owner sends `expected_role`, unchanged `campaign_id` or null, and `role`. Ownership requires `confirmation` equal to `TRANSFER`. A stale role or scope returns 409 |
 | `GET` or `PUT /workspaces/{w}/usage` | Owner-only [recording limits](media.md#workspace-recording-limits). Send `expected` and `bytes` as nonnegative integer bytes or null for unlimited |
 | `GET /workspaces/{w}/role-hints` | Owner-only [SSO role suggestions](signin.md#suggest-roles-from-single-sign-on). Include the suggestion ID as `suggestion` on the member update for a checked approval |

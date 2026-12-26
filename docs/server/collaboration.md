@@ -6,6 +6,8 @@ In the server's browser interface choose a workspace and open **Settings** by cl
 
 For a single campaign the browser starts with **Notebook only until configured**. The new member can read materials shared with them and use the Notebook according to their role. No sessions, references or recordings are shared until you set session access. Choose **All current and future sessions** only if immediate access to transcripts and recordings is appropriate. Older invitations and invitations to a whole workspace apply the role defaults immediately.
 
+Keep the short reference shown beside the code. In **Settings**, use **Pending invitations** beside a campaign you own, or **Pending workspace invitations** for invitations to every campaign. Match the reference, role, initial access and expiry before choosing **Revoke**. You cannot retrieve the code from the list. If the invitation was used in the meantime, review the member’s access separately. **Expire all invitations** requires confirmation and affects every campaign in the workspace.
+
 A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. To change scope, remove the member and issue a fresh invitation.
 
 | Action within scope | Viewer | Player | Editor | GM | Owner |
