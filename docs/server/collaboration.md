@@ -4,6 +4,8 @@
 
 In the server's browser interface choose a workspace and open **Settings** by clicking your initials in the top right. Choose **Invite member**. Pick a role and scope. Publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
 
+For a single campaign the browser starts with **Notebook only until configured**. The new member can read materials shared with them and use the Notebook according to their role. No sessions, references or recordings are shared until you set session access. Choose **All current and future sessions** only if immediate access to transcripts and recordings is appropriate. Older invitations and invitations to a whole workspace apply the role defaults immediately.
+
 A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. To change scope, remove the member and issue a fresh invitation.
 
 | Action within scope | Viewer | Player | Editor | GM | Owner |
@@ -12,9 +14,24 @@ A new member fills in their username, password and invitation code on the sign-i
 | Write notes and knowledge, comment, reply and react | — | Yes | Yes | Yes | Yes |
 | Edit speech and shared highlights, create handouts, mark a claim confirmed, request jobs | — | — | Yes | Yes | Yes |
 | Use the GMs audience | — | — | — | Yes | — |
-| Publish or withdraw desktop sessions and invite campaign members | — | — | — | — | Yes |
+| Publish a session | — | — | If delegated | If delegated | Yes |
+| Withdraw sessions, manage access and invite campaign members | — | — | — | — | Yes |
 
 The GM role is separate from the speaker marked GM in Campaign Settings. The owner can invite a GM. To include an owner in a private discussion, use **Selected members**. Use a separate workspace if a participant needs a different role for another campaign.
+
+## Choose session access
+
+In the browser, open **Settings → Campaigns → Session access…** as the campaign owner and select one member. Their invitation and campaign role set the starting permissions. A narrower campaign role on return overrides the default workspace role. Leaving a campaign or losing membership takes precedence over every setting here.
+
+- **Sessions** controls which session names and contents the member can see. Turn off **All current and future sessions** to choose individual sessions. Leave the list empty to keep only Notebook access.
+- **Read transcripts, highlights and references** and **Play recordings** work separately. For example, share the transcript without sharing voices. Limit playback to selected **Track names** if necessary. A name such as `speaker` matches that track in every allowed session. Check the contents of mixed recordings before sharing them.
+- **Allow device copies and exports** permits regular session downloads, including offline readers and the web editor. Disable it for browser reading and playback only. This controls PWQ’s download paths. Readers can still retain what they see and hear, and already saved copies remain on their devices.
+- **Edit transcripts and upload recordings** is available to editors and GMs. Editing requires transcript access. Uploading requires permission for that track. Worker jobs require transcript, copy and edit access. Changing permissions revokes current browser playback grants and cancels jobs that lose access.
+- **Publish and replace sessions** lets an editor or GM with transcript, copy and edit access replace whole transcripts within the selected sessions via the API. Only **All current and future sessions** allows new session IDs. Confirm this grant carefully. It never grants withdrawal, invitations or ownership. A role change clears delegated publication.
+
+Choose **Save access** before switching members. If another owner action changed the membership or permissions, reopen the dialog. A new campaign owner receives full session rights. A fresh invitation after removal creates a new membership. Use **Notebook only until configured** if the previous access should stay restricted.
+
+Notebook audiences, discussions and GM secrets are independent. The server withholds transcript citations when their source is unavailable for copying. A quotation or picture in the body of an entry remains visible to its audience. Review those entries before inviting someone even if you plan to share no sessions.
 
 ## Manage a workspace
 

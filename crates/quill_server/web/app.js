@@ -196,7 +196,7 @@ function connect() {
 async function refresh(){
     const space=workspace, ticket=++refreshNumber
     let next
-    try {next=await request(root()+'/catalog')} catch(e) {
+    try {next=await request(root()+'/catalog?view=true')} catch(e) {
         if(ticket!==refreshNumber)return
         if(space===workspace){
             generation++
@@ -217,9 +217,21 @@ async function refresh(){
         $('view').replaceChildren()
         stopAudio()
     }
+    // A campaign can consist entirely of shared notes for this reader.
+    // Use a local navigation ID only. Never request a fabricated session.
+    for(const note of next.notebooks||[]) next.sessions.push({
+        ...note,id:'notebook/'+note.campaign_id,name:'Notebook',notebook:true,
+        access:{revision:note.revision,transcript:false,audio:false,edit:false,copy:false}})
     catalog=next
     const old=selected
     selected=catalog.sessions.find(s=>s.id===old?.id)||catalog.sessions[0]
+    const changedAccess=!!old && (old.id!==selected?.id || old.access?.revision!==selected.access?.revision)
+    if(changedAccess && tab!=='Settings'){
+        generation++
+        $('popup').close()
+        $('view').replaceChildren()
+        stopAudio()
+    }
     if(old?.campaign_id!==selected?.campaign_id || oldRole!==effectiveRole()){
         unreadPath=null
         if(discussion || materialEditor)$('popup').close()
@@ -235,7 +247,7 @@ async function refresh(){
         generation++
         stopAudio()
         $('view').replaceChildren(el('h1','Your library is ready'),el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
-    } else if(changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Jobs')await draw()
+    } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Jobs')await draw()
 }
 function renderSessions(){
     const nav=$('sessions')
@@ -262,9 +274,19 @@ function stopAudio(){
     if(playing){playing.pause();URL.revokeObjectURL(playing.src);playing.removeAttribute('src');playing=null}
 }
 const editorAvailable = fetch('/editor/index.html', {method:'HEAD'}).then(r=>r.ok).catch(()=>false)
+function sessionViews(access,canEdit){
+    const tabs=[]
+    if(access?.transcript!==false)tabs.push('Transcript')
+    tabs.push('Materials')
+    if(access?.audio!==false)tabs.push('Audio')
+    if(canEdit && access?.edit!==false && access?.copy!==false && access?.transcript!==false)tabs.push('Jobs')
+    return tabs
+}
 async function draw(focusLine){
     if(!selected)return
-    const epoch=++generation, path=sessionPath()
+    const epoch=++generation, path=sessionPath(), access=selected.access
+    const views=sessionViews(access,editor())
+    if(!views.includes(tab))tab=views[0]
     const page=el('div')
     const previous=$('view').querySelector('input[type=search]')
     const preserve=previous && previous.dataset.path===path+tab && !focusLine
@@ -273,12 +295,16 @@ async function draw(focusLine){
     else page.append(el('p',selected.campaign,'kicker'),el('h1',selected.name))
     const tabs=block(page,'actions section-tabs')
     if(tab==='Materials')tabs.append(el('h2',selected.campaign))
-    for(const t of ['Transcript','Materials','Audio','Jobs']){
+    for(const t of views){
         tabs.append(button(t==='Materials'?'Notebook':t,()=>{tab=t;return draw()},tab===t?'active':''))
     }
     const [cid,sid]=selected.id.split('/')
-    if(await editorAvailable) tabs.append(link('Open editor','/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid})))
-    const data=await request(path)
+    if(views.includes('Transcript') && access?.copy!==false && await editorAvailable)
+        tabs.append(link('Open editor','/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid})))
+    if(epoch!==generation)return
+    if(tab!=='Materials' && access?.copy===false)tabs.append(el('small','Browser access only'))
+    const data=views.includes('Transcript') && (tab!=='Materials'||access?.copy!==false)
+        ? await request(path+'?view=true') : {id:null,campaign_id:selected.campaign_id,lines:[],references:[]}
     if(epoch!==generation)return
     if(tab==='Transcript') transcript(page,data,path,focusLine)
     if(tab==='Materials')await materials(page,data)
@@ -325,18 +351,18 @@ function transcript(page,data,path,focusLine){
             row.id='line-'+l.id
             const head=block(row)
             head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',l.time+' · '+l.tag))
-            const editable=editor()&&!l.foundry&&l.source!=='Foundry'
+            const editable=editor()&&selected.access?.edit!==false&&!l.foundry&&l.source!=='Foundry'
             if(editable){
                 head.append(button('Edit',()=>editLine(l,path,data.version)))
                 if(l.text.trim())head.append(button('Highlight',()=>highlight(l,path,data.version)))
             }
-            if(effectiveRole()!=='viewer')head.append(button('Add note',()=>materialForm(data,undefined,l)))
+            if(effectiveRole()!=='viewer' && selected.access?.copy!==false)head.append(button('Add note',()=>materialForm(data,undefined,l)))
             row.append(el('p',l.text))
             for(const note of l.notes){
                 const line=block(row)
                 line.append(el('mark',note.text),el('small',swatch(note.colour)))
                 if(editable)line.append(button('Edit highlight',()=>highlight(l,path,data.version,note)))
-                if(effectiveRole()!=='viewer')line.append(button('Note from highlight',()=>
+                if(effectiveRole()!=='viewer' && selected.access?.copy!==false)line.append(button('Note from highlight',()=>
                     materialForm(data,undefined,l,{title:'Highlight · '+l.time,text:note.text})))
             }
             list.append(row)
@@ -787,7 +813,8 @@ async function materialForm(data,item,line,copy){
 }
 async function recordings(page,path){
     const tracks=await request(path+'/audio')
-    if(editor()){
+    if(!tracks.length)page.append(el('p','No recordings are available to you for this session.','muted'))
+    if(editor() && selected?.access?.edit!==false){
         const form=block(page,'card')
         form.append(el('strong','Share a recording with this campaign'))
         const file=el('input'),name=el('input'),progress=el('p')
@@ -820,6 +847,7 @@ async function recordings(page,path){
     }
     const audio=el('audio')
     audio.controls=true
+    if(selected?.access?.copy===false)audio.setAttribute('controlslist','nodownload')
     page.append(audio)
     for(const t of tracks){
         const row=block(page,'row card')
@@ -1076,14 +1104,94 @@ async function leaveCampaign(cid,name){
     choice.onchange()
     choice.focus()
 }
+async function campaignAccess(id,name){
+    const space=workspace, epoch=generation
+    const path=root()+'/campaigns/'+id+'/access'
+    const {members,sessions}=await request(path)
+    if(space!==workspace || epoch!==generation || tab!=='Settings')return
+    if(!members.length)return notice('Invite a member before configuring their session access.')
+    let member, fields
+    const add=modal('Session access · '+name,'Save access',async()=>{
+        if(space!==workspace || !ownsCampaign(id) || member.user_id!==user.value)throw Error('Reopen campaign access.')
+        const access=fields()
+        if(access.publish && !member.policy?.publish &&
+            !confirm('Allow '+member.name+' to replace complete transcripts for the selected sessions?'))return false
+        await request(path+'/'+member.user_id,'PUT',access)
+        if(space===workspace)notice('Saved session access for '+member.name+'.')
+    })
+    const user=add('Member',members[0].user_id,'select',members.map(m=>[m.name+' · '+m.role,m.user_id]))
+    const controls=el('section',null,'access-rules')
+    user.parentElement.after(controls)
+    user.onchange=()=>{
+        member=members.find(m=>m.user_id===user.value)
+        controls.replaceChildren()
+        fields=accessFields(controls,member,sessions)
+    }
+    user.onchange()
+}
+function accessFields(panel,member,sessions){
+    const previous=member.policy, canEdit=['editor','gm'].includes(member.role)
+    function check(parent,title,checked){
+        const field=el('input'), label=el('label')
+        field.type='checkbox'
+        field.checked=checked
+        label.append(field,el('span',title))
+        parent.append(label)
+        return field
+    }
+    function selection(title,options,allowed){
+        const group=el('fieldset')
+        group.append(el('legend',title))
+        panel.append(group)
+        const all=check(group,'All current and future '+title.toLowerCase(),allowed==null)
+        const list=block(group,'access-list')
+        const choices=options.map(([label,key])=>[key,check(list,label,allowed?.includes(key)??false)])
+        if(!choices.length)list.append(el('small','None available'))
+        all.onchange=()=>list.hidden=all.checked
+        all.onchange()
+        return ()=>all.checked?null:choices.filter(([,box])=>box.checked).map(([key])=>key)
+    }
+    const selectedIds=selection('Sessions',sessions.map(s=>[s.name+' · '+s.id.slice(0,8),s.id]),previous?.sessions)
+    const transcript=check(panel,'Read transcripts, highlights and references',previous?.transcript??true)
+    const audio=check(panel,'Play recordings',previous?.audio??true)
+    const names=new Set([...sessions.flatMap(s=>s.tracks),...(previous?.tracks||[])])
+    const tracks=selection('Track names',[...names].sort().map(n=>[n,n]),previous?.tracks)
+    const copy=check(panel,'Allow device copies and exports',previous?.copy??true)
+    panel.append(el('p','Turning this off keeps sessions in the browser. Readers can still retain text or audio they receive.','muted'))
+    const edit=check(panel,'Edit transcripts and upload recordings',canEdit && (previous?.edit??true))
+    edit.disabled=!canEdit
+    const publish=check(panel,'Publish and replace sessions',previous?.publish??false)
+    const update=()=>{
+        publish.disabled=!(canEdit && transcript.checked && copy.checked && edit.checked)
+        if(publish.disabled)publish.checked=false
+    }
+    transcript.onchange=copy.onchange=edit.onchange=update
+    update()
+    panel.append(el('p','Only GMs and editors can edit or publish. Worker jobs require transcript, edit and copy access. Notebook audiences remain separate.','muted'))
+    return ()=>({role:member.role,revision:previous?.revision??null,
+        sessions:selectedIds(),tracks:tracks(),transcript:transcript.checked,audio:audio.checked,
+        copy:copy.checked,edit:edit.checked,publish:publish.checked})
+}
 function inviteCampaign(path,campaigns){
     const add=modal('New invitation','Create invitation',async()=>{
-        const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null})
+        const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null,
+            hold_sessions:!!campaign.value && start.value==='hold'})
         showKey('Single-use invitation · 24 hours',result.invitation)
         return false
     })
     const role=add('Role','viewer','select',['viewer','player','editor','gm'])
     const campaign=add('Scope',campaigns[0][1],'select',campaigns)
+    const start=add('Initial session access','hold','select',[
+        ['Notebook only until configured','hold'],['All current and future sessions','all']])
+    const warning=el('p','','muted')
+    start.parentElement.after(warning)
+    start.onchange=campaign.onchange=()=>{
+        start.parentElement.hidden=!campaign.value
+        warning.textContent=!campaign.value?'This role applies to all current and future campaigns.':
+            start.value==='hold'?'Visible Notebook entries are available when they join. Use Session access to share transcripts and audio later.':
+            'Members can read and copy transcripts and recordings as soon as they join.'
+    }
+    campaign.onchange()
 }
 function changeMember(space,member,transfer,hint){
     const path='/workspaces/'+space.id+'/members/'+member.user_id
@@ -1177,7 +1285,8 @@ async function settings(){
         const owned=ownsCampaign(id)
         row.append(el('strong',name),el('small',owned?'Campaign owner':'Member'))
         const actions=block(row,'row')
-        if(owned)actions.append(button('Invite',()=>inviteCampaign(path,[[name,id]])))
+        if(owned)actions.append(button('Session access…',()=>campaignAccess(id,name)),
+            button('Invite',()=>inviteCampaign(path,[[name,id]])))
         actions.append(button('Leave campaign…',()=>leaveCampaign(id,name)))
     }
     view.append(el('h3','Password'),button('Change password…',()=>{

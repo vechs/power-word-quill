@@ -2,6 +2,8 @@
 
 A PWQ Server workspace contains the sessions published to it. Your desktop can be offline once publication finishes. Local Sync still connects directly to your paired desktop.
 
+Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and use **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
+
 ## Android
 
 1. In the Android prototype open the left drawer and choose **PWQ Server → Connect to server**.
