@@ -35,6 +35,8 @@ Tab navigation, text editing and selection commands stay contextual. Linux and W
 | Action | macOS | Linux and Windows |
 | --- | --- | --- |
 | Keyboard shortcuts | ⌘/ or F1 | Shift+/ or Ctrl+/ or F1 |
+| Sessions, Notebook, Knowledge, Foundry | ⌘1 through ⌘4 | Ctrl+1 through Ctrl+4 |
+| Open or close campaign search | ⌘K | Ctrl+K |
 | Find | ⌘F | Ctrl+F |
 | Find and Replace | ⌘⇧F or ⌘⌥F | Ctrl+Shift+F or Ctrl+H |
 | Next match | ⌘G or F3 | Ctrl+G or F3 |

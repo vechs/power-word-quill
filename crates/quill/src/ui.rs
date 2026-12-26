@@ -5442,6 +5442,7 @@ impl Render for Desktop {
                 if view.emptying_bin
                     || view.record_hotkey(event, cx)
                     || view.magic_key(event, window, cx)
+                    || view.workspace_key(event, window, cx)
                 {
                     window.prevent_default();
                     cx.stop_propagation();

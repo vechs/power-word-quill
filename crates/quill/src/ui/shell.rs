@@ -169,6 +169,7 @@ impl Desktop {
                         .map(|(target, id, icon)| {
                             let current = self.workspace == target;
                             let name = target.title();
+                            let view = cx.weak_entity();
                             let tint = if current { ACCENT } else { MUTED };
                             control(id)
                                 .role(Role::Tab)
@@ -194,16 +195,21 @@ impl Desktop {
                                     b.child(div().min_w_0().truncate().child(name))
                                 })
                                 .tooltip(move |_, cx| {
-                                    cx.new(|_| ReferenceTooltip(name.into())).into()
+                                    let hint = view.upgrade().map_or_else(
+                                        || name.to_owned(),
+                                        |v| {
+                                            shortcuts::workspace_hint(
+                                                &v.read(cx).settings,
+                                                Some(target),
+                                                name,
+                                            )
+                                        },
+                                    );
+                                    cx.new(|_| ReferenceTooltip(hint)).into()
                                 })
                                 .on_click(cx.listener(move |v, _, window, cx| {
                                     window.focus(&v.focus, cx);
-                                    match target {
-                                        Workspace::Sessions => v.go_to(target, cx),
-                                        Workspace::Notebook => v.open_notebook(cx),
-                                        Workspace::Knowledge => v.open_knowledge(cx),
-                                        Workspace::Foundry => v.open_world(cx),
-                                    }
+                                    v.go_to(target, cx);
                                 }))
                         }),
                     )

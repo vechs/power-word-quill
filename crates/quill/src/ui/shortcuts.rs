@@ -55,6 +55,11 @@ shortcuts! {
         Assistant: "Toggle Assistant", "cmd-shift-a", "ctrl-shift-a";
         Highlight: "Highlight selection", "h", "h";
         Select: "Start Multi-Select", "cmd-shift-m", "ctrl-shift-m";
+        SessionsTab: "Sessions", "cmd-1", "ctrl-1";
+        NotebookTab: "Notebook", "cmd-2", "ctrl-2";
+        KnowledgeTab: "Knowledge", "cmd-3", "ctrl-3";
+        FoundryTab: "Foundry", "cmd-4", "ctrl-4";
+        CampaignSearch: "Search campaign", "cmd-k", "ctrl-k";
     }
     "Global while recording" {
         MarkScene: "Mark scene", "", "";
@@ -86,6 +91,16 @@ shortcuts! {
 }
 
 impl Command {
+    fn tab(self) -> Option<Workspace> {
+        match self {
+            Self::SessionsTab => Some(Workspace::Sessions),
+            Self::NotebookTab => Some(Workspace::Notebook),
+            Self::KnowledgeTab => Some(Workspace::Knowledge),
+            Self::FoundryTab => Some(Workspace::Foundry),
+            _ => None,
+        }
+    }
+
     // These bindings are mutually exclusive, including after reassignment.
     fn available(self, waveform: bool) -> bool {
         match self {
@@ -271,6 +286,26 @@ fn resolve(settings: &Settings, chord: &str, waveform: bool) -> Option<&'static 
             settings.hotkeys.contains_key(binding.id)
                 && !binding.defaults().split_whitespace().any(|s| s == chord)
         })
+}
+
+// Build hints only on hover. A removed primary may still have an alternate,
+// and a shortcut saved before an upgrade can shadow a new default.
+pub(super) fn workspace_hint(settings: &Settings, tab: Option<Workspace>, caption: &str) -> String {
+    let key = COMMANDS
+        .iter()
+        .find(|b| match tab {
+            Some(target) => b.command.tab() == Some(target),
+            None => b.command == Command::CampaignSearch,
+        })
+        .and_then(|b| {
+            b.assigned(settings).split_whitespace().find(|key| {
+                resolve(settings, key, false).is_some_and(|actual| actual.command == b.command)
+            })
+        });
+    match key {
+        Some(key) => format!("{caption} · {}", key_label(key)),
+        None => caption.into(),
+    }
 }
 
 fn history_direction(chord: &str) -> Option<bool> {
@@ -747,6 +782,46 @@ impl Desktop {
         form
     }
 
+    // Campaign search owns its text field and intercepts keys before the
+    // timeline. Only allow explicit navigation commands through that layer.
+    pub(super) fn workspace_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.dialog.is_some() || self.menu.is_some() || self.highlight_menu.is_some() {
+            return false;
+        }
+        let key = &event.keystroke;
+        if !key.modifiers.control
+            && !key.modifiers.platform
+            && window.context_stack().iter().any(|c| c.contains("Input"))
+        {
+            return false;
+        }
+        let Some(binding) = resolve(&self.settings, &normalize(key), false) else {
+            return false;
+        };
+        if let Some(tab) = binding.command.tab() {
+            if tab == Workspace::Foundry && self.workspace != tab && !self.world_available() {
+                return false;
+            }
+            if !event.is_held {
+                window.focus(&self.focus, cx);
+                self.go_to(tab, cx);
+            }
+        } else if binding.command == Command::CampaignSearch && self.active.is_some() {
+            if !event.is_held {
+                self.block_keys.cancel_prefix();
+                self.toggle_campaign_search(window, cx);
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+
     pub(super) fn handle_shortcut(
         &mut self,
         event: &KeyDownEvent,
@@ -893,6 +968,12 @@ impl Desktop {
             | Command::PauseRecording
             | Command::ResumeRecording => return false,
             Command::Help | Command::Highlight => unreachable!(),
+            // Routed before the campaign search field and transcript.
+            Command::SessionsTab
+            | Command::NotebookTab
+            | Command::KnowledgeTab
+            | Command::FoundryTab
+            | Command::CampaignSearch => return false,
             Command::Find => {
                 self.page = Page::Transcript;
                 self.search
@@ -1039,6 +1120,45 @@ mod tests {
             assert_eq!(resolve(&settings, "f9").map(|b| b.command), Some(command));
             binding.set(&mut settings, 0, None).expect("reset");
         }
+    }
+
+    #[test]
+    fn workspace_navigation_respects_overrides_and_cleared_slots() {
+        let mut settings = Settings::default();
+        for (index, target) in [
+            Workspace::Sessions,
+            Workspace::Notebook,
+            Workspace::Knowledge,
+            Workspace::Foundry,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let chord = format!("{}-{}", chords("cmd", "ctrl"), index + 1);
+            let binding = resolve(&settings, &chord).expect("workspace");
+            assert_eq!(binding.command.tab(), Some(target));
+            binding.set(&mut settings, 0, Some("")).expect("clear");
+            assert!(resolve(&settings, &chord).is_none());
+            binding
+                .set(&mut settings, 1, Some(&chord))
+                .expect("alternate");
+            assert_eq!(
+                resolve(&settings, &chord).map(|b| b.command),
+                Some(binding.command)
+            );
+        }
+        let chord = chords("cmd-k", "ctrl-k");
+        assert_eq!(
+            resolve(&settings, chord).map(|b| b.command),
+            Some(Command::CampaignSearch)
+        );
+        assert!(workspace_hint(&settings, None, "Search").ends_with(&key_label(chord)));
+        settings.hotkeys.insert("Find".into(), chord.into());
+        assert_eq!(workspace_hint(&settings, None, "Search"), "Search");
+        assert_eq!(
+            resolve(&settings, chord).map(|b| b.command),
+            Some(Command::Find)
+        );
     }
 
     #[test]

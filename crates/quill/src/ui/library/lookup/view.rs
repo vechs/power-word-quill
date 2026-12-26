@@ -24,15 +24,27 @@ impl Desktop {
         } else {
             tr("Search campaign")
         };
-        tool_button(
+        let view = cx.weak_entity();
+        icon_button(
             "campaign-search",
             if back { "back.svg" } else { "search.svg" },
             caption,
         )
+        .tooltip(move |_, cx| {
+            let hint = view.upgrade().map_or_else(
+                || caption.to_owned(),
+                |v| shortcuts::workspace_hint(&v.read(cx).settings, None, caption),
+            );
+            cx.new(|_| ReferenceTooltip(hint)).into()
+        })
         .on_click(cx.listener(|app, _, window, cx| app.toggle_campaign_search(window, cx)))
     }
 
-    fn toggle_campaign_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn toggle_campaign_search(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.searching_campaign() {
             self.hide_campaign_search();
             window.focus(&self.focus, cx);
