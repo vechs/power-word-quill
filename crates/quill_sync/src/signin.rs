@@ -202,6 +202,9 @@ impl Browser {
     }
 
     fn callback(&self, stream: &mut TcpStream) -> Option<String> {
+        // macOS can inherit the listener's nonblocking mode. Wait for the
+        // complete header on this connection only, within the read deadline.
+        stream.set_nonblocking(false).ok()?;
         stream.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
         let mut buf = [0u8; 8192];
         let mut n = 0;
@@ -330,6 +333,35 @@ mod tests {
         assert!(addr.ip().is_loopback());
         let code = "a".repeat(64);
         let path = format!("/pwq/callback?state={}&code={code}", browser.state);
+        // As in Browser::wait, a successful client connect does not guarantee
+        // the nonblocking listener has an accepted socket ready immediately.
+        let accept_request = || {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                match browser.listener.accept() {
+                    Err(e)
+                        if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    result => return result,
+                }
+            }
+        };
+        // The callback can arrive over multiple TCP reads while the listener
+        // remains nonblocking for cancellation.
+        let mut partial = TcpStream::connect(addr)?;
+        write!(partial, "GET {path} HTTP/1.1\r\n")?;
+        let (mut incoming, _) = accept_request()?;
+        incoming.set_nonblocking(true)?;
+        let finish = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(30));
+            write!(partial, "Host: {addr}\r\n\r\n")
+        });
+        let received = browser.callback(&mut incoming);
+        finish.join().expect("finish callback headers")?;
+        assert_eq!(received.as_deref(), Some(code.as_str()));
+        drop(incoming);
         for (host, target, accept) in [
             (addr.to_string(), path.clone(), true),
             ("other.invalid".to_owned(), path.clone(), false),
@@ -343,7 +375,7 @@ mod tests {
         ] {
             let mut request = TcpStream::connect(addr)?;
             write!(request, "GET {target} HTTP/1.1\r\nHost: {host}\r\n\r\n")?;
-            let (mut stream, _) = browser.listener.accept()?;
+            let (mut stream, _) = accept_request()?;
             assert_eq!(browser.callback(&mut stream).is_some(), accept);
         }
         assert!(browser.wait(&AtomicBool::new(true)).is_err());
