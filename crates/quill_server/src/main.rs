@@ -225,7 +225,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if arg == "--init-media-probe" && env::args().len() == 2 {
             media::configure().map_err(|e| e.1)?;
-            schema::migrate(&pool, None).await?;
+            schema::prepare(&pool, false).await?;
             media::probe::initialize(&pool).await.map_err(|_|"Shared media check failed. Verify the original S3 bucket, its permissions and the database backup.")?;
             println!("Shared media identity verified.");
             return Ok(());
@@ -243,8 +243,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     auth::hints::validate()?;
-    schema::migrate(&pool, None).await?;
-    auth::bootstrap(&pool).await.map_err(|e| e.1)?;
+    schema::prepare(&pool, true).await?;
     media::configure().map_err(|e| e.1)?;
     media::probe::configure(&pool, true)
         .await

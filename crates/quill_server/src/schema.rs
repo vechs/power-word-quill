@@ -1,5 +1,5 @@
 //! Schema tools share the startup migration list and PostgreSQL lock.
-//! Neither standalone operation boots the web service or initial account.
+//! Standalone schema operations never boot the web service or initial account.
 use crate::MIGRATIONS;
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -93,4 +93,48 @@ pub(super) async fn migrate(pool: &PgPool, expected: Option<&str>) -> Result<()>
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The HTTP service normally bootstraps the initial account. Operators that
+/// provision separately can remove migration credentials from every replica.
+pub(super) async fn prepare(pool: &PgPool, serving: bool) -> Result<()> {
+    match std::env::var_os("PWQ_SCHEMA_MODE").as_deref() {
+        None => (),
+        Some(raw) if raw == "auto" => (),
+        Some(raw) if raw == "verify" => {
+            let mut tx = pool.begin().await?;
+            sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                .execute(&mut *tx)
+                .await?;
+            current(&mut tx).await?;
+            if serving
+                && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM users)")
+                    .fetch_one(&mut *tx)
+                    .await?
+            {
+                return Err("Provision the first account before serving in verify mode.".into());
+            }
+            tx.commit().await?;
+            return Ok(());
+        }
+        Some(_) => return Err("Set PWQ_SCHEMA_MODE to auto or verify.".into()),
+    }
+    migrate(pool, None).await?;
+    if serving {
+        crate::auth::bootstrap(pool).await.map_err(|e| e.1)?;
+    }
+    Ok(())
+}
+
+/// Recheck the whole migration history on readiness, including after failover
+/// to a different writer. Keep this separate from ordinary request checkouts.
+pub(super) async fn ready(pool: &PgPool) -> std::result::Result<bool, sqlx::Error> {
+    let versions =
+        sqlx::query_scalar::<_, i32>("SELECT version FROM schema_versions ORDER BY version")
+            .fetch_all(pool)
+            .await?;
+    Ok(versions
+        .iter()
+        .copied()
+        .eq(MIGRATIONS.iter().map(|&(version, _)| version)))
 }

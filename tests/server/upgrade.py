@@ -4,9 +4,12 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import urllib.error
 import urllib.request
 
-from media import database
+from accounts import api
+from media import database, server, uid
+from operations import confirm, provision, run, sql
 
 
 @contextlib.contextmanager
@@ -112,8 +115,66 @@ def exercise(env):
     print("Interrupted upgrade rolled back and concurrent startup preserved the existing workspace")
 
 
+def split_roles(env):
+    def reject(mode):
+        result = subprocess.run(["quill_server"], env=dict(env, PWQ_SCHEMA_MODE=mode),
+                                capture_output=True, timeout=10)
+        assert result.returncode != 0 and not result.stdout
+
+    reject("verfy")
+    reject("verify")
+    assert sql(env, "SELECT to_regclass('schema_versions') IS NULL") == "t"
+    run(env, "--migrate-only", *confirm)
+    reject("verify")
+    assert sql(env, "SELECT count(*) FROM users") == "0"
+    workspace = uid()
+    password = env["PWQ_ADMIN_PASSWORD"]
+    run(env, *provision, body=dict(workspace_id=workspace, name="Synthetic port", owner="crew",
+                                    password=password, recording_limit=None))
+    sql(env, """
+        CREATE ROLE pwq_runtime LOGIN;
+        GRANT USAGE ON SCHEMA public TO pwq_runtime;
+        GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO pwq_runtime;
+        GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO pwq_runtime;
+        REVOKE INSERT,UPDATE,DELETE ON schema_versions, media_probe, recording_limits FROM pwq_runtime;
+        GRANT INSERT(workspace_id, owner_limit), UPDATE(owner_limit) ON recording_limits TO pwq_runtime;
+        REVOKE UPDATE,DELETE ON workspace_audit FROM pwq_runtime;
+    """)
+    runtime = dict(env, PWQ_SCHEMA_MODE="verify",
+                   PWQ_DATABASE_URL=env["PWQ_DATABASE_URL"].replace("test@", "pwq_runtime@"))
+    del runtime["PWQ_ADMIN_PASSWORD"]
+    assert sql(runtime, "SELECT current_user") == "pwq_runtime"
+    assert sql(runtime, "SELECT has_table_privilege('schema_versions','UPDATE')") == "f"
+    assert sql(runtime, "SELECT has_schema_privilege('public','CREATE')") == "f"
+    assert sql(runtime, "SELECT has_column_privilege('recording_limits','operator_limit','UPDATE')") == "f"
+    assert sql(runtime, "SELECT has_table_privilege('workspace_audit','DELETE')") == "f"
+    with server(runtime) as host:
+        login = api(host, "/login", body=dict(username="crew", password=password))
+        api(host, "/workspaces", login["token"], dict(name="Second workspace"))
+        usage = "/workspaces/" + workspace + "/usage"
+        api(host, usage, login["token"], dict(expected=None, bytes=1024), "PUT", 204)
+        assert api(host, usage, login["token"])["effective_limit"] == 1024
+
+        def check(path, code):
+            try:
+                with urllib.request.urlopen(host + path, timeout=5) as reply:
+                    assert reply.status == code
+            except urllib.error.HTTPError as error:
+                assert error.code == code
+        check("/ready", 204)
+        # Simulate a writer switch with an incompatible migration history.
+        sql(env, "INSERT INTO schema_versions VALUES (99999)")
+        check("/ready", 503)
+        check("/health", 204)
+        sql(env, "DELETE FROM schema_versions WHERE version=99999")
+        check("/ready", 204)
+    print("Restricted runtime, separate operator credentials and readiness on marker drift passed")
+
+
 if __name__ == "__main__":
     with database() as instance:
         commands(instance)
+    with database() as instance:
+        split_roles(instance)
     with database() as instance:
         exercise(instance)

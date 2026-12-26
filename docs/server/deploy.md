@@ -144,7 +144,7 @@ The window defaults to zero for a single host. Valid values are 0 to 120 seconds
 
 ### Health probes and monitoring
 
-Use `GET /health` for liveness. Direct new requests to a replica only when `GET /ready` returns HTTP 204. A 503 means the change listener is disconnected or the database pool could not supply a writable connection within two seconds. Configure the balancer to allow at least three seconds for a probe. By default readiness excludes S3. Enable the [shared recording store check](media.md#bind-a-shared-recording-store) to require the expected S3 bucket as well. Monitor inference workers and sign-in providers independently.
+Use `GET /health` for liveness. Direct new requests to a replica only when `GET /ready` returns HTTP 204. A 503 indicates draining, a failed storage check, a disconnected change listener, incompatible migration markers or inability to verify the writer within two seconds. Configure the balancer to allow at least three seconds for a probe. By default readiness excludes S3. Enable the [shared recording store check](media.md#bind-a-shared-recording-store) to require the expected S3 bucket as well. Monitor inference workers and sign-in providers independently.
 
 `PWQ_DB_MAX_CONNECTIONS` sets the per-process limit from 4 to 256. Size the combined budget for peak replica count and rolling upgrades. PWQ checks that a connection still goes to a writer before reusing it.
 
@@ -157,7 +157,7 @@ To enable a private Prometheus endpoint, set `PWQ_METRICS_LISTEN=127.0.0.1:8701`
 | `pwq_db_connections`, `pwq_db_idle_connections`, `pwq_db_max_connections` | Open connections, spare capacity and per-replica limit |
 | `pwq_api_in_flight` | API requests still waiting for a response, excluding probes, static files and response streaming |
 | `pwq_api_dispatch_seconds` | Histogram of API dispatch time until response headers, including uploads |
-| `pwq_readiness_failures_total` | Failed probes by first observed cause, one of `drain`, `storage`, `listener` or `database` |
+| `pwq_readiness_failures_total` | Failed probes by first observed cause, one of `drain`, `storage`, `listener`, `database` or `schema` |
 | `pwq_event_subscriptions` | WebSocket subscriptions on this replica |
 | `pwq_http_responses_total` | Response counts by HTTP status class, including probes |
 | `pwq_media_probe_enabled`, `pwq_media_probe_up`, `pwq_media_probe_failures_total` | Alert when enabled and down, or when the expected S3 marker cannot be verified |
@@ -247,6 +247,27 @@ quill_server --migrate-only --confirm-database pwq_rehearsal
 ```
 
 This applies pending migrations in one transaction and prints the resulting schema report. Running it again against a current database leaves the schema unchanged. Normal startup still applies migrations automatically. Both paths refuse migration histories with unknown versions or missing intermediate markers. Check against a verified backup if the history is inconsistent. Migration markers alone cannot detect manual changes to tables.
+
+### Run replicas without migration privileges
+
+Set `PWQ_SCHEMA_MODE=verify` in the HTTP service environment to disable automatic migration and account creation. This works with the same binary and features as the default `auto` mode. Replicas refuse to start before migrations are current and an account exists. Explicit operator commands such as `--migrate-only` remain separate.
+
+1. Use a dedicated PWQ database. Keep its migration role in a private operator environment. Stop the replicas and apply the [schema update](#check-and-apply-schema-updates-separately) with that role.
+2. On a new installation, [provision the first workspace and owner](operations.md#provision-a-separate-workspace). Configure the shared recording store and its identity check before starting the application.
+3. Supply replicas a separate login with no schema creation, object ownership, role management or elevated database privileges. Use the following example only for a dedicated PWQ schema containing no unrelated tables. Create the login through your PostgreSQL service first. Apply the grants as the object owner and repeat after migrations that introduce new tables or sequences.
+
+    ```sql
+    GRANT USAGE ON SCHEMA public TO pwq_runtime;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pwq_runtime;
+    GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO pwq_runtime;
+    REVOKE INSERT, UPDATE, DELETE ON schema_versions, media_probe, recording_limits FROM pwq_runtime;
+    GRANT INSERT(workspace_id, owner_limit), UPDATE(owner_limit) ON recording_limits TO pwq_runtime;
+    REVOKE UPDATE, DELETE ON workspace_audit FROM pwq_runtime;
+    ```
+
+4. Check inherited grants, including PUBLIC, and verify the runtime role cannot create tables or modify migration markers. Use this role in the replicas' `PWQ_DATABASE_URL`. Remove bootstrap password settings. Start a single replica and check readiness, sign-in and an authorised write before adding capacity.
+
+Every readiness probe checks migration markers against the running binary. This lets a balancer withdraw a replica after an incompatible writer switch. It cannot interrupt an existing connection or enforce a maintenance window. Fence traffic before migrating and keep old replicas stopped.
 
 ### Recover an interrupted upgrade
 

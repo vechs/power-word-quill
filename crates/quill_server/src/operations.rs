@@ -65,7 +65,7 @@ pub(super) async fn pool(url: &str) -> Result<PgPool, Box<dyn std::error::Error>
 // response streaming, health checks and static files. Fixed bins avoid
 // exposing route names, client addresses or user-controlled labels.
 const LATENCY_MS: [u64; 8] = [5, 25, 100, 250, 500, 1000, 2500, 10000];
-const REASONS: [&str; 4] = ["drain", "storage", "listener", "database"];
+const REASONS: [&str; 5] = ["drain", "storage", "listener", "database", "schema"];
 
 struct Dispatch<'a> {
     metrics: &'a Metrics,
@@ -242,13 +242,13 @@ pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
         1
     } else if !state.metrics.listening.load(Ordering::Relaxed) {
         2
-    } else if !matches!(
-        tokio::time::timeout(Duration::from_secs(2), state.pool.acquire()).await,
-        Ok(Ok(_))
-    ) {
-        3
     } else {
-        return StatusCode::NO_CONTENT;
+        match tokio::time::timeout(Duration::from_secs(2), crate::schema::ready(&state.pool)).await
+        {
+            Ok(Ok(true)) => return StatusCode::NO_CONTENT,
+            Ok(Ok(false)) => 4,
+            _ => 3,
+        }
     };
     state.metrics.unready[reason].fetch_add(1, Ordering::Relaxed);
     StatusCode::SERVICE_UNAVAILABLE
