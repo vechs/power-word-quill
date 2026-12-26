@@ -197,8 +197,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     migrate(&pool).await?;
     auth::bootstrap(&pool).await.map_err(|e| e.1)?;
     media::configure().map_err(|e| e.1)?;
-    media::schedule_purge(pool.clone());
     let metrics = Arc::new(operations::Metrics::default());
+    media::schedule_purge(pool.clone(), Arc::clone(&metrics));
     let drain = operations::drain_delay(env::var("PWQ_DRAIN_SECONDS").ok().as_deref())?;
     let (stop, draining) = watch::channel(false);
     let state = AppState {

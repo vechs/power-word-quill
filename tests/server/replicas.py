@@ -45,7 +45,7 @@ def test(first, password, env):
             monitor = host.stdout.readline().strip().split()[-1]
             assert monitor.startswith("127.0.0.1:")
             inputs = dict(first=first, second="http://" + address, password=password,
-                          monitor="http://" + monitor,
+                          monitor="http://" + monitor, media=env["PWQ_MEDIA_DIR"],
                           database=env["PWQ_DATABASE_URL"])
             script = pathlib.Path(__file__).with_name("replicas.mjs")
             subprocess.run(["node", script], input=json.dumps(inputs), text=True, check=True,

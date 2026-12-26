@@ -66,6 +66,11 @@ pub(super) struct Metrics {
     listening: AtomicBool,
     reconnects: AtomicU64,
     responses: [AtomicU64; 5],
+    media_reads: AtomicU64,
+    media_writes: AtomicU64,
+    media_read_failures: AtomicU64,
+    media_write_failures: AtomicU64,
+    purge_failures: AtomicU64,
 }
 
 impl Metrics {
@@ -73,6 +78,62 @@ impl Metrics {
         self.listening.store(on, Ordering::Relaxed);
         if !on {
             self.reconnects.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn media_read(&self, success: bool) {
+        self.media_reads.fetch_add(1, Ordering::Relaxed);
+        if !success {
+            Self::media_failure(&self.media_read_failures, "read");
+        }
+    }
+
+    pub(super) fn media_write(&self, success: bool) {
+        self.media_writes.fetch_add(1, Ordering::Relaxed);
+        if !success {
+            Self::media_failure(&self.media_write_failures, "write");
+        }
+    }
+
+    pub(super) fn purge_failed(&self) {
+        Self::media_failure(&self.purge_failures, "purge");
+    }
+
+    fn media_failure(counter: &AtomicU64, operation: &'static str) {
+        let count = counter.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        // Sample on powers of two. A storage outage must not fill up logs.
+        if count.is_power_of_two() {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "event": "pwq_media_failure", "operation": operation, "count": count
+                })
+            );
+        }
+    }
+
+    fn append_media(&self, text: &mut String) {
+        text.push_str("# TYPE pwq_media_chunks_total counter\n");
+        for (operation, count) in [("read", &self.media_reads), ("write", &self.media_writes)] {
+            writeln!(
+                text,
+                "pwq_media_chunks_total{{operation=\"{operation}\"}} {}",
+                count.load(Ordering::Relaxed)
+            )
+            .expect("format metrics");
+        }
+        text.push_str("# TYPE pwq_media_failures_total counter\n");
+        for (operation, count) in [
+            ("read", &self.media_read_failures),
+            ("write", &self.media_write_failures),
+            ("purge", &self.purge_failures),
+        ] {
+            writeln!(
+                text,
+                "pwq_media_failures_total{{operation=\"{operation}\"}} {}",
+                count.load(Ordering::Relaxed)
+            )
+            .expect("format metrics");
         }
     }
 
@@ -128,6 +189,7 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
         state.metrics.reconnects.load(Ordering::Relaxed)
     )
     .expect("format metrics");
+    state.metrics.append_media(&mut text);
     text.push_str("# TYPE pwq_http_responses_total counter\n");
     for (index, value) in state.metrics.responses.iter().enumerate() {
         writeln!(
@@ -169,6 +231,21 @@ pub(super) async fn serve(state: AppState) -> io::Result<Option<std::net::Socket
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_counters_distinguish_attempts_and_failures() {
+        let metrics = Metrics::default();
+        metrics.media_read(true);
+        metrics.media_read(false);
+        metrics.media_write(true);
+        metrics.purge_failed();
+        let mut output = String::new();
+        metrics.append_media(&mut output);
+        assert!(output.contains(r#"pwq_media_chunks_total{operation="read"} 2"#));
+        assert!(output.contains(r#"pwq_media_failures_total{operation="read"} 1"#));
+        assert!(output.contains(r#"pwq_media_failures_total{operation="write"} 0"#));
+        assert!(output.contains(r#"pwq_media_failures_total{operation="purge"} 1"#));
+    }
 
     #[test]
     fn shutdown_delay_is_opt_in_and_bounded() {

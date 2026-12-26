@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
-const { first, second, password, database, monitor } = JSON.parse(readFileSync(0));
+const { first, second, password, database, monitor, media } = JSON.parse(readFileSync(0));
 const sql = (statement) => execFileSync("psql",
   ["-XAtq", "-v", "ON_ERROR_STOP=1", database, "-c", statement], {encoding: "utf8"}).trim();
 async function api(host, path, token, data, method = data ? "POST" : "GET", status = 200) {
@@ -92,6 +93,21 @@ try {
   });
   assert.equal(audio.status, 200);
   assert.deepEqual(new Uint8Array(await audio.arrayBuffer()), new Uint8Array(16).fill(8, 8));
+  // Playback sends the first chunk, then the missing second chunk aborts
+  // the body. The status counter alone cannot identify this failure.
+  const directory = join(media, "audio", upload);
+  const chunk = join(directory, readdirSync(directory).find(name => name.startsWith("8-")));
+  renameSync(chunk, chunk + ".unavailable");
+  try {
+    await assert.rejects(async () => {
+      const interrupted = await fetch(second + "/api/v1" + track, {
+        headers: { Authorization: "Bearer " + device.token }, signal: AbortSignal.timeout(5000)
+      });
+      await interrupted.arrayBuffer();
+    });
+  } finally {
+    renameSync(chunk + ".unavailable", chunk);
+  }
   await api(first, "/devices/" + device.id, admin.token, undefined, "DELETE", 204);
   await until(() => channel.readyState === WebSocket.CLOSED, "cross-node revocation");
   await api(second, route, device.token, undefined, "GET", 401);
@@ -103,7 +119,11 @@ try {
   assert.match(text, /^pwq_event_listener_up 1$/m);
   assert.match(text, /^pwq_db_connections [1-4]$/m);
   assert.match(text, /^pwq_http_responses_total\{class="4xx"\} [1-9]/m);
-  for (const sensitive of [password, admin.token, device.token, wid, snapshot.id, route]) {
+  assert.match(text, /^pwq_media_chunks_total\{operation="read"\} 4$/m);
+  assert.match(text, /^pwq_media_chunks_total\{operation="write"\} 1$/m);
+  assert.match(text, /^pwq_media_failures_total\{operation="read"\} 1$/m);
+  assert.match(text, /^pwq_media_failures_total\{operation="write"\} 0$/m);
+  for (const sensitive of [upload, media, password, admin.token, device.token, wid, snapshot.id, route]) {
     assert.ok(!text.includes(sensitive));
   }
   console.log("Cross-replica changes, isolation, recovery, media and device revocation passed");

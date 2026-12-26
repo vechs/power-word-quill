@@ -20,6 +20,7 @@ mod maintenance;
 mod storage;
 pub(crate) use maintenance::{maintain, request_purge, schedule_purge};
 
+const CHUNK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 const CHUNK: usize = 8 * 1024 * 1024;
 const MAX_BYTES: i64 = 64 * 1024 * 1024 * 1024;
 static STORAGE: OnceLock<storage::Storage> = OnceLock::new();
@@ -297,13 +298,11 @@ async fn upload(
         return Err(conflict());
     }
     let store = STORAGE.get().ok_or_else(unavailable)?;
-    tokio::time::timeout(
-        std::time::Duration::from_secs(90),
-        store.write(id, start, &digest, body),
-    )
-    .await
-    .map_err(|_| unavailable())?
-    .map_err(|_| unavailable())?;
+    let written = tokio::time::timeout(CHUNK_TIMEOUT, store.write(id, start, &digest, body)).await;
+    s.metrics.media_write(matches!(written, Ok(Ok(()))));
+    written
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
 
     // Re-check after external I/O, even if a session was deleted and restored.
     user.lock_workspace(&mut tx, w).await?.check(c, true)?;
@@ -464,9 +463,14 @@ async fn download(
             let state = s.clone();
             let request = headers.clone();
             async move {
-                let data = store
-                    .verified(id, start, len, &digest)
-                    .await
+                // Once headers have been sent, an interrupted stream is invisible to
+                // HTTP status counters. Count storage errors before checking grants.
+                let read =
+                    tokio::time::timeout(CHUNK_TIMEOUT, store.verified(id, start, len, &digest))
+                        .await;
+                state.metrics.media_read(matches!(read, Ok(Ok(_))));
+                let data = read
+                    .map_err(|_| std::io::Error::other("Recording read timeout"))?
                     .map_err(|_| std::io::Error::other("Invalid recording chunk"))?;
                 grant
                     .validate(&state, &request, id)

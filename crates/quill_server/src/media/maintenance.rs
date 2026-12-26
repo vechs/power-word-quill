@@ -124,7 +124,7 @@ pub(crate) fn request_purge() {
     PURGE.notify_one();
 }
 
-pub(crate) fn schedule_purge(pool: PgPool) {
+pub(crate) fn schedule_purge(pool: PgPool, metrics: std::sync::Arc<crate::operations::Metrics>) {
     tokio::spawn(async move {
         let Some(store) = STORAGE.get() else { return };
         loop {
@@ -134,7 +134,7 @@ pub(crate) fn schedule_purge(pool: PgPool) {
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(60), PURGE.notified())
                     .await;
             } else {
-                eprintln!("Campaign media deletion pending. Retrying in 60 seconds.");
+                metrics.purge_failed();
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         }
