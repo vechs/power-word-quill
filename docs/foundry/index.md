@@ -76,7 +76,7 @@ The active GM can also choose **Copy to Notebook** on a journal page. Review and
 ## Publish a handout
 
 1. Connect as the active full GM. Open the saved note in **Notebook** and choose its Foundry publishing action.
-2. Review the title and text. New pages default to **GM only**. Choose individual Foundry users or **All players**, which includes future players. These choices do not change sharing in PWQ.
+2. Review the title and text. For an update, PWQ loads the current managed page from the paired GM and shows it alongside the proposal. Compare both audiences, especially if the visibility warning appears. You can send the update only after the current version loads. New pages default to **GM only**. Choose individual Foundry users or **All players**, which includes future players. These choices do not change sharing in PWQ.
 3. Select **Send for GM approval**. Review the same text and audience in the paired GM’s Foundry window and approve or decline. The review expires after 90 seconds. If the connection drops during approval, check Foundry before trying again.
 
 The connector writes a plain text handout in a **Power Word Quill** journal. Titles allow up to 160 characters and bodies up to 32,768. Remove Foundry enrichment syntax, inline rolls or templates if the module rejects the text. Repeat publication from the same local note to update the linked, unchanged page. A changed revision, a missing page or a page no longer managed by the connector blocks replacement. Check the existing page in Foundry before creating a separate handout.

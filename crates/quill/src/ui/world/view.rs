@@ -1356,23 +1356,73 @@ impl Desktop {
                     v.open_notebook(cx);
                 })),
             );
-        if catalog.valid_audience(&draft.audience) {
+        if draft.ready(catalog) {
             actions = actions.child(
                 action_button("world-confirm", "send.svg", tr("Send for GM approval"))
                     .on_click(cx.listener(|v, _, _, cx| v.send_foundry(cx))),
             );
+        } else if update && draft.current.is_none() {
+            actions = actions.child(label(tr("Checking the current Foundry page…")));
         } else {
             actions = actions.child(label(tr(
                 "Choose a new audience. Some players are no longer available.",
             )));
         }
-        div().id("world-publish-review").size_full().overflow_y_scroll().p_6()
-        .child(heading_style().child(if update {tr("Update Foundry page")}else{tr("Publish to Foundry")}))
-        .child(label(tr("Only the title and text are sent. Review and approve in the paired GM’s Foundry window. The Notebook audience stays unchanged.")).mt_2().whitespace_normal())
-        .child(div().my_3().child(tr("Who can read the page in Foundry?"))).child(options)
-        .child(card().p_4().mt_4().child(heading_style().child(draft.title.clone()))
-            .child(div().mt_2().whitespace_normal().child(draft.body.clone())))
-        .child(actions).into_any_element()
+        let panel = |heading: &'static str, title: &str, text: &str, readers: &BTreeSet<String>| {
+            let who = if readers.contains("*") {
+                tr("All players").to_owned()
+            } else if readers.is_empty() {
+                tr("GM only").to_owned()
+            } else {
+                catalog
+                    .players
+                    .iter()
+                    .filter(|p| readers.contains(&p.id))
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            card()
+                .p_4()
+                .flex_1()
+                .min_w(px(240.))
+                .child(label(heading).text_color(color(ACCENT)))
+                .child(
+                    heading_style()
+                        .mt_2()
+                        .whitespace_normal()
+                        .child(title.to_owned()),
+                )
+                .child(label(who).whitespace_normal())
+                .child(div().mt_3().whitespace_normal().child(text.to_owned()))
+        };
+        let mut comparison = row().items_start().mt_4();
+        let mut review = div().id("world-publish-review").size_full().overflow_y_scroll().p_6()
+            .child(heading_style().child(if update {tr("Update Foundry page")} else {tr("Publish to Foundry")}))
+            .child(label(tr("Only the title and text are sent. Review and approve in the paired GM’s Foundry window. The Notebook audience stays unchanged.")).mt_2().whitespace_normal())
+            .child(div().my_3().child(tr("Who can read the page in Foundry?"))).child(options);
+        if let Some(doc) = draft.target(catalog)
+            && let Some(text) = &draft.current
+        {
+            let readers = doc.audience.iter().cloned().collect();
+            if draft.audience != readers {
+                review = review.child(
+                    label(tr("Visibility will change. Check both audiences."))
+                        .text_color(color(ACCENT))
+                        .mt_3()
+                        .whitespace_normal(),
+                );
+            }
+            comparison =
+                comparison.child(panel(tr("Current Foundry page"), &doc.name, text, &readers));
+        }
+        comparison = comparison.child(panel(
+            tr("Proposed handout"),
+            &draft.title,
+            &draft.body,
+            &draft.audience,
+        ));
+        review.child(comparison).child(actions).into_any_element()
     }
 
     pub(in crate::ui) fn world_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {

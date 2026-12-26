@@ -61,6 +61,7 @@ impl History {
 enum Intent {
     Open,
     ReturnLevel(String),
+    Compare,
     Link,
     Copy,
     Scene { level: Option<String>, copy: bool },
@@ -89,6 +90,31 @@ struct Draft {
     source: String,
     previous: Published,
     audience: BTreeSet<String>,
+    // Read from the paired GM for this review only. Never persisted locally.
+    current: Option<String>,
+}
+
+impl Draft {
+    fn target<'a>(&self, catalog: &'a Catalog) -> Option<&'a catalog::Document> {
+        catalog.get(&self.previous.uuid).filter(|doc| {
+            catalog.gm
+                && !catalog.offline
+                && doc.tab() == Kind::Journal
+                && doc.managed
+                && doc.subtype.is_none()
+                && doc.revision == self.previous.revision
+        })
+    }
+
+    fn ready(&self, catalog: &Catalog) -> bool {
+        if !catalog.gm || catalog.offline || !catalog.valid_audience(&self.audience) {
+            return false;
+        }
+        if self.previous.uuid.is_empty() {
+            return self.previous.revision.is_empty() && self.current.is_none();
+        }
+        self.current.is_some() && self.target(catalog).is_some()
+    }
 }
 
 #[derive(Default)]
@@ -652,6 +678,24 @@ impl Desktop {
                 }
                 match intent {
                     Intent::Open | Intent::ReturnLevel(_) => {}
+                    Intent::Compare => {
+                        let Some(draft) = self.world.draft.as_mut() else {
+                            return true;
+                        };
+                        if self.workspace == Workspace::Foundry
+                            && draft.target(catalog) == Some(&doc.doc)
+                            && doc.secret.is_empty()
+                            && doc.text.chars().count() <= 32768
+                        {
+                            draft.current = Some(doc.text);
+                        } else {
+                            self.world.draft = None;
+                            self.world.notice = Some(tr(
+                                "The Foundry page changed. Review it in Foundry before publishing.",
+                            ));
+                        }
+                        return true;
+                    }
                     Intent::Link if doc.doc.kind.destination().is_some() => {
                         self.world.notice = Some(
                             if self.world.links.as_mut().is_some_and(|file| {
@@ -762,7 +806,14 @@ impl Desktop {
     }
 
     pub(super) fn can_publish_foundry(&self) -> bool {
-        self.world.catalog.as_ref().is_some_and(|c| c.gm)
+        self.world
+            .catalog
+            .as_ref()
+            .is_some_and(|c| c.gm && !c.offline)
+            && self.world.client.is_some()
+            && self
+                .current_campaign()
+                .is_some_and(|c| Some(c.id) == self.world.campaign)
             && self.world.links.is_some()
             && self.world.pending.is_none()
     }
@@ -810,6 +861,7 @@ impl Desktop {
             };
             audience.extend(current.audience.iter().cloned());
         }
+        let target = previous.uuid.clone();
         self.open_world(cx);
         self.world.draft = Some(Draft {
             title,
@@ -817,8 +869,12 @@ impl Desktop {
             source: material_id,
             previous,
             audience,
+            current: None,
         });
         self.world.notice = None;
+        if !target.is_empty() {
+            self.world.read(&target, Intent::Compare);
+        }
         cx.notify();
     }
 
@@ -829,12 +885,7 @@ impl Desktop {
         let Some(d) = &self.world.draft else {
             return;
         };
-        if !self
-            .world
-            .catalog
-            .as_ref()
-            .is_some_and(|c| c.valid_audience(&d.audience))
-        {
+        if !self.world.catalog.as_ref().is_some_and(|c| d.ready(c)) {
             return;
         }
         let command = json!({"op":"publish","name":d.title,"text":d.body,"audience":d.audience,"uuid":d.previous.uuid,"revision":d.previous.revision});

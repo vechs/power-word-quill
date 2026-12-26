@@ -925,6 +925,44 @@ mod tests {
     }
 
     #[test]
+    fn publication_requires_current_managed_page_preview_and_live_audience() {
+        let mut c = listed();
+        c.gm = true;
+        c.docs[0].managed = true;
+        assert!(c.validate());
+        let mut draft = Draft {
+            title: "Entry".into(),
+            body: "Proposal".into(),
+            source: "local".into(),
+            previous: Published::default(),
+            audience: BTreeSet::new(),
+            current: None,
+        };
+        assert!(draft.ready(&c)); // new page
+        draft.previous = Published {
+            uuid: c.docs[0].uuid.clone(),
+            revision: c.docs[0].revision.clone(),
+        };
+        assert!(!draft.ready(&c));
+        draft.current = Some("Original".into());
+        assert!(draft.ready(&c));
+        draft.audience.insert("revoked".into());
+        assert!(!draft.ready(&c));
+        draft.audience.clear();
+        c.offline = true;
+        assert!(!draft.ready(&c));
+        c.offline = false;
+        c.gm = false;
+        assert!(!draft.ready(&c));
+        c.gm = true;
+        c.docs[0].managed = false;
+        assert!(!draft.ready(&c));
+        c.docs[0].managed = true;
+        c.docs[0].revision = "a".repeat(64);
+        assert!(!draft.ready(&c));
+    }
+
+    #[test]
     fn foundry_library_checks_revision_secrets_and_publication_audiences() -> StorageResult<()> {
         let mut catalog = listed();
         assert!(catalog.validate());
