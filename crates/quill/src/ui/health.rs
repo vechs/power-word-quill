@@ -15,7 +15,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn play_marker(&mut self, id: Uuid, offset: f64, cx: &mut Context<Self>) {
+    pub(super) fn play_marker(&mut self, id: Uuid, offset: f64, cx: &mut Context<Self>) {
         let Some(library) = self.library() else {
             return;
         };

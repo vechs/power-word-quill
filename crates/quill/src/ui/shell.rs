@@ -42,10 +42,13 @@ impl Timer {
         }
         self.tick(at);
     }
-    pub(super) fn tick(&mut self, at: Instant) -> bool {
-        let elapsed = self.since.map_or(self.base, |since| {
+    pub(super) fn elapsed(&self, at: Instant) -> Duration {
+        self.since.map_or(self.base, |since| {
             self.base + at.saturating_duration_since(since)
-        });
+        })
+    }
+    pub(super) fn tick(&mut self, at: Instant) -> bool {
+        let elapsed = self.elapsed(at);
         let previous = self.seconds;
         self.seconds = elapsed.as_secs();
         previous != self.seconds

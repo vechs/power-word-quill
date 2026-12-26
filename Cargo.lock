@@ -4266,6 +4266,7 @@ dependencies = [
  "dirs",
  "fastrand",
  "fontdb",
+ "futures-util",
  "gpui",
  "gpui-base",
  "gpui_platform",

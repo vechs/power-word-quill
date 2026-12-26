@@ -51,6 +51,12 @@ The status bar reports **Voice detected**, **Quiet** or **Waiting**. If the inpu
 
 Choose **Stop recording** and allow **Finishing…** to complete. The app joins and verifies the audio tracks. Choose the saved session to [listen back](playback.md) or [review flagged entries](review.md).
 
+## Quick markers
+
+While recording, open the bookmark beside the timer and choose **Mark scene**, **Highlight** or **Review later**. [Global shortcuts](shortcuts.md#global-shortcuts-during-recording) also work while another application has focus. Markers use the live recording clock even when you are browsing older history or waiting for Deferred transcription. Pauses add no time, and marking is disabled during a pause.
+
+After recording, select the original session and open **Transcript actions (…) → Quick markers**. Choose a time to hear the lead-in. These are private audio bookmarks. They leave chapters, text highlights, Review Queue decisions and exports unchanged.
+
 ## Sharing and input changes
 
 **Mac sharing.** On macOS 15.2 or later, the picker grants access to your selection. Power Word Quill does not request system-wide screen access or offer an entire display. A covered window can still provide speaker activity. Cancelling creates no session. **Start transcript** enables Discord audio on the same stream. Stopping transcription returns to the silent preview. To end the preview, open the arrow beside **Start transcript** and choose **Stop sharing**. The next share opens the picker again.

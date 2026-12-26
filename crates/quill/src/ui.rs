@@ -24,6 +24,7 @@ mod palette;
 mod permissions;
 mod pickers;
 mod playback;
+mod quick;
 mod recording_import;
 mod references;
 mod refresh;
@@ -126,6 +127,7 @@ enum Menu {
     Sessions,
     SavedSearches,
     Sources,
+    Quick(Uuid),
     ImportTrack(usize),
     TranscriptActions,
     Export,
@@ -176,6 +178,11 @@ enum Dialog {
     },
     Statistics(Box<statistics::View>),
     Storage(Box<storage::View>),
+    Quick {
+        folder: PathBuf,
+        session: Uuid,
+        points: Vec<quick::Point>,
+    },
     Health {
         id: Uuid,
         incidents: Vec<quill_core::health::Incident>,
@@ -268,6 +275,7 @@ enum Dialog {
 }
 
 struct ActiveRecording {
+    global_keys: Option<Task<()>>,
     mode: store::TranscriptionMode,
     gm_actor: Option<actors::GmActor>,
     table_input: Option<String>,
@@ -1271,6 +1279,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
+            global_keys: None,
             timer: Default::default(),
             mode: self.settings.transcription_mode,
             gm_actor: None,
@@ -1300,6 +1309,7 @@ impl Desktop {
         self.drain_foundry(cx);
         if let Some(live) = &mut self.live {
             live.disconnect_foundry();
+            live.global_keys = None;
             live.stopping = true;
             live.control.stop();
             self.status = tr("Saving recording…").into();
@@ -1317,6 +1327,10 @@ impl Desktop {
                 // Only switch sessions and persist the inherited cast once
                 // the worker has confirmed the audio sources are ready.
                 live.started = true;
+                if !live.stopping {
+                    live.global_keys =
+                        shortcuts::global::listen(&self.settings, id, &self.runtime, cx);
+                }
                 live.timer.start(anchor, live.control.paused);
                 self.nav.forget_source();
                 self.review_queue = None;
@@ -3363,7 +3377,24 @@ impl Desktop {
                                 )
                             })
                             .when_some(self.live.as_ref(), |row, live| {
+                                let id = live.id;
+                                let action = if live.control.paused {
+                                    quick::Action::Resume
+                                } else {
+                                    quick::Action::Pause
+                                };
                                 row.child(self.live_position(live, cx))
+                                    .when(live.started && !live.stopping, |row| {
+                                        row.child(self.picker(
+                                            Menu::Quick(id),
+                                            tool_button(
+                                                "quick-marker",
+                                                "bookmark.svg",
+                                                tr("Quick markers"),
+                                            ),
+                                            cx,
+                                        ))
+                                    })
                                     .when(live.started && !live.stopping, |row| {
                                         row.child(
                                             tool_button(
@@ -3380,15 +3411,8 @@ impl Desktop {
                                                 },
                                             )
                                             .on_click(
-                                                cx.listener(|view, _, _, cx| {
-                                                    if let Some(live) = &mut view.live {
-                                                        let at = Instant::now();
-                                                        live.control.toggle_pause(at);
-                                                        live.foundry.pause(live.control.paused, at);
-                                                        live.timer.pause(live.control.paused, at);
-                                                        view.mic_voice = None;
-                                                        cx.notify();
-                                                    }
+                                                cx.listener(move |view, _, _, cx| {
+                                                    view.capture_action(id, action, cx)
                                                 }),
                                             ),
                                         )
@@ -4617,6 +4641,7 @@ impl Desktop {
             ),
             Dialog::Storage(view) => (tr("Storage Manager").into(), view.render(cx), None),
             Dialog::Statistics(report) => (tr("Session statistics").into(), report.render(cx), None),
+            Dialog::Quick { folder, session, points } => (tr("Quick markers").into(), self.quick_list(folder, *session, points, cx), None),
             Dialog::Health { id, incidents } => (
                 tr("Recording health").into(), self.health_report(*id, incidents, cx), None,
             ),

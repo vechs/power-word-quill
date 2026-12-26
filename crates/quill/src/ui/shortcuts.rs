@@ -1,10 +1,11 @@
 //! The shortcut guide, settings draft and active key handler resolve the same
-//! registry. Only overrides are persisted. No process-global bindings survive
+//! registry. Only overrides are persisted. Global registrations end with recording. No global bindings survive
 //! a reset, and GPUI Kit retains its own editing and focus commands.
 use super::*;
 use crate::i18n::tr;
 use gpui::{Keystroke, OperatingSystem};
 mod blocks;
+pub(super) mod global;
 pub(super) use blocks::BlockKeys;
 
 struct Binding {
@@ -54,6 +55,14 @@ shortcuts! {
         Assistant: "Toggle Assistant", "cmd-shift-a", "ctrl-shift-a";
         Highlight: "Highlight selection", "h", "h";
         Select: "Start Multi-Select", "cmd-shift-m", "ctrl-shift-m";
+    }
+    "Global while recording" {
+        MarkScene: "Mark scene", "", "";
+        MarkHighlight: "Highlight", "", "";
+        MarkReview: "Review later", "", "";
+        CycleActor: "Next GM actor", "", "";
+        PauseRecording: "Pause", "", "";
+        ResumeRecording: "Resume", "", "";
     }
     "Navigation" {
         PreviousBlock: "Previous speaker block", "up", "up";
@@ -143,6 +152,9 @@ impl Binding {
 
     fn set(&self, draft: &mut Settings, slot: usize, key: Option<&str>) -> Result<(), String> {
         let chord = key.unwrap_or_else(|| self.default_slot(slot));
+        if self.command.global().is_some() && !chord.is_empty() && global::letter(chord).is_none() {
+            return Err(tr(global::HINT).to_owned());
+        }
         let mut keys: Vec<_> = self.assigned(draft).split(' ').collect();
         if !chord.is_empty()
             && let Some(used) = COMMANDS.iter().find(|b| {
@@ -700,6 +712,9 @@ impl Desktop {
         let mut groups = COMMANDS.iter().enumerate().peekable();
         while let Some(&(_, first)) = groups.peek() {
             let mut group = hotkey_group(tr(first.group), true);
+            if first.group == global::GROUP {
+                group = group.child(label(tr(global::HINT)).whitespace_normal());
+            }
             while let Some((index, binding)) = groups.next_if(|(_, b)| b.group == first.group) {
                 let slots = binding.slot_count(draft);
                 let cell = |slot| self.hotkey_cell(index, slot, draft, recorder, cx);
@@ -868,6 +883,13 @@ impl Desktop {
             return false;
         }
         match command {
+            // Registered shortcuts arrive via the OS, never dispatch twice.
+            Command::MarkScene
+            | Command::MarkHighlight
+            | Command::MarkReview
+            | Command::CycleActor
+            | Command::PauseRecording
+            | Command::ResumeRecording => return false,
             Command::Help | Command::Highlight => unreachable!(),
             Command::Find => {
                 self.page = Page::Transcript;

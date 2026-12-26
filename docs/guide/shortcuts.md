@@ -18,6 +18,14 @@ In **Settings → Hotkeys**, select the **Primary Hotkey** or **Alternate Hotkey
 
 Press **Backspace** to clear the selected shortcut or **Escape** to cancel. The reset icon beside a changed shortcut restores just that key. **Reset all** restores every default. Resolve any conflicts and choose **Save changes**.
 
+## Global shortcuts during recording
+
+Under **Settings → Hotkeys → Global while recording**, assign **Ctrl+Shift** and a letter A–Z to **Mark scene**, **Highlight**, **Review later**, **Next GM actor**, **Pause** or **Resume**. Use Control on Mac too. All start unassigned. Changes take effect at the next recording. Clear both slots to disable an action.
+
+These combinations are reserved during recording, even while Discord or Foundry has focus. Choose combinations you do not use elsewhere. On macOS, letters use the physical US key positions. Wayland requires a desktop with a Global Shortcuts portal and may ask you to approve or change assignments. If a key is unavailable, use the controls beside the recording timer.
+
+**Pause** and **Resume** are separate commands. **Next GM actor** cycles from GM through the live cast and back to the campaign default. [Quick markers](record.md#quick-markers) work before the first transcript line arrives.
+
 ## Default bindings
 
 Tab navigation, text editing and selection commands stay contextual. Linux and Windows keep **?** available while typing in a text field.
