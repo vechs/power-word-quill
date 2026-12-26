@@ -75,6 +75,7 @@ pub(super) async fn revoke(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Job {
+    operation_id: Option<Uuid>,
     kind: String,
     track: Option<String>,
     upload_id: Option<Uuid>,
@@ -115,6 +116,25 @@ pub(super) async fn queue(
         return Err(conflict());
     }
     let id = Uuid::new_v4();
+    if let Some(operation) = spec.operation_id {
+        // Existing unkeyed clients are unchanged. A keyed request must
+        // identify the exact input even when its first transaction rolled back.
+        if operation.is_nil() || spec.version.is_none() || spec.upload_id != upload {
+            return Err(bad());
+        }
+        let reserved = sqlx::query(
+            "INSERT INTO job_submissions(workspace_id,campaign_id,session_id,requester,operation_id,job_id)
+             VALUES($1,$2,$3,$4,$5,$6)
+             ON CONFLICT (workspace_id,campaign_id,session_id,requester,operation_id) DO NOTHING",
+        )
+        .bind(w).bind(c).bind(t).bind(user.id).bind(operation).bind(id)
+        .execute(&mut *tx).await?;
+        if reserved.rows_affected() == 0 {
+            // A worker can already have consumed and erased a prompt. Never
+            // infer that a new payload is identical or expose a past result.
+            return Err(ApiError(StatusCode::CONFLICT, "Job operation already used"));
+        }
+    }
     let version:i64=sqlx::query_scalar("INSERT INTO inference_jobs(id,workspace_id,campaign_id,session_id,requester,kind,track,upload_id,prompt,version,model,compute,start_ms,end_ms,not_before)
         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,version,$10,$11,$12,$13,to_timestamp($14::bigint/1000.0) FROM sessions WHERE workspace_id=$2 AND campaign_id=$3 AND id=$4 AND NOT deleted RETURNING version")
         .bind(id).bind(w).bind(c).bind(t).bind(user.id).bind(spec.kind).bind(spec.track).bind(upload).bind(spec.prompt)
@@ -127,6 +147,28 @@ pub(super) async fn queue(
     tx.commit().await?;
     Ok(Json(json!({"id":id,"version":version,"status":"queued"})))
 }
+// Authorise the original track again, independently of any new request.
+// This also works after the job has fallen outside the latest 25 results.
+pub(super) async fn receipt(
+    State(s): State<AppState>,
+    user: User,
+    Path((w, c, t, operation)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+    policy.job(None)?;
+    let receipt = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',j.id,'version',j.version,'status',j.status)
+         FROM job_submissions r
+         JOIN inference_jobs j ON (j.workspace_id,j.campaign_id,j.session_id,j.requester,j.id)
+             =(r.workspace_id,r.campaign_id,r.session_id,r.requester,r.job_id)
+         WHERE (r.workspace_id,r.campaign_id,r.session_id,r.requester,r.operation_id)=($1,$2,$3,$4,$5)
+           AND pwq_job_access($1,$2,$4,$3,j.track)",
+    )
+    .bind(w).bind(c).bind(t).bind(user.id).bind(operation)
+    .fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
+    Ok(Json(receipt))
+}
+
 #[derive(Deserialize)]
 pub(super) struct History {
     #[serde(default)]

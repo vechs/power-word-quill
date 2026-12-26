@@ -67,17 +67,58 @@ def exercise(env, base, other):
     call(member, admin, {k: v for k, v in rights.items() if k != "sessions"}, "PUT", 422)
     assert len(call(ws + "/catalog", device)["sessions"]) == 2
     worker = call(ws + "/workers", admin, dict(name="CPU", capabilities=["whisper"]))["token"]
+    operation = uid()
+    receipt = session + "/job-receipts/" + operation
+    prompt = dict(kind="llm", version=1, prompt="Review the crossing.", operation_id=operation)
+    call(receipt, editor, status=404)
+    call(jobs, editor, dict(prompt, operation_id="00000000-0000-0000-0000-000000000000"), status=400)
+    call(jobs, editor, dict(prompt, version=None), status=400)
+    # A rejected write must roll back its operation slot. Independent
+    # replicas racing on a valid retry should dispatch only one job.
+    call(jobs, editor, dict(prompt, version=2), status=409)
+    with ThreadPoolExecutor(2) as pool:
+        attempts = list(pool.map(lambda host: api(host, jobs, editor, prompt, status=None), [base, other]))
+    assert sorted(attempts) == [200, 409]
+    accepted = api(other, receipt, device)
+    assert accepted == {"id": call(jobs, editor)[0]["id"], "version": 1, "status": "queued"}
+    assert len(call(jobs, editor)) == 1
+    call(receipt, admin, status=404)
+    call(jobs, editor, dict(prompt, prompt="Different text"), status=409)
+    generator = call(ws + "/workers", admin, dict(name="Generator", capabilities=["llm"]))["token"]
+    claimed = api(other, "/worker/claim", generator, method="POST")
+    assert claimed["id"] == accepted["id"] and claimed["prompt"] == prompt["prompt"]
+    call(jobs, editor, prompt, status=409)
+    assert call("/worker/claim", generator, method="POST") is None
+    assert call(receipt, editor) == dict(accepted, status="running")
+    call(jobs + "/" + accepted["id"], editor, method="DELETE", status=204)
+    call(receipt, editor, status=404)
+    api(other, jobs, editor, prompt, status=409)
+    assert not call(jobs, editor)
+    # A different principal can use an identical UUID in the same session.
+    independent = call(jobs, admin, prompt)
+    assert call(receipt, admin) == independent
+    call(receipt, editor, status=404)
+    call(jobs + "/" + independent["id"], admin, method="DELETE", status=204)
+
     job = dict(kind="whisper", track="microphone")
     call(jobs, editor, job)
     lease = call("/worker/claim", worker, method="POST")
     worker_path = "/worker/" + lease["id"] + "/audio"
     lease_header = {"Job-Lease": lease["lease"]}
     assert raw(worker_path, worker, **lease_header)[1] == b"sound"
-    call(jobs, editor, job)
+    recording = next(r for r in call(session + "/audio", editor) if r["track"] == "microphone")
+    request_id = uid()
+    keyed = dict(job, version=1, operation_id=request_id)
+    call(jobs, editor, keyed, status=400)
+    call(jobs, editor, dict(keyed, upload_id=uid()), status=409)
+    accepted = call(jobs, editor, dict(keyed, upload_id=recording["upload_id"]))
+    audio_receipt = session + "/job-receipts/" + request_id
+    assert api(other, audio_receipt, editor) == accepted
 
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda host: api(host, member, admin, rights, "PUT", None), [base, other]))
     assert sorted(results) == [204, 409]
+    api(other, audio_receipt, editor, status=404)
     raw(worker_path, worker, status=401, **lease_header)
     assert call("/worker/claim", worker, method="POST") is None
     assert not call(jobs, editor)

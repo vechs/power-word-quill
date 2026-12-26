@@ -65,6 +65,10 @@ pub(crate) fn routes() -> Router<AppState> {
             get(jobs::list).post(jobs::queue),
         )
         .route(
+            "/workspaces/{wid}/sessions/{cid}/{sid}/job-receipts/{operation}",
+            get(jobs::receipt),
+        )
+        .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}/jobs/{id}",
             get(jobs::details).delete(jobs::cancel),
         )

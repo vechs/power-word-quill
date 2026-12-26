@@ -212,6 +212,16 @@ PWQ requires a match to cover more than half of each time span. It skips ambiguo
 
 `GET` on the jobs route lists the requesting user's 25 most recent jobs. An LLM receives only the supplied prompt, up to 128 KiB. The `result` text limit is 512 KiB. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
 
+### Recover a submission across replicas
+
+After upgrading all replicas, give each new job a fresh random UUID in `operation_id` along with the current integer `version`. Speech requests must also supply the recording’s `upload_id`. Keep the operation ID until you confirm receipt. Existing callers that omit it still create a new job with every successful POST.
+
+When a response is lost, read `GET job-receipts/{operation_id}` relative to the same session. The response contains only the job’s `id`, `version` and current `status`. This works for the original account with current permissions, even on a different replica or when the job has left the recent list. A 404 can mean pending, inaccessible, removed or unknown. It does not prove the server never received the job.
+
+A repeated operation for that account and session cannot enqueue twice. Reusing a reserved ID returns 409 even if the payload differs or the original job has been removed. Recheck the receipt instead of generating another ID. Failed transactions release their reservation. The database keeps an identifier for spent operations for the lifetime of the session row, without any prompt or prompt digest. Removing the job clears the receipt’s job pointer. Use a new ID only when intentionally starting separate work.
+
+### Review job results
+
 The server library uses `GET jobs?summary=true` to omit result bodies from the job list. Request `GET jobs/{job-id}?result=true` for one completed job’s text, ID, version, track and upload ID. Both requests check the requesting account and its current permissions. The default list still includes `result` for existing clients.
 
 Only the summary adds optional `queue_state` hints. Values are `scheduled` before eligibility, `waiting` after two eligible minutes and `expired` for an overdue lease. When present, `check_after_ms` is a relative delay from the database clock to the next expected change. These values are advisory. Refresh current status and permissions before acting.
