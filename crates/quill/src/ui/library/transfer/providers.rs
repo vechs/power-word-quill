@@ -67,15 +67,51 @@ impl Endpoint {
     }
 }
 
+// Serde's derived structs also accept positional arrays. Only named JSON
+// fields may identify a provider article or a world for a reviewed update.
+struct Object<T>(T);
+
+impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Object<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        struct Fields<T>(std::marker::PhantomData<T>);
+        impl<'de, T: serde::Deserialize<'de>> serde::de::Visitor<'de> for Fields<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> Result<Self::Value, M::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+
+        de.deserialize_map(Fields(std::marker::PhantomData))
+    }
+}
+
+// Missing optional fields are normal for a compact export. An explicit
+// null must not turn a malformed identity into a world-less article.
+fn present<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(de).map(Some)
+}
+
 // Boromir ArticleGenericExtended (granularity 1 or higher). Explicitly
 // ignore all other fields, including authors, secrets and subscriber groups.
 #[derive(serde::Deserialize)]
 struct Article {
+    #[serde(default, deserialize_with = "present")]
     success: Option<bool>,
     id: Uuid,
     title: String,
     content: String,
-    world: Option<World>,
+    #[serde(default, deserialize_with = "present")]
+    world: Option<Object<World>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -90,13 +126,14 @@ fn read_article(path: &Path, file: fs::File, kind: Kind) -> Option<Material> {
     if bytes.len() > LIMIT as usize {
         return None;
     }
-    let article: Article = serde_json::from_slice(&bytes).ok()?;
+    let input = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    let Object(article): Object<Article> = serde_json::from_slice(input).ok()?;
     if article.success == Some(false)
         || article.id.is_nil()
         || article
             .world
             .as_ref()
-            .is_some_and(|world| world.id.is_nil())
+            .is_some_and(|Object(world)| world.id.is_nil())
         || article.title.contains(char::is_control)
         || article.content.contains('\0')
     {
@@ -105,7 +142,7 @@ fn read_article(path: &Path, file: fs::File, kind: Kind) -> Option<Material> {
     // A foreign ID on its own can never select a local update target.
     let origin = json!([
         path.to_str()?,
-        article.world.map(|world| world.id),
+        article.world.map(|Object(world)| world.id),
         article.id
     ]);
     let mut item = Material::new(kind, article.title.trim().to_owned(), article.content);
@@ -156,6 +193,27 @@ mod tests {
             fs::write(&file, bad)?;
             assert!(LegendKeeper.read_file(&file, Kind::Knowledge).is_none());
             assert!(Obsidian.read_file(&file, Kind::Knowledge).is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn article_ids_require_named_objects_and_unique_fields() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("Pier.json");
+        let id = Uuid::new_v4();
+        for bad in [
+            json!([true, id, "Pier", "Dock", null]).to_string(),
+            json!({"id": id, "title": "Pier", "content": "Dock", "world": null}).to_string(),
+            json!({"id": id, "title": "Pier", "content": "Dock", "success": null}).to_string(),
+            json!({"id": id, "title": "Pier", "content": "Dock", "world": [id]}).to_string(),
+            format!(r#"{{"id":"{id}","id":"{id}","title":"Pier","content":"Dock"}}"#),
+            format!(
+                r#"{{"id":"{id}","title":"Pier","content":"Dock","world":{{"id":"{id}","id":"{id}"}}}}"#
+            ),
+        ] {
+            fs::write(&file, bad)?;
+            assert!(WorldAnvil.read_file(&file, Kind::Knowledge).is_none());
         }
         Ok(())
     }

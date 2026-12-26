@@ -266,14 +266,17 @@ fn provider_batches_use_the_same_origins_as_single_files_and_never_follow_links(
     fs::create_dir(&root)?;
     let path = dir.path().join("Notebook.json");
     let body = "Meet [[Actor]] at the pier. ![[Cover.png]]";
-    fs::write(root.join("Beacon.md"), format!("# Pier\n{body}"))?;
+    fs::write(
+        root.join("Beacon.md"),
+        format!("\u{feff}Pier\r\n====\r\n{body}"),
+    )?;
     fs::write(root.join("Actor.md"), "Actor")?;
     fs::write(root.join("Cover.png"), "not an image")?;
     let json = json!({
         "id": Uuid::new_v4(), "title": "Pier", "content": body, "world": {"id": Uuid::new_v4()},
         "secrets": ["ignored"], "cover": "ignored", "tags": "ignored"
     });
-    fs::write(root.join("Beacon.json"), serde_json::to_vec(&json)?)?;
+    fs::write(root.join("Beacon.json"), format!("\u{feff}{json}"))?;
     fs::write(
         root.join("Actor.json"),
         serde_json::to_vec(&json!({
@@ -309,6 +312,7 @@ fn provider_batches_use_the_same_origins_as_single_files_and_never_follow_links(
         }
         assert!(folder.save(ROUTE, &mut book, &path).is_err());
         assert_eq!(folder.save(route, &mut book, &path)?.len(), 2);
+        assert_eq!(book.items[1].title, "Pier");
         assert_eq!(book.items[1].text, body);
         assert!(book.items[1].links.is_empty() && book.items[1].images.is_empty());
         let id = book.items[1].id;

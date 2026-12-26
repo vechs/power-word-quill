@@ -764,24 +764,48 @@ pub(super) fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {
     )
 }
 
+// Only consume an initial, nonempty level-one heading when there is also
+// body text. Preserve code indentation, front matter and subsequent headings.
+fn markdown_heading(body: &str) -> Option<(&str, &str)> {
+    let mut rest = body;
+    let (first, tail) = loop {
+        let (line, next) = rest.split_once('\n')?;
+        if !line.trim().is_empty() {
+            break (line.trim_end_matches('\r'), next);
+        }
+        rest = next;
+    };
+    let unindent = |s: &str| {
+        s.len() - s.trim_start_matches(' ').len() <= 3
+            && !s.trim_start_matches(' ').starts_with('\t')
+    };
+    if !unindent(first) {
+        return None;
+    }
+    let (title, tail) = if let Some(title) = first.trim_start_matches(' ').strip_prefix('#') {
+        (title.strip_prefix([' ', '\t'])?.trim(), tail)
+    } else {
+        let (line, tail) = tail.split_once('\n')?;
+        let underline = line.trim();
+        if !unindent(line) || underline.is_empty() || !underline.bytes().all(|b| b == b'=') {
+            return None;
+        }
+        (first.trim(), tail)
+    };
+    let text = tail.trim_start_matches(['\r', '\n']);
+    (!title.is_empty() && !text.trim().is_empty()).then_some((title, text))
+}
+
 pub(super) fn parse_markdown(path: &Path, file: std::fs::File, kind: Kind) -> Option<Material> {
     const LIMIT: u64 = 1024 * 1024;
-    let mut body = String::new();
-    file.take(LIMIT + 1).read_to_string(&mut body).ok()?;
-    if body.len() > LIMIT as usize || body.trim().is_empty() || body.contains('\0') {
+    let mut raw = String::new();
+    file.take(LIMIT + 1).read_to_string(&mut raw).ok()?;
+    let body = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    if raw.len() > LIMIT as usize || body.trim().is_empty() || body.contains('\0') {
         return None;
     }
     let name = path.file_stem()?.to_str()?;
-    let (title, text) = body
-        .split_once('\n')
-        .and_then(|(h, b)| {
-            Some((
-                h.strip_prefix("# ")?.trim(),
-                b.trim_start_matches(['\r', '\n']),
-            ))
-        })
-        .filter(|(h, b)| !h.is_empty() && !b.trim().is_empty())
-        .unwrap_or((name, &body));
+    let (title, text) = markdown_heading(body).unwrap_or((name, body));
     if title.len() > 240 || title.contains(char::is_control) || title.trim().is_empty() {
         return None;
     }
@@ -846,6 +870,39 @@ mod tests {
         );
         target.author = shared.author;
         assert!(!note.private_backlink_to(&target));
+    }
+
+    #[test]
+    fn page_titles_tolerate_boms_and_wraps_but_never_absorb_code_or_front_matter()
+    -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("Export.md");
+        for source in [
+            "\u{feff}\r\n   #\tPier\r\n\r\n    Keep indent",
+            " \nPier\r\n===\r\n\r\n    Keep indent",
+            "# Pier\n\n    Keep indent",
+        ] {
+            std::fs::write(&file, source)?;
+            let item = read_markdown(&file, Kind::Knowledge).expect("page");
+            assert_eq!(item.title, "Pier");
+            assert_eq!(item.text, "    Keep indent");
+        }
+        for source in [
+            "    # Code\nBody",
+            "\t# Code\nBody",
+            "---\ntitle: metadata\n---\n# Page\nBody",
+            "## Section\nBody",
+            "No body\n====\n",
+            "# Lone title\n",
+        ] {
+            std::fs::write(&file, source)?;
+            let item = read_markdown(&file, Kind::Knowledge).expect("page");
+            assert_eq!(item.title, "Export");
+            assert_eq!(item.text, source.trim_end());
+        }
+        std::fs::write(&file, "\u{feff}\n")?;
+        assert!(read_markdown(&file, Kind::Knowledge).is_none());
+        Ok(())
     }
 
     #[test]
