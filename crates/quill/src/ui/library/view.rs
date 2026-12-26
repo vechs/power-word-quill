@@ -860,6 +860,9 @@ impl Desktop {
                                 }
                             })),
                         )
+                        .when(!online, |r| {
+                            r.child(self.suggested_material_links(edit, cx))
+                        })
                         .when(item.line.is_some(), |r| {
                             r.child(button("remove-cite", tr("Remove source")).on_click(
                                 cx.listener(|app, _, _, cx| {

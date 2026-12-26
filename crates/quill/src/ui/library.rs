@@ -31,6 +31,8 @@ struct Editor {
     _changes: [Subscription; 4],
     dirty: bool,
     timer: Option<Task<()>>,
+    suggestions: Option<Vec<Uuid>>,
+    link_scan: Option<Task<()>>,
     source_page: Option<usize>,
     source_tab: sources::Tab,
     search: Field,
@@ -279,8 +281,15 @@ impl Desktop {
             .iter()
             .map(|s| notebook::secret_field(s.id, &s.text, cx))
             .collect();
-        let changes = [&title, &body, &date, &tags]
-            .map(|f| cx.subscribe(f, |app, _, _: &TextChanged, cx| app.material_changed(cx)));
+        let changes = [&title, &body, &date, &tags].map(|f| {
+            cx.subscribe(f, |app, _, _: &TextChanged, cx| {
+                if let Some(edit) = &mut app.materials.edit {
+                    edit.link_scan = None;
+                    edit.suggestions = None;
+                }
+                app.material_changed(cx);
+            })
+        });
         self.materials.edit = Some(Editor {
             item,
             title,
@@ -295,6 +304,8 @@ impl Desktop {
             _changes: changes,
             dirty: false,
             timer: None,
+            suggestions: None,
+            link_scan: None,
             source_page: None,
         });
         self.materials.share = None;

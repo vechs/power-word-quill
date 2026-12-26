@@ -1520,5 +1520,7 @@
   "Speaker and actor names are included. Check the dialogue for secrets.": "Speaker and actor names are included. Check the dialogue for secrets.",
   "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "Edit this copy only. Search filters do not apply. No audio, history, notes or events.",
   "The transcript changed. Review the copy again.": "The transcript changed. Review the copy again.",
-  "The copy is empty.": "The copy is empty."
+  "The copy is empty.": "The copy is empty.",
+  "Find links": "Find links",
+  "No new links found": "No new links found"
 }

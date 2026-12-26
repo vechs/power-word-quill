@@ -1520,5 +1520,7 @@
   "Speaker and actor names are included. Check the dialogue for secrets.": "Les noms des intervenants et des personnages sont inclus. Vérifiez si le dialogue contient des secrets.",
   "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "Seule cette copie sera modifiée. Les filtres de recherche sont ignorés. Sans audio, historique, notes ni événements.",
   "The transcript changed. Review the copy again.": "La transcription a changé. Vérifiez à nouveau la copie.",
-  "The copy is empty.": "La copie est vide."
+  "The copy is empty.": "La copie est vide.",
+  "Find links": "Trouver des liens",
+  "No new links found": "Aucun nouveau lien trouvé"
 }

@@ -1520,5 +1520,7 @@
   "Speaker and actor names are included. Check the dialogue for secrets.": "包含说话人和角色姓名。请检查对话中是否有秘密。",
   "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "仅编辑此副本。不应用搜索筛选条件。不包含音频、历史、笔记或事件。",
   "The transcript changed. Review the copy again.": "转录已更改。请重新检查副本。",
-  "The copy is empty.": "副本为空。"
+  "The copy is empty.": "副本为空。",
+  "Find links": "查找链接",
+  "No new links found": "未找到新链接"
 }

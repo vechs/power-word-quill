@@ -1520,5 +1520,7 @@
   "Speaker and actor names are included. Check the dialogue for secrets.": "화자와 캐릭터 이름이 포함됩니다. 대화에 비밀이 있는지 확인하세요.",
   "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "이 사본만 편집합니다. 검색 필터가 적용되지 않습니다. 오디오, 기록, 노트, 이벤트는 제외됩니다.",
   "The transcript changed. Review the copy again.": "녹취록이 변경되었습니다. 사본을 다시 검토하세요.",
-  "The copy is empty.": "사본이 비어 있습니다."
+  "The copy is empty.": "사본이 비어 있습니다.",
+  "Find links": "링크 찾기",
+  "No new links found": "새 링크가 없습니다"
 }

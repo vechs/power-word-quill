@@ -22,6 +22,10 @@ For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and play
 
 Offline discussions stay on the phone. Local Sync does not mirror the desktop's private journal. When connected to [PWQ Server](../server/readers.md#android), open **Show server entries** from the private entry and select the published copy to comment, reply or react. If no copy exists, review the audience under **Share** before publishing one. Earlier phone discussions remain private and read-only while connected. Export important private entries before uninstalling or clearing app storage.
 
+## Find related entries on desktop
+
+In a private Notebook or Knowledge draft, click the chain icon **Find links** beside **Link sources**. PWQ checks the body locally against saved titles in this campaign. Pick any suggested title to link it, or use × on a link to remove it before saving. Your wording stays intact. An exact title or `[[Title|label]]` works. Use **Link sources** to choose between duplicate titles. The scan skips secret blocks and server copies.
+
 ## Start a campaign journal
 
 Open **Knowledge**. The same top bar lets you switch between **Journal**, **Board**, **Graph**, **Timeline** and **Transfer**. **Search campaign** keeps your query as you switch views. Clear it to see the full collection again.

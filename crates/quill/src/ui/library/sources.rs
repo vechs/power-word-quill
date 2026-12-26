@@ -300,6 +300,95 @@ impl Desktop {
         }
     }
 
+    fn scan_material_links(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = &mut self.materials.edit else {
+            return;
+        };
+        if edit.item.author.is_some() {
+            return;
+        }
+        let id = edit.item.id;
+        let body = edit.body.read(cx).as_str().to_owned();
+        let links = edit.item.links.clone();
+        let titles: Vec<_> = self
+            .materials
+            .book
+            .items
+            .iter()
+            .filter(|m| m.author.is_none())
+            .map(|m| (m.title.clone(), m.id))
+            .collect();
+        edit.suggestions = None;
+        edit.link_scan = Some(cx.spawn(async move |this, cx| {
+            let suggestions = cx
+                .background_executor()
+                .spawn(async move {
+                    let entries: Vec<_> =
+                        titles.iter().map(|(s, key)| (s.as_str(), *key)).collect();
+                    quill_sync::knowledge::suggested_links(&body, &entries, id, &links)
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if let Some(current) = &mut app.materials.edit
+                    && current.item.id == id
+                    && current.item.author.is_none()
+                {
+                    current.suggestions = Some(suggestions);
+                    current.link_scan = None;
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn suggested_material_links(&self, edit: &Editor, cx: &Context<Self>) -> Div {
+        let mut line = row().child(
+            tool_button("find-private-links", "link.svg", tr("Find links"))
+                .on_click(cx.listener(|app, _, _, cx| app.scan_material_links(cx))),
+        );
+        let Some(suggestions) = &edit.suggestions else {
+            return if edit.link_scan.is_some() {
+                line.child(label(tr("Searching…")))
+            } else {
+                line
+            };
+        };
+        let mut count = 0usize;
+        for &id in suggestions {
+            if edit.item.links.contains(&id) {
+                continue;
+            }
+            let Some(entry) = self.materials.find((false, id)) else {
+                continue;
+            };
+            line = line.child(
+                button(("suggested-link", count), format!("+ {}", entry.title))
+                    .truncate()
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(e) = &mut app.materials.edit
+                            && e.item.author.is_none()
+                            && e.item.id != id
+                            && e.suggestions.as_ref().is_some_and(|ids| ids.contains(&id))
+                            && !e.item.links.contains(&id)
+                        {
+                            e.item.links.push(id);
+                            app.material_changed(cx);
+                        }
+                    })),
+            );
+            count += 1;
+            if count == 12 {
+                break;
+            }
+        }
+        if count == 0 {
+            line.child(label(tr("No new links found")))
+        } else {
+            line
+        }
+    }
+
     pub(super) fn material_links(
         &self,
         item: &Material,

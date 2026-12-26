@@ -157,6 +157,33 @@ pub fn preview_text(body: &str, limit: usize) -> String {
     }
 }
 
+/// Suggest unlinked titles in reading order. The caller supplies only private
+/// records in the open campaign. Resolve the longest names and ambiguity before
+/// excluding existing links, so "North Pier" never suggests "Pier" by mistake.
+pub fn suggested_links<K: Copy + Ord>(
+    text: &str,
+    entries: &[(&str, K)],
+    current: K,
+    linked: &[K],
+) -> Vec<K> {
+    let mut candidates: Vec<_> = entries
+        .iter()
+        .copied()
+        .filter(|(title, _)| !title.trim().is_empty() && text.contains(title))
+        .collect();
+    if candidates.is_empty() {
+        return vec![];
+    }
+    candidates.sort_unstable_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    let mut seen = std::collections::BTreeSet::from_iter(linked.iter().copied());
+    seen.insert(current);
+    inline_links(text, &candidates)
+        .1
+        .into_iter()
+        .filter_map(|(_, key)| seen.insert(key).then_some(key))
+        .collect()
+}
+
 /// Resolve ordinary mentions and wiki aliases against the explicitly linked titles.
 /// Pass longest titles first. Ambiguous names stay inert. Output ranges index the
 /// rendered UTF-8 text, never the source Markdown.
@@ -226,6 +253,26 @@ pub fn inline_links<K: Copy>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggestions_respect_boundaries_aliases_duplicates_and_existing_links() {
+        let titles = [
+            ("Pier", 1),
+            ("North Pier", 2),
+            ("Bell", 3),
+            ("Bell", 4),
+            ("Quay", 5),
+            ("灯台", 6),
+            ("Beacon", 7),
+        ];
+        let body =
+            "Pierce at North Pier. Bell. [[Bell|Beacon]] [[灯台|Tower]] Quay and Beacon, 灯台.";
+        assert_eq!(suggested_links(body, &titles, 5, &[2]), [6, 7]);
+        assert_eq!(
+            suggested_links("North Pier, Pier. North Pier", &titles, 8, &[]),
+            [2, 1]
+        );
+    }
 
     #[test]
     fn status_order_and_wire_values_match_existing_records() {

@@ -1520,5 +1520,7 @@
   "Speaker and actor names are included. Check the dialogue for secrets.": "話者名とキャラクター名が含まれます。会話に秘密が含まれていないか確認してください。",
   "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "このコピーだけを編集します。検索条件は適用されません。音声、履歴、メモ、イベントは含まれません。",
   "The transcript changed. Review the copy again.": "文字起こしが変更されました。コピーをもう一度確認してください。",
-  "The copy is empty.": "コピーが空です。"
+  "The copy is empty.": "コピーが空です。",
+  "Find links": "リンクを探す",
+  "No new links found": "新しいリンクはありません"
 }
