@@ -334,15 +334,16 @@ impl Reader {
 
     fn button(
         id: &'static str,
-        title: &'static str,
+        title: impl Into<gpui::SharedString>,
         primary: bool,
         cx: &Context<Self>,
         action: impl Fn(&mut Self) + 'static,
     ) -> impl IntoElement {
+        let title = title.into();
         div()
             .id(id)
             .role(Role::Button)
-            .aria_label(title)
+            .aria_label(title.clone())
             .flex()
             .flex_none()
             .items_center()

@@ -170,6 +170,44 @@ impl Reader {
             )))
     }
 
+    pub(super) fn swatches(
+        &self,
+        mut sheet: Div,
+        current: u8,
+        cx: &Context<Self>,
+        choose: fn(&mut Self, u8),
+    ) -> Div {
+        for row in 0..2 {
+            sheet = sheet.child(div().flex().gap_1().children((1..=5).map(|col| {
+                let number = row * 5 + col;
+                let c = self.prefs.colour(number);
+                let light = ((c >> 16) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) > 128000;
+                div()
+                    .id(("swatch", usize::from(number)))
+                    .role(Role::Button)
+                    .aria_label(format!("Sticky note colour {number}"))
+                    .aria_selected(number == current)
+                    .flex_1()
+                    .h(px(48.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgb(c))
+                    .rounded_md()
+                    .text_color(rgb(if light { 0 } else { 0xffffff }))
+                    .when(number == current, |d| {
+                        d.border_2().border_color(rgb(INK)).child("✓")
+                    })
+                    .when(self.prefs.vision != 0, |d| d.child(number.to_string()))
+                    .on_click(cx.listener(move |reader, _, _, cx| {
+                        choose(reader, number);
+                        cx.notify();
+                    }))
+            })));
+        }
+        sheet
+    }
+
     fn choose(&mut self, number: u8) {
         if let Some(Dialog::Colour(id)) = self.dialog.take()
             && let Some(client) = &self.client
@@ -207,34 +245,32 @@ impl Reader {
                 sheet = sheet
                     .child(title("Sticky note colour"))
                     .child(label("Saved on this device"));
-                for row in 0..2 {
-                    sheet = sheet.child(div().flex().gap_1().children((1..=5).map(|col| {
-                        let number = row * 5 + col;
-                        let c = self.prefs.colour(number);
-                        let light =
-                            ((c >> 16) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) > 128000;
-                        div()
-                            .id(("swatch", usize::from(number)))
-                            .role(Role::Button)
-                            .aria_label(format!("Sticky note colour {number}"))
-                            .aria_selected(number == current)
-                            .flex_1()
-                            .h(px(48.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(rgb(c))
-                            .rounded_md()
-                            .text_color(rgb(if light { 0 } else { 0xffffff }))
-                            .when(number == current, |d| {
-                                d.border_2().border_color(rgb(INK)).child("✓")
-                            })
-                            .when(self.prefs.vision != 0, |d| d.child(number.to_string()))
-                            .on_click(cx.listener(move |reader, _, _, cx| {
-                                reader.choose(number);
-                                cx.notify();
-                            }))
-                    })));
+                sheet = self.swatches(sheet, current, cx, Self::choose);
+                if let Some(draft) = self.state.highlight_correction(id) {
+                    let colour = draft.colour().unwrap_or_default();
+                    let choice = if colour == 0 {
+                        tr("Theme quill").to_owned()
+                    } else {
+                        colour.to_string()
+                    };
+                    let target = id.clone();
+                    sheet = sheet
+                        .child(label(format!(
+                            "{} · {} {choice}",
+                            tr("Server copy"),
+                            tr("Colour")
+                        )))
+                        .child(Self::button(
+                            "edit-server-note",
+                            format!("{} · {}", tr("Edit entry"), tr("Server copy")),
+                            false,
+                            cx,
+                            move |s| {
+                                if let Some(draft) = s.state.highlight_correction(&target) {
+                                    s.open_correction(draft, None);
+                                }
+                            },
+                        ));
                 }
                 sheet = sheet.child(Self::button(
                     "theme",

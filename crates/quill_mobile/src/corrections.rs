@@ -27,6 +27,7 @@ enum Field {
 
 pub(super) struct Editor {
     draft: Correction,
+    index: Option<usize>,
     pending: Option<(u64, Field)>,
     reply: Option<Receiver<CorrectionOutcome>>,
     outcome: Option<CorrectionOutcome>,
@@ -38,7 +39,14 @@ impl Editor {
         match field {
             Field::Speaker => (tr("Speaker"), &self.draft.speaker),
             Field::Actor => (tr("Actor"), &self.draft.actor),
-            Field::Text => (tr("Text"), &self.draft.text),
+            Field::Text => (
+                tr(if self.draft.colour().is_some() {
+                    "Highlight note"
+                } else {
+                    "Text"
+                }),
+                &self.draft.text,
+            ),
         }
     }
 
@@ -76,6 +84,23 @@ impl Editor {
 }
 
 impl Reader {
+    pub(super) fn open_correction(&mut self, draft: Correction, index: Option<usize>) {
+        self.dialog = Some(Dialog::Correction(Box::new(Editor {
+            draft,
+            index,
+            pending: None,
+            reply: None,
+            outcome: None,
+            discard: false,
+        })));
+    }
+
+    fn set_server_swatch(&mut self, colour: u8) {
+        if let Some(Dialog::Correction(editor)) = &mut self.dialog {
+            editor.draft.set_colour(colour);
+        }
+    }
+
     pub(super) fn edit_pencil(
         index: usize,
         entries: &Arc<Vec<Line>>,
@@ -101,13 +126,7 @@ impl Reader {
                         && Arc::ptr_eq(&snapshot, &reader.state.lines)
                         && let Some(draft) = reader.state.correction(index)
                     {
-                        reader.dialog = Some(Dialog::Correction(Box::new(Editor {
-                            draft,
-                            pending: None,
-                            reply: None,
-                            outcome: None,
-                            discard: false,
-                        })));
+                        reader.open_correction(draft, Some(index));
                         cx.notify();
                     }
                 })
@@ -170,7 +189,11 @@ impl Reader {
                 ));
         }
         sheet = sheet
-            .child(title(tr("Edit entry")))
+            .child(title(tr(if edit.draft.colour().is_some() {
+                "Highlight"
+            } else {
+                "Edit entry"
+            })))
             .child(label(tr("Private draft")));
         if edit.reply.is_some() {
             return sheet.child(tr("Saving…"));
@@ -189,6 +212,9 @@ impl Reader {
             .into_iter()
             .enumerate()
         {
+            if edit.draft.colour().is_some() && field != Field::Text {
+                continue;
+            }
             let (name, value) = edit.value(field);
             let display = if field == Field::Actor && value.is_empty() {
                 tr("No actor")
@@ -213,19 +239,57 @@ impl Reader {
                     })),
             );
         }
-        sheet = sheet.child(label(tr("Classification"))).child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .children(TAGS.iter().map(|&(value, name)| {
-                    Self::button(value, tr(name), edit.draft.tag == value, cx, move |s| {
-                        if let Some(Dialog::Correction(edit)) = &mut s.dialog {
-                            edit.draft.tag = value.to_owned();
+        if let Some(colour) = edit.draft.colour() {
+            sheet = self
+                .swatches(
+                    sheet.child(label(tr("Highlight colour"))),
+                    colour,
+                    cx,
+                    Self::set_server_swatch,
+                )
+                .child(Self::button(
+                    "reset-server-swatch",
+                    tr("Theme quill"),
+                    colour == 0,
+                    cx,
+                    |s| s.set_server_swatch(0),
+                ));
+        } else {
+            sheet = sheet.child(label(tr("Classification"))).child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(TAGS.iter().map(|&(value, name)| {
+                        Self::button(value, tr(name), edit.draft.tag == value, cx, move |s| {
+                            if let Some(Dialog::Correction(edit)) = &mut s.dialog {
+                                edit.draft.tag = value.to_owned();
+                            }
+                        })
+                    })),
+            );
+            if current
+                && !edit.draft.changed(&self.state)
+                && let Some(index) = edit.index
+            {
+                sheet = sheet.child(Self::button(
+                    "new-server-highlight",
+                    format!("+ {}", tr("Highlight")),
+                    false,
+                    cx,
+                    move |s| {
+                        if let Some(Dialog::Correction(edit)) = &s.dialog
+                            && edit.index == Some(index)
+                            && edit.draft.current(&s.state)
+                            && !edit.draft.changed(&s.state)
+                            && let Some(draft) = s.state.new_highlight(index)
+                        {
+                            s.open_correction(draft, None);
                         }
-                    })
-                })),
-        );
+                    },
+                ));
+            }
+        }
         if current && edit.draft.valid() && edit.draft.changed(&self.state) {
             sheet = sheet.child(Self::button(
                 "send-edit",

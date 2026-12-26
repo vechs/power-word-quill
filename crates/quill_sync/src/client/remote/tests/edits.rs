@@ -55,19 +55,25 @@ fn campaign_overrides_take_priority_and_live_sessions_are_read_only() {
 
 #[test]
 fn drafts_are_private_until_save_and_never_rebase_or_edit_foundry_events() {
-    save_result("409 Conflict", CorrectionOutcome::Conflict);
-    save_result("403 Forbidden", CorrectionOutcome::Denied);
-    save_result("200 OK", CorrectionOutcome::Saved);
+    save_result("409 Conflict", CorrectionOutcome::Conflict, false);
+    save_result("403 Forbidden", CorrectionOutcome::Denied, false);
+    save_result("200 OK", CorrectionOutcome::Saved, false);
 }
 
-fn save_result(status: &'static str, expected: CorrectionOutcome) {
+#[test]
+fn changing_a_highlight_preserves_ranges_and_other_notes_ignoring_private_overrides() {
+    save_result("200 OK", CorrectionOutcome::Saved, true);
+    save_result("409 Conflict", CorrectionOutcome::Conflict, true);
+}
+
+fn save_result(status: &'static str, expected: CorrectionOutcome, highlight: bool) {
     let dir = tempfile::tempdir().expect("cache");
     let mut server = Remote::restore(dir.path(), &[42; 32]).expect("reader");
     let (base, listener, config) = test_https(&mut server);
     let fixture = thread::spawn(move || {
         let session = format!("/api/v1/workspaces/{W}/sessions/{C}/{S}");
         let response = json!({"campaign_id":C,"id":S,"version":4,"lines":[
-            {"id":L,"time":"10:31","speaker":"A","text":"First","actor":"Merchant","tag":"ic","notes":[{"text":"Local override","colour":3,"id":W}]},
+            {"id":L,"time":"10:31","speaker":"A","text":"First","actor":"Merchant","tag":"ic","notes":[{"text":"First","colour":3,"id":W,"start":0,"end":5},{"text":"Second","colour":6,"id":C}]},
             {"id":C,"time":"10:32","speaker":"A","text":"Roll","tag":"ic","foundry":true,"notes":[]},
             {"id":S,"time":"10:33","speaker":"A","text":"Check","tag":"ic","source":"Foundry","notes":[]}
         ]});
@@ -110,10 +116,17 @@ fn save_result(status: &'static str, expected: CorrectionOutcome) {
                 let edit: Value = serde_json::from_slice(&body).expect("JSON");
                 assert_eq!(edit["base"], 4);
                 assert!(uuid(edit["operation_id"].as_str().expect("operation")));
-                assert_eq!(
-                    edit["changes"],
-                    json!([{"id":L,"speaker":"B","actor":null,"tag":"rules","text":"Revised"}])
-                );
+                if highlight {
+                    assert_eq!(
+                        edit["changes"],
+                        json!([{"id":L,"notes":[{"text":"Revised","colour":8,"id":W,"start":0,"end":5},{"text":"Second","colour":6,"id":C}]}])
+                    );
+                } else {
+                    assert_eq!(
+                        edit["changes"],
+                        json!([{"id":L,"speaker":"B","actor":null,"tag":"rules","text":"Revised"}])
+                    );
+                }
             }
             let data = data.to_string();
             write!(
@@ -136,10 +149,32 @@ fn save_result(status: &'static str, expected: CorrectionOutcome) {
         actions,
         state: Arc::clone(&server.reader.output),
     };
+    server
+        .reader
+        .action(Action::Colour(W.into(), 7))
+        .expect("local");
+    server
+        .reader
+        .action(Action::Colour(C.into(), 9))
+        .expect("other local");
+    server.reader.publish();
     let state = client.state();
+    assert_eq!(state.lines[0].notes[0].colour, 7);
+    let added = state.new_highlight(0).expect("whole line");
+    assert!(added.changed(&state) && added.valid());
+    assert!(state.new_highlight(1).is_none());
+    assert_eq!(added.colour(), Some(0));
     assert!(state.correction(1).is_none() && state.correction(2).is_none());
-    let mut draft = state.correction(0).expect("speech");
-    assert!(!draft.changed(&state));
+    let mut draft = if highlight {
+        let mut draft = state.highlight_correction(W).expect("note");
+        assert_eq!(draft.colour(), Some(3));
+        assert!(!draft.changed(&state));
+        draft.set_colour(8);
+        draft
+    } else {
+        state.correction(0).expect("speech")
+    };
+    assert_eq!(draft.changed(&state), highlight);
     draft.text = "Revised".into();
     draft.speaker = "B".into();
     draft.actor.clear();

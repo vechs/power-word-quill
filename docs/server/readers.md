@@ -25,6 +25,10 @@ Audio streams on demand. The player closes when you leave the app. A replaced tr
 
 ### Knowledge and offline access
 
+To add a highlight to an entire speech line, open the pencil and choose **+ Highlight** before changing the line. Tap the note to change its text, pick a numbered swatch or the theme and choose **Save to server**. To edit an existing highlight, hold it and choose **Edit entry · Server copy**. Both actions require edit access to a completed, connected session.
+
+The first colour grid always changes this phone only, even offline. Once reconnected, hold the highlight to compare your colour with the current server copy. Choose **Use server colour** to discard your override or open the server copy and explicitly select and save a colour there. Saving to the server leaves phone overrides intact. A stale version cannot overwrite newer edits. Reopen the latest highlight to reconcile changes.
+
 Open **Knowledge** in a server campaign to read the notes and claims shared with you. Tap a reaction, add a comment or reply to a comment if your role permits. Shared discussions require a connection. When access or a version changes, reopen the entry before trying again.
 
 Open a shared Notebook note or handout to see the secret blocks available to you. As the author with the server GM role, choose **Reveal** or **Hide** on a block and confirm the change. Revealing a block makes it visible to readers of that document. Hiding it again cannot retract anything a reader has already seen. Android keeps these blocks out of private copies, link suggestions, search and exports. Create or edit the blocks on desktop.
