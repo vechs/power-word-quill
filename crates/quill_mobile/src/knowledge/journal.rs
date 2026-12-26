@@ -41,7 +41,7 @@ fn clear_selection(r: &mut Reader) {
 impl Reader {
     pub(super) fn journal(&self, cx: &Context<Self>) -> Div {
         if let Some(entry) = self.selected_entry() {
-            if self.knowledge.sharing && !entry.shared {
+            if self.knowledge.sharing {
                 return self.share_panel(entry, cx);
             }
             return self.journal_detail(entry, cx);
@@ -239,6 +239,22 @@ impl Reader {
                     r.set_tab(Tab::Transfer)
                 }))
             });
+        if entry.shared
+            && self.visible_campaign()
+            && !server.busy
+            && let Some(id) = entry.id.strip_prefix("shared:")
+            && server.can_update(id, entry.version)
+        {
+            let id = id.to_owned();
+            let version = entry.version;
+            toolbar = toolbar.child(action(
+                "update-publication",
+                tr("Edit entry"),
+                true,
+                cx,
+                move |r| r.begin_update(&id, version),
+            ));
+        }
         if !entry.shared && same_campaign && server.writable {
             toolbar = toolbar.child(action("journal-share", "Share", true, cx, |r| {
                 r.knowledge.sharing = true;

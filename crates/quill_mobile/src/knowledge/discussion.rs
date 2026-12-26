@@ -387,16 +387,60 @@ impl Reader {
         body
     }
 
+    pub(super) fn begin_update(&mut self, id: &str, version: u64) {
+        let s = &self.state.shared;
+        if !self.visible_campaign()
+            || s.busy
+            || !s.can_update(id, version)
+            || self.selected_entry().is_none_or(|e| {
+                !e.shared || e.id.strip_prefix("shared:") != Some(id) || e.version != version
+            })
+        {
+            return;
+        }
+        let Some(item) = s.items.iter().find(|i| i.id == id) else {
+            return;
+        };
+        let Some(index) = AUDIENCES.iter().position(|(_, v)| *v == item.visibility) else {
+            return;
+        };
+        let k = &mut self.knowledge;
+        k.secret_confirmation = None;
+        k.sharing = true;
+        k.audience = index;
+        k.recipients = item.recipients.clone();
+        k.update = Some(SharedMaterial {
+            id: id.into(),
+            version,
+            kind: item.kind.clone(),
+            title: item.title.clone(),
+            text: item.text.clone(),
+            has_image: item.has_image,
+            ..Default::default()
+        });
+    }
+
     pub(super) fn share_panel(&self, e: &Entry, cx: &Context<Self>) -> Div {
         let k = &self.knowledge;
         let shared = &self.state.shared;
         let cancel = action("cancel-sharing", "Cancel", false, cx, |r| {
             r.knowledge.sharing = false;
+            r.knowledge.update = None;
+            r.knowledge.input = None;
             r.knowledge.audience = 0;
             r.knowledge.recipients.clear();
         });
         let mut panel = stack().child(title("Review server copy"));
-        if e.shared || !self.visible_campaign() || !shared.writable || shared.busy {
+        if e.shared != k.update.is_some()
+            || k.update.as_ref().is_some_and(|v| {
+                e.id.strip_prefix("shared:") != Some(v.id.as_str())
+                    || e.version != v.version
+                    || !shared.can_update(&v.id, v.version)
+            })
+            || !self.visible_campaign()
+            || !shared.writable
+            || shared.busy
+        {
             return panel
                 .child(label(if shared.busy {
                     "Updating…"
@@ -422,8 +466,10 @@ impl Reader {
                         .filter(|(_, (_, v))| *v != "gm" || shared.role == "gm")
                         .map(|(i, (name, _))| {
                             action(("audience", i), *name, k.audience == i, cx, move |r| {
-                                r.knowledge.audience = i;
-                                r.knowledge.recipients.clear();
+                                if r.knowledge.audience != i {
+                                    r.knowledge.audience = i;
+                                    r.knowledge.recipients.clear();
+                                }
                             })
                         }),
                 ),
@@ -439,12 +485,38 @@ impl Reader {
                         .map(|(i, m)| {
                             let id = m.user_id.clone();
                             let selected = k.recipients.contains(&m.user_id);
-                            action(("recipient", i), m.name.clone(), selected, cx, move |r| {
+                            let name = if shared
+                                .members
+                                .iter()
+                                .any(|other| other.name == m.name && other.user_id != m.user_id)
+                            {
+                                format!(
+                                    "{} · {}",
+                                    m.name,
+                                    m.user_id.get(28..).unwrap_or(&m.user_id)
+                                )
+                            } else {
+                                m.name.clone()
+                            };
+                            action(("recipient", i), name, selected, cx, move |r| {
                                 toggle(&mut r.knowledge.recipients, &id)
                             })
                         }),
                 ),
             );
+        }
+        if k.audience == 2
+            && k.recipients
+                .iter()
+                .any(|id| !shared.members.iter().any(|m| &m.user_id == id))
+        {
+            panel = panel
+                .child(label(
+                    "A recipient is no longer in this campaign. Choose a new list before saving.",
+                ))
+                .child(action("clear-recipients", tr("Clear"), false, cx, |r| {
+                    r.knowledge.recipients.clear()
+                }));
         }
         let note = e.category == "Notebook";
         let mut status = STATUSES
@@ -460,8 +532,28 @@ impl Reader {
         } else {
             format!("{}  ·  {}", e.category, STATUSES[status])
         };
-        panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(e.text.clone()))
-            .child(label("Creates a separate copy. Covers, dates, links, sources, comments and reactions stay on this phone."));
+        if let Some(item) = &k.update {
+            panel=panel.child(label(format!("{} · v{}",tr("Server copy"),item.version)))
+                .child(action("change-title",tr("Title"),false,cx,|r|r.prompt(Input::ServerTitle)))
+                .child(title(&item.title))
+                .child(action("change-body",tr("Text"),false,cx,|r|r.prompt(Input::ServerBody)))
+                .child(item.text.clone())
+                .child(label("Existing links, images, visible secrets and discussion stay with this copy. Review who will have access."));
+            if item.title.trim().is_empty()
+                || item.title.len() > 240
+                || item.text.trim().is_empty()
+                || item.text.len() > 1024 * 1024
+            {
+                return panel
+                    .child(label(
+                        "Enter a title (up to 240 bytes) and body (up to 1 MiB).",
+                    ))
+                    .child(cancel);
+            }
+        } else {
+            panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(e.text.clone()))
+                .child(label("Creates a separate copy. Covers, dates, links, sources, comments and reactions stay on this phone."));
+        }
         let valid = match k.audience {
             0 | 1 => true,
             2 => {
@@ -476,21 +568,25 @@ impl Reader {
         if !valid {
             return panel.child(cancel);
         }
-        let item = SharedMaterial {
+        let mut item = k.update.clone().unwrap_or_else(|| SharedMaterial {
             title: e.title.clone(),
             text: e.text.clone(),
             kind: if note { "note" } else { "knowledge" }.into(),
             category: e.category.clone(),
             status: WIRE[status].into(),
-            visibility: AUDIENCES[k.audience].1.into(),
-            recipients: k.recipients.clone(),
             ..Default::default()
-        };
+        });
+        item.visibility = AUDIENCES[k.audience].1.into();
+        item.recipients = k.recipients.clone();
         let scope = k.scope.clone();
         let id = e.id.clone();
         panel.child(row().child(cancel).child(action(
             "publish-entry",
-            "Share copy",
+            if e.shared {
+                tr("Save to server")
+            } else {
+                tr("Share copy")
+            },
             true,
             cx,
             move |r| {
@@ -502,8 +598,21 @@ impl Reader {
                     && r.knowledge.selected.as_ref() == Some(&id)
                     && let Some(c) = &r.client
                 {
-                    c.share_material(item.clone());
+                    if item.version > 0 {
+                        if !r.state.shared.can_update(&item.id, item.version)
+                            || r.knowledge.update.is_none()
+                        {
+                            return;
+                        }
+                        c.update_material(item.clone());
+                        // Retain the draft on failure while this exact revision remains authorised.
+                        return;
+                    } else {
+                        c.share_material(item.clone());
+                    }
                     r.knowledge.sharing = false;
+                    r.knowledge.update = None;
+                    r.knowledge.input = None;
                     r.knowledge.audience = 0;
                     r.knowledge.recipients.clear();
                 }
@@ -515,6 +624,56 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_published_notes_preserves_the_audience_and_rejects_late_inputs() {
+        let id = Uuid::new_v4().to_string();
+        let user = Uuid::new_v4().to_string();
+        let recipient = Uuid::new_v4().to_string();
+        let item = SharedMaterial {
+            id: id.clone(),
+            title: "Beacon".into(),
+            kind: "note".into(),
+            author: user.clone(),
+            version: 2,
+            visibility: "selected".into(),
+            recipients: vec![recipient.clone()],
+            ..Default::default()
+        };
+        let mut r = Reader::new(Preferences::default());
+        r.remote = true;
+        r.campaign = Some("demo".into());
+        r.page = Page::Knowledge;
+        r.state = Arc::new(ClientState {
+            paired: true,
+            status: Status::Connected,
+            account_id: "demo".into(),
+            shared: Arc::new(SharedMaterials {
+                writable: true,
+                user_id: user,
+                campaign: "demo".into(),
+                items: vec![item.clone()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        r.knowledge.scope = r.scope();
+        r.knowledge.entries.push(Entry::server(&item, "demo"));
+        r.read_entry(format!("shared:{id}"));
+        r.begin_update(&id, 2);
+        assert!(r.knowledge_dirty());
+        assert_eq!(r.knowledge.audience, 2);
+        assert_eq!(r.knowledge.recipients, [recipient]);
+        r.accept_input(Input::ServerTitle, "Dawn".into(), vec![]);
+        assert_eq!(r.knowledge.entries[0].title, "Beacon");
+        assert_eq!(r.knowledge.update.as_ref().expect("draft").title, "Dawn");
+        let old = Arc::clone(&r.state);
+        Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).items[0].version = 3;
+        r.update_knowledge(&old);
+        r.accept_input(Input::ServerBody, "Late".into(), vec![]);
+        assert!(r.knowledge.update.is_none());
+        assert_ne!(r.knowledge.entries[0].text, "Late");
+    }
 
     #[test]
     fn connected_discussions_require_the_reviewed_server_copy_and_revision() {

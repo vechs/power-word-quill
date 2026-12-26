@@ -38,6 +38,9 @@ pub struct SharedMaterial {
     pub session: Option<String>,
     /// Optional published line UUID.
     pub line: Option<String>,
+    /// Revision of the session whose line was cited.
+    #[serde(default)]
+    pub source_version: Option<u64>,
     /// Verified source timestamp.
     pub time: Option<String>,
     /// Indicates a separate handout attachment.
@@ -187,6 +190,7 @@ enum Operation {
     Comment(String, u64, String, Option<String>),
     React(String, u64, String, bool),
     Share(Box<SharedMaterial>),
+    Update(Box<SharedMaterial>),
     Visibility(SecretChange),
 }
 
@@ -235,6 +239,12 @@ impl Client {
         })));
     }
 
+    /// Update only the author’s reviewed server note or handout, pinned to
+    /// its existing version. No automatic fallback to a fresh publication.
+    pub fn update_material(&self, item: SharedMaterial) {
+        self.material_action(None, Operation::Update(Box::new(item)));
+    }
+
     /// Create a reviewed text copy in the watched server campaign. No source
     /// identifiers, private assets, local history or discussions are uploaded.
     pub fn share_material(&self, item: SharedMaterial) {
@@ -268,6 +278,44 @@ impl SharedMaterials {
                 .items
                 .iter()
                 .any(|item| item.id == id && item.version == version)
+    }
+
+    /// Whether the current member can offer edits for this Notebook copy.
+    pub fn can_update(&self, id: &str, version: u64) -> bool {
+        self.writable
+            && uuid(id)
+            && version > 0
+            && uuid(&self.user_id)
+            && self.items.iter().any(|v| {
+                v.id == id
+                    && v.version == version
+                    && v.author == self.user_id
+                    && (v.kind == "note"
+                        || (v.kind == "handout"
+                            && matches!(self.role.as_str(), "gm" | "editor" | "owner")))
+                    && (v.session.is_none() || v.source_version.is_some_and(|v| v > 0))
+            })
+    }
+
+    pub(super) fn revision(&self, item: &SharedMaterial) -> io::Result<Value> {
+        if !self.can_update(&item.id, item.version) {
+            return Err(invalid());
+        }
+        let original = self
+            .items
+            .iter()
+            .find(|v| v.id == item.id && v.kind == item.kind)
+            .ok_or_else(invalid)?;
+        let mut body = self.publication(item)?;
+        body["base"] = json!(item.version);
+        if let Some(session) = &original.session {
+            body["session"] = json!(session);
+            body["line"] = json!(original.line);
+            body["source_version"] = json!(original.source_version);
+        }
+        // Omit tags, relations, secrets and attachments to preserve the
+        // authoritative values even if a field was filtered in the reader.
+        Ok(body)
     }
 
     pub(super) fn publication(&self, item: &SharedMaterial) -> io::Result<Value> {
@@ -501,6 +549,17 @@ impl Account {
                     change.version.checked_add(1).ok_or_else(invalid)?,
                 )?;
                 shared.discussion = None;
+            }
+            Operation::Update(item) => {
+                let body = shared.revision(&item)?;
+                self.put_material(
+                    http,
+                    &format!("{path}/{}", item.id),
+                    &body,
+                    item.version.checked_add(1).ok_or_else(invalid)?,
+                )?;
+                shared.discussion = None;
+                shared.message = Some("Server copy updated.".into());
             }
             Operation::Share(item) => {
                 let body = shared.publication(&item)?;

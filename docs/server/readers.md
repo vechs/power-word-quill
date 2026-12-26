@@ -33,7 +33,9 @@ Open **Knowledge** in a server campaign to read the notes and claims shared with
 
 Open a shared Notebook note or handout to see the secret blocks available to you. As the author with the server GM role, choose **Reveal** or **Hide** on a block and confirm the change. Revealing a block makes it visible to readers of that document. Hiding it again cannot retract anything a reader has already seen. Android keeps these blocks out of private copies, link suggestions, search and exports. Create or edit the blocks on desktop.
 
-Create a private entry and choose **Share** to review its title, text, status and audience. **Only me** is the default. Choose **Share copy** to publish a separate snapshot. Private links, cover, dates, citations and discussion remain on the phone. Text you inserted into the body is included. Further local edits do not update the published copy. See [Knowledge on Android](../guide/knowledge.md#knowledge-on-android).
+Create a private entry and choose **Share** to review its title, text, status and audience. **Only me** is the default. Choose **Share copy** to publish a separate snapshot. Private links, cover, dates, citations and discussion remain on the phone. Text you inserted into the body is included. Further local edits do not update the published copy.
+
+To revise a shared Notebook note or handout you authored, open the **server copy** and choose **Edit entry**. Edit the title, text or audience. Review selected members before tapping **Save to server**. The discussion, source citation, tags, links and existing secret visibility stay with the document. A new audience can read the body, existing discussion and any revealed blocks. Stale versions, missing citations and permission changes can prevent a save. See [Knowledge on Android](../guide/knowledge.md#knowledge-on-android).
 
 While the app is in the foreground it checks the catalogue when the server reports a change. If the proxy cannot forward WebSockets, the reader polls instead. It downloads the open transcript when its version changes. Each response is limited to 64 MiB.
 

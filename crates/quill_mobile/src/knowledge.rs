@@ -140,6 +140,7 @@ pub(super) struct Knowledge {
     offset: usize,
     deleting: bool,
     sharing: bool,
+    update: Option<quill_sync::SharedMaterial>,
     secret_confirmation: Option<quill_sync::SecretChange>,
     audience: usize,
     recipients: Vec<String>,
@@ -201,7 +202,8 @@ impl Reader {
         format!("{mode}/{id}/{c}")
     }
     pub(super) fn knowledge_dirty(&self) -> bool {
-        self.knowledge.draft.is_some() && self.knowledge.scope == self.scope()
+        (self.knowledge.draft.is_some() || self.knowledge.update.is_some())
+            && self.knowledge.scope == self.scope()
     }
     pub(super) fn knowledge_navigation(&mut self, page: Page) {
         if self.page == Page::Knowledge && page != Page::Knowledge {
@@ -264,6 +266,17 @@ impl Reader {
             let s = &self.state.shared;
             let k = &mut self.knowledge;
             k.secret_confirmation = None;
+            if k.update
+                .as_ref()
+                .is_some_and(|item| !s.can_update(&item.id, item.version))
+            {
+                k.update = None;
+                k.input = None;
+                k.sharing = false;
+                if s.message.is_none() {
+                    k.notice = tr("This entry changed. Review the current version.").into();
+                }
+            }
             k.entries.retain(|e| !e.shared);
             if self.campaign.as_ref() == Some(&s.campaign) {
                 k.entries
@@ -338,6 +351,8 @@ impl Reader {
         }
         if k.picking {
             k.picking = false
+        } else if k.update.is_some() {
+            k.notice = "Save your changes or choose Cancel.".into();
         } else if k.deleting || k.sharing {
             k.deleting = false;
             k.sharing = false
@@ -469,26 +484,25 @@ impl Reader {
         let top = stack()
             .px_3()
             .pt_2()
-            .child(
-                row()
-                    .child(title("Knowledge").flex_1())
-                    .when(!editing, |v| {
-                        v.child(action(
-                            "search-journal",
-                            "Search",
-                            !k.query.is_empty(),
-                            cx,
-                            |r| r.prompt(Input::Search),
-                        ))
-                        .child(action(
-                            "new-entry",
-                            "+ New entry",
-                            true,
-                            cx,
-                            |r| r.new_entry("Lore", "Unverified"),
-                        ))
-                    }),
-            )
+            .child(row().child(title("Knowledge").flex_1()).when(
+                !editing && k.update.is_none(),
+                |v| {
+                    v.child(action(
+                        "search-journal",
+                        "Search",
+                        !k.query.is_empty(),
+                        cx,
+                        |r| r.prompt(Input::Search),
+                    ))
+                    .child(action(
+                        "new-entry",
+                        "+ New entry",
+                        true,
+                        cx,
+                        |r| r.new_entry("Lore", "Unverified"),
+                    ))
+                },
+            ))
             .child(
                 label(
                     self.campaign_name()
@@ -497,7 +511,7 @@ impl Reader {
                 )
                 .truncate(),
             )
-            .when(!editing, |v| {
+            .when(!editing && k.update.is_none(), |v| {
                 v.child(
                     row().children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
                         action(("tab", i), name, k.tab == tab, cx, move |r| r.set_tab(tab))

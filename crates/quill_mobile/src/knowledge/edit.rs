@@ -4,6 +4,8 @@ use super::*;
 pub(super) enum Input {
     Search,
     Title,
+    ServerTitle,
+    ServerBody,
     Body,
     Date,
     Cover,
@@ -140,6 +142,14 @@ impl Reader {
         let success = match &op {
             Input::Search => native::edit(token, "Search campaign", &k.query, false),
             Input::SourceQuery => native::edit(token, "Search sources", &k.source_query, false),
+            Input::ServerTitle => k
+                .update
+                .as_ref()
+                .is_some_and(|v| native::edit(token, tr("Title"), &v.title, false)),
+            Input::ServerBody => k
+                .update
+                .as_ref()
+                .is_some_and(|v| native::edit(token, tr("Text"), &v.text, true)),
             Input::Title => d.is_some_and(|v| native::edit(token, "Title", &v.title, false)),
             Input::Body => d.is_some_and(|v| native::edit(token, "Body · Markdown", &v.text, true)),
             Input::Date => {
@@ -176,6 +186,18 @@ impl Reader {
             Input::SourceQuery => {
                 k.source_query = clean.into();
                 k.source_offset = 0;
+            }
+            Input::ServerTitle | Input::ServerBody => {
+                if let Some(item) = &mut k.update
+                    && k.sharing
+                    && self.state.shared.can_update(&item.id, item.version)
+                {
+                    if matches!(op, Input::ServerTitle) {
+                        item.title = clean.into();
+                    } else {
+                        item.text = value;
+                    }
+                }
             }
             Input::Title => {
                 k.suggestions = None;

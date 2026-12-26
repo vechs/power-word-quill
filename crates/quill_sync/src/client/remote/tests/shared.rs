@@ -138,8 +138,23 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
                 Some(json!({"base":4, "revealed":false})),
                 json!({"version":5}),
             ),
+            (member.clone(), None, gm.clone()),
+            (list.clone(), None, hidden.clone()),
+            (
+                format!("{list}/{DOC}"),
+                Some(
+                    json!({"base":5,"title":"Daybreak","text":"Dawn","kind":"note","visibility":"private","recipients":[]}),
+                ),
+                json!({"version":6}),
+            ),
             (member.clone(), None, gm),
-            (list.clone(), None, hidden),
+            (list.clone(), None, {
+                hidden[0]["title"] = json!("Daybreak");
+                hidden[0]["text"] = json!("Dawn");
+                hidden[0]["visibility"] = json!("private");
+                hidden[0]["version"] = json!(6);
+                hidden
+            }),
             // Stale write must only reload the current materials.
             (member, None, members),
             (list, None, json!([])),
@@ -263,6 +278,15 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     client.apply_secret_change(hide);
     run(&mut server);
     assert!(!client.state().shared.items[0].secrets[0].revealed);
+    let mut item = client.state().shared.items[0].clone();
+    item.title = "Daybreak".into();
+    item.text = "Dawn".into();
+    item.visibility = "private".into();
+    assert!(other.shared.revision(&item).is_err());
+    client.update_material(item.clone());
+    run(&mut server);
+    assert_eq!(client.state().shared.items[0].title, "Daybreak");
+    assert!(client.state().shared.revision(&item).is_err());
     client.comment(DOC, 2, "Stale".into(), None);
     run(&mut server);
     assert!(client.state().shared.items.is_empty());
@@ -271,4 +295,41 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     client.watch_materials(None);
     run(&mut server);
     assert!(client.state().shared.campaign.is_empty());
+}
+
+#[test]
+fn notebook_edits_keep_original_citations_and_check_owner_role_and_source() {
+    let mut original = SharedMaterial {
+        id: DOC.into(),
+        author: USER.into(),
+        version: 2,
+        session: Some(C.into()),
+        line: Some(W.into()),
+        source_version: Some(7),
+        title: "Clue".into(),
+        text: "Demo".into(),
+        visibility: "private".into(),
+        kind: "handout".into(),
+        ..Default::default()
+    };
+    let mut shared = SharedMaterials {
+        user_id: USER.into(),
+        role: "owner".into(),
+        writable: true,
+        items: vec![original.clone()],
+        ..Default::default()
+    };
+    original.line = None;
+    original.source_version = Some(9);
+    let body = shared.revision(&original).expect("same handout");
+    assert_eq!(body["line"], W);
+    assert_eq!(body["source_version"], 7);
+    shared.user_id = PARENT.into();
+    assert!(shared.revision(&original).is_err());
+    shared.user_id = USER.into();
+    shared.role = "player".into();
+    assert!(shared.revision(&original).is_err());
+    shared.role = "editor".into();
+    shared.items[0].source_version = None;
+    assert!(shared.revision(&original).is_err());
 }
