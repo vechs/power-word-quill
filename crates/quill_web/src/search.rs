@@ -151,6 +151,7 @@ impl Feed {
                 let note = details.and_then(|data| data.rows.get(i)).unwrap_or(&empty);
                 let fields = &row.fields;
                 let candidate = Candidate {
+                    body: &row.text,
                     speaker: &row.speaker,
                     actor: (!row.actor.is_empty()).then_some(row.actor.as_str()),
                     tag: classification,
@@ -198,6 +199,10 @@ impl Feed {
     pub fn suggestions(&self, field: &str) -> Vec<&str> {
         match field {
             "?" => KEYWORDS.to_vec(),
+            "concept" => super::query::concepts::CONCEPTS
+                .iter()
+                .map(|terms| terms[0])
+                .collect(),
             "colour" | "color" => COLOURS.to_vec(),
             "tag" => TAGS.to_vec(),
             "speaker" => unique(self.rows.iter().map(|row| row.speaker.as_str())),
@@ -307,6 +312,8 @@ mod tests {
     fn every_keyword_uses_the_current_visible_row_and_desktop_syntax() {
         let feed = session();
         assert_eq!(feed.suggestions("?"), KEYWORDS);
+        assert!(feed.suggestions("concept").contains(&"travel"));
+        assert_eq!(matches(&feed, "concept:travel speaker:\"Robin Lee\""), [0]);
         assert_eq!(feed.suggestions("speaker"), ["Robin Lee", "Taylor"]);
         assert_eq!(feed.suggestions("scene"), ["watch"]);
         assert_eq!(feed.suggestions("reference"), ["Sailing"]);

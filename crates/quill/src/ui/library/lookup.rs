@@ -29,6 +29,7 @@ struct Record {
     workspace: &'static str,
     title: String,
     body: String,
+    offset: usize,
     topics: Vec<String>,
 }
 
@@ -39,8 +40,14 @@ impl Record {
             workspace,
             title: title.into(),
             body: text.into(),
+            offset: 0,
             topics: Vec::new(),
         }
+    }
+
+    fn still_matches(&self, text: &str) -> bool {
+        text.get(self.offset..)
+            .is_some_and(|tail| tail.starts_with(&self.body))
     }
 
     fn material(item: &Material) -> Self {
@@ -87,14 +94,21 @@ struct Results {
 }
 
 impl Results {
-    fn add(&mut self, mut record: Record) {
+    fn add(&mut self, query: &Query, mut record: Record) {
         let count = self.counts.entry(record.workspace).or_default();
         if *count >= LIMIT {
             self.limited = true;
             return;
         }
         *count += 1;
-        record.body = record.body.chars().take(200).collect();
+        if let Some(hit) = query.concept_position(&record.body) {
+            record.offset = record.body[..hit]
+                .char_indices()
+                .rev()
+                .nth(23)
+                .map_or(0, |(at, _)| at);
+        }
+        record.body = record.body[record.offset..].chars().take(200).collect();
         record.topics.clear();
         self.hits.push(record);
     }
@@ -218,22 +232,25 @@ impl Desktop {
                     &record.body,
                     &record.topics,
                 ) {
-                    results.add(record);
+                    results.add(&query, record);
                 }
             }
             for doc in refs.documents.iter().filter(|d| d.active && !d.archived()) {
                 for (section, s) in doc.sections.iter().enumerate() {
                     let title = format!("{} · {}", doc.title, s.heading);
                     if query.matches_document("references", &title, &s.body, &[]) {
-                        results.add(Record::new(
-                            Source::Reference(Citation {
-                                document: doc.id,
-                                section,
-                            }),
-                            "references",
-                            &title,
-                            &s.body,
-                        ));
+                        results.add(
+                            &query,
+                            Record::new(
+                                Source::Reference(Citation {
+                                    document: doc.id,
+                                    section,
+                                }),
+                                "references",
+                                &title,
+                                &s.body,
+                            ),
+                        );
                     }
                 }
             }
@@ -244,7 +261,7 @@ impl Desktop {
                 };
                 let findings = scan.map(|s| s.run(&refs)).transpose()?.unwrap_or_default();
                 for line in timeline::Timeline::campaign_lines(
-                    query,
+                    &expression,
                     &data,
                     &refs,
                     lists,
@@ -266,7 +283,7 @@ impl Desktop {
                         id: line.id,
                         revision: data.revisions.get(&line.session).cloned(),
                     };
-                    results.add(Record::new(source, "sessions", &title, &line.text));
+                    results.add(&query, Record::new(source, "sessions", &title, &line.text));
                 }
                 Ok(())
             };
@@ -310,7 +327,7 @@ impl Desktop {
                         || data.lines.iter().any(|line| {
                             line.id == *id
                                 && line.session == *session
-                                && line.text.starts_with(&record.body)
+                                && record.still_matches(&line.text)
                         }))
             }),
             Source::Material {
@@ -344,7 +361,7 @@ impl Desktop {
                 d.active
                     && !d.archived()
                     && record.title == format!("{} · {}", d.title, s.heading)
-                    && s.body.starts_with(&record.body)
+                    && record.still_matches(&s.body)
             }),
             Source::Foundry(key) => self.world.permits_result(state.campaign, key),
         }
@@ -422,6 +439,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn concept_preview_starts_near_the_actual_unicode_passage() {
+        let item = Material::new(
+            Kind::Knowledge,
+            "Port".into(),
+            format!("{} the ferry sailed", "港 ".repeat(400)),
+        );
+        let mut results = Results::default();
+        results.add(
+            &Query::compile("concept:travel").expect("concept"),
+            Record::material(&item),
+        );
+        let hit = &results.hits[0];
+        assert!(hit.body.contains("ferry"));
+        assert!(hit.still_matches(&item.text));
+        assert!(!hit.still_matches("edited"));
+    }
+
+    #[test]
     fn material_search_includes_tags_but_never_private_fields_or_secrets() {
         let mut item = Material::new(Kind::Knowledge, "Beacon".into(), "Last ferry".into());
         item.profile.fields = "secret".into();
@@ -445,7 +480,7 @@ mod tests {
         assert!(!finds("workspace:notebook"));
         let mut results = Results::default();
         for _ in 0..=LIMIT {
-            results.add(Record::material(&item));
+            results.add(&Query::default(), Record::material(&item));
         }
         assert_eq!(results.hits.len(), LIMIT);
         assert!(results.limited);

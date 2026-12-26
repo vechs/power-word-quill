@@ -48,6 +48,27 @@ Choose **Open copied link** or paste the link into the campaign search field and
 
 These `pwq://campaign/…` links work inside the desktop app. They contain identifiers and optional playback milliseconds. They grant no access and contain no names, text, local paths or credentials. Keep them private. Renaming a campaign, editing text or correcting a speaker preserves the link. When the original entry is folded into another, PWQ looks for a single visible survivor in that session. Missing, ambiguous or binned targets report **Source unavailable**. Shared copies, discussions and Foundry documents have no portable local link.
 
+## Look up a concept
+
+If you remember an event but not the exact words, type `concept:` in Find and choose an English term. Combine it with any other filter or save the query. For example, `concept:travel speaker:Robin` includes Robin saying “We set sail at dawn” or “The ferry left”. Try `concept:(stealth investigation) NOT concept:combat` to narrow a search for a scouting scene.
+
+| Concept | Examples of matching words or phrases |
+| --- | --- |
+| `combat` | initiative, roll to hit |
+| `danger` | ambush, trap, watch out |
+| `death` | dying, slain, last breath |
+| `healing` | cure, regain, patch up |
+| `investigation` | clue, footprints, inspect |
+| `magic` | cantrip, enchantment, curse |
+| `negotiation` | bargain, truce, persuade |
+| `payment` | coins, price, debt |
+| `rest` | sleep, campfire, inn |
+| `stealth` | sneak, quietly, unseen |
+| `travel` | voyage, wagon, ferry |
+| `treasure` | loot, hoard, gems |
+
+The filter uses a small built-in English thesaurus of whole words and phrases. It runs on the visible transcript text and, in campaign search, the permitted titles and bodies. It creates no separate index, downloads no model and sends no text for processing. It can miss paraphrases outside the list or find an unrelated use of the same word. Check the quoted wording and open the source to verify it. Campaign results show the surrounding passage when the body matches a positive concept.
+
 ## Combine conditions
 
 Use `AND` to require both conditions, `OR` to accept either, and `NOT` or `-` to exclude a condition or a whole group. Operators ignore case. Find evaluates `NOT` first, then `AND`, then `OR`. Wrap conditions in parentheses to change that order.

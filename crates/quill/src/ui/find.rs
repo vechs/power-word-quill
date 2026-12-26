@@ -129,6 +129,11 @@ impl Desktop {
         let mut rows = Vec::new();
         let mut add = |value: &str, label: &str| rows.push((value.to_owned(), label.to_owned()));
         match field {
+            "concept" => {
+                for terms in quill_core::search::CONCEPTS {
+                    add(terms[0], terms[0]);
+                }
+            }
             "workspace" => {
                 for name in [
                     "sessions",

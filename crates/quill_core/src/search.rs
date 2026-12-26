@@ -3,6 +3,8 @@
 
 mod query;
 use crate::classification::TAGS;
+use query::concepts;
+pub use query::concepts::CONCEPTS;
 pub(crate) use query::COLOURS;
 use query::{Candidate, Comparison, Expression, Filter, NameList};
 pub use query::{Needs, Query, SyntaxError, KEYWORDS};
@@ -106,6 +108,52 @@ impl Query {
         Self::compile(input).ok()
     }
 
+    /// Match one already-authorised record outside the transcript. A missing
+    /// field does not satisfy a positive predicate, even under grouped OR.
+    pub fn matches_document(
+        &self,
+        workspace: &str,
+        title: &str,
+        body: &str,
+        topics: &[String],
+    ) -> bool {
+        let title = title.to_lowercase();
+        let body = body.to_lowercase();
+        self.root.matches(&mut |filter| match filter {
+            Filter::Concept(terms) => {
+                concepts::position(&title, terms).is_some()
+                    || concepts::position(&body, terms).is_some()
+            }
+            Filter::Reference(term) => {
+                workspace == "references" && term.as_ref().is_none_or(|s| title.contains(s))
+            }
+            Filter::Text(term) => {
+                title.contains(term)
+                    || body.contains(term)
+                    || topics.iter().any(|s| s.to_lowercase().contains(term))
+            }
+            _ => filter.matches_workspace(workspace, Some(&title), topics),
+        })
+    }
+
+    /// Byte offset for a concept hit in the original text. Only positive
+    /// filters contribute a preview. Call after matching the whole expression.
+    pub fn concept_position(&self, text: &str) -> Option<usize> {
+        fn visit(expr: &Expression, text: &str, negative: bool) -> Option<usize> {
+            match expr {
+                Expression::Test(Filter::Concept(terms)) if !negative => {
+                    concepts::position(text, terms)
+                }
+                Expression::Test(_) => None,
+                Expression::Not(inner) => visit(inner, text, !negative),
+                Expression::All(children) | Expression::Any(children) => {
+                    children.iter().find_map(|e| visit(e, text, negative))
+                }
+            }
+        }
+        visit(&self.root, text, false)
+    }
+
     /// Test one visible row. Free text and highlights are evaluated lazily.
     pub fn matches(
         &self,
@@ -132,6 +180,7 @@ impl Query {
         self.evaluate(
             &Candidate {
                 session_name: row.session_name,
+                body: row.body,
                 speaker: row.speaker,
                 actor: row.actor,
                 tag: row.tag,
@@ -159,6 +208,8 @@ impl Query {
 
 /// Searchable fields of one timeline row, with no copies of transcript text.
 pub struct Row<'a> {
+    /// Visible body for local concept matching.
+    pub body: &'a str,
     /// Session owning this row, including in All Sessions.
     pub session: Uuid,
     /// Display name of the session.
@@ -350,6 +401,7 @@ mod tests {
         let row = Row {
             session: Uuid::nil(),
             session_name: "Moonrise",
+            body: "The harbour search party spoke to Captain Lark",
             source: "Discord",
             scene: Some("the harbour"),
             flagged: true,
@@ -368,6 +420,25 @@ mod tests {
             |s| "the harbour search party spoke to captain lark".contains(s),
             &[None, Some(0), Some(7)].into_iter(),
         )
+    }
+
+    #[test]
+    fn concept_filters_use_bounded_vocabulary_and_boolean_semantics() {
+        assert!(test_match(
+            "concept:(travel magic) speaker:Robin",
+            "ic",
+            &[]
+        ));
+        assert!(!test_match(
+            "concept:healing OR NOT concept:investigation",
+            "ic",
+            &[]
+        ));
+        assert!(Query::parse("concept:unknown OR harbour").is_none());
+        let query = Query::parse("concept:payment AND NOT concept:combat").expect("concept");
+        assert!(query.matches_document("notebook", "Market", "Two coins for the ferry.", &[]));
+        assert_eq!(query.concept_position("Two coins for the ferry."), Some(4));
+        assert_eq!(query.concept_position("Attack"), None);
     }
 
     #[test]
@@ -735,5 +806,30 @@ mod tests {
         assert_eq!(queries, [expression, "tag:ooc"]);
         assert!(test_match(&queries[0], "ic", &[]));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod document_tests {
+    use super::*;
+
+    #[test]
+    fn documents_share_grouping_and_operators_without_fabricating_transcript_fields() {
+        let passes = |q| {
+            Query::compile(q).expect("query").matches_document(
+                "knowledge",
+                "The Harbour",
+                "The dusk ferry",
+                &["Port".to_owned()],
+            )
+        };
+        assert!(passes(
+            "workspace:(notebook knowledge) title:harb topic:port NOT speaker:Finch"
+        ));
+        assert!(passes("speaker:Robin OR (dusk AND ferry)"));
+        assert!(!passes("workspace:comments OR tag:ic"));
+        assert!(!passes("harbour dusk"));
+        assert!(Query::compile("topic:port OR workspace:secret").is_err());
+        assert!(Query::compile("title:").is_err());
     }
 }

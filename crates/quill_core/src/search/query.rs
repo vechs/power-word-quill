@@ -1,5 +1,7 @@
 //! Portable Find grammar and evaluator, shared with the WebAssembly reader.
 //! No archive, native database or GPUI dependencies.
+#[path = "concepts.rs"]
+pub(super) mod concepts;
 #[path = "parser.rs"]
 mod parser;
 
@@ -8,6 +10,7 @@ use chrono::NaiveDate;
 
 /// Canonical field names shown in Find. The alias `color` is also accepted.
 pub const KEYWORDS: &[&str] = &[
+    "concept",
     "workspace",
     "title",
     "topic",
@@ -42,6 +45,7 @@ pub(crate) const COLOURS: &[&str] = &[
 
 pub(super) enum Filter {
     Text(String),
+    Concept(&'static [&'static str]),
     Workspace(String),
     Title(String),
     Topic(String),
@@ -134,9 +138,24 @@ pub struct Needs {
 }
 
 impl Filter {
+    pub(super) fn matches_workspace(
+        &self,
+        workspace: &str,
+        title: Option<&str>,
+        topics: &[String],
+    ) -> bool {
+        match self {
+            Self::Workspace(name) => workspace == name,
+            Self::Title(term) => title.is_some_and(|title| title.contains(term)),
+            Self::Topic(term) => topics.iter().any(|s| s.to_lowercase() == *term),
+            _ => false,
+        }
+    }
+
     fn parse(text: &str, needs: &mut Needs) -> Option<Self> {
         let (field, value) = text.split_once(':').unwrap_or(("", text));
         let filter = match field {
+            "concept" => Filter::Concept(concepts::resolve(value)?),
             "workspace"
                 if matches!(
                     value,
@@ -265,6 +284,7 @@ impl Default for Query {
 /// Search fields that are portable between a desktop row and a browser copy.
 pub(super) struct Candidate<'a> {
     pub session_name: &'a str,
+    pub body: &'a str,
     pub speaker: &'a str,
     pub actor: Option<&'a str>,
     pub tag: Option<&'a str>,
@@ -310,33 +330,6 @@ impl Query {
         (self.needs != Needs::default()).then_some(self.needs)
     }
 
-    /// Match one already-authorised record outside the transcript. A missing
-    /// field does not satisfy a positive predicate, even under grouped OR.
-    pub fn matches_document(
-        &self,
-        workspace: &str,
-        title: &str,
-        body: &str,
-        topics: &[String],
-    ) -> bool {
-        let title = title.to_lowercase();
-        let body = body.to_lowercase();
-        self.root.matches(&mut |filter| match filter {
-            Filter::Workspace(name) => workspace == name,
-            Filter::Title(term) => title.contains(term),
-            Filter::Topic(term) => topics.iter().any(|s| s.to_lowercase() == *term),
-            Filter::Reference(term) => {
-                workspace == "references" && term.as_ref().is_none_or(|s| title.contains(s))
-            }
-            Filter::Text(term) => {
-                title.contains(term)
-                    || body.contains(term)
-                    || topics.iter().any(|s| s.to_lowercase().contains(term))
-            }
-            _ => false,
-        })
-    }
-
     pub(super) fn evaluate(
         &self,
         row: &Candidate<'_>,
@@ -348,8 +341,10 @@ impl Query {
     ) -> bool {
         self.root.matches(&mut |filter| match filter {
             Filter::Text(needle) => text(needle),
-            Filter::Workspace(name) => name == "sessions",
-            Filter::Title(_) | Filter::Topic(_) => false,
+            Filter::Concept(terms) => concepts::position(row.body, terms).is_some(),
+            Filter::Workspace(_) | Filter::Title(_) | Filter::Topic(_) => {
+                filter.matches_workspace("sessions", None, &[])
+            }
             Filter::Speaker(name) => row.speaker.to_lowercase() == *name,
             Filter::Actor(name) => row.actor.is_some_and(|s| s.to_lowercase() == *name),
             Filter::Assigned(field) => field.value(row).is_some(),
@@ -373,30 +368,5 @@ impl Query {
                 confidence().is_some_and(|value| op.test(value, *limit))
             }
         })
-    }
-}
-
-#[cfg(test)]
-mod document_tests {
-    use super::*;
-
-    #[test]
-    fn documents_share_grouping_and_operators_without_fabricating_transcript_fields() {
-        let passes = |q| {
-            Query::compile(q).expect("query").matches_document(
-                "knowledge",
-                "The Harbour",
-                "The dusk ferry",
-                &["Port".to_owned()],
-            )
-        };
-        assert!(passes(
-            "workspace:(notebook knowledge) title:harb topic:port NOT speaker:Finch"
-        ));
-        assert!(passes("speaker:Robin OR (dusk AND ferry)"));
-        assert!(!passes("workspace:comments OR tag:ic"));
-        assert!(!passes("harbour dusk"));
-        assert!(Query::compile("topic:port OR workspace:secret").is_err());
-        assert!(Query::compile("title:").is_err());
     }
 }

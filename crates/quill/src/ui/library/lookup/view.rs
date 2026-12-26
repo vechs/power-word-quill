@@ -166,7 +166,7 @@ impl Desktop {
                 .child(self.campaign_links(cx))
                 .child(label(description))
                 .child(label(
-                    "workspace:(notebook knowledge)  ·  title:\"Harbour\"  ·  topic:location",
+                    "workspace:(notebook knowledge)  ·  title:\"Harbour\"  ·  topic:location  ·  concept:travel",
                 ));
         if s.show_saved {
             view = view.child(

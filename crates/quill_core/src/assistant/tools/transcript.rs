@@ -183,6 +183,7 @@ pub(super) fn page(
             let title = chapter.as_deref().map(str::to_lowercase);
             let scene_title = scene.as_deref().map(str::to_lowercase);
             let fields = search::Row {
+                body: &row.text,
                 source: &row.source,
                 session_name: session_names.get(&row.session).map_or("", String::as_str),
                 scene: scene_title.as_deref(),

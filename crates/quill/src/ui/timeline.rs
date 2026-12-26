@@ -220,6 +220,7 @@ impl Timeline {
             ""
         };
         let row = search::Row {
+            body: &line.text,
             session_name,
             source: &line.source,
             scene,
@@ -614,7 +615,7 @@ impl Desktop {
 // visible result prefix, never an open index, while the search view is shown.
 impl Timeline {
     pub(super) fn campaign_lines(
-        query: Query,
+        expression: &str,
         data: &Transcript,
         refs: &ReferenceLibrary,
         lists: Option<Lists>,
@@ -623,8 +624,8 @@ impl Timeline {
         limit: usize,
     ) -> StorageResult<Vec<Line>> {
         let mut filter = Self {
-            query: "campaign".into(),
-            compiled: Some(Ok(query)),
+            query: expression.to_owned(),
+            compiled: Some(Query::compile(expression)),
             lists,
             flagged: Some((data.count(), findings.into_iter().map(|f| f.id).collect())),
             ..Default::default()
@@ -678,7 +679,7 @@ mod tests {
         data.binned.insert(Uuid::from_u128(1));
         let run = |q, limit| {
             Timeline::campaign_lines(
-                Query::parse(q).expect("query"),
+                q,
                 &data,
                 &ReferenceLibrary::default(),
                 None,
