@@ -1830,5 +1830,11 @@
   "Add another range": "Weiteren Bereich hinzufügen",
   "Review muted ranges": "Stumme Bereiche prüfen",
   "Clear staged ranges": "Vorgemerkte Bereiche löschen",
-  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "In der Kopie sind alle Stimmen in den aufgeführten Bereichen stumm. Der Rest bleibt hörbar, auch Gespräche im Papierkorb. Wiedergabe und Originaldateien bleiben unverändert."
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "In der Kopie sind alle Stimmen in den aufgeführten Bereichen stumm. Der Rest bleibt hörbar, auch Gespräche im Papierkorb. Wiedergabe und Originaldateien bleiben unverändert.",
+  "Suggested addition": "Vorgeschlagene Ergänzung",
+  "Suggested link": "Vorgeschlagener Link",
+  "Possible contradiction": "Möglicher Widerspruch",
+  "The edited claim will be unverified.": "Die geänderte Aussage gilt als ungeprüft.",
+  "Open as draft": "Als Entwurf öffnen",
+  "These sources changed or access was revoked.": "Diese Quellen wurden geändert oder der Zugriff wurde entzogen."
 }

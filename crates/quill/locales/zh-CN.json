@@ -1830,5 +1830,11 @@
   "Add another range": "添加另一个范围",
   "Review muted ranges": "查看静音范围",
   "Clear staged ranges": "清除已暂存的范围",
-  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "副本中列出范围内的所有声音都将静音。其他部分（包括回收站中的对话）仍可听见。播放和原始文件不受影响。"
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "副本中列出范围内的所有声音都将静音。其他部分（包括回收站中的对话）仍可听见。播放和原始文件不受影响。",
+  "Suggested addition": "建议补充",
+  "Suggested link": "建议链接",
+  "Possible contradiction": "可能存在矛盾",
+  "The edited claim will be unverified.": "修改后的说法将标为未核实。",
+  "Open as draft": "打开为草稿",
+  "These sources changed or access was revoked.": "来源已更改或访问权限已撤销。"
 }

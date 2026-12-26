@@ -1,5 +1,6 @@
 //! A capability bound to a campaign by the caller, never by tool arguments.
 mod notebook;
+pub use notebook::{MaterialAction, MaterialProposal};
 mod session;
 pub use session::{session_statistics, SessionStatistics, Speech};
 mod transcript;
@@ -89,6 +90,9 @@ impl<'a> Registry<'a> {
             ));
         }
         if self.only.is_none() {
+            tools.push(schema("suggest_material_change","Propose a link, a separate disputed claim, or an addition between two approved private entries. Copy exact body quotes from search_materials. For append, reason is the proposed paragraph. Requires human review. Never saves changes.",
+                json!({"target":id,"evidence":id,"targetQuote":{"type":"string","maxLength":500},"evidenceQuote":{"type":"string","maxLength":500},"reason":{"type":"string","maxLength":1500},"action":{"type":"string","enum":["link","contradiction","append"]}}),
+                json!(["target","evidence","targetQuote","evidenceQuote","reason","action"])));
             tools.push(schema("search_materials","Find excerpts from individual Notebook and Knowledge entries explicitly approved for this client. Query title, body, category or status. Use an empty string to browse and follow nextOffset. Missing results do not prove absence.",
                 json!({"query":{"type":"string","maxLength":1024},"offset":{"type":"integer","minimum":0}}),json!(["query"])));
         }
@@ -102,6 +106,9 @@ impl<'a> Registry<'a> {
         }
         match name {
             "list_sessions" => self.sessions(),
+            "suggest_material_change" if self.only.is_none() && session.is_none() => {
+                notebook::suggest(self, args)
+            }
             "search_materials" if self.only.is_none() && session.is_none() => {
                 notebook::search(self, args)
             }

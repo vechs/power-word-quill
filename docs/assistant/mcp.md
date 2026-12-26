@@ -61,3 +61,9 @@ In Notebook or Knowledge, open a saved private entry and choose the sparkle icon
 Call `search_materials` with `{"query":"lighthouse"}` to search titles, bodies, categories and claim status. An empty query browses approved entries. Use `nextOffset` for more results. Each result has an ID, title, kind and text excerpt. Knowledge entries also carry category and status. A truncated excerpt is marked with `truncated`. Missing results can mean a note was never shared with tools.
 
 **Revoke MCP** stops future reads. Saving an edited entry revokes both permissions. Stopping a client or rotating a token does not change approved entries. Drafts, separate secret blocks, attachments, discussion, source metadata, related IDs, tags and server copies stay out of the tool. Text and links written in the ordinary body can be read, including pasted excerpts. Previously retrieved results cannot be recalled.
+
+## Propose relationships between notes
+
+Use `suggest_material_change` after `search_materials`. Provide `target` and `evidence` as two different approved entry UUIDs. Copy a short, exact body excerpt from each into `targetQuote` and `evidenceQuote`. Use `action` of `link`, `append` or `contradiction`. Include a short `reason`. For `append` this becomes the proposed paragraph. For `contradiction` it becomes the text of a separate disputed draft.
+
+The response confirms a pending proposal only. The user can compare both quotations in **Tool access** on the target and [review the draft](overview.md#include-individual-notes). No tool can save it or publish it to other readers. Proposals are local to the running app.

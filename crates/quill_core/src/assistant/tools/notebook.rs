@@ -29,6 +29,51 @@ struct Entry {
     visibility: String,
 }
 
+fn load(folder: &Path) -> StorageResult<Notebook> {
+    let file = match std::fs::File::open(folder.join("Notebook.json")) {
+        Ok(f) => Some(f),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    Ok(file
+        .map(|f| serde_json::from_reader(io::BufReader::new(f)))
+        .transpose()?
+        .unwrap_or_default())
+}
+
+fn approved<'a>(
+    item: &'a Entry,
+    grants: &BTreeMap<Uuid, Grants>,
+    external: bool,
+) -> Option<(&'a str, &'a str, String)> {
+    if item.author.is_some() || item.visibility != "private" {
+        return None;
+    }
+    let access = grants.get(&item.id)?;
+    let grant = if external {
+        access.mcp.as_ref()?
+    } else {
+        access.assistant.as_ref()?
+    };
+    let (category, status) = match item.kind.as_str() {
+        "knowledge" => (
+            item.category.as_deref().unwrap_or("Lore"),
+            item.status.as_deref().unwrap_or("unverified"),
+        ),
+        "note" | "handout" => ("", ""),
+        _ => return None,
+    };
+    let version = crate::assistant::material_revision(
+        item.id,
+        &item.kind,
+        &item.title,
+        &item.text,
+        category,
+        status,
+    );
+    (grant == &version).then_some((category, status, version))
+}
+
 pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
     let query = args["query"]
         .as_str()
@@ -38,51 +83,15 @@ pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Val
         .to_lowercase();
     let offset =
         serde_json::from_value::<Option<usize>>(args["offset"].clone())?.unwrap_or_default();
-    let file = match std::fs::File::open(registry.folder.join("Notebook.json")) {
-        Ok(f) => Some(f),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
-    let data: Notebook = file
-        .map(|f| serde_json::from_reader(io::BufReader::new(f)))
-        .transpose()?
-        .unwrap_or_default();
+    let data = load(registry.folder)?;
     let limit = if registry.local { 3 } else { 15 };
     let mut entries = Vec::new();
     let mut remaining = offset;
     for item in data.items {
-        if item.author.is_some() || item.visibility != "private" {
-            continue;
-        }
-        let Some(grants) = data.tool_access.get(&item.id) else {
+        let Some((category, status, _)) = approved(&item, &data.tool_access, registry.external)
+        else {
             continue;
         };
-        let grant = if registry.external {
-            &grants.mcp
-        } else {
-            &grants.assistant
-        };
-        let Some(grant) = grant else { continue };
-        let (category, status) = match item.kind.as_str() {
-            "knowledge" => (
-                item.category.as_deref().unwrap_or("Lore"),
-                item.status.as_deref().unwrap_or("unverified"),
-            ),
-            "note" | "handout" => ("", ""),
-            _ => continue,
-        };
-        if *grant
-            != crate::assistant::material_revision(
-                item.id,
-                &item.kind,
-                &item.title,
-                &item.text,
-                category,
-                status,
-            )
-        {
-            continue;
-        }
         if ![&item.title[..], &item.text, category, status]
             .iter()
             .any(|s| s.to_lowercase().contains(&query))
@@ -114,9 +123,185 @@ pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Val
     Ok(json!({"entries":entries,"nextOffset":null}))
 }
 
+use std::sync::Mutex;
+
+// Match transcript proposals: volatile, no background writes. Bounded across
+// all campaigns, with one proposal ID per review and no echo of other calls.
+static QUEUE: Mutex<Vec<(std::path::PathBuf, MaterialProposal)>> = Mutex::new(Vec::new());
+
+/// A suggested relationship between two individually authorised revisions.
+#[derive(Clone, PartialEq, Eq, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialChange {
+    /// Private entry to review.
+    pub target: Uuid,
+    /// Private entry supplying the evidence.
+    pub evidence: Uuid,
+    /// Exact excerpt from the target.
+    #[serde(rename = "targetQuote")]
+    pub target_quote: String,
+    /// Exact excerpt from the evidence.
+    #[serde(rename = "evidenceQuote")]
+    pub evidence_quote: String,
+    /// Proposed treatment of this evidence.
+    pub action: MaterialAction,
+    /// Untrusted explanation, or suggested text for an addition.
+    pub reason: String,
+}
+
+/// An action requires explicit human review in the desktop editor.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum MaterialAction {
+    /// Cross-reference the cited record.
+    Link,
+    /// Draft a distinct disputed claim without modifying either source.
+    Contradiction,
+    /// Suggest a paragraph with an evidence link.
+    Append,
+}
+
+/// In-memory review request. The authorisation snapshots are local only.
+#[derive(Clone, Debug)]
+pub struct MaterialProposal {
+    /// One-use review identity.
+    pub id: Uuid,
+    /// User-reviewable proposal.
+    pub change: MaterialChange,
+    /// Whether this came from MCP instead of the Assistant.
+    pub external: bool,
+    /// Target disclosure fingerprint.
+    pub target_revision: String,
+    /// Evidence disclosure fingerprint.
+    pub evidence_revision: String,
+}
+
+impl MaterialProposal {
+    /// Look up the first proposal for a private item in this campaign.
+    pub fn first(folder: &Path, target: Uuid) -> Option<Self> {
+        let list = QUEUE.lock().ok()?;
+        list.iter()
+            .find(|(p, c)| p == folder && c.change.target == target)
+            .map(|(_, c)| c.clone())
+    }
+
+    /// Forget this request on rejection or after opening a reviewed draft.
+    pub fn dismiss(&self, folder: &Path) {
+        if let Ok(mut list) = QUEUE.lock() {
+            list.retain(|(p, c)| p != folder || c.id != self.id);
+        }
+    }
+}
+
+pub(super) fn suggest(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
+    let change: MaterialChange = serde_json::from_value(args.clone())
+        .map_err(|_| invalid("Invalid material suggestion."))?;
+    let valid = |s: &str, limit| {
+        !s.trim().is_empty()
+            && s.len() <= limit
+            && !s
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\t' | '\r'))
+    };
+    if change.target == change.evidence
+        || !valid(&change.target_quote, 500)
+        || !valid(&change.evidence_quote, 500)
+        || !valid(&change.reason, 1500)
+    {
+        return Err(invalid(
+            "Use two distinct entries, brief quotes and a reason.",
+        ));
+    }
+    let data = load(registry.folder)?;
+    let revision = |id, quote: &str| {
+        data.items
+            .iter()
+            .find(|e| e.id == id)
+            .and_then(|e| {
+                approved(e, &data.tool_access, registry.external).filter(|_| e.text.contains(quote))
+            })
+            .map(|(_, _, hash)| hash)
+            .ok_or_else(|| invalid("Both approved excerpts are required."))
+    };
+    let proposal = MaterialProposal {
+        id: Uuid::new_v4(),
+        external: registry.external,
+        target_revision: revision(change.target, &change.target_quote)?,
+        evidence_revision: revision(change.evidence, &change.evidence_quote)?,
+        change,
+    };
+    let mut list = QUEUE.lock().map_err(|_| invalid("Review unavailable."))?;
+    if list.len() >= 128 {
+        return Err(invalid("Review pending changes first."));
+    }
+    if !list.iter().any(|(folder, p)| {
+        folder == registry.folder
+            && p.external == proposal.external
+            && p.change == proposal.change
+            && p.target_revision == proposal.target_revision
+            && p.evidence_revision == proposal.evidence_revision
+    }) {
+        list.push((registry.folder.into(), proposal));
+    }
+    Ok(json!({"pending":true,"review":"Open Tool access on the target entry."}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn material_changes_require_two_approved_revisions_and_exact_quotes() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let folder = tmp.path();
+        let file = folder.join("Notebook.json");
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let entry = |id, text: &str| json!({"id":id,"kind":"note","title":"Note","text":text,"visibility":"private"});
+        let grant =
+            |id, text| crate::assistant::material_revision(id, "note", "Note", text, "", "");
+        let mut book = json!({"items":[entry(a,"One light"),entry(b,"Two lights")],"tool_access":{
+            a.to_string():{"mcp":grant(a,"One light")},b.to_string():{"assistant":grant(b,"Two lights")}}});
+        let request = json!({"target":a,"evidence":b,"targetQuote":"One","evidenceQuote":"Two",
+            "action":"contradiction","reason":"The counts differ."});
+        let tool = "suggest_material_change";
+        let registry = Registry::campaign(folder);
+        let scoped = Registry::assistant(folder, &json!({"session":Uuid::new_v4()}))?;
+        archive::write_json(&file, &book)?;
+        assert!(registry.call(tool, &request).is_err());
+        book["tool_access"][b.to_string()]["mcp"] = json!(grant(b, "Two lights"));
+        archive::write_json(&file, &book)?;
+        let original = std::fs::read(&file)?;
+        assert!(scoped.call(tool, &request).is_err());
+        assert!(Registry::assistant(folder, &json!({}))?
+            .call(tool, &request)
+            .is_err());
+        for (key, value) in [
+            ("targetQuote", json!("absent")),
+            ("evidenceQuote", json!("")),
+            ("evidence", json!(a)),
+            ("action", json!("publish")),
+            ("secret", json!("hidden")),
+        ] {
+            let mut invalid = request.clone();
+            invalid[key] = value;
+            assert!(registry.call(tool, &invalid).is_err());
+        }
+        for _ in 0..2 {
+            assert_eq!(registry.call(tool, &request)?["pending"], true);
+        }
+        assert_eq!(std::fs::read(&file)?, original);
+        let item = MaterialProposal::first(folder, a).expect("queued");
+        assert!(item.external);
+        assert_eq!(item.change.action, MaterialAction::Contradiction);
+        assert!(MaterialProposal::first(folder, b).is_none());
+        item.dismiss(folder);
+        assert!(MaterialProposal::first(folder, a).is_none());
+        book["items"][1]["text"] = json!("Two lights revised");
+        archive::write_json(&file, &book)?;
+        assert!(registry.call(tool, &request).is_err());
+        Ok(())
+    }
 
     #[test]
     fn disclosures_are_opt_in_per_revision_and_client() -> StorageResult<()> {

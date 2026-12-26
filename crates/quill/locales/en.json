@@ -1830,5 +1830,11 @@
   "Add another range": "Add another range",
   "Review muted ranges": "Review muted ranges",
   "Clear staged ranges": "Clear staged ranges",
-  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged."
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.",
+  "Suggested addition": "Suggested addition",
+  "Suggested link": "Suggested link",
+  "Possible contradiction": "Possible contradiction",
+  "The edited claim will be unverified.": "The edited claim will be unverified.",
+  "Open as draft": "Open as draft",
+  "These sources changed or access was revoked.": "These sources changed or access was revoked."
 }

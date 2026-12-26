@@ -547,7 +547,7 @@ impl Desktop {
                         }),
                     ));
                 }
-                detail=detail.child(actions).child(stack().p_2().rounded_md().bg(color(SIDEBAR)).child(label(tr("Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.")).whitespace_normal()).child(controls));
+                detail=detail.child(actions).child(stack().p_2().rounded_md().bg(color(SIDEBAR)).child(label(tr("Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.")).whitespace_normal()).child(controls)).children(self.tool_review(id,cx));
             } else {
                 detail = detail.child(actions);
             }

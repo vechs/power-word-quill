@@ -32,6 +32,10 @@ Open a saved local Notebook or Knowledge entry. Choose the sparkle icon **Tool a
 
 Select **All Sessions** or enable **Include other sessions**. Ask “Compare the accounts of the lighthouse in approved notes and the transcript. Which are theories?” The Assistant can request excerpts. Separate secret blocks, images, discussions and drafts stay private. Saving an edit clears permission. Use **Revoke Assistant** to stop future access without editing. External MCP clients have a [separate permission](mcp.md#search-approved-notes).
 
+Try “Suggest a link between the lighthouse entry and the ferry log. If their accounts disagree, propose a contradiction.” Approve both notes for the same tool first. Open **Tool access** on the target note to compare the two quotations. **Reject** discards the proposal. **Open as draft** lets you edit it before saving. A link keeps the existing claim status. Adding a paragraph to a Knowledge entry resets its draft to unverified. A contradiction makes a separate disputed claim with links to both accounts. Nothing is shared automatically.
+
+Proposals wait in memory until you handle them or quit PWQ. If either source changes or you revoke its permission, discard the stale proposal. An existing draft must be finished first.
+
 ## Ask for changes
 
 Try “Identify in-character lines where the actor is missing. Suggest the tag and the character together only when you have evidence.” The Assistant can propose a classification and fill a missing in-character role from Current Actors or campaign defaults. It can include a text correction in the same proposal. It cannot replace an existing actor or change the speaker.

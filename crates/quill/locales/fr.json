@@ -1830,5 +1830,11 @@
   "Add another range": "Ajouter une autre plage",
   "Review muted ranges": "Vérifier les plages en sourdine",
   "Clear staged ranges": "Effacer les plages sélectionnées",
-  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "Dans la copie, toutes les voix seront coupées pendant les plages listées. Le reste, y compris les dialogues de la corbeille, reste audible. La lecture et les fichiers d’origine restent inchangés."
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "Dans la copie, toutes les voix seront coupées pendant les plages listées. Le reste, y compris les dialogues de la corbeille, reste audible. La lecture et les fichiers d’origine restent inchangés.",
+  "Suggested addition": "Ajout proposé",
+  "Suggested link": "Lien proposé",
+  "Possible contradiction": "Contradiction possible",
+  "The edited claim will be unverified.": "L’affirmation modifiée sera non vérifiée.",
+  "Open as draft": "Ouvrir comme brouillon",
+  "These sources changed or access was revoked.": "Ces sources ont changé ou leur accès a été révoqué."
 }

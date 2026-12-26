@@ -1830,5 +1830,11 @@
   "Add another range": "Añadir otro intervalo",
   "Review muted ranges": "Revisar intervalos silenciados",
   "Clear staged ranges": "Borrar intervalos preparados",
-  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "En la copia se silenciarán todas las voces en los intervalos indicados. El resto seguirá siendo audible, incluidos los diálogos de la papelera. La reproducción y los archivos originales no cambian."
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "En la copia se silenciarán todas las voces en los intervalos indicados. El resto seguirá siendo audible, incluidos los diálogos de la papelera. La reproducción y los archivos originales no cambian.",
+  "Suggested addition": "Ampliación sugerida",
+  "Suggested link": "Enlace sugerido",
+  "Possible contradiction": "Posible contradicción",
+  "The edited claim will be unverified.": "La afirmación modificada quedará sin verificar.",
+  "Open as draft": "Abrir como borrador",
+  "These sources changed or access was revoked.": "Las fuentes cambiaron o se revocó el acceso."
 }

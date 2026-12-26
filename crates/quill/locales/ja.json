@@ -1830,5 +1830,11 @@
   "Add another range": "別の範囲を追加",
   "Review muted ranges": "消音範囲を確認",
   "Clear staged ranges": "指定した範囲をクリア",
-  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "コピーでは一覧の範囲内のすべての声を消音します。ゴミ箱にある会話を含め、それ以外は聞こえます。再生と元のファイルは変わりません。"
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "コピーでは一覧の範囲内のすべての声を消音します。ゴミ箱にある会話を含め、それ以外は聞こえます。再生と元のファイルは変わりません。",
+  "Suggested addition": "追記の提案",
+  "Suggested link": "リンクの提案",
+  "Possible contradiction": "矛盾の可能性",
+  "The edited claim will be unverified.": "編集後の記述は未確認になります。",
+  "Open as draft": "下書きとして開く",
+  "These sources changed or access was revoked.": "出典が変更されたか、アクセス許可が取り消されました。"
 }
