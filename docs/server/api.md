@@ -73,7 +73,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET /workspaces/{w}/campaigns/{c}/access` | Campaign owner lists eligible members, policies, published sessions and track names |
 | `PUT /workspaces/{w}/campaigns/{c}/access/{user_id}` | Campaign owner replaces one member’s session access in a browser login |
 | `POST /workspaces/{w}/campaigns/{c}/leave` | Leave one campaign, transfer ownership or confirm deletion in a browser login session |
-| `GET /workspaces/{w}/catalog` | Scope-filtered session summaries and revision identifiers |
+| `GET /workspaces/{w}/catalog` | Scope-filtered session summaries and revision identifiers. Add `?recordings=true` for recovery to include a `recordings` object keyed by completed session ID (`campaign UUID/session UUID`). Each value lists only the permitted tracks, including upload IDs and sizes. This option excludes view-only access and cannot be combined with `view=true`. Older servers omit the object and clients fall back to individual audio lists. |
 | `PUT /workspaces/{w}/publish` | Owner or delegated publisher submits a snapshot or replaces a range of rows |
 | `/workspaces/{w}/sessions/{c}/{s}` | Fetch the session or withdraw it with DELETE and a base revision |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |

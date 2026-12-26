@@ -30,6 +30,8 @@ type Key = (Uuid, Uuid, Uuid);
 struct View {
     #[serde(default)]
     view: bool,
+    #[serde(default)]
+    recordings: bool,
 }
 
 async fn catalog(
@@ -40,6 +42,9 @@ async fn catalog(
 ) -> ApiResult<Json<Value>> {
     if view.view {
         user.account()?;
+        if view.recordings {
+            return Err(INVALID);
+        }
     }
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
     let name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id=$1")
@@ -49,24 +54,42 @@ async fn catalog(
     // Remove inaccessible sessions before selecting the newest references.
     // A browser can also display audio-only or view-only sessions. Do not
     // offer those sessions to clients that persist a transcript locally.
-    let rows:Vec<(Value,Option<Value>)>=sqlx::query_as(
+    // Recovery needs a consistent, permission-filtered manifest. Do not list
+    // objects at the storage provider or add work to routine catalog polling.
+    let rows:Vec<(Value,Option<Value>,Option<Value>)>=sqlx::query_as(
         "SELECT CASE WHEN p.user_id IS NULL THEN s.summary ELSE s.summary || jsonb_build_object(
             'access',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id'-'sessions') END,
-            CASE WHEN coalesce(p.transcript,true) AND row_number() OVER (PARTITION BY s.campaign_id ORDER BY s.updated DESC,s.id)=1 THEN s.refs END
+            CASE WHEN coalesce(p.transcript,true) AND row_number() OVER (PARTITION BY s.campaign_id ORDER BY s.updated DESC,s.id)=1 THEN s.refs END,
+            CASE WHEN $6 AND s.summary->>'live'='false' THEN COALESCE((
+                SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                   'track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id,
+                   'room',m.room,'opened_ms',m.opened_ms)) ORDER BY a.track)
+                FROM audio_tracks a JOIN audio_uploads u ON a.upload_id=u.id
+                LEFT JOIN microphone_clocks m ON m.upload_id=u.id
+                WHERE (a.workspace_id,a.campaign_id,a.session_id)=(s.workspace_id,s.campaign_id,s.id)
+                  AND (p.user_id IS NULL OR (p.audio AND (p.tracks IS NULL OR a.track=ANY(p.tracks))))
+            ),'[]'::jsonb) END
          FROM sessions s LEFT JOIN campaign_access p ON (p.workspace_id,p.campaign_id,p.user_id)=(s.workspace_id,s.campaign_id,$4)
          WHERE s.workspace_id=$1 AND NOT s.deleted AND ($2::uuid IS NULL OR s.campaign_id=$2)
          AND NOT (s.campaign_id=ANY($3)) AND (p.sessions IS NULL OR s.id=ANY(p.sessions))
          AND ($5 OR p.user_id IS NULL OR (p.copy AND p.transcript))
-         ORDER BY s.updated DESC,s.id").bind(wid).bind(m.campaign).bind(&m.excluded).bind(user.id).bind(view.view).fetch_all(&mut *tx).await?;
+         ORDER BY s.updated DESC,s.id").bind(wid).bind(m.campaign).bind(&m.excluded).bind(user.id).bind(view.view).bind(view.recordings).fetch_all(&mut *tx).await?;
     let mut sessions = vec![];
     let mut references = vec![];
-    for (s, r) in rows {
+    let mut recordings = serde_json::Map::new();
+    for (s, r, tracks) in rows {
+        if let Some(tracks) = tracks {
+            recordings.insert(string(&s["id"])?.to_owned(), tracks);
+        }
         sessions.push(s);
         if let Some(Value::Array(a)) = r {
             references.extend(a)
         }
     }
     let mut catalog = json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles});
+    if view.recordings {
+        catalog["recordings"] = Value::Object(recordings);
+    }
     if view.view {
         // Notebook audiences are separate. A member with no visible sessions
         // still needs a way to open shared notes or leave the campaign.

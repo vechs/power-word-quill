@@ -87,6 +87,14 @@ def exercise(env, base, other):
     assert [s["name"] for s in catalog["sessions"]] == ["Voyage"]
     assert [r["name"] for r in catalog["references"]] == ["Voyage"]
     assert "sessions" not in catalog["sessions"][0]["access"]
+    assert "recordings" not in catalog
+    listing = ws + "/catalog?recordings=true"
+    key = cid + "/" + sid
+    assert api(other, listing, device)["recordings"] == {key: call(session + "/audio", editor)}
+    assert call(listing, admin)["recordings"] == {
+        key: call(session + "/audio", admin), cid + "/" + hidden: []}
+    call(listing + "&view=true", editor, status=400)
+
     for route in ["", "?view=true", "/audio", "/jobs"]:
         call(path + hidden + route, editor, status=404)
     assert [item["track"] for item in call(session + "/audio", editor)] == ["speaker"]
@@ -105,7 +113,10 @@ def exercise(env, base, other):
     def change(**options):
         call(member, admin, dict(policy(), role="editor", **options), "PUT", 204)
 
-    change(copy=False, edit=False)
+    change(audio=False)
+    assert call(listing, device)["recordings"] == {key: []}
+    change(audio=True, copy=False, edit=False)
+    assert call(listing, device)["recordings"] == {}
     assert not call(ws + "/catalog", device)["sessions"]
     call(ws + "/catalog?view=true", device, status=403)
     assert len(call(ws + "/catalog?view=true", editor)["sessions"]) == 1

@@ -106,14 +106,40 @@ impl Track {
     }
 }
 
+#[derive(Deserialize)]
+struct Inventory {
+    #[serde(flatten)]
+    catalog: Catalog,
+    recordings: Option<BTreeMap<String, Vec<Track>>>,
+}
+
+impl Inventory {
+    // Older servers ignore the query parameter. A server advertising a batch
+    // must include a list (possibly empty) for every eligible session.
+    fn tracks(
+        &mut self,
+        key: &str,
+        legacy: impl FnOnce() -> StorageResult<Vec<Track>>,
+    ) -> StorageResult<Vec<Track>> {
+        match &mut self.recordings {
+            None => legacy(),
+            Some(batch) => batch.remove(key).ok_or_else(|| invalid().into()),
+        }
+    }
+}
+
 impl Api {
     pub(crate) fn recovery_options(&self, workspace: Uuid) -> StorageResult<Vec<Plan>> {
-        let catalog: Catalog = self.get(&format!("workspaces/{workspace}/catalog"))?;
-        if catalog.id != workspace.to_string() {
+        let mut inventory: Inventory =
+            self.get(&format!("workspaces/{workspace}/catalog?recordings=true"))?;
+        if inventory.catalog.id != workspace.to_string() {
             return Err(invalid().into());
         }
         let mut plans = BTreeMap::new();
-        for session in catalog.sessions.into_iter().filter(|s| !s.live) {
+        for session in std::mem::take(&mut inventory.catalog.sessions)
+            .into_iter()
+            .filter(|s| !s.live)
+        {
             let id = Uuid::parse_str(&session.campaign_id)?;
             let plan = plans.entry(id).or_insert_with(|| Plan {
                 workspace,
@@ -132,7 +158,8 @@ impl Api {
                 return Err(invalid().into());
             }
             let route = format!("workspaces/{workspace}/sessions/{id}/{source}/audio");
-            plan.reviewed.insert(session.id.clone(), self.get(&route)?);
+            let tracks = inventory.tracks(&session.id, || self.get(&route))?;
+            plan.reviewed.insert(session.id.clone(), tracks);
             plan.sessions.push(session);
         }
         Ok(plans.into_values().collect())
@@ -156,7 +183,7 @@ impl Plan {
         let mut seen = BTreeSet::new();
         let mut missing_clock = false;
         let fallback = store::now();
-        let mut manifests = Vec::new();
+
         for session in &self.sessions {
             let (cid, sid) = session.id.split_once('/').ok_or_else(invalid)?;
             let id = Uuid::parse_str(sid)?;
@@ -177,12 +204,10 @@ impl Plan {
             published.write(&library, fallback)?;
             if audio || self.rooms {
                 let route = format!("{route}/audio");
-                let tracks: Vec<Track> = api.get(&route)?;
-                if self.reviewed.get(&session.id) != Some(&tracks) {
-                    return Err(invalid().into());
-                }
+                // Each download is pinned to its reviewed upload ID with If-Match.
+                let tracks = self.reviewed.get(&session.id).ok_or_else(invalid)?;
                 let mut groups: BTreeMap<Uuid, Vec<&Track>> = BTreeMap::new();
-                for track in &tracks {
+                for track in tracks {
                     if let Some(room) = track.room {
                         track.room_label()?;
                         groups.entry(room).or_default().push(track);
@@ -206,21 +231,31 @@ impl Plan {
                         })?;
                     }
                 }
-                manifests.push((route, tracks));
             }
         }
         // Compare again after the longest step, especially when a recording
         // was replaced or a campaign was revoked during a large download.
-        for (route, tracks) in manifests {
-            if tracks != api.get::<Vec<Track>>(&route)? {
+        let recordings = audio || self.rooms;
+        let query = if recordings { "?recordings=true" } else { "" };
+        let mut current: Inventory = api.get(&format!("workspaces/{workspace}/catalog{query}"))?;
+        if current.catalog.id != workspace.to_string() {
+            return Err(invalid().into());
+        }
+        let available = std::mem::take(&mut current.catalog.sessions)
+            .into_iter()
+            .map(|session| (session.id.clone(), session))
+            .collect::<BTreeMap<_, _>>();
+        for session in &self.sessions {
+            if available.get(&session.id) != Some(session) {
                 return Err(invalid().into());
             }
-        }
-        let current: Catalog = api.get(&format!("workspaces/{workspace}/catalog"))?;
-        if current.id != workspace.to_string()
-            || !self.sessions.iter().all(|s| current.sessions.contains(s))
-        {
-            return Err(invalid().into());
+            if recordings {
+                let route = format!("workspaces/{workspace}/sessions/{}/audio", session.id);
+                let actual = current.tracks(&session.id, || api.get(&route))?;
+                if self.reviewed.get(&session.id) != Some(&actual) {
+                    return Err(invalid().into());
+                }
+            }
         }
         Ok(Staged {
             staging,
@@ -388,6 +423,33 @@ fn recover_line(session: Uuid, start: f64, row: &Value) -> StorageResult<store::
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn one_catalog_recovers_many_recording_manifests_with_a_legacy_fallback() -> StorageResult<()> {
+        let mut data = json!({"id":"test","name":"Test","sessions":[],"references":[]});
+        let mut legacy: Inventory = serde_json::from_value(data.clone())?;
+        let mut fallback = 0;
+        legacy.tracks("one", || {
+            fallback += 1;
+            Ok(Vec::new())
+        })?;
+        assert_eq!(fallback, 1);
+        for index in 0..200 {
+            data["recordings"][format!("session-{index}")] = json!([]);
+        }
+        let mut batched: Inventory = serde_json::from_value(data)?;
+        for index in 0..200 {
+            let tracks =
+                batched.tracks(&format!("session-{index}"), || panic!("unexpected request"))?;
+            assert!(tracks.is_empty());
+        }
+        assert!(
+            batched
+                .tracks("missing", || panic!("unreviewed session"))
+                .is_err()
+        );
+        Ok(())
+    }
 
     #[test]
     fn recordings_are_limited_to_known_tracks_and_formats() {
