@@ -6,6 +6,7 @@ mod packs;
 pub use automatic::AutoSyncStatus;
 
 use super::*;
+use protocol::{expected, unix_seconds};
 use ring::digest::{digest, SHA256};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::time::Instant;
@@ -117,7 +118,8 @@ impl Client {
     /// Submit a single library operation after receiving the previous reply.
     /// Returns false on a closed channel, a full queue or an unknown command.
     pub fn send(&self, request: Value) -> bool {
-        expected(&request).is_some() && self.commands.try_send(request).is_ok()
+        expected(&request, self.connection.offline).is_some()
+            && self.commands.try_send(request).is_ok()
     }
 
     /// Drain one pending response. Any transport error is terminal.
@@ -156,26 +158,6 @@ fn fingerprint(config: &Config) -> String {
     .iter()
     .map(|b| format!("{b:02x}"))
     .collect()
-}
-
-fn expected(request: &Value) -> Option<&'static str> {
-    match request["op"].as_str()? {
-        "list" => Some("list"),
-        "read" => Some("read"),
-        "sync" => Some("delta"),
-        "snapshot" => Some("saved"),
-        "clear" => Some("cleared"),
-        "pack" => Some("pack"),
-        "publish" => Some("published"),
-        _ => None,
-    }
-}
-
-fn unix_seconds() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
 }
 
 fn serve(
@@ -236,27 +218,18 @@ fn serve(
             check = Instant::now();
         }
         if let Some((mut command, is_auto)) = next {
-            if offline && !matches!(command["op"].as_str(), Some("list" | "read" | "clear")) {
-                return Err(Failure::Stop(BAD_REPLY));
+            let op = if is_auto {
+                protocol::planned(&command)
+            } else {
+                expected(&command, offline)
             }
-            if command["op"] == "pack" && !is_auto {
+            .ok_or(Failure::Stop(BAD_REPLY))?;
+            if op == "pack" && !is_auto {
                 packs.prepare(&mut command)?;
             }
-            pending = if is_auto && command["op"] == "autosync" {
-                Some("plan")
-            } else {
-                expected(&command)
-            };
-            deadline = Instant::now()
-                + Duration::from_secs(if pending == Some("published") {
-                    130
-                } else {
-                    30
-                });
-            let text = command.to_string();
-            if text.contains(&config.secret) || text.len() > 256 * 1024 {
-                return Err(Failure::Stop("Foundry request rejected locally."));
-            }
+            pending = Some(op);
+            deadline = Instant::now() + protocol::timeout(op);
+            let text = protocol::encode(&command, &config.secret).map_err(Failure::Stop)?;
             ws.send(Message::Text(text.into())).map_err(|_| LOST)?;
             if is_auto {
                 background = Some(command);
@@ -291,11 +264,7 @@ fn serve(
                     serde_json::from_str(&data).map_err(|_| Failure::Stop(BAD_REPLY))?;
                 match reply["op"].as_str() {
                     Some("invalidate") => {}
-                    Some(op)
-                        if pending == Some(op)
-                            || (op == "list" && pending == Some("delta"))
-                            || (op == "error" && pending.is_some()) =>
-                    {
+                    Some(op) if pending.is_some_and(|want| protocol::accepts(want, op)) => {
                         if let Some(request) = background.take() {
                             pending = None;
                             planner.background(&request, &reply, automatic, unix_seconds());
@@ -358,8 +327,8 @@ mod tests {
         assert_ne!(fingerprint(&config), first);
         config.url = "http://relay.example.org".into();
         assert!(config.endpoint_for("v2/library").is_err());
-        assert_eq!(expected(&json!({"op":"publish"})), Some("published"));
-        assert_eq!(expected(&json!({"op":"delete"})), None);
+        assert_eq!(expected(&json!({"op":"publish"}), false), Some("published"));
+        assert_eq!(expected(&json!({"op":"delete"}), false), None);
         Ok(())
     }
 

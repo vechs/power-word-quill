@@ -1,7 +1,9 @@
 //! Live events and the separate, opt-in world document transport. Both use
 //! a campaign registration, but only event collection is recording-scoped.
 pub mod library;
+mod protocol;
 use crate::{archive, invalid, StorageResult};
+use protocol::PROTOCOL;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -13,12 +15,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tungstenite::{
-    client::IntoClientRequest,
-    http::{header::AUTHORIZATION, HeaderValue, Uri},
-    protocol::WebSocketConfig,
-    Message,
-};
+use tungstenite::{http::Uri, protocol::WebSocketConfig, Message};
 use uuid::Uuid;
 
 /// Public timeline event received from the Foundry relay.
@@ -136,39 +133,7 @@ impl Config {
         {
             return Err(invalid("Unknown Foundry event filter."));
         }
-        if self.secret.len() != 64
-            || !self
-                .secret
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        {
-            return Err(invalid("Regenerate the Foundry player token."));
-        }
-        let bad =
-            || invalid("Enter the HTTPS relay base URL without credentials, query or fragment.");
-        let base = self
-            .url
-            .strip_prefix("https://")
-            .ok_or_else(bad)?
-            .trim_end_matches('/');
-        if base.len() > 2048
-            || base.contains(['@', '?', '#', '\\'])
-            || base
-                .split('/')
-                .any(|p| p.is_empty() || p == "." || p == "..")
-        {
-            return Err(bad());
-        }
-        let uri: Uri = format!("wss://{base}/{path}").parse().map_err(|_| bad())?;
-        let host = uri.host().ok_or_else(bad)?;
-        let authority = uri.authority().ok_or_else(bad)?;
-        if host.is_empty()
-            || uri.port_u16() == Some(0)
-            || (authority.as_str() != host && uri.port_u16().is_none())
-        {
-            return Err(bad());
-        }
-        Ok(uri)
+        protocol::endpoint(&self.url, &self.secret, path).map_err(invalid)
     }
 }
 
@@ -224,8 +189,6 @@ impl Drop for Connection {
 
 static ACTIVE: Mutex<Option<Connection>> = Mutex::new(None);
 const VERSION: &str = "1";
-// The deployed v1 relay requires this header on both sides of the upgrade.
-const PROTOCOL: &str = "x-call-notes-protocol";
 const MISMATCH: &str =
     "Foundry protocol mismatch. Update Power Word Quill, the relay and the Foundry module together.";
 const INVALID: &str = "Unexpected Foundry event. Check the module and relay versions.";
@@ -378,21 +341,7 @@ fn upgrade(
         }
         state.socket = Some(socket.try_clone().map_err(|_| UNAVAILABLE)?);
     }
-    let mut req = uri.into_client_request().map_err(|_| UNAVAILABLE)?;
-    let mut header =
-        HeaderValue::from_str(&format!("Bearer {}", config.secret)).map_err(|_| UNAVAILABLE)?;
-    header.set_sensitive(true);
-    req.headers_mut().insert(AUTHORIZATION, header);
-    req.headers_mut()
-        .insert(PROTOCOL, HeaderValue::from_static(version));
-    if version == "2" {
-        req.headers_mut()
-            .insert("x-pwq-library", HeaderValue::from_static("sync1"));
-        if offline {
-            req.headers_mut()
-                .insert("x-pwq-offline", HeaderValue::from_static("1"));
-        }
-    }
+    let req = protocol::handshake(uri, &config.secret, version, offline).ok_or(UNAVAILABLE)?;
     let limits = WebSocketConfig::default()
         .max_message_size(Some(limit))
         .max_frame_size(Some(limit));
