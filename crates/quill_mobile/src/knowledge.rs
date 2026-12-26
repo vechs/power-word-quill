@@ -548,25 +548,33 @@ impl Reader {
         let top = stack()
             .px_3()
             .pt_2()
-            .child(row().child(title(tr("Knowledge")).flex_auto()).when(
-                !editing && k.update.is_none(),
-                |v| {
-                    v.child(action(
-                        "search-journal",
-                        tr("Search"),
-                        !k.query.is_empty(),
-                        cx,
-                        |r| r.prompt(Input::Search),
-                    ))
-                    .child(action(
-                        "new-entry",
-                        format!("+ {}", tr("New entry")),
-                        true,
-                        cx,
-                        |r| r.new_entry("Lore", "Unverified"),
-                    ))
-                },
-            ))
+            .child(
+                row()
+                    .child(
+                        title(tr("Knowledge"))
+                            .id("knowledge-title")
+                            .role(Role::Heading)
+                            .aria_level(1)
+                            .aria_label(tr("Knowledge"))
+                            .flex_auto(),
+                    )
+                    .when(!editing && k.update.is_none(), |v| {
+                        v.child(action(
+                            "search-journal",
+                            tr("Search"),
+                            !k.query.is_empty(),
+                            cx,
+                            |r| r.prompt(Input::Search),
+                        ))
+                        .child(action(
+                            "new-entry",
+                            format!("+ {}", tr("New entry")),
+                            true,
+                            cx,
+                            |r| r.new_entry("Lore", "Unverified"),
+                        ))
+                    }),
+            )
             .when_some(self.campaign_label(), |body, name| {
                 body.child(
                     label(name.clone())

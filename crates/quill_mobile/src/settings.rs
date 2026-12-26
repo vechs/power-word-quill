@@ -94,40 +94,48 @@ impl Reader {
             .gap_3()
             .child(
                 card()
-                    .child("Transcript text")
+                    .child(gpui::text!(tr("Transcript text zoom")))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(Self::button("smaller", "−", false, cx, |r| {
-                                r.prefs.zoom = r.prefs.zoom.saturating_sub(1);
-                                r.save_settings();
-                            }))
-                            .child(label(format!(
-                                "{}%",
-                                (p.text_size() * 6.25).round() as usize
-                            )))
-                            .child(Self::button("larger", "+", false, cx, |r| {
-                                r.prefs.zoom = (r.prefs.zoom + 1).min(6);
-                                r.save_settings();
-                            })),
+                            .child(
+                                Self::button("smaller", "−", false, cx, |r| {
+                                    r.prefs.zoom = r.prefs.zoom.saturating_sub(1);
+                                    r.save_settings();
+                                })
+                                .aria_label(tr("Zoom out")),
+                            )
+                            .child(div().text_size(px(14.)).text_color(rgb(MUTED)).child(
+                                gpui::text!(format!(
+                                    "{}%",
+                                    (p.text_size() * 6.25).round() as usize
+                                )),
+                            ))
+                            .child(
+                                Self::button("larger", "+", false, cx, |r| {
+                                    r.prefs.zoom = (r.prefs.zoom + 1).min(6);
+                                    r.save_settings();
+                                })
+                                .aria_label(tr("Zoom in")),
+                            ),
                     )
                     .child(
                         div()
                             .text_size(px(p.text_size()))
                             .text_color(rgb(QUILL))
-                            .child("Reading preview"),
+                            .child(gpui::text!(tr("Reading preview"))),
                     ),
             )
             .child(Self::button(
                 "follow-setting",
-                if p.follow {
-                    "Follow live · On"
-                } else {
-                    "Follow live · Off"
-                },
+                format!(
+                    "{} · {}",
+                    tr("Follow live"),
+                    tr(if p.follow { "On" } else { "Off" })
+                ),
                 false,
                 cx,
                 |s| {
@@ -144,11 +152,19 @@ impl Reader {
             ))
             .child(
                 card()
-                    .child("Sticky note colours")
-                    .child(Self::button("vision", VISION[p.vision], true, cx, |s| {
-                        s.prefs.vision = (s.prefs.vision + 1) % VISION.len();
-                        s.save_settings();
-                    }))
+                    .child(gpui::text!(tr("Sticky note colours")))
+                    .child(
+                        Self::button("vision", tr(VISION[p.vision]), true, cx, |s| {
+                            s.prefs.vision = (s.prefs.vision + 1) % VISION.len();
+                            s.save_settings();
+                        })
+                        .aria_label(format!(
+                            "{} · {}",
+                            tr("Colour vision"),
+                            tr(VISION[p.vision])
+                        ))
+                        .aria_description(tr("Tap the profile to cycle colour vision options.")),
+                    )
                     .child(
                         div().flex().gap_1().children(
                             SWATCHES[p.vision]
@@ -156,14 +172,22 @@ impl Reader {
                                 .map(|c| div().flex_1().h(px(20.)).rounded_sm().bg(rgb(*c))),
                         ),
                     )
-                    .child(label("Tap the profile to cycle colour vision options.")),
+                    .child(label(tr("Tap the profile to cycle colour vision options."))),
             )
-            .child(Self::button("open-sync", "Local Sync", false, cx, |s| {
-                s.goto(Page::Sync)
-            }))
-            .child(Self::button("open-server", "PWQ Server", false, cx, |s| {
-                s.goto(Page::Server)
-            }))
+            .child(Self::button(
+                "open-sync",
+                tr("Local Sync"),
+                false,
+                cx,
+                |s| s.goto(Page::Sync),
+            ))
+            .child(Self::button(
+                "open-server",
+                tr("PWQ Server"),
+                false,
+                cx,
+                |s| s.goto(Page::Server),
+            ))
             .child(label(format!(
                 "Power Word Quill   ·   Android {}",
                 option_env!("PWQ_ANDROID_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
@@ -185,7 +209,7 @@ impl Reader {
                 div()
                     .id(("swatch", usize::from(number)))
                     .role(Role::Button)
-                    .aria_label(format!("Sticky note colour {number}"))
+                    .aria_label(format!("{} {number}", tr("Sticky note colour")))
                     .aria_selected(number == current)
                     .flex_1()
                     .h(px(48.))
@@ -243,8 +267,8 @@ impl Reader {
                     .find(|note| note.id == *id)
                     .map_or(0, |note| note.colour);
                 sheet = sheet
-                    .child(title("Sticky note colour"))
-                    .child(label("Saved on this device"));
+                    .child(title(tr("Sticky note colour")))
+                    .child(label(tr("Private on this device")));
                 sheet = self.swatches(sheet, current, cx, Self::choose);
                 if let Some(draft) = self.state.highlight_correction(id) {
                     let colour = draft.colour().unwrap_or_default();
@@ -275,9 +299,9 @@ impl Reader {
                 sheet = sheet.child(Self::button(
                     "theme",
                     if self.remote {
-                        "Use server colour"
+                        tr("Use server colour")
                     } else {
-                        "Use desktop colour"
+                        tr("Use desktop colour")
                     },
                     false,
                     cx,
@@ -303,9 +327,13 @@ impl Reader {
                     .overflow_y_scroll()
                     .child(
                         sheet.when(!matches!(dialog, Dialog::Correction(_)), |view| {
-                            view.child(Self::button("cancel-dialog", "Cancel", false, cx, |s| {
-                                s.dialog = None
-                            }))
+                            view.child(Self::button(
+                                "cancel-dialog",
+                                tr("Cancel"),
+                                false,
+                                cx,
+                                |s| s.dialog = None,
+                            ))
                         }),
                     ),
             )

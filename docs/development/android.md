@@ -22,6 +22,12 @@ These screenshots show eight fictional entries on an Android 15 ARM64 emulator. 
 
 The private discussion shown here stays on the phone. To collaborate, sign in to [PWQ Server](../server/readers.md#knowledge-and-offline-access) and open the shared copy.
 
+## Reading and accessibility
+
+Use **Settings** to adjust reading size, live following and sticky note colours. Text zoom applies to the transcript, annotations and journal body. The colour vision options include numbered swatches. Open a sticky note by tapping it in the transcript or holding it in **Highlights**. A short tap in **Highlights** jumps to the source passage. A colour selected on the first sheet stays on the phone. For a writable highlight, open **Edit entry · Server copy** and confirm the separate change to share it.
+
+With an Android accessibility service, check that the journal heading, entry text and comments can be read. Transcript rows should identify speaker, time, actor and classification when available. Each pencil button identifies the speaker and time. Check the labelled zoom buttons and swatch numbers without relying on colour. Inspect only synthetic content with automated accessibility tools. An accessibility tree check does not replace testing gestures with TalkBack.
+
 ## Why recording stays on desktop
 
 Use desktop capture to record Discord. Follow the attributed transcript on Android over Local Sync, or play completed tracks that the author has shared through PWQ Server. Startup and playback need no microphone or screen capture permission. The optional camera is for scanning a QR code. Android's document picker grants access to the chosen illustration without a general gallery permission.

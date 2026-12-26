@@ -317,7 +317,19 @@ impl Reader {
                     ),
                 )
             })
-            .child(title(entry.title.clone()).text_size(px(25.)))
+            .child(
+                title(entry.title.clone())
+                    .id("entry-heading")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label(format!(
+                        "{} · {} · {}",
+                        entry.title,
+                        ownership(entry),
+                        entry.category
+                    ))
+                    .text_size(px(25.)),
+            )
             .children(self.cover(entry, 150.))
             .child(self.journal_text(entry, &links, cx));
         if entry.shared
@@ -365,7 +377,18 @@ impl Reader {
                     .border_color(rgb(0xba91ff))
                     .child(label(tr("Secret block")).text_color(rgb(INK)))
                     .child(label(tr(status)))
-                    .child(block.text.clone());
+                    .child(
+                        div()
+                            .id(("visible-secret", i))
+                            .role(Role::Label)
+                            .aria_label(format!(
+                                "{} · {} · {}",
+                                tr("Secret block"),
+                                tr(status),
+                                block.text
+                            ))
+                            .child(block.text.clone()),
+                    );
                 if let Some(change) =
                     self.state
                         .secret_change(id, entry.version, block.id, !block.revealed)
@@ -632,12 +655,15 @@ impl Reader {
                 (div(), line)
             };
             if targets.is_empty() {
-                body = body.child(element.child(content.to_owned()));
+                body = body.child(element.child(gpui::text!(
+                    id = ("journal-body", index),
+                    content.to_owned()
+                )));
                 continue;
             }
             let (plain, spans) = rules::inline_links(content, &targets);
             if spans.is_empty() {
-                body = body.child(element.child(plain));
+                body = body.child(element.child(gpui::text!(id = ("journal-body", index), plain)));
                 continue;
             }
             let styled =

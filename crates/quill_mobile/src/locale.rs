@@ -38,6 +38,20 @@ fn mobile_editing_has_translations_for_each_shipped_language() {
         let messages: HashMap<String, String> =
             serde_json::from_str(catalogue(code).expect("language")).expect("messages");
         for label in [
+            "Sticky note colour",
+            "Sticky note colours",
+            "Use server colour",
+            "Use desktop colour",
+            "Transcript text zoom",
+            "Zoom in",
+            "Zoom out",
+            "Reading preview",
+            "On",
+            "Off",
+            "Follow live",
+            "Colour vision",
+            "Tap the profile to cycle colour vision options.",
+            "Jump to transcript entry",
             "Menu",
             "Local Sync",
             "On this phone",

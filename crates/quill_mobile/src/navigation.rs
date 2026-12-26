@@ -433,7 +433,7 @@ impl Reader {
         };
         body = body.child(
             card()
-                .child(tr(info))
+                .child(gpui::text!(tr(info)))
                 .when(!state.fingerprint.is_empty(), |d| {
                     d.child(
                         label(format!("Device ID   {}", state.fingerprint)).text_color(rgb(GOLD)),

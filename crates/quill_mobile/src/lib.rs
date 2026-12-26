@@ -348,7 +348,7 @@ impl Reader {
         primary: bool,
         cx: &Context<Self>,
         action: impl Fn(&mut Self) + 'static,
-    ) -> impl IntoElement {
+    ) -> gpui::Stateful<Div> {
         let title = title.into();
         div()
             .id(id)
@@ -449,7 +449,13 @@ impl Render for Reader {
                                             .flex_col()
                                             .gap_2()
                                             .pt_3()
-                                            .child(title(self.page.title()))
+                                            .child(
+                                                title(self.page.title())
+                                                    .id("reader-title")
+                                                    .role(Role::Heading)
+                                                    .aria_level(1)
+                                                    .aria_label(self.page.title()),
+                                            )
                                             .child(match self.page {
                                                 Page::Sync => self.sync_page(cx),
                                                 Page::Server => self.server_page(cx),

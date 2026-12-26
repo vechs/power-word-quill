@@ -88,7 +88,13 @@ fn comment_card(seq: u64, name: &str, date: &str, reply: Option<u64>, text: &str
         .when_some(reply, |card, parent| {
             card.child(label(format!("In reply to #{parent}")))
         })
-        .child(text.to_owned())
+        .child(
+            div()
+                .id(("comment-body", seq as usize))
+                .role(Role::Label)
+                .aria_label(format!("#{seq} · {name} · {text}"))
+                .child(text.to_owned()),
+        )
 }
 
 enum WriteTarget<'a> {

@@ -2,6 +2,14 @@
 use super::*;
 use std::collections::BTreeSet;
 
+fn row_summary(line: &quill_sync::Line, details: &str) -> String {
+    [line.speaker.as_str(), &line.time, details, &line.text]
+        .into_iter()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn heading(name: &str, time: &str) -> Div {
     div()
         .flex()
@@ -161,6 +169,7 @@ impl Reader {
                     .id(("book", index))
                     .role(Role::Button)
                     .aria_label(book.name.clone())
+                    .aria_expanded(expanded)
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.reference = (!expanded).then_some(index);
                         cx.notify();
@@ -177,8 +186,11 @@ impl Reader {
                                 if expanded { "Hide" } else { "Show" }
                             )))
                             .when(expanded, |d| {
-                                d.children(book.articles.iter().map(|name| {
+                                d.children(book.articles.iter().enumerate().map(|(ix, name)| {
                                     label(name.clone())
+                                        .id(("article", ix))
+                                        .role(Role::Label)
+                                        .aria_label(name.clone())
                                         .border_t_1()
                                         .border_color(rgb(RULE))
                                         .py_2()
@@ -186,6 +198,20 @@ impl Reader {
                             }),
                     )
             }))
+    }
+
+    fn open_note(&mut self, id: &str) {
+        if matches!(self.page, Page::Highlights | Page::Transcript)
+            && self.dialog.is_none()
+            && !self.drawer
+            && self
+                .state
+                .lines
+                .iter()
+                .any(|line| line.notes.iter().any(|note| note.id == id))
+        {
+            self.dialog = Some(Dialog::Colour(id.to_owned()));
+        }
     }
 
     fn note(note: &Note, prefs: Preferences, owner: &gpui::Entity<Self>) -> Div {
@@ -216,6 +242,9 @@ impl Reader {
         let live = self.session().is_some_and(|s| s.live) && self.state.status == Status::Connected;
         let loading = self.state.loading;
         let access = self.state.edits.as_ref().map(Arc::clone);
+        let session_name = self
+            .session()
+            .map_or_else(|| tr("Transcript").to_owned(), |s| s.name.clone());
         let header = div()
             .flex()
             .flex_none()
@@ -227,11 +256,12 @@ impl Reader {
                     .flex_1()
                     .min_w_0()
                     .child(
-                        title(
-                            self.session()
-                                .map_or_else(|| "Transcript".to_owned(), |s| s.name.clone()),
-                        )
-                        .truncate(),
+                        title(session_name.clone())
+                            .id("reading-session")
+                            .role(Role::Heading)
+                            .aria_level(1)
+                            .aria_label(session_name)
+                            .truncate(),
                     )
                     .child(label(if loading {
                         "Updating…".to_owned()
@@ -244,16 +274,22 @@ impl Reader {
             .when(
                 self.remote && self.state.recorded_session().is_some(),
                 |d| {
-                    d.child(Self::button("recordings", "Audio", false, cx, |_reader| {
-                        #[cfg(target_os = "android")]
-                        if let Some(id) = _reader.state.recorded_session() {
-                            android::open_recordings(&_reader.state.account_id, id);
-                        }
-                    }))
+                    d.child(Self::button(
+                        "recordings",
+                        tr("Audio"),
+                        false,
+                        cx,
+                        |_reader| {
+                            #[cfg(target_os = "android")]
+                            if let Some(id) = _reader.state.recorded_session() {
+                                android::open_recordings(&_reader.state.account_id, id);
+                            }
+                        },
+                    ))
                 },
             )
             .when(live, |d| {
-                d.child(Self::button("follow", "Live", true, cx, |reader| {
+                d.child(Self::button("follow", tr("Live"), true, cx, |reader| {
                     reader.transcript.set_follow_mode(FollowMode::Tail);
                 }))
             });
@@ -284,7 +320,11 @@ impl Reader {
                         .filter(|s| !s.is_empty())
                         .collect::<Vec<_>>()
                         .join("  ·  ");
+                    let summary = row_summary(line, &details);
                     div()
+                        .id(("speech", index))
+                        .role(Role::Group)
+                        .aria_label(summary)
                         .px_3()
                         .pb_2()
                         .child(
@@ -304,11 +344,30 @@ impl Reader {
                                         .text_size(px(prefs.text_size()))
                                         .child(line.text.clone()),
                                 )
-                                .children(
-                                    line.notes
-                                        .iter()
-                                        .map(|note| Self::note(note, prefs, &owner)),
-                                ),
+                                .children(line.notes.iter().enumerate().map(|(i, note)| {
+                                    let id = note.id.clone();
+                                    let colour = if note.colour == 0 {
+                                        tr("Theme quill").into()
+                                    } else {
+                                        note.colour.to_string()
+                                    };
+                                    let view = owner.clone();
+                                    Self::note(note, prefs, &owner)
+                                        .id(("sticky", i))
+                                        .role(Role::Button)
+                                        .aria_label(format!(
+                                            "{} {colour} · {}",
+                                            tr("Sticky note colour"),
+                                            note.text
+                                        ))
+                                        .min_h(px(48.))
+                                        .on_click(move |_, _, cx| {
+                                            view.update(cx, |reader, cx| {
+                                                reader.open_note(&id);
+                                                cx.notify();
+                                            })
+                                        })
+                                })),
                         )
                         .into_any_element()
                 })
@@ -322,13 +381,18 @@ impl Reader {
         &self,
         index: usize,
         content: Div,
+        description: &str,
         id: usize,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         div()
             .id(("jump", id))
             .role(Role::Button)
-            .aria_label(format!("Jump to {}", self.state.lines[index].time))
+            .aria_label(format!(
+                "{} · {} · {description}",
+                tr("Jump to transcript entry"),
+                self.state.lines[index].time
+            ))
             .on_click(cx.listener(move |reader, _, _, cx| {
                 reader.reveal(index);
                 cx.notify();
@@ -341,7 +405,9 @@ impl Reader {
         let mut actors = BTreeSet::new();
         let mut count = 0;
         if self.page == Page::Highlights {
-            body = body.child(label("Tap to jump. Hold to choose a sticky note colour."));
+            body = body.child(label(tr(
+                "Tap to jump. Hold to choose a sticky note colour.",
+            )));
         }
         for (index, line) in self.state.lines.iter().enumerate() {
             if self.page == Page::Actors {
@@ -351,7 +417,7 @@ impl Reader {
                     let content = card()
                         .child(heading(actor, &line.time))
                         .child(label(line.speaker.clone()));
-                    body = body.child(self.jump(index, content, count, cx));
+                    body = body.child(self.jump(index, content, actor, count, cx));
                     count += 1;
                 }
             } else {
@@ -364,7 +430,7 @@ impl Reader {
                             d.child(label(line.text.clone()))
                         })
                         .child(Self::hold(note.id.clone(), cx.entity()));
-                    body = body.child(self.jump(index, content, count, cx));
+                    body = body.child(self.jump(index, content, &note.text, count, cx));
                     count += 1;
                 }
             }
@@ -387,7 +453,7 @@ impl Reader {
                         window.prevent_default();
                         cx.stop_propagation();
                         view.update(cx, |reader, cx| {
-                            reader.dialog = Some(Dialog::Colour(id.clone()));
+                            reader.open_note(&id);
                             cx.notify();
                         });
                     }
@@ -397,5 +463,44 @@ impl Reader {
         .absolute()
         .inset_0()
         .size_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spoken_description_includes_speaker_time_and_only_visible_metadata() {
+        let line = quill_sync::Line {
+            speaker: "Robin".into(),
+            time: "09:12".into(),
+            text: "Go now.".into(),
+            ..Default::default()
+        };
+        assert_eq!(row_summary(&line, ""), "Robin · 09:12 · Go now.");
+        assert_eq!(
+            row_summary(&line, "Pilot · Narration"),
+            "Robin · 09:12 · Pilot · Narration · Go now."
+        );
+    }
+    #[test]
+    fn stale_note_taps_cannot_replace_an_open_sheet_or_reopen_removed_notes() {
+        let mut reader = Reader::new(Preferences::default());
+        reader.page = Page::Transcript;
+        Arc::make_mut(&mut reader.state).lines = Arc::new(vec![quill_sync::Line {
+            notes: vec![Note {
+                id: "active".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }]);
+        reader.open_note("gone");
+        assert!(reader.dialog.is_none());
+        reader.dialog = Some(Dialog::Forget);
+        reader.open_note("active");
+        assert!(matches!(reader.dialog, Some(Dialog::Forget)));
+        reader.dialog = None;
+        reader.open_note("active");
+        assert!(matches!(reader.dialog,Some(Dialog::Colour(id)) if id=="active"));
     }
 }

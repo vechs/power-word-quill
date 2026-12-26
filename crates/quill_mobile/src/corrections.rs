@@ -112,7 +112,12 @@ impl Reader {
         div()
             .id(("edit-line", index))
             .role(Role::Button)
-            .aria_label(tr("Edit entry"))
+            .aria_label(format!(
+                "{} · {} · {}",
+                tr("Edit entry"),
+                entries[index].speaker,
+                entries[index].time
+            ))
             .size(px(48.))
             .flex_none()
             .flex()
@@ -225,7 +230,7 @@ impl Reader {
                 div()
                     .id(("edit-field", i))
                     .role(Role::Button)
-                    .aria_label(name)
+                    .aria_label(format!("{name} · {display}"))
                     .bg(rgb(PAGE))
                     .min_h(px(48.))
                     .rounded_md()
