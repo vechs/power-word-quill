@@ -288,6 +288,7 @@ impl Reader {
                 move |r| r.begin_update(&id, version),
             ));
         }
+        toolbar = toolbar.children(self.peer_button(entry, cx));
         if !entry.shared && same_campaign && server.writable {
             toolbar = toolbar.child(action("journal-share", "Share", true, cx, |r| {
                 // Stage edits to a private note only on a separate outbound copy.

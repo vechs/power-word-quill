@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) enum Input {
     Search,
+    Suggest(bool),
     Title,
     ServerTitle,
     ServerBody,
@@ -187,6 +188,18 @@ impl Reader {
         let token = Uuid::new_v4().as_u128() as u64;
         let d = k.draft.as_ref();
         let success = match &op {
+            Input::Suggest(title) => {
+                k.review
+                    .as_ref()
+                    .and_then(|p| p.draft())
+                    .is_some_and(|[heading, body]| {
+                        if *title {
+                            native::edit(token, tr("Title"), heading, false)
+                        } else {
+                            native::markdown(token, body)
+                        }
+                    })
+            }
             Input::Search => native::edit(token, tr("Search campaign"), &k.query, false),
             Input::RecipientQuery => {
                 native::edit(token, tr("Campaign members"), &k.recipient_query, false)
@@ -236,6 +249,7 @@ impl Reader {
         let clean = value.trim();
         let k = &mut self.knowledge;
         match op {
+            Input::Suggest(title) => self.edit_suggestion(title, value),
             Input::Search => self.search_book(clean.to_owned()),
             Input::RecipientQuery => {
                 if k.sharing && k.audience == 2 {

@@ -55,6 +55,16 @@ The system picker pauses PWQ. The phone keeps the pending changes in memory and 
 
 To revise a shared Notebook note or handout you authored, open the **server copy** and choose **Edit entry**. Edit the title, text or audience. Use **Choose image** to replace the attachment, or **Remove image** to remove it. If there are more than ten potential recipients, tap **Campaign members** to search by name. Selections persist across pages and searches. Check the full list of selected members before tapping **Save to server**. For matching display names compare account IDs. The source citation, tags, links and existing secret visibility stay with the document. A new audience can read the body, images and any revealed blocks. Changing the audience or the set of selected members deletes the discussion. Review the warning and tap **Confirm and clear discussion** to proceed. Editing text or reordering the same members preserves comments and reactions. Stale versions, missing citations and permission changes can prevent a save. See [Knowledge on Android](../guide/knowledge.md#knowledge-on-android).
 
+### Suggest changes and review history on Android
+
+Open the **server copy** of a Notebook note, handout or Knowledge entry. A viewer cannot review edits. Private entries stay outside this workflow.
+
+- **Suggest changes** opens someone else’s title and Markdown body. Edit either field and tap **Send to author**. This sends only changed fields. Reopen the suggestion to check it or choose **Withdraw** and confirm.
+- As the author, open **Review & history**. Choose a contributor or an earlier version. Removed words have a line through them and additions are underlined. Long comparisons open near the first change. Use **Previous** and **Next** to read the rest.
+- **Use this change** selects the entire title or body independently. **Apply selected** accepts those fields. **Restore** publishes the selected older fields as a new version. Review the choices and confirm. Publishing clears outstanding suggestions on the old version. To reject just one suggestion, select neither field and confirm **Reject**.
+
+Review needs an active connection. Suggestions and history are not stored in the phone’s offline journal. If the note or your access changes, reopen the latest server copy. An interrupted write can reach the server, so check the current version before submitting again.
+
 While the app is in the foreground it checks the catalogue when the server reports a change. If the proxy cannot forward WebSockets, the reader polls instead. It downloads the open transcript when its version changes. Each response is limited to 64 MiB.
 
 The server token, catalogue, opened sessions and local colour choices are encrypted in private app storage with a key protected by Android Keystore. Switching to **Local Sync** retains these downloads and switching back retains the desktop pairing. To change workspaces or remove the local copy, use **PWQ Server → Sign out and clear downloads**. Sign-out also requests server revocation, which signs out desktops approved by this phone. If offline, revoke the device in the browser. A phone that is offline can still read saved sessions. A server access denial on refresh clears the local server account and downloads.

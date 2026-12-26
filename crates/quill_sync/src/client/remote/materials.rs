@@ -3,6 +3,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 mod attachment;
+pub mod peer;
 pub use attachment::MaterialImage;
 use serde_json::{Value, json};
 
@@ -16,6 +17,9 @@ use material_protocol::{COMMENT_PAGE, valid_comment};
 pub struct SharedMaterial {
     /// Material UUID, unique within its campaign.
     pub id: String,
+    /// Pending suggestions for this author on this exact version.
+    #[serde(default)]
+    pub pending_edits: u64,
     /// User-facing title.
     pub title: String,
     /// Body without the author's private links or attachments.
@@ -217,6 +221,7 @@ enum Operation {
     Share(Box<SharedMaterial>),
     Update(Box<SharedMaterial>),
     Visibility(SecretChange),
+    Review(Box<peer::Job>),
 }
 
 impl Client {
@@ -601,6 +606,7 @@ impl Account {
         let path = format!("campaigns/{}/materials", shared.campaign);
         match op {
             Operation::Watch => {}
+            Operation::Review(job) => job.run(self, http, shared)?,
             Operation::Image(id, version, requested) => {
                 let entry = shared
                     .items
@@ -776,10 +782,11 @@ impl Remote {
             return self.refresh_materials();
         }
         let account = self.account.as_ref().ok_or_else(invalid)?;
-        let open = matches!(
-            request.operation,
-            Operation::Open(..) | Operation::Image(..)
-        );
+        let open = matches!(&request.operation, Operation::Review(job) if job.read_only())
+            || matches!(
+                request.operation,
+                Operation::Open(..) | Operation::Image(..)
+            );
         let shared = Arc::make_mut(&mut self.reader.ui.shared);
         let result = account.apply_operation(&self.http, shared, request.operation);
         shared.busy = false;

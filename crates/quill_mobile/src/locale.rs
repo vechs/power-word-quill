@@ -38,6 +38,15 @@ fn mobile_editing_has_translations_for_each_shipped_language() {
         let messages: HashMap<String, String> =
             serde_json::from_str(catalogue(code).expect("language")).expect("messages");
         for label in [
+            "Review & history",
+            "Suggest changes",
+            "Use this change",
+            "Publish to the current audience and clear outstanding suggestions?",
+            "Review failed. Check access and compare the latest version.",
+            "Suggestion",
+            "Send to author",
+            "Change the title or text before submitting.",
+            "Withdraw",
             "Unlinked mentions",
             "Add link to draft",
             "Find links",

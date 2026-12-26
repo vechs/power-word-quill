@@ -11,6 +11,7 @@ mod illustrations;
 mod journal;
 mod mentions;
 mod pages;
+mod peer;
 mod transfer;
 mod world;
 use edit::Input;
@@ -137,6 +138,7 @@ pub(super) struct Knowledge {
     query: String,
     tab: Tab,
     pages: Pages,
+    review: Option<peer::Panel>,
     draft: Option<Entry>,
     suggestions: Option<mentions::Links>,
     mentions: Option<mentions::Reverse>,
@@ -228,7 +230,9 @@ impl Reader {
         format!("{mode}/{id}/{c}")
     }
     pub(super) fn knowledge_dirty(&self) -> bool {
-        (self.knowledge.draft.is_some() || self.knowledge.update.is_some())
+        (self.knowledge.draft.is_some()
+            || self.knowledge.update.is_some()
+            || self.knowledge.review.is_some())
             && self.knowledge.scope == self.scope()
     }
     pub(super) fn knowledge_navigation(&mut self, page: Page) {
@@ -290,6 +294,7 @@ impl Reader {
             }
             return;
         }
+        self.validate_peer();
         if self.page == Page::Knowledge
             && self.remote
             && !Arc::ptr_eq(&old.shared, &self.state.shared)
@@ -389,11 +394,16 @@ impl Reader {
         if self.page == Page::Knowledge {
             dirty |= self.poll_world();
             dirty |= self.poll_mentions();
+            dirty |= self.poll_peer();
         }
         dirty |= self.poll_correction();
         dirty
     }
     pub(super) fn knowledge_back(&mut self) -> bool {
+        if self.knowledge.review.is_some() {
+            self.leave_peer();
+            return true;
+        }
         let k = &mut self.knowledge;
         if k.secret_confirmation.take().is_some() {
             return true;
@@ -572,7 +582,7 @@ impl Reader {
                             .aria_label(tr("Knowledge"))
                             .flex_auto(),
                     )
-                    .when(!editing && k.update.is_none(), |v| {
+                    .when(!editing && k.update.is_none() && k.review.is_none(), |v| {
                         v.child(action(
                             "search-journal",
                             tr("Search"),
@@ -598,7 +608,7 @@ impl Reader {
                         .line_clamp(2),
                 )
             })
-            .when(!editing && k.update.is_none(), |v| {
+            .when(!editing && k.update.is_none() && k.review.is_none(), |v| {
                 v.child(
                     row().children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
                         action(("tab", i), tr(name), k.tab == tab, cx, move |r| {
@@ -619,7 +629,9 @@ impl Reader {
                     )
                 })
             });
-        let panel = if editing {
+        let panel = if let Some(review) = &k.review {
+            self.peer_panel(review, cx)
+        } else if editing {
             self.entry_editor(cx)
         } else {
             match k.tab {
@@ -630,7 +642,9 @@ impl Reader {
                 Tab::Transfer => self.transfer(cx),
             }
         };
-        let scroll: usize = if editing {
+        let scroll: usize = if let Some(review) = &k.review {
+            review.scroll_id()
+        } else if editing {
             if k.picking { 8 } else { 7 }
         } else if k.sharing {
             6

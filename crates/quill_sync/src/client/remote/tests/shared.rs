@@ -106,9 +106,37 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         let list = format!("campaigns/{C}/materials");
         let thread = format!("{list}/{DOC}/discussion");
         let page = format!("{thread}?base=3&after=0");
+        let review = format!("{list}/{DOC}/review");
         let member = format!("members?campaign_id={C}");
         let ok = json!({"ok":true,"version":3});
         for (path, body, response) in [
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
+            (
+                format!("{review}?base=3&before=3"),
+                None,
+                json!({
+                    "proposals":[{"id":PARENT,"name":"Robin","at":"Today"}],
+                    "history":[{"revision":2,"name":"Robin","also":"Ash","at":"Yesterday"}]
+                }),
+            ),
+            (
+                format!("{review}?base=3&proposal={PARENT}"),
+                None,
+                json!({"title":null,"text":"Light"}),
+            ),
+            (
+                format!("{review}?base=3&revision=2"),
+                None,
+                json!({"title":"Harbour","text":"Low tide"}),
+            ),
+            (
+                review,
+                Some(
+                    json!({"action":"decide","base":3,"proposal":PARENT,"title":false,"text":false}),
+                ),
+                ok.clone(),
+            ),
             (member.clone(), None, members.clone()),
             (list.clone(), None, materials.clone()),
             (format!("{list}/{DOC}/image?base=3"), None, json!(PIXEL)),
@@ -261,6 +289,30 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     assert!(client.state().shared.items[0].related.is_empty());
     assert_eq!(client.state().shared.items[0].tags, ["coast"]);
     assert!(client.state().shared.items[0].image.is_none());
+    use crate::peer::{ActionKind, Anchor, Answer, Target};
+    let anchor = Anchor::new(&client.state(), DOC, 3).expect("available");
+    let mut read = |action| {
+        let reply = client.material_review(&anchor, action);
+        run(&mut server);
+        reply.try_recv().expect("reply")
+    };
+    let Answer::List(index) = read(ActionKind::List(None)) else {
+        panic!("missing index")
+    };
+    assert_eq!(index.history[0].also.as_deref(), Some("Ash"));
+    let target = Target::Proposal(index.proposals[0].id);
+    let Answer::Inspect(_, proposal) = read(ActionKind::Inspect(target)) else {
+        panic!("missing proposal")
+    };
+    assert_eq!(proposal.text.as_deref(), Some("Light"));
+    let Answer::Inspect(_, prior) = read(ActionKind::Inspect(Target::Revision(2))) else {
+        panic!("missing history")
+    };
+    assert_eq!(prior.text.as_deref(), Some("Low tide"));
+    assert!(matches!(
+        read(ActionKind::Decide(target, [false, false])),
+        Answer::Saved
+    ));
     client.material_image(DOC, 3);
     run(&mut server);
     assert!(client.state().shared.items[0].image.is_some());
