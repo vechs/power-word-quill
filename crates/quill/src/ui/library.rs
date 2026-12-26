@@ -291,39 +291,15 @@ impl Desktop {
     pub(super) fn draft_answer(
         &mut self,
         answer: &quill_core::assistant::Answer,
+        knowledge: bool,
         cx: &mut Context<Self>,
     ) {
-        let mut title = answer
-            .question
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .to_owned();
-        title.truncate(title.floor_char_boundary(240));
-        let mut item = Material::new(Kind::Note, title, answer.answer.clone());
-        item.tags.push("assistant".into());
-        for (number, &(session, line)) in answer.citations.iter().enumerate() {
-            if let Some(row) = self.line(line).filter(|r| r.session == session) {
-                item.sources.push(Source {
-                    label: format!(
-                        "[{}] {} · {}",
-                        number + 1,
-                        row.speaker,
-                        store::clock(row.time)
-                    ),
-                    target: SourceTarget::Passage {
-                        session,
-                        line,
-                        digest: Some(source_digest(
-                            &row.speaker,
-                            &row.text,
-                            row.actor.as_deref(),
-                            &row.tag,
-                        )),
-                    },
-                });
-            }
-        }
+        let Some(item) = Material::from_answer(answer, knowledge, |s, id| self.answer_entry(s, id))
+        else {
+            self.error = Some(tr("Source unavailable").into());
+            cx.notify();
+            return;
+        };
         self.new_material(item, cx);
     }
 

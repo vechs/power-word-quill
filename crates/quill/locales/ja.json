@@ -1773,6 +1773,8 @@
   "Needs evidence": "根拠が必要",
   "Needs review": "要確認",
   "Required by": "依存元",
+  "Expires {}": "有効期限 {}",
+  "Save as an unverified Knowledge draft": "未確認の知識の下書きとして保存",
   "Private details": "非公開の詳細",
   "Aliases (comma-separated)": "別名（半角コンマ区切り）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "1 行に 1 項目を入力します。例：所有者：ミラ、報酬：金貨30枚。",

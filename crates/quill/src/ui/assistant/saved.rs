@@ -15,10 +15,11 @@ pub(super) struct History {
     pub current: Option<Answer>,
     pub follow: bool,
     pub open: bool,
-    pub checking: bool,
+    pub checking: Option<Uuid>,
     filter: Option<(Field, Subscription)>,
     items: Vec<Saved>,
     week: bool,
+    sources: Option<Uuid>,
 }
 
 fn update(
@@ -52,7 +53,9 @@ fn update(
 enum Action {
     Store,
     Open,
-    Draft,
+    Note,
+    Knowledge,
+    Locate { index: usize, copy: bool },
 }
 
 impl Desktop {
@@ -102,7 +105,7 @@ impl Desktop {
             return;
         };
         let state = &self.assistant.saved;
-        if state.checking || self.assistant.busy {
+        if state.checking.is_some() || self.assistant.busy {
             return;
         }
         let item = match action {
@@ -117,7 +120,9 @@ impl Desktop {
         };
         let Some(answer) = item.cloned() else { return };
         let scope = self.answer_scope();
-        self.assistant.saved.checking = true;
+        let campaign = self.active;
+        let request = Uuid::new_v4();
+        self.assistant.saved.checking = Some(request);
         let job = self.runtime.spawn_blocking(move || {
             let ok = answer.check(&folder, &scope).is_ok();
             (folder, scope, answer, ok)
@@ -125,19 +130,19 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = job.await.ok();
             let _ = this.update(cx, |app, cx| {
-                if !app.assistant.saved.checking {
+                if app.assistant.saved.checking != Some(request) {
                     return;
                 }
                 let Some((folder, scope, answer, ok)) = result else {
-                    app.assistant.saved.checking = false;
+                    app.assistant.saved.checking = None;
                     cx.notify();
                     return;
                 };
                 if Some(&folder) != app.assistant.folder.as_ref() {
                     return;
                 }
-                app.assistant.saved.checking = false;
-                if !ok || scope != app.answer_scope() {
+                app.assistant.saved.checking = None;
+                if !ok || scope != app.answer_scope() || campaign != app.active {
                     let message = tr(
                         "Check the original session, model, sharing settings and source access.",
                     );
@@ -152,7 +157,22 @@ impl Desktop {
                             app.assistant.saved.open = false;
                             app.assistant.saved.follow = false;
                         }
-                        Action::Draft => app.draft_answer(&answer, cx),
+                        Action::Note | Action::Knowledge => {
+                            app.draft_answer(&answer, matches!(action, Action::Knowledge), cx)
+                        }
+                        Action::Locate { index, copy } => {
+                            if let Some(&(session, line)) = answer.citations.get(index)
+                                && app.answer_entry(session, line).is_some()
+                            {
+                                if copy {
+                                    app.copy_answer_link(session, line, cx);
+                                } else {
+                                    app.jump_to_entry(line, cx);
+                                }
+                            } else {
+                                app.error = Some(tr("Source unavailable").into());
+                            }
+                        }
                     }
                 }
                 cx.notify();
@@ -160,6 +180,28 @@ impl Desktop {
         })
         .detach();
         cx.notify();
+    }
+
+    pub(in crate::ui) fn answer_entry(
+        &self,
+        session: Uuid,
+        id: Uuid,
+    ) -> Option<std::borrow::Cow<'_, Line>> {
+        let data = self.transcript.as_ref()?;
+        if data.binned.contains(&id) || !data.sessions.iter().any(|s| s.id == session) {
+            return None;
+        }
+        self.line(id).filter(|r| r.session == session && r.id == id)
+    }
+
+    fn citation_label(&self, session: Uuid, id: Uuid) -> Option<String> {
+        let data = self.transcript.as_ref()?;
+        let row = data.header(*self.timeline.by_id.get(&id)?)?;
+        if data.binned.contains(&id) || row.id != id || row.session != session {
+            return None;
+        }
+        let name = data.sessions.iter().find(|s| s.id == session)?.label();
+        Some(format!("{} · {name}", store::clock(row.time)))
     }
 
     pub(super) fn saved_button(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -177,7 +219,7 @@ impl Desktop {
 
     pub(super) fn saved_view(&self, cx: &Context<Self>) -> Option<Div> {
         let state = &self.assistant.saved;
-        if state.checking {
+        if state.checking.is_some() {
             return Some(label(tr("Working…")));
         }
         if self.assistant.busy {
@@ -225,7 +267,12 @@ impl Desktop {
                             }),
                         ),
                     );
-                body = body.child(row);
+                let expires = store::day(saved.saved + f64::from(saved.days) * 86400.);
+                body = body.child(row).child(label(crate::i18n::tr_format!(
+                    "Expires {}",
+                    [],
+                    expires
+                )));
             }
             return Some(body);
         }
@@ -237,7 +284,17 @@ impl Desktop {
                 "note.svg",
                 tr("Save as a private note draft"),
             )
-            .on_click(cx.listener(move |app, _, _, cx| app.use_bookmark(id, Action::Draft, cx))),
+            .on_click(cx.listener(move |app, _, _, cx| app.use_bookmark(id, Action::Note, cx))),
+        );
+        row = row.child(
+            tool_button(
+                "draft-knowledge-answer",
+                "knowledge.svg",
+                tr("Save as an unverified Knowledge draft"),
+            )
+            .on_click(
+                cx.listener(move |app, _, _, cx| app.use_bookmark(id, Action::Knowledge, cx)),
+            ),
         );
         if !state.items.iter().any(|s| s.exchange.id == id) {
             row = row
@@ -288,10 +345,64 @@ impl Desktop {
                 })),
             );
         }
-        Some(
-            body.child(row)
-                .child(label(current.question.clone()).whitespace_normal()),
-        )
+        body = body
+            .child(row)
+            .child(label(current.question.clone()).whitespace_normal());
+        if !current.citations.is_empty() {
+            let open = state.sources == Some(id);
+            body = body.child(
+                button(
+                    "assistant-evidence",
+                    format!("{} · {}", tr("Sources"), current.citations.len()),
+                )
+                .aria_expanded(open)
+                .self_start()
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.assistant.saved.sources = (!open).then_some(id);
+                    cx.notify();
+                })),
+            );
+            if open {
+                for (index, &(session, line)) in current.citations.iter().enumerate() {
+                    let number = index + 1;
+                    let Some(title) = self.citation_label(session, line) else {
+                        body =
+                            body.child(label(format!("[{number}] {}", tr("Source unavailable"))));
+                        continue;
+                    };
+                    body = body.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                button(("answer-jump", index), format!("[{number}] {title}"))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.use_bookmark(
+                                            id,
+                                            Action::Locate { index, copy: false },
+                                            cx,
+                                        )
+                                    })),
+                            )
+                            .child(
+                                tool_button(("answer-copy", index), "link.svg", tr("Copy link"))
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.use_bookmark(
+                                            id,
+                                            Action::Locate { index, copy: true },
+                                            cx,
+                                        )
+                                    })),
+                            ),
+                    );
+                }
+            }
+        }
+        Some(body)
     }
 }
 

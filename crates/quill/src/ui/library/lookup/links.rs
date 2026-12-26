@@ -111,6 +111,15 @@ impl Desktop {
         }
     }
 
+    pub(in crate::ui) fn copy_answer_link(
+        &mut self,
+        session: Uuid,
+        id: Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        self.copy_anchor(Anchor::Entry(session, id), cx);
+    }
+
     pub(in crate::ui::library) fn copy_material_link(&mut self, id: Uuid, cx: &mut Context<Self>) {
         if let Some(item) = self.materials.find((false, id)) {
             self.copy_anchor(Anchor::Private(id, item.kind == Kind::Knowledge), cx);

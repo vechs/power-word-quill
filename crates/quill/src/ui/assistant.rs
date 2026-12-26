@@ -350,7 +350,7 @@ impl Desktop {
     }
 
     fn ask(&mut self, review: bool, cx: &mut Context<Self>) {
-        if self.assistant.busy || self.assistant.saved.checking {
+        if self.assistant.busy || self.assistant.saved.checking.is_some() {
             return;
         }
         let Some(folder) = self.assistant.folder.clone() else {
@@ -994,7 +994,7 @@ impl Desktop {
         );
         let can_ask = panel.folder.is_some()
             && !panel.busy
-            && !panel.saved.checking
+            && panel.saved.checking.is_none()
             && !panel.prompt.read(cx).as_str().trim().is_empty();
         let composer = div()
             .flex_none()

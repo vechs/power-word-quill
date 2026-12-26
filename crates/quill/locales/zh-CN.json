@@ -1773,6 +1773,8 @@
   "Needs evidence": "待补充证据",
   "Needs review": "待审核",
   "Required by": "前置条件用于",
+  "Expires {}": "{} 到期",
+  "Save as an unverified Knowledge draft": "另存为未经核实的知识草稿",
   "Private details": "私密详情",
   "Aliases (comma-separated)": "别名（以英文逗号分隔）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "每行一个字段，例如“所有者：米拉”或“奖励：30 金币”。",

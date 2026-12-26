@@ -16,11 +16,13 @@ Local transcription, search and **Review Queue** work without an API key. Use th
 
 ## Save and continue an answer
 
-Choose **Save answer** to keep a question and answer on this device. The button next to it switches between **7 days** and **30 days**. Open **Saved answers** from the history icon to search, reopen or remove an exchange. The private history holds the latest 20 saved answers per campaign. PWQ removes expired entries the next time you open or update that history. It stores questions, answers, source checks and read-only lookup arguments in the local campaign folder. Treat backups of this folder as private.
+Choose **Save answer** to keep a question and answer on this device. The button next to it switches between **7 days** and **30 days**. Open **Saved answers** from the history icon to search, check the expiry date, reopen or remove an exchange. The private history holds the latest 20 saved answers per campaign. PWQ removes expired entries the next time you open or update that history. It stores questions, answers, source checks and read-only lookup arguments in the local campaign folder. Treat backups of this folder as private.
 
 **Follow up** includes the last question and answer when you next choose **Ask**. You can continue for up to five turns. Choose **New question** to start fresh. Opening a bookmark makes no provider request. PWQ checks the original model, sharing scope, excerpts and read-only tool results before opening or reusing it. Changing a reference, editing a transcript, adding new evidence or withdrawing access can make an old answer unavailable. You can still delete it.
 
-Use the note icon to create a private Notebook draft from the answer. PWQ links numbered transcript citations to entries supplied with the question or returned by transcript, marker or Foundry event tools. An unknown or ambiguous line ID cannot create a link. Check that the quoted lines support the answer before sharing it. Deleting a saved answer leaves separately created drafts intact.
+Expand **Sources** to see the session and time for each numbered citation. Select a citation to jump to the transcript or use the link icon to copy a private entry link. Opening a link still requires the local campaign.
+
+Use the note icon to create a private Notebook draft or the Knowledge icon to start an unverified Knowledge draft. PWQ links numbered transcript citations to entries supplied with the question or returned by transcript, marker or Foundry event tools. An unknown or ambiguous line ID cannot create a link. Check that the quoted lines support the answer before sharing it. Deleting a saved answer leaves separately created drafts intact.
 
 ## Explore participation and events
 

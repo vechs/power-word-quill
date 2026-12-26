@@ -251,6 +251,52 @@ impl Material {
                 .is_none_or(|date| quill_sync::knowledge::valid_date(date))
     }
 
+    pub(super) fn from_answer<'a>(
+        answer: &quill_core::assistant::Answer,
+        knowledge: bool,
+        mut lookup: impl FnMut(Uuid, Uuid) -> Option<std::borrow::Cow<'a, Line>>,
+    ) -> Option<Self> {
+        let mut title = answer
+            .question
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        title.truncate(title.floor_char_boundary(240));
+        let mut item = Self::new(
+            if knowledge {
+                Kind::Knowledge
+            } else {
+                Kind::Note
+            },
+            title,
+            answer.answer.clone(),
+        );
+        item.tags.push("assistant".into());
+        for (number, &(session, line)) in answer.citations.iter().enumerate() {
+            let row = lookup(session, line).filter(|r| r.session == session && r.id == line)?;
+            item.sources.push(Source {
+                label: format!(
+                    "[{}] {} · {}",
+                    number + 1,
+                    row.speaker,
+                    store::clock(row.time)
+                ),
+                target: SourceTarget::Passage {
+                    session,
+                    line,
+                    digest: Some(source_digest(
+                        &row.speaker,
+                        &row.text,
+                        row.actor.as_deref(),
+                        &row.tag,
+                    )),
+                },
+            });
+        }
+        Some(item)
+    }
+
     pub fn cite(&mut self, line: &Line) {
         self.session = Some(line.session);
         self.line = Some(line.id);
@@ -460,6 +506,43 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn assistant_answers_are_private_unverified_and_keep_all_citations_or_none() -> StorageResult<()>
+    {
+        let session = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let answer = serde_json::from_value(
+            serde_json::json!({"id":Uuid::new_v4(),"question":"Which beacon?","answer":"The old light [1]","citations":[[session,id]],"scope":{},"provenance":[]}),
+        )?;
+        let mut line: Line = serde_json::from_value(
+            serde_json::json!({"session":session,"id":id,"sessionStart":0.,"time":5.,"speaker":"Robin","source":"Microphone","text":"The old light"}),
+        )?;
+        for knowledge in [true, false] {
+            let draft = Material::from_answer(&answer, knowledge, |_, _| {
+                Some(std::borrow::Cow::Borrowed(&line))
+            })
+            .expect("draft");
+            assert!(
+                draft.visibility == Audience::Private
+                    && draft.status == Status::Unverified
+                    && draft.author.is_none()
+            );
+            assert_eq!(draft.kind == Kind::Knowledge, knowledge);
+            assert_eq!(draft.sources.len(), 1);
+            assert!(
+                matches!(draft.sources[0].target,SourceTarget::Passage{session:s,line:l,digest:Some(_)} if s==session && l==id)
+            );
+        }
+        line.session = Uuid::new_v4();
+        assert!(
+            Material::from_answer(&answer, true, |_, _| Some(std::borrow::Cow::Borrowed(
+                &line
+            )))
+            .is_none()
+        );
+        assert!(Material::from_answer(&answer, true, |_, _| None).is_none());
+        Ok(())
+    }
     #[test]
     fn draft_survives_restart_without_publishing_or_overwriting_a_stale_book() -> StorageResult<()>
     {
