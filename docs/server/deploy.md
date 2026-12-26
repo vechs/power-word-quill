@@ -146,6 +146,8 @@ The window defaults to zero for a single host. Valid values are 0 to 120 seconds
 
 ### Health probes and monitoring
 
+See [Monitoring and alerts](monitoring.md) for downloadable Prometheus examples and response steps.
+
 Use `GET /health` for liveness. Direct new requests to a replica only when `GET /ready` returns HTTP 204. A 503 indicates draining, a failed storage check, a disconnected change listener, incompatible migration markers or inability to verify the writer within two seconds. Configure the balancer to allow at least three seconds for a probe. By default readiness excludes S3. Enable the [shared recording store check](media.md#bind-a-shared-recording-store) to require the expected S3 bucket as well. Monitor inference workers and sign-in providers independently.
 
 `PWQ_DB_MAX_CONNECTIONS` sets the per-process limit from 4 to 256. Size the combined budget for peak replica count and rolling upgrades. PWQ checks that a connection still goes to a writer before reusing it.

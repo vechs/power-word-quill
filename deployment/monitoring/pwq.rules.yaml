@@ -1,0 +1,68 @@
+groups:
+  - name: pwq.replica
+    rules:
+      - alert: PWQMetricsUnavailable
+        expr: up{job="pwq"} == 0 or absent(up{job="pwq"})
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: Check the private scrape target and replica health.
+      - alert: PWQListenerDisconnected
+        expr: pwq_event_listener_up{job="pwq"} == 0 and pwq_draining{job="pwq"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Check the PostgreSQL writer, persistent LISTEN session and connection pool.
+      - alert: PWQReadinessFailing
+        expr: increase(pwq_readiness_failures_total{job="pwq",reason!="drain"}[2m]) > 0
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: Check the failing readiness component before restoring traffic to this replica.
+      - alert: PWQDatabasePoolFull
+        expr: |
+          pwq_db_idle_connections{job="pwq"} == 0
+          and pwq_db_connections{job="pwq"} >= pwq_db_max_connections{job="pwq"}
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Check slow queries and the shared connection budget before adding replicas.
+      - alert: PWQMediaProbeDown
+        expr: pwq_media_probe_enabled{job="pwq"} == 1 and pwq_media_probe_up{job="pwq"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Verify the bound bucket and marker before routing recording requests.
+      - alert: PWQMediaFailures
+        expr: increase(pwq_media_failures_total{job="pwq"}[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Check recording storage and stalled deletion work, even after successful HTTP responses.
+  - name: pwq.installation
+    rules:
+      - alert: PWQClusterSamplerUnavailable
+        expr: |
+          up{job="pwq",pwq_sampler="true"} == 1
+          unless pwq_cluster_sample_up{job="pwq"} == 1
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: Check the designated sampler, writer access and query deadlines.
+      - alert: PWQRecordingPressure
+        expr: pwq_cluster_workspaces{job="pwq",pressure=~"high|full"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Review the private usage report for recording limits and unfinished reservations.
+      - alert: PWQInferenceBacklog
+        expr: pwq_cluster_oldest_queue_seconds{job="pwq"} > 600
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: Check assigned workers, model availability and permissions for overdue inference.
+      - alert: PWQExpiredLeases
+        expr: pwq_cluster_jobs{job="pwq",state="expired"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Check worker connectivity and lease recovery before manually retrying work.

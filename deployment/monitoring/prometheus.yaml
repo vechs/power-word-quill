@@ -1,0 +1,16 @@
+# Minimal example for one host. Merge these sections into a private Prometheus.
+# Do not forward the metrics port through the public PWQ hostname.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+rule_files:
+  - pwq.rules.yaml
+scrape_configs:
+  - job_name: pwq
+    static_configs:
+      - targets: ["127.0.0.1:8701"]
+        labels:
+          installation: example
+          region: local
+          # Remove if PWQ_CLUSTER_METRICS_SECONDS is disabled.
+          pwq_sampler: "true"

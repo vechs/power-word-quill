@@ -36,6 +36,7 @@ python3 tests/server/shared_media.py --minio
 python3 tests/server/recovery.py  # Requires pg_dump and pg_restore
 python3 tests/server/upgrade.py  # Interrupt startup and retry on two replicas
 python3 tests/server/deployment.py  # Requires PyYAML
+python3 tests/server/monitoring.py  # Requires PyYAML and promtool
 node --test tests/web/*.test.mjs tests/server/*.test.mjs
 ```
 
