@@ -30,15 +30,21 @@ Type `tag:ic actor:` to narrow in-character dialogue to a particular character o
 
 ### Foundry timeline
 
-A public Perception check and a Hero Point reroll appear between lines of dialogue. [Connect Foundry](foundry/index.md)
+Mira rolls a 13 and gets 43 after the bonus. The die shows the kept face beside the calculation. [Connect Foundry](foundry/index.md)
 
-[![Two Foundry events between Mara’s question and Finch’s reply](images/foundry.png)](images/foundry.png)
+[![Two public Foundry checks with separate die faces, modifiers and totals](images/foundry.png)](images/foundry.png)
 
 ### Foundry journals
 
-Open a quest in the Harbour Guild journal. Its description appears alongside ordinary pages and the player’s current permission level. [Browse a world](foundry/index.md#standard-and-enhanced-journals)
+Open Glass Harbour in the Coastal gazetteer. The GM can follow a link to Mira Vale, read a secret or open another page. [Browse a world](foundry/index.md#standard-and-enhanced-journals)
 
-[![Standard pages and a quest in a simulated Foundry library](images/foundry-journals.png)](images/foundry-journals.png)
+[![Glass Harbour with an arrival guide, a list of locations and a concealed GM block](images/foundry-journals.png)](images/foundry-journals.png)
+
+### Foundry maps and inventory
+
+In the simulated GM view, open East pier from the map. Follow [Mira’s inventory](images/foundry-actor.png) to [the tide key](images/foundry-items.png) and the quest it unlocks.
+
+[![The harbour map with three numbered journal pins and two scene levels](images/foundry-scene.png)](images/foundry-scene.png)
 
 ## Check the recording
 
@@ -70,11 +76,13 @@ Compare the speaker and actor labels with the dialogue around each flag. [Review
 
 ### Notebook and Knowledge
 
-Follow a private note back to Finch's statement. Compare what Finch reported with Sam’s theory before treating either as a fact. [Follow a source and return](guide/workspaces.md#follow-a-source-and-return)
+[Edit a private note](images/notebook-editor.png), add a secret and link it to [the harbour chart](images/notebook-handout.png). Open a backlink to return to the note. [Follow a source and return](guide/workspaces.md#follow-a-source-and-return)
 
-[![The tide key note in Notebook](images/workspace-notebook.png)](images/workspace-notebook.png)
+[![A private Glass Harbour note with a callout, tags, secret and backlinks](images/workspace-notebook.png)](images/workspace-notebook.png)
 
-[![The Hollow Beacon in Knowledge with linked entries and discussion](images/workspace-knowledge.png)](images/workspace-knowledge.png)
+[![The Hollow Beacon in Knowledge with a lighthouse cover and linked names](images/workspace-knowledge.png)](images/workspace-knowledge.png)
+
+Compare [open questions on the Board](images/knowledge-board.png), trace [the beacon’s connections](images/knowledge-graph.png) and [put events in order](images/knowledge-timeline.png). [Preview a copy](images/knowledge-transfer.png) before transferring the entry to Notebook. [Explore Knowledge](guide/knowledge.md)
 
 ### Assistant
 

@@ -46,7 +46,7 @@ To start with evidence, choose **New claim from this line** on a transcript. Ent
 
 In **Journal**, choose a collection or use the status filter beside **Collections**. You can include a local PNG cover and use headings and quotations in the body. Open **Discussion** for [reactions and replies](../server/collaboration.md#discuss-a-material) or **Sources** to check the evidence. Offline discussions stay on this device. When signed in, reactions and replies use the matching server copy. Share the entry before starting a new server discussion.
 
-[![Journal with a lighthouse cover, linked entries and a private conversation](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
+[![Journal with a lighthouse cover and links to the navigator and the tide key](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
 
 ### Build a private record on desktop
 

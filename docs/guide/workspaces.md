@@ -9,7 +9,7 @@ Choose a campaign in the top bar. **Sessions** opens first. You can take notes, 
 | **Knowledge** | [Start a Journal](knowledge.md#start-a-campaign-journal), compare claims on the Board, explore the Graph, follow the Timeline or [Transfer a copy](knowledge.md#copy-between-destinations). Open References, Highlights, Actors and Curate here or in Session tools. |
 | **Foundry** | Read documents available to the paired account, follow map pins and revisit public events. This tab appears for a campaign with a registration or recorded events. |
 
-[![A private Notebook entry with a citation to the conversation about the tide key](../images/workspace-notebook.png)](../images/workspace-notebook.png)
+[![A private Notebook entry about Glass Harbour with a callout, a hidden secret and backlinks](../images/workspace-notebook.png)](../images/workspace-notebook.png)
 
 ## Follow a source and return
 
@@ -20,6 +20,12 @@ Choose a campaign in the top bar. **Sessions** opens first. You can take notes, 
 **Review Queue** uses the main pane. Select an issue to see the surrounding dialogue when there is room. Open its transcript to investigate and return to continue [reviewing](review.md). The Assistant is available alongside your work.
 
 ## Choose what to share
+
+| Where you open a session | Access | Where edits go |
+| --- | --- | --- |
+| [Open in Browser](library.md#share-one-session-in-a-browser) | A temporary link from the running desktop. Choose **Local network** to share beyond this computer. | The full editor downloads a separate copy. Player and public copies are read-only. |
+| [Local Sync](local-sync.md) | A phone paired with the desktop can browse your library. | Transcript edits stay on the computer. Highlight colour overrides stay on the phone. |
+| [PWQ Server](../server/index.md) | A signed-in member sees permitted campaigns even while the desktop is offline. | The [server browser editor](../server/readers.md#browser-editor) saves permitted changes to the shared version. Review differences on desktop. |
 
 A saved local note or claim stays on this computer. [Share an individual material](../server/collaboration.md#share-from-the-desktop) to give it an audience on PWQ Server. [Publishing a campaign](../server/desktop.md) separately shares its current and future sessions with authorised members. Review the destination and audio setting before confirming.
 

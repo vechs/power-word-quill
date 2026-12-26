@@ -8,7 +8,7 @@ Use Original Gold for README screenshots except when demonstrating themes or acc
 
 Power Word Quill is a local, searchable record of Discord calls and in-person games, particularly long-running tabletop campaigns. A player should be able to follow a live call, look up a cited rule, distinguish a person from the characters they play, and revisit the exact audio behind a line weeks later. Other programs may be reading the transcript as it is written.
 
-Version 0.5.2 shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and experimental Windows 11. Linux and Windows target amd64 and arm64. macOS is arm64 only. Use the Mac layout and appearance as the design guide. Keep native X11 outside the target set. Use synthetic examples. Never ship a real roster, server, campaign, session dialogue or imported document.
+The desktop shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and experimental Windows 11. Linux and Windows target amd64 and arm64. macOS is arm64 only. Use the Mac layout and appearance as the design guide. Keep native X11 outside the target set. Use synthetic examples. Release workflows stamp package versions from the tag in a disposable checkout. Never infer a published release from the development workspace version. Never ship a real roster, server, campaign, session dialogue or imported document.
 
 - `[behaviour]` and `[styling]` apply to all GPUI desktop targets. A suffix such as `[behaviour:linux]` or `[styling:macos]` narrows the request. Keep shared behaviour consistent while using native controls and permission flows.
 - Prefer the latest explicit user decision when older examples disagree. Check the actual code before describing shipped behaviour. Flag discrepancies and unverified platform behaviour in the handoff.
