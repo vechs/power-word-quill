@@ -31,6 +31,7 @@ pub mod obsidian;
 pub mod processing;
 /// Reference document import and citation lookup.
 pub mod references;
+pub mod releases;
 pub mod replace;
 /// On-device transcription review and decisions.
 pub mod review;

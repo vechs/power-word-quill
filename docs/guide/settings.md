@@ -14,6 +14,12 @@ Choose **About** at the bottom left to check the version, Git revision when avai
 | Assistant | [Provider, model, scope and tools](../assistant/overview.md), [local model ports](../assistant/local.md) and [MCP](../assistant/mcp.md) |
 | Connected Devices | [Pair an Android reader, stop sharing or revoke access](local-sync.md) · [Link a campaign to PWQ Server](../server/desktop.md) |
 
+## Updates
+
+Under **General → Updates**, **Check now** looks for a newer stable desktop release on GitHub. Official desktop archives enable **Check GitHub daily at launch** by default. Disable it and save to stop future automatic checks. Local and distribution builds default to manual checks. Each check requests public release metadata from GitHub over HTTPS. GitHub sees the connection address and an application identifier. No campaign, server address or account details are sent.
+
+When an update is available, read the **Release notes**, then choose **Download** to open the matching OS and CPU archive in your browser. Before extracting, use **Verify archive…** to compare the downloaded file’s size and SHA-256 with the [GitHub release asset metadata](https://docs.github.com/en/rest/releases/assets). This checks the selected bytes against GitHub’s copy. It does not independently verify the publisher. Skip installation if verification fails. PWQ never installs an update for you.
+
 ## Audio and transcription
 
 Both devices initially follow the system defaults. The output selector changes playback inside Power Word Quill. Change Discord’s output in Discord itself. A campaign’s [in-person array](table.md) has its own input choice.

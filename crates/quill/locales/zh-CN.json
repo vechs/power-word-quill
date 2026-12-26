@@ -1809,5 +1809,20 @@
   "Save correction file…": "保存更正文件…",
   "Change a field before saving a correction file.": "请先修改字段，再保存更正文件。",
   "Correction file saved. The transcript is unchanged.": "更正文件已保存。转录内容未更改。",
-  "Choose up to 64 valid correction files.": "请选择最多 64 个有效的更正文件。"
+  "Choose up to 64 valid correction files.": "请选择最多 64 个有效的更正文件。",
+  "Updates": "更新",
+  "Check GitHub daily at launch": "启动时每天检查一次 GitHub",
+  "Check now": "立即检查",
+  "Update available": "有可用更新",
+  "Settings → General → Updates": "设置 → 常规 → 更新",
+  "Release notes": "发行说明",
+  "Download": "下载",
+  "Verify archive…": "验证压缩包…",
+  "Checks GitHub for stable desktop releases.": "在 GitHub 上检查桌面稳定版。",
+  "Could not check for updates.": "无法检查更新。",
+  "Checking for updates…": "正在检查更新…",
+  "No newer release found.": "未找到更新的版本。",
+  "Verifying archive…": "正在验证压缩包…",
+  "SHA-256 matches the release archive.": "SHA-256 与发布的压缩包一致。",
+  "Could not verify this archive. Do not install it.": "无法验证此压缩包。请勿安装。"
 }

@@ -1809,5 +1809,20 @@
   "Save correction file…": "Enregistrer le fichier de correction…",
   "Change a field before saving a correction file.": "Modifiez un champ avant d’enregistrer une correction.",
   "Correction file saved. The transcript is unchanged.": "Fichier enregistré. La transcription reste inchangée.",
-  "Choose up to 64 valid correction files.": "Sélectionnez jusqu’à 64 fichiers de correction valides."
+  "Choose up to 64 valid correction files.": "Sélectionnez jusqu’à 64 fichiers de correction valides.",
+  "Updates": "Mises à jour",
+  "Check GitHub daily at launch": "Consulter GitHub au démarrage une fois par jour",
+  "Check now": "Vérifier maintenant",
+  "Update available": "Mise à jour disponible",
+  "Settings → General → Updates": "Paramètres → Général → Mises à jour",
+  "Release notes": "Notes de version",
+  "Download": "Télécharger",
+  "Verify archive…": "Vérifier le fichier…",
+  "Checks GitHub for stable desktop releases.": "Recherche les versions stables pour ordinateur sur GitHub.",
+  "Could not check for updates.": "Impossible de vérifier les mises à jour.",
+  "Checking for updates…": "Recherche de mises à jour…",
+  "No newer release found.": "Aucune version plus récente.",
+  "Verifying archive…": "Vérification du fichier…",
+  "SHA-256 matches the release archive.": "Le SHA-256 correspond au fichier publié.",
+  "Could not verify this archive. Do not install it.": "Vérification impossible. N’installez pas ce fichier."
 }

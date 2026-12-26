@@ -1809,5 +1809,20 @@
   "Save correction file…": "Save correction file…",
   "Change a field before saving a correction file.": "Change a field before saving a correction file.",
   "Correction file saved. The transcript is unchanged.": "Correction file saved. The transcript is unchanged.",
-  "Choose up to 64 valid correction files.": "Choose up to 64 valid correction files."
+  "Choose up to 64 valid correction files.": "Choose up to 64 valid correction files.",
+  "Updates": "Updates",
+  "Check GitHub daily at launch": "Check GitHub daily at launch",
+  "Check now": "Check now",
+  "Update available": "Update available",
+  "Settings → General → Updates": "Settings → General → Updates",
+  "Release notes": "Release notes",
+  "Download": "Download",
+  "Verify archive…": "Verify archive…",
+  "Checks GitHub for stable desktop releases.": "Checks GitHub for stable desktop releases.",
+  "Could not check for updates.": "Could not check for updates.",
+  "Checking for updates…": "Checking for updates…",
+  "No newer release found.": "No newer release found.",
+  "Verifying archive…": "Verifying archive…",
+  "SHA-256 matches the release archive.": "SHA-256 matches the release archive.",
+  "Could not verify this archive. Do not install it.": "Could not verify this archive. Do not install it."
 }

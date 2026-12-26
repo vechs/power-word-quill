@@ -118,6 +118,7 @@ pub struct Settings {
     pub transcript_zoom: Option<u16>,
     pub keep_notices: bool,
     pub reduce_motion: bool,
+    pub release_notices: bool,
     pub colour_theme: String,
     pub custom_theme: CustomTheme,
     pub root: PathBuf,
@@ -238,6 +239,7 @@ impl Default for Settings {
             transcript_zoom: None,
             keep_notices: false,
             reduce_motion: false,
+            release_notices: option_env!("PWQ_OFFICIAL_DESKTOP").is_some(),
             colour_theme: String::new(),
             custom_theme: CustomTheme::default(),
             root: std::env::var_os("CALL_NOTES_PREVIEW_HOME")

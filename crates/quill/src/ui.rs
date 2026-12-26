@@ -53,6 +53,7 @@ mod storage;
 mod templates;
 mod timeline;
 mod titlebar;
+mod updates;
 pub(crate) use titlebar::TRAFFIC_LIGHT_Y;
 mod vault;
 use crate::i18n::{self, tr};
@@ -406,6 +407,7 @@ enum CaptureState {
 }
 
 pub struct Desktop {
+    updates: updates::Status,
     runtime: Handle,
     focus: FocusHandle,
     magic: magic::Magic,
@@ -686,6 +688,7 @@ impl Desktop {
             view.find_changed(cx);
         });
         let mut this = Self {
+            updates: Default::default(),
             runtime,
             focus: cx.focus_handle(),
             magic: Default::default(),
@@ -816,6 +819,9 @@ impl Desktop {
         .detach();
         this.load_campaigns(cx);
         this.resume_server(cx);
+        if this.settings.release_notices && this.error.is_none() {
+            this.check_release(true, cx);
+        }
         this.refresh_sources(cx);
         #[cfg(target_os = "macos")]
         this.request_permissions(_window, cx);

@@ -1809,5 +1809,20 @@
   "Save correction file…": "修正ファイルを保存…",
   "Change a field before saving a correction file.": "修正ファイルを保存する前に項目を変更してください。",
   "Correction file saved. The transcript is unchanged.": "修正ファイルを保存しました。文字起こしに変更はありません。",
-  "Choose up to 64 valid correction files.": "有効な修正ファイルを 64 個まで選択してください。"
+  "Choose up to 64 valid correction files.": "有効な修正ファイルを 64 個まで選択してください。",
+  "Updates": "アップデート",
+  "Check GitHub daily at launch": "起動時に1日1回 GitHub を確認",
+  "Check now": "今すぐ確認",
+  "Update available": "更新があります",
+  "Settings → General → Updates": "設定 → 一般 → アップデート",
+  "Release notes": "リリースノート",
+  "Download": "ダウンロード",
+  "Verify archive…": "アーカイブを検証…",
+  "Checks GitHub for stable desktop releases.": "GitHub でデスクトップ安定版を確認します。",
+  "Could not check for updates.": "更新を確認できませんでした。",
+  "Checking for updates…": "更新を確認中…",
+  "No newer release found.": "新しいバージョンはありません。",
+  "Verifying archive…": "アーカイブを検証中…",
+  "SHA-256 matches the release archive.": "配布アーカイブの SHA-256 と一致しました。",
+  "Could not verify this archive. Do not install it.": "検証できませんでした。インストールしないでください。"
 }

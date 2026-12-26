@@ -588,6 +588,7 @@ impl Desktop {
                 )))
                 )
                 .child(self.accessibility_settings(draft,cx))
+                .child(self.release_settings(draft,cx))
                 .child(
                     setting_group(tr("Transcript folder"))
                         .child(self.path_row(PathTarget::Transcripts, root, cx))
