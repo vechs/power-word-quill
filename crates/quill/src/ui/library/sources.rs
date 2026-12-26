@@ -619,10 +619,21 @@ impl Desktop {
             prompt: Some(format.file_prompt().into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(files))) = prompt.await else {
-                return;
-            };
-            let Some(file) = files.into_iter().next() else {
+            let Some(file) = prompt
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .and_then(|files| files.into_iter().next())
+            else {
+                if let Some((token, _)) = preview {
+                    let _ = this.update(cx, |app, cx| {
+                        if app.materials.transfer.pending == Some(token) {
+                            app.materials.transfer.pending = None;
+                            cx.notify();
+                        }
+                    });
+                }
                 return;
             };
             let result = runtime
@@ -734,7 +745,7 @@ pub(super) fn parse_markdown(path: &Path, file: std::fs::File, kind: Kind) -> Op
     const LIMIT: u64 = 1024 * 1024;
     let mut body = String::new();
     file.take(LIMIT + 1).read_to_string(&mut body).ok()?;
-    if body.len() > LIMIT as usize || body.trim().is_empty() {
+    if body.len() > LIMIT as usize || body.trim().is_empty() || body.contains('\0') {
         return None;
     }
     let name = path.file_stem()?.to_str()?;
@@ -748,6 +759,9 @@ pub(super) fn parse_markdown(path: &Path, file: std::fs::File, kind: Kind) -> Op
         })
         .filter(|(h, b)| !h.is_empty() && !b.trim().is_empty())
         .unwrap_or((name, &body));
+    if title.len() > 240 || title.contains(char::is_control) || title.trim().is_empty() {
+        return None;
+    }
     let mut item = Material::new(kind, title.into(), text.trim_end().into());
     item.transfer_origin = path
         .to_str()

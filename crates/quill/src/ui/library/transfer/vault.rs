@@ -4,7 +4,7 @@ use super::*;
 use std::path::Path;
 mod files;
 mod panel;
-use files::{Index, MAX_SELECTION};
+use files::{Index, LoadError, MAX_SELECTION};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Decision {
@@ -47,6 +47,7 @@ pub(super) struct Folder {
     current: usize,
     generation: u64,
     page: usize,
+    invalid: Option<usize>,
 }
 
 impl Folder {
@@ -58,6 +59,7 @@ impl Folder {
             current: 0,
             generation: 0,
             page: 0,
+            invalid: None,
         }
     }
 
@@ -71,7 +73,7 @@ impl Folder {
 
     fn save(&self, route: Route, book: &mut Book, path: &Path) -> StorageResult<BTreeSet<Uuid>> {
         let stale = || io::Error::other("Review the selection again");
-        if route.from != Obsidian
+        if route.from != self.index.source
             || !route.from.supports(route.to)
             || self.generation != book.generation()
         {
@@ -85,7 +87,7 @@ impl Folder {
             };
             let plan = Plan::new(&page.item, route, book);
             if page.action == Decision::Link(id) {
-                if plan.previous.is_none_or(|target| target.id != id) {
+                if route.from != Obsidian || plan.previous.is_none_or(|target| target.id != id) {
                     return Err(stale().into());
                 }
                 continue;
@@ -96,6 +98,9 @@ impl Folder {
                 }
                 let mut item = plan.copy().ok_or_else(stale)?;
                 item.id = id;
+                if route.from != Obsidian && (!page.links.is_empty() || page.cover.is_some()) {
+                    return Err(stale().into());
+                }
                 item.links = self.links(page);
                 if let Some((_, png)) = &page.cover {
                     item.png = Some(STANDARD.encode(&png.bytes));
@@ -142,25 +147,48 @@ impl Desktop {
         let token = Uuid::new_v4();
         let campaign = self.active;
         let route = self.materials.transfer.route;
+        self.materials.transfer.imported = None;
         self.materials.transfer.pending = Some(token);
         let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {return;};
-            let Some(root) = paths.into_iter().next() else {return;};
-            let result = runtime.spawn_blocking(move || Index::scan(&root)).await.ok().flatten();
+            let Some(root) = prompt
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .and_then(|paths| paths.into_iter().next())
+            else {
+                let _ = this.update(cx, |app, cx| {
+                    if app.materials.transfer.pending == Some(token) {
+                        app.materials.transfer.pending = None;
+                        cx.notify();
+                    }
+                });
+                return;
+            };
+            let result = runtime
+                .spawn_blocking(move || Index::scan(&root, route.from))
+                .await
+                .ok()
+                .flatten();
             let _ = this.update(cx, |app, cx| {
                 let state = &mut app.materials.transfer;
-                if app.active != campaign || state.pending != Some(token) || state.route != route { return; }
+                if app.active != campaign || state.pending != Some(token) || state.route != route {
+                    return;
+                }
                 state.pending = None;
                 if let Some(index) = result {
-                    state.imported = None;
                     state.folder = Some(Folder::new(index));
                 } else {
-                    app.error = Some(tr("Choose a readable folder with Markdown files and at most 10,000 entries.").into());
+                    app.error = Some(
+                        tr("Choose a readable folder with matching files and at most 10,000 entries.")
+                            .into(),
+                    );
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn load_selection(&mut self, cx: &Context<Self>) {
@@ -170,6 +198,7 @@ impl Desktop {
         };
         let index = Arc::clone(&folder.index);
         let selected = folder.selected.clone();
+        let route = state.route;
         let kind = if state.route.to == Journal {
             Kind::Knowledge
         } else {
@@ -180,22 +209,37 @@ impl Desktop {
         let campaign = self.active;
         let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
-            let result = runtime.spawn_blocking(move || index.load(&selected, kind)).await.ok().flatten();
+            let result = runtime
+                .spawn_blocking(move || index.load(&selected, kind))
+                .await
+                .unwrap_or(Err(LoadError::Selection));
             let _ = this.update(cx, |app, cx| {
                 let state = &mut app.materials.transfer;
-                if app.active != campaign || state.pending != Some(token) { return; }
+                if app.active != campaign || state.route != route || state.pending != Some(token) {
+                    return;
+                }
                 state.pending = None;
-                let Some(folder) = &mut state.folder else {return;};
-                if let Some(pages) = result {
-                    folder.generation = app.materials.book.generation();
-                    folder.pages = pages;
-                    folder.current = 0;
-                } else {
-                    app.error = Some(tr("Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.").into());
+                let Some(folder) = &mut state.folder else {
+                    return;
+                };
+                folder.invalid = None;
+                match result {
+                    Ok(pages) => {
+                        folder.generation = app.materials.book.generation();
+                        folder.pages = pages;
+                        folder.current = 0;
+                    }
+                    Err(LoadError::File(index)) => folder.invalid = Some(index),
+                    Err(LoadError::Selection) => {
+                        app.error = Some(
+                            tr("Choose up to 24 files, 1 MiB each and 8 MiB in total.").into(),
+                        );
+                    }
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn load_cover(&mut self, image: usize, cx: &Context<Self>) {

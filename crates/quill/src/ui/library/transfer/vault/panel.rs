@@ -23,7 +23,8 @@ impl Desktop {
         let state = &self.materials.transfer;
         let heading = row()
             .child(transfer_heading(format!(
-                "Obsidian → {}",
+                "{} → {}",
+                state.route.from.label(),
                 state.route.to.location()
             )))
             .child(label(tr("Private on this device")))
@@ -83,7 +84,7 @@ impl Desktop {
         let page = folder.page.min(pages - 1);
         let mut controls = row().child(label(format!(
             "{}  ·  {}/{}",
-            tr("Notes"),
+            folder.index.source.location(),
             folder.selected.len(),
             MAX_SELECTION
         )));
@@ -141,11 +142,15 @@ impl Desktop {
                         .on_click(cx.listener(move |app, _, _, cx| {
                             let state = &mut app.materials.transfer;
                             state.pending = None;
-                            if let Some(folder) = &mut state.folder
-                                && !folder.selected.remove(&i)
-                                && folder.selected.len() < MAX_SELECTION
-                            {
-                                folder.selected.insert(i);
+                            if let Some(folder) = &mut state.folder {
+                                if !folder.selected.remove(&i)
+                                    && folder.selected.len() < MAX_SELECTION
+                                {
+                                    folder.selected.insert(i);
+                                }
+                                if folder.invalid == Some(i) {
+                                    folder.invalid = None;
+                                }
                             }
                             cx.notify();
                         }))
@@ -153,8 +158,28 @@ impl Desktop {
             );
         transfer_panel()
             .child(tr(
-                "Search by filename. Choose up to 24 notes to review. The folder stays untouched.",
+                "Search by filename. Choose up to 24 files to review. The folder stays untouched.",
             ))
+            .when_some(folder.invalid, |panel, index| {
+                panel.child(
+                    row()
+                        .child(folder.index.notes[index].clone())
+                        .child(folder.index.source.file_error())
+                        .child(button("vault-deselect-invalid", tr("Deselect")).on_click(
+                            cx.listener(move |app, _, _, cx| {
+                                let state = &mut app.materials.transfer;
+                                if let Some(folder) = &mut state.folder
+                                    && folder.invalid == Some(index)
+                                {
+                                    state.pending = None;
+                                    folder.selected.remove(&index);
+                                    folder.invalid = None;
+                                }
+                                cx.notify();
+                            }),
+                        )),
+                )
+            })
             .child(controls)
             .child(list)
     }
@@ -221,10 +246,12 @@ impl Desktop {
                     .child(page.item.transfer_body().into_owned()),
             );
         if let Some(previous) = plan.previous {
-            choices.push(Decision::Link(previous.id));
-            current = current.child(tr(
-                "Link existing lets new notes point to the saved copy without changing it.",
-            ));
+            if state.route.from == Obsidian {
+                choices.push(Decision::Link(previous.id));
+                current = current.child(tr(
+                    "Link existing lets new notes point to the saved copy without changing it.",
+                ));
+            }
             if plan.changed() {
                 choices.push(Decision::Update(previous.id));
                 current = current.child(label(tr("Current copy")))
@@ -325,9 +352,11 @@ impl Desktop {
                 )
             });
         stack()
-            .child(tr(
-                "Review each note. New copies are unverified. Skipped notes are never linked.",
-            ))
+            .child(if state.route.from == Obsidian {
+                tr("Review each note. New copies are unverified. Skipped notes are never linked.")
+            } else {
+                tr("Review each file. Only the title and body are imported. New copies are unverified.")
+            })
             .child(entries)
             .child(current)
             .child(save)

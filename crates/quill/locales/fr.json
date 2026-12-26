@@ -1841,15 +1841,11 @@
   "Ask will include the previous question and answer.": "L’envoi inclura la question et la réponse précédentes.",
   "Skip": "Ignorer",
   "Import finished": "Importation terminée",
-  "Choose a readable folder with Markdown files and at most 10,000 entries.": "Choisissez un dossier accessible contenant des fichiers Markdown et au plus 10 000 éléments.",
-  "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "Vérifiez les notes. Utilisez des titres courts et des fichiers UTF-8 non vides de 1 Mio maximum chacun, 8 Mio au total.",
   "Could not save these changes. Check the notebook and review the selection again.": "Impossible d’enregistrer les modifications. Vérifiez le carnet et réexaminez la sélection.",
-  "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Recherchez par nom de fichier. Choisissez jusqu’à 24 notes à examiner. Le dossier reste intact.",
   "Article (.json)": "Article (.json)",
   "Import article": "Importer un article",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Choisissez un fichier JSON d’article de 1 Mio maximum avec identifiant, titre et contenu.",
   "Choose a page exported as Markdown. Only local files are used.": "Choisissez une page exportée en Markdown. Seuls les fichiers locaux sont utilisés.",
-  "Import one article JSON file. Only the title and content are copied. No upload.": "Importez un article au format JSON. Seuls le titre et le contenu sont copiés. Aucun envoi.",
   "Save a new Markdown file, then import it in LegendKeeper. No upload.": "Enregistrez un nouveau fichier Markdown, puis importez-le dans LegendKeeper. Aucun envoi.",
   "Previous edition": "Édition précédente",
   "Import a new edition": "Importer une nouvelle édition",
@@ -1919,5 +1915,11 @@
   "Mapped links and embeds": "Liens et contenus intégrés associés",
   "Choose one optional PNG cover.": "Choisissez une couverture PNG si besoin.",
   "Review each note. New copies are unverified. Skipped notes are never linked.": "Vérifiez chaque note. Les nouvelles copies restent à vérifier. Les notes ignorées ne sont jamais liées.",
-  "Changes": "Modifications"
+  "Changes": "Modifications",
+  "Choose article JSON files. Only the title and content are copied. No upload.": "Choisissez des articles au format JSON. Seuls le titre et le contenu sont copiés. Aucun envoi.",
+  "Choose a readable folder with matching files and at most 10,000 entries.": "Choisissez un dossier accessible contenant des fichiers compatibles et au plus 10 000 éléments.",
+  "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "Choisissez jusqu’à 24 fichiers de 1 Mio chacun et 8 Mio au total.",
+  "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "Recherchez par nom et choisissez jusqu’à 24 fichiers à vérifier. Le dossier reste intact.",
+  "Deselect": "Désélectionner",
+  "Review each file. Only the title and body are imported. New copies are unverified.": "Vérifiez chaque fichier. Seuls le titre et le corps du texte sont importés. Les nouvelles copies restent à vérifier."
 }

@@ -7,7 +7,14 @@ const MAX_ENTRIES: usize = 10_000;
 pub(super) const MAX_SELECTION: usize = 24;
 const MAX_TEXT: usize = 8 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LoadError {
+    Selection,
+    File(usize),
+}
+
 pub(super) struct Index {
+    pub(super) source: Endpoint,
     root: PathBuf,
     pub(super) notes: Vec<String>,
     images: Vec<String>,
@@ -58,7 +65,10 @@ fn decode_name(mut input: &str) -> Option<String> {
 }
 
 impl Index {
-    pub(super) fn scan(folder: &Path) -> Option<Self> {
+    pub(super) fn scan(folder: &Path, source: Endpoint) -> Option<Self> {
+        if !source.is_file() {
+            return None;
+        }
         let meta = folder.symlink_metadata().ok()?;
         if !regular(&meta) || !meta.is_dir() {
             return None;
@@ -92,9 +102,9 @@ impl Index {
                 let relative = format!("{prefix}{name}");
                 if meta.is_dir() {
                     dirs.push((entry.path(), format!("{relative}/"), depth + 1));
-                } else if name.to_ascii_lowercase().ends_with(".md") {
+                } else if source.accepts(Path::new(&name)) {
                     notes.push(relative);
-                } else if name.to_ascii_lowercase().ends_with(".png") {
+                } else if source == Obsidian && name.to_ascii_lowercase().ends_with(".png") {
                     images.push(relative);
                 }
             }
@@ -127,6 +137,7 @@ impl Index {
             }
         }
         Some(Self {
+            source,
             root,
             notes,
             images,
@@ -264,19 +275,25 @@ impl Index {
         }
     }
 
-    pub(super) fn load(&self, files: &BTreeSet<usize>, kind: Kind) -> Option<Vec<Page>> {
+    pub(super) fn load(&self, files: &BTreeSet<usize>, kind: Kind) -> Result<Vec<Page>, LoadError> {
         if !(1..=MAX_SELECTION).contains(&files.len()) {
-            return None;
+            return Err(LoadError::Selection);
         }
         let mut remaining = MAX_TEXT;
         let mut pages = Vec::new();
         for &index in files {
-            let (path, file) = self.open(self.notes.get(index)?)?;
-            let length = usize::try_from(file.metadata().ok()?.len()).ok()?;
-            let item = sources::parse_markdown(&path, file, kind)?;
-            remaining = remaining.checked_sub(length.max(item.text.len()))?;
+            let invalid = LoadError::File(index);
+            let (path, file) = self
+                .open(self.notes.get(index).ok_or(LoadError::Selection)?)
+                .ok_or(invalid)?;
+            let length = usize::try_from(file.metadata().map_err(|_| invalid)?.len())
+                .map_err(|_| invalid)?;
+            let item = self.source.parse_file(&path, file, kind).ok_or(invalid)?;
+            remaining = remaining
+                .checked_sub(length.max(item.text.len()))
+                .ok_or(LoadError::Selection)?;
             if !item.valid() || item.transfer_origin.is_none() {
-                return None;
+                return Err(invalid);
             }
             let mut page = Page {
                 index,
@@ -287,10 +304,12 @@ impl Index {
                 cover: None,
                 action: Decision::Skip,
             };
-            self.references(&mut page, files);
+            if self.source == Obsidian {
+                self.references(&mut page, files);
+            }
             pages.push(page);
         }
-        Some(pages)
+        Ok(pages)
     }
 
     pub(super) fn image_name(&self, index: usize) -> Option<&str> {

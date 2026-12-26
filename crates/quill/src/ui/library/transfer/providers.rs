@@ -24,18 +24,44 @@ impl Endpoint {
         }
     }
 
+    pub(super) fn accepts(self, path: &Path) -> bool {
+        self.is_file()
+            && path.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case(if self == WorldAnvil { "json" } else { "md" })
+            })
+    }
+
     pub(in super::super) fn read_file(self, path: &Path, kind: Kind) -> Option<Material> {
+        if self == Obsidian {
+            return sources::read_markdown(path, kind);
+        }
+        if !self.accepts(path) || !path.symlink_metadata().ok()?.is_file() {
+            return None;
+        }
+        let path = path.canonicalize().ok()?;
+        self.parse_file(&path, fs::File::open(&path).ok()?, kind)
+    }
+
+    // Folder imports pass an already checked, open handle. Never reopen a
+    // path obtained from the index or fall back to another provider.
+    pub(super) fn parse_file(self, path: &Path, file: fs::File, kind: Kind) -> Option<Material> {
+        if !self.accepts(path) {
+            return None;
+        }
         match self {
-            Obsidian => sources::read_markdown(path, kind),
+            Obsidian => sources::parse_markdown(path, file, kind),
             LegendKeeper => {
-                let mut item = sources::read_markdown(path, kind)?;
-                let TransferOrigin::Markdown(digest) = item.transfer_origin? else {
+                let page = sources::parse_markdown(path, file, kind)?;
+                let TransferOrigin::Markdown(digest) = page.transfer_origin? else {
                     return None;
                 };
+                // The location of the exported page conveys no category,
+                // citation or permission from the original project.
+                let mut item = Material::new(kind, page.title, page.text);
                 item.transfer_origin = Some(TransferOrigin::LegendKeeper(digest));
-                Some(item)
+                item.valid().then_some(item)
             }
-            WorldAnvil => read_article(path, kind),
+            WorldAnvil => read_article(path, file, kind),
             _ => None,
         }
     }
@@ -45,6 +71,7 @@ impl Endpoint {
 // ignore all other fields, including authors, secrets and subscriber groups.
 #[derive(serde::Deserialize)]
 struct Article {
+    success: Option<bool>,
     id: Uuid,
     title: String,
     content: String,
@@ -56,23 +83,20 @@ struct World {
     id: Uuid,
 }
 
-fn read_article(path: &Path, kind: Kind) -> Option<Material> {
+fn read_article(path: &Path, file: fs::File, kind: Kind) -> Option<Material> {
     const LIMIT: u64 = 1024 * 1024;
-    if !path.extension()?.eq_ignore_ascii_case("json") || !path.symlink_metadata().ok()?.is_file() {
-        return None;
-    }
-    let path = path.canonicalize().ok()?;
     let mut bytes = Vec::new();
-    fs::File::open(&path)
-        .ok()?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() > LIMIT as usize {
         return None;
     }
     let article: Article = serde_json::from_slice(&bytes).ok()?;
-    if article.id.is_nil()
+    if article.success == Some(false)
+        || article.id.is_nil()
+        || article
+            .world
+            .as_ref()
+            .is_some_and(|world| world.id.is_nil())
         || article.title.contains(char::is_control)
         || article.content.contains('\0')
     {
@@ -125,6 +149,14 @@ mod tests {
         assert!(page.transfer_origin != other.transfer_origin);
         assert_eq!(sources::markdown(&page), "# Pier\n\nThe **last** ferry.\n");
         assert!(WorldAnvil.read_file(&file, Kind::Knowledge).is_none());
+        for bad in [
+            "# Unreadable\n\0".to_owned(),
+            format!("# {}\nDescription", "x".repeat(241)),
+        ] {
+            fs::write(&file, bad)?;
+            assert!(LegendKeeper.read_file(&file, Kind::Knowledge).is_none());
+            assert!(Obsidian.read_file(&file, Kind::Knowledge).is_none());
+        }
         Ok(())
     }
 

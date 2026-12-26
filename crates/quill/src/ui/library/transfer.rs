@@ -82,7 +82,7 @@ pub(super) struct Transfer {
     pub(super) pending: Option<Uuid>,
     folder: Option<vault::Folder>,
     choosing: bool,
-    reviewing: Option<Key>,
+    reviewing: Option<(Key, u64)>,
 }
 
 impl Transfer {
@@ -287,7 +287,7 @@ impl Desktop {
             ));
         } else if from == WorldAnvil {
             pane = pane.child(tr(
-                "Import one article JSON file. Only the title and content are copied. No upload.",
+                "Choose article JSON files. Only the title and content are copied. No upload.",
             ));
         }
         if state.choosing {
@@ -349,6 +349,7 @@ impl Desktop {
                             state.reviewing = None;
                             if from.is_file() {
                                 let token = Uuid::new_v4();
+                                state.imported = None;
                                 state.pending = Some(token);
                                 app.pick_document(Kind::Knowledge, Some((token, from)), cx);
                             } else {
@@ -359,7 +360,7 @@ impl Desktop {
                 )
             },
         )
-        .when(from == Obsidian, |p| {
+        .when(from.is_file(), |p| {
             p.child(
                 transfer_button(
                     "choose-vault-folder",
@@ -388,9 +389,10 @@ impl Desktop {
     fn transfer_destination(&self, item: Option<&Material>, cx: &Context<Self>) -> Div {
         let route = self.materials.transfer.route;
         let to = route.to;
+        let generation = self.materials.book.generation();
         if let Some(item) = item
             && matches!(to, Obsidian | LegendKeeper)
-            && self.materials.transfer.reviewing == Some(item.key())
+            && self.materials.transfer.reviewing == Some((item.key(), generation))
         {
             let key = item.key();
             return transfer_panel()
@@ -428,7 +430,8 @@ impl Desktop {
                             )
                             .on_click(cx.listener(
                                 move |app, _, _, cx| {
-                                    if app.materials.transfer.reviewing == Some(key)
+                                    if app.materials.transfer.reviewing == Some((key, generation))
+                                        && app.materials.book.generation() == generation
                                         && app.materials.transfer.route == route
                                     {
                                         app.export_text_file(key, to == Obsidian, cx);
@@ -553,7 +556,6 @@ impl Desktop {
         }
         let key = item.key();
         let version = item.version;
-        let generation = self.materials.book.generation();
         let current = move |app: &Self, value: &Material| {
             route == app.materials.transfer.route
                 && generation == app.materials.book.generation()
@@ -610,7 +612,7 @@ impl Desktop {
                     }
                     WorldAnvil => {}
                     Obsidian | LegendKeeper => {
-                        app.materials.transfer.reviewing = Some(key);
+                        app.materials.transfer.reviewing = Some((key, generation));
                         cx.notify();
                     }
                     Foundry => app.publish_foundry(

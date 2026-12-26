@@ -7,7 +7,7 @@ const ROUTE: Route = Route {
 };
 
 fn review(root: &Path, book: &Book) -> Folder {
-    let mut folder = Folder::new(Index::scan(root).expect("index"));
+    let mut folder = Folder::new(Index::scan(root, Obsidian).expect("index"));
     folder.selected = (0..folder.index.notes.len()).collect();
     folder.pages = folder
         .index
@@ -82,16 +82,16 @@ fn title_collisions_ambiguous_stems_and_unselected_files_cannot_redirect_links()
         "[[Page]] [[A/Page.md]] [[B/Page]] [[../Page]] [[Unselected]]",
     )?;
     fs::write(root.join("Unselected.md"), [0xff])?;
-    let index = Index::scan(root).expect("scan names only");
-    assert!(index.load(&BTreeSet::new(), Kind::Note).is_none());
-    assert!(index.load(&(0..25).collect(), Kind::Note).is_none());
+    let index = Index::scan(root, Obsidian).expect("scan names only");
+    assert!(index.load(&BTreeSet::new(), Kind::Note).is_err());
+    assert!(index.load(&(0..25).collect(), Kind::Note).is_err());
     let pages = index
         .load(&[0, 2].into(), Kind::Note)
         .expect("only selected notes");
     assert_eq!(pages[1].links, [0].into());
-    assert!(index.load(&[3].into(), Kind::Note).is_none());
+    assert!(index.load(&[3].into(), Kind::Note).is_err());
     fs::write(root.join("Unselected.md"), vec![b'x'; 1024 * 1024 + 1])?;
-    assert!(index.load(&[3].into(), Kind::Note).is_none());
+    assert!(index.load(&[3].into(), Kind::Note).is_err());
     Ok(())
 }
 
@@ -157,11 +157,11 @@ fn ignores_links_and_rejects_a_directory_replaced_after_selection() -> StorageRe
     fs::write(notes.join("Page.md"), "Inside")?;
     symlink(&outside, vault.join("Directory"))?;
     symlink(outside.join("Page.md"), vault.join("Link.md"))?;
-    let index = Index::scan(&vault).expect("scan");
+    let index = Index::scan(&vault, Obsidian).expect("scan");
     assert_eq!(index.notes, ["Notes/Page.md"]);
     fs::rename(&notes, vault.join("Moved"))?;
     symlink(&outside, &notes)?;
-    assert!(index.load(&[0].into(), Kind::Knowledge).is_none());
+    assert!(index.load(&[0].into(), Kind::Knowledge).is_err());
     Ok(())
 }
 
@@ -255,5 +255,113 @@ fn link_existing_requires_explicit_unique_origin_and_keeps_local_edits_and_acces
     folder.pages[1].action = Decision::Copy;
     assert!(folder.save(ROUTE, &mut book, &path).is_err());
     assert_eq!(book.items.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn provider_batches_use_the_same_origins_as_single_files_and_never_follow_links()
+-> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("Locations");
+    fs::create_dir(&root)?;
+    let path = dir.path().join("Notebook.json");
+    let body = "Meet [[Actor]] at the pier. ![[Cover.png]]";
+    fs::write(root.join("Beacon.md"), format!("# Pier\n{body}"))?;
+    fs::write(root.join("Actor.md"), "Actor")?;
+    fs::write(root.join("Cover.png"), "not an image")?;
+    let json = json!({
+        "id": Uuid::new_v4(), "title": "Pier", "content": body, "world": {"id": Uuid::new_v4()},
+        "secrets": ["ignored"], "cover": "ignored", "tags": "ignored"
+    });
+    fs::write(root.join("Beacon.json"), serde_json::to_vec(&json)?)?;
+    fs::write(
+        root.join("Actor.json"),
+        serde_json::to_vec(&json!({
+            "id": Uuid::new_v4(), "title": "Actor", "content": "Actor"
+        }))?,
+    )?;
+    let mut book = Book::default();
+    for source in [LegendKeeper, WorldAnvil] {
+        let route = Route {
+            from: source,
+            to: Journal,
+        };
+        let mut folder = Folder::new(Index::scan(&root, source).expect("source files"));
+        assert_eq!(folder.index.notes.len(), 2);
+        assert!(folder.index.image_name(0).is_none());
+        folder.selected.extend([0, 1]);
+        folder.generation = book.generation();
+        folder.pages = folder
+            .index
+            .load(&folder.selected, Kind::Knowledge)
+            .expect("pages");
+        for page in &mut folder.pages {
+            assert!(page.action == Decision::Skip);
+            let file = root.join(&folder.index.notes[page.index]);
+            let single = source.read_file(&file, Kind::Knowledge).expect("single");
+            assert!(single.transfer_origin == page.item.transfer_origin);
+            assert!(
+                page.links.is_empty() && page.images.is_empty() && page.item.sources.is_empty()
+            );
+            assert_eq!(page.item.category, "Lore");
+            assert!(Plan::new(&page.item, route, &book).previous.is_none());
+            page.action = Decision::Copy;
+        }
+        assert!(folder.save(ROUTE, &mut book, &path).is_err());
+        assert_eq!(folder.save(route, &mut book, &path)?.len(), 2);
+        assert_eq!(book.items[1].text, body);
+        assert!(book.items[1].links.is_empty() && book.items[1].images.is_empty());
+        let id = book.items[1].id;
+        let mut incoming = source
+            .read_file(&root.join(&folder.index.notes[1]), Kind::Knowledge)
+            .expect("single");
+        incoming.text.push_str(" revised");
+        assert_eq!(
+            Plan::new(&incoming, route, &book)
+                .update()
+                .expect("update")
+                .id,
+            id
+        );
+    }
+    assert_eq!(book.items.len(), 4);
+    assert!(!fs::read_to_string(&path)?.contains("ignored"));
+    Ok(())
+}
+
+#[test]
+fn provider_selection_reports_the_bad_file_and_never_substitutes_another_format()
+-> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::write(
+        root.join("Actor.json"),
+        serde_json::to_vec(&json!({
+            "id": Uuid::new_v4(), "title": "Actor", "content": "Actor"
+        }))?,
+    )?;
+    let invalid = root.join("List.json");
+    fs::write(&invalid, "[]")?;
+    let index = Index::scan(root, WorldAnvil).expect("index");
+    let result = index.load(&[0, 1].into(), Kind::Note);
+    assert!(matches!(result, Err(LoadError::File(1))));
+    assert_eq!(
+        index
+            .load(&[0].into(), Kind::Note)
+            .expect("recovered")
+            .len(),
+        1
+    );
+    assert!(Index::scan(root, LegendKeeper).is_none());
+    assert!(Index::scan(root, Journal).is_none());
+    for broken in [
+        json!({"id": Uuid::new_v4(), "title": "Actor", "content": "Actor", "success": false}),
+        json!({"id": Uuid::new_v4(), "title": "Actor", "content": "Actor", "world": {"id": Uuid::nil()}}),
+        json!({"id": Uuid::nil(), "title": "Actor", "content": "Actor"}),
+    ] {
+        fs::write(&invalid, serde_json::to_vec(&broken)?)?;
+        assert!(WorldAnvil.read_file(&invalid, Kind::Note).is_none());
+        assert!(index.load(&[1].into(), Kind::Note).is_err());
+    }
     Ok(())
 }

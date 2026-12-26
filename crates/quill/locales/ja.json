@@ -1841,15 +1841,11 @@
   "Ask will include the previous question and answer.": "前の質問と回答も送信します。",
   "Skip": "スキップ",
   "Import finished": "インポート完了",
-  "Choose a readable folder with Markdown files and at most 10,000 entries.": "Markdown ファイルを含み、項目数が 10,000 以下の読み取り可能なフォルダを選択してください。",
-  "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "選択したノートを確認してください。短いタイトルと空でない UTF-8 ファイルを使用し、各 1 MiB、合計 8 MiB 以下にしてください。",
   "Could not save these changes. Check the notebook and review the selection again.": "変更を保存できません。ノートブックを確認し、選択内容を再確認してください。",
-  "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "ファイル名で検索し、確認するノートを最大 24 件まで選択します。フォルダは変更されません。",
   "Article (.json)": "記事 (.json)",
   "Import article": "記事をインポート",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "ID、タイトル、本文を含む 1 MiB 以下の記事 JSON ファイルを 1 つ選択してください。",
   "Choose a page exported as Markdown. Only local files are used.": "Markdown でエクスポートしたページを選択してください。ローカルファイルのみ使用します。",
-  "Import one article JSON file. Only the title and content are copied. No upload.": "記事の JSON ファイルを 1 つインポートします。タイトルと本文のみコピーし、アップロードは行いません。",
   "Save a new Markdown file, then import it in LegendKeeper. No upload.": "新しい Markdown ファイルを保存してから LegendKeeper でインポートしてください。アップロードは行いません。",
   "Previous edition": "旧版",
   "Import a new edition": "新版をインポート",
@@ -1919,5 +1915,11 @@
   "Mapped links and embeds": "対応付けたリンクと埋め込み",
   "Choose one optional PNG cover.": "必要に応じて PNG カバーを 1 枚選んでください。",
   "Review each note. New copies are unverified. Skipped notes are never linked.": "各ノートを確認してください。新しいコピーは未確認です。スキップしたノートにはリンクしません。",
-  "Changes": "変更"
+  "Changes": "変更",
+  "Choose article JSON files. Only the title and content are copied. No upload.": "記事の JSON ファイルを選んでください。タイトルと本文だけをコピーし、アップロードは行いません。",
+  "Choose a readable folder with matching files and at most 10,000 entries.": "対応ファイルがある読み取り可能なフォルダーを選んでください。上限は 10,000 項目です。",
+  "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "ファイルは 24 個まで、各 1 MiB、合計 8 MiB まで選べます。",
+  "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "ファイル名で検索して、確認するファイルを 24 個まで選べます。フォルダーは変更されません。",
+  "Deselect": "選択を解除",
+  "Review each file. Only the title and body are imported. New copies are unverified.": "各ファイルを確認してください。タイトルと本文のみ取り込みます。新しいコピーは未確認です。"
 }

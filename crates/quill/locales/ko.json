@@ -1841,15 +1841,11 @@
   "Ask will include the previous question and answer.": "이전 질문과 답변도 전송합니다.",
   "Skip": "건너뛰기",
   "Import finished": "가져오기 완료",
-  "Choose a readable folder with Markdown files and at most 10,000 entries.": "Markdown 파일을 포함하고 항목이 10,000개 이하인 읽을 수 있는 폴더를 선택하세요.",
-  "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "선택한 노트를 확인하세요. 짧은 제목과 비어 있지 않은 UTF-8 파일을 사용하세요. 파일당 최대 1 MiB, 총 8 MiB입니다.",
   "Could not save these changes. Check the notebook and review the selection again.": "변경 사항을 저장할 수 없습니다. 노트북을 확인하고 선택 항목을 다시 검토하세요.",
-  "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "파일 이름으로 검색하세요. 검토할 노트를 최대 24개 선택하세요. 폴더는 변경되지 않습니다.",
   "Article (.json)": "문서 (.json)",
   "Import article": "문서 가져오기",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "ID, 제목, 내용이 포함된 최대 1 MiB의 문서 JSON 파일 하나를 선택하세요.",
   "Choose a page exported as Markdown. Only local files are used.": "Markdown으로 내보낸 페이지를 선택하세요. 로컬 파일만 사용합니다.",
-  "Import one article JSON file. Only the title and content are copied. No upload.": "문서 JSON 파일 하나를 가져옵니다. 제목과 본문만 복사하며 업로드하지 않습니다.",
   "Save a new Markdown file, then import it in LegendKeeper. No upload.": "새 Markdown 파일을 저장하고 LegendKeeper에서 가져오세요. 업로드하지 않습니다.",
   "Previous edition": "이전 판",
   "Import a new edition": "새 판 가져오기",
@@ -1919,5 +1915,11 @@
   "Mapped links and embeds": "연결된 링크와 삽입 항목",
   "Choose one optional PNG cover.": "선택 사항으로 PNG 표지 하나를 고르세요.",
   "Review each note. New copies are unverified. Skipped notes are never linked.": "각 노트를 검토하세요. 새 사본은 미확인 상태입니다. 건너뛴 노트에는 연결하지 않습니다.",
-  "Changes": "변경 사항"
+  "Changes": "변경 사항",
+  "Choose article JSON files. Only the title and content are copied. No upload.": "글이 담긴 JSON 파일을 선택하세요. 제목과 본문만 복사하며 업로드하지 않습니다.",
+  "Choose a readable folder with matching files and at most 10,000 entries.": "호환 파일이 있는 읽기 가능한 폴더를 선택하세요. 최대 10,000개 항목까지 허용됩니다.",
+  "Choose up to 24 files, 1 MiB each and 8 MiB in total.": "파일은 최대 24개, 각 1 MiB, 총 8 MiB까지 선택하세요.",
+  "Search by filename. Choose up to 24 files to review. The folder stays untouched.": "파일 이름으로 검색하고 검토할 파일을 최대 24개 선택하세요. 폴더는 변경되지 않습니다.",
+  "Deselect": "선택 해제",
+  "Review each file. Only the title and body are imported. New copies are unverified.": "각 파일을 검토하세요. 제목과 본문만 가져옵니다. 새 사본은 미확인 상태입니다."
 }
