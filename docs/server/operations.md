@@ -66,7 +66,7 @@ The JSON document includes `version` (currently `1`), `as_of_unix` (UTC seconds 
 | `available` | Remaining bytes, zero when exhausted and `null` when unlimited |
 | `pressure` | `unlimited`, `normal`, `high` at 80% reserved or `full` at the limit, including a zero cap |
 
-Use `high` and `full` for operator alerts. These are instantaneous logical counts. They exclude database, staging, backup and object version storage. Keep separate disk and bucket monitoring. The report makes no billing decisions and retains no usage history.
+For ongoing alerts without workspace identifiers, enable the [private cluster gauges](deploy.md#monitor-shared-recording-and-worker-capacity) and watch for `high` and `full`. These are instantaneous logical counts. They exclude database, staging, backup and object version storage. Keep separate disk and bucket monitoring. The report makes no billing decisions and retains no usage history.
 
 ## Remove expired sign-in records
 

@@ -19,6 +19,7 @@ python3 tests/server/invitations.py
 python3 tests/server/operations.py  # Local operator commands against a temporary database
 python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
+python3 tests/server/cluster_metrics.py
 python3 tests/server/failover.py  # Requires pg_basebackup and psql
 python3 tests/server/media.py
 python3 tests/server/worker.py --slow  # Stalled transfers and lease cancellation

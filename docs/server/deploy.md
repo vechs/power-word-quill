@@ -176,6 +176,25 @@ Compare latency with the database pool and readiness signals. If the database is
 
 Alert on increases in `pwq_media_failures_total` even if HTTP requests appear successful. Playback can fail after sending a 200 or 206 response. A read or write of an individual chunk times out after 90 seconds. If a read fails, check storage connectivity and run the [media audit](media.md#audit-and-clean-up-recordings) during maintenance. A purge failure can also indicate a database issue. PWQ retries it after 60 seconds. Server logs emit a JSON event with just the operation and cumulative count on failures 1, 2, 4, 8 and so on. Monitor the volume's free space or bucket capacity independently.
 
+### Monitor shared recording and worker capacity
+
+For installation-wide readings, set `PWQ_CLUSTER_METRICS_SECONDS=60` on **one replica per PostgreSQL writer**, alongside the private `PWQ_METRICS_LISTEN` setting. Choose a sampling interval from 15 to 3600 seconds. Set it to `0` or omit it to disable. Each enabled server samples the entire installation independently. Never sum these gauges across replicas or regions.
+
+A background task reads a single snapshot with a 1.5-second SQL timeout and a three-second overall deadline. Scraping reads memory only. After a failed query or when a reading exceeds the interval plus six seconds, PWQ omits the stale cluster readings and reports `pwq_cluster_sample_up 0` until a new sample succeeds. This does not block readiness. Monitor the scrape target itself so that removing the designated replica does not silently stop alerts.
+
+| Gauge | What to check |
+| --- | --- |
+| `pwq_cluster_sample_up`, `pwq_cluster_sample_age_seconds` | Successful sample available and its age in seconds |
+| `pwq_cluster_workspaces` | Counts by `pressure`. Uncapped workspaces are `unlimited`. Otherwise `normal` means below 80%, `high` starts at 80% and `full` means at or over the effective limit, including a zero cap. |
+| `pwq_cluster_received_bytes`, `pwq_cluster_reserved_bytes`, `pwq_cluster_pending_uploads` | Logical bytes received, reservations including unfinished uploads, and count of those unfinished uploads |
+| `pwq_cluster_jobs` | Counts by `state`. Jobs awaiting their retry time are `scheduled`, due jobs are `queued`, live leases are `running` and lapsed or missing leases on running jobs are `expired`. |
+| `pwq_cluster_oldest_queue_seconds` | Age since the oldest due job entered the queue or became eligible for retry, zero if none are due |
+| `pwq_cluster_workers_registered`, `pwq_cluster_workers_recent` | Registered workers with active credentials and the subset seen within five minutes or holding a live lease |
+
+For example, alert if `pwq_cluster_sample_up == 0` persists across two intervals. If `pwq_cluster_oldest_queue_seconds > 600`, check recent workers, workspace assignments, model availability and permissions. A recent worker might be busy or serve another workspace. No worker is needed for basic sharing.
+
+The gauges contain no identifiers. Use the [private usage report](operations.md#monitor-recording-reservations) to investigate high reservations. Keep separate measurements of disk space, object versions and backup storage.
+
 ## Back up and upgrade
 
 Stop the server to pause uploads and writes while leaving PostgreSQL running. Back up the database with `docker compose exec -T db pg_dump -U pwq -d pwq -Fc > pwq.dump` and snapshot the media volume or S3 bucket. Protect both backups as private campaign data. Keep the credentials separately. Test restoration on an isolated host.

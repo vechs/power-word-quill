@@ -1,4 +1,5 @@
 //! Replica readiness and opt-in metrics without paths, credentials or user labels.
+mod cluster;
 use crate::AppState;
 use axum::{
     Router,
@@ -80,6 +81,7 @@ impl Drop for Dispatch<'_> {
 
 #[derive(Default)]
 pub(super) struct Metrics {
+    cluster: std::sync::OnceLock<cluster::Sampler>,
     in_flight: AtomicU64,
     dispatch_us: AtomicU64,
     latency: [AtomicU64; LATENCY_MS.len() + 1],
@@ -295,6 +297,9 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
         crate::media::probe::failures()
     )
     .expect("format metrics");
+    if let Some(sampler) = state.metrics.cluster.get() {
+        sampler.append(&mut text);
+    }
     state.metrics.append_load(&mut text);
     state.metrics.append_media(&mut text);
     text.push_str("# TYPE pwq_http_responses_total counter\n");
@@ -319,11 +324,24 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
 // Deliberately separate from the public router. Operators can scrape a local
 // sidecar or use a network-restricted endpoint when explicitly configured.
 pub(super) async fn serve(state: AppState) -> io::Result<Option<std::net::SocketAddr>> {
+    let interval = cluster::interval(env::var("PWQ_CLUSTER_METRICS_SECONDS").ok().as_deref())?;
     let Some(address) = env::var("PWQ_METRICS_LISTEN").ok() else {
+        if interval.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Set PWQ_METRICS_LISTEN before enabling cluster metrics",
+            ));
+        }
         return Ok(None);
     };
     let listener = tokio::net::TcpListener::bind(address).await?;
     let bound = listener.local_addr()?;
+    if let Some(interval) = interval {
+        state
+            .metrics
+            .cluster
+            .get_or_init(|| cluster::Sampler::start(&state, interval));
+    }
     let app = Router::new()
         .route("/metrics", get(metrics))
         .with_state(state);

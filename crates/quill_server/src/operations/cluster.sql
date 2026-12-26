@@ -1,0 +1,40 @@
+-- One MVCC snapshot for the installation. Keep identifiers, names, files,
+-- capabilities, prompts and results out of both the result and metric labels.
+WITH usage AS (
+    SELECT workspace_id, sum(received) AS received,
+           sum(CASE WHEN retired THEN received ELSE size END) AS reserved,
+           count(*) FILTER (WHERE NOT retired AND received<size) AS pending
+    FROM audio_uploads GROUP BY workspace_id
+), limits AS (
+    SELECT least(l.owner_limit,l.operator_limit) AS cap, u.received,
+           coalesce(u.reserved,0) AS reserved, u.pending
+    FROM workspaces w
+    LEFT JOIN usage u ON u.workspace_id=w.id
+    LEFT JOIN recording_limits l ON l.workspace_id=w.id
+), space AS (
+    SELECT count(*) FILTER (WHERE cap IS NULL) AS unlimited,
+           count(*) FILTER (WHERE reserved*5<cap*4) AS normal,
+           count(*) FILTER (WHERE reserved*5>=cap*4 AND reserved<cap) AS high,
+           count(*) FILTER (WHERE reserved>=cap) AS full,
+           coalesce(sum(received),0)::bigint AS received_bytes,
+           coalesce(sum(reserved),0)::bigint AS reserved_bytes,
+           coalesce(sum(pending),0)::bigint AS pending_uploads
+    FROM limits
+), active AS (
+    SELECT worker_id, status, expires, greatest(created_at,not_before) AS ready_at
+    FROM inference_jobs WHERE status IN ('queued','running')
+), jobs AS (
+    SELECT count(*) FILTER (WHERE status='queued' AND ready_at<=now()) AS queued,
+           count(*) FILTER (WHERE status='queued' AND ready_at>now()) AS scheduled,
+           count(*) FILTER (WHERE status='running' AND expires>now()) AS running,
+           count(*) FILTER (WHERE status='running' AND (expires IS NULL OR expires<=now())) AS expired,
+           coalesce(floor(extract(epoch FROM now()-min(ready_at)
+               FILTER (WHERE status='queued' AND ready_at<=now()))),0)::bigint AS oldest_queue_seconds
+    FROM active
+), workers AS (
+    SELECT count(*) AS workers_registered,
+           count(*) FILTER (WHERE last_seen>=now()-interval '5 minutes' OR
+                 id IN (SELECT worker_id FROM active WHERE status='running' AND expires>now())) AS workers_recent
+    FROM inference_workers WHERE token_hash IS NOT NULL
+)
+SELECT * FROM space CROSS JOIN jobs CROSS JOIN workers
