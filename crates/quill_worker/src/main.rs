@@ -1,4 +1,5 @@
 //! Outbound PWQ inference worker. Reads only the input for its current lease.
+mod speech;
 use reqwest::{
     Url,
     blocking::{Client, RequestBuilder},
@@ -6,6 +7,7 @@ use reqwest::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use speech::Completion;
 use std::{
     env,
     fs::File,
@@ -33,6 +35,7 @@ struct Job {
     lease: Uuid,
     kind: String,
     prompt: Option<String>,
+    speech_version: Option<u8>,
 }
 fn endpoint(raw: &str) -> Result<Url> {
     let url = Url::parse(raw)?;
@@ -140,7 +143,7 @@ impl Worker {
         let result: Output = serde_json::from_str(&read_limited(reply)?)?;
         Ok(result.response)
     }
-    fn speech(&self, job: &Job, cancelled: &AtomicBool) -> Result<String> {
+    fn speech(&self, job: &Job, cancelled: &AtomicBool) -> Result<Completion> {
         let model = if job.kind == "rewhisper" {
             env::var_os("PWQ_REWHISPER_MODEL").or_else(|| env::var_os("PWQ_WHISPER_MODEL"))
         } else {
@@ -156,6 +159,18 @@ impl Worker {
             .timeout(Duration::from_secs(7200))
             .send()?
             .error_for_status()?;
+        let upload = if job.speech_version == Some(1) {
+            let etag = reply
+                .headers()
+                .get("etag")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|v| v.strip_prefix('"'))
+                .and_then(|v| v.strip_suffix('"'))
+                .ok_or("Missing recording identity")?;
+            Some(Uuid::parse_str(etag)?)
+        } else {
+            None
+        };
         // Only permit the single audio demuxer indicated by the accepted MIME.
         // In particular do not auto-detect playlists or follow network URLs.
         let format = match reply
@@ -195,7 +210,11 @@ impl Worker {
         command(ff, cancelled)?;
         let mut whisper =
             Command::new(env::var_os("PWQ_WHISPER_CLI").unwrap_or_else(|| "whisper-cli".into()));
+        if upload.is_some() {
+            whisper.arg("-ojf");
+        }
         whisper
+            .args(["-l", "en"])
             .arg("-m")
             .arg(model)
             .arg("-f")
@@ -204,7 +223,9 @@ impl Worker {
             .arg("-of")
             .arg(&result);
         command(whisper, cancelled)?;
-        read_limited(File::open(result.with_extension("txt"))?)
+        let text = read_limited(File::open(result.with_extension("txt"))?)?;
+        let speech = upload.and_then(|id| speech::read(&result.with_extension("json"), id, &text));
+        Ok(Completion::new(text, speech))
     }
     fn once(&self) -> Result<bool> {
         let job: Option<Job> = self
@@ -236,7 +257,7 @@ impl Worker {
             });
             let result = match job.kind.as_str() {
                 "whisper" | "rewhisper" => self.speech(job, cancelled),
-                "llm" => self.llm(job),
+                "llm" => self.llm(job).map(|text| Completion::new(text, None)),
                 _ => Err("Unknown capability".into()),
             };
             drop(done);
@@ -245,11 +266,18 @@ impl Worker {
         if lost_lease.load(Ordering::Relaxed) {
             return Err("Worker lost its lease".into());
         }
+        let success = result.is_ok();
+        let body = result.unwrap_or_default().body(8 * 1024 * 1024)?;
         self.request(&job, "complete")?
-            .json(&json!({"result":result.as_ref().ok()}))
+            .header("Content-Type", "application/json")
+            .body(body)
             .send()?
             .error_for_status()?;
-        result.map(|_| true)
+        if success {
+            Ok(true)
+        } else {
+            Err("Worker job failed".into())
+        }
     }
 }
 

@@ -137,6 +137,60 @@ def test(base, password):
             assert call(jobs)[0]["result"] == "The ferry docked."
         finally:
             model.shutdown()
+    # A worker cannot attach timing for an unrelated upload. Plain-text
+    # completions from earlier workers must remain valid on the same lease.
+    worker = register(["whisper", "rewhisper"])
+    key = worker["token"]
+    call(jobs, "POST", {"kind": "whisper", "track": "microphone"})
+    lease = call("/worker/claim", "POST", token=key)
+    job = "/worker/" + lease["id"]
+    assert lease["speech_version"] == 1
+    headers = {"Job-Lease": lease["lease"]}
+    result = {"result": "Ferry", "speech": {"upload_id": uid(), "segments": [
+        {"start_ms": 20, "end_ms": 650, "text": "Ferry", "words": []}]}}
+    call(job + "/complete", "POST", result, token=key, headers=headers, status=400)
+    call(job + "/complete", "POST", {"result": "Ferry"}, token=key, headers=headers, status=204)
+    assert not call(jobs)[0]["has_speech"]
+    call(jobs + "/" + lease["id"], status=404)
+
+    # Exercise the actual worker process with a deterministic decoder.
+    with tempfile.TemporaryDirectory() as tools:
+        decoder = pathlib.Path(tools) / "decoder"
+        decoder.write_text("""#!/usr/bin/env python3
+import json, pathlib, sys
+args = sys.argv
+assert "-ojf" in args and "-otxt" in args and args[args.index("-l")+1] == "en"
+stem = pathlib.Path(args[args.index("-of")+1])
+stem.with_suffix(".txt").write_text(" Ferry")
+stem.with_suffix(".json").write_text(json.dumps({
+    "params": {"model": "/private/path"},
+    "transcription": [{"text": " Ferry", "offsets": {"from": 20, "to": 650},
+        "tokens": [{"text": " Ferry", "offsets": {"from": 25, "to": 625}, "p": 0.6}]}]
+}))
+""")
+        decoder.chmod(0o700)
+        # Original upload is already mono 16 kHz WAV. Keep CI independent of FFmpeg.
+        convert = pathlib.Path(tools) / "convert"
+        convert.write_text("""#!/usr/bin/env python3
+import shutil, sys
+shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
+""")
+        convert.chmod(0o700)
+        for kind in ("whisper", "rewhisper"):
+            queued = call(jobs, "POST", {"kind": kind, "track": "microphone"})
+            run(worker, PWQ_WHISPER_MODEL="test", PWQ_WHISPER_CLI=str(decoder), PWQ_FFMPEG=str(convert))
+            item = call(jobs)[0]
+            assert item["has_speech"] and "segments" not in item
+            review = jobs + "/" + queued["id"]
+            call(review, token=key, status=401)
+            detail = call(review)
+            assert detail["upload_id"] == upload and detail["current_audio"]
+            assert detail["version"] == queued["version"]
+            assert detail["segments"] == [{"text": "Ferry", "start_ms": 20, "end_ms": 650,
+                "words": [{"text": "Ferry", "start_ms": 25, "end_ms": 625, "confidence": 0.6}]}]
+            assert call(track + "?upload_id=" + upload) == blob
+            assert not call(session)["lines"]
+
     if os.environ.get("PWQ_WHISPER_MODEL"):
         worker = register(["whisper", "rewhisper"])
         for kind in ("whisper", "rewhisper"):
@@ -153,6 +207,10 @@ def test(base, password):
             "Upload-Id": upload, "Content-Type": "audio/wav", "If-Match": f'"{previous}"',
             "Content-Range": f"bytes {start}-{start+len(part)-1}/{size}",
         })
+    assert not call(review)["current_audio"]
+    call(track + "?upload_id=" + previous, status=412, headers={"Range": "bytes=0-11"})
+    call(review, "DELETE", status=204)
+    call(review, status=404)
     playback = urllib.request.Request(base + "/api/v1" + track, headers={"Cookie": cookie})
     with urllib.request.urlopen(playback, timeout=15) as stream:
         assert stream.read(1) == bytes(1)

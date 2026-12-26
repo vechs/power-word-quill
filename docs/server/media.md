@@ -116,10 +116,33 @@ In the browser open the session and choose **Jobs → Submit a job**. To use the
 
 Each job keeps the session revision and, for speech, the exact upload ID. API callers can supply `version` and `upload_id` to reject a stale submission. The browser supplies these values. Changes to the transcript cancel pending jobs on that revision. Replacing a recording cancels pending jobs using the previous track. Submit a new job on the current version. Completed results retain their original version and input ID.
 
-Whisper and Rewhisper process a complete uploaded track and return plain text. An LLM receives only the supplied prompt, up to 128 KiB. Results are limited to 512 KiB. `GET` on the jobs route lists the requesting user's 25 most recent jobs. Compare the returned session version with the current one before using a result. Jobs never overwrite transcripts automatically. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
+### Review a speech result
+
+Whisper and Rewhisper process a complete uploaded track in English. In **Jobs**, choose **Review segments** on a completed job. Use **Previous** and **Next** to page through the result. Select a timestamp or a timed word to play the original track from that point. **Uncertain passages** shows only segments with underlined words. Select a word to read its estimated confidence. PWQ uses the lowest token probability in the word and underlines scores below 65%. These estimates help prioritise review. A high score does not guarantee the correct spelling.
+
+If you replace the track, PWQ keeps the original suggestions and disables playback from that result. Check any warning about the transcript revision before editing. Jobs never overwrite transcripts automatically. **Full text** shows the complete result. Older workers and jobs without usable timings show plain text directly.
+
+### Job API
+
+`GET` on the jobs route lists the requesting user's 25 most recent jobs. An LLM receives only the supplied prompt, up to 128 KiB. The `result` text limit is 512 KiB. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
+
+When `has_speech` is true, use `GET jobs/{job-id}` relative to the session to fetch its timing detail separately. Only the requester with current session access can read the result. The response contains `id`, `version`, `track`, `upload_id`, `current_audio` and `segments`. Each segment has the following shape. Offsets are milliseconds from the start of the uploaded audio.
+
+```json
+{
+  "start_ms": 450,
+  "end_ms": 960,
+  "text": "Ferry",
+  "words": [{"start_ms": 470, "end_ms": 940, "text": "Ferry", "confidence": 0.82}]
+}
+```
+
+A missing score appears as `null`. Segments without reliable word timing have an empty `words` array. Before playback, check `current_audio` and pin every range request to the original upload with `GET audio/{track}?upload_id={upload-id}` or the equivalent quoted `If-Match` header. A different upload returns 412.
+
+A claim advertising `speech_version` 1 accepts an optional `speech` object alongside the worker's `result`. It contains the `upload_id` from the input ETag and the aligned `segments`. The completion request limit is 8 MiB. PWQ drops word details first and falls back to text if timings still exceed the limit. The worker uses whisper.cpp's full JSON locally and excludes its model path and machine details from the completion.
 
 Workers renew their two-minute lease every 30 seconds. An interrupted job can be leased up to three times. To retire a worker, list `GET /api/v1/workspaces/{workspace}/workers`, then send `DELETE` to that route with `/{worker-id}` appended. This prevents new claims and invalidates running leases. It cannot recall data already sent.
 
 ## Test in isolation
 
-Put `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` and run `python3 tests/server/media.py`. The test creates its own temporary PostgreSQL cluster on a private socket, starts a loopback server and exercises synthetic audio, seek requests, worker revocation and a simulated Ollama endpoint. Run `python3 tests/server/consistency.py` to also exercise concurrent operations and interrupted writes against a local directory and a synthetic S3 endpoint. Set `PWQ_WHISPER_MODEL` and install FFmpeg and whisper.cpp to also run both speech jobs on generated silence.
+Put `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` and run `python3 tests/server/media.py`. The test creates its own temporary PostgreSQL cluster on a private socket, starts a loopback server and exercises synthetic audio, seek requests, worker revocation, simulated speech timings, recording replacement and a simulated Ollama endpoint. Run `python3 tests/server/consistency.py` to also exercise concurrent operations and interrupted writes against a local directory and a synthetic S3 endpoint. Set `PWQ_WHISPER_MODEL` and install FFmpeg and whisper.cpp to also run both speech jobs on generated silence.

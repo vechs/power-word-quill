@@ -3,7 +3,7 @@ use crate::{ApiError, ApiResult, AppState, User, auth::Tx};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -60,7 +60,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}/jobs/{id}",
-            axum::routing::delete(jobs::cancel),
+            get(jobs::details).delete(jobs::cancel),
         )
         .route(
             "/workspaces/{wid}/workers",
@@ -73,7 +73,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/worker/claim", post(jobs::claim))
         .route("/worker/{job}/audio", get(jobs::input))
         .route("/worker/{job}/heartbeat", post(jobs::heartbeat))
-        .route("/worker/{job}/complete", post(jobs::complete))
+        .route(
+            "/worker/{job}/complete",
+            post(jobs::complete).layer(DefaultBodyLimit::max(CHUNK)),
+        )
 }
 
 fn bad() -> ApiError {
@@ -348,16 +351,28 @@ async fn upload(
     tx.commit().await?;
     Ok(status(end, total))
 }
+#[derive(serde::Deserialize)]
+struct Playback {
+    upload_id: Option<Uuid>,
+}
 async fn play(
     State(s): State<AppState>,
     user: User,
     Path((w, c, t, track)): Path<Track>,
+    Query(playback): Query<Playback>,
     method: Method,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let mut tx = user.session(&s.pool, w, c, t, false).await?;
     let id=sqlx::query_scalar("SELECT upload_id FROM audio_tracks WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND track=$4")
         .bind(w).bind(c).bind(t).bind(track).fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
+    // Browser audio elements cannot attach If-Match to their range requests.
+    if playback.upload_id.is_some_and(|expected| expected != id) {
+        return Err(ApiError(
+            StatusCode::PRECONDITION_FAILED,
+            "Recording changed",
+        ));
+    }
     tx.commit().await?;
     download(s, id, &method, headers, Grant::Reader(w, c, t, user.device)).await
 }

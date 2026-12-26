@@ -762,6 +762,114 @@ async function recordings(page,path){
         }))
     }
 }
+function speechTime(ms) {
+    const total=Math.floor(ms/1000)
+    return [Math.floor(total/3600),Math.floor(total/60)%60,total%60].map(n=>String(n).padStart(2,'0')).join(':')
+}
+const uncertain=word=>word.confidence!=null && word.confidence<0.65
+function reviewSpeech(panel,path,detail){
+    const {segments,upload_id,current_audio}=detail
+    const source=path+'/audio/'+encodeURIComponent(detail.track)
+    const audio=el('audio')
+    audio.controls=true
+    const status=el('p',null,'muted')
+    status.setAttribute('role','status')
+    if(current_audio){
+        panel.append(audio)
+        audio.onerror=()=>status.textContent='Could not play the original recording. Check access and refresh this session.'
+    }else panel.append(el('p','This track was replaced. The timings below refer to the previous recording.'))
+    let seekNumber=0
+    const play=async(start,description)=>{
+        const seek=++seekNumber
+        status.textContent=description
+        if(!current_audio || !panel.isConnected)return
+        if(playing!==audio || audio.error){
+            await request(source+'/listen','POST')
+            if(!panel.isConnected || seek!==seekNumber)return
+            stopAudio()
+            playing=audio
+            audio.src='/api/v1'+source+'?upload_id='+encodeURIComponent(upload_id)
+        }
+        audio.currentTime=start/1000
+        await audio.play()
+    }
+    const low=segments.filter(s=>s.words.some(uncertain))
+    const controls=block(panel,'row')
+    const count=el('small')
+    const rows=el('div')
+    let shown=segments, offset=0
+    const size=15
+    const previous=button('Previous',()=>{offset-=size; render()})
+    const next=button('Next',()=>{offset+=size; render()})
+    controls.append(previous,count,next)
+    if(low.length){
+        const toggle=button('Uncertain passages ('+low.length+')',()=>{
+            shown=shown===segments?low:segments
+            toggle.setAttribute('aria-pressed',String(shown===low))
+            toggle.classList.toggle('active',shown===low)
+            offset=0
+            render()
+        })
+        toggle.setAttribute('aria-pressed','false')
+        controls.append(toggle)
+        panel.append(el('small','Underlined words have a token confidence below 65%. Select a word to inspect its estimate.'))
+    }
+    panel.append(status,rows)
+    function render(){
+        previous.disabled=offset===0
+        next.disabled=offset+size>=shown.length
+        count.textContent=(offset+1)+'–'+Math.min(offset+size,shown.length)+' of '+shown.length
+        rows.replaceChildren()
+        for(const segment of shown.slice(offset,offset+size)){
+            const row=block(rows,'speech-segment')
+            const stamp=speechTime(segment.start_ms)
+            const seek=button(stamp,()=>play(segment.start_ms,stamp+' · '+segment.text),'speech-time')
+            seek.disabled=!current_audio
+            seek.title='Play from '+stamp
+            const phrase=el('p')
+            row.append(seek,phrase)
+            if(!segment.words.length)phrase.textContent=segment.text
+            for(const word of segment.words){
+                const score=word.confidence==null?'No confidence estimate':Math.round(word.confidence*100)+'% confidence'
+                const hint=word.text+' · '+score+' · '+speechTime(word.start_ms)
+                const target=button(word.text,()=>play(word.start_ms,hint),uncertain(word)?'speech-word uncertain':'speech-word')
+                target.title=hint
+                target.setAttribute('aria-label',hint)
+                phrase.append(target,' ')
+            }
+        }
+    }
+    render()
+    return ()=>{seekNumber++; if(playing===audio)stopAudio()}
+}
+function timedReview(card,path,job){
+    const panel=el('section',null,'speech-review')
+    panel.hidden=true
+    let close
+    const open=button('Review segments',async()=>{
+        if(!panel.hidden){
+            close()
+            panel.replaceChildren()
+            panel.hidden=true
+        }else{
+            open.disabled=true
+            try{
+                const data=await request(path+'/jobs/'+job.id)
+                if(!card.isConnected)return
+                if(data.id!==job.id || data.track!==job.track || data.upload_id!==job.upload_id || data.version!==job.version)
+                    throw Error('Job changed. Reload the session.')
+                close=reviewSpeech(panel,path,data)
+                panel.hidden=false
+            }finally{open.disabled=false}
+        }
+        open.textContent=panel.hidden?'Review segments':'Close review'
+        open.setAttribute('aria-expanded',String(!panel.hidden))
+    },'primary')
+    open.setAttribute('aria-expanded','false')
+    const text=el('details')
+    text.append(el('summary','Full text'),el('p',job.result))
+    card.append(text,open,panel)
+}
 async function jobs(page,path,version){
     if(editor()){
         const tracks=await request(path+'/audio')
@@ -781,7 +889,9 @@ async function jobs(page,path,version){
     for(const job of await request(path+'/jobs')){
         const card=el('article')
         card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
-        if(job.result)card.append(el('p',typeof job.result==='string'?job.result:JSON.stringify(job.result,null,2)))
+        if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
+        if(job.has_speech)timedReview(card,path,job)
+        else if(job.result)card.append(el('p',typeof job.result==='string'?job.result:JSON.stringify(job.result,null,2)))
         card.append(button('Cancel or remove',async()=>{if(confirm('Remove this job and its result?')){
             await request(path+'/jobs/'+job.id,'DELETE')
             await draw()

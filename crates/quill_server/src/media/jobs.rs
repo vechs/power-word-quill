@@ -3,6 +3,7 @@ use super::*;
 use crate::auth::Tx;
 use serde::Deserialize;
 use sqlx::Row;
+mod speech;
 
 fn allowed(kind: &str) -> bool {
     matches!(kind, "whisper" | "rewhisper" | "llm")
@@ -123,9 +124,34 @@ pub(super) async fn list(
     Path((w, c, t)): Path<Session>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = user.session(&s.pool, w, c, t, false).await?;
-    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'version',version,'track',track,'upload_id',upload_id,'status',status,'result',result) FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 ORDER BY created_at DESC LIMIT 25")
+    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'version',version,'track',track,'upload_id',upload_id,'status',status,'result',result,'has_speech',speech IS NOT NULL) FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 ORDER BY created_at DESC LIMIT 25")
         .bind(w).bind(c).bind(t).bind(user.id).fetch_all(&mut *tx).await?;
     Ok(Json(Value::Array(items)))
+}
+pub(super) async fn details(
+    State(s): State<AppState>,
+    user: User,
+    Path((w, c, t, id)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = user.session(&s.pool, w, c, t, false).await?;
+    let item = sqlx::query_scalar(
+        "SELECT jsonb_build_object(
+        'id',j.id,'version',j.version,'track',j.track,'upload_id',j.upload_id,'segments',j.speech,
+        'current_audio',EXISTS(SELECT FROM audio_tracks a WHERE
+        (a.workspace_id,a.campaign_id,a.session_id,a.track,a.upload_id)=
+        (j.workspace_id,j.campaign_id,j.session_id,j.track,j.upload_id)))
+        FROM inference_jobs j WHERE j.workspace_id=$1 AND j.campaign_id=$2 AND j.session_id=$3
+        AND j.requester=$4 AND j.id=$5 AND j.speech IS NOT NULL",
+    )
+    .bind(w)
+    .bind(c)
+    .bind(t)
+    .bind(user.id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(missing)?;
+    Ok(Json(item))
 }
 pub(super) async fn cancel(
     State(s): State<AppState>,
@@ -182,7 +208,7 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
     };
     let id: Uuid = row.try_get("id")?;
     Ok(Json(
-        json!({"id":id,"lease":lease,"kind":row.try_get::<String,_>("kind")?,"prompt":row.try_get::<Option<String>,_>("prompt")?}),
+        json!({"id":id,"lease":lease,"speech_version":1,"kind":row.try_get::<String,_>("kind")?,"prompt":row.try_get::<Option<String>,_>("prompt")?}),
     ))
 }
 
@@ -249,6 +275,7 @@ pub(super) async fn heartbeat(
 #[serde(deny_unknown_fields)]
 pub(super) struct Completion {
     result: Option<String>,
+    speech: Option<speech::Speech>,
 }
 pub(super) async fn complete(
     State(s): State<AppState>,
@@ -256,7 +283,7 @@ pub(super) async fn complete(
     headers: HeaderMap,
     Json(body): Json<Completion>,
 ) -> ApiResult<StatusCode> {
-    let (mut tx, lease, w, _) = leased(&s, id, &headers).await?;
+    let (mut tx, lease, w, upload) = leased(&s, id, &headers).await?;
     if body
         .result
         .as_ref()
@@ -264,13 +291,17 @@ pub(super) async fn complete(
     {
         return Err(bad());
     }
+    let speech = body
+        .speech
+        .map(|s| s.checked(upload, body.result.as_deref()))
+        .transpose()?;
     let status = if body.result.is_some() {
         "completed"
     } else {
         "failed"
     };
-    let result=sqlx::query("UPDATE inference_jobs SET result=$1,status=$2,lease=NULL,prompt=NULL WHERE id=$3 AND lease=$4 AND status='running' AND expires>clock_timestamp()")
-        .bind(body.result).bind(status).bind(id).bind(lease).execute(&mut *tx).await?;
+    let result=sqlx::query("UPDATE inference_jobs SET result=$1,status=$2,speech=$5,lease=NULL,prompt=NULL WHERE id=$3 AND lease=$4 AND status='running' AND expires>clock_timestamp()")
+        .bind(body.result).bind(status).bind(id).bind(lease).bind(speech).execute(&mut *tx).await?;
     if result.rows_affected() == 0 {
         return Err(conflict());
     }
