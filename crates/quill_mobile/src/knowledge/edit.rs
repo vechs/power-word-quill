@@ -6,6 +6,7 @@ pub(super) enum Input {
     Title,
     ServerTitle,
     ServerBody,
+    ServerCover,
     Body,
     Date,
     Cover,
@@ -155,7 +156,7 @@ impl Reader {
             Input::Date => {
                 d.is_some_and(|v| native::edit(token, "Event date · YYYY-MM-DD", &v.date, false))
             }
-            Input::Cover => native::pick_cover(token),
+            Input::Cover | Input::ServerCover => native::pick_cover(token),
             Input::Markdown => native::import_markdown(token),
             Input::Export(name, body) => native::export_markdown(token, name, body),
             Input::Relay => native::edit(token, "HTTPS relay URL", &k.world.url, false),
@@ -218,6 +219,17 @@ impl Reader {
                     }
                 } else {
                     k.notice = "Enter a valid date as YYYY-MM-DD.".into()
+                }
+            }
+            Input::ServerCover => {
+                if let Some(item) = &mut k.update
+                    && k.sharing
+                    && self.state.shared.can_update(&item.id, item.version)
+                    && !bytes.is_empty()
+                    && bytes.len() <= 512 * 1024
+                {
+                    k.covers.borrow_mut().remove("shared:preview");
+                    item.replace_png = Some(STANDARD.encode(bytes));
                 }
             }
             Input::Cover => {

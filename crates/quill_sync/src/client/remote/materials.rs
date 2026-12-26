@@ -1,6 +1,8 @@
 //! Campaign shares are volatile. LAN pairings and transcript caches never
 //! grant access to saved server discussions.
 use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+mod attachment;
 use serde_json::{Value, json};
 
 #[path = "../../../../quill_server/src/material_protocol.rs"]
@@ -46,6 +48,12 @@ pub struct SharedMaterial {
     /// Indicates a separate handout attachment.
     #[serde(default)]
     pub has_image: bool,
+    /// A separately reviewed attachment, absent unless requested this visit.
+    #[serde(skip)]
+    pub image: Option<Arc<Vec<u8>>>,
+    /// Explicit replacement for a note or handout. Empty clears the image.
+    #[serde(skip)]
+    pub replace_png: Option<String>,
     /// Authorised server-only blocks, kept outside searchable or transferable text.
     #[serde(default)]
     pub secrets: Vec<material_protocol::SecretBlock>,
@@ -187,6 +195,7 @@ pub(crate) struct Request {
 enum Operation {
     Watch,
     Open(String, u64, u64),
+    Image(String, u64),
     Comment(String, u64, String, Option<String>),
     React(String, u64, String, bool),
     Share(Box<SharedMaterial>),
@@ -210,6 +219,11 @@ impl Client {
     /// Follow one published campaign or drop its in-memory shares with None.
     pub fn watch_materials(&self, campaign: Option<&str>) {
         self.material_action(Some(campaign.unwrap_or_default()), Operation::Watch);
+    }
+
+    /// Fetch a separately authorised image only for this version.
+    pub fn material_image(&self, id: &str, version: u64) {
+        self.material_action(None, Operation::Image(id.into(), version));
     }
 
     /// Read a page starting after the specified comment number, zero for the first page.
@@ -344,6 +358,15 @@ impl SharedMaterials {
         // Construct a fresh document, never serialise the selected material.
         let mut body = json!({"base":0,"kind":item.kind,"title":item.title,"text":item.text,
             "visibility":item.visibility,"recipients":item.recipients});
+        if let Some(encoded) = &item.replace_png {
+            if item.kind == "knowledge" {
+                return Err(invalid());
+            }
+            if !encoded.is_empty() {
+                attachment::decode(encoded)?;
+            }
+            body["png"] = json!(encoded);
+        }
         if item.kind == "knowledge" {
             if !item.status.is_empty() {
                 body["status"] = json!(item.status);
@@ -476,6 +499,13 @@ impl Account {
                 item.secrets.retain(|block| block.revealed);
             }
         }
+        if let Some(loaded) = previous.items.iter().find(|item| item.image.is_some())
+            && let Some(current) = items.iter_mut().find(|item| {
+                item.has_image && item.id == loaded.id && item.version == loaded.version
+            })
+        {
+            current.image = loaded.image.clone();
+        }
         let mut shared = SharedMaterials {
             user_id: self.workspace.user_id.clone(),
             campaign: campaign.clone(),
@@ -505,7 +535,25 @@ impl Account {
         let path = format!("campaigns/{}/materials", shared.campaign);
         match op {
             Operation::Watch => {}
+            Operation::Image(id, version) => {
+                if !shared.visible(&id, version)
+                    || !shared.items.iter().any(|v| v.id == id && v.has_image)
+                {
+                    return Err(invalid());
+                }
+                let encoded: String =
+                    self.read(http, &format!("{path}/{id}/image?base={version}"))?;
+                let image = Arc::new(attachment::decode(&encoded)?);
+                for entry in &mut shared.items {
+                    entry.image = (entry.id == id).then(|| Arc::clone(&image));
+                }
+            }
             Operation::Open(id, version, after) => {
+                for entry in &mut shared.items {
+                    if entry.id != id || entry.version != version {
+                        entry.image = None;
+                    }
+                }
                 shared.discussion = Some(self.read_discussion(http, shared, &id, version, after)?);
             }
             Operation::Comment(id, version, text, reply_to) => {
@@ -644,7 +692,10 @@ impl Remote {
             return self.refresh_materials();
         }
         let account = self.account.as_ref().ok_or_else(invalid)?;
-        let open = matches!(request.operation, Operation::Open(..));
+        let open = matches!(
+            request.operation,
+            Operation::Open(..) | Operation::Image(..)
+        );
         let shared = Arc::make_mut(&mut self.reader.ui.shared);
         let result = account.apply_operation(&self.http, shared, request.operation);
         shared.busy = false;

@@ -140,6 +140,8 @@ pub(super) struct Knowledge {
     offset: usize,
     deleting: bool,
     sharing: bool,
+    include_cover: bool,
+    handout: bool,
     update: Option<quill_sync::SharedMaterial>,
     secret_confirmation: Option<quill_sync::SecretChange>,
     audience: usize,
@@ -218,6 +220,10 @@ impl Reader {
                 c.watch_materials(None);
             }
             self.knowledge.entries.retain(|e| !e.shared);
+            self.knowledge
+                .covers
+                .borrow_mut()
+                .retain(|k, _| !k.starts_with("shared:"));
         }
         if self.knowledge.scope != self.scope() {
             self.knowledge = Default::default();
@@ -278,6 +284,13 @@ impl Reader {
                 }
             }
             k.entries.retain(|e| !e.shared);
+            k.covers.borrow_mut().retain(|key, _| {
+                !key.starts_with("shared:")
+                    || s.items.iter().any(|item| {
+                        item.image.is_some()
+                            && format!("shared:{}:{}", item.id, item.version) == *key
+                    })
+            });
             if self.campaign.as_ref() == Some(&s.campaign) {
                 k.entries
                     .extend(s.items.iter().map(|v| Entry::server(v, &s.campaign)));
@@ -427,25 +440,47 @@ impl Reader {
         }
     }
     fn cover(&self, e: &Entry, height: f32) -> Option<AnyElement> {
-        if e.png.is_empty() {
+        let material = if e.shared && self.visible_campaign() {
+            self.state
+                .shared
+                .items
+                .iter()
+                .find(|m| e.id.strip_prefix("shared:") == Some(&m.id) && e.version == m.version)
+        } else {
+            None
+        };
+        if e.shared && material.is_none_or(|m| m.image.is_none()) || !e.shared && e.png.is_empty() {
             return None;
         }
+        let key = if e.shared {
+            format!("{}:{}", e.id, e.version)
+        } else {
+            e.id.clone()
+        };
         let mut cache = self.knowledge.covers.borrow_mut();
-        if cache.len() >= 32 && !cache.contains_key(&e.id) {
+        if cache.len() >= 32 && !cache.contains_key(&key) {
             cache.clear();
         }
-        if !cache.contains_key(&e.id) {
-            let bytes = STANDARD.decode(&e.png).ok()?;
+        if !cache.contains_key(&key) {
+            let bytes = if let Some(m) = material {
+                m.image.as_deref()?.clone()
+            } else {
+                STANDARD.decode(&e.png).ok()?
+            };
             cache.insert(
-                e.id.clone(),
+                key.clone(),
                 Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)),
             );
         }
         Some(
-            gpui::img(Arc::clone(cache.get(&e.id)?))
+            gpui::img(Arc::clone(cache.get(&key)?))
                 .w_full()
                 .h(px(height))
-                .object_fit(gpui::ObjectFit::Cover)
+                .object_fit(if e.shared {
+                    gpui::ObjectFit::Contain
+                } else {
+                    gpui::ObjectFit::Cover
+                })
                 .rounded_lg()
                 .into_any_element(),
         )

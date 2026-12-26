@@ -2894,6 +2894,7 @@ name = "quill_sync"
 version = "0.5.2"
 dependencies = [
  "base64",
+ "png",
  "rcgen",
  "ring",
  "rustls",

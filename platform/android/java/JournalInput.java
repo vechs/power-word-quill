@@ -238,7 +238,7 @@ final class JournalInput {
             while (true) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 if (!image.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException();
-                if (out.size() <= 700 * 1024) return out.toByteArray();
+                if (out.size() <= 512 * 1024) return out.toByteArray();
                 if (Math.max(image.getWidth(), image.getHeight()) < 256) throw new IOException();
                 Bitmap smaller = Bitmap.createScaledBitmap(image, Math.max(1, image.getWidth() / 2),
                         Math.max(1, image.getHeight() / 2), true);

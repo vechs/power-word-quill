@@ -258,6 +258,8 @@ impl Reader {
         if !entry.shared && same_campaign && server.writable {
             toolbar = toolbar.child(action("journal-share", "Share", true, cx, |r| {
                 r.knowledge.sharing = true;
+                r.knowledge.include_cover = false;
+                r.knowledge.handout = false;
                 r.knowledge.deleting = false;
                 r.knowledge.audience = 0;
                 r.knowledge.recipients.clear();
@@ -284,6 +286,26 @@ impl Reader {
                 .iter()
                 .find(|m| m.id == id && m.version == entry.version)
         {
+            if material.has_image && material.image.is_none() && !server.busy {
+                let id = id.to_owned();
+                let version = material.version;
+                body = body.child(action(
+                    "view-server-image",
+                    tr("View image"),
+                    false,
+                    cx,
+                    move |r| {
+                        if r.visible_campaign()
+                            && r.selected_entry().is_some_and(|e| {
+                                e.id.strip_prefix("shared:") == Some(&id) && e.version == version
+                            })
+                            && let Some(c) = &r.client
+                        {
+                            c.material_image(&id, version);
+                        }
+                    },
+                ));
+            }
             // Never add server secrets to Entry, its searchable text, citations,
             // transfer snapshots, Markdown, or the private journal cache.
             for (i, block) in material.secrets.iter().enumerate() {

@@ -10,10 +10,11 @@ workspace = true
 
 [features]
 default = []
-server-client = ["dep:ureq", "dep:webpki-roots", "dep:url", "dep:uuid"]
+server-client = ["dep:ureq", "dep:webpki-roots", "dep:url", "dep:uuid", "dep:png"]
 host = ["dep:mdns-sd", "dep:if-addrs"]
 
 [dependencies]
+png = { version = "0.18", optional = true }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
 webpki-roots = { version = "1", optional = true }
 url = { version = "2", optional = true }

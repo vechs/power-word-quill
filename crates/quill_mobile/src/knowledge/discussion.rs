@@ -406,6 +406,7 @@ impl Reader {
         };
         let k = &mut self.knowledge;
         k.secret_confirmation = None;
+        k.covers.borrow_mut().remove("shared:preview");
         k.sharing = true;
         k.audience = index;
         k.recipients = item.recipients.clone();
@@ -538,7 +539,7 @@ impl Reader {
                 .child(title(&item.title))
                 .child(action("change-body",tr("Text"),false,cx,|r|r.prompt(Input::ServerBody)))
                 .child(item.text.clone())
-                .child(label("Existing links, images, visible secrets and discussion stay with this copy. Review who will have access."));
+                .child(label("Existing links, visible secrets and discussion stay with this copy. Review who will have access."));
             if item.title.trim().is_empty()
                 || item.title.len() > 240
                 || item.text.trim().is_empty()
@@ -552,7 +553,63 @@ impl Reader {
             }
         } else {
             panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(e.text.clone()))
-                .child(label("Creates a separate copy. Covers, dates, links, sources, comments and reactions stay on this phone."));
+                .child(label("Creates a separate copy. Dates, links, sources, comments and reactions stay on this phone."));
+        }
+        if let Some(item) = &k.update {
+            panel = panel.child(action("choose-image", tr("Choose image"), false, cx, |r| {
+                r.prompt(Input::ServerCover)
+            }));
+            if let Some(encoded) = &item.replace_png {
+                if encoded.is_empty() {
+                    panel = panel.child(label("Image will be removed."));
+                } else {
+                    let preview = Entry {
+                        id: "shared:preview".into(),
+                        png: encoded.clone(),
+                        ..Default::default()
+                    };
+                    panel = panel.children(self.cover(&preview, 150.));
+                }
+                panel = panel.child(action("undo-image", tr("Undo"), false, cx, |r| {
+                    if let Some(item) = &mut r.knowledge.update {
+                        item.replace_png = None;
+                    }
+                }));
+            } else if item.has_image {
+                panel = panel
+                    .child(label("The existing attachment will stay with this copy."))
+                    .child(action("remove-image", tr("Remove image"), false, cx, |r| {
+                        if let Some(item) = &mut r.knowledge.update {
+                            item.replace_png = Some(String::new());
+                        }
+                    }));
+            }
+        } else if note {
+            if matches!(shared.role.as_str(), "gm" | "editor" | "owner") {
+                panel = panel.child(action("post-handout", tr("Handout"), k.handout, cx, |r| {
+                    r.knowledge.handout = !r.knowledge.handout
+                }));
+            }
+            if !e.png.is_empty() {
+                if e.png.len() <= 699_052 {
+                    panel = panel.child(action(
+                        "include-cover",
+                        if k.include_cover {
+                            "✓ Include cover"
+                        } else {
+                            "Include cover"
+                        },
+                        k.include_cover,
+                        cx,
+                        |r| r.knowledge.include_cover = !r.knowledge.include_cover,
+                    ));
+                    if k.include_cover {
+                        panel = panel.children(self.cover(e, 150.));
+                    }
+                } else {
+                    panel=panel.child(label("Cover exceeds 512 KiB. Re-select it on the phone to resize before sharing."));
+                }
+            }
         }
         let valid = match k.audience {
             0 | 1 => true,
@@ -571,7 +628,16 @@ impl Reader {
         let mut item = k.update.clone().unwrap_or_else(|| SharedMaterial {
             title: e.title.clone(),
             text: e.text.clone(),
-            kind: if note { "note" } else { "knowledge" }.into(),
+            kind: if note && k.handout {
+                "handout"
+            } else if note {
+                "note"
+            } else {
+                "knowledge"
+            }
+            .into(),
+            replace_png: (note && k.include_cover && !e.png.is_empty() && e.png.len() <= 699_052)
+                .then(|| e.png.clone()),
             category: e.category.clone(),
             status: WIRE[status].into(),
             ..Default::default()

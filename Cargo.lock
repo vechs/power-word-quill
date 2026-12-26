@@ -4442,6 +4442,7 @@ dependencies = [
  "base64",
  "if-addrs",
  "mdns-sd",
+ "png",
  "rcgen",
  "ring",
  "rustls",

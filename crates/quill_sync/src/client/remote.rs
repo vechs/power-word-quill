@@ -64,6 +64,11 @@ fn fetch<T: serde::de::DeserializeOwned>(
     token: &str,
     path: &str,
 ) -> io::Result<T> {
+    let limit = if path.contains("/image?base=") {
+        700_000
+    } else {
+        64 << 20
+    };
     let mut response = http
         .get(format!("{origin}/api/v1/{path}"))
         .header("Authorization", format!("Bearer {token}"))
@@ -79,7 +84,7 @@ fn fetch<T: serde::de::DeserializeOwned>(
     let bytes = response
         .body_mut()
         .with_config()
-        .limit(64 << 20)
+        .limit(limit)
         .read_to_vec()
         .map_err(|_| invalid())?;
     serde_json::from_slice(&bytes).map_err(|_| invalid())

@@ -6,6 +6,8 @@ use std::io::Read;
 const W: &str = "00000000-0000-4000-8000-000000000001";
 const C: &str = "00000000-0000-4000-8000-000000000002";
 const USER: &str = "00000000-0000-4000-8000-000000000003";
+const PIXEL: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
 const DOC: &str = "00000000-0000-4000-8000-000000000004";
 const PARENT: &str = "00000000-0000-4000-8000-000000000005";
 
@@ -92,7 +94,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         ]);
         let mut gm = members.clone();
         gm[0]["role"] = json!("gm");
-        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","kind":"note","visibility":"campaign","author":USER,"version":3,
+        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","has_image":true,"kind":"note","visibility":"campaign","author":USER,"version":3,
             "secrets":[{"id":PARENT,"text":"GM only","revealed":false},{"id":C,"text":"Shown","revealed":true}]}]);
         let mut revealed = materials.clone();
         revealed[0]["version"] = json!(4);
@@ -109,6 +111,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         for (path, body, response) in [
             (member.clone(), None, members.clone()),
             (list.clone(), None, materials.clone()),
+            (format!("{list}/{DOC}/image?base=3"), None, json!(PIXEL)),
             (page.clone(), None, comments.clone()),
             (
                 format!("{thread}/comments/"),
@@ -250,6 +253,10 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     assert_eq!(client.state().shared.items[0].secrets.len(), 1);
     assert!(client.state().shared.items[0].secrets[0].revealed);
     assert!(client.state().secret_change(DOC, 3, block, true).is_none());
+    assert!(client.state().shared.items[0].image.is_none());
+    client.material_image(DOC, 3);
+    run(&mut server);
+    assert!(client.state().shared.items[0].image.is_some());
     client.discussion(DOC, 3, 0);
     run(&mut server);
     let active = client.state();
@@ -269,6 +276,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         .expect("GM author");
     client.apply_secret_change(reveal);
     run(&mut server);
+    assert!(client.state().shared.items[0].image.is_none());
     assert!(client.state().shared.items[0].secrets[0].revealed);
     assert!(client.state().secret_change(DOC, 3, block, false).is_none());
     let hide = client
@@ -324,6 +332,14 @@ fn notebook_edits_keep_original_citations_and_check_owner_role_and_source() {
     let body = shared.revision(&original).expect("same handout");
     assert_eq!(body["line"], W);
     assert_eq!(body["source_version"], 7);
+    assert!(body.get("png").is_none());
+    original.replace_png = Some(PIXEL.into());
+    assert_eq!(shared.revision(&original).expect("replace")["png"], PIXEL);
+    original.replace_png = Some(String::new());
+    assert_eq!(shared.revision(&original).expect("clear")["png"], "");
+    original.replace_png = Some("bad".into());
+    assert!(shared.revision(&original).is_err());
+    original.replace_png = None;
     shared.user_id = PARENT.into();
     assert!(shared.revision(&original).is_err());
     shared.user_id = USER.into();
