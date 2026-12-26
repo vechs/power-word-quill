@@ -2356,5 +2356,6 @@
   "Choose a workspace to see more than 50 matches.": "Choisissez un espace de travail pour voir plus de 50 résultats.",
   "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.": "Gardez le numéro et l’heure entre crochets. Modifiez le texte ou supprimez une ligne entière pour omettre un sous-titre.",
   "Select entries from one recording for reviewed subtitles.": "Pour les sous-titres à relire, sélectionnez des entrées d’un seul enregistrement.",
-  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "Un numéro ou un horaire de sous-titre manque, a changé ou est dans le désordre. Rétablissez le repère entre crochets ou supprimez la ligne."
+  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "Un numéro ou un horaire de sous-titre manque, a changé ou est dans le désordre. Rétablissez le repère entre crochets ou supprimez la ligne.",
+  "The saved login or sharing settings changed. Reopen PWQ to check the current account.": "La connexion enregistrée ou les paramètres de partage ont changé. Rouvrez PWQ pour vérifier le compte actuel."
 }

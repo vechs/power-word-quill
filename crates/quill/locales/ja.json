@@ -2356,5 +2356,6 @@
   "Choose a workspace to see more than 50 matches.": "51 件目以降を表示するにはワークスペースを選択してください。",
   "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.": "角括弧内の番号と時刻は残してください。字幕の文言を編集できます。字幕を省くには行全体を削除してください。",
   "Select entries from one recording for reviewed subtitles.": "字幕を確認して書き出すには、同じ録音の項目を選択してください。",
-  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "字幕番号や時刻が欠けているか、変更されたか、順序が異なります。角括弧内のラベルを元に戻すか、その行を削除してください。"
+  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "字幕番号や時刻が欠けているか、変更されたか、順序が異なります。角括弧内のラベルを元に戻すか、その行を削除してください。",
+  "The saved login or sharing settings changed. Reopen PWQ to check the current account.": "保存済みのログイン情報または共有設定が変更されました。PWQ を開き直して現在のアカウントを確認してください。"
 }

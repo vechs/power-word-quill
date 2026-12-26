@@ -101,6 +101,7 @@ pub(super) struct Panel {
     pub(super) custom: bool,
     qr: Option<(Rc<qrcode::QrCode>, String)>,
     account: Option<String>,
+    login_changed: bool,
     cancellable: bool,
     choices: Option<Choices>,
     confirm: Option<(Uuid, Uuid)>,
@@ -149,6 +150,7 @@ impl Panel {
             custom: false,
             qr: None,
             account: None,
+            login_changed: false,
             cancellable: false,
             choices: None,
             confirm: None,
@@ -231,7 +233,9 @@ impl Panel {
             .iter()
             .find(|c| c.id == p.campaign)
             .map_or_else(|| tr("Campaign unavailable"), |c| c.name.as_str());
-        let status = if self.rejected() {
+        let status = if self.login_changed {
+            tr(LOGIN_CHANGED)
+        } else if self.rejected() {
             tr(EXPIRED)
         } else if p.scope.paused {
             tr("Sync paused")
@@ -256,20 +260,21 @@ impl Panel {
     }
 }
 
-impl Desktop {
-    pub(super) fn resume_server(&mut self, cx: &Context<Self>) {
-        self.restore_server(false, cx);
-    }
-
-    fn restore_server(&mut self, interactive: bool, cx: &Context<Self>) {
-        if self.server.busy {
-            return;
-        }
-        let Some(saved) = config_file()
-            .and_then(|path| store::read::<Saved>(&path))
+impl Saved {
+    fn read() -> Option<Self> {
+        config_file()
+            .and_then(|path| store::read::<Self>(&path))
             .ok()
             .flatten()
-        else {
+    }
+}
+
+const LOGIN_CHANGED: &str =
+    "The saved login or sharing settings changed. Reopen PWQ to check the current account.";
+
+impl Desktop {
+    pub(super) fn resume_server(&mut self, cx: &Context<Self>) {
+        let Some(saved) = Saved::read() else {
             return;
         };
         let url = match saved {
@@ -281,6 +286,40 @@ impl Desktop {
             return;
         }
         self.server.account = Some(url.clone());
+        self.restore_server(url, false, cx);
+    }
+
+    fn check_saved_login(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
+        if self.server.login_changed {
+            return false;
+        }
+        if self.server.still_saved(url) {
+            return true;
+        }
+        // The warning belongs to the account, even after changing campaigns.
+        self.server.login_changed = true;
+        self.server.stop.store(true, Ordering::Release);
+        self.server.client = None;
+        self.server.choices = None;
+        self.materials.sign_out();
+        cx.notify();
+        false
+    }
+
+    fn recheck_server(&mut self, url: &str, login: &Arc<AtomicBool>, cx: &mut Context<Self>) {
+        if !Arc::ptr_eq(login, &self.server.stop)
+            || login.load(Ordering::Acquire)
+            || self.server.busy
+            || self.server.rejected()
+        {
+            return;
+        }
+        if self.check_saved_login(url, cx) {
+            self.restore_server(url.to_owned(), true, cx);
+        }
+    }
+
+    fn restore_server(&mut self, url: String, interactive: bool, cx: &Context<Self>) {
         self.server.busy = true;
         self.server.current.status = "Waiting for the keyring…";
         let key = crate::server::credential(&url);
@@ -332,6 +371,11 @@ impl Desktop {
                     return;
                 }
                 v.server.busy = false;
+                // The OS may have left an explicit unlock dialog open for a
+                // while. A different PWQ process can sign out in that time.
+                if !v.check_saved_login(&url, cx) {
+                    return;
+                }
                 if let Some(api) = api {
                     v.server.client = Some(api.clone());
                     if let Some(profile) = v.server.current.profile.clone() {
@@ -630,6 +674,9 @@ impl Desktop {
         else {
             return;
         };
+        if self.server.busy || !self.check_saved_login(&url, cx) {
+            return;
+        }
         let key = crate::server::credential(&url);
         let client = self.server.client_for(&url, &self.server.stop);
         // A user-initiated logout may still need the saved credential if the
@@ -1069,6 +1116,13 @@ impl Desktop {
     pub(super) fn server_settings(&self, cx: &Context<Self>) -> Div {
         let panel = &self.server;
         let mut group = setting_group(tr("PWQ Server"));
+        if panel.login_changed {
+            return group.child(
+                label(tr(LOGIN_CHANGED))
+                    .whitespace_normal()
+                    .text_color(color(ACCENT)),
+            );
+        }
         if panel.rejected() {
             return group
                 .child(
@@ -1103,6 +1157,8 @@ impl Desktop {
             && (panel.client.is_none()
                 || (panel.current.profile.is_none() && panel.choices.is_none()))
         {
+            let login = Arc::clone(&panel.stop);
+            let displayed = url.clone();
             return group
                 .child(label(url.clone()).whitespace_normal())
                 .when(!panel.busy, |g| {
@@ -1116,9 +1172,9 @@ impl Desktop {
                                 button("retry-login", tr("Recheck"))
                                     .bg(color(ACCENT))
                                     .text_color(color(BACKGROUND))
-                                    .on_click(
-                                        cx.listener(|v, _, _, cx| v.restore_server(true, cx)),
-                                    ),
+                                    .on_click(cx.listener(move |v, _, _, cx| {
+                                        v.recheck_server(&displayed, &login, cx)
+                                    })),
                             )
                             .child(
                                 button("sign-out-account", tr("Sign out"))

@@ -18,7 +18,42 @@ fn valid_links(links: &[Profile]) -> bool {
     })
 }
 
+impl Saved {
+    // Never let an old Recheck button import a new account or expand the
+    // publication list. Switching campaigns can reorder the same links.
+    fn matches<'a>(&self, origin: &str, mut profiles: impl Iterator<Item = &'a Profile>) -> bool {
+        let saved = match self {
+            Self::Account { signed_in } => return signed_in == origin && profiles.next().is_none(),
+            Self::Publishing(profile) => std::slice::from_ref(profile.as_ref()),
+            Self::Campaigns { campaigns } => campaigns.as_slice(),
+        };
+        if !valid_links(saved) || saved[0].url != origin {
+            return false;
+        }
+        let mut pending = saved
+            .iter()
+            .map(|p| (p.campaign, p))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        profiles.all(|p| {
+            pending.remove(&p.campaign).is_some_and(|expected| {
+                expected.url == p.url
+                    && expected.root == p.root
+                    && expected.workspace.id == p.workspace.id
+                    && expected.recordings == p.recordings
+                    && expected.scope == p.scope
+            })
+        }) && pending.is_empty()
+    }
+}
+
 impl Panel {
+    pub(super) fn still_saved(&self, url: &str) -> bool {
+        self.account.as_deref() == Some(url)
+            && Saved::read().is_some_and(|saved| {
+                saved.matches(url, self.links().filter_map(|link| link.profile.as_ref()))
+            })
+    }
+
     fn links(&self) -> impl Iterator<Item = &Publication> {
         std::iter::once(&self.current).chain(self.others.iter())
     }
@@ -247,6 +282,39 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restore_binds_the_login_and_sharing_choices_across_keyring_waits()
+    -> Result<(), serde_json::Error> {
+        let url = "https://example.org";
+        let first: Profile = serde_json::from_value(serde_json::json!({
+            "url":url,"root":"test","campaign":Uuid::new_v4(),"recordings":false,
+            "workspace":{"id":Uuid::new_v4(),"name":"One","role":"owner"}
+        }))?;
+        let account = Saved::Account {
+            signed_in: url.into(),
+        };
+        assert!(account.matches(url, std::iter::empty()));
+        assert!(!account.matches("https://other.example.org", std::iter::empty()));
+        assert!(!account.matches(url, std::iter::once(&first)));
+        let legacy = Saved::Publishing(Box::new(first.clone()));
+        assert!(legacy.matches(url, std::iter::once(&first)));
+        let mut second = first.clone();
+        second.campaign = Uuid::new_v4();
+        let saved = Saved::Campaigns {
+            campaigns: vec![first.clone(), second.clone()],
+        };
+        assert!(saved.matches(url, [&second, &first].into_iter()));
+        assert!(!saved.matches(url, [&first, &first].into_iter()));
+        assert!(!saved.matches(url, std::iter::once(&first)));
+        assert!(!saved.matches("https://other.example.org", [&first, &second].into_iter()));
+        second.scope.paused = true;
+        assert!(!saved.matches(url, [&first, &second].into_iter()));
+        second.scope.paused = false;
+        second.recordings = true;
+        assert!(!saved.matches(url, [&first, &second].into_iter()));
+        Ok(())
+    }
+
     #[test]
     fn one_origin_one_workspace_one_link_per_campaign() -> Result<(), serde_json::Error> {
         let profile: Profile = serde_json::from_value(serde_json::json!({

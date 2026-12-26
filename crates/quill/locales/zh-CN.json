@@ -2356,5 +2356,6 @@
   "Choose a workspace to see more than 50 matches.": "选择工作区以查看更多匹配项（超过 50 条）。",
   "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.": "保留方括号中的编号和时间。可以编辑文本，或删除整行以省略该条字幕。",
   "Select entries from one recording for reviewed subtitles.": "请选择同一录音中的条目来审核字幕。",
-  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "字幕编号或时间缺失、已更改或顺序错误。请恢复方括号内的标记或删除该行。"
+  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "字幕编号或时间缺失、已更改或顺序错误。请恢复方括号内的标记或删除该行。",
+  "The saved login or sharing settings changed. Reopen PWQ to check the current account.": "保存的登录信息或共享设置已更改。请重新打开 PWQ 以检查当前账户。"
 }

@@ -86,6 +86,8 @@ To manage devices while signed in, select **Manage account in browser**. Sign in
 
 PWQ stores the device token in the operating system keyring under the **PWQ Server** account for that server address. It checks the account label and token format before using a saved login, including during sign-out. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation. If PWQ cannot confirm revocation, open the same server in your browser and check **Settings → Devices**. Revoke the old device there if it is still listed. A separate notice tells you if the OS could not delete the saved login.
 
+If PWQ detects that the saved server or campaign sharing settings changed while you were unlocking the keyring, it stops the retry. Close any other copy of PWQ and reopen the app to check the current login before syncing or signing out.
+
 If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. In **Connected Devices**, choose **Sign out** and sign in again. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.
 
 [![Connected Devices with a saved server address and a Recheck button for keyring access](../images/server-keyring.png)](../images/server-keyring.png)

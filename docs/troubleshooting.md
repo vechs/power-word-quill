@@ -20,6 +20,12 @@ Keep the voice roster and speaking indicators visible to the selected source. Fo
 
 Back up any manual edits to a managed file. If the app reports a changed generated file, move the edited copy out of the managed location before publishing again. Put personal writing in [Player Notes](assistant/obsidian.md). Confirm the selected campaign still points to the right vault.
 
+## PWQ Server requests keyring access
+
+PWQ tries to resume a saved login silently on macOS and Linux. If sync is paused because the keyring is locked, open **Settings → Connected Devices → Recheck**. After reconnecting, **Check this login** shows when the server expects the login to expire.
+
+If prompts return after local Mac rebuilds, [use a consistent signing identity](development/signing.md). Keep keyring protection enabled. See [Returning to a saved login](server/desktop.md#returning-to-a-saved-login) for app-specific access and revocation steps.
+
 ## An integration is offline
 
 - **Assistant** — unlock the system credential store or check the [local inference port and model ID](assistant/local.md).

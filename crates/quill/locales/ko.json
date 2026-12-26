@@ -2356,5 +2356,6 @@
   "Choose a workspace to see more than 50 matches.": "51번째 결과부터 보려면 작업 공간을 선택하세요.",
   "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.": "대괄호 안의 번호와 시간은 유지하세요. 자막을 수정하거나 한 줄 전체를 삭제하여 자막을 생략하세요.",
   "Select entries from one recording for reviewed subtitles.": "검토할 자막은 하나의 녹음에서 항목을 선택하세요.",
-  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "자막 번호 또는 시간이 누락되거나 변경되었거나 순서가 맞지 않습니다. 대괄호 안의 표시를 복원하거나 해당 줄을 삭제하세요."
+  "A subtitle number or time is missing, changed or out of order. Restore the bracketed label or remove that line.": "자막 번호 또는 시간이 누락되거나 변경되었거나 순서가 맞지 않습니다. 대괄호 안의 표시를 복원하거나 해당 줄을 삭제하세요.",
+  "The saved login or sharing settings changed. Reopen PWQ to check the current account.": "저장된 로그인 정보 또는 공유 설정이 변경되었습니다. PWQ를 다시 열어 현재 계정을 확인하세요."
 }
