@@ -12,6 +12,7 @@ for component in quill_server quill_worker; do
 done
 export PATH="$CARGO_TARGET_DIR/debug:$PATH"
 python3 tests/server/signin.py  # Requires the Python cryptography package
+python3 tests/server/lifecycle.py  # Same package, temporary loopback CA
 python3 tests/server/library.py
 python3 tests/server/accounts.py
 python3 tests/server/access.py
@@ -25,6 +26,12 @@ node --test tests/web/*.test.mjs tests/server/*.test.mjs
 ```
 
 See [desktop integration testing](desktop.md#test-with-a-disposable-server) and the [worker fixture](media.md#test-in-isolation) for optional checks. Apply new database migrations in order inside the server startup transaction. Keep existing migrations immutable.
+
+## Multi-device lifecycle test
+
+The `lifecycle.py` fixture runs a private HTTPS origin with two server processes sharing a disposable database and media folder. It creates its own test certificate without modifying system trust. Requests alternate between processes, including during mobile approval of a desktop login. Three API clients race to correct the same row. The fixture checks that only one change lands, a retry is idempotent, an interrupted upload resumes, role changes take effect, revoking the phone also revokes its delegated desktop login, and campaign deletion and logout block later reads.
+
+This exercises the browser, Android and desktop **protocols**. For a device test, join the same synthetic campaign on all three clients. Open one session on the phone, disconnect its network and revoke it from the browser. Check that the cached copy remains readable while offline and that reconnecting and refreshing removes server access. Confirm the delegated desktop can no longer refresh. Check pre-existing local archives independently. They remain under their owner's control.
 
 ## HTTP interface
 

@@ -208,28 +208,34 @@ def check(base, password, issuer, roles):
     print('Passed native login, QR consent, delegated revocation and OIDC with a synthetic issuer')
 
 
+def enable_test_tls(tmp, server):
+    """Use an ephemeral CA trusted only by this fixture’s client."""
+    tls = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, 'PWQ test')])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    def cert(key):
+        return (x509.CertificateBuilder().issuer_name(subject).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(now-datetime.timedelta(minutes=1))
+                .not_valid_after(now+datetime.timedelta(hours=1)))
+    root = cert(tls).subject_name(subject).add_extension(x509.BasicConstraints(ca=True, path_length=0), True).sign(tls, hashes.SHA256())
+    pem = serialization.Encoding.PEM
+    ca = Path(tmp)/'ca.pem'
+    ca.write_bytes(root.public_bytes(pem))
+    leaf = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, 'localhost')])
+    san = x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address('127.0.0.1'))])
+    signed = cert(leaf).subject_name(name).add_extension(san, False).sign(tls, hashes.SHA256())
+    bundle = Path(tmp)/'test.pem'
+    bundle.write_bytes(signed.public_bytes(pem)+leaf.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ssl_context.load_cert_chain(bundle)
+    server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+    return ca
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.1',0),Identity) as server:
-        tls = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, 'PWQ test')])
-        now = datetime.datetime.now(datetime.timezone.utc)
-        def cert(key):
-            return (x509.CertificateBuilder().issuer_name(subject).public_key(key.public_key())
-                    .serial_number(x509.random_serial_number()).not_valid_before(now-datetime.timedelta(minutes=1))
-                    .not_valid_after(now+datetime.timedelta(hours=1)))
-        root = cert(tls).subject_name(subject).add_extension(x509.BasicConstraints(ca=True, path_length=0), True).sign(tls, hashes.SHA256())
-        pem = serialization.Encoding.PEM
-        ca = Path(tmp)/'ca.pem'
-        ca.write_bytes(root.public_bytes(pem))
-        leaf = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, 'localhost')])
-        san = x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address('127.0.0.1'))])
-        signed = cert(leaf).subject_name(name).add_extension(san, False).sign(tls, hashes.SHA256())
-        bundle = Path(tmp)/'test.pem'
-        bundle.write_bytes(signed.public_bytes(pem)+leaf.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ssl_context.load_cert_chain(bundle)
-        server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+        ca = enable_test_tls(tmp, server)
         server.issuer = 'https://127.0.0.1:'+str(server.server_port)
         server.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         threading.Thread(target=server.serve_forever, daemon=True).start()

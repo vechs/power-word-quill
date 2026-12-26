@@ -79,6 +79,8 @@ For feed changes check `crates/quill/src/store.rs` and the Rust archive reader. 
 
 ## Campaigns and persistence
 
+- Run `python3 tests/server/lifecycle.py` after changing cross-device access, QR approval or revocation. Use only its disposable HTTPS origin and test trust root. Preserve the distinction between refusing future reads and erasing a previously downloaded copy.
+
 Only official desktop release jobs set `PWQ_OFFICIAL_DESKTOP`. Source builds default to manual release checks. Respect the saved preference and disable requests in isolated previews. Never send credentials or user data with release requests. Construct upstream links from a strictly numeric release tag and the current target, validate the selected file against the GitHub SHA-256 and never execute or extract it.
 
 Preserve the existing settings and campaign paths, ZIP index, legacy vault markers, credential service IDs and Foundry protocol headers across branding changes. Changing these requires compatibility handling. The `ai` authority in the provider credential ID is a keyring namespace independent of the checkout path.

@@ -84,6 +84,7 @@ jobs:
         run: |
           export PATH="$CARGO_TARGET_DIR/debug:$PATH"
           /usr/bin/python3 tests/server/signin.py
+          /usr/bin/python3 tests/server/lifecycle.py
           python3 tests/server/library.py
           python3 tests/server/accounts.py
           python3 tests/server/access.py
@@ -93,7 +94,7 @@ jobs:
           python3 tests/server/consistency.py
           python3 tests/server/recovery.py
           python3 tests/server/upgrade.py
-          node --test tests/server/refresh.test.mjs
+          node --test tests/server/*.test.mjs
       - name: Validate deployment configuration
         env:
           POSTGRES_PASSWORD: synthetic
