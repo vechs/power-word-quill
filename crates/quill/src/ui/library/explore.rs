@@ -3,6 +3,7 @@ use super::*;
 mod calendar;
 mod graph;
 mod network;
+mod ranges;
 use chrono::{DateTime, Local, NaiveDate, NaiveTime};
 pub(super) use graph::GraphView;
 
@@ -29,7 +30,7 @@ pub(super) struct State {
     pages: [usize; 5],
     tools: bool,
     newest_first: bool,
-    moment: Option<Key>,
+    moment: Option<(Key, Option<NaiveDate>)>,
     calendar: calendar::Calendar,
 }
 
@@ -650,33 +651,36 @@ impl Desktop {
         let query = self.campaign_query(cx);
         let links = Links::new(&self.materials.book.items);
         let linked = links.linked_notes();
-        let mut events = self
-            .materials
-            .all()
-            .filter(|item| {
-                (item.kind == Kind::Knowledge || item.author.is_none() && linked.contains(&item.id))
-                    && item.matches(&query)
-            })
-            .filter_map(|item| {
-                let source = item
-                    .session
-                    .zip(item.line)
-                    .into_iter()
-                    .chain(item.sources.iter().filter_map(|s| match s.target {
-                        SourceTarget::Passage { session, line, .. } => Some((session, line)),
-                        _ => None,
-                    }))
-                    .find_map(|(session, id)| {
-                        let data = self.transcript.as_ref()?;
-                        let header = data.header(*self.timeline.by_id.get(&id)?)?;
-                        (session == header.session && header.id == id && !data.binned.contains(&id))
-                            .then_some(header.time)
-                    });
-                state.calendar.project(item, source).map(|m| (m, item))
-            })
-            .collect::<Vec<_>>();
+        let mut events = Vec::new();
+        let highlights = self
+            .transcript
+            .iter()
+            .flat_map(|d| &d.highlights)
+            .map(|(session, h)| ((*session, h.id), h.line))
+            .collect::<BTreeMap<_, _>>();
+        for item in self.materials.all().filter(|item| {
+            (item.kind == Kind::Knowledge || item.author.is_none() && linked.contains(&item.id))
+                && item.matches(&query)
+        }) {
+            let sources = item
+                .session
+                .zip(item.line)
+                .into_iter()
+                .chain(item.sources.iter().filter_map(|s| match s.target {
+                    SourceTarget::Passage { session, line, .. } => Some((session, line)),
+                    SourceTarget::Highlight { session, id } => {
+                        Some((session, *highlights.get(&(session, id))?))
+                    }
+                    _ => None,
+                }))
+                .filter_map(|(session, id)| {
+                    self.citation_time(session, id)
+                        .map(|time| (time, session, id))
+                });
+            state.calendar.append(item, sources, &mut events);
+        }
         order_events(&mut events, state.newest_first);
-        let calendar = state.calendar.render(&mut events, cx);
+        let (calendar, window) = state.calendar.render(&mut events, cx);
         let page = Slice::new(&events, state.pages[3], 60);
         let first = page.items.first();
         let month = first
@@ -735,8 +739,35 @@ impl Desktop {
                 }))
                 .into_any_element();
         }
+        let selected = page
+            .items
+            .iter()
+            .find(|(evt, m)| Some((m.key(), evt.day)) == state.moment)
+            .or(first);
+        let scale = state
+            .calendar
+            .bars
+            .then(|| ranges::Scale::new(page.items, window))
+            .flatten();
+        if let Some(axis) = &scale {
+            list = list.child(axis.heading());
+        }
         for (index, (moment, item)) in page.items.iter().enumerate() {
             let key = item.key();
+            let selected_key = (key, moment.day);
+            let current = selected.is_some_and(|(m, i)| (i.key(), m.day) == selected_key);
+            let activate = cx.listener(move |app, event: &ClickEvent, _, cx| {
+                if event.click_count() >= 2 || event.is_keyboard() {
+                    app.knowledge_read(key, cx);
+                } else {
+                    app.materials.explore.moment = Some(selected_key);
+                    cx.notify();
+                }
+            });
+            if let Some(axis) = &scale {
+                list = list.child(axis.row(index, item, moment, current).on_click(activate));
+                continue;
+            }
             let day = moment.day.map_or_else(
                 || tr("Undated").to_owned(),
                 |d| d.format("%-d %b %Y").to_string(),
@@ -752,7 +783,7 @@ impl Desktop {
                     el.child(label(format!("→ {end}")).text_color(tint))
                 })
                 .child(label(moment.label))
-                .when_some(moment.time, |d, time| d.child(label(time.to_string())));
+                .when_some(moment.time, |d, time| d.child(label(moment.times(time))));
             let rail = div()
                 .flex_none()
                 .w(px(60.))
@@ -783,25 +814,16 @@ impl Desktop {
                         .items_center()
                         .child(div().size(px(12.)).rounded_full().bg(tint)),
                 );
-            let event = control(SharedString::from(format!("event-{}-{}", key.0, key.1)))
+            let event = control(("knowledge-event", index))
                 .p_0()
                 .flex_1()
                 .min_w_0()
                 .mb_5()
                 .aria_label(item.title.clone())
-                .aria_selected(state.moment == Some(key))
-                .when(state.moment == Some(key), |e| {
-                    e.border_1().border_color(tint)
-                })
+                .aria_selected(current)
+                .when(current, |e| e.border_1().border_color(tint))
                 .child(self.knowledge_card(item, index, cx))
-                .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
-                    if event.click_count() >= 2 || event.is_keyboard() {
-                        app.knowledge_read(key, cx);
-                    } else {
-                        app.materials.explore.moment = Some(key);
-                        cx.notify();
-                    }
-                }));
+                .on_click(activate);
             list = list.child(
                 div()
                     .flex()
@@ -812,12 +834,7 @@ impl Desktop {
             );
         }
         let mut pane = div().flex().flex_1().min_w_0().min_h_0().child(list);
-        if let Some((_, item)) = page
-            .items
-            .iter()
-            .find(|(_, m)| Some(m.key()) == state.moment)
-            .or(first)
-        {
+        if let Some((moment, item)) = selected {
             let key = item.key();
             let mut inspector = sidebar(SharedString::from(format!("story-{}-{}", key.0, key.1)))
                 .child(
@@ -827,7 +844,10 @@ impl Desktop {
                 )
                 .children(self.knowledge_cover(item, 155.))
                 .child(display_heading(item.title.clone()))
-                .child(summary(item));
+                .child(summary(item))
+                .when(!moment.anchors.is_empty(), |panel| {
+                    panel.child(self.recording_links(moment, cx))
+                });
             if !key.0 {
                 inspector = inspector.child(self.linked_event(item, cx));
                 let (incoming, outgoing) = links.neighbors(item.id);
@@ -1333,6 +1353,7 @@ impl<'a> Links<'a> {
 }
 
 struct Moment {
+    anchors: Vec<(NaiveTime, Uuid, Uuid)>,
     day: Option<NaiveDate>,
     end: Option<NaiveDate>,
     time: Option<NaiveTime>,
@@ -1345,6 +1366,7 @@ impl Moment {
         } else if let Some(t) = item.created.and_then(|s| DateTime::from_timestamp(s, 0)) {
             let local = t.with_timezone(&Local);
             Self {
+                anchors: Vec::new(),
                 day: Some(local.date_naive()),
                 end: None,
                 time: Some(local.time()),
@@ -1352,6 +1374,7 @@ impl Moment {
             }
         } else {
             Self {
+                anchors: Vec::new(),
                 day: None,
                 end: None,
                 time: None,

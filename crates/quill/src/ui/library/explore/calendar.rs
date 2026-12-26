@@ -30,6 +30,7 @@ impl Moment {
             .and_then(|s| s.parse().ok())
             .filter(|&d| d > start);
         Some(Self {
+            anchors: Vec::new(),
             day: Some(start),
             end,
             time: None,
@@ -38,6 +39,7 @@ impl Moment {
     }
     pub(super) fn recording(source: f64) -> Option<Self> {
         source.is_finite().then(|| Self {
+            anchors: Vec::new(),
             day: Some(store::day(source)),
             end: None,
             time: NaiveTime::parse_from_str(&store::clock(source), "%H:%M:%S").ok(),
@@ -56,6 +58,7 @@ impl Moment {
 pub(super) struct Calendar {
     clock: Clock,
     pub(super) open: bool,
+    pub(super) bars: bool,
     month: Option<NaiveDate>,
     day: Option<NaiveDate>,
 }
@@ -103,14 +106,41 @@ impl Calendar {
         self.month = None;
         self.day = None;
     }
-    pub(super) fn project(&self, item: &Material, source: Option<f64>) -> Option<Moment> {
-        self.clock.moment(item, source)
+    pub(super) fn append<'a>(
+        &self,
+        item: &'a Material,
+        mut sources: impl Iterator<Item = (f64, Uuid, Uuid)>,
+        events: &mut Vec<(Moment, &'a Material)>,
+    ) {
+        // Recording evidence on separate dates is not one continuous story event.
+        if self.clock == Clock::Recording {
+            let mut days = BTreeMap::<NaiveDate, Moment>::new();
+            for (source, session, id) in sources {
+                let Some(moment) = Moment::recording(source) else {
+                    continue;
+                };
+                if let (Some(day), Some(time)) = (moment.day, moment.time) {
+                    days.entry(day)
+                        .or_insert(moment)
+                        .anchors
+                        .push((time, session, id));
+                }
+            }
+            for mut moment in days.into_values() {
+                moment.anchors.sort_unstable();
+                moment.anchors.dedup();
+                moment.time = moment.anchors.first().map(|a| a.0);
+                events.push((moment, item));
+            }
+        } else if let Some(moment) = self.clock.moment(item, sources.next().map(|a| a.0)) {
+            events.push((moment, item));
+        }
     }
     pub(super) fn render(
         &self,
         events: &mut Vec<(Moment, &Material)>,
         cx: &Context<Desktop>,
-    ) -> Div {
+    ) -> (Div, Option<(NaiveDate, NaiveDate)>) {
         let clock_buttons = view::row()
             .children(
                 [
@@ -132,6 +162,15 @@ impl Calendar {
                 }),
             )
             .child(
+                choice("timeline-bars", tr("Timeline bars"), self.bars).on_click(cx.listener(
+                    |app, _, _, cx| {
+                        let cal = &mut app.materials.explore.calendar;
+                        cal.bars = !cal.bars;
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
                 choice("timeline-calendar", tr("Calendar"), self.open).on_click(cx.listener(
                     |app, _, _, cx| {
                         let state = &mut app.materials.explore;
@@ -143,10 +182,10 @@ impl Calendar {
             );
         let pane = view::stack().flex_none().mb_4().child(clock_buttons);
         if !self.open {
-            return pane;
+            return (pane, None);
         }
         let Some(start) = events.iter().find_map(|(m, _)| m.day) else {
-            return pane.child(label(tr("No dates to display.")));
+            return (pane.child(label(tr("No dates to display."))), None);
         };
         let Some(month) = self
             .month
@@ -154,7 +193,7 @@ impl Calendar {
             .filter(|m| m.counts.iter().any(|&n| n > 0))
             .or_else(|| Month::containing(start, events))
         else {
-            return pane;
+            return (pane, None);
         };
         let selected = self.day.filter(|&day| {
             day >= month.first && day <= month.last && month.counts[day.day0() as usize] > 0
@@ -239,7 +278,10 @@ impl Calendar {
                 |day| event.overlaps(day, day),
             )
         });
-        pane.child(grid)
+        (
+            pane.child(grid),
+            Some(selected.map_or((month.first, month.last), |d| (d, d))),
+        )
     }
 }
 
@@ -311,5 +353,44 @@ mod tests {
             .expect("source");
         assert_ne!(story.day, recording.day);
         assert!(recording.end.is_none());
+    }
+}
+#[cfg(test)]
+mod citation_tests {
+    use super::*;
+    #[test]
+    fn distinct_recordings_only_appear_on_cited_days_and_deduplicate_primary_line() {
+        let item = Material::new(Kind::Knowledge, "Voyage".into(), "Clue".into());
+        let mut events = Vec::new();
+        let calendar = Calendar {
+            clock: Clock::Recording,
+            ..Calendar::default()
+        };
+        let session = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let base = 1000.;
+        let anchor = (base, session, id);
+        calendar.append(
+            &item,
+            [
+                (base + 5. * 86400., Uuid::new_v4(), id),
+                anchor,
+                anchor,
+                (base + 1., session, Uuid::new_v4()),
+                (f64::NAN, session, id),
+            ]
+            .into_iter(),
+            &mut events,
+        );
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].0.anchors.len(), 2);
+        let (a, b) = events[0].0.dates().expect("recording");
+        assert_eq!((b - a).num_seconds(), 1);
+        assert_eq!(events[1].0.anchors.len(), 1);
+        assert!(
+            !events
+                .iter()
+                .any(|(e, _)| e.day == Some(store::day(base + 86400.)))
+        );
     }
 }
