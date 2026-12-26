@@ -72,6 +72,7 @@
   "Capture options": "采集选项",
   "Quick markers": "快速标记",
   "Resume Deferred transcription": "继续延迟转写",
+  "Some Deferred phrases could not be verified. Their files were kept. Check the session backup.": "部分延迟转写的语句无法验证。已保留相关文件。请检查会话备份。",
   "Restore Rewhisper suggestions": "恢复 Rewhisper 建议",
   "No pending work found.": "没有待处理任务。",
   "Mark scene": "标记场景",

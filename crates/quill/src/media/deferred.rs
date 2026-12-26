@@ -135,7 +135,10 @@ fn read_header(
     if header.version != 1
         || header.session != session
         || header.campaign != campaign
+        || id.is_nil()
         || header.key.id != id
+        || header.time > header.voiced_at
+        || header.speaker_counts.values().any(|n| *n > header.samples)
         || (header.started - start).abs() > 0.0001
         || header.paused < 0.
         || header.voiced_at < header.paused
@@ -147,12 +150,14 @@ fn read_header(
     Ok((header, reader))
 }
 
-fn read_job(plan: &Plan, package: &Path, id: Uuid, start: f64) -> StorageResult<DecodeJob> {
-    let campaign = plan
-        .campaign
-        .as_ref()
-        .ok_or_else(|| io::Error::other("Missing campaign"))?;
-    let (h, mut reader) = read_header(package, plan.id, campaign.id, id, start)?;
+fn read_packet(
+    package: &Path,
+    session: Uuid,
+    campaign: Uuid,
+    id: Uuid,
+    start: f64,
+) -> StorageResult<(Header, Vec<f32>)> {
+    let (h, mut reader) = read_header(package, session, campaign, id, start)?;
     let mut bytes = vec![0; h.samples * 4];
     reader.read_exact(&mut bytes)?;
     let samples: Vec<_> = bytes
@@ -164,6 +169,18 @@ fn read_job(plan: &Plan, package: &Path, id: Uuid, start: f64) -> StorageResult<
         .collect();
     if samples.iter().any(|v| !v.is_finite()) {
         return Err(io::Error::other("Invalid Deferred samples").into());
+    }
+    Ok((h, samples))
+}
+
+fn read_job(plan: &Plan, package: &Path, key: &Key, start: f64) -> StorageResult<DecodeJob> {
+    let campaign = plan
+        .campaign
+        .as_ref()
+        .ok_or_else(|| io::Error::other("Missing campaign"))?;
+    let (h, samples) = read_packet(package, plan.id, campaign.id, key.id, start)?;
+    if h.key.actor != key.actor {
+        return Err(io::Error::other("Deferred actor changed").into());
     }
     let metadata = Metadata {
         time: h.time,
@@ -208,7 +225,7 @@ pub(super) fn decode(
         if events.is_closed() {
             return Err(io::Error::other("Deferred cancelled").into());
         }
-        let job = read_job(plan, &package, key.id, start)?;
+        let job = read_job(plan, &package, key, start)?;
         tx.send(job)
             .map_err(|_| io::Error::other("Whisper worker stopped unexpectedly"))?;
         Ok(())
@@ -220,28 +237,49 @@ pub(super) fn decode(
     result
 }
 
-fn pending(package: &Path, session: Uuid, campaign: Uuid, start: f64) -> StorageResult<Vec<Key>> {
+struct Pending {
+    keys: Vec<Key>,
+    damaged: bool,
+}
+
+// Validate a single packet at a time before handing the ordered keys to
+// Whisper. Removing a corrupt packet during decoding would shift every later
+// line's UUID and actor. Preserve damaged files for a backup restore.
+fn pending(package: &Path, session: Uuid, campaign: Uuid, start: f64) -> StorageResult<Pending> {
     let dir = folder(package)?;
-    let mut todo = Vec::new();
-    if dir.is_dir() {
-        for entry in fs::read_dir(dir)? {
-            let path = entry?.path();
-            if path.extension().is_none_or(|ext| ext != "packet") {
-                continue;
-            }
-            let Some(id) = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .and_then(|s| s.parse().ok())
-            else {
-                continue;
-            };
-            let (header, _) = read_header(package, session, campaign, id, start)?;
-            todo.push((header.sequence, header.key));
+    let mut todo = BTreeMap::<usize, Option<Key>>::new();
+    let mut damaged = false;
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|ext| ext != "packet") {
+            continue;
         }
+        let Some(id) = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.parse::<Uuid>().ok())
+            .filter(|id| path.file_name() == Some(std::ffi::OsStr::new(&format!("{id}.packet"))))
+        else {
+            damaged = true;
+            continue;
+        };
+        let Ok((header, _)) = read_packet(package, session, campaign, id, start) else {
+            damaged = true;
+            continue;
+        };
+        todo.entry(header.sequence)
+            .and_modify(|slot| {
+                // A repeated sequence has no safe ordering. Do not guess which
+                // version is authoritative even if the packet IDs differ.
+                *slot = None;
+                damaged = true;
+            })
+            .or_insert(Some(header.key));
     }
-    todo.sort_by_key(|(n, _)| *n);
-    Ok(todo.into_iter().map(|(_, key)| key).collect())
+    Ok(Pending {
+        keys: todo.into_values().flatten().collect(),
+        damaged,
+    })
 }
 
 pub(crate) fn resume(
@@ -250,7 +288,11 @@ pub(crate) fn resume(
     settings: &Settings,
     events: &UnboundedSender<Event>,
 ) -> StorageResult<()> {
+    let mut damaged = false;
     for package in archive::list_packages(&library.folder)? {
+        if events.is_closed() {
+            break;
+        }
         if package.is_symlink() || !package.join("deferred").is_dir() {
             continue;
         }
@@ -269,7 +311,14 @@ pub(crate) fn resume(
         let Some((_, start)) = library.recording(id, false)? else {
             continue;
         };
-        let keys = pending(&package, id, campaign.id, start)?;
+        let Ok(queue) = pending(&package, id, campaign.id, start) else {
+            damaged = true;
+            continue;
+        };
+        damaged |= queue.damaged;
+        if queue.keys.is_empty() {
+            continue;
+        }
         let plan = Plan {
             id,
             library: library.clone(),
@@ -283,7 +332,10 @@ pub(crate) fn resume(
             discord_share: None,
             vault: settings.whisper_vaults.get(&campaign.id).cloned(),
         };
-        decode(&plan, events, &keys, start)?;
+        decode(&plan, events, &queue.keys, start)?;
+    }
+    if damaged {
+        return Err(io::Error::other(crate::i18n::tr("Some Deferred phrases could not be verified. Their files were kept. Check the session backup.")).into());
     }
     Ok(())
 }
@@ -329,13 +381,17 @@ mod tests {
             .extend([(2., Some("Robin".into())), (11., None)]);
         let later = save(&plan, 1, (Source::Microphone, phrase(), 100., 4.))?;
         let first = save(&plan, 0, (Source::Discord, phrase(), 100., 4.))?;
-        let keys = pending(&package, plan.id, campaign, 100.)?;
+        let keys = pending(&package, plan.id, campaign, 100.)?.keys;
         assert_eq!(keys[0].id, first.id);
         assert_eq!(keys[0].actor.as_deref(), Some("Robin"));
         assert_eq!(keys[1].id, later.id);
-        assert!(pending(&package, plan.id, Uuid::new_v4(), 100.).is_err());
-        assert!(pending(&package, plan.id, campaign, 101.).is_err());
-        let (source, packet, start, paused) = read_job(&plan, &package, first.id, 100.)?;
+        assert!(
+            pending(&package, plan.id, Uuid::new_v4(), 100.)?
+                .keys
+                .is_empty()
+        );
+        assert!(pending(&package, plan.id, campaign, 101.)?.keys.is_empty());
+        let (source, packet, start, paused) = read_job(&plan, &package, &first, 100.)?;
         assert_eq!(source, Source::Discord);
         assert_eq!(packet.samples, phrase().samples);
         assert_eq!(packet.metadata.voiced_at, 10.2);
@@ -364,9 +420,45 @@ mod tests {
         assert!(output[0].contains("\"recording_offset_ms\":6000"));
         assert!(output[1].contains("\"speaker\":\"Guide\""));
         acknowledge(&plan.library, plan.id, first.id)?;
-        assert_eq!(pending(&package, plan.id, campaign, 100.)?.len(), 1);
+        assert_eq!(pending(&package, plan.id, campaign, 100.)?.keys.len(), 1);
         fs::write(file(&package, later.id)?, b"truncated")?;
-        assert!(pending(&package, plan.id, campaign, 100.).is_err());
+        let after = save(&plan, 4, (Source::Discord, phrase(), 100., 4.))?;
+        let duplicate = save(&plan, 2, (Source::Discord, phrase(), 100., 4.))?;
+        let other = save(&plan, 2, (Source::Microphone, phrase(), 100., 4.))?;
+        let mut corrupt = phrase();
+        corrupt.samples[0] = f32::NAN;
+        let invalid = save(&plan, 3, (Source::Discord, corrupt, 100., 4.))?;
+        let queue = pending(&package, plan.id, campaign, 100.)?;
+        assert!(queue.damaged);
+        assert_eq!(queue.keys.len(), 1);
+        assert_eq!(queue.keys[0].id, after.id);
+        assert_eq!(queue.keys[0].actor.as_deref(), Some("Robin"));
+        assert_eq!(
+            read_job(&plan, &package, &queue.keys[0], 100.)?.1.samples,
+            phrase().samples
+        );
+        let mut changed = after;
+        changed.actor = None;
+        assert!(read_job(&plan, &package, &changed, 100.).is_err());
+        for key in [later, duplicate, other, invalid] {
+            assert!(file(&package, key.id)?.is_file());
+        }
+        acknowledge(&plan.library, plan.id, changed.id)?;
+        store::write(&package.join("recording-start.json"), &100.)?;
+        fs::write(package.join("recording.wav"), b"synthetic recording")?;
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let error = resume(
+            &plan.library,
+            plan.campaign.as_ref().expect("campaign"),
+            &plan.settings,
+            &events,
+        )
+        .expect_err("queued damage");
+        assert!(
+            !error
+                .to_string()
+                .contains(dir.path().to_string_lossy().as_ref())
+        );
         Ok(())
     }
 }

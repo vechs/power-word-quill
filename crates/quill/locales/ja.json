@@ -72,6 +72,7 @@
   "Capture options": "キャプチャ設定",
   "Quick markers": "クイックマーカー",
   "Resume Deferred transcription": "後で文字起こしを再開",
+  "Some Deferred phrases could not be verified. Their files were kept. Check the session backup.": "後で処理する一部の発話を確認できませんでした。ファイルは保持されています。セッションのバックアップを確認してください。",
   "Restore Rewhisper suggestions": "Rewhisper の提案を復元",
   "No pending work found.": "保留中の作業はありません。",
   "Mark scene": "シーンをマーク",

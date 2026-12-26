@@ -72,6 +72,7 @@
   "Capture options": "캡처 옵션",
   "Quick markers": "빠른 마커",
   "Resume Deferred transcription": "지연 전사 재개",
+  "Some Deferred phrases could not be verified. Their files were kept. Check the session backup.": "지연 처리할 일부 구절을 확인할 수 없습니다. 파일은 보존되었습니다. 세션 백업을 확인하세요.",
   "Restore Rewhisper suggestions": "Rewhisper 제안 복원",
   "No pending work found.": "대기 중인 작업이 없습니다.",
   "Mark scene": "장면 표시",

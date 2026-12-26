@@ -33,7 +33,7 @@ Ordinary Rewhisper automatically uses a unique, available speaker track for that
 
 Once audio recovery finishes, open **Transcript actions (…)** in the campaign. Two actions are available while recording and other transcription jobs are stopped.
 
-- **Resume Deferred transcription** processes saved phrases in unlocked original sessions with available recordings. It uses the current local Whisper settings and the speaker evidence, GM actor and pause timing saved with each phrase. Already published lines keep their edits. Failed decodes can be retried. This action can append speech to the live JSONL feed.
+- **Resume Deferred transcription** processes saved phrases in unlocked original sessions with available recordings. It uses the current local Whisper settings and the speaker evidence, GM actor and pause timing saved with each phrase. Already published lines keep their edits. Failed decodes can be retried. If a saved packet is damaged or has an ambiguous sequence number, PWQ keeps the affected files, processes verified phrases in order and warns you. Check your session backup before retrying. This action can append speech to the live JSONL feed.
 - **Restore Rewhisper suggestions** brings completed drafts back for review. An accepted, rejected or dismissed suggestion is removed. Restore skips locked sessions and suggestions whose source entries have changed. It never accepts a suggestion for you. Start another Rewhisper pass for entries that had not yet been processed.
 
 The session package holds private audio packets in `deferred/` until each phrase is transcribed or identified as blank. Private Rewhisper drafts live in `rewhisper-drafts/`. Both take local space and stay outside ZIP exports. Keep enough space for the recording and pending work.

@@ -72,6 +72,7 @@
   "Capture options": "Options de capture",
   "Quick markers": "Repères rapides",
   "Resume Deferred transcription": "Reprendre la transcription différée",
+  "Some Deferred phrases could not be verified. Their files were kept. Check the session backup.": "Certaines phrases en attente n’ont pas pu être vérifiées. Leurs fichiers sont conservés. Vérifiez la sauvegarde de la session.",
   "Restore Rewhisper suggestions": "Restaurer les suggestions Rewhisper",
   "No pending work found.": "Aucune tâche en attente.",
   "Mark scene": "Marquer la scène",

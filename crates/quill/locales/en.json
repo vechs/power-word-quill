@@ -72,6 +72,7 @@
   "Capture options": "Capture options",
   "Quick markers": "Quick markers",
   "Resume Deferred transcription": "Resume Deferred transcription",
+  "Some Deferred phrases could not be verified. Their files were kept. Check the session backup.": "Some Deferred phrases could not be verified. Their files were kept. Check the session backup.",
   "Restore Rewhisper suggestions": "Restore Rewhisper suggestions",
   "No pending work found.": "No pending work found.",
   "Mark scene": "Mark scene",
