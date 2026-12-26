@@ -1848,5 +1848,9 @@
   "Back to results": "Zurück zu den Ergebnissen",
   "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "Durchsuche alle Sitzungen, Notizen, Wissen, aktive Quellen sowie geladene Diskussionen und Foundry-Dokumente.",
   "Showing up to 50 matches per workspace. Refine the search for more.": "Bis zu 50 Treffer je Arbeitsbereich. Verfeinere die Suche für weitere Treffer.",
-  "Transcript results unavailable. Try again.": "Transkriptergebnisse nicht verfügbar. Versuche es erneut."
+  "Transcript results unavailable. Try again.": "Transkriptergebnisse nicht verfügbar. Versuche es erneut.",
+  "Copy campaign link": "Kampagnenlink kopieren",
+  "Copy session link": "Sitzungslink kopieren",
+  "Copy audio link": "Audiolink kopieren",
+  "Open copied link": "Kopierten Link öffnen"
 }

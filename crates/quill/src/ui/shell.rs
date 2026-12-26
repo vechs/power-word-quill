@@ -75,6 +75,7 @@ struct ReturnPoint {
 #[derive(Default)]
 pub(super) struct Navigation {
     source: Option<Box<ReturnPoint>>,
+    pub(super) pending_link: Option<library::PendingLink>,
     pub(super) tools: bool,
     pub(super) offer_undo: bool,
     pub(super) offset: Option<(Uuid, gpui::Pixels)>,
@@ -115,6 +116,7 @@ impl Desktop {
         if self.workspace == Workspace::Foundry && target != Workspace::Foundry {
             self.world.leave();
         }
+        self.nav.pending_link = None;
         self.hide_campaign_search();
         self.workspace = target;
         self.menu = None;

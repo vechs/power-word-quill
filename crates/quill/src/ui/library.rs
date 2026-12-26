@@ -10,7 +10,7 @@ pub(super) use view::choice;
 mod journal;
 mod tool_review;
 mod lookup;
-pub(super) use lookup::CampaignSearch;
+pub(super) use lookup::{CampaignSearch, PendingLink};
 mod transfer;
 use board::{collection, collection_color, collection_icon, collection_name, entry_origin};
 mod discussion;

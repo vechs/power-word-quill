@@ -1848,5 +1848,9 @@
   "Back to results": "返回结果",
   "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "搜索所有场次、笔记、知识、已启用的参考资料以及已加载的讨论和 Foundry 文档。",
   "Showing up to 50 matches per workspace. Refine the search for more.": "每个工作区最多显示 50 条结果。请缩小搜索范围以查看更多结果。",
-  "Transcript results unavailable. Try again.": "无法获取转录结果。请重试。"
+  "Transcript results unavailable. Try again.": "无法获取转录结果。请重试。",
+  "Copy campaign link": "复制战役链接",
+  "Copy session link": "复制场次链接",
+  "Copy audio link": "复制音频链接",
+  "Open copied link": "打开已复制的链接"
 }

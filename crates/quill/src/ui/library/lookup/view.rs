@@ -163,6 +163,7 @@ impl Desktop {
                                 .on_click(cx.listener(|app, _, _, cx| app.run_campaign_search(cx))),
                         ),
                 )
+                .child(self.campaign_links(cx))
                 .child(label(description))
                 .child(label(
                     "workspace:(notebook knowledge)  ·  title:\"Harbour\"  ·  topic:location",
@@ -240,7 +241,16 @@ impl Desktop {
                         } else {
                             record.label().to_owned()
                         };
-                        menu_item(("campaign-hit", i), badge)
+                        let linkable = matches!(
+                            record.source,
+                            Source::Line { .. }
+                                | Source::Material {
+                                    key: (false, _),
+                                    comment: None,
+                                    ..
+                                }
+                        );
+                        let result = menu_item(("campaign-hit", i), badge)
                             .py_2()
                             .text_color(color(ACCENT))
                             .child(
@@ -251,11 +261,20 @@ impl Desktop {
                                     .child(record.title.clone()),
                             )
                             .child(label(record.body.clone()).line_clamp(2))
-                            .on_click(
-                                cx.listener(move |app, _, window, cx| {
-                                    app.open_result(i, window, cx)
-                                }),
-                            )
+                            .on_click(cx.listener(move |app, _, window, cx| {
+                                app.open_result(i, window, cx)
+                            }));
+                        row()
+                            .flex_nowrap()
+                            .child(div().flex_1().min_w_0().child(result))
+                            .when(linkable, |d| {
+                                d.child(
+                                    tool_button(("hit-link", i), "link.svg", tr("Copy link"))
+                                        .on_click(cx.listener(move |app, _, _, cx| {
+                                            app.copy_result_link(i, cx)
+                                        })),
+                                )
+                            })
                     })),
             )
             .into_any_element()

@@ -40,6 +40,14 @@ Select a result to open its source. For comments, the matching discussion page o
 
 Search reads saved private materials and currently authorised copies in memory. It excludes drafts, secret blocks, private profile fields, binned passages and archived reference editions. Local comments are available while disconnected. For shared content, open the relevant Notebook or Knowledge workspace to refresh access first. Search includes the currently loaded server discussion page. For Foundry it uses the loaded directory titles and the open document’s ordinary text. Opening a result uses the normal permission checks. Search itself does not fetch remote content or send the query to any service.
 
+### Copy and open a local link
+
+Choose **Search campaign** beside the workspace tabs. Use **Copy campaign link**, **Copy session link** for a selected session or **Copy audio link** at the player’s current position. Choose the link icon next to a transcript result, private note or Knowledge result to copy its individual link. Private material actions also offer **Copy link**.
+
+Choose **Open copied link** or paste the link into the campaign search field and press **Enter**. A link can switch to another known campaign when idle. Finish any open material draft before switching. Audio links seek without playing. They identify both the visible session and the source recording, including the compacted audio position after pauses.
+
+These `pwq://campaign/…` links work inside the desktop app. They contain identifiers and optional playback milliseconds. They grant no access and contain no names, text, local paths or credentials. Keep them private. Renaming a campaign, editing text or correcting a speaker preserves the link. When the original entry is folded into another, PWQ looks for a single visible survivor in that session. Missing, ambiguous or binned targets report **Source unavailable**. Shared copies, discussions and Foundry documents have no portable local link.
+
 ## Combine conditions
 
 Use `AND` to require both conditions, `OR` to accept either, and `NOT` or `-` to exclude a condition or a whole group. Operators ignore case. Find evaluates `NOT` first, then `AND`, then `OR`. Wrap conditions in parentheses to change that order.

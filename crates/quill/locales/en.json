@@ -1848,5 +1848,9 @@
   "Back to results": "Back to results",
   "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.",
   "Showing up to 50 matches per workspace. Refine the search for more.": "Showing up to 50 matches per workspace. Refine the search for more.",
-  "Transcript results unavailable. Try again.": "Transcript results unavailable. Try again."
+  "Transcript results unavailable. Try again.": "Transcript results unavailable. Try again.",
+  "Copy campaign link": "Copy campaign link",
+  "Copy session link": "Copy session link",
+  "Copy audio link": "Copy audio link",
+  "Open copied link": "Open copied link"
 }

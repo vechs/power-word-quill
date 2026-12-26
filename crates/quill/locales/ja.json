@@ -1848,5 +1848,9 @@
   "Back to results": "検索結果に戻る",
   "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "すべてのセッション、ノート、知識、有効な資料、読み込み済みの議論と Foundry ドキュメントを検索します。",
   "Showing up to 50 matches per workspace. Refine the search for more.": "各ワークスペースの検索結果を最大 50 件表示しています。条件を絞り込んでください。",
-  "Transcript results unavailable. Try again.": "文字起こしの結果を取得できません。もう一度お試しください。"
+  "Transcript results unavailable. Try again.": "文字起こしの結果を取得できません。もう一度お試しください。",
+  "Copy campaign link": "キャンペーンのリンクをコピー",
+  "Copy session link": "セッションのリンクをコピー",
+  "Copy audio link": "音声リンクをコピー",
+  "Open copied link": "コピーしたリンクを開く"
 }

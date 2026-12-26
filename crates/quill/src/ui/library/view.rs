@@ -352,6 +352,12 @@ impl Desktop {
             }))
             .child(label(format!("{} · {}", author, self.audience_label(item))))
             .child(div().flex_1());
+        if !key.0 {
+            actions = actions.child(
+                tool_button(("copy-material-link", index), "link.svg", tr("Copy link"))
+                    .on_click(cx.listener(move |app, _, _, cx| app.copy_material_link(key.1, cx))),
+            );
+        }
         if !owned {
             actions = actions.child(label(tr("Read only")));
         } else if m.edit.is_none()

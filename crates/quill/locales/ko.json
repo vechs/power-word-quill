@@ -1848,5 +1848,9 @@
   "Back to results": "결과로 돌아가기",
   "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "모든 세션, 노트, 지식, 활성 참고 자료, 로드된 토론 및 Foundry 문서를 검색합니다.",
   "Showing up to 50 matches per workspace. Refine the search for more.": "작업 공간당 최대 50개 결과를 표시합니다. 검색 조건을 좁혀 보세요.",
-  "Transcript results unavailable. Try again.": "대본 검색 결과를 불러올 수 없습니다. 다시 시도하세요."
+  "Transcript results unavailable. Try again.": "대본 검색 결과를 불러올 수 없습니다. 다시 시도하세요.",
+  "Copy campaign link": "캠페인 링크 복사",
+  "Copy session link": "세션 링크 복사",
+  "Copy audio link": "오디오 링크 복사",
+  "Open copied link": "복사한 링크 열기"
 }

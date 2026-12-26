@@ -1031,6 +1031,7 @@ impl Desktop {
                 view.timeline.invalidate();
                 view.refresh_segments();
                 view.ensure_recording(cx);
+                view.finish_local_link(request, cx);
                 cx.notify();
             });
         })

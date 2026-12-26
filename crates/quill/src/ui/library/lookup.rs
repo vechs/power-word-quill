@@ -2,7 +2,9 @@
 //! private details or build a persistent index of permissioned content.
 use super::*;
 use quill_core::search::{self, Query};
+mod links;
 mod view;
+pub(in crate::ui) use links::PendingLink;
 
 const LIMIT: usize = 50;
 
@@ -156,6 +158,12 @@ impl Desktop {
         };
         let campaign = state.campaign;
         if !state.open || self.active != Some(campaign) {
+            return;
+        }
+        let raw = state.field.read(cx).as_str().trim();
+        if raw.starts_with("pwq://") {
+            let link = raw.to_owned();
+            self.open_local_link(&link, cx);
             return;
         }
         let expression = self

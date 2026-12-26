@@ -1848,5 +1848,9 @@
   "Back to results": "Retour aux résultats",
   "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "Recherchez dans les sessions, notes, connaissances, références actives, discussions et documents Foundry chargés.",
   "Showing up to 50 matches per workspace. Refine the search for more.": "Jusqu’à 50 résultats par espace de travail. Affinez la recherche pour en voir davantage.",
-  "Transcript results unavailable. Try again.": "Résultats de transcription indisponibles. Réessayez."
+  "Transcript results unavailable. Try again.": "Résultats de transcription indisponibles. Réessayez.",
+  "Copy campaign link": "Copier le lien de la campagne",
+  "Copy session link": "Copier le lien de la session",
+  "Copy audio link": "Copier le lien audio",
+  "Open copied link": "Ouvrir le lien copié"
 }
