@@ -37,15 +37,87 @@ impl State {
         self.filters = true;
     }
 }
-impl State {
-    pub(super) fn follow(&mut self, from: Uuid, to: Uuid) {
-        if from != to {
-            if self.trail.len() == 32 {
-                self.trail.remove(0);
-            }
-            self.trail.push((from, self.graph, self.pages[0]));
+// Only IDs and view settings survive a hop. Rebuild labels and links from the
+// current private book every time, dropping removed or ambiguous destinations.
+type Visit = (Uuid, GraphView, usize);
+
+#[derive(Default)]
+pub(super) struct History {
+    back: Vec<Visit>,
+    forward: Vec<Visit>,
+}
+
+impl History {
+    fn push(stack: &mut Vec<Visit>, visit: Visit) {
+        if stack.len() == 32 {
+            stack.remove(0);
         }
-        self.center(to);
+        stack.push(visit);
+    }
+
+    fn step(&mut self, current: Visit, forward: bool, links: &Links<'_>) -> Option<Visit> {
+        let (past, future) = if forward {
+            (&mut self.forward, &mut self.back)
+        } else {
+            (&mut self.back, &mut self.forward)
+        };
+        while let Some(target) = past.pop() {
+            if target != current && links.nodes.contains_key(&target.0) {
+                Self::push(future, current);
+                return Some(target);
+            }
+        }
+        None
+    }
+
+    pub(super) fn controls(&self, root: Uuid, cx: &Context<Desktop>) -> Vec<Stateful<Div>> {
+        [
+            (false, &self.back, "←", tr("Back")),
+            (true, &self.forward, "→", tr("Forward")),
+        ]
+        .into_iter()
+        .filter(|(_, stack, _, _)| !stack.is_empty())
+        .map(|(forward, _, arrow, description)| {
+            button(("graph-history", usize::from(forward)), arrow)
+                .aria_label(description)
+                .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.into())).into())
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    let m = &mut app.materials;
+                    let links = Links::new(&m.book.items);
+                    let state = &mut m.explore;
+                    if let Some(target) =
+                        state
+                            .history
+                            .step((root, state.graph, state.pages[0]), forward, &links)
+                    {
+                        state.restore_graph(target);
+                    }
+                    cx.notify();
+                }))
+        })
+        .collect()
+    }
+}
+
+impl State {
+    fn restore_graph(&mut self, (id, view, page): Visit) {
+        self.center(id);
+        self.graph = view;
+        self.pages[0] = page;
+        self.viewport.last.set(None);
+    }
+
+    fn visit(&mut self, from: Uuid, target: Visit) {
+        let current = (from, self.graph, self.pages[0]);
+        if current != target {
+            History::push(&mut self.history.back, current);
+            self.history.forward.clear();
+        }
+        self.restore_graph(target);
+    }
+
+    pub(super) fn follow(&mut self, from: Uuid, to: Uuid) {
+        self.visit(from, (to, self.graph, 0));
     }
 }
 
@@ -321,22 +393,6 @@ impl Desktop {
                         ),
                 );
         }
-        if !m.explore.trail.is_empty() {
-            options = options.child(button("back-graph", tr("Back")).on_click(cx.listener(
-                |app, _, _, cx| {
-                    let m = &mut app.materials;
-                    while let Some((id, graph, page)) = m.explore.trail.pop() {
-                        if m.find((false, id)).is_some() {
-                            m.explore.center(id);
-                            m.explore.graph = graph;
-                            m.explore.pages[0] = page;
-                            break;
-                        }
-                    }
-                    cx.notify();
-                },
-            )));
-        }
         let mut saved_views = view::stack().gap_1();
         if m.book.saved().next().is_some() {
             options = options.child(
@@ -371,9 +427,7 @@ impl Desktop {
                             .flex_1()
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 let state = &mut app.materials.explore;
-                                state.follow(center, id);
-                                state.graph = graph;
-                                state.pages[0] = page;
+                                state.visit(center, (id, graph, page));
                                 cx.notify();
                             }))
                             .into_any_element()
@@ -439,6 +493,54 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_history_restores_saved_filters_and_discards_divergent_forward_steps() {
+        let a = Material::new(Kind::Knowledge, "Lighthouse".into(), "a".into());
+        let b = Material::new(Kind::Note, "Letter".into(), "b".into());
+        let ids = (a.id, b.id);
+        let book = [a, b];
+        let links = Links::new(&book);
+        let mut state = State::default();
+        let first = (ids.0, GraphView::default(), 4);
+        let second = (
+            ids.0,
+            GraphView {
+                layers: 4,
+                ..GraphView::default()
+            },
+            2,
+        );
+        let third = (ids.1, second.1, 0);
+        state.restore_graph(first);
+        state.visit(ids.0, second);
+        state.follow(ids.0, ids.1);
+        assert!(state.history.step(third, false, &links) == Some(second));
+        assert!(state.history.step(second, false, &links) == Some(first));
+        assert!(state.history.step(first, true, &links) == Some(second));
+        state.restore_graph(second);
+        state.visit(ids.0, first);
+        assert!(state.history.step(first, true, &links).is_none());
+        assert!(state.history.step(first, false, &links) == Some(second));
+    }
+
+    #[test]
+    fn history_is_bounded_and_skips_untrusted_or_missing_records() {
+        let a = Material::new(Kind::Knowledge, "Signal".into(), "a".into());
+        let b = Material::new(Kind::Knowledge, "Duplicate".into(), "b".into());
+        let (start, duplicate) = (a.id, b.id);
+        let book = [a, b.clone(), b];
+        let links = Links::new(&book);
+        let mut history = History::default();
+        let step = |id, page| (id, GraphView::default(), page);
+        for page in 0..40 {
+            History::push(&mut history.back, step(start, page));
+        }
+        assert_eq!(history.back.len(), 32);
+        History::push(&mut history.back, step(duplicate, 0));
+        History::push(&mut history.back, step(Uuid::new_v4(), 0));
+        assert!(history.step(step(start, 39), false, &links) == Some(step(start, 38)));
+    }
 
     #[test]
     fn two_hop_view_respects_relationship_filter_and_cycles() -> Result<(), serde_json::Error> {

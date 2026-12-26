@@ -165,7 +165,9 @@ Choose **Find path** to trace a private connection across up to eight links. Set
 
 Choose **Layers** for a scrollable diagram. Adjust the depth from one to eight links and use the percentage controls to widen or narrow the cards. **Outgoing** with **Depends on** traces prerequisites, with each step to the right. Choose **Incoming** to trace what the central entry unlocks. Arrows always point from an entry to the one it references.
 
-Page through direct neighbours twelve at a time. Each diagram shows up to 64 entries. Choose any neighbour to continue exploring from there, then use **Back** to retrace your steps.
+Page through direct neighbours twelve at a time. Each diagram shows up to 64 entries. Choose any neighbour to continue exploring from there.
+
+Use **← Back** and **Forward →** underneath the diagram to revisit up to 32 steps, including inspector links, path results and saved views. Each step restores the centre, relationship filters, zoom, layer count and neighbour page. Following a different link after going back starts a new path. This history stays in memory and skips missing entries. Save a view to return to it another day.
 
 Choose **Arrange** below a diagram to reposition its cards. Drag a card to empty space or select two cards to swap them. In **Layers** each card stays in its column, so a prerequisite never jumps ahead of its dependants. PWQ rejects placements that would overlap at the minimum window size. **Undo** steps back through recent moves. Choose **Save layout** to keep the arrangement, or **Cancel** to discard the preview. To return to automatic placement, choose **Reset layout** and save.
 

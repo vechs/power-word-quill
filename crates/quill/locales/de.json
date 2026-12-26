@@ -1987,6 +1987,7 @@
   "Through (YYYY-MM-DD)": "Bis (JJJJ-MM-TT)",
   "Apply dates": "Zeitraum anwenden",
   "Enter two dates in YYYY-MM-DD order with the earlier date first.": "Gib zwei Daten im Format JJJJ-MM-TT ein, das frühere zuerst.",
+  "Forward": "Vorwärts",
   "Private details": "Private Details",
   "Aliases (comma-separated)": "Aliasse (durch Kommas getrennt)",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "Ein Feld pro Zeile, z. B. Besitzerin: Mira oder Belohnung: 30 Gold.",

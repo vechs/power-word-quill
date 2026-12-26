@@ -34,7 +34,7 @@ pub(super) struct State {
     routes: Option<routes::Routes>,
     saved_open: bool,
     saved_name: Option<Field>,
-    trail: Vec<(Uuid, GraphView, usize)>,
+    history: graph::History,
     filters: bool,
     search: Option<(Field, Subscription)>,
     pages: [usize; 6],
@@ -105,6 +105,7 @@ impl Desktop {
 
     pub(super) fn knowledge_graph_focus(&mut self, id: Uuid) {
         self.materials.explore.tab = Tab::Graph;
+        self.materials.explore.history = graph::History::default();
         self.materials.explore.center(id);
     }
 
@@ -290,6 +291,7 @@ impl Desktop {
                                     && m.explore.tab == Tab::Journal
                                     && let Some((false, id)) = m.selected[1]
                                 {
+                                    m.explore.history = graph::History::default();
                                     m.explore.center(id);
                                 }
                                 m.explore.routes = None;
@@ -493,14 +495,8 @@ impl Desktop {
             .min_h(ui_px(460.));
         let mut footer = view::row().flex_none().px_4().py_2();
         let mut pane = div().flex().flex_1().min_h_0().min_w_0();
-        if let Some(center) = state
-            .focus
-            .and_then(|id| links.nodes.get(&id).copied())
-            .or_else(|| {
-                self.materials.selected[1].and_then(|(remote, id)| {
-                    choices.iter().copied().find(|m| !remote && m.id == id)
-                })
-            })
+        let initial = self.materials.selected[1]
+            .and_then(|(remote, id)| choices.iter().copied().find(|m| !remote && m.id == id))
             .or_else(|| {
                 self.materials.book.items.iter().find(|m| {
                     m.author.is_none()
@@ -509,7 +505,11 @@ impl Desktop {
                         && m.matches(&query)
                 })
             })
-            .or_else(|| choices.first().copied())
+            .or_else(|| choices.first().copied());
+        if let Some(center) = state
+            .focus
+            .and_then(|id| links.nodes.get(&id).copied())
+            .or(initial)
         {
             let view = state.graph;
             let (incoming, outgoing) = view.neighbors(&links, center);
@@ -575,18 +575,17 @@ impl Desktop {
                 )
                 .into_any_element();
             }
-            let initial = self.materials.selected[1].and_then(|(remote, id)| {
-                (!remote && choices.iter().any(|m| m.id == id)).then_some(id)
-            });
+            let root = center.id;
+            let initial = initial.map_or(root, |item| item.id);
             footer = footer
+                .children(state.history.controls(root, cx))
                 .child(
                     explore_action("graph-recenter", "pin.svg", tr("Recenter")).on_click(
                         cx.listener(move |app, _, _, cx| {
                             let state = &mut app.materials.explore;
                             state.viewport.last.set(None);
-                            state.focus = initial;
-                            state.pages[0..3].fill(0);
-                            state.pages[4] = 0;
+                            state.follow(root, initial);
+                            state.pages[2] = 0;
                             cx.notify();
                         }),
                     ),
@@ -648,7 +647,7 @@ impl Desktop {
                         .child(
                             view::row()
                                 .child(label(center.relation(item.id).label()))
-                                .child(link_chip(item, 1, cx)),
+                                .child(link_chip(item, Some(root), 1, cx)),
                         )
                         .child(
                             label(format!(
@@ -669,7 +668,7 @@ impl Desktop {
                     .child(
                         view::row().children(incoming.iter().copied().filter(on_ring).map(|m| {
                             view::row()
-                                .child(link_chip(m, 0, cx))
+                                .child(link_chip(m, Some(root), 0, cx))
                                 .child(label(m.relation(center.id).label()))
                         })),
                     );
@@ -685,8 +684,11 @@ impl Desktop {
                         .child(divider())
                         .child(heading(title))
                         .child(
-                            view::row()
-                                .children(page.items.iter().map(|m| link_chip(m, column, cx))),
+                            view::row().children(
+                                page.items
+                                    .iter()
+                                    .map(|m| link_chip(m, Some(root), column, cx)),
+                            ),
                         )
                         .child(page.pager(column, cx));
                 }
@@ -976,7 +978,8 @@ impl Desktop {
                 let related = distinct_neighbors(&incoming, &outgoing);
                 if !related.is_empty() {
                     inspector = inspector.child(
-                        view::row().children(related.iter().take(8).map(|m| link_chip(m, 3, cx))),
+                        view::row()
+                            .children(related.iter().take(8).map(|m| link_chip(m, None, 3, cx))),
                     );
                 }
             }
@@ -1112,7 +1115,12 @@ fn collection_badge(item: &Material, text: &'static str) -> Div {
         .child(div().min_w_0().truncate().child(text))
 }
 
-fn link_chip(item: &Material, column: usize, cx: &Context<Desktop>) -> Stateful<Div> {
+fn link_chip(
+    item: &Material,
+    origin: Option<Uuid>,
+    column: usize,
+    cx: &Context<Desktop>,
+) -> Stateful<Div> {
     let id = item.id;
     let title = item.title.clone();
     control(SharedString::from(format!("link-{column}-{id}")))
@@ -1128,7 +1136,11 @@ fn link_chip(item: &Material, column: usize, cx: &Context<Desktop>) -> Stateful<
         .aria_label(title.clone())
         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into())
         .on_click(cx.listener(move |app, _, _, cx| {
-            app.knowledge_graph_focus(id);
+            if let Some(root) = origin {
+                app.materials.explore.follow(root, id);
+            } else {
+                app.knowledge_graph_focus(id);
+            }
             cx.notify();
         }))
 }

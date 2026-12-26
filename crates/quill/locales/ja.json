@@ -1987,6 +1987,7 @@
   "Through (YYYY-MM-DD)": "終了日 (YYYY-MM-DD)",
   "Apply dates": "日付を適用",
   "Enter two dates in YYYY-MM-DD order with the earlier date first.": "YYYY-MM-DD 形式で、早い順に日付を 2 つ入力してください。",
+  "Forward": "進む",
   "Private details": "非公開の詳細",
   "Aliases (comma-separated)": "別名（半角コンマ区切り）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "1 行に 1 項目を入力します。例：所有者：ミラ、報酬：金貨30枚。",
