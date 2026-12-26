@@ -1148,6 +1148,8 @@
   "Foundry event": "Événement Foundry",
   "Save unconfirmed": "Enregistrement non confirmé",
   "Save unconfirmed. Retry or save a copy.": "Enregistrement non confirmé. Réessayez ou enregistrez une copie.",
+  "Discard this draft and load the latest server copy?": "Abandonner ce brouillon et charger la dernière version du serveur ?",
+  "Could not refresh. The current draft is unchanged.": "Actualisation impossible. Le brouillon actuel reste inchangé.",
   "Update draft": "Mettre à jour le brouillon",
   "Saved to server.": "Enregistré sur le serveur.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "Échec de l’enregistrement. Vos modifications sont conservées. Réessayez ou enregistrez une copie.",

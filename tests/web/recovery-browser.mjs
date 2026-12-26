@@ -19,13 +19,16 @@ async function probe(id) {
     sessionStorage.setItem('pwq.token','synthetic')
     const path='/api/v1/workspaces/'+id+'/sessions/'+id+'/'+id
     const sent=[]
-    let version=4
+    let version=4,connected=false,confirmations=0,replace=false
+    window.confirm=()=>{confirmations++;return replace}
+    Object.defineProperty(navigator,'onLine',{get:()=>connected})
     const lines=[{id,speaker:'Robin',actor:'Mayor',tag:'ic',text:'Water',time:'12:00:00',start_ms:0}]
     const assets=window.fetch
     window.fetch=(url,options)=>{
         if (!String(url).startsWith('/api/'))return assets(url,options)
         check(options.headers.Authorization==='Bearer synthetic','Wrong identity')
-        if(url===path)return Response.json({name:'Voyage',version,lines})
+        if(!connected)throw Error('Offline')
+        if(url===path)return Response.json({id,campaign_id:id,name:'Voyage',version,lines})
         if(url===path+'/audio')return Response.json([])
         if(url!==path+'/edit')throw Error('Unexpected endpoint')
         const patch=JSON.parse(options.body)
@@ -44,6 +47,12 @@ async function probe(id) {
         await until(()=>!$('#entry').open,'draft')
     }
     try {
+        await until(()=>$('#reload')&&!$('#reload').disabled,'failed initial read')
+        check(!$('#offline').hidden && $('#reload').title==='Retry','No reconnect option')
+        connected=true
+        window.dispatchEvent(new Event('online'))
+        check($('#readable').disabled && $('#offline').hidden,'Unexpected reload')
+        $('#reload').click()
         await until(()=>$('#readable')&&!$('#readable').disabled,'session')
         $('#readable').click()
         await until(()=>$('#result-0'),'text view')
@@ -72,7 +81,23 @@ async function probe(id) {
         $('#publish').click()
         await until(()=>$('#dirty').hidden,'confirmation')
         check(version===6 && lines[0].actor==='Mayor' && sent[3].base===5,'Final state diverged')
-        await report({recovery:'passed'})
+        await change('Navigator')
+        connected=false
+        window.dispatchEvent(new Event('offline'))
+        $('#reload').click()
+        await until(()=>!$('#reload').disabled,'failed refresh')
+        check(!$('#dirty').hidden && confirmations===0 && !$('#offline').hidden,'Offline draft discarded')
+        connected=true
+        window.dispatchEvent(new Event('online'))
+        check(sent.length===4 && !$('#dirty').hidden && $('#offline').hidden,'Automatic push on reconnect')
+        $('#reload').click()
+        await until(()=>!$('#reload').disabled,'cancel refresh')
+        check(confirmations===1 && $('#speaker-0').textContent.includes('Navigator') && !$('#dirty').hidden,'Cancel lost the draft')
+        replace=true
+        $('#reload').click()
+        await until(()=>!$('#reload').disabled,'confirmed refresh')
+        check(confirmations===2 && $('#speaker-0').textContent.includes('Mayor') && $('#dirty').hidden,'Wrong refreshed session')
+        await report({recovery:'passed',refresh:'passed'})
     } catch(error) { await report({error:error.message}) }
 }
 

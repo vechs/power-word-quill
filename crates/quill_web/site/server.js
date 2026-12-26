@@ -107,12 +107,20 @@ function connection(url, token) {
             options.body = JSON.stringify(post)
         }
         // An offline server must not keep the draft locked indefinitely.
-        if (post && typeof AbortSignal.timeout === "function") options.signal = AbortSignal.timeout(30000)
+        if (typeof AbortSignal.timeout === "function") {
+            if (post) options.signal = AbortSignal.timeout(30000)
+            else if (!suffix) options.signal = AbortSignal.timeout(120000)
+        }
         const response = await fetch(url + suffix, options)
         if (!valid()) return new Response(null, {status:401})
         return response
     }
     request.url = url
+    request.read = async response => {
+        const value = await response.json()
+        if (!valid()) throw Error("Account changed")
+        return value
+    }
     return request
 }
 
@@ -165,14 +173,14 @@ async function timing(request, lines, version, tracks, original) {
     })
     if (tracks.length && lines.some((l,i) => !event(l) && !matches.has(i))) {
         const response = await request("/jobs")
-        const jobs = response.ok ? await response.json() : []
+        const jobs = response.ok ? await request.read(response) : []
         for (const recording of tracks.filter(t=>["microphone","speaker","mixed"].includes(t.track))) {
             const job = jobs.find(j => j.has_speech && j.version === version && uuid.test(j.id) &&
                 j.upload_id === recording.upload_id && j.track === recording.track)
             if (!job) continue
             const result = await request("/jobs/"+job.id)
             if (!result.ok) continue
-            const detail = await result.json()
+            const detail = await request.read(result)
             if (detail.current_audio && detail.version === version && detail.id === job.id &&
                 detail.upload_id === recording.upload_id && detail.track === recording.track) {
                 matchWords(lines, tracks, recording, detail.segments, matches)
@@ -188,8 +196,11 @@ async function timing(request, lines, version, tracks, original) {
 async function snapshot(request) {
     const response = await request()
     if (!response.ok) throw Error("Session unavailable")
-    const data = await response.json()
-    if (!Number.isSafeInteger(data.version) || !data.lines.length ||
+    const data = await request.read(response)
+    const [campaign,session] = request.url.toLowerCase().split("/").slice(-2)
+    if ((data.id != null && data.id.toLowerCase() !== session) ||
+        (data.campaign_id != null && data.campaign_id.toLowerCase() !== campaign) ||
+        !Number.isSafeInteger(data.version) || !data.lines.length ||
         new Set(data.lines.map(l=>l.id)).size !== data.lines.length) throw Error("Session unavailable")
     return data
 }
@@ -217,7 +228,7 @@ function session(request, {name, lines, version}, review = [], speech) {
         if (tracks) return tracks
         const response = await request("/audio")
         if (!response.ok) throw Error("Recordings unavailable")
-        tracks = (await response.json()).filter(t=>uuid.test(t.upload_id) && /^[a-zA-Z0-9_-]{1,80}$/.test(t.track))
+        tracks = (await request.read(response)).filter(t=>uuid.test(t.upload_id) && /^[a-zA-Z0-9_-]{1,80}$/.test(t.track))
         return tracks
     }
     return {
@@ -236,7 +247,7 @@ function session(request, {name, lines, version}, review = [], speech) {
             const list = await recordings()
             const response = await request("/jobs")
             if (!response.ok) throw Error("Jobs unavailable")
-            return (await response.json()).filter(job =>
+            return (await request.read(response)).filter(job =>
                 uuid.test(job.id) && job.version===base && job.status==="completed" && job.has_speech &&
                 ["whisper","rewhisper"].includes(job.kind) && ["speaker","microphone"].includes(job.track) &&
                 list.some(t=>t.track===job.track && t.upload_id===job.upload_id))
@@ -248,7 +259,7 @@ function session(request, {name, lines, version}, review = [], speech) {
                 !(await recordings()).some(t=>t.track===track && t.upload_id===upload_id)) throw Error("Stale review")
             const response = await request("/jobs/"+id)
             if (!response.ok) throw Error("No speech result")
-            const data = await response.json()
+            const data = await request.read(response)
             if (edits.dirty || version!==base || !data.current_audio || data.id!==id || data.version!==base ||
                 data.track!==track || data.upload_id!==upload_id) throw Error("Stale review")
             const {changes,skipped} = proposals(lines,track,data.segments)
@@ -278,9 +289,15 @@ function session(request, {name, lines, version}, review = [], speech) {
             if (revision !== base) throw Error("Session changed")
             return data
         },
+        async reload() {
+            const latest = await snapshot(request)
+            if (saving || latest.version < base) throw Error("Session changed")
+            return session(request, latest)
+        },
         async review() {
             if (speech) throw Error("Stale review")
             const latest = await snapshot(request)
+            if (saving || latest.version < base) throw Error("Session changed")
             const fields = compare(lines, edits.request(base).changes, latest.lines)
             return {fields, resolve:() => session(request, latest, fields)}
         },
@@ -293,7 +310,7 @@ function session(request, {name, lines, version}, review = [], speech) {
                     if (result.status >= 500 || result.status === 408) edits.lostReply()
                     return speech && result.status===409 ? 412 : result.status
                 }
-                const saved = await result.json()
+                const saved = await request.read(result)
                 if (!Number.isSafeInteger(saved.version) || saved.version !== base+1) throw Error("Unknown revision")
                 base = saved.version
                 speech = undefined

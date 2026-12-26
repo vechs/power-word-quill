@@ -1148,6 +1148,8 @@
   "Foundry event": "Foundry 이벤트",
   "Save unconfirmed": "저장 미확인",
   "Save unconfirmed. Retry or save a copy.": "저장이 확인되지 않았습니다. 다시 시도하거나 사본을 저장하세요.",
+  "Discard this draft and load the latest server copy?": "이 초안을 버리고 서버의 최신 버전을 불러올까요?",
+  "Could not refresh. The current draft is unchanged.": "새로 고칠 수 없습니다. 현재 초안은 그대로 유지됩니다.",
   "Update draft": "초안 업데이트",
   "Saved to server.": "서버에 저장했습니다.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "저장할 수 없습니다. 편집 내용이 남아 있습니다. 다시 시도하거나 사본을 저장하세요.",

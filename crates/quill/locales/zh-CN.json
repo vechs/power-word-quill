@@ -1148,6 +1148,8 @@
   "Foundry event": "Foundry 事件",
   "Save unconfirmed": "保存未确认",
   "Save unconfirmed. Retry or save a copy.": "未能确认保存。请重试或保存副本。",
+  "Discard this draft and load the latest server copy?": "放弃此草稿并加载服务器上的最新版本？",
+  "Could not refresh. The current draft is unchanged.": "无法刷新。当前草稿未更改。",
   "Update draft": "更新草稿",
   "Saved to server.": "已保存到服务器。",
   "Unable to save. Your edits are still open. Retry or save a copy.": "无法保存。编辑内容仍保留。请重试或保存副本。",

@@ -264,3 +264,36 @@ test('unchanged retries reuse the operation even after a timeout or malformed re
     assert.equal(new Set(sent).size,1)
     await assert.rejects(remote.save)
 })
+
+test('refresh is read-only and tied to the same account, session and current revision',async t=>{
+    let identity='initial'
+    globalThis.sessionStorage={getItem:()=>identity}
+    t.after(()=>delete globalThis.sessionStorage)
+    const data={id,campaign_id:id,name:'Test',version:4,lines:sample()}
+    let change={},late=false
+    t.mock.method(globalThis,'fetch',async(url,init)=>{
+        assert.equal(url,address(link))
+        assert.equal(init.body,undefined)
+        return {
+            ok:true,
+            async json(){
+                if(late) identity='changed'
+                return {...data,...change}
+            }
+        }
+    })
+    const draft=await openRemote(link)
+    draft.edit(0,'Leo','Pilot','Try again','ic')
+    for (change of [{id:'changed'},{campaign_id:'other'},{version:3}]) {
+        await assert.rejects(draft.reload)
+        await assert.rejects(draft.review)
+        assert.ok(draft.dirty)
+    }
+    change={version:5}
+    assert.equal((await draft.reload()).dirty,false)
+    assert.ok(draft.dirty)
+    late=true
+    await assert.rejects(draft.reload)
+    await assert.rejects(draft.reload)
+    assert.ok(draft.dirty)
+})

@@ -15,7 +15,7 @@ const locale = lang === "zh" ? "zh-CN" : supported.includes(lang) ? lang : "en"
 const server = location.pathname === "/editor/" && new URLSearchParams(location.search).has("workspace")
 const hosted = !server && document.documentElement.hasAttribute("data-hosted")
 let remote, saving = false
-const publish = byId("publish"), proposals = byId("proposals")
+const publish = byId("publish"), proposals = byId("proposals"), reload = byId("reload")
 // Fetch the first page in parallel with locale and renderer startup.
 const data = hosted && snapshot().catch(() => null)
 const frame = () => new Promise(resolve => {
@@ -43,6 +43,14 @@ for (const e of document.querySelectorAll("[data-tr]")) e.textContent = tr(e.tex
 find.placeholder = tr("Search dialogue, speakers or references") + "  ·  ?"
 find.setAttribute("aria-label", find.placeholder)
 tags.setAttribute("aria-label", tr("Classification"))
+// Connectivity is advisory. LAN servers may still be reachable when the
+// operating system has no internet access. Never replay writes on reconnect.
+if (server || hosted) {
+    const update = () => { byId("offline").hidden = navigator.onLine !== false }
+    window.addEventListener("offline",update)
+    window.addEventListener("online",update)
+    update()
+}
 const names = {ic:"In Character",ooc:"Out of Character",narration:"Narration",rules:"Rules",table:"Table Talk",unclassified:"Unclassified"}
 for (const [code, name] of Object.entries(names)) tags.add(new Option(tr(name), code))
 
@@ -261,29 +269,54 @@ async function reviewChanges() {
     dialog.showModal()
 }
 async function openServer() {
-    loading = true
+    reload.disabled = loading = true
+    status("Loading…")
     try {
         const {openRemote} = await import("./server.js")
         mountRemote(await openRemote(location.search))
         find.disabled = tags.disabled = download.disabled = false
         proposals.hidden = publish.hidden = false
         readable.disabled = false
+        status("")
         ready(true)
     } catch {
         status("Could not open this session. Return to the server to sign in or choose another session.")
         ready(false)
     } finally {
-        loading = false
+        reload.disabled = loading = false
+        reload.title = remote ? tr("Refresh") : tr("Retry")
+        reload.setAttribute("aria-label",reload.title)
         byId("splash").hidden = true
     }
 }
 
+const reviewing = () => byId("entry")?.open || byId("review").open || byId("speech")
+reload.onclick = async () => {
+    if (!server || loading || saving || reviewing()) return
+    if (!remote) return openServer()
+    ++editRequest
+    reload.disabled = publish.disabled = proposals.disabled = saving = true
+    status("Loading…")
+    try {
+        const next = await remote.reload()
+        if (!dirty || confirm(tr("Discard this draft and load the latest server copy?"))) {
+            mountRemote(next)
+        }
+        status("")
+    } catch {
+        status("Could not refresh. The current draft is unchanged.")
+    } finally {
+        reload.disabled = saving = false
+        markDirty(remote.dirty)
+    }
+}
+
 proposals.onclick = async () => {
-    if (!server || !remote || saving || dirty || byId("entry")?.open || byId("speech")) return
+    if (!server || !remote || saving || dirty || reviewing()) return
     const snapshot = remote
     try {
         const {reviewSpeech} = await import("./speech.js")
-        if (remote!==snapshot || saving || dirty || byId("entry")?.open || byId("speech")) return
+        if (remote!==snapshot || saving || dirty || reviewing()) return
         ++editRequest
         player.pause()
         ++seek
@@ -295,9 +328,9 @@ proposals.onclick = async () => {
     } catch { status("Review failed. Check access and compare the latest version.") }
 }
 publish.onclick = async () => {
-    if (saving || !remote || !dirty || byId("entry")?.open || byId("speech")) return
+    if (saving || !remote || !dirty || reviewing()) return
     ++editRequest
-    publish.disabled = saving = true
+    reload.disabled = publish.disabled = saving = true
     status("Saving…")
     try {
         const result = await remote.save()
@@ -316,7 +349,7 @@ publish.onclick = async () => {
         status(remote.unconfirmed ? "Save unconfirmed. Retry or save a copy." :
             "Unable to save. Your edits are still open. Retry or save a copy.")
     } finally {
-        saving = false
+        reload.disabled = saving = false
         markDirty(remote.dirty)
     }
 }
@@ -328,6 +361,7 @@ window.pwq_ready = ok => {
     byId("open").hidden = hosted || server
     if (server) {
         byId("library").hidden = false
+        reload.hidden = !ok
         byId("attach").hidden = true
     }
     if (!ok) status("Could not start the browser renderer.")
@@ -339,7 +373,7 @@ window.pwq_ready = ok => {
 let editor, editRequest = 0
 window.pwq_editor = async (...args) => {
     if (loading) return status("Loading…")
-    if (saving || (server && !remote) || byId("review").open || byId("entry")?.open || byId("speech")) return
+    if (saving || (server && !remote) || reviewing()) return
     const request = ++editRequest
     try {
         const {createEditor} = await import("./editor.js")
