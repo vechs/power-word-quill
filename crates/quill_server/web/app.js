@@ -103,6 +103,7 @@ $('popup').onclose=()=>{discussion=null; materialEditor=null; $('draft').replace
 function modal(title, action, save) {
     $('heading').textContent = title
     materialEditor=null
+    $('draft').oninput=null
     const form = $('draft')
     form.replaceChildren()
     $('problem').textContent=''
@@ -113,7 +114,7 @@ function modal(title, action, save) {
         submit.disabled = true
         try {
             const result = await save()
-            if(result!==false) $('popup').close()
+            if(result!==false && form.contains(submit)) $('popup').close()
         } catch(err) {report(err)}
         finally {submit.disabled=false}
     }
@@ -458,7 +459,7 @@ async function materials(page,data) {
         const tab=button(item.title,()=>show(item))
         tab.append(el('small',[item.kind,item.visibility,item.unread&&item.unread+' unread',item.pending_edits&&item.pending_edits+' pending'].filter(Boolean).join(' · ')))
         sidebar.append(tab)
-        cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,...(item.tags||[])].join(' ').toLowerCase(),item])
+        cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,...(item.tags||[]),...(item.images||[]).map(image=>image.alt)].join(' ').toLowerCase(),item])
     }
     function show(item){
         openEntry={path,id:item.id}
@@ -474,8 +475,9 @@ async function materials(page,data) {
                 alerts.append(button(label,()=>openDiscussion(path,item,alert)))
             }
         }
-        const cover=block(card,'cover')
-        card.append(noteProse(item.text))
+        const visible=()=>epoch===generation && selected && path===materialsPath() && detail.contains(card)
+        if(item.has_image)card.append(picture(path,item,null,visible))
+        card.append(noteProse(item.text,item.images,entry=>picture(path,item,entry,visible)))
         if(item.tags?.length)card.append(el('p',item.tags.map(t=>'#'+t).join('   '),'note-tags'))
         for(const secret of item.secrets||[]){
             const box=block(card,'note-secret')
@@ -507,22 +509,6 @@ async function materials(page,data) {
         if(item.kind==='knowledge' && effectiveRole()!=='viewer'){
             actions.append(button('Note from knowledge',()=>materialForm(data,undefined,undefined,
                 {title:item.title,text:item.text})))
-        }
-        if(item.has_image) {
-            const image=el('img')
-            image.alt=item.title
-            image.style.maxWidth='100%'
-            const load=async()=>{
-                const png=await request(path+'/'+item.id+'/image?base='+item.version)
-                if(epoch!==generation || path!==materialsPath() || !detail.contains(card))return
-                image.src='data:image/png;base64,'+png
-                if(!document.fullscreenEnabled){cover.replaceChildren(image);return}
-                const zoom=button('',()=>document.fullscreenElement ? document.exitFullscreen() : cover.requestFullscreen())
-                zoom.setAttribute('aria-label','Enlarge '+item.title)
-                zoom.append(image)
-                cover.replaceChildren(zoom)
-            }
-            load().catch(()=>cover.replaceChildren(button('Retry image',load)))
         }
         if(item.session)actions.append(button('Source · '+item.time,async()=>{
             selected=catalog.sessions.find(s=>s.id===item.session||s.id===data.campaign_id+'/'+item.session) || selected
@@ -748,35 +734,68 @@ function openDiscussion(path,item,target){
 async function materialForm(data,item,line,copy){
     const path=materialsPath()
     if(data.campaign_id!==selected.campaign_id)return
+    const account=accountNumber, previous=$('draft').onsubmit, wasOpen=$('popup').open
     const [members,entries]=await Promise.all([request(root()+'/members?campaign_id='+data.campaign_id), request(path)])
-    if(!selected || path!==materialsPath())return
+    if(account!==accountNumber || !selected || path!==materialsPath() ||
+        previous!==$('draft').onsubmit || wasOpen!==$('popup').open)return
+    if(item && !entries.some(entry=>entry.id===item.id && entry.author===workspace.user_id && entry.version===item.version))
+        throw Error('This entry changed. Reload the Notebook.')
     const add=modal(item?'Edit material':'New material','Save material',async()=>{
         const selectedIds=[...people.querySelectorAll('input:checked')].map(box=>box.value)
         const quote=source.value
         const recipients=audience.value==='selected'?selectedIds:[]
-        if(audienceChanged(item,audience.value,recipients) &&
-            !confirm('Changing the audience clears all comments and reactions. Continue?'))return false
-        const id=item?.id||uid()
-        const extra=kind.value==='knowledge'?{}:await notebook.value()
-        if(!selected || path!==materialsPath() || materialEditor!==editing)throw Error('Open the entry again.')
-        await request(path+'/'+id,'PUT',{
-            ...extra,title:title.value,text:text.value,kind:kind.value,visibility:audience.value,base:item?.version||0,
+        if(!valid() || editing.saved || editing.stale)throw Error('This entry changed. Copy your draft and reopen it.')
+        if(audience.value==='selected'&&!recipients.length)throw Error('Select at least one member.')
+        const id=item?.id||editing.idForCreate
+        const draft={
+            title:title.value,text:text.value,kind:kind.value,visibility:audience.value,base:item?.version||0,
             recipients,status:status.value,category:kind.value==='knowledge'?category.value:undefined,
             source_version:quote ? (quote===item?.line && item.session!==data.id ? item.source_version : data.version) : undefined,
             session:quote?(quote===item?.line?item.session:data.id):null,line:quote||null
-        })
+        }
+        const revision=editing.revision
+        const extra=kind.value==='knowledge'?{}:await notebook.value()
+        if(!valid() || editing.stale || editing.revision!==revision)throw Error('Check the latest draft and audience before saving.')
+        const changed=audienceChanged(item,draft.visibility,recipients)
+        const cover=extra.png===undefined?item?.has_image:!!extra.png
+        const count=(extra.images?.length||0)+Number(!!cover)
+        if(changed || (draft.visibility!=='private' && (!item || extra.png || extra.images?.some(i=>i.png)))){
+            const target=recipients.length?[...people.querySelectorAll('input:checked')].map(b=>b.parentNode.textContent).join(', '):audience.selectedOptions[0].text
+            const warning=['Save for '+target+'?']
+            if(count)warning.push('Every reader can see all attached images ('+count+'), including images without markers.')
+            if(changed)warning.push('Changing the audience clears all comments and reactions.')
+            if(!confirm(warning.join('\n\n')))return false
+        }
+        const fields=Array.from($('draft').children)
+        for(const field of fields)field.inert=true
+        try{
+            // Never let an older server silently discard the illustrations.
+            await request(path+'/'+id+(extra.images?.length?'/illustrated':''),'PUT',{...draft,...extra})
+        }finally{
+            for(const field of fields)field.inert=false
+        }
+        if(!valid())return false
+        editing.saved=true
         openEntry={path,id}
         tab='Materials'
         await draw()
     })
-    const editing=materialEditor={path,id:item?.id,role:effectiveRole()}
+    const editing=materialEditor={path,id:item?.id,idForCreate:uid(),role:effectiveRole(),revision:0,
+        onRefresh(current){
+            if(!editing.saved && item && current?.version!==item.version){
+                editing.stale=true
+                $('problem').textContent='This entry changed. Copy your draft and reopen it.'
+            }
+        }}
+    const valid=()=>accountNumber===account && selected && path===materialsPath() && materialEditor===editing && $('popup').open && effectiveRole()===editing.role
+    $('draft').oninput=()=>editing.revision++
     const kinds=['note','knowledge']
     if(editor())kinds.push('handout')
     const kind=add('Type',item?.kind||'note','select',kinds)
     kind.disabled=!!item
     const title=add('Title',item?.title??copy?.title)
     const text=add('Text',item?.text??copy?.text,'textarea')
-    const notebook=noteFields(item,text,entries)
+    const notebook=noteFields(item,text,entries,path,valid)
     if(copy)title.parentElement.before(el('p','This is an independent copy. Check its contents before sharing.','muted'))
     title.required=text.required=true
     const statuses=['unverified','theory','statement','contradiction']
@@ -798,6 +817,7 @@ async function materialForm(data,item,line,copy){
     if(effectiveRole()==='gm')choices.push(['GMs','gm'])
     const audience=add('Who can read this?',item?.visibility||'private','select',choices)
     const people=el('fieldset')
+    people.append(el('legend','Selected members'))
     for(const m of members.filter(m=>m.user_id!==workspace.user_id&&(!m.campaign_id||m.campaign_id===data.campaign_id))){
         const label=el('label',m.name)
         const box=el('input')
@@ -1395,10 +1415,192 @@ async function settings(){
 if(token())start().catch(report)
 
 // Build only trusted DOM nodes. User text is never parsed as HTML.
-function noteProse(value){
+// Decode only bounded, static PNGs. Drop metadata before both display and
+// upload, preserving transparency and the original compressed image data.
+function cleanPng(bytes){
+    const invalid=()=>{throw Error('Choose a valid static PNG up to 2048 × 2048 and 512 KiB.')}
+    if(bytes.length<45 || bytes.length>524288 ||
+        ![137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n))invalid()
+    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
+    const clean=new Uint8Array(bytes.length)
+    clean.set(bytes.subarray(0,8))
+    let used=8,data=false
+    for(let i=8;i+12<=bytes.length;){
+        const size=view.getUint32(i), end=i+12+size
+        const type=String.fromCharCode(...bytes.subarray(i+4,i+8))
+        if(end>bytes.length || (i===8)!==(type==='IHDR'))invalid()
+        if(type==='IHDR' && (size!==13 ||
+            [view.getUint32(16),view.getUint32(20)].some(n=>n<1||n>2048)))invalid()
+        if(type==='IDAT')data=true
+        if(['IHDR','PLTE','tRNS','IDAT','IEND'].includes(type)){
+            clean.set(bytes.subarray(i,end),used)
+            used+=end-i
+        } else if(['acTL','fcTL','fdAT'].includes(type)||!/^[a-z][a-zA-Z]{3}$/.test(type))invalid()
+        if(type==='IEND'){
+            if(!data || size || end!==bytes.length)invalid()
+            return clean.subarray(0,used)
+        }
+        i=end
+    }
+    invalid()
+}
+
+async function notebookPng(value){
+    let bytes
+    if(typeof value==='string'){
+        if(value.length>699052)throw Error('Image exceeds 512 KiB.')
+        bytes=Uint8Array.from(atob(value),c=>c.charCodeAt(0))
+    } else {
+        if(!(value instanceof File)||!value.size||value.size>524288)throw Error('Choose a PNG up to 512 KiB.')
+        bytes=new Uint8Array(await value.arrayBuffer())
+    }
+    bytes=cleanPng(bytes)
+    let raw=''
+    for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
+    const png=btoa(raw), image=el('img')
+    image.src='data:image/png;base64,'+png
+    try{await image.decode()}catch{throw Error('This PNG could not be decoded.')}
+    return {image,png}
+}
+
+function picture(path,item,illustration,valid,file){
+    const alt=illustration?.alt || item?.title || 'Cover'
+    const figure=el('figure',null,'cover')
+    const load=async()=>{
+        if(!valid())return
+        figure.replaceChildren(el('small','Loading · '+alt))
+        try {
+            if(illustration && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(illustration.id))throw Error('Invalid illustration ID.')
+            const route=illustration?'images/'+encodeURIComponent(illustration.id):'image'
+            const value=file||await request(path+'/'+item.id+'/'+route+'?base='+item.version)
+            if(!valid())return
+            const {image}=await notebookPng(value)
+            if(!valid())return
+            image.alt=alt
+            if(!document.fullscreenEnabled){figure.replaceChildren(image);return}
+            const zoom=button('',()=>document.fullscreenElement ? document.exitFullscreen() : figure.requestFullscreen())
+            zoom.setAttribute('aria-label','Enlarge '+alt)
+            zoom.append(image)
+            figure.replaceChildren(zoom)
+        }catch{
+            if(valid())figure.replaceChildren(el('small','Image unavailable · '+alt),button('Retry image',load))
+        }
+    }
+    load()
+    return figure
+}
+
+const imageMarker=id=>'![[image:'+id+']]'
+function illustrationLabel(value){
+    if(!value.trim() || /[\x00-\x1f\x7f-\x9f]/.test(value) || new TextEncoder().encode(value).length>240)
+        throw Error('Describe each illustration in 1–240 UTF-8 bytes without control characters.')
+    return value.trim()
+}
+
+function illustrationEditor(panel,text,item,path,valid){
+    const gallery=el('fieldset',null,'illustrations')
+    panel.append(gallery)
+    gallery.append(el('legend','Illustrations'),el('small',
+        'Up to four static PNGs, each 2048 × 2048 and 512 KiB maximum. Every reader sees every image, even without a marker. Keep private images in a separate restricted note.'))
+    const list=block(gallery,'image-list')
+    const add=button('Add illustration',()=>append())
+    gallery.append(add)
+    const rows=[]
+    function order(){
+        add.disabled=rows.length>=4
+        rows.forEach(({group,legend,up,down},index)=>{
+            legend.textContent='Illustration '+(index+1)
+            up.disabled=index===0
+            down.disabled=index===rows.length-1
+            list.append(group)
+        })
+    }
+    function append(existing){
+        if(rows.length>=4)return
+        const id=existing?.id||uid(), group=el('fieldset')
+        const legend=el('legend')
+        const alt=el('input'), file=el('input')
+        alt.required=true
+        alt.value=existing?.alt||''
+        file.type='file'
+        file.accept='image/png'
+        file.required=!existing
+        const description=el('label','Alternative text')
+        const upload=el('label',existing?'Replace PNG (optional)':'Choose PNG')
+        description.append(alt)
+        upload.append(file)
+        const current=()=>valid() && rows.includes(row)
+        const thumb=block(group,'image-thumb')
+        const show=()=>{
+            const chosen=file.files[0]
+            thumb.replaceChildren()
+            if(chosen || existing)thumb.append(picture(path,item,{id,alt:alt.value||'Illustration'},()=>current()&&file.files[0]===chosen,chosen))
+        }
+        file.onchange=show
+        const marker=imageMarker(id)
+        const place=button('Insert at cursor',()=>{
+            const lines=text.value.split('\n')
+            const existing=lines.findIndex(line=>line.trim()===marker)
+            if(existing>=0){
+                const start=lines.slice(0,existing).reduce((n,line)=>n+line.length+1,0)
+                text.setSelectionRange(start,start+lines[existing].length)
+            }else{
+                const a=text.selectionStart
+                text.setRangeText((a&&text.value[a-1]!=='\n'?'\n':'')+marker+'\n',a,a,'end')
+                text.dispatchEvent(new Event('input',{bubbles:true}))
+            }
+            text.focus()
+        })
+        const move=offset=>{
+            const index=rows.indexOf(row), target=index+offset
+            if(index<0||target<0||target>=rows.length)return
+            rows.splice(index,1)
+            rows.splice(target,0,row)
+            text.dispatchEvent(new Event('input',{bubbles:true}))
+            order()
+            alt.focus()
+        }
+        const up=button('Move up',()=>move(-1)),down=button('Move down',()=>move(1))
+        const remove=button('Remove',()=>{
+            if(!current())return
+            rows.splice(rows.indexOf(row),1)
+            group.remove()
+            text.value=text.value.split('\n').filter(line=>line.trim()!==marker).join('\n')
+            text.dispatchEvent(new Event('input',{bubbles:true}))
+            order()
+            add.focus()
+        })
+        const row={group,legend,alt,file,id,up,down}
+        rows.push(row)
+        group.prepend(legend)
+        group.append(description,upload)
+        block(group,'actions').append(place,up,down,remove)
+        order()
+        if(existing)show()
+        else {
+            text.dispatchEvent(new Event('input',{bubbles:true}))
+            file.focus()
+        }
+    }
+    for(const entry of item?.images||[])append(entry)
+    return {
+        snapshot:()=>rows.map(({id,alt,file})=>({id,alt:alt.value,file:file.files[0]})),
+        setPreview:active=>{gallery.hidden=active}
+    }
+}
+
+function noteProse(value,illustrations=[],render){
+    const remaining=new Map(illustrations.map(entry=>[imageMarker(entry.id),entry]))
     const prose=el('div',null,'note-prose')
     let list
     for(const line of value.split('\n')){
+        const illustration=remaining.get(line.trim())
+        if(illustration){
+            list=null
+            prose.append(render(illustration))
+            remaining.delete(line.trim())
+            continue
+        }
         const [,prefix='',body]=line.match(/^(#{1,3} |> |- )?(.*)$/s)
         if(prefix!=='- ') list=null
         if(prefix==='- '&&!list){list=el('ul');prose.append(list)}
@@ -1411,10 +1613,11 @@ function noteProse(value){
         const container=list||prose
         container.append(paragraph)
     }
+    for(const entry of remaining.values())prose.append(render(entry))
     return prose
 }
 
-function noteFields(item,text,entries){
+function noteFields(item,text,entries,path,valid){
     const panel=el('section',null,'note-fields')
     const bar=el('div',null,'actions')
     text.parentElement.before(bar)
@@ -1434,7 +1637,17 @@ function noteFields(item,text,entries){
     text.parentElement.after(preview)
     const toggle=button('Preview',()=>{
         text.hidden=!text.hidden
-        preview.replaceChildren(...(text.hidden?[noteProse(text.value)]:[]))
+        gallery.setPreview(text.hidden)
+        preview.replaceChildren()
+        if(text.hidden){
+            const active=()=>valid() && text.hidden
+            const file=image.files[0]
+            if(file || (item?.has_image && !remove.checked))preview.append(picture(path,item,null,active,file))
+            preview.append(noteProse(text.value,gallery.snapshot(),entry=>{
+                if(!entry.file && !item?.images?.some(i=>i.id===entry.id))return el('small','Choose a PNG to preview this illustration.')
+                return picture(path,item,entry,active,entry.file)
+            }))
+        }
         toggle.textContent=text.hidden?'Edit':'Preview'
         for(const tool of bar.children)if(tool!==toggle)tool.disabled=text.hidden
     })
@@ -1447,12 +1660,13 @@ function noteFields(item,text,entries){
     }
     const tags=field('Tags, separated by commas',el('input'))
     tags.value=(item?.tags||[]).join(', ')
-    const image=field('PNG image · up to 2048 × 2048 and 512 KiB',el('input'))
+    const image=field('Cover PNG · up to 2048 × 2048 and 512 KiB',el('input'))
     image.type='file'
     image.accept='image/png'
     const remove=el('input')
     remove.type='checkbox'
     if(item?.has_image)field('Remove current image',remove)
+    const gallery=illustrationEditor(panel,text,item,path,valid)
     const related=new Set(item?.related||[])
     const picker=el('details')
     picker.append(el('summary','Related entries'))
@@ -1485,19 +1699,22 @@ function noteFields(item,text,entries){
     }
     return {panel,async value(){
         const file=image.files[0]
-        let png=remove.checked?'':undefined
-        if(file){
-            if(file.size>512*1024 || !file.size)throw Error('Choose a PNG up to 512 KiB.')
-            const bytes=new Uint8Array(await file.arrayBuffer())
-            let raw=''
-            for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
-            png=btoa(raw)
-        }
-        return {
+        const fields={
             tags:[...new Set(tags.value.split(',').map(t=>t.trim()).filter(Boolean))],
-            related:[...related],png,
-            secrets:gm?Array.from(blocks,([id,input])=>({id,text:input.value})):undefined
+            related:[...related],png:remove.checked?'':undefined,
+            secrets:gm?Array.from(blocks,([id,input])=>({id,text:input.value})):undefined,
+            images:[]
         }
+        if(file && remove.checked)throw Error('Either replace the cover or remove it.')
+        const illustrations=gallery.snapshot()
+        if(file)fields.png=(await notebookPng(file)).png
+        for(const entry of illustrations){
+            if(!entry.file && !item?.images?.some(i=>i.id===entry.id))throw Error('Choose a PNG for each new illustration.')
+            const alt=illustrationLabel(entry.alt)
+            const png=entry.file?(await notebookPng(entry.file)).png:undefined
+            fields.images.push({id:entry.id,alt,png})
+        }
+        return fields
     }}
 }
 

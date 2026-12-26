@@ -54,7 +54,7 @@ To return, request a new invitation for that campaign and choose **Join workspac
 
 ## Write in the desktop app
 
-Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Notes and handouts can include a cover and four inline PNGs. Each must be static, up to 2048 × 2048 pixels and 512 KiB after processing. The desktop strips image metadata and file names. Browser uploads send the original PNG bytes, so remove any private metadata before uploading. Check what is visible in the picture itself before sharing.
+Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Notes and handouts can include a cover and four inline PNGs. Each must be static, up to 2048 × 2048 pixels and 512 KiB after processing. The desktop strips image metadata and file names. The browser also strips metadata from new PNG uploads. Check what is visible in the picture itself before sharing.
 
 - **Save** keeps the material private in this campaign on this computer. Local drafts are saved as you type. Choose **Keep draft** to set one aside, then **Resume draft** to finish it. **Discard draft** leaves any earlier saved version intact.
 - **Link sources** lets you cite a transcript line or connect local notes, Knowledge, highlights and reference sections. **View in transcript** opens the original line if it is still available.
@@ -133,12 +133,21 @@ These alerts appear inside the browser notebook. No emails or device notificatio
 Open a session and select **Notebook**. Search across titles, text, tags, type, visibility and status for the entire campaign. Choose **New material** or use **Add note** beside a transcript entry to preselect its source.
 
 - **Note** records a reminder or observation. **Only me** is the default, including for players in a workspace owned by someone else.
-- **Handout** distributes text to the chosen audience. Use **Selected members** to share a clue with a single player or **Campaign members** for the whole party. The browser displays a shared PNG above the text. Select the image to enlarge it. Editing the text preserves the image.
+- **Handout** distributes text to the chosen audience. Use **Selected members** to share a clue with a single player or **Campaign members** for the whole party. The browser displays a cover above the text and [illustrations](#illustrate-a-note-or-handout) in the body. Select an image to enlarge it when fullscreen is available. Editing the text preserves the images.
 - **Knowledge** can stand alone. If you cite a transcript, the server records the session, revision, entry ID and timestamp. If the source changes while you are writing, reload and check the new version before saving. Use **Source** to return to that line. The link can become unavailable if the line or session is removed.
 
 Mark a claim as unverified, a theory, a character statement or a contradiction. Authors with editing permission can explicitly mark their own claims confirmed. For example, record a sailor's claim about a missing ferry as a statement. A player can write a theory about it without changing the original. The server makes no automatic judgements about truth. These materials live on the server independently of Obsidian.
 
 Only the author can edit or remove their material. Changing the audience changes who can read it next. The original transcript is still visible to everyone with access to that campaign. Use private materials for secrets and keep secrets out of session text, highlights and audio.
+
+### Illustrate a note or handout
+
+1. In the server browser, open **New material** or **Edit**. Choose a **Cover PNG** if you want a picture at the top.
+2. Choose **Add illustration** for up to four more pictures. Use static PNGs up to 512 KiB and 2048 × 2048 pixels each. Write **Alternative text** describing what matters in the picture, up to 240 UTF-8 bytes. The notebook search includes these descriptions.
+3. Place the cursor in **Text** and choose **Insert at cursor** for the illustration. Its `![[image:<uuid>]]` marker must occupy its own line. Move the marker to change its position. Unplaced pictures appear below the text in the order set by **Move up** and **Move down**.
+4. Check **Preview**. Return to **Edit** to replace an image or choose **Remove** to detach it. Select the audience and choose **Save material**. On an older server that cannot save illustrations, the editor keeps the draft open.
+
+**Every reader can see every attached image and its description.** Deleting a marker or putting it in a secret block does not restrict the picture. Keep a private map in a separate restricted note. Changing the audience clears discussion and cannot recall a picture someone already saved.
 
 ## Edit together
 
