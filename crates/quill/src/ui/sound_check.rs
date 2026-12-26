@@ -1,6 +1,7 @@
 //! Passive setup checks and an explicitly requested disposable microphone test.
 //! During a session this panel reads the recorder's meters only.
 mod comparison;
+mod live;
 use super::*;
 use crate::media::sound_check::{self as audio, Audition, Meters, Progress};
 
@@ -27,6 +28,7 @@ pub(super) struct Panel {
     checks: Option<Checks>,
     meters: Arc<Meters>,
     levels: [Option<f32>; 2],
+    live: live::Readings,
     rings: Option<(String, bool)>,
     testing: Option<Arc<Progress>>,
     sample: Option<Audition>,
@@ -152,10 +154,24 @@ impl Desktop {
                             }
                             return true;
                         }
-                        let levels = p.meters.read();
-                        let voiced = p.meters.read_gate();
-                        let changed =
-                            levels != p.levels || current != p.rings || voiced != p.voiced;
+                        let mut levels = p.meters.read();
+                        let mut voiced = p.meters.read_gate();
+                        let changed = if let Some(live) = &v.live {
+                            if live.control.paused {
+                                levels = [None; 2];
+                                voiced = [false; 2];
+                                p.live = Default::default();
+                                false
+                            } else {
+                                p.live.observe(levels, Instant::now())
+                            }
+                        } else {
+                            false
+                        };
+                        let changed = changed
+                            || levels != p.levels
+                            || current != p.rings
+                            || voiced != p.voiced;
                         p.voiced = voiced;
                         p.rings = current;
                         p.levels = levels;
@@ -264,25 +280,11 @@ impl Desktop {
             if live.control.paused {
                 return form.child(tr("Paused"));
             }
-            let live_meter = |name, index: usize| {
-                let active = if p.levels[index].is_none() {
-                    "—"
-                } else if p.voiced[index] {
-                    tr("Voice detected")
-                } else {
-                    tr("Quiet")
-                };
-                div()
-                    .flex()
-                    .gap_2()
-                    .items_center()
-                    .child(meter(name, p.levels[index]).flex_1())
-                    .child(label(active).w(px(140.)).whitespace_normal())
-            };
-            form = form.child(live_meter(tr("Microphone"), 0));
+            form = form.child(p.live_meter(tr("Microphone"), 0));
             if !live.control.solo {
-                form = form.child(live_meter("Discord", 1)).child(ring_status(p));
+                form = form.child(p.live_meter("Discord", 1)).child(ring_status(p));
             }
+            form = form.child(p.reset_peaks_button(cx));
             return form;
         }
         let input = self.audio_settings().input_device.as_ref().map_or_else(
@@ -573,13 +575,17 @@ fn row(name: &'static str, text: impl Into<SharedString>, warning: bool) -> Div 
         )
 }
 
-fn meter(name: &'static str, level: Option<f32>) -> Div {
-    let db = level.map(|p| 20. * p.log10());
-    let text = match db {
+fn level_text(level: Option<f32>) -> String {
+    match level.map(|p| 20. * p.log10()) {
         None => "—".into(),
         Some(db) if !db.is_finite() => "−∞ dBFS".into(),
         Some(db) => format!("{db:.1} dBFS"),
-    };
+    }
+}
+
+fn meter(name: &'static str, level: Option<f32>) -> Div {
+    let db = level.map(|p| 20. * p.log10());
+    let text = level_text(level);
     div()
         .flex()
         .gap_2()
