@@ -47,3 +47,15 @@ python3 deployment/host_metrics.py --collector /srv/pwq-monitor volumes \
 The script reads filesystem statistics without walking the contents. It returns a nonzero exit code and reports `pwq_volume_up 0` when a directory is missing, inaccessible or a symlink. A missing mount can expose an ordinary directory on the parent filesystem. Check mount identity separately before relying on the readings.
 
 The rules warn below 10% available space or file slots, when a check is missing or stale, and when a target cannot be measured or is mounted read-only. Adjust thresholds for recording size and delivery time. Multiple paths can share the same filesystem. Never add their capacities together. For S3 and hosted databases, monitor capacity, retention and quotas with the storage provider directly.
+
+## Alert on missed or failed backups
+
+For [private filesystem backups](deploy.md#automate-an-offline-filesystem-backup), enable `pwq_backups: "true"` on the appropriate `pwq-host` target. You can omit `pwq_volumes` when the backup host does no volume checks. Use one trusted snapshot schedule per collector directory. Run the following in place of the separate verification command after a completed backup. Keep the collector directory outside the snapshot.
+
+```sh
+python3 deployment/host_metrics.py --collector /srv/pwq-monitor backup "$snapshot"
+```
+
+This performs the complete offline verification, including every file checksum and the dump catalogue, and also checks that the recorded creation time is valid. It writes only the outcome and Unix timestamps to `pwq-backup.prom`. A nonzero exit requires investigation. Monitor scheduler errors independently in case the collector directory becomes unwritable.
+
+The rules flag an unavailable host collector, a missing or failed verification, or a snapshot older than 26 hours. Adjust the age for your schedule. Rechecking an old snapshot updates the check time but preserves its age. A successful check establishes consistency with the supplied manifest. Protect that manifest independently and [rehearse restoration](deploy.md#rehearse-recovery) on an isolated host. Use separate checks for S3 snapshots.

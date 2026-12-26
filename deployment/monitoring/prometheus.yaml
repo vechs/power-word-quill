@@ -23,6 +23,7 @@ scrape_configs:
   #         installation: example
   #         region: local
   #         pwq_volumes: "true"
+  #         pwq_backups: "true"
   #   metric_relabel_configs:
   #     - source_labels: [__name__]
   #       regex: "pwq_.*"

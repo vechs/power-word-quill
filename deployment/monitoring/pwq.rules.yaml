@@ -94,3 +94,20 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Check free bytes and file slots on this host, including temporary and retained files.
+      - alert: PWQBackupUnverified
+        expr: |
+          up{job="pwq-host",pwq_backups="true"} == 0
+          or (up{job="pwq-host",pwq_backups="true"}
+              unless pwq_backup_verified{job="pwq-host"} == 1)
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Check host monitoring and verify a trusted offline snapshot before relying on it.
+      - alert: PWQBackupStale
+        expr: |
+          time() - pwq_backup_created_timestamp_seconds{job="pwq-host"} > 93600
+          or time() - pwq_backup_created_timestamp_seconds{job="pwq-host"} < 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Check the nightly snapshot schedule and clocks. Re-verifying an old backup does not refresh it.

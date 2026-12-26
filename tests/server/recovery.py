@@ -1,4 +1,5 @@
 """Exercise a private, offline PostgreSQL dump and media recovery on synthetic data."""
+import datetime as dt
 import json
 from pathlib import Path
 import shutil
@@ -77,6 +78,35 @@ def exercise(env):
     assert backup.stat().st_mode & 0o077 == 0
     tool("create", "--media", media, backup, success=False)
     tool("verify", backup)
+
+    # Offline host monitoring must reflect creation time and failure without
+    # exposing directory names, file names, workspace or upload identifiers.
+    collector = root / "collector"
+    collector.mkdir()
+
+    def sample(success):
+        result = subprocess.run([sys.executable, "deployment/host_metrics.py",
+                                 "--collector", collector, "backup", backup],
+                                capture_output=True, text=True, env=process, timeout=15)
+        assert success == (result.returncode == 0)
+        output = (collector / "pwq-backup.prom").read_text()
+        for secret in (str(root), first, second, token, env["PWQ_ADMIN_PASSWORD"]):
+            assert secret not in result.stderr + result.stdout + output
+        assert f"pwq_backup_verified {int(success)}" in output.splitlines()
+        if not success:
+            assert "pwq_backup_created_timestamp_seconds" not in output
+        return output
+
+    manifest = backup / "manifest.json"
+    original_record = manifest.read_text()
+    record = json.loads(original_record)
+    created = int(dt.datetime.fromisoformat(record["created"]).timestamp())
+    assert f"pwq_backup_created_timestamp_seconds {created}" in sample(True).splitlines()
+    for stamp in ["2099-09-30T00:00:00+00:00", "not-a-date", None]:
+        manifest.write_text(json.dumps({**record, "created": stamp}))
+        sample(False)
+    manifest.write_text(original_record)
+    sample(True)
 
     # Isolated restore. No drop, clean or overwrite options.
     subprocess.run(["createdb", "recovered"], check=True, env=process)
@@ -159,6 +189,7 @@ def exercise(env):
     tool("verify", backup)
     damaged = next((backup / "audio" / first).iterdir())
     damaged.write_bytes(b"damaged")
+    sample(False)
     tool("verify", backup, success=False)
     damaged.unlink()
     tool("verify", backup, success=False)

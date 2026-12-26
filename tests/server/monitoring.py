@@ -107,6 +107,15 @@ def test_rules():
               series("pwq_volume_files", "100x20", **backups),
               series("pwq_volume_files_available", zero, **backups)],
              {"PWQVolumePressure": [media, backups]})
+    backup = dict(job="pwq-host", instance="localhost:9100", pwq_backups="true")
+    schedule = [series("up", one, **base), series("up", one, **backup)]
+    for additional in [[], [series("pwq_backup_verified", zero, **backup)]]:
+        scenario([*schedule, *additional], {"PWQBackupUnverified": [backup]})
+    schedule.append(series("pwq_backup_verified", one, **backup))
+    scenario([*schedule, series("pwq_backup_created_timestamp_seconds", zero, **backup)], {})
+    scenario([*schedule, series("pwq_backup_created_timestamp_seconds", "-100000x20", **backup),
+              series("pwq_backup_checked_timestamp_seconds", "0+30x20", **backup)],
+             {"PWQBackupStale": [backup]})
     assert tested == rules.keys()
     with tempfile.TemporaryDirectory() as temp:
         fixture = Path(temp) / "rules.test.yaml"

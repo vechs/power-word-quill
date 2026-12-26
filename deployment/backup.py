@@ -67,7 +67,7 @@ def inventory(directory):
     return files
 
 
-def verify(directory):
+def verified_manifest(directory):
     require(stat.S_ISDIR(directory.lstat().st_mode), "Expected a backup directory.")
     require({p.name for p in directory.iterdir()} == {"manifest.json", "audio", "database.dump"},
             "Unexpected or incomplete backup contents.")
@@ -79,7 +79,11 @@ def verify(directory):
     require(record.get("files") == inventory(directory), "Backup checksum or inventory mismatch.")
     subprocess.run(["pg_restore", "--list", directory / "database.dump"],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return len(record["files"]) - 1
+    return record
+
+
+def verify(directory):
+    return len(verified_manifest(directory)["files"]) - 1
 
 
 def create(directory, media):

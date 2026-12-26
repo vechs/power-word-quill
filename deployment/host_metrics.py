@@ -2,9 +2,11 @@
 """Publish bounded PWQ host checks for a private node_exporter textfile collector."""
 
 import argparse
+import datetime as dt
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -80,6 +82,30 @@ def collect_volumes(args):
     return success
 
 
+def collect_backup(args):
+    from backup import verified_manifest
+
+    # Read metadata from the same manifest used to verify the snapshot. A new
+    # run against an old snapshot must not advance its creation timestamp.
+    created_at = None
+    try:
+        manifest = verified_manifest(args.snapshot)
+        stamp = dt.datetime.fromisoformat(manifest["created"])
+        if stamp.tzinfo is not None and 0 < stamp.timestamp() <= time.time():
+            created_at = int(stamp.timestamp())
+    except (KeyError, OSError, OverflowError, TypeError, ValueError, subprocess.CalledProcessError):
+        pass
+    metrics = {
+        "pwq_backup_checked_timestamp_seconds": ("Most recent verification in Unix seconds.", [("", int(time.time()))]),
+        "pwq_backup_verified": ("Latest private snapshot passed offline verification.", [("", int(created_at is not None))]),
+    }
+    if created_at is not None:
+        metrics["pwq_backup_created_timestamp_seconds"] = (
+            "Creation of the verified snapshot in Unix seconds.", [("", created_at)])
+    publish(args.collector, "pwq-backup.prom", metrics)
+    return created_at is not None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector", type=Path, required=True, help="Existing private textfile directory")
@@ -87,7 +113,15 @@ def main():
     volumes = commands.add_parser("volumes", help="Read filesystem capacity without inspecting contents")
     for kind in ("media", "database", "backups"):
         volumes.add_argument("--" + kind, type=Path, metavar="DIRECTORY")
+    backup = commands.add_parser("backup", help="Verify a trusted offline filesystem backup")
+    backup.add_argument("snapshot", type=Path, help="Backup directory created by deployment/backup.py")
     args = parser.parse_args()
+    if args.command == "backup":
+        if args.collector.resolve().is_relative_to(args.snapshot.resolve()):
+            parser.error("Keep the collector directory outside the private backup")
+        if not collect_backup(args):
+            sys.exit("Backup verification failed. Check the private snapshot, creation time and pg_restore.")
+        return
     if not (args.media or args.database or args.backups):
         parser.error("Choose at least one volume")
     if not collect_volumes(args):
