@@ -267,3 +267,260 @@ impl Desktop {
         .detach();
     }
 }
+
+use store::exports::reviewed::{Audience, Scope, Snapshot};
+
+pub(super) struct Preview {
+    id: Uuid,
+    scope: Arc<Scope>,
+    original: Arc<Snapshot>,
+    edits: Vec<String>,
+    page: usize,
+    draft: Field,
+    saving: bool,
+}
+
+impl Preview {
+    fn capture(&mut self, cx: &Context<Desktop>) {
+        self.edits[self.page] = self.draft.read(cx).as_str().to_owned();
+    }
+    fn next(&mut self, forward: bool, cx: &mut Context<Desktop>) {
+        self.capture(cx);
+        self.page = if forward {
+            (self.page + 1).min(self.edits.len() - 1)
+        } else {
+            self.page.saturating_sub(1)
+        };
+        self.draft = field(self.edits[self.page].clone(), cx);
+        cx.notify();
+    }
+
+    pub(super) fn dialog(&self, cx: &Context<Desktop>) -> (String, Div, Option<Stateful<Div>>) {
+        let scope = if self.scope.selection.is_some() {
+            tr("Selected entries")
+        } else {
+            tr("Entire session")
+        };
+        let policy = if self.scope.audience == Audience::Public {
+            tr("Speaker labels are numbered. Check the dialogue for names and secrets.")
+        } else {
+            tr("Speaker and actor names are included. Check the dialogue for secrets.")
+        };
+        let heading = format!(
+            "{}  ·  {} / {}",
+            self.scope.audience.label(),
+            self.page + 1,
+            self.edits.len()
+        );
+        let editor = div()
+            .id("export-copy-editor")
+            .bg(color(BACKGROUND))
+            .border_1()
+            .border_color(color(BORDER))
+            .rounded_md()
+            .p_2();
+        let editor = if self.saving {
+            editor.child(tr("Loading…"))
+        } else {
+            editor.child(field_view(&self.draft, tr("Preview"), true, false))
+        };
+        let notice = tr("Edit this copy only. Search filters do not apply. No audio, history, notes or events.");
+        let form = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(label(format!("{scope} · {}", self.original.ids.len())))
+            .child(div().whitespace_normal().child(policy))
+            .child(label(notice).whitespace_normal())
+            .child(editor)
+            .when(self.page > 0 && !self.saving, |d| {
+                let previous = tool_button("copy-previous", "previous.svg", tr("Previous"))
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        if let Some(Dialog::ShareCopy(p)) = &mut v.dialog {
+                            p.next(false, cx);
+                        }
+                    }));
+                d.child(div().flex().child(previous))
+            });
+        let action = if self.saving {
+            None
+        } else if self.page + 1 < self.edits.len() {
+            Some(
+                button("copy-next", tr("Next")).on_click(cx.listener(|v, _, _, cx| {
+                    if let Some(Dialog::ShareCopy(p)) = &mut v.dialog {
+                        p.next(true, cx);
+                    }
+                })),
+            )
+        } else {
+            Some(
+                button("copy-save", tr("Save copy"))
+                    .on_click(cx.listener(|v, _, _, cx| v.save_reviewed_copy(cx))),
+            )
+        };
+        (heading, form, action)
+    }
+}
+
+impl Desktop {
+    fn copy_ready(&self) -> bool {
+        self.live.is_none() && self.feeds_idle() && !self.merging && !self.importing_zip
+    }
+    fn copy_matches(&self, scope: &Scope) -> bool {
+        self.active == Some(scope.campaign)
+            && self.session == scope.session
+            && self
+                .library()
+                .is_some_and(|l| l.folder == scope.library.folder)
+    }
+    pub(super) fn review_copy(&mut self, audience: Audience, cx: &mut Context<Self>) {
+        self.menu = None;
+        if !self.copy_ready() {
+            self.inform(
+                tr("Finish recording and saving before sharing a session."),
+                cx,
+            );
+            return;
+        }
+        let (Some(campaign), Some(library)) = (self.active, self.library()) else {
+            return;
+        };
+        let selection = self
+            .selection
+            .active()
+            .then(|| self.selection.ids().clone());
+        if selection.as_ref().is_some_and(BTreeSet::is_empty)
+            || (selection.is_none() && self.session.is_none())
+        {
+            self.inform(
+                tr("Select one or more transcript entries with Shift-click first."),
+                cx,
+            );
+            return;
+        }
+        let scope = Arc::new(Scope {
+            campaign,
+            library,
+            session: self.session,
+            selection,
+            audience,
+            speaker_label: tr("Speaker"),
+        });
+        let id = Uuid::new_v4();
+        self.dialog = Some(Dialog::PreparingCopy(id));
+        let read = Arc::clone(&scope);
+        let job = self
+            .runtime
+            .spawn_blocking(move || read.load().map_err(|e| e.to_string()));
+        cx.spawn(async move |this, cx| {
+            let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |app, cx| {
+                if !matches!(app.dialog,Some(Dialog::PreparingCopy(current)) if current==id) {
+                    return;
+                }
+                app.dialog = None;
+                if !app.copy_matches(&scope) || !app.copy_ready() {
+                    cx.notify();
+                    return;
+                }
+                match result {
+                    Ok(data) => {
+                        let draft = field(data.pages[0].clone(), cx);
+                        app.dialog = Some(Dialog::ShareCopy(Box::new(Preview {
+                            id,
+                            scope,
+                            edits: data.pages.clone(),
+                            original: Arc::new(data),
+                            page: 0,
+                            draft,
+                            saving: false,
+                        })));
+                    }
+                    Err(e) => app.error = Some(i18n::diagnostic(&e)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn save_reviewed_copy(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::ShareCopy(p)) = &mut self.dialog else {
+            return;
+        };
+        if p.saving || p.page + 1 != p.edits.len() {
+            return;
+        }
+        p.capture(cx);
+        let text = p
+            .edits
+            .iter()
+            .filter(|s| !s.trim().is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if text.is_empty() {
+            self.error = Some(tr("The copy is empty.").into());
+            cx.notify();
+            return;
+        }
+        p.saving = true;
+        let id = p.id;
+        let scope = Arc::clone(&p.scope);
+        let original = Arc::clone(&p.original);
+        let prompt = cx.prompt_for_new_path(&self.settings.root, Some("Transcript.txt"));
+        cx.spawn(async move |this, cx| {
+            let path = prompt.await;
+            let Ok(Some((runtime, destination))) = this.update(cx, |v, cx| {
+                let valid = v.copy_matches(&scope) && v.copy_ready();
+                let Some(Dialog::ShareCopy(preview)) = &mut v.dialog else {
+                    return None;
+                };
+                if preview.id != id {
+                    return None;
+                }
+                let Ok(Ok(Some(destination))) = path else {
+                    preview.saving = false;
+                    cx.notify();
+                    return None;
+                };
+                if !valid || preview.draft.read(cx).as_str() != preview.edits[preview.page] {
+                    preview.saving = false;
+                    v.error = Some(tr("The transcript changed. Review the copy again.").into());
+                    cx.notify();
+                    return None;
+                }
+                Some((v.runtime.clone(), destination))
+            }) else {
+                return;
+            };
+            let result = runtime
+                .spawn_blocking(move || {
+                    scope
+                        .save(&original, &text, &destination)
+                        .map_err(|e| e.to_string())
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+            let _ = this.update(cx, |v, cx| {
+                if let Some(Dialog::ShareCopy(p)) = &mut v.dialog
+                    && p.id == id
+                {
+                    p.saving = false;
+                    match result {
+                        Ok(()) => {
+                            v.dialog = None;
+                            v.inform(tr("Export finished"), cx);
+                        }
+                        Err(e) => v.error = Some(i18n::diagnostic(&e)),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}

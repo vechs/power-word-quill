@@ -1511,5 +1511,14 @@
   "Revoke Assistant": "Assistent sperren",
   "Allow MCP": "MCP zulassen",
   "Revoke MCP": "MCP sperren",
-  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "Der gewählte Assistentenanbieter oder verbundene MCP-Clients dürfen den gespeicherten Titel, Text, die Kategorie und den Status samt eingefügten Auszügen lesen. Speichern von Änderungen widerruft den Zugriff."
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "Der gewählte Assistentenanbieter oder verbundene MCP-Clients dürfen den gespeicherten Titel, Text, die Kategorie und den Status samt eingefügten Auszügen lesen. Speichern von Änderungen widerruft den Zugriff.",
+  "Player copy (.txt)": "Spielerkopie (.txt)",
+  "Public copy (.txt)": "Öffentliche Kopie (.txt)",
+  "Selected entries": "Ausgewählte Einträge",
+  "Entire session": "Gesamte Sitzung",
+  "Speaker labels are numbered. Check the dialogue for names and secrets.": "Die Sprecher sind nummeriert. Prüfe den Dialog auf Namen und Geheimnisse.",
+  "Speaker and actor names are included. Check the dialogue for secrets.": "Sprecher- und Charakternamen sind enthalten. Prüfe den Dialog auf Geheimnisse.",
+  "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "Nur diese Kopie wird bearbeitet. Suchfilter gelten nicht. Ohne Audio, Verlauf, Notizen oder Ereignisse.",
+  "The transcript changed. Review the copy again.": "Das Transkript hat sich geändert. Prüfe die Kopie erneut.",
+  "The copy is empty.": "Die Kopie ist leer."
 }

@@ -3,6 +3,7 @@
 mod audio;
 mod html;
 mod pdf;
+pub(crate) mod reviewed;
 pub(crate) mod web;
 use super::*;
 use crate::i18n::tr;

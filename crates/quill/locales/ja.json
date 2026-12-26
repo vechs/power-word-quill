@@ -1511,5 +1511,14 @@
   "Revoke Assistant": "アシスタントの許可を取り消す",
   "Allow MCP": "MCP に許可",
   "Revoke MCP": "MCP の許可を取り消す",
-  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "選択中のアシスタントの提供元または接続中の MCP クライアントに、保存済みのタイトル、本文、分類、状態の読み取りを許可します。貼り付けた抜粋も含みます。編集を保存すると許可は取り消されます。"
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "選択中のアシスタントの提供元または接続中の MCP クライアントに、保存済みのタイトル、本文、分類、状態の読み取りを許可します。貼り付けた抜粋も含みます。編集を保存すると許可は取り消されます。",
+  "Player copy (.txt)": "プレイヤー用コピー (.txt)",
+  "Public copy (.txt)": "公開用コピー (.txt)",
+  "Selected entries": "選択した項目",
+  "Entire session": "セッション全体",
+  "Speaker labels are numbered. Check the dialogue for names and secrets.": "話者は番号で表示されます。会話に名前や秘密が含まれていないか確認してください。",
+  "Speaker and actor names are included. Check the dialogue for secrets.": "話者名とキャラクター名が含まれます。会話に秘密が含まれていないか確認してください。",
+  "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "このコピーだけを編集します。検索条件は適用されません。音声、履歴、メモ、イベントは含まれません。",
+  "The transcript changed. Review the copy again.": "文字起こしが変更されました。コピーをもう一度確認してください。",
+  "The copy is empty.": "コピーが空です。"
 }

@@ -149,6 +149,8 @@ enum Menu {
 }
 
 enum Dialog {
+    PreparingCopy(Uuid),
+    ShareCopy(Box<exports::Preview>),
     Room(Box<room::Editor>),
     Obsidian(chapters::Popup),
     Shortcuts(shortcuts::Guide),
@@ -4549,6 +4551,7 @@ impl Desktop {
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
             Dialog::Settings { .. }
+            | Dialog::ShareCopy(_)
             | Dialog::Shortcuts(_)
             | Dialog::Room(_)
             | Dialog::About(_)
@@ -4563,6 +4566,8 @@ impl Desktop {
                 Some(button("start-room", tr("Start transcript"))
                     .on_click(cx.listener(|v, _, window, cx| v.save_room(true, window, cx)))),
             ),
+            Dialog::PreparingCopy(_) => (tr("Preview").into(), div().child(tr("Loading…")), None),
+            Dialog::ShareCopy(preview) => preview.dialog(cx),
             Dialog::About(about) => (tr("About").into(), about.form(cx), None),
             Dialog::Obsidian(popup) => self.obsidian_dialog(popup, cx),
             Dialog::Shortcuts(guide) => (tr("Keyboard shortcuts").into(), self.shortcut_guide(guide,cx), None),

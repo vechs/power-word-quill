@@ -6,7 +6,7 @@ use gpui::{
     uniform_list,
 };
 use quill_core::assistant::PROVIDERS;
-use store::exports::Format;
+use store::exports::{Format, reviewed::Audience};
 
 const ROW_HEIGHT: f32 = 26.;
 const VISIBLE_ROWS: usize = 10;
@@ -110,6 +110,15 @@ fn export_choices(menu: &Menu) -> Vec<Choice> {
             Choice::export(tr("PDF (.pdf)"), Format::Pdf),
             Choice::export(tr("HTML transcript"), Format::Html(false)),
             Choice::export(tr("HTML transcript with audio"), Format::Html(true)),
+            Choice {
+                separator: true,
+                ..Choice::new(Audience::Players.label(), |app, _, cx| {
+                    app.review_copy(Audience::Players, cx)
+                })
+            },
+            Choice::new(Audience::Public.label(), |app, _, cx| {
+                app.review_copy(Audience::Public, cx)
+            }),
         ],
         Menu::ExportSubtitle => vec![
             Choice::export(tr("SRT (.srt)"), Format::Srt),
@@ -1598,7 +1607,17 @@ mod tests {
             (Menu::ExportSubtitle, &[Format::Srt, Format::WebVtt][..]),
         ] {
             let choices = export_choices(&menu);
-            assert_eq!(choices.len(), formats.len());
+            if menu == Menu::ExportFile {
+                assert_eq!(choices.len(), formats.len() + 2);
+                assert!(choices[formats.len()].separator);
+                assert!(
+                    choices[formats.len()..]
+                        .iter()
+                        .all(|c| matches!(c.pick, Pick::Run(_)))
+                );
+            } else {
+                assert_eq!(choices.len(), formats.len());
+            }
             for (choice, expected) in choices.iter().zip(formats) {
                 assert!(matches!(choice.pick, Pick::Export(format) if format == *expected));
             }

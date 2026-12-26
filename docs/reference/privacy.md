@@ -22,7 +22,7 @@ Tell everyone before a sound check or recording. Agree on whether the group want
 
 ## Removing text is different from redacting a recording
 
-Binning an entry or correcting its text preserves published JSONL history and the shared audio. Emptying a whole session from the Bin removes its feed and unneeded files locally. Existing copies, exports, vault files and external readers can retain data. For a limited disclosure, review a Markdown export and share only the passages you intend to share.
+Binning an entry or correcting its text preserves published JSONL history and the shared audio. Emptying a whole session from the Bin removes its feed and unneeded files locally. Existing copies, exports, vault files and external readers can retain data. For limited disclosure, [review a player or public copy](../guide/library.md#review-a-copy-before-sharing) and remove identifying details from the dialogue. ZIP archives retain history and can include recordings.
 
 ## Local speech processing
 

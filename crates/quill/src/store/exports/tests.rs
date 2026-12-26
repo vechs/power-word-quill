@@ -373,3 +373,50 @@ fn measure_browser_preparation() -> StorageResult<()> {
     drop(prepared);
     Ok(())
 }
+
+#[test]
+fn reviewed_copies_only_export_current_visible_speech_and_selected_labels() -> StorageResult<()> {
+    use reviewed::{Audience, Scope};
+    let f = Fixture::new()?;
+    let mut scope = Scope {
+        campaign: f.campaign.id,
+        library: f.library.clone(),
+        session: Some(f.session),
+        selection: None,
+        audience: Audience::Public,
+        speaker_label: "Speaker",
+    };
+    let public = scope.load()?;
+    assert_eq!(public.ids.len(), 3);
+    let text = public.pages.join("\n");
+    assert_eq!(text.matches("Speaker 1: ").count(), 3);
+    for hidden in [
+        "Ferry Night",
+        "Taylor",
+        "Sailor",
+        "Hidden meeting",
+        "Discord",
+        &f.session.to_string(),
+    ] {
+        assert!(!text.contains(hidden));
+    }
+    assert!(text.contains("Café 船旅"));
+    scope.audience = Audience::Players;
+    scope.selection = Some([f.entries[1].id, f.entries[2].id].into_iter().collect());
+    let players = scope.load()?;
+    assert_eq!(players.pages, ["Taylor (Sailor): Café 船旅"]);
+    let dest = f.root.path().join("copy.txt");
+    scope.save(&players, "Reviewed text", &dest)?;
+    assert_eq!(fs::read_to_string(&dest)?, "Reviewed text");
+    assert!(scope.save(&players, "Replaced", &dest).is_err());
+    assert_eq!(fs::read_to_string(&dest)?, "Reviewed text");
+    scope.selection = Some(BTreeSet::new());
+    assert!(scope.load().is_err());
+    scope.selection = None;
+    scope.audience = Audience::Public;
+    let next = f.root.path().join("other.txt");
+    f.library.set_line_bin(&f.entries[2], true)?;
+    assert!(scope.save(&public, &text, &next).is_err());
+    assert!(!next.exists());
+    Ok(())
+}

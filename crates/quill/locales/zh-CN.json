@@ -1511,5 +1511,14 @@
   "Revoke Assistant": "撤销助手访问",
   "Allow MCP": "允许 MCP",
   "Revoke MCP": "撤销 MCP",
-  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "允许所选助手提供商或已连接的 MCP 客户端读取已保存的标题、正文、类别及状态，包括粘贴的摘录。保存修改后会撤销访问权限。"
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "允许所选助手提供商或已连接的 MCP 客户端读取已保存的标题、正文、类别及状态，包括粘贴的摘录。保存修改后会撤销访问权限。",
+  "Player copy (.txt)": "玩家副本 (.txt)",
+  "Public copy (.txt)": "公开副本 (.txt)",
+  "Selected entries": "所选条目",
+  "Entire session": "整个会话",
+  "Speaker labels are numbered. Check the dialogue for names and secrets.": "说话人已编号。请检查对话中的姓名和秘密。",
+  "Speaker and actor names are included. Check the dialogue for secrets.": "包含说话人和角色姓名。请检查对话中是否有秘密。",
+  "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "仅编辑此副本。不应用搜索筛选条件。不包含音频、历史、笔记或事件。",
+  "The transcript changed. Review the copy again.": "转录已更改。请重新检查副本。",
+  "The copy is empty.": "副本为空。"
 }

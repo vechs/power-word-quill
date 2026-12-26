@@ -1511,5 +1511,14 @@
   "Revoke Assistant": "Revoke Assistant",
   "Allow MCP": "Allow MCP",
   "Revoke MCP": "Revoke MCP",
-  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access."
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.",
+  "Player copy (.txt)": "Player copy (.txt)",
+  "Public copy (.txt)": "Public copy (.txt)",
+  "Selected entries": "Selected entries",
+  "Entire session": "Entire session",
+  "Speaker labels are numbered. Check the dialogue for names and secrets.": "Speaker labels are numbered. Check the dialogue for names and secrets.",
+  "Speaker and actor names are included. Check the dialogue for secrets.": "Speaker and actor names are included. Check the dialogue for secrets.",
+  "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "Edit this copy only. Search filters do not apply. No audio, history, notes or events.",
+  "The transcript changed. Review the copy again.": "The transcript changed. Review the copy again.",
+  "The copy is empty.": "The copy is empty."
 }

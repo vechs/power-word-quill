@@ -9,7 +9,7 @@
 
 ## Export transcripts and audio
 
-Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.
+Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Standard transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.
 
 | Choose | What you get |
 | --- | --- |
@@ -30,6 +30,14 @@ Choose a session or **All sessions**. Open **Export** (the up arrow between **�
 - **HTML transcript** and **HTML transcript with audio** create searchable offline pages. Recipients can open the saved file after you close Power Word Quill.
 
 An HTML page with audio contains the complete referenced recordings as embedded MP3s. For long campaigns, export one session at a time to keep the page within browser memory limits.
+
+#### Review a copy before sharing
+
+Choose **Export to File → Player copy (.txt)** to include speaker and actor labels, or **Public copy (.txt)** to replace speaker labels with numbers and omit actor labels. Each public copy starts its own numbering. Both include only the current dialogue. They leave out binned entries, Foundry events, timestamps, IDs, notes, highlights, references, edit history and audio.
+
+1. Finish recording. Choose one session to include its whole transcript, or Shift-click to select specific entries. In **All sessions** a selection is required. Search filters alone do not limit the copy.
+2. Review each page and edit the text directly. **Check for names and secrets in the dialogue itself.** Numbered labels alone cannot anonymise spoken details. Use **Previous** to revisit a page.
+3. Choose **Save copy** on the final page and pick a new filename. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
 
 ### Export to Subtitle
 

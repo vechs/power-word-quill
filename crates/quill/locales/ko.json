@@ -1511,5 +1511,14 @@
   "Revoke Assistant": "어시스턴트 권한 취소",
   "Allow MCP": "MCP 허용",
   "Revoke MCP": "MCP 권한 취소",
-  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "선택한 어시스턴트 제공업체 또는 연결된 MCP 클라이언트가 저장된 제목, 본문, 분류 및 상태를 읽도록 허용합니다. 붙여넣은 인용문도 포함됩니다. 수정 내용을 저장하면 권한이 취소됩니다."
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "선택한 어시스턴트 제공업체 또는 연결된 MCP 클라이언트가 저장된 제목, 본문, 분류 및 상태를 읽도록 허용합니다. 붙여넣은 인용문도 포함됩니다. 수정 내용을 저장하면 권한이 취소됩니다.",
+  "Player copy (.txt)": "플레이어용 사본 (.txt)",
+  "Public copy (.txt)": "공개용 사본 (.txt)",
+  "Selected entries": "선택한 항목",
+  "Entire session": "전체 세션",
+  "Speaker labels are numbered. Check the dialogue for names and secrets.": "화자 이름을 번호로 바꿨습니다. 대화에 이름이나 비밀이 있는지 확인하세요.",
+  "Speaker and actor names are included. Check the dialogue for secrets.": "화자와 캐릭터 이름이 포함됩니다. 대화에 비밀이 있는지 확인하세요.",
+  "Edit this copy only. Search filters do not apply. No audio, history, notes or events.": "이 사본만 편집합니다. 검색 필터가 적용되지 않습니다. 오디오, 기록, 노트, 이벤트는 제외됩니다.",
+  "The transcript changed. Review the copy again.": "녹취록이 변경되었습니다. 사본을 다시 검토하세요.",
+  "The copy is empty.": "사본이 비어 있습니다."
 }
