@@ -2032,5 +2032,6 @@
   "Mask names on page": "隐藏本页姓名",
   "Undo name masks": "恢复姓名",
   "Check names on page": "检查本页姓名",
-  "No matching names on this page. Check the text manually.": "本页没有匹配的姓名。请手动检查文本。"
+  "No matching names on this page. Check the text manually.": "本页没有匹配的姓名。请手动检查文本。",
+  "A legacy mix can include both sources even when a source is off.": "即使关闭某个音源，旧版混音仍可能包含两个音源。"
 }

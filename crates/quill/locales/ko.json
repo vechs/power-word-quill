@@ -2032,5 +2032,6 @@
   "Mask names on page": "페이지에서 이름 가리기",
   "Undo name masks": "이름 가리기 취소",
   "Check names on page": "페이지에서 이름 확인",
-  "No matching names on this page. Check the text manually.": "이 페이지에 일치하는 이름이 없습니다. 내용을 직접 확인하세요."
+  "No matching names on this page. Check the text manually.": "이 페이지에 일치하는 이름이 없습니다. 내용을 직접 확인하세요.",
+  "A legacy mix can include both sources even when a source is off.": "한 소스를 꺼도 이전 형식의 믹스에는 두 소스가 모두 포함될 수 있습니다."
 }

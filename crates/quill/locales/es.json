@@ -2032,5 +2032,6 @@
   "Mask names on page": "Ocultar nombres en esta página",
   "Undo name masks": "Restaurar nombres",
   "Check names on page": "Revisar nombres en esta página",
-  "No matching names on this page. Check the text manually.": "Ningún nombre coincide en esta página. Revisa el texto manualmente."
+  "No matching names on this page. Check the text manually.": "Ningún nombre coincide en esta página. Revisa el texto manualmente.",
+  "A legacy mix can include both sources even when a source is off.": "Una mezcla anterior puede incluir ambas fuentes aunque una esté desactivada."
 }

@@ -32,6 +32,21 @@ impl Draft {
         }
     }
 
+    fn toggle_track(&mut self, key: &str) {
+        let omit = match key {
+            "microphone" => &mut self.policy.omit_microphone,
+            "speaker" => &mut self.policy.omit_speaker,
+            "mixed" => &mut self.policy.omit_mixed,
+            _ => return,
+        };
+        *omit = !*omit;
+        // Never keep a fallback containing a track just turned off. The user
+        // can still explicitly re-enable a mix as a separate choice.
+        if key != "mixed" && *omit {
+            self.policy.omit_mixed = true;
+        }
+    }
+
     fn toggle_audio(&mut self, id: Uuid) {
         if self.recordings
             && self.policy.includes(id)
@@ -41,6 +56,21 @@ impl Draft {
             ids.insert(id);
         }
     }
+}
+
+fn mixed_warning(group: Div, policy: &Scope) -> Div {
+    group.when(
+        policy.track("mixed") && (policy.omit_speaker || policy.omit_microphone),
+        |g| {
+            g.child(
+                label(tr(
+                    "A legacy mix can include both sources even when a source is off.",
+                ))
+                .text_color(color(DANGER))
+                .whitespace_normal(),
+            )
+        },
+    )
 }
 
 fn audio_summary(policy: &Scope) -> String {
@@ -103,6 +133,9 @@ impl Desktop {
         );
         if profile.audio_enabled() {
             group = group.child(label(audio_summary(&profile.scope)).whitespace_normal());
+            if !panel.draft.editing {
+                group = mixed_warning(group, &profile.scope);
+            }
         }
         if panel.current.review.is_some() || panel.client.is_none() {
             return group;
@@ -193,7 +226,11 @@ impl Desktop {
                 }
             }
         }
-        summary
+        if draft.recordings {
+            mixed_warning(summary, &draft.policy)
+        } else {
+            summary
+        }
     }
 
     pub(super) fn scope_form(&self, mut group: Div, cx: &Context<Self>) -> Div {
@@ -351,19 +388,15 @@ impl Desktop {
                 group = group.child(
                     option_switch(key, tr(title), draft.policy.track(key)).on_click(cx.listener(
                         move |app, _, _, cx| {
-                            let p = &mut app.server.draft.policy;
-                            let omit = match key {
-                                "microphone" => &mut p.omit_microphone,
-                                "speaker" => &mut p.omit_speaker,
-                                _ => &mut p.omit_mixed,
-                            };
-                            *omit = !*omit;
-                            cx.notify();
+                            if app.active == campaign && app.server.draft.recordings {
+                                app.server.draft.toggle_track(key);
+                                cx.notify();
+                            }
                         },
                     )),
                 );
             }
-            group = group.child(
+            group = mixed_warning(group, &draft.policy).child(
                 label(tr(
                     "Recordings can include ignored voices. Confirm everyone agrees to sharing.",
                 ))
@@ -384,6 +417,26 @@ const TRACKS: [(&str, &str); 3] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excluding_a_voice_disables_fallback_mixes_until_explicitly_enabled() {
+        for excluded in ["microphone", "speaker"] {
+            let mut draft = Draft::default();
+            draft.toggle_track(excluded);
+            assert!(!draft.policy.track(excluded));
+            assert!(!draft.policy.track("mixed"));
+            draft.toggle_track(excluded);
+            assert!(draft.policy.track(excluded));
+            assert!(!draft.policy.track("mixed"));
+            draft.toggle_track("speaker");
+            draft.toggle_track("microphone");
+            assert!(!draft.policy.has_audio());
+            draft.toggle_track("mixed");
+            assert!(draft.policy.track("mixed"));
+            assert!(!draft.policy.track("microphone"));
+            assert!(!draft.policy.track("speaker"));
+        }
+    }
 
     #[test]
     fn toggling_a_transcript_never_reselects_its_recording() {

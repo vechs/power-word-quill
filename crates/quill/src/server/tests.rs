@@ -573,6 +573,25 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .library
         .package(f.session)?
         .join("recording.microphone.wav");
+    // An old session can have just a mixed track. A source exclusion
+    // must not cause the mixed file to be published as a fallback.
+    let legacy = track.with_file_name("recording.wav");
+    std::fs::write(&legacy, b"private legacy mix")?;
+    let excluded = Scope {
+        selected_recordings: Some([f.session].into_iter().collect()),
+        omit_microphone: true,
+        omit_mixed: true,
+        ..Scope::default()
+    };
+    engine.profile.apply_choices(&excluded, true);
+    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(
+        engine
+            .api
+            .get::<Vec<Value>>(&format!("{path}/audio"))?
+            .is_empty()
+    );
+    std::fs::remove_file(&legacy)?;
     let mut sample = vec![0x15u8; 4 * 1024 * 1024 + 32];
     sample[4 * 1024 * 1024..].fill(0x39);
     std::fs::write(&track, &sample)?;
