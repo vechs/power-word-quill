@@ -89,6 +89,7 @@ jobs:
           python3 tests/server/accounts.py
           python3 tests/server/access.py
           python3 tests/server/replicas.py
+          python3 tests/server/failover.py
           /usr/bin/python3 tests/server/deployment.py
           python3 tests/server/media.py
           python3 tests/server/consistency.py

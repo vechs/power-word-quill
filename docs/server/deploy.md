@@ -128,6 +128,14 @@ Keep one stable HTTPS origin for your clients. A regional load balancer can send
 
 PostgreSQL delivers change hints on commit. A server that reconnects its listener asks existing clients to refresh their authorised snapshots. Campaign deletion work is durable and another replica can resume it if the original process stops. Stop **all** replicas before a consistent backup, offline media cleanup or incompatible schema upgrade.
 
+### Test writer failover
+
+Run `python3 tests/server/failover.py` in the [server test environment](api.md) with `pg_basebackup` available. It creates its own PostgreSQL primary and streaming standby on private Unix sockets. A single loopback proxy alternates each HTTP request between two PWQ processes.
+
+The test waits for the standby to replay acknowledged writes and shuts down the primary. Both PWQ processes must stay live but unready while the writer address reaches a read-only standby. After promotion, both must accept the existing login again. The fixture retries the original publish operation, resumes a partial upload on another replica, then drains a server and verifies playback and edits on the survivor.
+
+In production, let the database operator fence the former writer and promote a synchronised standby. Keep PWQ pointed at the stable writer endpoint. Confirm that each region recovers readiness, subscriptions and media reads before restoring traffic. The fixture tests application recovery after a controlled promotion. It does not exercise DNS propagation, measure data loss on an asynchronous standby or establish any provider’s recovery time.
+
 ### Drain a replica during a rollout
 
 Set `PWQ_DRAIN_SECONDS=10` for a ten-second window after SIGTERM or Ctrl+C. The process responds to readiness probes with 503, rejects new event subscriptions and asks connected WebSockets to reconnect with code 1012. It continues serving HTTP while the load balancer removes it. It then closes the listener and lets accepted HTTP requests finish. Keep the orchestrator’s termination grace period longer than the drain window plus the longest expected in-flight request. Clients should resume interrupted uploads using their original upload IDs.

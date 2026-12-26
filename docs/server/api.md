@@ -17,6 +17,7 @@ python3 tests/server/library.py
 python3 tests/server/accounts.py
 python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
+python3 tests/server/failover.py  # Requires pg_basebackup and psql
 python3 tests/server/media.py
 python3 tests/server/consistency.py
 python3 tests/server/shared_media.py  # Requires curl with AWS SigV4 support
