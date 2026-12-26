@@ -58,6 +58,8 @@ The lock stays on this computer. It does not restrict access to the files, chang
 
 Open **… → Storage Manager** to see the current campaign’s sessions, largest first. **Total** includes the local package and public feed. **Audio** and **Preview** are portions of that total. Sizes reflect file lengths, so available disk space may differ. The Bin, audio retained for merged sessions and SQLite search index are listed separately. Campaign-wide notes, models and vaults are outside these totals.
 
+[![Storage Manager with an expanded session showing individual tracks, pending work and the ZIP backup control](../images/session-storage.png)](../images/session-storage.png)
+
 Expand a session name to see each audio source, any isolated tracks, spatial audio, recording checkpoints, pending jobs and other files. Short track IDs distinguish isolated inputs with the same speaker name. **Pending work** counts the space used by Deferred packets and Rewhisper drafts, including sessions still waiting for their first line. The size next to each category is the combined size of its files. These details are read-only.
 
 For scheduled backups of the entire transcript library, see [encrypted incremental backups](../reference/storage.md#scheduled-incremental-backups).

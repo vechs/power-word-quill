@@ -72,6 +72,12 @@ Compare the speaker and actor labels with the dialogue around each flag. [Review
 
 [![Review Queue beside the dialogue surrounding the selected issue](images/review.png)](images/review.png)
 
+### Turn timing
+
+See when voices overlap and how much of the recording has reliable timing. [Read session statistics](guide/review.md#session-statistics)
+
+[![Recorded turns and possible cut-ins, with missing timestamps counted separately](images/turn-timing.png)](images/turn-timing.png)
+
 ## Campaign Intelligence
 
 ### Notebook and Knowledge
@@ -159,6 +165,18 @@ Select when to transcribe and whether to use a different model for a second pass
 Choose a model and limit what it can look up. [Review sharing options](assistant/overview.md#provider-and-sharing-scope)
 
 [![A local Ollama model with active references enabled and other sessions excluded](images/assistant-settings.png)](images/assistant-settings.png)
+
+### Connected Devices
+
+[Connect a server](server/desktop.md) with a password, browser or paired phone. The local network sharing switch controls a separate connection.
+
+[![Desktop sign-in options below the local sharing switch](images/server-signin.png)](images/server-signin.png)
+
+### Session storage
+
+Inspect the individual recordings before [backing up a session](guide/library.md#review-storage-and-back-up-a-session).
+
+[![The expanded session shows disk usage for each source and pending work](images/session-storage.png)](images/session-storage.png)
 
 ### Keyboard shortcuts
 

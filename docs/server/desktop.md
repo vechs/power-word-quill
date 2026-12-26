@@ -10,6 +10,8 @@ Use the desktop as the source for one or more campaigns in a single PWQ Server w
 4. Check the campaign and workspace names. Turn off **All current and future sessions** to choose individual sessions. An empty selection shares none. Leave **Upload completed recordings** off for transcript-only sharing. To share [selected recordings](#choose-recordings), enable it and choose the sessions and tracks.
 5. Choose **Sync with** beside the workspace name. Check the campaign, destination, audience and audio setting under **Confirm campaign sharing**. Choose **Publish campaign** to start. Sync resumes when the desktop starts.
 
+[![Connected Devices with the server selector, password, browser and QR sign-in controls](../images/server-signin.png)](../images/server-signin.png)
+
 To link another campaign, switch to it, open **Connected Devices → Share another campaign**, check the destination and confirm its sharing choices. The same signed-in account and workspace serve all links. Browsing an unlinked campaign keeps it private. Selecting a linked campaign displays its own status, sharing choices and review. Sync rotates through linked campaigns. A pause or unresolved review affects only that campaign.
 
 By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
@@ -79,6 +81,8 @@ cargo test --locked -p power-word-quill hosted_sync_roundtrip -- --ignored
 PWQ stores the device token in the operating system keyring. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation.
 
 If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. In **Connected Devices**, choose **Sign out** and sign in again. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.
+
+[![Connected Devices with a saved server address and a Recheck button for keyring access](../images/server-keyring.png)](../images/server-keyring.png)
 
 On macOS, PWQ requests a non-interactive Keychain read at startup. It temporarily suppresses prompts in its own process for that lookup, including for older login Keychain items. This leaves your Keychain lock and access permissions unchanged. If the item needs your approval, open **Settings → Connected Devices → Recheck**. Your link stays saved while access is unavailable. If you recognise the signed PWQ app and the server item, macOS can remember your choice with [Always Allow](https://support.apple.com/guide/mac-help/kychn002/mac). Keep access limited to the app. A locked keychain, a changed signing identity or a revoked token can still require attention. For local builds, [reuse the same signing identity](../development/signing.md).
 

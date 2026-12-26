@@ -78,6 +78,8 @@ Select one session, then choose **Transcript actions (…) → Session statistic
 
 **Turn timing** groups adjacent or overlapping lines from the same speaker on the same recording into one turn. A split in the transcript therefore won’t add a turn. This view uses explicit recording positions and positive durations. It lists unidentified entries and missing timing separately. A merged session can reference several recordings, each with its own clock.
 
+[![Turn timing with speech durations, starts during another person’s speech and possible cut-ins](../images/turn-timing.png)](../images/turn-timing.png)
+
 **Starts during speech** counts turns that begin while another speaker is still talking. A **possible cut-in** is a more specific timing pattern. The first speaker has already spoken for at least 250 ms, both speak for at least 250 ms and the second continues for at least 250 ms after the first stops. This can also happen during a friendly exchange. Simultaneous starts have no direction. The timing estimate cannot establish intent or recover a voice that was never transcribed.
 
 When a session includes recorded Foundry d20 faces, choose **D20 rolls** to compare the number of kept dice, their mean, natural ones and natural twenties. Matching Foundry display names share a row. A check with a 17 on the die and a +3 bonus counts as a 17. A discarded 20 adds nothing to the tally. Older events with totals alone cannot establish what the die showed.
