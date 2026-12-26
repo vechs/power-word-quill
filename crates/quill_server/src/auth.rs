@@ -234,14 +234,24 @@ impl Membership {
         Ok(effective)
     }
 }
-pub(super) async fn membership(pool: &PgPool, user: Uuid, wid: Uuid) -> ApiResult<()> {
-    sqlx::query("SELECT 1 FROM memberships WHERE workspace_id=$1 AND user_id=$2")
-        .bind(wid)
-        .bind(user)
-        .fetch_one(pool)
-        .await?;
-    Ok(())
+// One writer snapshot and checkout per WebSocket hint or heartbeat. Do not
+// retain a successful grant between sends, even for an existing connection.
+pub(super) async fn subscription_account(pool: &PgPool, key: &str, wid: Uuid) -> ApiResult<Uuid> {
+    if key.len() != 64 {
+        return Err(UNAUTH);
+    }
+    sqlx::query_scalar(
+        "SELECT d.user_id FROM devices d
+         JOIN memberships m ON m.user_id=d.user_id AND m.workspace_id=$2
+         WHERE d.digest=$1 AND d.expires>now()",
+    )
+    .bind(digest(key))
+    .bind(wid)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(UNAUTH)
 }
+
 pub(super) type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 // Keep the device and membership rows shared-locked through the operation.

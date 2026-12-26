@@ -114,12 +114,9 @@ async fn watch(socket: &mut WebSocket, state: AppState) {
     let mut last_pong = tokio::time::Instant::now();
     let mut changed = true;
     loop {
-        let Ok(user) = auth::authenticate(&state.pool, &token).await else {
+        let Ok(account) = auth::subscription_account(&state.pool, &token, wid).await else {
             break;
         };
-        if auth::membership(&state.pool, user.id, wid).await.is_err() {
-            break;
-        }
         let message = if changed {
             Message::Text(r#"{"type":"changed"}"#.into())
         } else {
@@ -135,7 +132,7 @@ async fn watch(socket: &mut WebSocket, state: AppState) {
             tokio::select! {
                 _=ping.tick()=>{if last_pong.elapsed()>Duration::from_secs(60){return;} break false;},
                 update=changes.recv()=>match update{
-                    Ok(change) if !change.relevant(wid, user.id)=>continue,
+                    Ok(change) if !change.relevant(wid, account)=>continue,
                     Err(broadcast::error::RecvError::Closed)=>return,
                     _=>break true,
                 },
@@ -146,6 +143,14 @@ async fn watch(socket: &mut WebSocket, state: AppState) {
                 }
             }
         };
+        if changed {
+            // One hint asks the client to fetch a complete, current snapshot.
+            // Use a fixed window, so steady traffic cannot delay it forever.
+            // Re-subscribe BEFORE checking authorisation and sending. Changes
+            // arriving during either operation will trigger a subsequent hint.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            changes = changes.resubscribe();
+        }
     }
     let _ = socket.send(Message::Close(None)).await;
 }

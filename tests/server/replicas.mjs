@@ -109,6 +109,20 @@ try {
   } finally {
     renameSync(chunk + ".unavailable", chunk);
   }
+  // Individual commits can arrive in bursts. One refresh covers every
+  // committed change before it. Later writes still need a new hint.
+  const start = hints;
+  sql(("BEGIN; SELECT pg_notify('pwq_changes_v1', 'w:" + wid + "'); COMMIT;").repeat(64));
+  await until(() => hints > start, "burst delivered");
+  await wait(350);
+  const refreshes = hints - start;
+  assert.ok(refreshes < 64, "burst caused one catalogue refresh per edit");
+  console.log("Refresh hints for 64 commits:", refreshes);
+  const beforeEdit = hints;
+  await api(first, ws + "/publish", admin.token,
+            {...snapshot, base: 2, operation_id: randomUUID(), name: "Departure"}, "PUT");
+  await until(() => hints > beforeEdit, "change after burst");
+  assert.equal((await api(second, route, device.token)).name, "Departure");
   await api(first, "/devices/" + device.id, admin.token, undefined, "DELETE", 204);
   await until(() => channel.readyState === WebSocket.CLOSED, "cross-node revocation");
   await api(second, route, device.token, undefined, "GET", 401);
