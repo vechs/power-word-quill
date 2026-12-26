@@ -1,0 +1,616 @@
+//! Local accounts, revocable sessions and invitation-only membership.
+mod signin;
+use super::*;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use axum::{
+    extract::{FromRequestParts, Path},
+    http::request::Parts,
+    routing::{delete, post},
+};
+use rand::{RngCore, rngs::OsRng};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .merge(signin::routes())
+        .route("/login", post(login))
+        .route("/native/password", post(native_login))
+        .route(
+            "/workspaces/{wid}/sessions/{cid}/{sid}/audio/{track}/listen",
+            post(listen),
+        )
+        .route("/register", post(register))
+        .route("/devices", get(devices).post(issue))
+        .route("/devices/{device}", delete(revoke))
+        .route("/logout", post(logout))
+        .route("/workspaces", get(workspaces).post(create_workspace))
+        .route(
+            "/workspaces/{wid}/invitations",
+            post(invite).delete(clear_invitations),
+        )
+        .route("/join", post(join))
+        .route("/workspaces/{wid}/members", get(members))
+        .route("/workspaces/{wid}/members/{id}", delete(remove))
+}
+
+pub(super) struct User {
+    pub(super) id: Uuid,
+    pub(super) device: Uuid,
+    login: bool,
+}
+impl User {
+    pub(super) fn account(&self) -> ApiResult<()> {
+        if self.login { Ok(()) } else { Err(DENIED) }
+    }
+}
+impl FromRequestParts<AppState> for User {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
+        // Native HTML audio elements cannot attach a Bearer header. A short-lived
+        // HttpOnly grant is restricted to exactly one read route on one device.
+        if !parts.headers.contains_key(header::AUTHORIZATION)
+            && matches!(
+                parts.method,
+                axum::http::Method::GET | axum::http::Method::HEAD
+            )
+        {
+            let path = parts
+                .extensions
+                .get::<axum::extract::OriginalUri>()
+                .ok_or(UNAUTH)?
+                .path();
+            let cookie = listen_cookie(&parts.headers)?;
+            let (id,device)=sqlx::query_as("SELECT d.user_id,d.id FROM streams s JOIN devices d ON d.id=s.device WHERE s.path=$1 AND s.digest=$2 AND least(s.expires,d.expires)>now()")
+                .bind(path).bind(digest(cookie)).fetch_optional(&state.pool).await?.ok_or(UNAUTH)?;
+            return Ok(User {
+                id,
+                device,
+                login: false,
+            });
+        }
+        let key = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .ok_or(UNAUTH)?;
+        authenticate(&state.pool, key).await
+    }
+}
+fn listen_cookie(headers: &axum::http::HeaderMap) -> ApiResult<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|h| h.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .find_map(|p| p.trim().strip_prefix("pwqListen="))
+        .ok_or(UNAUTH)
+}
+
+// The initial extractor has already bound this request to the exact track path.
+// Long transfers must also stop if either grant expires or is revoked.
+pub(super) async fn playback_user(
+    pool: &PgPool,
+    device: Uuid,
+    headers: &axum::http::HeaderMap,
+) -> ApiResult<User> {
+    if let Some(header) = headers.get(header::AUTHORIZATION) {
+        let key = header
+            .to_str()
+            .ok()
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .ok_or(UNAUTH)?;
+        return authenticate(pool, key).await;
+    }
+    let cookie = listen_cookie(headers)?;
+    let id = sqlx::query_scalar(
+        "SELECT d.user_id FROM streams s JOIN devices d ON d.id=s.device
+        WHERE d.id=$1 AND s.digest=$2 AND least(s.expires,d.expires)>now()",
+    )
+    .bind(device)
+    .bind(digest(cookie))
+    .fetch_optional(pool)
+    .await?
+    .ok_or(UNAUTH)?;
+    Ok(User {
+        id,
+        device,
+        login: false,
+    })
+}
+
+async fn listen(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, sid, track)): Path<(Uuid, Uuid, Uuid, String)>,
+) -> ApiResult<Response> {
+    let mut tx = user.session(&state.pool, wid, cid, sid, false).await?;
+    if track.len() > 80
+        || !track
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+    {
+        return Err(INVALID);
+    }
+    let token = secret();
+    let path = format!("/api/v1/workspaces/{wid}/sessions/{cid}/{sid}/audio/{track}");
+    sqlx::query("INSERT INTO streams(device,path,digest) VALUES($1,$2,$3) ON CONFLICT (device,path) DO UPDATE SET digest=$3,expires=now()+interval '12 hours'")
+    .bind(user.device).bind(&path).bind(digest(&token)).execute(&mut *tx).await?;
+    tx.commit().await?;
+    let cookie =
+        format!("pwqListen={token}; HttpOnly; SameSite=Strict; Secure; Path={path}; Max-Age=43200");
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
+}
+fn secret() -> String {
+    let mut key = [0; 32];
+    OsRng.fill_bytes(&mut key);
+    key.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn digest(key: &str) -> Vec<u8> {
+    Sha256::digest(key.as_bytes()).to_vec()
+}
+pub(super) async fn authenticate(pool: &PgPool, key: &str) -> ApiResult<User> {
+    if key.len() != 64 {
+        return Err(UNAUTH);
+    }
+    let (id, device, login) =
+        sqlx::query_as("SELECT user_id,id,is_login FROM devices WHERE digest=$1 AND expires>now()")
+            .bind(digest(key))
+            .fetch_optional(pool)
+            .await?
+            .ok_or(UNAUTH)?;
+    Ok(User { id, device, login })
+}
+
+pub(super) struct Membership {
+    pub role: String,
+    pub campaign: Option<Uuid>,
+}
+impl Membership {
+    pub fn check(&self, cid: Uuid, write: bool) -> ApiResult<()> {
+        if self.campaign.is_some_and(|c| c != cid) {
+            return Err(MISSING);
+        }
+        if write && !matches!(self.role.as_str(), "owner" | "gm" | "editor") {
+            return Err(DENIED);
+        }
+        Ok(())
+    }
+}
+pub(super) async fn membership(pool: &PgPool, user: Uuid, wid: Uuid) -> ApiResult<Membership> {
+    let (role, campaign) = sqlx::query_as(
+        "SELECT role,campaign_id FROM memberships WHERE workspace_id=$1 AND user_id=$2",
+    )
+    .bind(wid)
+    .bind(user)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(MISSING)?;
+    Ok(Membership { role, campaign })
+}
+pub(super) type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
+
+// Keep the device and membership rows shared-locked through the operation.
+// Mutations lock in the order device -> membership -> session -> resources.
+// The websocket check above is intentionally a point-in-time read.
+impl User {
+    pub(super) async fn begin(&self, pool: &PgPool) -> ApiResult<Tx> {
+        let mut tx = pool.begin().await?;
+        self.lock_device(&mut tx).await?;
+        Ok(tx)
+    }
+    async fn lock_device(&self, tx: &mut Tx) -> ApiResult<()> {
+        sqlx::query("SELECT id FROM devices WHERE id=$1 AND user_id=$2 AND expires>clock_timestamp() FOR SHARE")
+            .bind(self.device).bind(self.id).fetch_optional(&mut **tx).await?.ok_or(UNAUTH)?;
+        Ok(())
+    }
+    pub(super) async fn workspace(&self, pool: &PgPool, wid: Uuid) -> ApiResult<(Tx, Membership)> {
+        let mut tx = pool.begin().await?;
+        let m = self.lock_workspace(&mut tx, wid).await?;
+        Ok((tx, m))
+    }
+    pub(super) async fn lock_workspace(&self, tx: &mut Tx, wid: Uuid) -> ApiResult<Membership> {
+        self.lock_device(tx).await?;
+        let (role, campaign) = sqlx::query_as(
+            "SELECT role,campaign_id FROM memberships
+            WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
+        )
+        .bind(wid)
+        .bind(self.id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(MISSING)?;
+        Ok(Membership { role, campaign })
+    }
+    pub(super) async fn owner(&self, pool: &PgPool, wid: Uuid) -> ApiResult<Tx> {
+        self.account()?;
+        let (tx, m) = self.workspace(pool, wid).await?;
+        if m.role != "owner" {
+            return Err(DENIED);
+        }
+        Ok(tx)
+    }
+    pub(super) async fn session(
+        &self,
+        pool: &PgPool,
+        w: Uuid,
+        c: Uuid,
+        t: Uuid,
+        write: bool,
+    ) -> ApiResult<Tx> {
+        let (mut tx, m) = self.workspace(pool, w).await?;
+        m.check(c, write)?;
+        sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted FOR SHARE")
+            .bind(w).bind(c).bind(t).fetch_one(&mut *tx).await?;
+        Ok(tx)
+    }
+}
+#[derive(Deserialize)]
+struct Credentials {
+    username: String,
+    password: String,
+    invitation: Option<String>,
+    platform: Option<signin::Platform>,
+}
+fn username(name: &str) -> ApiResult<String> {
+    let n = name.trim().to_ascii_lowercase();
+    if !(2..=80).contains(&n.len())
+        || !n
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"@._-".contains(&c))
+    {
+        return Err(INVALID);
+    }
+    Ok(n)
+}
+fn hash(password: &str) -> ApiResult<String> {
+    if !(12..=512).contains(&password.len()) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Use a password of 12 to 512 bytes",
+        ));
+    }
+    Argon2::default()
+        .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+        .map(|p| p.to_string())
+        .map_err(|_| INVALID)
+}
+pub(super) async fn bootstrap(pool: &PgPool) -> ApiResult<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(80818283)")
+        .execute(&mut *tx)
+        .await?;
+    if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM users)")
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        let password = if let Ok(file) = env::var("PWQ_ADMIN_PASSWORD_FILE") {
+            std::fs::read_to_string(file)?.trim_end().to_owned()
+        } else {
+            env::var("PWQ_ADMIN_PASSWORD").map_err(|_| {
+                ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "Set PWQ_ADMIN_PASSWORD_FILE or PWQ_ADMIN_PASSWORD on first launch",
+                )
+            })?
+        };
+        let name = username(&env::var("PWQ_ADMIN_USER").unwrap_or_else(|_| "admin".into()))?;
+        let (uid, wid) = (Uuid::new_v4(), Uuid::new_v4());
+        sqlx::query("INSERT INTO users(id,username,password_hash) VALUES ($1,$2,$3)")
+            .bind(uid)
+            .bind(name)
+            .bind(hash(&password)?)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO workspaces VALUES ($1,'My campaigns')")
+            .bind(wid)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO memberships VALUES ($1,$2,'owner',NULL)")
+            .bind(wid)
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+async fn make_device(
+    pool: &mut sqlx::PgConnection,
+    uid: Uuid,
+    label: &str,
+    login: bool,
+) -> ApiResult<Json<Value>> {
+    if label.trim().is_empty() || label.len() > 120 {
+        return Err(INVALID);
+    }
+    let (token, id) = (secret(), Uuid::new_v4());
+    sqlx::query("INSERT INTO devices(id,user_id,digest,label,expires,is_login) VALUES($1,$2,$3,$4,now()+CASE WHEN $5 THEN interval '12 hours' ELSE interval '180 days' END,$5)").bind(id).bind(uid).bind(digest(&token)).bind(label).bind(login).execute(pool).await?;
+    Ok(Json(json!({"token":token,"id":id,"user_id":uid})))
+}
+const BUSY: ApiError = ApiError(StatusCode::TOO_MANY_REQUESTS, "Please retry later");
+async fn login(
+    State(state): State<AppState>,
+    Json(body): Json<Credentials>,
+) -> ApiResult<Json<Value>> {
+    check_password(state, body, None).await
+}
+async fn native_login(
+    State(state): State<AppState>,
+    Json(body): Json<Credentials>,
+) -> ApiResult<Json<Value>> {
+    let platform = body.platform.ok_or(INVALID)?;
+    check_password(state, body, Some(platform)).await
+}
+async fn check_password(
+    state: AppState,
+    body: Credentials,
+    platform: Option<signin::Platform>,
+) -> ApiResult<Json<Value>> {
+    let name = username(&body.username)?;
+    let permit = Arc::clone(&state.login)
+        .try_acquire_owned()
+        .map_err(|_| BUSY)?;
+    if body.password.len() > 512 {
+        return Err(UNAUTH);
+    }
+    let record:Option<(Uuid,String,i32)>=sqlx::query_as("UPDATE users SET attempts=CASE WHEN login_start < now()-interval '5 minutes' THEN 1 ELSE attempts+1 END,
+        login_start=CASE WHEN login_start < now()-interval '5 minutes' THEN now() ELSE login_start END WHERE username=$1 RETURNING id,password_hash,attempts")
+        .bind(name).fetch_optional(&state.pool).await?;
+    if record.as_ref().is_some_and(|r| r.2 > 12) {
+        return Err(BUSY);
+    }
+    let uid = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let Some((uid, encoded, _)) = record else {
+            // Unknown names still pay the cost of a password check.
+            let _ = hash("invalid-account-check");
+            return None;
+        };
+        PasswordHash::new(&encoded)
+            .is_ok_and(|hash| {
+                Argon2::default()
+                    .verify_password(body.password.as_bytes(), &hash)
+                    .is_ok()
+            })
+            .then_some(uid)
+    })
+    .await
+    .map_err(|_| BUSY)?
+    .ok_or(UNAUTH)?;
+    sqlx::query("UPDATE users SET attempts=0 WHERE id=$1")
+        .bind(uid)
+        .execute(&state.pool)
+        .await?;
+    make_device(
+        &mut *state.pool.acquire().await?,
+        uid,
+        platform.map_or("Browser", signin::Platform::label),
+        platform.is_none(),
+    )
+    .await
+}
+async fn consume(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    uid: Uuid,
+    code: &str,
+) -> ApiResult<Uuid> {
+    let (wid,role,cid):(Uuid,String,Option<Uuid>)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>now() RETURNING workspace_id,role,campaign_id").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    sqlx::query("INSERT INTO memberships VALUES ($1,$2,$3,$4)")
+        .bind(wid)
+        .bind(uid)
+        .bind(role)
+        .bind(cid)
+        .execute(&mut **tx)
+        .await?;
+    Ok(wid)
+}
+async fn register(
+    State(state): State<AppState>,
+    Json(body): Json<Credentials>,
+) -> ApiResult<Json<Value>> {
+    let code = body.invitation.ok_or(DENIED)?;
+    let name = username(&body.username)?;
+    let permit = Arc::clone(&state.login)
+        .try_acquire_owned()
+        .map_err(|_| BUSY)?;
+    let encoded = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash(&body.password)
+    })
+    .await
+    .map_err(|_| BUSY)??;
+    let mut tx = state.pool.begin().await?;
+    let uid = Uuid::new_v4();
+    sqlx::query("INSERT INTO users(id,username,password_hash) VALUES ($1,$2,$3)")
+        .bind(uid)
+        .bind(name)
+        .bind(encoded)
+        .execute(&mut *tx)
+        .await?;
+    let wid = consume(&mut tx, uid, &code).await?;
+    tx.commit().await?;
+    state.changed(wid);
+    make_device(&mut *state.pool.acquire().await?, uid, "Browser", true).await
+}
+async fn join(
+    State(state): State<AppState>,
+    user: User,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    user.account()?;
+    let mut tx = user.begin(&state.pool).await?;
+    let wid = consume(
+        &mut tx,
+        user.id,
+        body["invitation"].as_str().ok_or(INVALID)?,
+    )
+    .await?;
+    tx.commit().await?;
+    state.changed(wid);
+    Ok(Json(json!({"id":wid})))
+}
+async fn issue(
+    State(state): State<AppState>,
+    user: User,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    user.account()?;
+    let mut tx = user.begin(&state.pool).await?;
+    let device = make_device(
+        &mut tx,
+        user.id,
+        body["label"].as_str().ok_or(INVALID)?,
+        false,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(device)
+}
+async fn devices(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
+    user.account()?;
+    let mut tx = user.begin(&state.pool).await?;
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'label',label,'expires',expires,'current',id=$2) FROM devices WHERE user_id=$1 AND expires>now() ORDER BY created").bind(user.id).bind(user.device).fetch_all(&mut *tx).await?))
+}
+async fn revoke(
+    State(state): State<AppState>,
+    user: User,
+    Path(device): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let mut tx = state.pool.begin().await?;
+    if device != user.device {
+        // Two login sessions may revoke one another concurrently.
+        sqlx::query(
+            "SELECT id FROM devices WHERE user_id=$1 AND id IN ($2,$3) ORDER BY id FOR UPDATE",
+        )
+        .bind(user.id)
+        .bind(user.device)
+        .bind(device)
+        .fetch_all(&mut *tx)
+        .await?;
+        user.lock_device(&mut tx).await?;
+        user.account()?
+    }
+    sqlx::query("DELETE FROM devices WHERE user_id=$1 AND id=$2")
+        .bind(user.id)
+        .bind(device)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    state.changed(Uuid::nil());
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn logout(state: State<AppState>, user: User) -> ApiResult<StatusCode> {
+    let id = user.device;
+    revoke(state, user, Path(id)).await
+}
+async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
+    let mut tx = user.begin(&state.pool).await?;
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'role',m.role,'campaign_id',m.campaign_id,'user_id',m.user_id) FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE user_id=$1 ORDER BY w.name,w.id").bind(user.id).fetch_all(&mut *tx).await?))
+}
+async fn create_workspace(
+    State(state): State<AppState>,
+    user: User,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    user.account()?;
+    let name = body["name"].as_str().ok_or(INVALID)?.trim();
+    if name.is_empty() || name.len() > 160 {
+        return Err(INVALID);
+    }
+    let wid = Uuid::new_v4();
+    let mut tx = user.begin(&state.pool).await?;
+    sqlx::query("INSERT INTO workspaces VALUES($1,$2)")
+        .bind(wid)
+        .bind(name)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO memberships VALUES ($1,$2,'owner',NULL)")
+        .bind(wid)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":wid})))
+}
+#[derive(Deserialize)]
+struct Invite {
+    role: String,
+    campaign_id: Option<Uuid>,
+}
+async fn invite(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+    Json(body): Json<Invite>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = user.owner(&state.pool, wid).await?;
+    if !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer") {
+        return Err(INVALID);
+    }
+    if let Some(cid) = body.campaign_id {
+        sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted LIMIT 1 FOR SHARE").bind(wid).bind(cid).fetch_one(&mut *tx).await?;
+    }
+    let code = secret();
+    sqlx::query(
+        "INSERT INTO invitations(digest,workspace_id,role,campaign_id) VALUES($1,$2,$3,$4)",
+    )
+    .bind(digest(&code))
+    .bind(wid)
+    .bind(body.role)
+    .bind(body.campaign_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"invitation":code})))
+}
+async fn clear_invitations(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let mut tx = user.owner(&state.pool, wid).await?;
+    sqlx::query("DELETE FROM invitations WHERE workspace_id=$1")
+        .bind(wid)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn members(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+) -> ApiResult<Json<Vec<Value>>> {
+    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('user_id',user_id,'name',u.username,'role',role,'campaign_id',campaign_id) FROM memberships m JOIN users u ON u.id=m.user_id WHERE workspace_id=$1 AND ($2::uuid IS NULL OR campaign_id IS NULL OR campaign_id=$2) ORDER BY u.username").bind(wid).bind(m.campaign).fetch_all(&mut *tx).await?))
+}
+async fn remove(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, target)): Path<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let mut tx = user.owner(&state.pool, wid).await?;
+    sqlx::query("DELETE FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND role<>'owner' RETURNING user_id")
+        .bind(wid).bind(target).fetch_one(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE materials SET recipients=array_remove(recipients,$2),version=version+1
+        WHERE workspace_id=$1 AND $2=ANY(recipients)",
+    )
+    .bind(wid)
+    .bind(target)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL
+        WHERE workspace_id=$1 AND requester=$2 AND status IN ('running','queued')",
+    )
+    .bind(wid)
+    .bind(target)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    state.changed(wid);
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -1,0 +1,175 @@
+//! Attributed handouts, private notes and source-linked knowledge claims.
+use super::*;
+use axum::{
+    extract::{Path, Query},
+    routing::put,
+};
+use serde::Deserialize;
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/workspaces/{wid}/campaigns/{cid}/materials", get(list))
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}",
+            put(save).delete(remove),
+        )
+}
+async fn allowed(
+    state: &AppState,
+    user: &User,
+    wid: Uuid,
+    cid: Uuid,
+) -> ApiResult<(auth::Tx, String)> {
+    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
+    m.check(cid, false)?;
+    sqlx::query(
+        "SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted LIMIT 1 FOR SHARE",
+    )
+    .bind(wid)
+    .bind(cid)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok((tx, m.role))
+}
+async fn list(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Vec<Value>>> {
+    let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
+    Ok(Json(sqlx::query_scalar("SELECT body || jsonb_build_object('id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
+        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
+        .bind(wid).bind(cid).bind(user.id).bind(role).fetch_all(&mut *tx).await?))
+}
+
+#[derive(Deserialize)]
+struct Material {
+    base: i64,
+    kind: String,
+    visibility: String,
+    #[serde(default)]
+    recipients: Vec<Uuid>,
+    title: String,
+    text: String,
+    status: Option<String>,
+    session: Option<Uuid>,
+    line: Option<Uuid>,
+    source_version: Option<i64>,
+}
+async fn save(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(item): Json<Material>,
+) -> ApiResult<Json<Value>> {
+    let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
+    let is_editor = matches!(role.as_str(), "gm" | "editor" | "owner");
+    if role == "viewer"
+        || (item.kind == "handout" && !is_editor)
+        || (item.visibility == "gm" && role != "gm")
+    {
+        return Err(DENIED);
+    }
+    if !matches!(item.kind.as_str(), "note" | "handout" | "knowledge")
+        || !matches!(
+            item.visibility.as_str(),
+            "private" | "campaign" | "selected" | "gm"
+        )
+        || item.title.trim().is_empty()
+        || item.title.len() > 240
+        || item.text.trim().is_empty()
+        || item.base < 0
+    {
+        return Err(INVALID);
+    }
+    if item.visibility == "selected" {
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM memberships WHERE workspace_id=$1 AND (campaign_id IS NULL OR campaign_id=$2) AND user_id=ANY($3) ORDER BY user_id FOR SHARE) AS recipients")
+            .bind(wid).bind(cid).bind(&item.recipients).fetch_one(&mut *tx).await?;
+        if count == 0 || count as usize != item.recipients.len() {
+            return Err(INVALID);
+        }
+    } else if !item.recipients.is_empty() {
+        return Err(INVALID);
+    }
+    let mut body = json!({"title":item.title,"text":item.text});
+    if item.kind == "knowledge" {
+        let status = item.status.as_deref().unwrap_or("unverified");
+        if !matches!(
+            status,
+            "confirmed" | "unverified" | "theory" | "statement" | "contradiction"
+        ) {
+            return Err(INVALID);
+        }
+        if status == "confirmed" && !is_editor {
+            return Err(DENIED);
+        }
+        body["status"] = json!(status);
+        if item.line.is_none() {
+            return Err(INVALID);
+        }
+    }
+    if let Some(line) = item.line {
+        let sid = item.session.ok_or(INVALID)?;
+        let (row,version):(Value,i64)=sqlx::query_as(
+            "SELECT l,s.version FROM sessions s, jsonb_array_elements(body->'lines') l
+             WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted AND l->>'id'=$4 FOR SHARE OF s")
+            .bind(wid).bind(cid).bind(sid).bind(line.to_string()).fetch_optional(&mut *tx).await?
+            .ok_or(ApiError(StatusCode::CONFLICT,"Source line no longer available"))?;
+        if item.source_version.is_some_and(|v| v != version) {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Source session changed. Reload the transcript.",
+            ));
+        }
+        body["source_version"] = json!(version);
+        body["session"] = json!(sid);
+        body["line"] = json!(line);
+        body["time"] = row["time"].clone();
+    }
+
+    let affected = if item.base == 0 {
+        sqlx::query(
+            "INSERT INTO materials VALUES($1,$2,$3,$4,$5,$6,$7,$8,1) ON CONFLICT DO NOTHING",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(id)
+        .bind(user.id)
+        .bind(&item.kind)
+        .bind(item.visibility)
+        .bind(item.recipients)
+        .bind(body)
+        .execute(&mut *tx)
+        .await?
+    } else {
+        sqlx::query("UPDATE materials SET body=$8, visibility=$6, recipients=$7, version=version+1 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9")
+        .bind(wid).bind(cid).bind(id).bind(user.id).bind(&item.kind).bind(item.visibility).bind(item.recipients).bind(body).bind(item.base).execute(&mut *tx).await?
+    };
+    if affected.rows_affected() != 1 {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Material changed or unavailable",
+        ));
+    }
+    tx.commit().await?;
+    state.changed(wid);
+    Ok(Json(json!({"version":item.base+1})))
+}
+#[derive(Deserialize)]
+struct Base {
+    base: i64,
+}
+async fn remove(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
+    Query(q): Query<Base>,
+) -> ApiResult<StatusCode> {
+    let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
+    if role == "viewer" {
+        return Err(DENIED);
+    }
+    sqlx::query("DELETE FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND version=$5 RETURNING id").bind(wid).bind(cid).bind(id).bind(user.id).bind(q.base).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    state.changed(wid);
+    Ok(StatusCode::NO_CONTENT)
+}

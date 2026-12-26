@@ -1,0 +1,320 @@
+//! Atomically advance one session version and record the exact operation for replay.
+use super::*;
+use axum::{
+    extract::{Path, Query},
+    routing::{post, put},
+};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/workspaces/{wid}/catalog", get(catalog))
+        .route(
+            "/workspaces/{wid}/sessions/{cid}/{sid}",
+            get(session).delete(remove),
+        )
+        .route("/workspaces/{wid}/sessions/{cid}/{sid}/edit", post(edit))
+        .route(
+            "/workspaces/{wid}/publish",
+            put(publish).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+}
+type Key = (Uuid, Uuid, Uuid);
+async fn catalog(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
+    let name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id=$1")
+        .bind(wid)
+        .fetch_one(&mut *tx)
+        .await?;
+    let rows:Vec<(Uuid,Value,Option<Value>)>=sqlx::query_as(
+        "SELECT campaign_id,summary,CASE WHEN row_number() OVER (PARTITION BY campaign_id ORDER BY updated DESC,id)=1 THEN refs END
+         FROM sessions WHERE workspace_id=$1 AND NOT deleted AND ($2::uuid IS NULL OR campaign_id=$2)
+         ORDER BY updated DESC,id").bind(wid).bind(m.campaign).fetch_all(&mut *tx).await?;
+    let mut sessions = vec![];
+    let mut references = vec![];
+    for (_, s, r) in rows {
+        sessions.push(s);
+        if let Some(Value::Array(a)) = r {
+            references.extend(a)
+        }
+    }
+    Ok(Json(
+        json!({"id":wid,"name":name,"sessions":sessions,"references":references}),
+    ))
+}
+
+async fn session(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, sid)): Path<Key>,
+) -> ApiResult<Json<Value>> {
+    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
+    m.check(cid, false)?;
+    let body=sqlx::query_scalar("SELECT body FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted")
+        .bind(wid).bind(cid).bind(sid).fetch_one(&mut *tx).await?;
+    Ok(Json(body))
+}
+fn uuid(value: &Value) -> ApiResult<Uuid> {
+    value
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or(INVALID)
+}
+fn string(value: &Value) -> ApiResult<&str> {
+    value.as_str().filter(|v| !v.contains('\0')).ok_or(INVALID)
+}
+fn list(value: &Value) -> ApiResult<&Vec<Value>> {
+    value.as_array().ok_or(INVALID)
+}
+fn validate(body: &Value, cid: Uuid) -> ApiResult<()> {
+    for name in ["campaign", "name", "revision"] {
+        string(&body[name])?;
+    }
+    body["live"].as_bool().ok_or(INVALID)?;
+    for r in list(&body["references"])? {
+        if uuid(&r["campaign_id"])? != cid || !r["active"].is_boolean() {
+            return Err(INVALID);
+        }
+        string(&r["campaign"])?;
+        string(&r["name"])?;
+        for title in list(&r["articles"])? {
+            string(title)?;
+        }
+    }
+    let mut ids = HashSet::new();
+    let mut notes = HashSet::new();
+    for line in list(&body["lines"])? {
+        if !ids.insert(uuid(&line["id"])?)
+            || !(line["actor"].is_null() || line["actor"].is_string())
+            || !matches!(
+                string(&line["tag"])?,
+                "ic" | "ooc" | "narration" | "rules" | "table" | "unclassified"
+            )
+        {
+            return Err(INVALID);
+        }
+        for k in ["speaker", "time", "text"] {
+            string(&line[k])?;
+        }
+        for k in ["start_ms", "duration_ms", "recording_offset_ms"] {
+            if !line[k].is_null() && !line[k].is_u64() {
+                return Err(INVALID);
+            }
+        }
+        if !line["foundry"].is_null() && !line["foundry"].is_boolean() {
+            return Err(INVALID);
+        }
+        for n in list(&line["notes"])? {
+            if !notes.insert(uuid(&n["id"])?) || n["colour"].as_u64().is_none_or(|c| c > 10) {
+                return Err(INVALID);
+            }
+            string(&n["text"])?;
+        }
+    }
+    Ok(())
+}
+
+fn splice(mut body: Value, old: &mut Value) -> ApiResult<Value> {
+    if body.get("prefix").is_some() || body.get("suffix").is_some() {
+        let count = |k: &str| {
+            body[k]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or(INVALID)
+        };
+        let (p, s) = (count("prefix")?, count("suffix")?);
+        let lines = old["lines"].as_array_mut().ok_or(INVALID)?;
+        if p.checked_add(s).is_none_or(|v| v > lines.len()) {
+            return Err(INVALID);
+        }
+        let replacement = body["lines"].as_array_mut().ok_or(INVALID)?;
+        lines.splice(p..lines.len() - s, replacement.drain(..));
+        body["lines"] = old["lines"].take();
+    }
+    body.as_object_mut().ok_or(INVALID)?.retain(|k, _| {
+        matches!(
+            k.as_str(),
+            "campaign_id"
+                | "campaign"
+                | "name"
+                | "id"
+                | "live"
+                | "references"
+                | "lines"
+                | "revision"
+        )
+    });
+    Ok(body)
+}
+fn apply(old: &mut Value, changes: &Value) -> ApiResult<()> {
+    let changes = list(changes)?;
+    if changes.is_empty() {
+        return Err(INVALID);
+    }
+    let mut by_id = HashMap::new();
+    for c in changes {
+        if by_id.insert(uuid(&c["id"])?, c).is_some() {
+            return Err(INVALID);
+        }
+    }
+    for line in old["lines"].as_array_mut().ok_or(INVALID)? {
+        let Some(c) = by_id.remove(&uuid(&line["id"])?) else {
+            continue;
+        };
+        if line["foundry"] == true || line["source"] == "Foundry" {
+            return Err(DENIED);
+        }
+        for (k, v) in c.as_object().ok_or(INVALID)? {
+            match k.as_str() {
+                "id" => continue,
+                "text" | "speaker" | "actor" | "notes" | "tag" => line[k] = v.clone(),
+                _ => return Err(INVALID),
+            }
+        }
+    }
+    if !by_id.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Base {
+    base: i64,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Action {
+    Publish,
+    Edit,
+    Remove,
+}
+async fn publish(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    mutate(
+        state,
+        user,
+        (wid, uuid(&body["campaign_id"])?, uuid(&body["id"])?),
+        body,
+        Action::Publish,
+    )
+    .await
+}
+async fn edit(
+    State(state): State<AppState>,
+    user: User,
+    Path(key): Path<Key>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    mutate(state, user, key, body, Action::Edit).await
+}
+async fn remove(
+    State(state): State<AppState>,
+    user: User,
+    Path(key): Path<Key>,
+    Query(base): Query<Base>,
+) -> ApiResult<Response> {
+    mutate(
+        state,
+        user,
+        key,
+        json!({"base":base.base,"operation_id":Uuid::new_v4()}),
+        Action::Remove,
+    )
+    .await
+}
+fn success(version: i64) -> Response {
+    Json(json!({"version":version})).into_response()
+}
+async fn mutate(
+    state: AppState,
+    user: User,
+    (wid, cid, sid): Key,
+    body: Value,
+    action: Action,
+) -> ApiResult<Response> {
+    let op = uuid(&body["operation_id"])?;
+    let base = body["base"].as_i64().ok_or(INVALID)?;
+    let (mut tx, role) = user.workspace(&state.pool, wid).await?;
+    role.check(cid, true)?;
+    if action != Action::Edit && role.role != "owner" {
+        return Err(DENIED);
+    }
+    let kind = match action {
+        Action::Publish => "publish",
+        Action::Remove => "remove",
+        Action::Edit => "edit",
+    };
+    let operation = json!({"kind":kind,"payload":body});
+    let hash = Sha256::digest(serde_json::to_vec(&operation).map_err(|_| INVALID)?).to_vec();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("{wid}/{cid}/{sid}"))
+        .execute(&mut *tx)
+        .await?;
+    let duplicate:Option<(Vec<u8>,i64)>=sqlx::query_as("SELECT request_hash,version FROM revisions WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND actor=$4 AND operation_id=$5")
+        .bind(wid).bind(cid).bind(sid).bind(user.id).bind(op).fetch_optional(&mut *tx).await?;
+    if let Some((previous, version)) = duplicate {
+        if previous != hash {
+            return Err(ApiError(StatusCode::CONFLICT, "Operation ID reused"));
+        }
+        return Ok(success(version));
+    }
+    let current:Option<(i64,bool,Value)>=sqlx::query_as("SELECT version,deleted,body FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE").bind(wid).bind(cid).bind(sid).fetch_optional(&mut *tx).await?;
+    let (version, deleted, mut prior) = current.unwrap_or((0, true, Value::Null));
+    if deleted && action == Action::Remove && version > 0 && base == version - 1 {
+        return Ok(success(version));
+    }
+    if base != version {
+        return Ok((
+            StatusCode::CONFLICT,
+            Json(
+                json!({"version":version,"error":"Session changed. Reload and review your edits."}),
+            ),
+        )
+            .into_response());
+    }
+    if action != Action::Publish && deleted {
+        return Err(MISSING);
+    }
+    let mut updated = match action {
+        Action::Publish => splice(body, &mut prior)?,
+        Action::Edit => {
+            apply(&mut prior, &body["changes"])?;
+            prior
+        }
+        Action::Remove => json!({}),
+    };
+    let next = version + 1;
+    let removed = action == Action::Remove;
+    if !removed {
+        validate(&updated, cid)?;
+        updated["version"] = json!(next);
+    }
+    let summary = json!({"id":format!("{cid}/{sid}"),"campaign_id":cid,"campaign":updated["campaign"],"name":updated["name"],"live":updated["live"],"revision":next.to_string()});
+    sqlx::query("INSERT INTO sessions(workspace_id,campaign_id,id,version,body,deleted,summary,refs)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT (workspace_id,campaign_id,id) DO UPDATE SET version=$4,body=$5,deleted=$6,updated=now(),summary=$7,refs=$8")
+        .bind(wid).bind(cid).bind(sid).bind(next).bind(&updated).bind(removed).bind(summary).bind(&updated["references"]).execute(&mut *tx).await?;
+    // A new revision invalidates every pending result based on the old one.
+    sqlx::query("UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL
+        WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND status IN ('running','queued')")
+        .bind(wid).bind(cid).bind(sid).execute(&mut *tx).await?;
+    if removed {
+        sqlx::query("UPDATE audio_uploads SET retired=true WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND received<size")
+            .bind(wid).bind(cid).bind(sid).execute(&mut *tx).await?;
+    }
+    sqlx::query("INSERT INTO revisions (workspace_id,campaign_id,session_id,version,actor,operation_id,request_hash,body) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
+        .bind(wid).bind(cid).bind(sid).bind(next).bind(user.id).bind(op).bind(hash).bind(operation).execute(&mut *tx).await?;
+    tx.commit().await?;
+    state.changed(wid);
+    Ok(success(next))
+}

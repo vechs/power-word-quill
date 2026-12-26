@@ -1,0 +1,270 @@
+//! Worker tokens are scoped to leased inputs, never the session catalogue.
+use super::*;
+use crate::auth::Tx;
+use serde::Deserialize;
+use sqlx::Row;
+
+fn allowed(kind: &str) -> bool {
+    matches!(kind, "whisper" | "rewhisper" | "llm")
+}
+fn denied() -> ApiError {
+    ApiError(StatusCode::UNAUTHORIZED, "Worker access denied")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Worker {
+    name: String,
+    capabilities: Vec<String>,
+}
+pub(super) async fn register(
+    State(s): State<AppState>,
+    user: User,
+    Path(w): Path<Uuid>,
+    Json(spec): Json<Worker>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = user.owner(&s.pool, w).await?;
+    if spec.name.trim().is_empty()
+        || spec.name.len() > 100
+        || !(1..=3).contains(&spec.capabilities.len())
+        || !spec.capabilities.iter().all(|v| allowed(v))
+    {
+        return Err(bad());
+    }
+    let token = format!(
+        "worker_{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO inference_workers(id,workspace_id,name,capabilities,token_hash) VALUES($1,$2,$3,$4,$5)")
+        .bind(id).bind(w).bind(spec.name.trim()).bind(&spec.capabilities).bind(Sha256::digest(token.as_bytes()).to_vec()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    s.changed(w);
+    Ok(Json(json!({"id":id,"token":token})))
+}
+pub(super) async fn workers(
+    State(s): State<AppState>,
+    user: User,
+    Path(w): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = user.owner(&s.pool, w).await?;
+    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name,'capabilities',capabilities,'last_seen',last_seen) FROM inference_workers WHERE workspace_id=$1 AND token_hash IS NOT NULL ORDER BY name")
+        .bind(w).fetch_all(&mut *tx).await?;
+    Ok(Json(Value::Array(items)))
+}
+pub(super) async fn revoke(
+    State(s): State<AppState>,
+    user: User,
+    Path((w, id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let mut tx = user.owner(&s.pool, w).await?;
+    sqlx::query("UPDATE inference_workers SET token_hash=NULL WHERE workspace_id=$1 AND id=$2")
+        .bind(w)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND worker_id=$2 AND status='running'").bind(w).bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    s.changed(w);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Job {
+    kind: String,
+    track: Option<String>,
+    upload_id: Option<Uuid>,
+    version: Option<i64>,
+    prompt: Option<String>,
+}
+pub(super) async fn queue(
+    State(s): State<AppState>,
+    user: User,
+    Path((w, c, t)): Path<Session>,
+    Json(spec): Json<Job>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = user.session(&s.pool, w, c, t, true).await?;
+    if !allowed(&spec.kind)
+        || spec
+            .prompt
+            .as_ref()
+            .is_some_and(|p| p.len() > 131072 || p.trim().is_empty() || p.contains('\0'))
+    {
+        return Err(bad());
+    }
+    let upload:Option<Uuid>=match (&spec.kind[..],&spec.track) {
+        ("llm",None) if spec.prompt.is_some()=>None,
+        ("whisper"|"rewhisper",Some(track)) if valid_track(track) && spec.prompt.is_none() => {
+            Some(sqlx::query_scalar("SELECT upload_id FROM audio_tracks WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND track=$4")
+                .bind(w).bind(c).bind(t).bind(track).fetch_optional(&mut *tx).await?.ok_or_else(missing)?)
+        }
+        _=>return Err(bad())
+    };
+    if spec.upload_id.is_some() && spec.upload_id != upload {
+        return Err(conflict());
+    }
+    let id = Uuid::new_v4();
+    let version:i64=sqlx::query_scalar("INSERT INTO inference_jobs(id,workspace_id,campaign_id,session_id,requester,kind,track,upload_id,prompt,version)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,version FROM sessions WHERE workspace_id=$2 AND campaign_id=$3 AND id=$4 AND NOT deleted RETURNING version")
+        .bind(id).bind(w).bind(c).bind(t).bind(user.id).bind(spec.kind).bind(spec.track).bind(upload).bind(spec.prompt)
+        .fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
+    if spec.version.is_some_and(|v| v != version) {
+        return Err(conflict());
+    }
+    tx.commit().await?;
+    s.changed(w);
+    Ok(Json(json!({"id":id,"version":version,"status":"queued"})))
+}
+pub(super) async fn list(
+    State(s): State<AppState>,
+    user: User,
+    Path((w, c, t)): Path<Session>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = user.session(&s.pool, w, c, t, false).await?;
+    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'version',version,'track',track,'upload_id',upload_id,'status',status,'result',result) FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 ORDER BY created_at DESC LIMIT 25")
+        .bind(w).bind(c).bind(t).bind(user.id).fetch_all(&mut *tx).await?;
+    Ok(Json(Value::Array(items)))
+}
+pub(super) async fn cancel(
+    State(s): State<AppState>,
+    user: User,
+    Path((w, c, t, id)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let mut tx = user.session(&s.pool, w, c, t, false).await?;
+    sqlx::query("DELETE FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 AND id=$5")
+        .bind(w).bind(c).bind(t).bind(user.id).bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    s.changed(w);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn hash(headers: &HeaderMap) -> ApiResult<Vec<u8>> {
+    let token = header(headers, "authorization")
+        .map_err(|_| denied())?
+        .strip_prefix("Bearer ")
+        .ok_or_else(denied)?;
+    Ok(Sha256::digest(token.as_bytes()).to_vec())
+}
+pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let mut tx = s.pool.begin().await?;
+    let (worker,w,caps):(Uuid,Uuid,Vec<String>)=sqlx::query_as("UPDATE inference_workers SET last_seen=now() WHERE token_hash=$1 RETURNING id,workspace_id,capabilities")
+        .bind(hash(&headers)?).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
+    // Requeue a stalled lease at most twice. An old lease can never commit.
+    sqlx::query("UPDATE inference_jobs SET status='failed',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND status='running' AND expires<now() AND attempts>=3")
+        .bind(w).execute(&mut *tx).await?;
+    let lease = Uuid::new_v4();
+    // All changes to the source, requester or worker cancel pending jobs
+    // in the same transaction. Claim only a current job under its row lock.
+    let row=sqlx::query("UPDATE inference_jobs SET status='running',worker_id=$1,lease=$2,
+            expires=clock_timestamp()+interval '2 minutes',attempts=attempts+1
+            WHERE id=(SELECT j.id FROM inference_jobs j
+                JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
+                JOIN memberships m ON m.user_id=j.requester AND m.workspace_id=j.workspace_id
+                WHERE j.workspace_id=$3 AND j.kind=ANY($4) AND s.version=j.version AND NOT s.deleted
+                AND m.role IN ('owner','gm','editor') AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
+                AND (j.upload_id IS NULL OR EXISTS (SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
+                AND (j.status='queued' OR (j.status='running' AND j.expires<now()))
+                ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
+            RETURNING id,kind,prompt")
+        .bind(worker).bind(lease).bind(w).bind(caps).fetch_optional(&mut *tx).await?;
+    tx.commit().await?;
+    let Some(row) = row else {
+        return Ok(Json(Value::Null));
+    };
+    let id: Uuid = row.try_get("id")?;
+    s.changed(w);
+    Ok(Json(
+        json!({"id":id,"lease":lease,"kind":row.try_get::<String,_>("kind")?,"prompt":row.try_get::<Option<String>,_>("prompt")?}),
+    ))
+}
+
+// Pin all inputs through heartbeat/completion. Replacement takes the
+// session's exclusive lock. Cancellation and reassignment clear the lease.
+pub(super) async fn leased(
+    s: &AppState,
+    id: Uuid,
+    headers: &HeaderMap,
+) -> ApiResult<(Tx, Uuid, Uuid, Option<Uuid>)> {
+    let lease: Uuid = header(headers, "job-lease")?
+        .parse()
+        .map_err(|_| denied())?;
+    let mut tx = s.pool.begin().await?;
+    let (w,upload):(Uuid,Option<Uuid>)=sqlx::query_as(
+        "SELECT j.workspace_id,j.upload_id FROM inference_jobs j
+         JOIN inference_workers w ON (w.id,w.workspace_id)=(j.worker_id,j.workspace_id)
+         JOIN memberships m ON (m.user_id,m.workspace_id)=(j.requester,j.workspace_id)
+         JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
+         WHERE j.id=$1 AND w.token_hash=$2 AND j.lease=$3 AND j.status='running' AND j.expires>clock_timestamp()
+         AND m.role IN ('owner','editor','gm') AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
+         AND s.version=j.version AND NOT s.deleted
+         AND (j.upload_id IS NULL OR EXISTS(SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
+         FOR SHARE OF w,m,s")
+        .bind(id).bind(hash(headers)?).bind(lease).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
+    Ok((tx, lease, w, upload))
+}
+pub(super) async fn input(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    method: Method,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let (_, _, _, upload) = leased(&s, id, &headers).await?;
+    download(
+        s,
+        upload.ok_or_else(missing)?,
+        &method,
+        headers,
+        Grant::Job(id),
+    )
+    .await
+}
+pub(super) async fn heartbeat(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> ApiResult<StatusCode> {
+    let (mut tx, lease, _, _) = leased(&s, id, &headers).await?;
+    let result=sqlx::query("UPDATE inference_jobs SET expires=clock_timestamp()+interval '2 minutes' WHERE id=$1 AND lease=$2 AND status='running' AND expires>clock_timestamp()")
+        .bind(id).bind(lease).execute(&mut *tx).await?;
+    if result.rows_affected() == 0 {
+        return Err(conflict());
+    }
+    tx.commit().await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Completion {
+    result: Option<String>,
+}
+pub(super) async fn complete(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<Completion>,
+) -> ApiResult<StatusCode> {
+    let (mut tx, lease, w, _) = leased(&s, id, &headers).await?;
+    if body
+        .result
+        .as_ref()
+        .is_some_and(|text| text.len() > 524288 || text.contains('\0'))
+    {
+        return Err(bad());
+    }
+    let status = if body.result.is_some() {
+        "completed"
+    } else {
+        "failed"
+    };
+    let result=sqlx::query("UPDATE inference_jobs SET result=$1,status=$2,lease=NULL,prompt=NULL WHERE id=$3 AND lease=$4 AND status='running' AND expires>clock_timestamp()")
+        .bind(body.result).bind(status).bind(id).bind(lease).execute(&mut *tx).await?;
+    if result.rows_affected() == 0 {
+        return Err(conflict());
+    }
+    tx.commit().await?;
+    s.changed(w);
+    Ok(StatusCode::NO_CONTENT)
+}

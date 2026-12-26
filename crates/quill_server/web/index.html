@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Power Word Quill</title><link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script></head>
+<body>
+<header><svg aria-hidden="true" viewBox="0 0 100 100" stroke="currentColor" fill="none" stroke-width="5">
+<path d="M50 4 91 28V73L50 96 9 73V28Z M9 28H91L50 96 9 28M9 73 50 4 91 73H9"/>
+<path fill="currentColor" stroke="#261923" stroke-width="3" d="M4 100Q18 57 47 43T99 9Q95 35 78 44L86 43Q73 71 44 73L24 74Z"/>
+</svg><strong>Power Word Quill</strong><div class="spacer"></div>
+<div id="account" hidden><select id="workspace" aria-label="Workspace"></select><button id="manage">Settings</button><button id="logout">Sign out</button></div></header>
+<div id="notice" role="status" hidden></div>
+<main id="gate">
+<form id="login" method="post" class="card"><p class="kicker">PWQ Server</p><h1>Your campaign library</h1>
+<label>Username<input name="username" autocomplete="username" required></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<label>Invitation code <small>New accounts only</small><input name="invitation" autocomplete="off"></label>
+<div class="row"><button class="primary" value="login">Sign in</button><button value="register">Create account</button></div>
+</form></main>
+<main id="library" hidden>
+<nav><div class="row"><h2>Sessions</h2><span id="status"></span></div><input type="search" id="filter" placeholder="Find a session" aria-label="Find a session"><div id="sessions"></div></nav>
+<section id="page"><div id="view"></div></section>
+</main>
+<dialog id="popup"><div class="row"><h2 id="heading"></h2><button id="close" aria-label="Close">×</button></div><form id="draft"></form><p id="problem" role="alert"></p></dialog>
+</body></html>

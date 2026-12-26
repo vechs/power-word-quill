@@ -1,0 +1,245 @@
+//! Headless Power Word Quill server. The desktop archive remains independent.
+mod auth;
+mod library;
+mod materials;
+mod media;
+
+use auth::User;
+use axum::{
+    Json, Router,
+    extract::{
+        DefaultBodyLimit, State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
+    http::{HeaderValue, StatusCode, header},
+    response::{Html, IntoResponse, Response},
+    routing::get,
+};
+use serde_json::{Value, json};
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::{env, io, sync::Arc, time::Duration};
+use tokio::{
+    sync::{Semaphore, broadcast},
+    time::timeout,
+};
+use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct AppState {
+    pool: PgPool,
+    changes: broadcast::Sender<Uuid>,
+    login: Arc<Semaphore>,
+}
+impl AppState {
+    fn changed(&self, wid: Uuid) {
+        let _ = self.changes.send(wid);
+    }
+}
+
+#[derive(Debug)]
+struct ApiError(StatusCode, &'static str);
+type ApiResult<T> = Result<T, ApiError>;
+const INVALID: ApiError = ApiError(StatusCode::BAD_REQUEST, "Invalid request");
+const MISSING: ApiError = ApiError(StatusCode::NOT_FOUND, "Not found");
+const DENIED: ApiError = ApiError(StatusCode::FORBIDDEN, "Access denied");
+const UNAUTH: ApiError = ApiError(StatusCode::UNAUTHORIZED, "Sign in again");
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        match error {
+            sqlx::Error::RowNotFound => MISSING,
+            sqlx::Error::Database(e) if e.is_unique_violation() => {
+                ApiError(StatusCode::CONFLICT, "Already exists")
+            }
+            _ => ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Database operation failed",
+            ),
+        }
+    }
+}
+impl From<io::Error> for ApiError {
+    fn from(_: io::Error) -> Self {
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Storage operation failed",
+        )
+    }
+}
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"error":self.1}))).into_response()
+    }
+}
+
+async fn events(State(state): State<AppState>, ws: WebSocketUpgrade) -> Response {
+    ws.max_message_size(1024)
+        .max_frame_size(1024)
+        .on_upgrade(move |s| watch(s, state))
+}
+async fn watch(mut socket: WebSocket, state: AppState) {
+    #[derive(serde::Deserialize)]
+    struct Subscribe {
+        token: String,
+        wid: Uuid,
+    }
+    let Ok(Some(Ok(Message::Text(data)))) = timeout(Duration::from_secs(5), socket.recv()).await
+    else {
+        return;
+    };
+    let Ok(Subscribe { token, wid }) = serde_json::from_str(&data) else {
+        return;
+    };
+    let mut changes = state.changes.subscribe();
+    let mut ping = tokio::time::interval(Duration::from_secs(20));
+    ping.tick().await;
+    let mut last_pong = tokio::time::Instant::now();
+    let mut changed = true;
+    loop {
+        let Ok(user) = auth::authenticate(&state.pool, &token).await else {
+            break;
+        };
+        if auth::membership(&state.pool, user.id, wid).await.is_err() {
+            break;
+        }
+        let message = if changed {
+            Message::Text(r#"{"type":"changed"}"#.into())
+        } else {
+            Message::Ping(Default::default())
+        };
+        if !matches!(
+            timeout(Duration::from_secs(5), socket.send(message)).await,
+            Ok(Ok(()))
+        ) {
+            break;
+        }
+        changed = loop {
+            tokio::select! {
+                _=ping.tick()=>{if last_pong.elapsed()>Duration::from_secs(60){return;} break false;},
+                update=changes.recv()=>match update{
+                    Ok(w) if w!=wid && !w.is_nil()=>continue,
+                    Err(broadcast::error::RecvError::Closed)=>return,
+                    _=>break true,
+                },
+                incoming=socket.recv()=>match incoming {
+                    Some(Ok(Message::Pong(_)))=>last_pong=tokio::time::Instant::now(),
+                    Some(Ok(Message::Ping(_)))=>continue,
+                    _=>return,
+                }
+            }
+        };
+    }
+    let _ = socket.send(Message::Close(None)).await;
+}
+
+async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(80818283)")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS schema_versions (version int PRIMARY KEY)")
+        .execute(&mut *tx)
+        .await?;
+    for (version, sql) in [
+        (1, include_str!("../migrations/0001_library.sql")),
+        (2, include_str!("../migrations/0002_media.sql")),
+        (3, include_str!("../migrations/0003_playback.sql")),
+        (4, include_str!("../migrations/0004_consistency.sql")),
+        (5, include_str!("../migrations/0005_signin.sql")),
+    ] {
+        if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
+            .bind(version)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            == 1
+        {
+            sqlx::raw_sql(sql).execute(&mut *tx).await?;
+        }
+    }
+    tx.commit().await
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let database = env::var("PWQ_DATABASE_URL")
+        .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
+    let pool = PgPoolOptions::new()
+        .max_connections(16)
+        .connect(&database)
+        .await?;
+    if let Some(arg) = env::args().nth(1) {
+        if !matches!(arg.as_str(), "--audit-media" | "--clean-media") || env::args().len() != 2 {
+            return Err("Expected --audit-media or --clean-media".into());
+        }
+        media::configure().map_err(|e| e.1)?;
+        media::maintain(&pool, arg == "--clean-media")
+            .await
+            .map_err(|e| e.1)?;
+        return Ok(());
+    }
+    migrate(&pool).await?;
+    auth::bootstrap(&pool).await.map_err(|e| e.1)?;
+    media::configure().map_err(|e| e.1)?;
+    let state = AppState {
+        pool,
+        changes: broadcast::channel(256).0,
+        login: Arc::new(Semaphore::new(4)),
+    };
+    let api = Router::new()
+        .merge(auth::routes())
+        .merge(materials::routes())
+        .route("/events", get(events))
+        .layer(DefaultBodyLimit::max(256 * 1024))
+        .merge(library::routes())
+        .merge(media::routes());
+    let mut app = Router::new()
+        .route("/health", get(|| async { StatusCode::NO_CONTENT }))
+        .route(
+            "/",
+            get(|| async { Html(include_str!("../web/index.html")) }),
+        )
+        .route(
+            "/app.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/app.js"),
+                )
+            }),
+        )
+        .route(
+            "/style.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../web/style.css"),
+                )
+            }),
+        )
+        .nest("/api/v1", api);
+    if let Ok(dir) = env::var("PWQ_EDITOR_DIR") {
+        app = app.nest_service("/editor", ServeDir::new(dir));
+    }
+    let app=app.with_state(state)
+        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL,HeaderValue::from_static("no-store")))
+        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
+        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
+        .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss: ws:; frame-ancestors 'none'; object-src 'none'; form-action 'self'; base-uri 'none'")));
+    let addr = env::var("PWQ_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    println!("Power Word Quill listening on {}", listener.local_addr()?);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown())
+        .await?;
+    Ok(())
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! { _=term.recv()=>return, _=tokio::signal::ctrl_c()=>return }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
