@@ -171,10 +171,10 @@ async fn comment(
             return Err(ApiError(StatusCode::CONFLICT, "Comment ID already in use."));
         }
     }
-    tx.commit().await?;
     if result.rows_affected() > 0 {
-        state.changed(wid);
+        crate::changes::workspace(&mut tx, wid).await?;
     }
+    tx.commit().await?;
     Ok(Json(json!({"ok":true, "version":body.base})))
 }
 
@@ -211,9 +211,9 @@ async fn react(
         .bind(body.emoji)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
     if result.rows_affected() > 0 {
-        state.changed(thread.wid);
+        crate::changes::workspace(&mut tx, thread.wid).await?;
     }
+    tx.commit().await?;
     Ok(Json(json!({"ok":true, "version":body.base})))
 }

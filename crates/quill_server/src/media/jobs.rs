@@ -39,8 +39,8 @@ pub(super) async fn register(
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO inference_workers(id,workspace_id,name,capabilities,token_hash) VALUES($1,$2,$3,$4,$5)")
         .bind(id).bind(w).bind(spec.name.trim()).bind(&spec.capabilities).bind(Sha256::digest(token.as_bytes()).to_vec()).execute(&mut *tx).await?;
+    crate::changes::workspace(&mut tx, w).await?;
     tx.commit().await?;
-    s.changed(w);
     Ok(Json(json!({"id":id,"token":token})))
 }
 pub(super) async fn workers(
@@ -65,8 +65,8 @@ pub(super) async fn revoke(
         .execute(&mut *tx)
         .await?;
     sqlx::query("UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND worker_id=$2 AND status='running'").bind(w).bind(id).execute(&mut *tx).await?;
+    crate::changes::workspace(&mut tx, w).await?;
     tx.commit().await?;
-    s.changed(w);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -113,8 +113,8 @@ pub(super) async fn queue(
     if spec.version.is_some_and(|v| v != version) {
         return Err(conflict());
     }
+    crate::changes::workspace(&mut tx, w).await?;
     tx.commit().await?;
-    s.changed(w);
     Ok(Json(json!({"id":id,"version":version,"status":"queued"})))
 }
 pub(super) async fn list(
@@ -135,8 +135,8 @@ pub(super) async fn cancel(
     let mut tx = user.session(&s.pool, w, c, t, false).await?;
     sqlx::query("DELETE FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 AND id=$5")
         .bind(w).bind(c).bind(t).bind(user.id).bind(id).execute(&mut *tx).await?;
+    crate::changes::workspace(&mut tx, w).await?;
     tx.commit().await?;
-    s.changed(w);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -152,7 +152,7 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
     let (worker,w,caps):(Uuid,Uuid,Vec<String>)=sqlx::query_as("UPDATE inference_workers SET last_seen=now() WHERE token_hash=$1 RETURNING id,workspace_id,capabilities")
         .bind(hash(&headers)?).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
     // Requeue a stalled lease at most twice. An old lease can never commit.
-    sqlx::query("UPDATE inference_jobs SET status='failed',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND status='running' AND expires<now() AND attempts>=3")
+    let failed = sqlx::query("UPDATE inference_jobs SET status='failed',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND status='running' AND expires<now() AND attempts>=3")
         .bind(w).execute(&mut *tx).await?;
     let lease = Uuid::new_v4();
     // All changes to the source, requester or worker cancel pending jobs
@@ -173,12 +173,14 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
                 ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
             RETURNING id,kind,prompt")
         .bind(worker).bind(lease).bind(w).bind(caps).fetch_optional(&mut *tx).await?;
+    if row.is_some() || failed.rows_affected() > 0 {
+        crate::changes::workspace(&mut tx, w).await?;
+    }
     tx.commit().await?;
     let Some(row) = row else {
         return Ok(Json(Value::Null));
     };
     let id: Uuid = row.try_get("id")?;
-    s.changed(w);
     Ok(Json(
         json!({"id":id,"lease":lease,"kind":row.try_get::<String,_>("kind")?,"prompt":row.try_get::<Option<String>,_>("prompt")?}),
     ))
@@ -272,7 +274,7 @@ pub(super) async fn complete(
     if result.rows_affected() == 0 {
         return Err(conflict());
     }
+    crate::changes::workspace(&mut tx, w).await?;
     tx.commit().await?;
-    s.changed(w);
     Ok(StatusCode::NO_CONTENT)
 }

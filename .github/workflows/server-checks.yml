@@ -50,6 +50,10 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.commit || github.sha }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Prepare PostgreSQL and Rust
         run: |
           version=$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)
@@ -81,6 +85,7 @@ jobs:
           export PATH="$CARGO_TARGET_DIR/debug:$PATH"
           /usr/bin/python3 tests/server/signin.py
           python3 tests/server/library.py
+          python3 tests/server/replicas.py
           python3 tests/server/media.py
           python3 tests/server/consistency.py
           node --test tests/server/refresh.test.mjs

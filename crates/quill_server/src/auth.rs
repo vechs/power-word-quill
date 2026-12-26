@@ -482,8 +482,8 @@ async fn register(
         .execute(&mut *tx)
         .await?;
     let wid = consume(&mut tx, uid, &code).await?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     make_device(&mut *state.pool.acquire().await?, uid, "Browser", true).await
 }
 async fn join(
@@ -499,8 +499,8 @@ async fn join(
         body["invitation"].as_str().ok_or(INVALID)?,
     )
     .await?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     Ok(Json(json!({"id":wid})))
 }
 async fn issue(
@@ -549,8 +549,8 @@ async fn revoke(
         .bind(device)
         .execute(&mut *tx)
         .await?;
+    crate::changes::account(&mut tx, user.id).await?;
     tx.commit().await?;
-    state.changed(Uuid::nil());
     Ok(StatusCode::NO_CONTENT)
 }
 async fn logout(state: State<AppState>, user: User) -> ApiResult<StatusCode> {
@@ -710,7 +710,7 @@ async fn remove(
     .bind(target)
     .execute(&mut *tx)
     .await?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     Ok(StatusCode::NO_CONTENT)
 }

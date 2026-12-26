@@ -129,7 +129,10 @@ pub(crate) fn schedule_purge(pool: PgPool) {
         let Some(store) = STORAGE.get() else { return };
         loop {
             if purge(&pool, store).await.is_ok() {
-                PURGE.notified().await;
+                // Another replica can disappear between committing its
+                // deletion intent and waking its local consumer.
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(60), PURGE.notified())
+                    .await;
             } else {
                 eprintln!("Campaign media deletion pending. Retrying in 60 seconds.");
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;

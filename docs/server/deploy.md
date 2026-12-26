@@ -114,6 +114,18 @@ docker run -d --name pwq-worker --restart unless-stopped \
 
 The worker needs access to the HTTPS service. Its loopback address belongs to its own container. Set `PWQ_OLLAMA_URL` to a reachable HTTPS endpoint if Ollama runs elsewhere. Both images run as UID 10001. Ensure host-mounted directories and files are accessible to that user. On SELinux systems apply the appropriate volume labels for your container engine.
 
+## Run multiple server replicas
+
+Keep one stable HTTPS origin for your clients. A regional load balancer can send requests to any healthy PWQ Server replica, including successive chunks of a single upload. An established WebSocket stays on one replica until it reconnects. No sticky session cookie is required.
+
+1. Use the same release, editor bundle, sign-in configuration, public origin and provider secrets on every replica. Route WebSocket upgrades and normal requests through the same hostname.
+2. Point every replica at **the same PostgreSQL writer endpoint**. Use a managed or independently operated high-availability PostgreSQL cluster with failover and tested backups. Permit a persistent session for `LISTEN`. Use a direct database connection or session pooling. Transaction pooling can lose notifications. Budget 16 database connections per server by default, including the listener, plus headroom for migrations and operator access.
+3. Use a dedicated [shared S3 bucket](media.md#choose-where-to-store-audio) with read-after-write consistency or a shared filesystem with atomic rename and locking semantics. Independent container volumes will make recordings unavailable when the next request reaches another replica.
+4. Start one server to bootstrap the database, remove the bootstrap password and then add replicas. The bundled Compose file is a single-host example. Scale the application behind your proxy with shared storage and separate upstream addresses.
+5. Route to the nearest healthy region through your traffic manager. All regions must reach the same authoritative database and media. PWQ does not promote PostgreSQL replicas, replicate objects or reconcile independent database shards. Plan for the round-trip time to the writer.
+
+PostgreSQL delivers change hints on commit. A server that reconnects its listener asks existing clients to refresh their authorised snapshots. Campaign deletion work is durable and another replica can resume it if the original process stops. Stop **all** replicas before a consistent backup, offline media cleanup or incompatible schema upgrade.
+
 ## Back up and upgrade
 
 Stop the server to pause uploads and writes while leaving PostgreSQL running. Back up the database with `docker compose exec -T db pg_dump -U pwq -d pwq -Fc > pwq.dump` and snapshot the media volume or S3 bucket. Protect both backups as private campaign data. Keep the credentials separately. Test restoration on an isolated host.

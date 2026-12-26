@@ -89,8 +89,8 @@ async fn unshare(
     }
     let version:i64 = sqlx::query_scalar("UPDATE materials SET visibility='private', recipients='{}', version=version+1 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND version=$5 RETURNING version")
         .bind(wid).bind(cid).bind(id).bind(user.id).bind(q.base).fetch_one(&mut *tx).await?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     Ok(Json(json!({"version":version})))
 }
 
@@ -286,8 +286,8 @@ async fn save(
         StatusCode::CONFLICT,
         "Material changed or unavailable",
     ))?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     Ok(Json(json!({"version":version})))
 }
 
@@ -329,7 +329,7 @@ async fn remove(
     .bind(q.base)
     .fetch_one(&mut *tx)
     .await?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     Ok(StatusCode::NO_CONTENT)
 }

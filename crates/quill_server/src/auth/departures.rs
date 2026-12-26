@@ -74,8 +74,8 @@ pub(super) async fn leave(
     } else {
         depart(&mut tx, wid, cid, user.id, m.campaign.is_some()).await?;
     }
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     if delete {
         media::request_purge();
     }

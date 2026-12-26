@@ -119,7 +119,7 @@ pub(super) async fn visibility(
         StatusCode::CONFLICT,
         "Secret changed or unavailable",
     ))?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     Ok(Json(json!({"version":version})))
 }

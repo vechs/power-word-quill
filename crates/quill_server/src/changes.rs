@@ -1,0 +1,137 @@
+//! Transactional invalidation across PWQ servers sharing one PostgreSQL writer.
+//! Notifications are hints. Clients always fetch authorised, current data.
+use crate::auth::Tx;
+use sqlx::{PgPool, postgres::PgListener};
+use std::time::Duration;
+use tokio::{sync::broadcast, time::timeout};
+use uuid::Uuid;
+
+const CHANNEL: &str = "pwq_changes_v1";
+
+#[derive(Clone, Copy)]
+pub(super) enum Change {
+    Workspace(Uuid),
+    Account(Uuid),
+    Resync,
+}
+
+impl Change {
+    pub(super) fn relevant(self, workspace: Uuid, account: Uuid) -> bool {
+        match self {
+            Self::Workspace(id) => id == workspace,
+            Self::Account(id) => id == account,
+            Self::Resync => true,
+        }
+    }
+
+    fn parse(payload: &str) -> Option<Self> {
+        let (scope, value) = payload.split_once(':')?;
+        let id = Uuid::parse_str(value).ok()?;
+        match scope {
+            "w" => Some(Self::Workspace(id)),
+            "a" => Some(Self::Account(id)),
+            _ => None,
+        }
+    }
+}
+
+// Queue before commit so a crash after commit cannot strand other replicas.
+// Only a scope and opaque ID transit PostgreSQL. They never reach the browser.
+async fn queue(tx: &mut Tx, scope: &str, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_notify($1, $2)")
+        .bind(CHANNEL)
+        .bind(format!("{scope}:{id}"))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn workspace(tx: &mut Tx, id: Uuid) -> Result<(), sqlx::Error> {
+    queue(tx, "w", id).await
+}
+
+pub(super) async fn account(tx: &mut Tx, id: Uuid) -> Result<(), sqlx::Error> {
+    queue(tx, "a", id).await
+}
+
+async fn subscribe(pool: &PgPool) -> Result<PgListener, sqlx::Error> {
+    let mut listener = PgListener::connect_with(pool).await?;
+    // Re-establish LISTEN ourselves so we can request a refresh after any gap.
+    listener.eager_reconnect(false);
+    listener.listen(CHANNEL).await?;
+    Ok(listener)
+}
+
+async fn receive(listener: &mut PgListener, updates: &broadcast::Sender<Change>) {
+    loop {
+        match timeout(Duration::from_secs(20), listener.try_recv()).await {
+            Ok(Ok(Some(event))) => {
+                if let Some(change) = Change::parse(event.payload()) {
+                    let _ = updates.send(change);
+                }
+            }
+            Ok(Ok(None) | Err(_)) => break,
+            Err(_) => {
+                // Check the dedicated session during quiet periods. A failover
+                // may leave a half-open TCP connection or a read-only standby.
+                let ping = sqlx::query_scalar::<_, bool>(
+                    "SELECT NOT pg_is_in_recovery() AND EXISTS (
+                        SELECT FROM pg_listening_channels() AS c WHERE c = $1)",
+                )
+                .bind(CHANNEL)
+                .fetch_one(&mut *listener);
+                if !matches!(timeout(Duration::from_secs(5), ping).await, Ok(Ok(true))) {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+pub(super) async fn start(pool: &PgPool) -> Result<broadcast::Sender<Change>, sqlx::Error> {
+    // Subscribe before the HTTP listener accepts its first connection.
+    let mut listener = subscribe(pool).await?;
+    let (changes, _) = broadcast::channel(256);
+    let updates = changes.clone();
+    let pool = pool.clone();
+    tokio::spawn(async move {
+        loop {
+            receive(&mut listener, &updates).await;
+            drop(listener);
+            eprintln!("Database change listener interrupted. Reconnecting.");
+            let mut delay = 1;
+            loop {
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                if let Ok(Ok(next)) = timeout(Duration::from_secs(10), subscribe(&pool)).await {
+                    listener = next;
+                    // LISTEN was re-established first. Subsequent commits are
+                    // already queued while clients reread their snapshots.
+                    let _ = updates.send(Change::Resync);
+                    break;
+                }
+                delay = (delay * 2).min(15);
+            }
+        }
+    });
+    Ok(changes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parsed_scope_only_wakes_matching_subscriptions() {
+        let workspace = Uuid::new_v4();
+        let account = Uuid::new_v4();
+        let change = Change::parse(&format!("w:{workspace}")).expect("workspace");
+        assert!(change.relevant(workspace, account));
+        assert!(!change.relevant(account, workspace));
+        let change = Change::parse(&format!("a:{account}")).expect("account");
+        assert!(change.relevant(workspace, account));
+        assert!(!change.relevant(account, workspace));
+        assert!(Change::parse("resync").is_none());
+        assert!(Change::parse("w:?").is_none());
+        assert!(Change::parse(&format!("other:{workspace}")).is_none());
+    }
+}

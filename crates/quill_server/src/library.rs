@@ -315,7 +315,7 @@ async fn mutate(
     }
     sqlx::query("INSERT INTO revisions (workspace_id,campaign_id,session_id,version,actor,operation_id,request_hash,body) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
         .bind(wid).bind(cid).bind(sid).bind(next).bind(user.id).bind(op).bind(hash).bind(operation).execute(&mut *tx).await?;
+    crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    state.changed(wid);
     Ok(success(next))
 }

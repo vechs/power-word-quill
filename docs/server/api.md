@@ -13,6 +13,7 @@ done
 export PATH="$CARGO_TARGET_DIR/debug:$PATH"
 python3 tests/server/signin.py  # Requires the Python cryptography package
 python3 tests/server/library.py
+python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/media.py
 python3 tests/server/consistency.py
 node --test tests/web/*.test.mjs tests/server/*.test.mjs
@@ -48,7 +49,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/reactions` | Set or remove one of your emoji reactions |
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 
-Connect to `/api/v1/events` over WSS. Send a first JSON message containing `token` and `wid` within five seconds. Treat change notifications as hints. Refetch the authorised catalogue after a notification or reconnect. The server does not stream private payloads on the event channel.
+Connect to `/api/v1/events` over WSS. Send a first JSON message containing `token` and `wid` within five seconds. Treat change notifications as hints. Refetch the authorised catalogue after a notification or reconnect. The server does not stream private payloads on the event channel. All replicas subscribe to the same PostgreSQL channel. A committed change carries only a workspace or account UUID inside the database. Every socket rechecks the device and membership before sending the generic refresh hint. A listener interruption triggers a fresh read on reconnect. See [replica deployment](deploy.md#run-multiple-server-replicas).
 
 Publish and edit requests include a base version and a fresh operation UUID. Retry an identical request with its original ID. On HTTP 409, fetch the latest state before reconciling. A publish can provide `prefix` and `suffix` counts of unchanged rows plus replacement `lines`. Server revisions retain operations. The desktop still owns the local journal, public feed ordering and playback offsets. The executable examples in `tests/server/library.py` cover retries, competing writes, invitations and isolation.
 

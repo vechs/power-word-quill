@@ -1,5 +1,6 @@
 //! Headless Power Word Quill server. The desktop archive remains independent.
 mod auth;
+mod changes;
 mod library;
 mod material_protocol;
 mod materials;
@@ -29,13 +30,8 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct AppState {
     pool: PgPool,
-    changes: broadcast::Sender<Uuid>,
+    changes: broadcast::Sender<changes::Change>,
     login: Arc<Semaphore>,
-}
-impl AppState {
-    fn changed(&self, wid: Uuid) {
-        let _ = self.changes.send(wid);
-    }
 }
 
 #[derive(Debug)]
@@ -118,7 +114,7 @@ async fn watch(mut socket: WebSocket, state: AppState) {
             tokio::select! {
                 _=ping.tick()=>{if last_pong.elapsed()>Duration::from_secs(60){return;} break false;},
                 update=changes.recv()=>match update{
-                    Ok(w) if w!=wid && !w.is_nil()=>continue,
+                    Ok(change) if !change.relevant(wid, user.id)=>continue,
                     Err(broadcast::error::RecvError::Closed)=>return,
                     _=>break true,
                 },
@@ -186,8 +182,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     media::configure().map_err(|e| e.1)?;
     media::schedule_purge(pool.clone());
     let state = AppState {
+        changes: changes::start(&pool).await?,
         pool,
-        changes: broadcast::channel(256).0,
         login: Arc::new(Semaphore::new(4)),
     };
     let api = Router::new()

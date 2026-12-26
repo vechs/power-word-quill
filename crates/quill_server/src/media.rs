@@ -343,11 +343,9 @@ async fn upload(
         }
         sqlx::query("INSERT INTO audio_tracks(workspace_id,campaign_id,session_id,track,upload_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id,campaign_id,session_id,track) DO UPDATE SET upload_id=EXCLUDED.upload_id")
             .bind(w).bind(c).bind(t).bind(track).bind(id).execute(&mut *tx).await?;
+        crate::changes::workspace(&mut tx, w).await?;
     }
     tx.commit().await?;
-    if end == total {
-        s.changed(w);
-    }
     Ok(status(end, total))
 }
 async fn play(
