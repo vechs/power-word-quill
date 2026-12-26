@@ -108,6 +108,41 @@ def exercise(env):
     manifest.write_text(original_record)
     sample(True)
 
+    # Preview only. Include a UTC year boundary, two backups on the same
+    # day, and a schema transition whose newest copy must survive expiry.
+    archive = root / "retention"
+    archive.mkdir()
+    (archive / "unrelated-private-data").write_text("unchanged")
+    names = []
+    for i, when in enumerate(["2024-01-04T23", "2024-01-04T12", "2024-01-03T12",
+                              "2024-01-02T12", "2023-12-29T12", "2023-12-28T12",
+                              "2023-12-27T12", "2023-12-18T12"]):
+        stamp = dt.datetime.fromisoformat(when).replace(tzinfo=dt.timezone.utc)
+        name = stamp.strftime("pwq-%Y%m%dT%H%M%SZ")
+        names.append(name)
+        copy = archive / name
+        shutil.copytree(backup, copy)
+        labelled = dict(record, created=stamp.isoformat(), schema=1 if i >= 6 else 2)
+        (copy / "manifest.json").write_text(json.dumps(labelled))
+    preview = ("plan-retention", archive)
+    before = {p: p.read_bytes() for p in archive.rglob("*") if p.is_file()}
+    short = json.loads(tool(*preview))
+    assert not short["complete"] and not short["review_for_expiry"] and short["keep"] == names
+    policy = (*preview, "--daily", "2", "--weekly", "1")
+    report = json.loads(tool(*policy))
+    assert report["complete"] and report["ignored"] == 1
+    assert report["keep"] == [names[i] for i in (0, 1, 2, 4, 6)]
+    assert report["review_for_expiry"] == [names[i] for i in (3, 5, 7)]
+    assert "unrelated-private-data" not in str(report) and str(root) not in str(report)
+    assert before == {p: p.read_bytes() for p in archive.rglob("*") if p.is_file()}
+    tool(*preview, "--daily", "0", success=False)
+    unsafe = archive / "pwq-20241231T000000Z"
+    unsafe.symlink_to(backup)
+    tool(*policy, success=False)
+    unsafe.unlink()
+    (archive / names[-1] / "database.dump").write_bytes(b"incomplete")
+    tool(*policy, success=False)
+
     # Isolated restore. No drop, clean or overwrite options.
     subprocess.run(["createdb", "recovered"], check=True, env=process)
     subprocess.run(["pg_restore", "--single-transaction", "--exit-on-error", "--no-owner",

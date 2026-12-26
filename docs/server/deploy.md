@@ -246,6 +246,22 @@ Configure the matching PWQ Server release with a private `PWQ_DATABASE_URL` for 
 
 Schedule regular rehearsals and monitor the age of the most recent successful restore. For example, retain seven daily and four weekly copies on encrypted storage with a second independently protected copy. Use a storage lifecycle rule appropriate for your recovery goals. The script never removes old backups.
 
+### Preview filesystem backup retention
+
+Use a dedicated, private backup root containing snapshots named `pwq-YYYYMMDDTHHMMSSZ`, as in the [backup example](#automate-an-offline-filesystem-backup). Run the following read-only command between backup runs. It needs `pg_restore` and reads every file in every matching snapshot. It does not connect to PostgreSQL or change the snapshots.
+
+```sh
+python3 deployment/backup.py plan-retention /private/backups --daily 7 --weekly 4
+```
+
+The tool verifies every matching snapshot before printing a single JSON document. If a matching directory is a link, incomplete, damaged or has invalid creation metadata, it exits unsuccessfully without issuing a plan. Protect the manifest independently. Ordering uses its recorded creation time in UTC. Other names are counted in `ignored` and never considered for expiry.
+
+- `keep` includes **all** copies on the latest seven available UTC dates, the newest copy in each of four older ISO weeks and the newest verified copy per schema version.
+- `complete` means enough distinct dates and weeks exist. It cannot establish that the backup schedule is running on time. If coverage is incomplete, every matching snapshot is kept.
+- `review_for_expiry` lists remaining names for manual review. Treat this output as private. Check ongoing restores, recovery objectives, holds and independent off-site copies before deciding whether to retire anything. Never pipe this list directly into a deletion command.
+
+Monitor [snapshot age](monitoring.md#alert-on-missed-or-failed-backups) separately. This preview covers local filesystem snapshots only. S3 versions require their own retention policy coordinated with database backups.
+
 ### Invalidate credentials on an isolated restore
 
 A backup can bring back logins, invitations and worker tokens that were revoked after the snapshot. To force a fresh sign-in, use the following optional operator command **only on the restored copy** before opening it to users. Normal startup, media audits and backup verification never run it.

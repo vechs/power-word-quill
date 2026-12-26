@@ -2,7 +2,6 @@
 """Publish bounded PWQ host checks for a private node_exporter textfile collector."""
 
 import argparse
-import datetime as dt
 import os
 from pathlib import Path
 import stat
@@ -83,16 +82,14 @@ def collect_volumes(args):
 
 
 def collect_backup(args):
-    from backup import verified_manifest
+    from backup import snapshot_time, verified_manifest
 
     # Read metadata from the same manifest used to verify the snapshot. A new
     # run against an old snapshot must not advance its creation timestamp.
     created_at = None
     try:
         manifest = verified_manifest(args.snapshot)
-        stamp = dt.datetime.fromisoformat(manifest["created"])
-        if stamp.tzinfo is not None and 0 < stamp.timestamp() <= time.time():
-            created_at = int(stamp.timestamp())
+        created_at = int(snapshot_time(manifest).timestamp())
     except (KeyError, OSError, OverflowError, TypeError, ValueError, subprocess.CalledProcessError):
         pass
     metrics = {
