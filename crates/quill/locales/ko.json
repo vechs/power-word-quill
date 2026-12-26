@@ -1992,5 +1992,14 @@
   "{month} {year}": "{year}년 {month}",
   "No unique section match": "일치하는 단일 섹션 없음",
   "Same heading and text": "제목과 본문이 같음",
-  "Heading or text changed": "제목 또는 본문이 변경됨"
+  "Heading or text changed": "제목 또는 본문이 변경됨",
+  "Describe each linked file in up to 240 UTF-8 bytes.": "연결한 각 파일의 설명을 UTF-8 240바이트 이내로 입력하세요.",
+  "Link text file": "텍스트 파일 연결",
+  "Choose a different UTF-8 .txt or .md file up to 256 KiB.": "256 KiB 이하의 다른 UTF-8 .txt 또는 .md 파일을 선택하세요.",
+  "File missing or changed. Remove the link and choose the file again to review a new version.": "파일이 없거나 변경되었습니다. 새 버전을 검토하려면 연결을 해제하고 파일을 다시 선택하세요.",
+  "Linked files": "연결된 파일",
+  "File description": "파일 설명",
+  "Read file": "파일 읽기",
+  "Unlink file": "파일 연결 해제",
+  "Linked files stay on this device.": "연결된 파일은 이 기기에만 남습니다."
 }

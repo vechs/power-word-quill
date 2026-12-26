@@ -20,6 +20,14 @@ Automatic matches for new dialogue, Assistant lookups and `has:reference` use ac
 
 [![References. Check a mention of the Lantern Guild against the Coastal Almanac.](../images/references.png)](../images/references.png)
 
+## Link a private text file
+
+On desktop, open a private Notebook note, handout or Knowledge entry and choose **Edit → Link text file**. Select a non-empty UTF-8 `.txt` or `.md` file up to 256 KiB. Add a short **File description** so the reader knows what the file contains. You can link four files per entry. Choose **Save** to keep the links.
+
+**Read file** displays a plain-text preview in PWQ. Links, images and formatting in the file stay inert. **Hide** closes the preview. Each new preview checks the file against the version you linked. If it has moved or changed, choose **Edit → Unlink file**, select the file again and review the new version. Unlinking leaves the original file alone.
+
+The private notebook stores the local path, a description and a fingerprint. Keep those files available on this computer. File contents stay outside the notebook. Linked files are excluded from sharing, templates, Markdown export, Transfer copies and Assistant or MCP lookups. For a picture that everyone with access can see, [add a PNG to a handout](../server/collaboration.md#illustrate-a-desktop-note).
+
 ## Annotate a passage
 
 **Highlight a passage.** Select text within a transcript entry and press **H**, or right-click and choose **Highlight Selection**. In **Highlights**, select the sticky note to open a 5×2 colour grid. Click a swatch or use the arrow keys and Enter. **Reset** restores the theme’s quill colour. The passage and its card share the tint. Use the jump icon immediately left of Remove to seek to the first highlighted word, or the entry start when word timing is unavailable. This preserves the player’s play or pause state. Double-click a highlight to edit its **Private note**. The chevron hides notes below the divider and keeps the quote visible.

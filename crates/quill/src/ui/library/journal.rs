@@ -443,6 +443,7 @@ impl Desktop {
         page = page
             .children(item.record_details())
             .child(self.journal_prose(item, cx))
+            .children(self.linked_files(item, None, cx))
             .when(!knowledge, |p| {
                 p.child(self.notebook_extras(item, false, cx))
             })

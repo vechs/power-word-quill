@@ -135,6 +135,8 @@ pub(super) struct Material {
     pub created: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<gallery::Illustration>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_files: Vec<files::Link>,
     pub png: Option<String>,
     #[serde(default)]
     pub has_image: bool,
@@ -191,6 +193,7 @@ impl Material {
             created: Some(chrono::Utc::now().timestamp()),
             png: None,
             images: Vec::new(),
+            local_files: Vec::new(),
             has_image: false,
             changed_at: None,
             pending_edits: 0,
@@ -228,6 +231,7 @@ impl Material {
             && self.title.len() <= 240
             && self.valid_range()
             && self.valid_images()
+            && self.valid_files()
             && self.profile.valid()
             && self.tags.len() <= 32
             && self
@@ -294,6 +298,7 @@ impl Material {
             self.id = Uuid::new_v4();
             self.transfer_origin = None;
             self.secrets.clear();
+            self.local_files.clear();
             self.related.clear();
             self.relations.clear();
             self.pins.clear();

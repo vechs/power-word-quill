@@ -138,6 +138,7 @@ impl Desktop {
         if self.materials.edit.is_some() || self.materials.share.is_some() {
             self.error = Some(tr("Finish the current notebook or knowledge draft first.").into());
         } else {
+            self.materials.file_preview = None;
             self.materials.selected[slot] = Some(key);
             self.materials.confirm = None;
             self.materials.image = None;
@@ -635,6 +636,7 @@ impl Desktop {
         }
         detail
             .child(self.journal_prose(item, cx))
+            .children(self.linked_files(item, None, cx))
             .child(self.notebook_extras(item, false, cx))
             .when_some(self.material_source(item, index, cx), |v, source| {
                 v.child(source)
@@ -839,6 +841,9 @@ impl Desktop {
                 .child(self.notebook_fields(edit, cx))
                 .child(self.illustration_editor(edit, cx));
         }
+        if !online {
+            page = page.children(self.linked_files(item, Some(edit), cx));
+        }
         if !knowledge || !online {
             page =
                 page.child(
@@ -960,6 +965,7 @@ impl Desktop {
                 cx.listener(|app, _, _, cx| {
                     if app.flush_material_draft(cx) {
                         app.materials.edit = None;
+                        app.materials.file_preview = None;
                         app.materials.image = None;
                         cx.notify();
                     }
@@ -1084,6 +1090,13 @@ impl Desktop {
                     .child(chip(item.status.label()))
             })
             .when_some(self.material_source(item, 0, cx), |p, s| p.child(s));
+        if self
+            .materials
+            .find((false, item.id))
+            .is_some_and(|local| !local.local_files.is_empty())
+        {
+            page = page.child(label(tr("Linked files stay on this device.")).whitespace_normal());
+        }
         if !item.profile.empty() || item.progress.is_some() {
             page = page.child(label(tr("Private details stay on this device.")));
         }

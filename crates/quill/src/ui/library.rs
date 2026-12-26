@@ -8,6 +8,7 @@ mod curation;
 pub(super) use curation::KnowledgeBatch;
 pub(super) use view::choice;
 mod claims;
+mod files;
 mod gallery;
 mod journal;
 mod lookup;
@@ -48,6 +49,7 @@ struct Editor {
     cover: Option<Arc<gpui::Image>>,
     secrets: Vec<(Uuid, Field, Subscription)>,
     descriptions: Vec<(Uuid, Field, Subscription)>,
+    file_labels: Vec<(Uuid, Field, Subscription)>,
     preview: bool,
     _changes: [Subscription; 7],
     dirty: bool,
@@ -92,6 +94,7 @@ pub(super) struct Materials {
     remote: Option<Remote>,
     image: Option<(Key, u64, Arc<gpui::Image>)>,
     gallery: gallery::Gallery,
+    file_preview: Option<files::Preview>,
     refresh: Option<Task<()>>,
     discussion: discussion::Panel,
     review: Option<review::Panel>,
@@ -119,7 +122,9 @@ impl Materials {
             f.unread = false;
         }
     }
-    fn begin_share(&mut self, proposal: Material) {
+    fn begin_share(&mut self, mut proposal: Material) {
+        self.file_preview = None;
+        proposal.local_files.clear();
         self.preview_recipient = None;
         self.audience_confirmation = None;
         self.share = Some(proposal);
@@ -149,6 +154,10 @@ impl Materials {
         item.text = edit.body.read(cx).as_str().into();
         for (picture, (_, field, _)) in item.images.iter_mut().zip(&edit.descriptions) {
             picture.alt = field.read(cx).as_str().trim().to_owned();
+        }
+        for link in &mut item.local_files {
+            let (_, label, _) = edit.file_labels.iter().find(|(id, _, _)| *id == link.id)?;
+            link.description = label.read(cx).as_str().trim().to_owned();
         }
         item.tags = notebook::tags(edit.tags.read(cx).as_str());
         if item.kind == Kind::Knowledge && item.author.is_none() {
@@ -394,7 +403,13 @@ impl Desktop {
         } else {
             None
         };
+        self.materials.file_preview = None;
         self.materials.edit = Some(Editor {
+            file_labels: item
+                .local_files
+                .iter()
+                .map(|f| notebook::watched_field(f.id, &f.description, cx))
+                .collect(),
             descriptions: item
                 .images
                 .iter()
@@ -501,6 +516,11 @@ impl Desktop {
                 cx.notify();
                 return;
             }
+            if !item.valid_files() {
+                self.error = Some(tr("Describe each linked file in up to 240 UTF-8 bytes.").into());
+                cx.notify();
+                return;
+            }
             if !item.valid_images() {
                 self.error = Some(tr("Describe each image in up to 240 UTF-8 bytes.").into());
                 cx.notify();
@@ -552,6 +572,7 @@ impl Desktop {
             m.edit = None;
             m.share = None;
             m.confirm = None;
+            m.file_preview = None;
             m.image = None;
         }
         cx.notify();
@@ -586,6 +607,7 @@ impl Desktop {
                 self.error =
                     Some(tr("Could not remove this note. Check the campaign folder.").into());
             } else {
+                self.materials.file_preview = None;
                 self.materials.discussion.forget((false, id));
                 self.materials.board.invalidate(id);
                 self.materials.confirm = None;

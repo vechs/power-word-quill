@@ -1992,5 +1992,14 @@
   "{month} {year}": "{year}年{month}",
   "No unique section match": "找不到唯一匹配的章节",
   "Same heading and text": "标题和正文相同",
-  "Heading or text changed": "标题或正文已更改"
+  "Heading or text changed": "标题或正文已更改",
+  "Describe each linked file in up to 240 UTF-8 bytes.": "请为每个链接的文件添加不超过 240 个 UTF-8 字节的描述。",
+  "Link text file": "链接文本文件",
+  "Choose a different UTF-8 .txt or .md file up to 256 KiB.": "请选择其他不超过 256 KiB 的 UTF-8 .txt 或 .md 文件。",
+  "File missing or changed. Remove the link and choose the file again to review a new version.": "文件不存在或已更改。请移除链接并重新选择文件，以检查新版本。",
+  "Linked files": "已链接的文件",
+  "File description": "文件描述",
+  "Read file": "阅读文件",
+  "Unlink file": "取消文件链接",
+  "Linked files stay on this device.": "已链接的文件仅保留在此设备上。"
 }

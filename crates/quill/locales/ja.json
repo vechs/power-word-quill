@@ -1992,5 +1992,14 @@
   "{month} {year}": "{year}年{month}",
   "No unique section match": "対応する節を特定できません",
   "Same heading and text": "見出しと本文は同じです",
-  "Heading or text changed": "見出しまたは本文が変更されています"
+  "Heading or text changed": "見出しまたは本文が変更されています",
+  "Describe each linked file in up to 240 UTF-8 bytes.": "各リンク先ファイルの説明は UTF-8 で 240 バイト以内にしてください。",
+  "Link text file": "テキストファイルをリンク",
+  "Choose a different UTF-8 .txt or .md file up to 256 KiB.": "別の UTF-8 の .txt または .md ファイルを選んでください。上限は 256 KiB です。",
+  "File missing or changed. Remove the link and choose the file again to review a new version.": "ファイルが見つからないか変更されています。新しい版を確認するには、リンクを削除してファイルを選び直してください。",
+  "Linked files": "リンク先ファイル",
+  "File description": "ファイルの説明",
+  "Read file": "ファイルを読む",
+  "Unlink file": "リンクを解除",
+  "Linked files stay on this device.": "リンクしたファイルはこの端末だけで使用されます。"
 }

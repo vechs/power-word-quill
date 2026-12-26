@@ -115,6 +115,7 @@ impl<'a> Plan<'a> {
             ),
             (tr("Cover"), 0, cover),
             (tr("Inline images"), 0, item.images.len()),
+            (tr("Linked files"), 0, item.local_files.len()),
             (tr("Map pins"), 0, item.pins.len()),
             (
                 tr("Category"),
@@ -367,5 +368,35 @@ mod tests {
         let plan = Plan::new(&source, Route::default(), &book);
         assert!(plan.ambiguous && plan.update().is_none());
         assert!(plan.copy().expect("copy").links.is_empty());
+    }
+
+    #[test]
+    fn linked_files_are_omitted_from_copies_and_kept_on_reviewed_updates() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let mut from = note("Lamp");
+        let path = dir.path().join("Signal.md");
+        std::fs::write(&path, "Inert")?;
+        let link = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "description": "Excluded", "path": path,
+            "digest": quill_sync::digest(b"Inert"),
+        }))?;
+        from.local_files.push(link);
+        let mut book = Book::default();
+        let plan = Plan::new(&from, Route::default(), &book);
+        let mut copy = plan.copy().expect("new");
+        assert!(copy.local_files.is_empty());
+        assert!(
+            plan.summary()
+                .contains(&format!("{} 0/1", tr("Linked files")))
+        );
+        assert!(!plan.summary().contains("Signal.md"));
+        copy.local_files = from.local_files.clone();
+        book.items.push(copy);
+        from.text = "Changed".into();
+        let update = Plan::new(&from, Route::default(), &book)
+            .update()
+            .expect("update");
+        assert_eq!(update.local_files.len(), 1);
+        Ok(())
     }
 }

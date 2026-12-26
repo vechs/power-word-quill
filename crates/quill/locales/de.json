@@ -1992,5 +1992,14 @@
   "{month} {year}": "{month} {year}",
   "No unique section match": "Kein eindeutiger Abschnitt",
   "Same heading and text": "Gleiche Überschrift und gleicher Text",
-  "Heading or text changed": "Überschrift oder Text geändert"
+  "Heading or text changed": "Überschrift oder Text geändert",
+  "Describe each linked file in up to 240 UTF-8 bytes.": "Jede verknüpfte Datei mit bis zu 240 UTF-8-Bytes beschreiben.",
+  "Link text file": "Textdatei verknüpfen",
+  "Choose a different UTF-8 .txt or .md file up to 256 KiB.": "Eine andere UTF-8-Datei im Format .txt oder .md mit bis zu 256 KiB auswählen.",
+  "File missing or changed. Remove the link and choose the file again to review a new version.": "Datei fehlt oder wurde geändert. Entferne die Verknüpfung und wähle die Datei erneut aus, um die neue Version zu prüfen.",
+  "Linked files": "Verknüpfte Dateien",
+  "File description": "Dateibeschreibung",
+  "Read file": "Datei lesen",
+  "Unlink file": "Verknüpfung lösen",
+  "Linked files stay on this device.": "Verknüpfte Dateien bleiben auf diesem Gerät."
 }

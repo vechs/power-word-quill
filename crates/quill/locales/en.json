@@ -1992,5 +1992,14 @@
   "{month} {year}": "{month} {year}",
   "No unique section match": "No unique section match",
   "Same heading and text": "Same heading and text",
-  "Heading or text changed": "Heading or text changed"
+  "Heading or text changed": "Heading or text changed",
+  "Describe each linked file in up to 240 UTF-8 bytes.": "Describe each linked file in up to 240 UTF-8 bytes.",
+  "Link text file": "Link text file",
+  "Choose a different UTF-8 .txt or .md file up to 256 KiB.": "Choose a different UTF-8 .txt or .md file up to 256 KiB.",
+  "File missing or changed. Remove the link and choose the file again to review a new version.": "File missing or changed. Remove the link and choose the file again to review a new version.",
+  "Linked files": "Linked files",
+  "File description": "File description",
+  "Read file": "Read file",
+  "Unlink file": "Unlink file",
+  "Linked files stay on this device.": "Linked files stay on this device."
 }

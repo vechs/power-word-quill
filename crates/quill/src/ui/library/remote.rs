@@ -135,7 +135,8 @@ impl Snapshot {
         // impersonate a private item, including when copied into a local draft.
         for item in &mut items {
             item.author?;
-            if !item.valid_images()
+            if !item.local_files.is_empty()
+                || !item.valid_images()
                 || item.images.iter().any(|image| image.png.is_some())
                 || item.png.is_some()
             {
@@ -211,6 +212,9 @@ impl Action {
                 )?;
             }
             Self::Save(item, gm) => {
+                if !item.local_files.is_empty() {
+                    return Err(io::Error::from(io::ErrorKind::InvalidData).into());
+                }
                 let mut source_version = item.source_version;
                 if let (Some(line), Some(session), Some(digest)) =
                     (item.line, item.session, &item.digest)
