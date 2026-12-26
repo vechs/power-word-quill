@@ -424,7 +424,9 @@ impl Desktop {
         );
         if item.has_image {
             page = page.child(
-                self.knowledge_cover(item, 156.)
+                self.journal_map(item, None, cx)
+                    .map(|d| d.into_any_element())
+                    .or_else(|| self.knowledge_cover(item, 156.))
                     .unwrap_or_else(|| self.material_image(item, cx)),
             );
         }

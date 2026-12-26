@@ -844,6 +844,7 @@ impl Desktop {
                                     if let Some(e) = &mut app.materials.edit {
                                         e.item.png = Some(String::new());
                                         e.item.has_image = false;
+                                        e.change_cover(None);
                                         app.materials.image = None;
                                         app.material_changed(cx);
                                     }
@@ -853,7 +854,11 @@ impl Desktop {
                         .child(label("2048 × 2048 · 512 KiB")),
                 );
             if item.has_image {
-                page = page.child(self.material_image(item, cx));
+                page = page.child(
+                    self.journal_map(item, Some(edit), cx)
+                        .map(|d| d.into_any_element())
+                        .unwrap_or_else(|| self.material_image(item, cx)),
+                );
             }
         }
         if !online {

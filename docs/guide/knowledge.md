@@ -61,6 +61,14 @@ First appearance: The lighthouse
 
 Each account keeps its own details and review status. For a change of ownership, add a new dated account and link to the original. Sharing or transferring an entry leaves its private details on this device.
 
+### Pin locations on a map
+
+On desktop, create a private Knowledge entry for the map. Choose a PNG cover up to 2048 × 2048 and 512 KiB. Use **Link sources** to link the locations, people, encounters or private notes you want to place.
+
+Select a linked title under the map, then click the image to place its pin. Select a pin to move it or choose **Remove pin** to leave the regular link intact. Save the entry and select a numbered pin or its label to read that record.
+
+Pins follow the image when the window changes size. Replacing or removing the cover in the draft clears the pin positions. Removing a link clears its pin. Save to keep those changes. Cover images and their pins stay on this device.
+
 ### Compare accounts
 
 In **Journal → Evidence**, expand a comparison to see two private accounts, their review statuses and their sources side by side. PWQ finds titles or aliases that match in the same collection, including across sessions. **Possible duplicate** indicates matching text and private fields. **Different details** means a field such as Owner has different values. Both accounts could be true at different times.

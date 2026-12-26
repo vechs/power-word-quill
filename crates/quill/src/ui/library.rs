@@ -12,6 +12,7 @@ mod transfer;
 use board::{collection, collection_color, collection_icon, collection_name, entry_origin};
 mod discussion;
 mod explore;
+mod map;
 mod model;
 mod notebook;
 use quill_sync::material_protocol::SecretBlock;
@@ -37,6 +38,8 @@ struct Editor {
     fields: Field,
     details: bool,
     relation: Option<Uuid>,
+    pin_target: Option<Uuid>,
+    cover: Option<Arc<gpui::Image>>,
     secrets: Vec<(Uuid, Field, Subscription)>,
     preview: bool,
     _changes: [Subscription; 7],
@@ -319,7 +322,14 @@ impl Desktop {
                 app.material_changed(cx);
             })
         });
+        let cover = if item.kind == Kind::Knowledge && item.author.is_none() {
+            item.png.as_deref().and_then(decode_image)
+        } else {
+            None
+        };
         self.materials.edit = Some(Editor {
+            pin_target: None,
+            cover,
             item,
             title,
             body,
@@ -551,6 +561,9 @@ impl Desktop {
                 if let Some(image) = result {
                     edit.item.png = Some(STANDARD.encode(&image.bytes));
                     edit.item.has_image = true;
+                    if edit.item.kind == Kind::Knowledge {
+                        edit.change_cover(Some(&image));
+                    }
                     app.materials.image = Some((edit.item.key(), edit.item.version, image));
                     app.material_changed(cx);
                 } else {

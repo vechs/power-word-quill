@@ -1696,5 +1696,9 @@
   "Investigation": "Investigation",
   "Investigations": "Investigations",
   "Track investigation": "Track investigation",
-  "Prerequisites": "Prerequisites"
+  "Prerequisites": "Prerequisites",
+  "Link an entry to place a map pin.": "Link an entry to place a map pin.",
+  "Click the map to place or move the pin.": "Click the map to place or move the pin.",
+  "Select a linked entry to pin it on this map.": "Select a linked entry to pin it on this map.",
+  "Remove pin": "Remove pin"
 }

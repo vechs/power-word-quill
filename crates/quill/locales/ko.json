@@ -1696,5 +1696,9 @@
   "Investigation": "조사",
   "Investigations": "조사 목록",
   "Track investigation": "조사 추적",
-  "Prerequisites": "선행 조건"
+  "Prerequisites": "선행 조건",
+  "Link an entry to place a map pin.": "지도에 핀을 놓을 항목을 연결하세요.",
+  "Click the map to place or move the pin.": "지도를 클릭해 핀을 놓거나 이동하세요.",
+  "Select a linked entry to pin it on this map.": "지도에 표시할 연결된 항목을 선택하세요.",
+  "Remove pin": "핀 제거"
 }

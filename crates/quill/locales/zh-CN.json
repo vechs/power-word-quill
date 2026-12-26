@@ -1696,5 +1696,9 @@
   "Investigation": "调查",
   "Investigations": "调查列表",
   "Track investigation": "跟踪调查",
-  "Prerequisites": "前置条件"
+  "Prerequisites": "前置条件",
+  "Link an entry to place a map pin.": "关联条目后即可在地图上放置标记。",
+  "Click the map to place or move the pin.": "点击地图放置或移动标记。",
+  "Select a linked entry to pin it on this map.": "选择关联条目以在地图上标记。",
+  "Remove pin": "移除标记"
 }

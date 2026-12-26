@@ -1696,5 +1696,9 @@
   "Investigation": "調査",
   "Investigations": "調査一覧",
   "Track investigation": "調査として追跡",
-  "Prerequisites": "前提条件"
+  "Prerequisites": "前提条件",
+  "Link an entry to place a map pin.": "ピンを配置するには項目をリンクしてください。",
+  "Click the map to place or move the pin.": "マップをクリックしてピンを配置または移動します。",
+  "Select a linked entry to pin it on this map.": "リンクした項目を選択してマップにピンを配置します。",
+  "Remove pin": "ピンを削除"
 }

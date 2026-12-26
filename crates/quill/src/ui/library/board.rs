@@ -117,7 +117,7 @@ impl Desktop {
         .collect()
     }
 
-    pub(super) fn knowledge_cover(&self, item: &Material, height: f32) -> Option<AnyElement> {
+    pub(super) fn knowledge_image(&self, item: &Material) -> Option<Arc<gpui::Image>> {
         let data = item.png.as_deref()?;
         if item.author.is_some() {
             return None;
@@ -133,6 +133,10 @@ impl Desktop {
             cache.insert(item.id, Arc::clone(&image));
             image
         };
+        Some(image)
+    }
+    pub(super) fn knowledge_cover(&self, item: &Material, height: f32) -> Option<AnyElement> {
+        let image = self.knowledge_image(item)?;
         Some(
             div()
                 .w_full()

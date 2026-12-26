@@ -48,6 +48,7 @@ impl Material {
     pub(super) fn unlink(&mut self, id: Uuid) {
         self.links.retain(|v| *v != id);
         self.relations.remove(&id);
+        self.pins.remove(&id);
     }
     pub(super) fn dependencies(&self) -> impl Iterator<Item = Uuid> + '_ {
         self.links

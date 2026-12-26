@@ -1696,5 +1696,9 @@
   "Investigation": "Ermittlung",
   "Investigations": "Ermittlungen",
   "Track investigation": "Ermittlung verfolgen",
-  "Prerequisites": "Voraussetzungen"
+  "Prerequisites": "Voraussetzungen",
+  "Link an entry to place a map pin.": "Verknüpfe einen Eintrag, um eine Kartenmarkierung zu setzen.",
+  "Click the map to place or move the pin.": "Klicke auf die Karte, um die Markierung zu setzen oder zu verschieben.",
+  "Select a linked entry to pin it on this map.": "Wähle einen verknüpften Eintrag für die Karte aus.",
+  "Remove pin": "Markierung entfernen"
 }

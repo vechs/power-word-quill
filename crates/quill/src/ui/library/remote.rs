@@ -137,6 +137,7 @@ impl Snapshot {
             item.author?;
             item.links.clear();
             item.relations.clear();
+            item.pins.clear();
             item.profile = profile::Profile::default();
             item.sources.clear();
             item.event_date = None;
