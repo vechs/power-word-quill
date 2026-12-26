@@ -8,7 +8,7 @@ import threading
 import time
 import urllib.request
 import urllib.error
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from media import run, uid
 
@@ -44,10 +44,12 @@ class Bucket(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if 'list-type' in self.path:
+            url = urlsplit(self.path)
+            prefix = url.path.rstrip("/") + "/" + parse_qs(url.query).get("prefix", [""])[0]
             entries = ''.join(
                 f'<Contents><Key>{key.split("/", 2)[2]}</Key>'
                 f'<LastModified>2025-01-01T00:00:00Z</LastModified><Size>{len(data)}</Size></Contents>'
-                for key, data in self.objects.items()
+                for key, data in self.objects.items() if key.startswith(prefix)
             )
             self.answer(f'<ListBucketResult><IsTruncated>false</IsTruncated>{entries}</ListBucketResult>'.encode())
         else:

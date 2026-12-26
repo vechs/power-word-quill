@@ -54,7 +54,7 @@ def minio(env):
     with socket.socket() as local:
         local.bind(("127.0.0.1", 0))
         address = "127.0.0.1:" + str(local.getsockname()[1])
-    options = {"PATH": env["PATH"], "HOME": str(root), "MINIO_BROWSER": "off",
+    options = {"PATH": env["PATH"], "HOME": str(root), "MINIO_BROWSER": "off", "MINIO_UPDATE": "off",
                "MINIO_ROOT_USER": env["AWS_ACCESS_KEY_ID"], "MINIO_ROOT_PASSWORD": env["AWS_SECRET_ACCESS_KEY"]}
     with subprocess.Popen(["minio", "server", "--address", address, str(root / "s3")],
                           env=options, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as service:
@@ -143,10 +143,14 @@ def exercise(env, origin):
                 command("--init-media-probe", False)
                 put(key, bytes.fromhex(marker.replace("-", "")))
                 wait(lambda: probe(replica + "/ready") == 204 and probe(primary + "/ready") == 204)
-                assert probe(req) == 206
+                # Drain the complete range before terminating replicas. A
+                # headers-only probe can interrupt the second S3 chunk.
+                with urllib.request.urlopen(req, timeout=5) as result:
+                    assert result.status == 206 and result.read() == bytes([0, 0, 8, 8])
             finally:
                 second.terminate()
-    assert "Verified chunks: 2, invalid: 0" in command("--audit-media")
+    report = command("--audit-media")
+    assert "Verified chunks: 2, invalid: 0" in report and "untracked objects: 0" in report
     print("Shared media identity, wrong bucket, resumed upload, readiness and recovery passed")
 
 
