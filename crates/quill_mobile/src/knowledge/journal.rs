@@ -229,6 +229,7 @@ impl Reader {
                     r.knowledge.deleting = false;
                     r.knowledge.source_query.clear();
                     r.knowledge.source_offset = 0;
+                    r.knowledge.suggestions = None;
                     r.knowledge.draft = r.selected_entry().filter(|e| !e.shared).cloned();
                 }))
             })

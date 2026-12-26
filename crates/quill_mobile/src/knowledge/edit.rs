@@ -113,6 +113,7 @@ impl Reader {
     pub(super) fn new_entry(&mut self, category: &str, status: &str) {
         let k = &mut self.knowledge;
         k.draft = Some(Entry::new(category, status));
+        k.suggestions = None;
         k.notice.clear();
         k.picking = false;
         k.source_query.clear();
@@ -177,11 +178,13 @@ impl Reader {
                 k.source_offset = 0;
             }
             Input::Title => {
+                k.suggestions = None;
                 if let Some(e) = &mut k.draft {
                     e.title = clean.into()
                 }
             }
             Input::Body => {
+                k.suggestions = None;
                 if let Some(e) = &mut k.draft {
                     e.text = value
                 }
@@ -336,17 +339,54 @@ impl Reader {
             r.prompt(Input::Body)
         }))
         .child(card().child(div().line_clamp(8).child(e.text.clone())))
-        .child(action(
-            "pick-links",
-            format!("Link sources · {}", e.links.len() + e.sources.len()),
-            false,
-            cx,
-            |r| {
-                r.knowledge.picking = true;
-                r.knowledge.source_query.clear();
-                r.knowledge.source_offset = 0;
-            },
-        ))
+        .child(
+            row()
+                .child(action(
+                    "pick-links",
+                    format!(
+                        "{} · {}",
+                        tr("Link sources"),
+                        e.links.len() + e.sources.len()
+                    ),
+                    false,
+                    cx,
+                    |r| {
+                        r.knowledge.picking = true;
+                        r.knowledge.source_query.clear();
+                        r.knowledge.source_offset = 0;
+                    },
+                ))
+                .child(action(
+                    "scan-links",
+                    tr("Find links"),
+                    false,
+                    cx,
+                    Self::find_links,
+                )),
+        )
+        .when_some(self.knowledge.suggestions.as_ref(), |v, ids| {
+            if ids.is_empty() {
+                return v.child(label(tr("No new links found")));
+            }
+            v.child(row().children(ids.iter().enumerate().filter_map(|(i, id)| {
+                let item = self
+                    .knowledge
+                    .entries
+                    .iter()
+                    .find(|v| !v.shared && v.id == *id)?;
+                let linked = e.links.contains(id);
+                let draft = e.id.clone();
+                let target = id.clone();
+                let caption = format!("{} {}", if linked { "×" } else { "+" }, item.title);
+                let verb = tr(if linked { "Remove link" } else { "Link" });
+                Some(
+                    action(("suggested-link", i), caption, linked, cx, move |r| {
+                        r.toggle_suggestion(&draft, &target, linked);
+                    })
+                    .aria_label(format!("{verb} {}", item.title)),
+                )
+            })))
+        })
         .child(action(
             "finish-entry",
             "Save entry",
@@ -355,6 +395,52 @@ impl Reader {
             Self::save_draft,
         ))
     }
+    // Scan only on demand. Never resolve a private link to a shared server copy,
+    // even when a private page with the same title is already open.
+    fn find_links(&mut self) {
+        if !self.knowledge_dirty() {
+            return;
+        }
+        let k = &mut self.knowledge;
+        let Some(draft) = &k.draft else { return };
+        let mut titles: Vec<_> = k
+            .entries
+            .iter()
+            .filter(|e| !e.shared && e.id != draft.id)
+            .map(|e| (e.title.as_str(), e.id.as_str()))
+            .collect();
+        titles.push((&draft.title, &draft.id));
+        let linked: Vec<_> = draft.links.iter().map(String::as_str).collect();
+        k.suggestions = Some(
+            rules::suggested_links(&draft.text, &titles, &draft.id, &linked)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        );
+    }
+
+    fn toggle_suggestion(&mut self, draft: &str, target: &str, linked: bool) {
+        if !self.knowledge_dirty() {
+            return;
+        }
+        let k = &mut self.knowledge;
+        if k.suggestions
+            .as_ref()
+            .is_some_and(|ids| ids.iter().any(|id| id == target))
+            && k.entries.iter().any(|e| !e.shared && e.id == target)
+            && let Some(d) = &mut k.draft
+            && d.id == draft
+            && target != draft
+            && d.links.iter().any(|id| id == target) == linked
+        {
+            if linked {
+                d.links.retain(|id| id != target);
+            } else {
+                d.links.push(target.to_owned());
+            }
+        }
+    }
+
     fn link_editor(&self, d: &Entry, cx: &Context<Self>) -> Div {
         let k = &self.knowledge;
         let q = k.source_query.to_lowercase();
@@ -426,6 +512,7 @@ impl Reader {
                         }
                     }
                     if insert {
+                        r.knowledge.suggestions = None;
                         if !d.text.is_empty() {
                             d.text.push_str("\n\n")
                         }
@@ -484,6 +571,49 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggestions_are_private_individual_and_bound_to_the_reviewed_draft() {
+        let mut r = Reader::new(Preferences::default());
+        r.knowledge.scope = r.scope();
+        let mut entries = Vec::new();
+        for (id, title, shared) in [
+            ("north", "North Pier", false),
+            ("pier", "Pier", false),
+            ("bay", "Bay", false),
+            ("t1", "Tower", false),
+            ("t2", "Tower", false),
+            ("world", "World", true),
+        ] {
+            entries.push(Entry {
+                id: id.into(),
+                title: title.into(),
+                shared,
+                ..Default::default()
+            });
+        }
+        r.knowledge.entries = entries;
+        r.new_entry("Notebook", "Unverified");
+        let body = "North Pier, [[Bay|water]], Tower and World.";
+        r.accept_input(Input::Body, body.into(), vec![]);
+        let id = r.knowledge.draft.as_ref().expect("draft").id.clone();
+        r.find_links();
+        assert_eq!(
+            r.knowledge.suggestions.as_ref().expect("links"),
+            &["north", "bay"]
+        );
+        r.toggle_suggestion(&id, "north", false);
+        r.toggle_suggestion(&id, "north", false);
+        r.toggle_suggestion("stale", "bay", false);
+        r.toggle_suggestion(&id, "world", false);
+        let d = r.knowledge.draft.as_ref().expect("draft");
+        assert_eq!(d.links, ["north"]);
+        assert_eq!(d.text, body);
+        r.toggle_suggestion(&id, "north", true);
+        r.accept_input(Input::Body, "New text".into(), vec![]);
+        r.toggle_suggestion(&id, "bay", false);
+        assert!(r.knowledge.draft.as_ref().expect("draft").links.is_empty());
+    }
 
     #[test]
     fn saved_private_entries_reopen_without_server_copies_or_cross_account_data() {

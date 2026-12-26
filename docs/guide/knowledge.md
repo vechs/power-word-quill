@@ -18,6 +18,8 @@ Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the 
 
 **Search** carries across the five views. In a campaign, open a session first to cite its lines and highlights. **Link** records a source, while **Insert excerpt** also puts the words in your draft. Check those words before sharing. To turn a title into a link within the body, link the entry and write `[[Title]]` or `[[Title|label]]`.
 
+In an Android draft, tap **Find links** to scan this journal’s private titles. Tap **+** beside a match to stage that link, or **×** to undo it. Save the entry to keep the links. The scan skips duplicate titles, server copies and already linked entries. It leaves your wording unchanged.
+
 For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and player token, then choose **Connect live** or **Offline copies**. The latter still needs the relay. Only a live Foundry GM can import a journal or propose a new journal from a private entry. Review the audience and approve publication in Foundry. Leaving Transfer drops the connection. The Android app never scans a vault or a Foundry data directory.
 
 Offline discussions stay on the phone. Local Sync does not mirror the desktop's private journal. When connected to [PWQ Server](../server/readers.md#android), open **Show server entries** from the private entry and select the published copy to comment, reply or react. If no copy exists, review the audience under **Share** before publishing one. Earlier phone discussions remain private and read-only while connected. Export important private entries before uninstalling or clearing app storage.

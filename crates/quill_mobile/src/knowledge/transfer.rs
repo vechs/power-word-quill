@@ -264,6 +264,7 @@ impl Reader {
                 r.poll_world();
                 if let Some(e) = r.transfer_item() {
                     r.knowledge.draft = Some(snapshot(e, to));
+                    r.knowledge.suggestions = None;
                     r.knowledge.picking = false;
                 }
             })),

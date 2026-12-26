@@ -125,6 +125,7 @@ pub(super) struct Knowledge {
     tab: Tab,
     pages: Pages,
     draft: Option<Entry>,
+    suggestions: Option<Vec<String>>,
     picking: bool,
     source_query: String,
     source_offset: usize,
