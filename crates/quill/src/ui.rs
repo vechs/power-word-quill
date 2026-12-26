@@ -918,6 +918,24 @@ impl Desktop {
         })
     }
 
+    fn eligible_guests(&self, session: Uuid) -> Vec<String> {
+        let (Some(campaign), Some(library)) = (self.current_campaign(), self.library()) else {
+            return Vec::new();
+        };
+        let bindings = self.settings.speaker_bindings.get(&campaign.id);
+        review::session_guests(&library.folder, session)
+            .into_iter()
+            .filter(|name| {
+                crate::identity::guest(
+                    name,
+                    &campaign.channel_members,
+                    bindings,
+                    &self.settings.ignored,
+                )
+            })
+            .collect()
+    }
+
     fn update_vision_configuration(&self) {
         if let Ok(mut configuration) = self.vision_configuration.lock() {
             let mut campaigns = self.campaigns.clone();
@@ -926,7 +944,12 @@ impl Desktop {
             {
                 campaign.channel_members.extend(live.guests.iter().cloned());
             }
-            *configuration = visual::Configuration {
+            let next = visual::Configuration {
+                guest_session: self
+                    .live
+                    .as_ref()
+                    .filter(|l| !l.guests.is_empty())
+                    .map(|l| l.id),
                 campaigns,
                 ignored: self.settings.ignored.clone(),
                 selected: self.active,
@@ -936,6 +959,7 @@ impl Desktop {
                     .cloned()
                     .unwrap_or_default(),
             };
+            configuration.replace(next, &self.activity);
         }
     }
 
@@ -1634,16 +1658,10 @@ impl Desktop {
         );
         let member = field("", cx);
         let gm = existing.and_then(|c| c.gm.clone());
-        let guests = id
-            .filter(|id| Some(*id) == self.active)
-            .and_then(|_| self.library().zip(self.session))
-            .and_then(|(library, session)| {
-                store::read::<Vec<String>>(
-                    &archive::package(&library.folder, session).join("session-guests.json"),
-                )
-                .ok()
-                .flatten()
-            })
+        let guests = self
+            .session
+            .filter(|_| id.is_some() && id == self.active)
+            .map(|session| self.eligible_guests(session))
             .unwrap_or_default();
         let members = existing
             .map(|campaign| {

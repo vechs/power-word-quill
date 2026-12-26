@@ -12,6 +12,8 @@ A **turn** is a run of consecutive entries with the same speaker (the person tal
 | **Actor** | Actor dropdown on an entry | That entry through the end of the turn |
 | **Classification** | [Coloured tab](#classify-dialogue) on the right edge | That entry through the end of the turn, even across existing tags |
 
+The speaker menu includes [session guests](campaigns.md#aliases-and-session-guests) belonging to the entry’s original session, even when you are browsing **All Sessions**. For a batch change to a guest, first select the specific session.
+
 Each control changes only its own field. For example, changing the speaker leaves the actor and classification in place.
 
 !!! tip "Check the whole turn when searching"

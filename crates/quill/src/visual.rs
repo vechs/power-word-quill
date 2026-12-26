@@ -23,6 +23,30 @@ pub struct Configuration {
     pub campaigns: Vec<Campaign>,
     pub ignored: Vec<String>,
     pub selected: Option<Uuid>,
+    pub guest_session: Option<Uuid>,
+}
+
+impl Configuration {
+    // Hold the configuration lock through both operations. A slow OCR pass
+    // must never restore an earlier recording's activity after it is cleared.
+    pub(crate) fn replace(&mut self, next: Self, activity: &Mutex<Activity>) {
+        if *self != next {
+            *self = next;
+            if let Ok(mut active) = activity.lock() {
+                *active = Activity::default();
+            }
+        }
+    }
+
+    fn publish(&self, source: &Self, activity: &Mutex<Activity>, next: Activity) -> bool {
+        if self == source
+            && let Ok(mut active) = activity.lock()
+        {
+            *active = next;
+            return true;
+        }
+        false
+    }
 }
 
 pub enum Message {
@@ -88,10 +112,10 @@ impl Monitor {
                 let result = processor.observe(&pixels);
                 match result {
                     Ok((observation, campaign)) => {
-                        if let Ok(mut published) = activity.lock() {
-                            *published = observation;
-                        }
-                        if let Some(id) = campaign {
+                        if configuration.lock().is_ok_and(|current| {
+                            current.publish(&processor.configuration, &activity, observation)
+                        }) && let Some(id) = campaign
+                        {
                             let _ = events.send(Message::Campaign(id));
                         }
                     }
@@ -500,6 +524,33 @@ impl Detector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporary_guest_activity_expires_and_old_frames_cannot_republish_it() {
+        let activity = Mutex::new(Activity::default());
+        let old = Configuration {
+            guest_session: Some(Uuid::new_v4()),
+            ..Default::default()
+        };
+        let mut current = old.clone();
+        let observed = || Activity {
+            names: ["Visitor".into()].into(),
+            observed: Some(Instant::now()),
+            ..Default::default()
+        };
+        assert!(current.publish(&old, &activity, observed()));
+        current.replace(Configuration::default(), &activity);
+        assert!(activity.lock().expect("active").names.is_empty());
+        current.replace(
+            Configuration {
+                guest_session: Some(Uuid::new_v4()),
+                ..Default::default()
+            },
+            &activity,
+        );
+        assert!(!current.publish(&old, &activity, observed()));
+        assert!(activity.lock().expect("active").names.is_empty());
+    }
 
     #[test]
     fn roster_rejects_unknown_and_ambiguous_names_and_recognizes_ignored_labels() {

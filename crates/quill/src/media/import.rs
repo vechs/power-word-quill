@@ -693,7 +693,9 @@ fn transcribe(
             let offset = packet.metadata.time.max(0.);
             let (mut line, _) = phrase_line(id, plan.start, 0., &lane.source, packet, text, words);
             line.recording_offset = Some(offset);
-            if matches!(lane.source, Source::Speaker(..)) {
+            if matches!(lane.source, Source::Speaker(..))
+                && plan.campaign.channel_members.contains(&line.speaker)
+            {
                 line.actor = plan
                     .campaign
                     .default_actor(&line.speaker)

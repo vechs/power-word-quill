@@ -990,6 +990,30 @@ impl Desktop {
         choices
     }
 
+    // A turn or edit can be opened while viewing All Sessions. Use the
+    // actual row owner. Batch operations require one explicitly chosen session.
+    fn guest_target(&self, menu: &Menu) -> Option<(Uuid, Uuid, Option<Uuid>)> {
+        let anchor = match (menu, &self.dialog) {
+            (Menu::Speaker(id), _) | (Menu::EditSpeaker, Some(Dialog::Edit { id, .. })) => *id,
+            (Menu::BatchSpeaker, _) => return Some((self.active?, self.session?, None)),
+            _ => return None,
+        };
+        Some((self.active?, self.line(anchor)?.session, Some(anchor)))
+    }
+
+    fn set_speaker(&mut self, menu: &Menu, speaker: String, cx: &mut Context<Self>) {
+        match menu {
+            Menu::Speaker(id) => self.change_turn(*id, TurnEdit::Speaker(&speaker), cx),
+            Menu::BatchSpeaker => self.apply_selection(Some(menu), Some(&speaker), cx),
+            Menu::EditSpeaker => {
+                if let Some(Dialog::Edit { speaker: field, .. }) = &mut self.dialog {
+                    *field = speaker;
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn choices(&mut self, menu: &Menu, cx: &mut Context<Self>) -> Vec<Choice> {
         let mut choices = Vec::new();
         match menu {
@@ -1529,19 +1553,25 @@ impl Desktop {
                     let menu = menu.clone();
                     let speaker = name.clone();
                     choices.push(
-                        Choice::new(name, move |v, _, cx| match menu {
-                            Menu::Speaker(id) => v.change_turn(id, TurnEdit::Speaker(&speaker), cx),
-                            Menu::BatchSpeaker => {
-                                v.apply_selection(Some(&menu), Some(&speaker), cx)
-                            }
-                            _ => {
-                                if let Some(Dialog::Edit { speaker: field, .. }) = &mut v.dialog {
-                                    *field = speaker;
-                                }
-                            }
-                        })
-                        .current(Some(name) == selected),
+                        Choice::new(name, move |v, _, cx| v.set_speaker(&menu, speaker, cx))
+                            .current(Some(name) == selected),
                     );
+                }
+                if let Some(target) = self.guest_target(menu) {
+                    for guest in self.eligible_guests(target.1) {
+                        let menu = menu.clone();
+                        let current = Some(&guest) == selected;
+                        let title = format!("{} · {}", guest, tr("Session guest"));
+                        choices.push(Choice::new(title, move |v, _, cx| {
+                            if v.guest_target(&menu) == Some(target)
+                                && v.eligible_guests(target.1).contains(&guest)
+                            {
+                                v.set_speaker(&menu, guest, cx);
+                            } else {
+                                v.inform(tr("The campaign or session changed. Choose the session again."), cx);
+                            }
+                        }).current(current));
+                    }
                 }
             }
             Menu::GmActor(session) => {

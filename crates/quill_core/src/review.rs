@@ -1,3 +1,5 @@
+mod guests;
+pub use guests::session_guests;
 pub mod learning;
 
 use crate::{archive, references::Library, StorageResult};
@@ -281,6 +283,7 @@ pub fn scan(
             ),
     );
     learned.index_scenes(folder, &sessions, entries);
+    let mut guests = HashMap::<Uuid, HashSet<String>>::new();
     let mut findings = Vec::new();
     for index in ordered {
         let entry = &entries[index];
@@ -314,7 +317,18 @@ pub fn scan(
             issues.push(Issue::Speaker);
             reasons.push("Unidentified speaker".into());
         } else if entry.speaker.contains(" / ")
-            || (!names.is_empty() && speaker != "you" && !names.contains(&speaker))
+            || (!names.is_empty()
+                && speaker != "you"
+                && !names.contains(&speaker)
+                && !guests
+                    .entry(entry.session)
+                    .or_insert_with(|| {
+                        session_guests(folder, entry.session)
+                            .iter()
+                            .map(|s| s.to_lowercase())
+                            .collect()
+                    })
+                    .contains(&entry.speaker.trim().to_lowercase()))
         {
             issues.push(Issue::Speaker);
             reasons.push("Speaker attribution needs checking".into());
