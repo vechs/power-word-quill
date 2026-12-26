@@ -27,6 +27,13 @@ impl Tab {
 }
 
 impl Material {
+    fn private_backlink_to(&self, target: &Self) -> bool {
+        self.author.is_none()
+            && target.author.is_none()
+            && self.id != target.id
+            && (self.links.contains(&target.id) || self.related.contains(&target.id))
+    }
+
     fn copy_text(&self, kind: Kind) -> Material {
         let mut copy = Material::new(kind, self.title.clone(), self.text.clone());
         copy.event_date.clone_from(&self.event_date);
@@ -562,27 +569,43 @@ impl Desktop {
                 })),
             );
         }
-        if !editing {
-            for other in self
-                .materials
-                .book
-                .items
-                .iter()
-                .filter(|m| m.links.contains(&item.id))
-            {
-                any = true;
-                let key = other.key();
-                links = links.child(
-                    button(
-                        SharedString::from(format!("backlink-{index}-{}", other.id)),
-                        format!("↙ {} · {}", other.title, other.relation(item.id).label()),
-                    )
-                    .truncate()
-                    .on_click(cx.listener(move |app, _, _, cx| app.open_material_link(key, cx))),
-                );
-            }
+        if editing {
+            return any.then_some(links);
         }
-        any.then_some(links)
+        let mut incoming = row();
+        let mut has_incoming = false;
+        for other in self
+            .materials
+            .book
+            .items
+            .iter()
+            .filter(|other| other.private_backlink_to(item))
+        {
+            has_incoming = true;
+            let key = other.key();
+            let title = match other.relation(item.id) {
+                Relation::Link => format!("↙ {}", other.title),
+                relation => format!("↙ {} · {}", other.title, relation.label()),
+            };
+            incoming = incoming.child(
+                button(
+                    SharedString::from(format!("backlink-{index}-{}", other.id)),
+                    title,
+                )
+                .truncate()
+                .on_click(cx.listener(move |app, _, _, cx| app.open_material_link(key, cx))),
+            );
+        }
+        if has_incoming {
+            Some(
+                stack()
+                    .children(any.then_some(links))
+                    .child(heading(tr("Backlinks")))
+                    .child(incoming),
+            )
+        } else {
+            any.then_some(links)
+        }
     }
 
     pub(super) fn copy_material(
@@ -803,6 +826,28 @@ fn write_markdown(path: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn incoming_links_have_one_origin_and_do_not_cross_to_a_server_copy() {
+        let mut note = Material::new(Kind::Note, "A".into(), String::new());
+        let mut target = Material::new(Kind::Handout, "B".into(), String::new());
+        note.related.push(target.id);
+        assert!(note.private_backlink_to(&target));
+        note.links.push(target.id);
+        note.links.push(note.id);
+        assert!(!note.private_backlink_to(&note));
+        let mut shared = note.clone();
+        shared.author = Some(Uuid::new_v4());
+        assert_eq!(
+            [&note, &shared, &target]
+                .into_iter()
+                .filter(|v| v.private_backlink_to(&target))
+                .count(),
+            1
+        );
+        target.author = shared.author;
+        assert!(!note.private_backlink_to(&target));
+    }
+
     #[test]
     fn markdown_preview_recognises_a_collection_without_recording_the_folder() -> StorageResult<()>
     {

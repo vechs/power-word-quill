@@ -330,6 +330,11 @@ impl Desktop {
             return body;
         }
         for (back, label_text) in [(false, tr("Related")), (true, tr("Backlinks"))] {
+            // Private incoming links, including their relationship labels,
+            // are already shown once by material_links in the source panel.
+            if back && item.author.is_none() {
+                continue;
+            }
             let mut links = row();
             let mut any = false;
             for (i, other) in m
@@ -339,9 +344,10 @@ impl Desktop {
             {
                 let target = other.key();
                 let linked = if back {
-                    other.links.contains(&item.id) || other.related.contains(&item.id)
+                    other.related.contains(&item.id)
                 } else {
                     item.related.contains(&other.id)
+                        && (item.author.is_some() || !item.links.contains(&other.id))
                 };
                 if !linked {
                     continue;
