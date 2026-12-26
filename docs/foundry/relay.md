@@ -55,7 +55,7 @@ relay.example.org {
 }
 ```
 
-Any proxy supporting WebSocket upgrades can serve this endpoint. Preserve `Authorization` and `Origin`, forward `/v1/*` after stripping any external path prefix and keep this API separate from interactive browser login. Avoid logging headers, request bodies and WebSocket data. Set appropriate request and connection limits.
+Any proxy supporting WebSocket upgrades can serve this endpoint. Preserve `Authorization`, `Origin` and `X-Call-Notes-Protocol`, forward `/v1/*` and `/v2/library` after stripping any external path prefix and keep this API separate from interactive browser login. Avoid logging headers, request bodies and WebSocket data. Set appropriate request and connection limits.
 
 For **direct TLS**, configure a trusted chain and key together. Paths are absolute or relative to `config.yaml`. Mount both files read-only when using a container, readable by the service user. Bind or publish the chosen port on the intended interface. Incomplete or unreadable certificate settings prevent startup.
 

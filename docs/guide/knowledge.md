@@ -4,6 +4,14 @@
 
     We recommend starting with a new, separate Obsidian vault. Back it up regularly or use Git to track changes and restore earlier versions of your notes.
 
+## Compare accounts without a vault
+
+Choose **New claim from this line** on a transcript. Set a category and subject, then mark the claim **Unverified**, **Player theory**, **Character statement**, **Contradiction** or **Confirmed**. Claims start unverified. In **Knowledge**, matching subjects within a category appear together, each with its own evidence. Use **View in transcript** to check a source. PWQ warns if the line has changed.
+
+**Ask Assistant** opens the prompt. If it was empty, PWQ prepares a question about this subject. Check the question, selected session and history settings before sending it. This action does not submit the notebook or automatically confirm claims. [Sharing a claim](../server/collaboration.md#share-from-the-desktop) is optional.
+
+[![A character statement and a player theory about the same item, each linked to its source](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
+
 ## Trace a clue to its source
 
 In the [Lantern Coast demo](../gallery.md), the lighthouse goes dark as the last ferry leaves port. A few seconds later, Finch notices a new seal on the tide key. How much can the party actually prove?

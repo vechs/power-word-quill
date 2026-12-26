@@ -101,6 +101,13 @@ spec:
                 name: quill-relay
                 port:
                   number: 8080
+          - path: /v2/library
+            pathType: Exact
+            backend:
+              service:
+                name: quill-relay
+                port:
+                  number: 8080
 ```
 
 ## Check the rollout
@@ -113,7 +120,7 @@ kubectl -n quill get pods,service,ingress
 kubectl -n quill logs deployment/quill-relay --tail=30
 ```
 
-TCP readiness checks the listener only. Preserve the `/v1` path, Origin, Authorization and protocol headers. Configure your controller’s WebSocket idle timeout for long sessions. Use [a public test message](index.md#verify-the-first-connection) to check the full path.
+TCP readiness checks the listener only. Preserve both `/v1` and `/v2/library`, Origin, Authorization and protocol headers. Configure your controller’s WebSocket idle timeout for long sessions. Use [a public test message](index.md#verify-the-first-connection) to check the full path.
 
 ## Rotate configuration
 

@@ -1,0 +1,26 @@
+# Campaign workspaces
+
+Choose a campaign in the top bar. **Sessions** opens first. You can take notes, compare accounts or look up a world document while the recorder continues. The timer excludes pauses. Select it to return to the live transcript.
+
+| Workspace | What you can do |
+| --- | --- |
+| **Sessions** | Record, play back, search and edit dialogue. Open **Session tools** for references, highlights, actors and Curate. The bookmark opens Chapters in Curate. |
+| **Notebook** | Write a private note, prepare a handout, attach a PNG or collect a link to a journal. |
+| **Knowledge** | Compare claims by subject, category and status. Jump to the line behind each account. |
+| **Foundry** | Read documents available to the paired account, follow map pins and revisit public events. This tab appears for a campaign with a registration or recorded events. |
+
+[![A private Notebook entry with a citation to the conversation about the tide key](../images/workspace-notebook.png)](../images/workspace-notebook.png)
+
+## Follow a source and return
+
+1. On a transcript entry, choose **New note from this line** or **New claim from this line**. The new draft points to that entry.
+2. Give your note a title or your claim a subject. Save locally or keep the draft. Use **View in transcript** to check the source. PWQ opens the right session and clears the transcript filter so you can read the surrounding lines.
+3. Use the return bar above the transcript or press **Escape** after closing any popups. You can resume the previous workspace and search. If a source has been removed, the link can no longer open it.
+
+**Review Queue** uses the main pane. Select an issue to see the surrounding dialogue when there is room. Open its transcript to investigate and return to continue [reviewing](review.md). The Assistant is available alongside your work.
+
+## Choose what to share
+
+A saved local note or claim stays on this computer. [Share an individual material](../server/collaboration.md#share-from-the-desktop) to give it an audience on PWQ Server. [Publishing a campaign](../server/desktop.md) separately shares its current and future sessions with authorised members. Review the destination and audio setting before confirming.
+
+[Publishing a handout to Foundry](../foundry/index.md#publish-a-handout) uses the GM’s Foundry account and a separate recipient list. Neither sharing route requires an Obsidian vault.

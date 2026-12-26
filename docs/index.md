@@ -17,6 +17,7 @@ Record a game, find a line weeks later and play back the moment someone said it.
 
 | I want to… | Start here |
 | --- | --- |
+| Move between sessions, notes and sources | [Campaign workspaces](guide/workspaces.md) |
 | Share a campaign | [Self-host PWQ Server](server/index.md) · [Handouts, player notes and knowledge](server/collaboration.md) |
 | Read on Android | [Pair a phone and save sessions offline](guide/local-sync.md) |
 | Record a call | [First recording](guide/record.md) · [Campaign roster](guide/campaigns.md) · [Audio settings](guide/settings.md) |
@@ -26,7 +27,7 @@ Record a game, find a line weeks later and play back the moment someone said it.
 | Follow a clue or draft a recap | [Campaign Intelligence](guide/knowledge.md) · [Obsidian vault setup](assistant/obsidian.md) |
 | Share the session | [Transcript, subtitle, audio and ZIP exports](guide/library.md) · [Browser editor preview](development/browser.md) |
 | Connect an assistant | [Sharing scope](assistant/overview.md) · [Local models](assistant/local.md) · [MCP](assistant/mcp.md) |
-| Bring in rolls | [Foundry setup by role](foundry/index.md) |
+| Browse Foundry journals, share handouts and record rolls | [Foundry setup by role](foundry/index.md) |
 | Build an integration | [JSONL contract](reference/feed.md) · [Storage](reference/storage.md) · [Source build](development/build.md) |
 
 Find a fix in [Troubleshooting](troubleshooting.md) or check the [platform requirements](install.md).

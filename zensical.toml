@@ -14,6 +14,7 @@ nav = [
     { "Troubleshooting" = "troubleshooting.md" },
   ] },
   { "User guide" = [
+    { "Campaign workspaces" = "guide/workspaces.md" },
     { "Record a session" = "guide/record.md" },
     { "Campaigns and actors" = "guide/campaigns.md" },
     { "In-person tables" = "guide/table.md" },

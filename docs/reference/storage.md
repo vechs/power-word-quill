@@ -27,6 +27,8 @@ The default root is the platform Documents directory followed by `Transcripts`. 
     <session-UUID>.jsonl                 public live feed
     .callnotes/
       .foundry.json                      device-local relay URL, token and event exclusions
+      .foundry-links.json                per-registration document IDs and published revisions
+      Notebook.json                      private notes, handouts, claims and drafts
       room-layout.json                  device-local table and seat calibration
       campaign.sqlite3                   rebuildable local index
       actors.json

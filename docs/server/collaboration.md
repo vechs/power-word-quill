@@ -16,12 +16,33 @@ A new member fills in their username, password and invitation code on the sign-i
 
 The GM role is separate from the speaker marked GM in Campaign Settings. The owner can invite a GM. To include an owner in a private discussion, use **Selected members**. Use a separate workspace if a participant needs a different role for another campaign.
 
-## Private notes and shared evidence
+## Write in the desktop app
+
+Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Handouts can include one static PNG up to 2048 × 2048 pixels and 512 KiB after processing. PWQ strips image metadata and file names. Check what is visible in the picture itself before sharing.
+
+- **Save** keeps the material private in this campaign on this computer. Local drafts are saved as you type. Choose **Keep draft** to set one aside, then **Resume draft** to finish it. **Discard draft** leaves any earlier saved version intact.
+- **Source transcript** lets you cite a line. Choose **View in transcript** to check it and return to the draft. A missing or deleted line can no longer be opened.
+- In **Knowledge**, give a claim a subject and category, select a source line and choose its status. The default is **Unverified**. Matching names within a category group claims together. Filter by status or search for a subject or phrase to compare different accounts of the same event.
+
+These tools work without a server or an Obsidian vault. Private materials and unfinished local drafts are in the campaign’s `.callnotes/Notebook.json`. Include it when backing up the campaign. Sharing a session or sending it to a paired phone does not publish these notes.
+
+## Share from the desktop
+
+[Sign in](desktop.md) and open the campaign you want to share. A linked publisher uses its configured workspace. Other signed-in members can choose a workspace under **Connect materials for this campaign** for this visit. PWQ requires the same campaign ID on both sides and at least one published session. An unrelated campaign with the same name will not work. If you do not have the campaign locally, use the server browser interface.
+
+1. Choose a saved note, handout or claim and select **Share**. Review its contents, source, destination and recipients. **Only me** is the default, even for an owner.
+2. Choose **Selected members** for specific readers, **Campaign members** for everyone with campaign access or **GMs** for a GM discussion. Select **Save to server** to create a separate server copy. The original stays on this computer.
+3. Use **View server copy** to edit the published version. Choose **Review update** before saving changes. If its source or version changed, compare the current line and server copy first. Use **Save private copy** to keep your edits locally before closing or switching campaigns. Open an attached image first if you want to keep it.
+4. On the server copy, choose **Stop sharing** and confirm to make it private again. This works even if a cited line changed. Use **Remove** on the server copy to delete it. Changes apply to future access. Copies people already saved stay with them.
+
+Use **Refresh** to request the latest server materials. The open workspace also checks periodically. When offline, the private notebook remains available. Shared copies require server access. Publishing to Foundry is a separate action with its own audience.
+
+## Private notes and shared evidence in the browser
 
 Open a session and select **Materials**. Search across titles, text, type, visibility and status for the entire campaign. Choose **New material** or use **Add note** beside a transcript entry to preselect its source.
 
 - **Note** records a reminder or observation. **Only me** is the default, including for players in a workspace owned by someone else.
-- **Handout** distributes text to the chosen audience. Use **Selected members** to share a clue with a single player or **Campaign members** for the whole party. File attachments are outside this preview.
+- **Handout** distributes text to the chosen audience. Use **Selected members** to share a clue with a single player or **Campaign members** for the whole party. Use **View image** to open a PNG attached in the desktop app. Editing the text preserves the image.
 - **Knowledge** requires a source line. The server records the session, revision, entry ID and timestamp. If the source changes while you are writing, reload and check the new version before saving. Use **Source** to return to that line. The link can become unavailable if the line or session is removed.
 
 Mark a claim as unverified, a theory, a character statement or a contradiction. Authors with editing permission can explicitly mark their own claims confirmed. For example, record a sailor's claim about a missing ferry as a statement. A player can write a theory about it without changing the original. The server makes no automatic judgements about truth. These materials live on the server independently of Obsidian.

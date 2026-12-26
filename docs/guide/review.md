@@ -1,6 +1,8 @@
 # Review Queue and Rewhisper
 
-[![Review Queue. Listen to two flagged lines at their original positions.](../images/review.png)](../images/review.png)
+Open **Review Queue** in Sessions to give the queue the main pane. Select an issue to check its context. Use **View in transcript** and the return bar to investigate a line without starting the review over.
+
+[![Review Queue with the selected entry and the surrounding dialogue side by side.](../images/review.png)](../images/review.png)
 
 **Review Queue.** Open the queue for the current session or All Sessions. Local language analysis flags likely transcription and attribution issues using the campaign roster, actor names, references and nearby dialogue. For a suggested campaign term, use **✓** to apply the displayed replacement or **×** to keep the original. Either choice marks the current version reviewed. Only accepting writes a text correction to JSONL. Other flags still need manual review. Double-click an entry to edit. Saved reviews leave the queue and advance playback when the top entry is resolved. Refresh to include new live entries. The queue and main player share the same recording and position. **Jump to** beside playback takes you to the corresponding entry.
 

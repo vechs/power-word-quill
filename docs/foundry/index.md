@@ -1,6 +1,6 @@
 # Foundry VTT 14
 
-The optional [power-word-quill-connector](https://github.com/vechs/power-word-quill-connector) adds public chat, dice rolls and supported system events to the transcript. The module runs in Foundry. The relay is a separate service that forwards live events to the right recorder. Your group hosts the relay. GitHub hosts the installer.
+The optional [power-word-quill-connector](https://github.com/vechs/power-word-quill-connector) can add public chat, dice rolls and supported system events to the transcript. Its optional **Foundry** workspace lets you read world documents your paired account can access. The active GM can also send a Notebook page to Foundry for approval. The module runs in Foundry. The relay is a separate service that forwards events and document requests between paired clients. Your group hosts the relay. GitHub hosts the installer.
 
 [![Foundry timeline. A public Perception check and Hero Point reroll appear between lines of dialogue.](../images/foundry.png)](../images/foundry.png)
 
@@ -11,6 +11,42 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 | Host | [Configure the relay and HTTPS](relay.md), then choose one deployment below | Check the service and proxy |
 | Active GM | [Install and enable the module](pairing.md) and enter the world key | Sign into the world and keep the tab open |
 | Player | [Register a campaign token](pairing.md#connect-the-table) in your own browser | Start a transcript, choose **Connect Foundry**, keep your player tab open |
+
+## Browse the world
+
+[Enable the desktop library](pairing.md#enable-the-desktop-library), select the registered campaign, then open **Foundry → Connect**. Browsing works without recording. The header identifies the paired world, user and role. The GM checkbox in Campaign Settings affects transcript attribution only.
+
+- **Journals** groups accessible text pages by journal. Choose a page to read its plain text. GM secret blocks require a separate **Reveal** and stay out of private copies.
+- **Actors** and **Items** link visible inventory to its owner. An owned item and its world directory counterpart have different identities. The connector omits raw system data, private sheets and images.
+- **Scenes** shows a schematic of linked, visible map notes. Select a pin or the corresponding page name. Players need to be viewing the scene in Foundry to see its visible pins. **Back** returns to the previous document.
+- **Events** shows previous events recorded in this campaign, even while disconnected. Select an event and choose **Open in transcript** to revisit its dialogue and playback position. Use the history icon on a Foundry transcript row to inspect that event.
+
+Search by document or parent name within each tab. A document needs at least observer access. A temporary reveal in Foundry does not create a permanent grant. Refresh the library to check for changes. Disconnecting removes live documents from view and leaves any independent event recording running.
+
+## Standard and enhanced journals
+
+Standard Foundry text pages work without additional modules. If your world runs [Monk’s Enhanced Journal](https://foundryvtt.com/packages/monks-enhanced-journal), the connector detects it automatically. Both kinds appear together under **Journals**. Search by title, journal or the displayed enhanced type. The integration targets version 14.02.
+
+- For players, enable player access in Monk’s settings and grant persistent Observer access to the journal and page. Hidden descriptions remain hidden. If the module is disabled, its specialised pages stay out of the library.
+- PWQ shows the title and plain description of enhanced journals, people, places, points of interest, organisations, quests and events. A quest description can provide a clue without revealing its private objectives or rewards.
+- Enhanced pages are read-only. Secret sections, personal notes, relationships, attributes, images and alternate content stay in Foundry, including for GMs. The connector skips shops, loot, encounters, lists, pictures, slideshows and unknown or conflicting types.
+- Publish handouts as standard pages. Converting a PWQ-managed journal or one of its pages into an enhanced sheet prevents PWQ from updating it.
+
+[![Synthetic player view with standard journal pages and an enhanced quest in the same directory](../images/foundry-journals.png)](../images/foundry-journals.png)
+
+## Keep a link or copy
+
+Choose **Import to PWQ → Save private link**. Journal links appear in Notebook, actors in Cast and items in Knowledge. Each link reopens the original with a fresh permission check. Changing relay, token, world or user keeps the old links separate. **Linked in PWQ → Remove link** affects only the local link.
+
+The active GM can also choose **Copy to Notebook** on a journal page. Review and save the private draft there. This independent text copy survives changes to Foundry access. Avoid copying anything that should remain revocable.
+
+## Publish a handout
+
+1. Connect as the active full GM. Open the saved note in **Notebook** and choose its Foundry publishing action.
+2. Review the title and text. New pages default to **GM only**. Choose individual Foundry users or **All players**, which includes future players. These choices do not change sharing in PWQ.
+3. Select **Send for GM approval**. Review the same text and audience in the paired GM’s Foundry window and approve or decline. The review expires after 90 seconds. If the connection drops during approval, check Foundry before trying again.
+
+The connector writes a plain text handout in a **Power Word Quill** journal. Titles allow up to 160 characters and bodies up to 32,768. Remove Foundry enrichment syntax, inline rolls or templates if the module rejects the text. Repeat publication from the same local note to update the linked, unchanged page. A changed revision, a missing page or a page no longer managed by the connector blocks replacement. Check the existing page in Foundry before creating a separate handout.
 
 ## Choose one deployment
 

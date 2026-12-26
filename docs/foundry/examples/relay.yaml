@@ -80,3 +80,10 @@ spec:
                 name: quill-relay
                 port:
                   number: 8080
+          - path: /v2/library
+            pathType: Exact
+            backend:
+              service:
+                name: quill-relay
+                port:
+                  number: 8080

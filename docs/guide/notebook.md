@@ -1,5 +1,7 @@
 # References, highlights and chapters
 
+Open **Sessions → Session tools** for these panels. To write notes or share handouts, use the [Notebook workspace](workspaces.md).
+
 ## Follow a reference
 
 1. In **References**, import a text-based PDF, DOCX or Markdown document into the active campaign. Expand each document to browse its headings and subsections.

@@ -28,6 +28,17 @@ The module saves connections in hidden Foundry client settings per world, user a
 
 Use **trusted, separate browser profiles**. Browser storage is readable by scripts on that Foundry origin, including third-party modules and anyone with local access to the browser profile. Never use an untrusted module or shared GM browser profile. Changing a world secret requires changing the config, restarting the relay and replacing the GM browser key.
 
+## Enable the desktop library
+
+Install compatible builds of the desktop app, module and relay with protocol 2 support. Earlier event-only builds cannot serve the library. The relay handles readable world content, including GM-only text when a GM connects. Use a trusted relay and keep the paired browser open.
+
+1. In **Campaign Settings → Register FoundryVTT** or **Edit FoundryVTT**, enter the trusted relay address, use **Copy desktop token** and save the campaign.
+2. Open the module’s **Configure relay** in the matching Foundry account. Players use the same campaign token as event capture. The active full GM pastes their own desktop token into **GM desktop key**. Keep the world’s relay secret separate and never paste it into PWQ.
+3. Enable **Allow desktop library** and choose **Save and connect**. Open **Foundry → Connect** in PWQ. Check the displayed account before opening any private documents.
+4. To revoke browser access, clear **Allow desktop library** and choose **Save and connect**. Remove the GM desktop key or rotate the player token if it has been exposed.
+
+[Browse, link or publish documents](index.md#browse-the-world)
+
 ## Check the connection
 
 Open **Configure relay** in the corresponding Foundry profile. These messages describe different stages of sign-in.

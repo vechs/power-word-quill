@@ -13,6 +13,18 @@ These details apply to the [separate connector repository](https://github.com/ve
 {"id":"6VbcMqp1WdMr4kQ1","kind":"hero_point","user":"Alex","token":"Mara","text":"Reroll with Hero Point · 17","total":17}
 ```
 
+## Protocol 2 document library
+
+The desktop opens a separate WebSocket at `/v2/library` with the campaign desktop bearer token and `X-Call-Notes-Protocol: 2`. The relay must echo version 2. The desktop sends no browser Origin and follows no redirects. The active full GM uses a separate desktop verifier. The browser stays on the authenticated module socket and explicitly opts into library traffic. Credentials, requests, replies and private identifiers must stay out of logs.
+
+Each connection has one outstanding request. The desktop sends `list`, `read` by full document UUID or GM-only `publish` with the proposed text, audience, target and revision. The paired module projects readable fields and checks access on each request. The relay limits desktop requests to 256 KiB and responses to 4 MiB. An `invalidate` evicts the open page and schedules a new list. On a disconnection the client clears visible documents and never automatically retries a write.
+
+Standard journals omit `subtype`. For [enhanced descriptions](index.md#standard-and-enhanced-journals), the list and read operations carry the same `subtype` from `journalentry`, `person`, `place`, `poi`, `organization`, `quest` or `event`. These records cannot be managed handouts and have empty secret and audience fields. The module reads supported types without changing Foundry flags.
+
+Device-local `.callnotes/.foundry-links.json` stores private link UUIDs and managed page revisions scoped by registration, world and user. It contains no page bodies. A GM’s explicit Notebook copy is stored separately.
+
+Run `python tests/foundry/relay.py` from the desktop checkout with the relay test dependencies, Rust and OpenSSL available. Set `PWQ_CONNECTOR_DIR` to use a companion checkout outside `FoundryVTT/`. The loopback tests use a temporary certificate and synthetic messages for both transports.
+
 ## Publish a new version
 
 1. Increase `version` in `module/module.json` and push the tested commit to `main`. The [module workflow](https://github.com/vechs/power-word-quill-connector/actions/workflows/module-release.yml) checks changes on pull requests and on `main`.

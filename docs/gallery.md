@@ -34,6 +34,12 @@ A public Perception check and a Hero Point reroll appear between lines of dialog
 
 [![Two Foundry events between Mara’s question and Finch’s reply](images/foundry.png)](images/foundry.png)
 
+### Foundry journals
+
+Open a quest in the Harbour Guild journal. Its description appears alongside ordinary pages and the player’s current permission level. [Browse a world](foundry/index.md#standard-and-enhanced-journals)
+
+[![Standard pages and a quest in a simulated Foundry library](images/foundry-journals.png)](images/foundry-journals.png)
+
 ## Check the recording
 
 ### Waveform
@@ -56,11 +62,19 @@ Double-click Mara’s line or click its pencil to change the speaker, actor or c
 
 ### Review Queue
 
-Check the item and guild names against the recording. [Review and Rewhisper](guide/review.md)
+Compare the speaker and actor labels with the dialogue around each flag. [Review and Rewhisper](guide/review.md)
 
-[![Two flagged lines in the Review Queue with playback controls](images/review.png)](images/review.png)
+[![Review Queue beside the dialogue surrounding the selected issue](images/review.png)](images/review.png)
 
 ## Campaign Intelligence
+
+### Notebook and Knowledge
+
+Follow a private note back to Finch's statement. Compare what Finch reported with Sam’s theory before treating either as a fact. [Follow a source and return](guide/workspaces.md#follow-a-source-and-return)
+
+[![The tide key note in Notebook](images/workspace-notebook.png)](images/workspace-notebook.png)
+
+[![Two claims about the same key in Knowledge](images/workspace-knowledge.png)](images/workspace-knowledge.png)
 
 ### Assistant
 

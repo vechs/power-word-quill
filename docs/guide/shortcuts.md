@@ -44,7 +44,7 @@ Tab navigation, text editing and selection commands stay contextual. Linux and W
 | Open the speaker dropdown | S | S |
 | Open the actor dropdown | A | A |
 | Classify the speaker block | C then 1–6 | C then 1–6 |
-| Split at playhead in the expanded waveform editor | S | S |
+| Split at playhead after clicking or pinning the waveform | S | S |
 | Edit selected clip | E | E |
 | Toggle Assistant | ⌘⇧A | Ctrl+Shift+A |
 | Start Multi-Select | ⌘⇧M | Ctrl+Shift+M |
@@ -66,7 +66,7 @@ In Multi-Select, Shift and the arrow keys extend your selection. Click back into
 
 With the transcript focused, press **↓** to put the next speaker block at the top of the view, or **↑** to return to the previous block. These keys follow the filtered list, skip read-only Foundry events and leave audio playback where it is.
 
-**S** and **A** open the speaker and actor dropdowns for the top visible block, even when only part of it is visible. Type to narrow the actor choices and press **Enter** to apply one. **Escape** closes the menu. When the waveform editor is expanded, **S** splits at the playhead. Move the pointer away and unpin the editor to return to speaker selection.
+**S** and **A** open the speaker and actor dropdowns for the top visible block, even when only part of it is visible. Type to narrow the actor choices and press **Enter** to apply one. **Escape** closes the menu. Hovering over the waveform previews it. Click inside the waveform or pin it to use **S** to split at the playhead. Move the pointer away and unpin the editor to return to speaker selection.
 
 Press **C**, then a number on the main keyboard or numeric keypad within one second. The same block must still be at the top.
 

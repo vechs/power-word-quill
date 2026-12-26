@@ -131,6 +131,12 @@ Keep these three kinds of ordering distinct.
 - Keep server access checks and writes in the same transaction. Recheck device, membership, session and track after external I/O. Bind inference to the session version and immutable upload. Never silently advance the expected version on retries.
 - Preserve staging records across interrupted object writes. Keep media cleanup explicit, age-limited and restricted to database-owned keys. Never clean a real library during testing. Run `tests/server/consistency.py` against disposable storage and PostgreSQL after changing these invariants.
 
+## Desktop workspaces
+
+- Keep the campaign shell in `ui/shell.rs`. Sessions opens first. Capture, playback and local drafts outlive page switches. Preserve the session, applied query, scroll anchor, focus and queue when returning from a source. Test a citation round trip and a highlight seek from All Sessions. Keep S for speaker selection until the waveform is clicked or pinned.
+- Keep Notebook and Knowledge private by default in `.callnotes/Notebook.json`. Bind shares to the matching campaign, account and workspace. Require recipient review and current source and material revisions before writing. Preserve local drafts on failed writes. Never include these files or `.foundry-links.json` in transfers. Verify desktop and server behaviour with synthetic data and `tests/server/library.py`.
+- Keep the optional Foundry library on protocol 2 separate from recording and protocol 1 events. Check permissions through the paired browser and clear live documents on invalidation. Keep links scoped to registration, world and user. Native journals must work without Monk’s Enhanced Journal. Only accept allowlisted read-only enhanced descriptions. Exclude private fields and secrets. Publication requires both desktop and active GM review and may only update unchanged, managed standard handouts.
+
 ## Foundry VTT 14
 
 - The [connector repository](https://github.com/vechs/power-word-quill-connector) is an optional, independent checkout at `FoundryVTT/`. Read its own `AGENTS.md` and `README.md` for module, relay and release work. Check both Git statuses and commit each repository separately. A local version bump does not publish a release.

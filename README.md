@@ -15,6 +15,7 @@
 
 [![Original Gold demo showing the Assistant’s answer beside Finch’s line at 19:00:19 and a link to the Lantern Guild](docs/images/assistant.png)](docs/images/assistant.png)
 
+- **Keep competing accounts together.** Start a [private note or sourced claim](docs/guide/workspaces.md) from any line. Compare player theories, character statements and confirmed facts in Knowledge, then jump back to the evidence.
 - **Follow a clue across sessions.** Ask for the speaker and timestamp, then replay the line. Choose which sessions and active references the Assistant can consult.
 - **Review suggested edits.** Ask a tool-capable model to [mark clues in blue](docs/images/suggestions.png), add sticky notes or suggest a missing character together with an in-character tag. Accept or reject each suggestion.
 - **Bring the story into Obsidian.** Open [Curate → Obsidian Export](docs/guide/knowledge.md) to draft a recap and linked notes about people, places, quests and more. [Check each draft against its sources](docs/images/knowledge.png), edit it and approve it. **Confirm** writes the approved drafts. Your own session notes stay in a separate file.
@@ -63,7 +64,7 @@ Switch between light and dark, [pick a theme](docs/images/themes.png) or create 
 - [Self-host PWQ Server](docs/server/index.md) in early preview. Invite players, share handouts, keep private notes and trace a claim back to the transcript, even while the recording computer is offline.
 - [Pair an Android phone](docs/guide/local-sync.md) to follow a live transcript and read saved sessions offline with the experimental ARM64 reader.
 - [Obsidian](docs/assistant/obsidian.md) keeps generated recaps separate from player notes in a campaign vault.
-- [Foundry VTT 14](docs/foundry/index.md) adds player-visible rolls, chat and encounter markers to the timeline through the optional [connector and relay](https://github.com/vechs/power-word-quill-connector).
+- [Foundry VTT 14](docs/foundry/index.md) lets you browse permitted journals, actors, items and scenes, publish GM-approved handouts and follow live rolls through the optional [connector and relay](https://github.com/vechs/power-word-quill-connector).
 - [Export and import](docs/guide/library.md) a session ZIP with recordings. [Share a session in the browser](docs/guide/library.md#share-one-session-in-a-browser) on this computer or a trusted local network. [Export a transcript](docs/guide/library.md#export-to-file) as Markdown, plain text, CSV, PDF or searchable offline HTML with optional audio. You can also save subtitles, individual audio clips or entire chapters. Other tools can follow the [live JSONL feed](docs/reference/feed.md).
 
 ## Build
