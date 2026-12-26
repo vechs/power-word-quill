@@ -21,8 +21,10 @@ The default suites skip the disk-intensive 12-hour recording test and three inte
 With FFmpeg and FFprobe on PATH, run the synthetic import tests. The container test needs a full host FFmpeg with AAC, MP3 and Opus encoders. The reduced Mac bundle only needs to decode these fixtures.
 
 ```sh
-cargo test --locked -p power-word-quill -- import::tests --include-ignored
+cargo test --locked -p power-word-quill -- import::tests media::import::craig --include-ignored
 ```
+
+The synthetic Craig ZIP uses the upstream [track numbering and archive layout](https://github.com/CraigChat/craig/blob/19cc55bc0237c26010663253c8f5553dbf61a9e1/apps/kitchen/cook.sh) and [metadata layout](https://github.com/CraigChat/craig/blob/19cc55bc0237c26010663253c8f5553dbf61a9e1/apps/kitchen/cook/recinfo.js). Keep track labels untrusted. Check duplicate track numbers, traversal paths, missing metadata, changed files and staging cleanup. A future self-hosted voice source would need its own explicit participant consent, stream identity, timing and revocation design. Keep the offline importer independent of voice transport and credentials.
 
 For an end-to-end local decode on a Mac with the Whisper adapter and Small English model built, generate a short synthetic line and run the opt-in test.
 

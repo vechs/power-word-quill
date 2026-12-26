@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 quill_core = { path = "../quill_core" }
 quill_sync = { path = "../quill_sync", features = ["host", "server-client"] }
 qrcode = { version = "0.14", default-features = false }

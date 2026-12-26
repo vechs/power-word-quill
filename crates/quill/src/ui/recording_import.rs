@@ -43,23 +43,35 @@ fn local_start(value: &str) -> Option<f64> {
 
 impl Draft {
     fn new(id: Uuid, campaign: Campaign, tracks: Vec<Track>, cx: &mut Context<Desktop>) -> Self {
+        let start = tracks
+            .first()
+            .and_then(|track| track.craig.as_ref())
+            .and_then(import::craig::Hint::start)
+            .unwrap_or_else(Local::now);
         Self {
             id,
             campaign,
             name: field("", cx),
-            date: field(Local::now().format(DATE).to_string(), cx),
+            date: field(start.format(DATE).to_string(), cx),
             rows: tracks
                 .into_iter()
                 .enumerate()
                 .map(|(i, track)| Row {
                     offset: field(track.offset_ms.to_string(), cx),
-                    guest: field("", cx),
-                    track,
-                    assignment: if i == 0 {
+                    guest: field(
+                        track
+                            .craig
+                            .as_ref()
+                            .map(|hint| hint.display.clone())
+                            .unwrap_or_default(),
+                        cx,
+                    ),
+                    assignment: if i == 0 && track.craig.is_none() {
                         Assignment::Mix
                     } else {
                         Assignment::Skip
                     },
+                    track,
                 })
                 .collect(),
             preview: None,
@@ -121,7 +133,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn inspect_recording(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn inspect_recording(&mut self, craig: bool, cx: &mut Context<Self>) {
         self.menu = None;
         let Some(campaign) = self.current_campaign().cloned() else {
             self.inform(tr("Create or choose a campaign first."), cx);
@@ -144,8 +156,15 @@ impl Desktop {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: true,
-            prompt: Some(tr("Import recording").into()),
+            multiple: !craig,
+            prompt: Some(
+                if craig {
+                    tr("Import Craig ZIP…")
+                } else {
+                    tr("Import recording")
+                }
+                .into(),
+            ),
         });
         self.pause_playback();
         let runtime = self.runtime.clone();
@@ -160,7 +179,14 @@ impl Desktop {
                 .and_then(|p| p.map_err(|e| e.to_string()))
             {
                 Ok(Some(paths)) if !paths.is_empty() => runtime
-                    .spawn_blocking(move || import::inspect(&paths).map_err(|e| e.to_string()))
+                    .spawn_blocking(move || {
+                        if craig {
+                            import::craig::inspect(&paths[0])
+                        } else {
+                            import::inspect(&paths)
+                        }
+                        .map_err(|e| e.to_string())
+                    })
                     .await
                     .map_err(|e| e.to_string())
                     .and_then(|r| r)
@@ -496,6 +522,35 @@ impl Desktop {
                     .gap_2()
                     .child(control)
                     .child(assign)
+                    .when_some(
+                        row.track
+                            .craig
+                            .as_ref()
+                            .and_then(|hint| hint.suggestion(&draft.campaign, &self.settings))
+                            .filter(|_| row.assignment == Assignment::Skip)
+                            .map(str::to_owned),
+                        |el, name| {
+                            let id = draft.id;
+                            el.child(
+                                button(
+                                    ("suggested-speaker", i),
+                                    format!("{} · {name}", tr("Use match")),
+                                )
+                                .on_click(cx.listener(
+                                    move |v, _, _, cx| {
+                                        if let Some(Dialog::ImportRecording(draft)) = &mut v.dialog
+                                            && draft.id == id
+                                            && draft.running.is_none()
+                                        {
+                                            draft.rows[i].assignment =
+                                                Assignment::Speaker(name.clone());
+                                            cx.notify();
+                                        }
+                                    },
+                                )),
+                            )
+                        },
+                    )
                     .when(matches!(row.assignment, Assignment::Guest(_)), |el| {
                         el.child(div().w(px(154.)).child(input(
                             ("guest-name", i),

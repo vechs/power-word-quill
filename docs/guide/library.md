@@ -12,7 +12,7 @@
 Use **Transcript actions (…) → Import recording** to add a historical game to the selected campaign. Only use recordings you have permission to import. Check [who can read the campaign](../reference/privacy.md) first. Existing Local Sync and PWQ Server links can include the new session.
 
 1. Add the people you want to identify to the [campaign roster](campaigns.md). Finish any recording or pending saves.
-2. Select one or more WAV, FLAC, MP3, AIFF, M4A, MP4, MKV or WebM files with up to 16 audio streams in total. For an authorised Craig export, extract the aligned audio files first and select them together. Use [Import from ZIP](#transfer-sessions-between-computers) for Power Word Quill transfer archives.
+2. Select one or more WAV, FLAC, MP3, AIFF, M4A, MP4, MKV or WebM files with up to 16 audio streams in total. For an authorised [Craig ZIP](#import-a-craig-recording), use its separate import action. Use [Import from ZIP](#transfer-sessions-between-computers) for Power Word Quill transfer archives.
 3. Enter the session name and **local start** in 24-hour time, for example `2025-04-21 19:30`. An empty name uses the date. If a daylight saving transition makes a time ambiguous, choose a unique local time.
 4. Use **Preview 10 s** to hear the beginning of a stream. Check filenames and track labels before choosing speakers. These are hints only. Power Word Quill never assigns identities from file metadata.
 5. Choose **Shared mix** for one combined recording, or assign each isolated track to a different speaker or [session guest](campaigns.md#aliases-and-session-guests). The first stream starts as a mix and the rest start skipped. For OBS with a combined track and two individual tracks, choose **Skip track** on the combined track and assign the two individuals. Stereo channels inside a stream are combined to mono.
@@ -24,6 +24,14 @@ Each successful import creates a new session. It preserves the original files an
 Ignored speakers are unavailable for assignment. A shared mix has no speaker identification. If **Skip unidentified Discord audio** is on and your ignore list is nonempty, the app keeps that mix as audio only. Skipping a stream cannot remove a voice heard on another stream. The normal ZIP includes the combined audio and omits private speaker tracks.
 
 The Mac app includes FFmpeg and FFprobe. Install both on Linux and Windows. Codec support depends on the installation. If a file cannot be read, try converting a copy to WAV first.
+
+### Import a Craig recording
+
+Obtain everyone’s permission before recording and importing. Download a [Craig multitrack export](https://craig.chat/get-started/) from the authorised recording owner. Select the destination campaign, then **Transcript actions (…) → Import Craig ZIP…**. Choose the original local ZIP containing numbered FLAC or WAV files. This workflow uses no Discord login, bot token or download URL.
+
+All tracks start skipped. Check the local start time and preview each track before including it. **Use match** proposes a roster speaker from the [local ID or alias](campaigns.md#aliases-and-session-guests). Check the identity before using it, since another person could have edited the archive. Assign a different speaker manually, choose **Session guest**, or keep **Skip track** to leave a stream out. Choose **Import recording** to create the new session. Linked campaigns may sync the result.
+
+Power Word Quill pairs the numbered audio files with the JSON header in `raw.dat`, or with the ordered names in `info.txt` if the raw file is absent. It reads the recorded start when available and converts it to local time. It ignores notes and the remaining binary content in `raw.dat`. Provider IDs appear only in the preview unless you enter one in campaign settings. A ZIP may contain up to 64 entries, with up to 16 FLAC or WAV tracks totalling 16 GiB. Allow space for a temporary copy of the tracks as well as the new recording. For other formats, convert a copy to separate aligned files and use **Import recording**.
 
 ### Lock a finished session
 

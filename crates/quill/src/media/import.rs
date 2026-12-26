@@ -1,5 +1,6 @@
 //! Import from local files. The picker supplies paths, never a URL, playlist,
 //! output name, executable argument or speaker identity from file metadata.
+pub(crate) mod craig;
 use super::*;
 use crate::{i18n::tr, store::Feed};
 use quill_core::{
@@ -18,6 +19,7 @@ const ASSIGN: &str =
 
 #[derive(Clone)]
 pub(crate) struct Track {
+    pub(crate) craig: Option<craig::Hint>,
     path: PathBuf,
     stamp: (u64, SystemTime),
     demuxer: &'static str,
@@ -147,6 +149,7 @@ fn probe(path: &Path) -> StorageResult<Vec<Track>> {
                 s.index, s.codec_name, s.channels
             );
             Track {
+                craig: None,
                 path: path.clone(),
                 stamp,
                 demuxer,
@@ -177,6 +180,9 @@ pub(crate) fn inspect(paths: &[PathBuf]) -> StorageResult<Vec<Track>> {
 
 impl Track {
     fn check(&self) -> io::Result<()> {
+        if let Some(hint) = &self.craig {
+            hint.check()?;
+        }
         if stamp(&self.path)? != self.stamp {
             return Err(io::Error::other(tr(CHANGED)));
         }
@@ -593,6 +599,7 @@ mod tests {
             fs::write(&path, wav)?;
             tracks.push((
                 Track {
+                    craig: None,
                     stamp: stamp(&path)?,
                     path,
                     demuxer: "wav",

@@ -1467,7 +1467,10 @@ impl Desktop {
                     v.import_zip(cx)
                 }));
                 choices.push(Choice::new(tr("Import recording…"), |v, _, cx| {
-                    v.inspect_recording(cx)
+                    v.inspect_recording(false, cx)
+                }));
+                choices.push(Choice::new(tr("Import Craig ZIP…"), |v, _, cx| {
+                    v.inspect_recording(true, cx)
                 }));
             }
             Menu::ImportTrack(index) => choices.extend(self.track_choices(*index)),
