@@ -29,6 +29,15 @@ fn available(path: &Path) -> Option<u64> {
     Some(bytes)
 }
 
+pub(super) fn preflight(path: &Path, deferred: bool) -> Option<(u64, u64, u64)> {
+    let bytes = available(path)?;
+    Some((
+        bytes,
+        minutes(bytes, 0., false, false, deferred, 0),
+        minutes(bytes, 0., true, false, deferred, 0),
+    ))
+}
+
 fn minutes(
     bytes: u64,
     seconds: f64,

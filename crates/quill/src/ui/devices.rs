@@ -18,7 +18,10 @@ impl Desktop {
                     v.live.is_some()
                         || v.settings.input_device.is_some()
                         || v.settings.output_device.is_some()
-                        || matches!(v.dialog, Some(Dialog::Settings { .. } | Dialog::Room(_)))
+                        || matches!(
+                            v.dialog,
+                            Some(Dialog::Settings { .. } | Dialog::Room(_) | Dialog::SoundCheck(_))
+                        )
                 }) else {
                     break;
                 };

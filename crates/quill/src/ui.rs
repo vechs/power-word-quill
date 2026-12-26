@@ -34,6 +34,7 @@ mod room;
 mod selection;
 mod server;
 mod shell;
+mod sound_check;
 mod world;
 use shell::Workspace;
 mod settings;
@@ -154,6 +155,7 @@ enum Dialog {
     MutedCopy(Arc<exports::MutePreview>),
     ShareCopy(Box<exports::Preview>),
     Room(Box<room::Editor>),
+    SoundCheck(Box<sound_check::Panel>),
     Obsidian(chapters::Popup),
     Shortcuts(shortcuts::Guide),
     Replace(Box<replace::Form>),
@@ -4560,10 +4562,12 @@ impl Desktop {
             | Dialog::Room(_)
             | Dialog::About(_)
             | Dialog::Obsidian(_) => 720.,
+            Dialog::SoundCheck(_) => 620.,
             Dialog::Foundry { .. } => 580.,
             _ => 520.,
         };
         let (heading, form, action): (String, _, _) = match dialog {
+            Dialog::SoundCheck(panel) => (tr("Sound Check").into(), self.sound_check_form(panel, cx), None),
             Dialog::Room(editor) => (
                 tr("In-person table").into(),
                 self.room_form(editor, cx),
@@ -5385,6 +5389,19 @@ impl Render for Desktop {
                                                 .on_click(cx.listener(move |v, _, _, cx| {
                                                     v.open_health(id, cx)
                                                 })),
+                                            )
+                                        },
+                                    )
+                                    .when(
+                                        self.live
+                                            .as_ref()
+                                            .is_some_and(|l| l.started && !l.stopping),
+                                        |status| {
+                                            status.child(
+                                                button("live-sound-check", tr("Sound Check"))
+                                                    .on_click(cx.listener(|v, _, _, cx| {
+                                                        v.show_sound_check(cx)
+                                                    })),
                                             )
                                         },
                                     )

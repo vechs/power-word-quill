@@ -1230,6 +1230,13 @@ impl Desktop {
                 }
             }
             Menu::Sources => {
+                if self.live.is_none()
+                    && matches!(self.capture, CaptureState::Ready | CaptureState::Sharing(_))
+                {
+                    choices.push(Choice::new(tr("Sound Check"), |v, _, cx| {
+                        v.show_sound_check(cx)
+                    }));
+                }
                 if self.live.is_none() && matches!(self.capture, CaptureState::Ready) {
                     choices.push(Choice::new(tr("In-person table…"), |v, _, cx| {
                         v.open_room(cx)

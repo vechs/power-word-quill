@@ -18,6 +18,17 @@ All three use the bundled English model by default. Deferred can help if games a
 
 Each input has its own local speech detector. Power Word Quill checks audio level and uses Earshot to pick up softer speech and brief replies. A normal pause of half a second ends a phrase. After five seconds, a shorter breath can end it too. Continuous speech can run to seven seconds before the app cuts the phrase for transcription. These decisions leave the saved recording unchanged.
 
+## Sound Check
+
+Tell everyone before testing. Open the arrow beside **Capture** or **Start transcript** and choose **Sound Check**. You can check the microphone before choosing a campaign.
+
+1. Check the selected microphone and, on Mac, the permission status. Choose **Test microphone · 3 s** and speak normally. On Linux and Windows this also tests access to the input. Choose **Listen to test** to hear it through the playback device selected in **Settings → Audio**. A dash means no samples have arrived. A silent sample reads −∞ dBFS. If the peak reaches 0 dBFS, reduce the input level and try again.
+2. To check Discord, close the panel, choose **Capture** and share a source. Reopen **Sound Check** and ask someone to speak with their name and ring visible. The preview stays silent. After **Start transcript**, choose **Sound Check** in the status bar for separate microphone and Discord peak meters from the recording. A solo or table recording has one meter.
+3. Check the local Whisper filename and available acceleration options. Quill checks file access, preset size and available drivers. Loading the model during transcription still depends on available memory. Use **Settings → Audio** to switch devices, models or acceleration.
+4. Compare the free space and estimated recording hours for Discord or microphone only with your planned session. The estimate reserves space for finalizing the tracks and for the speech queue in Deferred mode. **Foundry** shows the campaign’s local registration. Connect separately during recording to receive events.
+
+The microphone test stays in memory. Testing again, **Recheck**, changing campaigns or leaving Sound Check discards it. No test session, transcript or feed is created. For a saved test that includes transcription, use the solo option below.
+
 ## Make a solo test
 
 From the arrow beside **Capture**, choose **Transcribe microphone only**. Speak for a few seconds and pause. Your words should appear under **You** using the same capture and transcription path as a Discord session. Test entries are saved in history, just like a call.

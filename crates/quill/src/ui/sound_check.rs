@@ -1,0 +1,554 @@
+//! Passive setup checks and an explicitly requested disposable microphone test.
+//! During a session this panel reads the recorder's meters only.
+use super::*;
+use crate::media::sound_check::{self as audio, Meters, Sample};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+struct Checks {
+    model: bool,
+    backends: Vec<&'static str>,
+    capacity: Option<(u64, u64, u64)>,
+    registered: Option<bool>,
+}
+
+#[derive(Default)]
+pub(super) struct Panel {
+    id: Uuid,
+    campaign: Option<Uuid>,
+    recording: Option<Uuid>,
+    checks: Option<Checks>,
+    meters: Arc<Meters>,
+    levels: [Option<f32>; 2],
+    rings: Option<(String, bool)>,
+    testing: Option<Arc<AtomicBool>>,
+    sample: Option<Sample>,
+    player: Option<media::Player>,
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        if let Some(cancel) = &self.testing {
+            cancel.store(true, Ordering::Release);
+        }
+    }
+}
+
+fn panel(dialog: &mut Option<Dialog>, id: Uuid) -> Option<&mut Panel> {
+    let dialog = match dialog.as_mut() {
+        Some(Dialog::Shortcuts(guide)) => guide.parent.as_deref_mut(),
+        other => other,
+    };
+    match dialog {
+        Some(Dialog::SoundCheck(p)) if p.id == id => Some(p),
+        _ => None,
+    }
+}
+
+impl Desktop {
+    pub(super) fn show_sound_check(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
+        let id = Uuid::new_v4();
+        let meters = self.live.as_ref().map_or_else(
+            || Arc::new(Meters::default()),
+            |live| Arc::clone(&live.control.meters),
+        );
+        // Exclude peaks from before the panel opened.
+        meters.read();
+        let mut state = Panel::default();
+        state.id = id;
+        state.campaign = self.active;
+        state.recording = self.live.as_ref().map(|l| l.id);
+        state.meters = meters;
+        self.dialog = Some(Dialog::SoundCheck(Box::new(state)));
+        if self.live.is_none() {
+            #[cfg(target_os = "macos")]
+            self.recheck_permissions(cx);
+            let model = self.settings.model.clone();
+            let preset = self.settings.model_preset.clone();
+            let backend = self.settings.acceleration.clone();
+            let folder = self.library().map(|l| l.folder);
+            let root = self.settings.root.clone();
+            let deferred = self.settings.transcription_mode == store::TranscriptionMode::Deferred;
+            let job = self.runtime.spawn_blocking(move || Checks {
+                model: audio::model_present(&model, preset.as_deref()),
+                backends: audio::backends(&backend),
+                capacity: audio::capacity(folder.as_deref().unwrap_or(&root), deferred),
+                registered: folder.as_deref().and_then(|dir| {
+                    foundry::Registration::load(dir)
+                        .ok()
+                        .map(|r| r.registered())
+                }),
+            });
+            cx.spawn(async move |this, cx| {
+                let result = job.await;
+                let _ = this.update(cx, |v, cx| {
+                    if let Some(p) = panel(&mut v.dialog, id) {
+                        match result {
+                            Ok(checks) => p.checks = Some(checks),
+                            Err(_) => v.error = Some(tr("Unavailable").into()),
+                        }
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                if !this
+                    .update(cx, |v, cx| {
+                        let current = matches!(v.capture, CaptureState::Sharing(_)).then(|| {
+                            let roster = v
+                                .current_campaign()
+                                .map_or(&[][..], |c| c.channel_members.as_slice());
+                            rings(v.activity.lock().ok().as_deref(), roster)
+                        });
+                        let Some(p) = panel(&mut v.dialog, id) else {
+                            return false;
+                        };
+                        if p.campaign != v.active || p.recording != v.live.as_ref().map(|l| l.id) {
+                            // The silent preview can auto-select another campaign.
+                            if matches!(v.dialog, Some(Dialog::SoundCheck(_))) {
+                                v.show_sound_check(cx);
+                                return false;
+                            }
+                            return true;
+                        }
+                        let levels = p.meters.read();
+                        let changed = levels != p.levels || current != p.rings;
+                        p.rings = current;
+                        p.levels = levels;
+                        if let Some(player) = &mut p.player {
+                            match player.finished() {
+                                Ok(false) => {}
+                                status => {
+                                    p.player = None;
+                                    if status.is_err() {
+                                        v.error = Some(playback_error());
+                                    }
+                                    cx.notify();
+                                }
+                            }
+                        }
+                        if changed {
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn microphone_sample(&mut self, cx: &mut Context<Self>) {
+        if self.live.is_some() {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if !self.permissions.allows_microphone() {
+            self.recheck_permissions(cx);
+            return;
+        }
+        let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
+            return;
+        };
+        if p.testing.is_some() || p.recording.is_some() {
+            return;
+        }
+        let id = p.id;
+        let cancel = Arc::new(AtomicBool::new(false));
+        p.testing = Some(Arc::clone(&cancel));
+        p.sample = None;
+        p.player = None;
+        let device = self.settings.input_device.clone();
+        let meters = Arc::clone(&p.meters);
+        self.pause_playback();
+        self.error = None;
+        let job = self
+            .runtime
+            .spawn_blocking(move || audio::test_microphone(device.as_deref(), &cancel, &meters));
+        cx.spawn(async move |this, cx| {
+            let sample = job.await.ok().flatten();
+            let _ = this.update(cx, |v, cx| {
+                if let Some(p) = panel(&mut v.dialog, id) {
+                    p.testing = None;
+                    p.sample = sample;
+                    if p.sample.is_none() {
+                        v.error = Some(tr("Microphone did not start. Check microphone access and the selected input.").into());
+                    }
+                    cx.notify();
+                }
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn listen_sample(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
+            return;
+        };
+        if p.player.take().is_none()
+            && let Some(sample) = &p.sample
+        {
+            match sample.play(self.settings.output_device.as_deref()) {
+                Ok(player) => p.player = Some(player),
+                Err(_) => self.error = Some(playback_error()),
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn sound_check_form(&self, p: &Panel, cx: &Context<Self>) -> Div {
+        let mut form = div().flex().flex_col().gap_2();
+        if p.campaign != self.active || p.recording != self.live.as_ref().map(|l| l.id) {
+            return form.child(tr("Loading…"));
+        }
+        if let Some(live) = &self.live {
+            if live.control.paused {
+                return form.child(tr("Paused"));
+            }
+            form = form.child(meter(tr("Microphone"), p.levels[0]));
+            if !live.control.solo {
+                form = form
+                    .child(meter("Discord", p.levels[1]))
+                    .child(ring_status(p));
+            }
+            return form;
+        }
+        let input = self.settings.input_device.as_ref().map_or_else(
+            || tr("System default"),
+            |id| {
+                self.devices
+                    .as_ref()
+                    .and_then(|d| d.inputs.get(id))
+                    .map_or_else(|| tr("Unavailable"), String::as_str)
+            },
+        );
+        form = form.child(label(tr("Tell everyone before testing. The sample stays in memory until you close Sound Check.")).whitespace_normal());
+        #[cfg(target_os = "macos")]
+        let allowed = self.permissions.allows_microphone();
+        #[cfg(not(target_os = "macos"))]
+        let allowed = true;
+        #[cfg(target_os = "macos")]
+        let access = if allowed {
+            tr("Access granted")
+        } else if matches!(self.permissions, permissions::Access::Checking) {
+            tr("Loading…")
+        } else {
+            tr("Unavailable")
+        };
+        #[cfg(not(target_os = "macos"))]
+        let access = if p.sample.is_some() {
+            tr("Access granted")
+        } else {
+            tr("Test to check access")
+        };
+        form = form.child(row(
+            tr("Microphone input"),
+            format!("{input} · {access}"),
+            false,
+        ));
+        #[cfg(target_os = "macos")]
+        {
+            form = form.children(self.permission_notice(cx));
+        }
+        let test = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_2()
+            .when(p.testing.is_some(), |d| d.child(label(tr("Speak now…"))))
+            .when(allowed && p.testing.is_none(), |d| {
+                d.child(
+                    button("sample-mic", tr("Test microphone · 3 s"))
+                        .bg(color(ACCENT))
+                        .text_color(color(BACKGROUND))
+                        .on_click(cx.listener(|v, _, _, cx| v.microphone_sample(cx))),
+                )
+            })
+            .when(p.sample.is_some(), |d| {
+                d.child(
+                    button(
+                        "listen-sample",
+                        if p.player.is_some() {
+                            tr("Cancel")
+                        } else {
+                            tr("Listen to test")
+                        },
+                    )
+                    .bg(color(BACKGROUND))
+                    .on_click(cx.listener(|v, _, _, cx| v.listen_sample(cx))),
+                )
+            });
+        form = form.child(test).child(meter(
+            tr("Microphone"),
+            p.sample.as_ref().map(|s| s.peak).or(p.levels[0]),
+        ));
+        if let Some(sample) = &p.sample {
+            if sample.peak == 0. {
+                form = form.child(
+                    label(tr("Silent sample. Check mute and the selected input."))
+                        .whitespace_normal(),
+                );
+            } else if sample.peak >= 0.999 {
+                form = form.child(
+                    label(tr(
+                        "Peak reached full scale. Lower the input level and test again.",
+                    ))
+                    .text_color(color(DANGER))
+                    .whitespace_normal(),
+                );
+            }
+        }
+        if let CaptureState::Sharing(source) = self.capture {
+            form = form
+                .child(row(
+                    "Discord",
+                    crate::i18n::tr_format!("Sharing {}", [], tr(source.label())),
+                    false,
+                ))
+                .child(ring_status(p))
+                .child(meter("Discord", None));
+        } else {
+            form = form.child(row(
+                "Discord",
+                if self.sources.is_empty() {
+                    tr("Discord capture unavailable")
+                } else {
+                    tr("Choose Capture to check speaker rings.")
+                },
+                false,
+            ));
+        }
+        form = form.child(
+            label(tr("Discord audio levels appear after Start transcript.")).whitespace_normal(),
+        );
+        if let Some(checks) = &p.checks {
+            let model = if checks.model {
+                self.settings
+                    .model
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            } else {
+                tr("Choose a Whisper model in Settings.").into()
+            };
+            let accelerator = if !cfg!(feature = "live-whisper") {
+                tr("This build does not include the Whisper decoder.").into()
+            } else if checks.backends.is_empty() {
+                crate::i18n::tr_format!(
+                    "{} unavailable. Select Auto or CPU in Settings.",
+                    [],
+                    self.settings.acceleration
+                )
+            } else if self.settings.acceleration == "Auto" {
+                format!("Auto · {}", checks.backends.join(", "))
+            } else {
+                checks.backends.join(", ")
+            };
+            form = form.child(row("Whisper", model, !checks.model)).child(row(
+                tr("Acceleration"),
+                accelerator,
+                checks.backends.is_empty(),
+            ));
+            let space = checks.capacity.map_or_else(
+                || tr("Unavailable").to_string(),
+                |(bytes, discord, solo)| {
+                    crate::i18n::tr_format!(
+                        "{} GiB free · Discord ≈ {} h · Mic ≈ {} h",
+                        [],
+                        format!("{:.1}", bytes as f64 / (1_u64 << 30) as f64),
+                        format!("{:.1}", discord as f64 / 60.),
+                        format!("{:.1}", solo as f64 / 60.)
+                    )
+                },
+            );
+            form = form.child(row(
+                tr("Storage"),
+                space,
+                checks.capacity.is_none_or(|(_, minutes, _)| minutes <= 30),
+            ));
+            if let Some(campaign) = self.current_campaign() {
+                let status = match checks.registered {
+                    Some(true) => tr("Registered"),
+                    Some(false) => tr("Not registered · Optional"),
+                    None => tr("Unavailable"),
+                };
+                form = form.child(row(
+                    tr("Foundry"),
+                    format!("{} · {status}", campaign.name),
+                    checks.registered.is_none(),
+                ));
+            } else {
+                form = form.child(label(tr("Create or choose a campaign first.")));
+            }
+        } else {
+            form = form.child(label(tr("Loading…")));
+        }
+        form.child(
+            div()
+                .flex()
+                .gap_2()
+                .flex_wrap()
+                .when(allowed, |d| {
+                    d.child(
+                        button("check-again", tr("Recheck"))
+                            .bg(color(BACKGROUND))
+                            .on_click(cx.listener(|v, _, _, cx| v.show_sound_check(cx))),
+                    )
+                })
+                .child(
+                    button(
+                        "sound-settings",
+                        format!("{} → {}", tr("Settings"), tr("Audio")),
+                    )
+                    .bg(color(BACKGROUND))
+                    .on_click(cx.listener(|v, _, _, cx| v.settings_at(SettingsPage::Audio, cx))),
+                ),
+        )
+    }
+}
+
+fn ring_status(p: &Panel) -> Div {
+    let (text, warning) = p
+        .rings
+        .clone()
+        .unwrap_or_else(|| (tr("Loading…").into(), false));
+    row(tr("Speaker rings"), text, warning)
+}
+
+fn rings(activity: Option<&Activity>, roster: &[String]) -> (String, bool) {
+    let Some(activity) = activity.filter(|a| a.recent()) else {
+        return (
+            tr("No recent frames. Restore Discord or share again.").into(),
+            true,
+        );
+    };
+    // A frame from just before a campaign switch can still be fresh. Do
+    // not surface a previous roster's label in the newly selected campaign.
+    let active = activity
+        .names
+        .iter()
+        .filter(|name| roster.is_empty() || roster.contains(name))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    if active.is_empty() {
+        (
+            tr("Keep names visible and ask someone to speak.").into(),
+            false,
+        )
+    } else {
+        (active.join(", "), false)
+    }
+}
+
+fn playback_error() -> String {
+    tr("Could not play audio. Reconnect the output or choose another in Settings.").into()
+}
+
+fn row(name: &'static str, text: impl Into<SharedString>, warning: bool) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .gap_2()
+        .items_start()
+        .child(label(name).w(px(145.)).flex_none().whitespace_normal())
+        .child(
+            label(text)
+                .text_color(color(if warning { DANGER } else { TEXT }))
+                .flex_1()
+                .min_w_0()
+                .whitespace_normal(),
+        )
+}
+
+fn meter(name: &'static str, level: Option<f32>) -> Div {
+    let db = level.map(|p| 20. * p.log10());
+    let text = match db {
+        None => "—".into(),
+        Some(db) if !db.is_finite() => "−∞ dBFS".into(),
+        Some(db) => format!("{db:.1} dBFS"),
+    };
+    div()
+        .flex()
+        .gap_2()
+        .items_center()
+        .flex_none()
+        .child(label(name).w(px(110.)))
+        .child(
+            div()
+                .flex_1()
+                .bg(color(BACKGROUND))
+                .rounded_md()
+                .h(px(8.))
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_md()
+                        .w(gpui::relative(
+                            (1. + db.unwrap_or(-60.) / 60.).clamp(0., 1.),
+                        ))
+                        .bg(color(if level.is_some_and(|p| p >= 0.999) {
+                            DANGER
+                        } else {
+                            ACCENT
+                        })),
+                ),
+        )
+        .child(label(text).w(px(92.)).text_right())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_cancels_sample_and_reopen_rejects_previous_result() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut old = Panel::default();
+        old.id = Uuid::new_v4();
+        old.testing = Some(Arc::clone(&cancel));
+        let id = old.id;
+        let mut dialog = Some(Dialog::SoundCheck(Box::new(old)));
+        assert!(panel(&mut dialog, id).is_some());
+        dialog = Some(Dialog::SoundCheck(Box::default()));
+        assert!(cancel.load(Ordering::Acquire));
+        assert!(panel(&mut dialog, id).is_none());
+    }
+
+    #[test]
+    fn only_recent_eligible_rings_are_displayed() {
+        let mut activity = Activity {
+            observed: Some(Instant::now()),
+            names: BTreeSet::from(["Aster".into()]),
+            ignored_active: true,
+        };
+        assert_eq!(rings(Some(&activity), &[]), ("Aster".into(), false));
+        let previous = rings(Some(&activity), &["Briar".into()]);
+        activity.names.clear();
+        assert_eq!(previous, rings(Some(&activity), &[]));
+        assert_eq!(
+            rings(Some(&activity), &[]),
+            rings(
+                Some(&Activity {
+                    observed: activity.observed,
+                    ..Activity::default()
+                }),
+                &[]
+            )
+        );
+        activity.names.insert("Aster".into());
+        activity.observed = Some(Instant::now() - Duration::from_secs(2));
+        assert_eq!(rings(Some(&activity), &[]), rings(None, &[]));
+        assert!(rings(None, &[]).1);
+    }
+}

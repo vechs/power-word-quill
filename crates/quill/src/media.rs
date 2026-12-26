@@ -1,4 +1,5 @@
 mod backlog;
+pub(crate) mod sound_check;
 mod space;
 use crate::store::{self, Library, Line, Settings};
 use quill_core::{
@@ -49,7 +50,7 @@ impl Activity {
             && (self.ignored_active || (settings.skip_unidentified && !settings.ignored.is_empty()))
     }
 
-    fn recent(&self) -> bool {
+    pub(crate) fn recent(&self) -> bool {
         self.observed
             .is_some_and(|time| time.elapsed() < Duration::from_millis(1250))
     }
@@ -421,14 +422,25 @@ pub fn play(
     mixer: Mixer,
     speed: Speed,
 ) -> StorageResult<Player> {
+    play_into(
+        file,
+        offset,
+        mixer,
+        speed,
+        &mut playback_command(target),
+        Stdio::inherit(),
+    )
+}
+
+fn playback_command(target: Option<&str>) -> Command {
     #[cfg(not(target_os = "linux"))]
-    let mut player = {
+    let player = {
         let mut player = command("power-word-quill-media");
         player.args(["play", target.unwrap_or_default()]);
         player
     };
     #[cfg(target_os = "linux")]
-    let mut player = {
+    let player = {
         let mut player = Command::new(tool("pw-play"));
         if let Some(target) = target {
             player.args([
@@ -441,7 +453,7 @@ pub fn play(
         player.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
         player
     };
-    play_into(file, offset, mixer, speed, &mut player, Stdio::inherit())
+    player
 }
 
 fn play_into(
@@ -557,6 +569,8 @@ enum Control {
 }
 
 pub struct Recording {
+    pub(crate) meters: Arc<sound_check::Meters>,
+    pub(crate) solo: bool,
     control: mpsc::Sender<Control>,
     pub paused: bool,
     stopping: Arc<AtomicBool>,
@@ -566,16 +580,21 @@ impl Recording {
     pub fn start(plan: Plan, events: UnboundedSender<Event>) -> io::Result<Self> {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopping);
+        let solo = plan.microphone_only;
+        let meters = Arc::new(sound_check::Meters::default());
+        let levels = Arc::clone(&meters);
         let (control, commands) = mpsc::channel();
         thread::Builder::new()
             .name("power-word-quill-audio".into())
             .spawn(move || {
-                let error = record(&plan, &events, &stop, &commands)
+                let error = record(&plan, &events, &stop, &commands, &levels)
                     .err()
                     .map(|error| error.to_string());
                 let _ = events.send(Event::Finished(error));
             })?;
         Ok(Self {
+            meters,
+            solo,
             stopping,
             control,
             paused: false,
@@ -1211,6 +1230,7 @@ fn record(
     events: &UnboundedSender<Event>,
     stopping: &AtomicBool,
     commands: &mpsc::Receiver<Control>,
+    meters: &sound_check::Meters,
 ) -> StorageResult<()> {
     if !plan.settings.model.is_file() {
         return Err(
@@ -1589,6 +1609,7 @@ fn record(
             fatal = Some(error);
             break;
         }
+        meters.update(source.mic(), &block.samples);
         if offset >= channel.next_clipping
             && block
                 .samples

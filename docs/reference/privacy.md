@@ -4,6 +4,7 @@ Tell everyone before a sound check or recording. Agree on whether the group want
 
 | Action | Data involved |
 | --- | --- |
+| [Sound Check](../guide/record.md#sound-check) | Only an explicit microphone test opens the input. Its three-second sample stays in memory for local playback and is discarded when the panel closes. Checking Foundry registration makes no relay request. |
 | Capture, Whisper, speaker detection | The app processes speech and on-screen indicators locally. Captured frames are processed in memory. Recordings and campaign history remain on disk. |
 | Ignore a Discord name | Matching speech can be excluded from attribution and text. Anyone audible on the Discord track can still be heard on playback and export. |
 | [PWQ Server](../server/index.md) | Linking publishes every session in one campaign, including live speech, highlight notes and reference headings. Optional audio uploads include ignored voices. Server operators can read stored data. Only submit [worker jobs](../server/media.md) to trusted machines. |
