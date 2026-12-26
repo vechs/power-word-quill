@@ -33,7 +33,7 @@ cargo test --locked --manifest-path crates/quill_mobile/Cargo.toml
 
 ## Sync architecture
 
-The shared `quill_sync` crate separates the library interface from its desktop implementation in `crates/quill/src/sync_archive.rs`. An independent host could implement the same catalogue and transcript interface. The desktop advertises `_pwq._tcp.local.` and the phone uses Android network service discovery. Only the invitation pins the server identity. An approved client reconnects with its own certificate over mutual TLS. The versioned WebSocket endpoint at `/v1` sends a catalogue and chunks of the selected transcript, followed by changes to that session. Android Keystore protects the key for local storage.
+The shared `quill_sync` crate separates the library interface from its desktop implementation in `crates/quill/src/sync_archive.rs`. The [PWQ Server reader](../server/readers.md) uses HTTPS and a revocable device token with separate encrypted storage. The following pairing protocol applies only to Local Sync. The desktop advertises `_pwq._tcp.local.` and the phone uses Android network service discovery. Only the invitation pins the server identity. An approved client reconnects with its own certificate over mutual TLS. The versioned WebSocket endpoint at `/v1` sends a catalogue and chunks of the selected transcript, followed by changes to that session. Android Keystore protects the key for local storage.
 
 ## Device tests
 

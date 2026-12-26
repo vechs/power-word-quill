@@ -2,6 +2,8 @@
 
 [Power Word Quill for Android](../development/android.md) is an experimental ARM64 reader. Pair once to browse **all current and future campaigns and sessions** on a computer, including live transcripts. Only authorise a phone you trust with that entire library. To share just one session, use [Open in Browser](library.md#share-one-session-in-a-browser).
 
+For a shared campaign that stays online when the desktop closes, [connect to PWQ Server](../server/readers.md). The two connections have independent access controls and offline copies.
+
 ## Pair your phone
 
 1. Put both devices on the same trusted local network. On the computer open **Settings → Connected Devices**, enable **Share on local network** and select **Pair Device**. Keep the tab open.

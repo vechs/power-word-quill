@@ -12,7 +12,7 @@ Choose **About** at the bottom left to check the version, Git revision when avai
 | Audio | Devices, playback skips, ZIP format and local Whisper model |
 | Discord | [Ignored speakers and unidentified speech](record.md) |
 | Assistant | [Provider, model, scope and tools](../assistant/overview.md), [local model ports](../assistant/local.md) and [MCP](../assistant/mcp.md) |
-| Connected Devices | [Pair an Android reader, stop sharing or revoke access](local-sync.md) |
+| Connected Devices | [Pair an Android reader, stop sharing or revoke access](local-sync.md) · [Link a campaign to PWQ Server](../server/desktop.md) |
 
 ## Audio and transcription
 

@@ -17,6 +17,7 @@ Record a game, find a line weeks later and play back the moment someone said it.
 
 | I want to… | Start here |
 | --- | --- |
+| Share a campaign | [Self-host PWQ Server](server/index.md) · [Handouts, player notes and knowledge](server/collaboration.md) |
 | Read on Android | [Pair a phone and save sessions offline](guide/local-sync.md) |
 | Record a call | [First recording](guide/record.md) · [Campaign roster](guide/campaigns.md) · [Audio settings](guide/settings.md) |
 | Set up a physical table | [Array requirements, placement and calibration](guide/table.md) |

@@ -117,6 +117,18 @@ Keep these three kinds of ordering distinct.
 | Publication order | Each session has its own increasing `seq`. Corrections and manual insertions append to the end of the file. |
 | Playback | Resolve the recording identity and explicit recording offset first. For ordinary older rows derive the offset from recording start. Display times and sequence numbers are insufficient for seeking. |
 
+## Connected devices and PWQ Server
+
+- Keep direct Local Sync pairing (all campaigns, mutually authenticated TLS and desktop approval) independent of opt-in server publication (one linked campaign and a revocable device token). Keep caches separate. Neither service starts sharing on a fresh installation.
+- Keep the server and worker in independent locked Cargo projects under `crates/quill_server` and `crates/quill_worker`. Keep the same features available for self-hosting and managed infrastructure. Run the [server tests](docs/server/api.md) separately from the root workspace. Check the [Compose example](deployment/compose/compose.yaml) with private synthetic credentials.
+- Preserve the desktop journal as the source of truth. Require explicit review before remote corrections enter local history. Never publish credentials, vaults, private sidecars or spatial audio. Upload completed audio only by opt-in. Jobs return suggestions only.
+- Authorise every request by account, workspace, campaign and resource. A transcript GM label grants no server permissions. Personal materials default to private. Preserve stable source IDs and verify source timestamps against the shared transcript. Keep claims unverified until explicitly classified. Test membership loss, device revocation, retries and conflicting revisions.
+- Keep the [server manual](docs/server/index.md) aligned with the API, browser controls and client limits. Use a disposable PostgreSQL cluster, synthetic campaigns and temporary device tokens for tests.
+
+- Keep password, system browser and QR sign-in separate from campaign publication and Local Sync. Use the shared cloud origin in `quill_sync::signin`, explicit HTTPS self-hosting and OS-protected device credentials. Never log secrets or callback queries. Require explicit provider linking and phone confirmation. Verify the native callback state, one-time proof, expiry and parent device revocation with `tests/server/signin.py`. SAML is brokered via OpenID Connect.
+- Keep server access checks and writes in the same transaction. Recheck device, membership, session and track after external I/O. Bind inference to the session version and immutable upload. Never silently advance the expected version on retries.
+- Preserve staging records across interrupted object writes. Keep media cleanup explicit, age-limited and restricted to database-owned keys. Never clean a real library during testing. Run `tests/server/consistency.py` against disposable storage and PostgreSQL after changing these invariants.
+
 ## Foundry VTT 14
 
 - The [connector repository](https://github.com/vechs/power-word-quill-connector) is an optional, independent checkout at `FoundryVTT/`. Read its own `AGENTS.md` and `README.md` for module, relay and release work. Check both Git statuses and commit each repository separately. A local version bump does not publish a release.

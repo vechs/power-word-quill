@@ -6,6 +6,7 @@ Tell everyone before a sound check or recording. Agree on whether the group want
 | --- | --- |
 | Capture, Whisper, speaker detection | The app processes speech and on-screen indicators locally. Captured frames are processed in memory. Recordings and campaign history remain on disk. |
 | Ignore a Discord name | Matching speech can be excluded from attribution and text. Anyone audible on the Discord track can still be heard on playback and export. |
+| [PWQ Server](../server/index.md) | Linking publishes every session in one campaign, including live speech, highlight notes and reference headings. Optional audio uploads include ignored voices. Server operators can read stored data. Only submit [worker jobs](../server/media.md) to trusted machines. |
 | [Local Sync](../guide/local-sync.md) | Authorised phones can read all current and future campaigns, including live dialogue, highlight notes and reference titles. Network discovery announces the service locally. Revocation stops further updates. Use **Forget desktop** on the phone to erase saved copies. |
 | [Campaign index](storage.md#campaign-index) | SQLite stores a local copy of transcript content, including binned text. Your file sync or backup service may copy it. |
 | Local review and chapters | These work offline. Rewhisper runs on the saved clip. |

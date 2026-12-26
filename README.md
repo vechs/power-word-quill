@@ -60,6 +60,7 @@ Switch between light and dark, [pick a theme](docs/images/themes.png) or create 
 
 ## Take your campaign with you
 
+- [Self-host PWQ Server](docs/server/index.md) in early preview. Invite players, share handouts, keep private notes and trace a claim back to the transcript, even while the recording computer is offline.
 - [Pair an Android phone](docs/guide/local-sync.md) to follow a live transcript and read saved sessions offline with the experimental ARM64 reader.
 - [Obsidian](docs/assistant/obsidian.md) keeps generated recaps separate from player notes in a campaign vault.
 - [Foundry VTT 14](docs/foundry/index.md) adds player-visible rolls, chat and encounter markers to the timeline through the optional [connector and relay](https://github.com/vechs/power-word-quill-connector).
@@ -105,7 +106,7 @@ rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 
 Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash tests/build/check.sh` to verify the archives.
 
-The [Android ARM64 prototype](docs/development/android.md) is a separate read-only client for Local Sync. Build it with `./scripts/build.sh android-arm64`.
+The [Android ARM64 prototype](docs/development/android.md) is a separate read-only client for Local Sync and PWQ Server. Build it with `./scripts/build.sh android-arm64`.
 
 See [macOS signing options](docs/development/signing.md), [Linux runtime packages](docs/platforms/linux.md) and the [developer guide](docs/development/build.md).
 

@@ -1,0 +1,65 @@
+# Sign in to PWQ Server
+
+Choose **PWQ Cloud** or **Self-hosted** in the app. Cloud defaults to `https://cloud.pwq.app`. This is a planned service address. Use **Self-hosted** for a running preview. Enter the server's HTTPS origin, including a nonstandard port if necessary. Leave out paths and trailing query parameters. Verify the destination before entering credentials.
+
+- **Desktop** — Open **Settings → Connected Devices → PWQ Server**. Signing in alone keeps your campaigns local. Only a workspace owner can [publish a campaign](desktop.md).
+- **Android** — Open the left drawer, then **PWQ Server → Connect to server**. Choose a workspace after signing in. Local Sync pairing stays separate.
+
+## Username and password
+
+Use the same account as in the server library. If you have an invitation, create your account in the browser first. Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
+
+## Sign in with a browser
+
+1. The first time, sign in to your server's browser library with your password. Open **Settings → Sign in to the app** and choose **Link** beside the provider. Complete the provider's consent flow in that tab. Only link an identity you control.
+2. In PWQ choose **Sign in with browser**. Select an enabled provider in the system browser and authorise access.
+3. Return to the app after the browser confirms sign-in. If the request expired or the system stopped the app, start again. Use the same device and browser for the whole attempt.
+
+Each identity is linked by its provider and stable subject. A matching name or email never grants membership. **Unlink** stops future sign-ins through that provider. Revoke existing devices separately under **Settings → Devices**. Changing the issuer, client ID or public origin requires unlinking and linking again.
+
+The app opens a temporary listener on `127.0.0.1` using a free OS-assigned port. The identity provider returns to the fixed HTTPS callback on the server. PWQ Server then returns a one-use code to the app on the loopback interface. Only that app has the verifier needed to redeem it. The browser attempt lasts five minutes and the final code expires after 60 seconds. No inbound firewall rule is needed.
+
+## Sign in to a desktop with Android
+
+1. Sign in on your phone and select a workspace. On the computer choose the same server and select **Sign in with QR code**.
+2. On the phone open **PWQ Server → Scan desktop sign-in QR**. Scan only a code displayed by your own desktop.
+3. Check the server and compare the eight characters on both screens. Choose **Authorise** on the phone. The request expires after two minutes.
+
+The QR contains a request ID and a server address. The phone sends approval only to its saved server. The desktop receives a separate credential for the phone account's workspaces. Revoking the approving device also revokes its delegated desktops. A delegated desktop cannot approve another device. This is separate from **Pair Device**, which shares a desktop archive over Local Sync.
+
+## Configure providers
+
+Password and QR sign-in work without a provider. For browser sign-in set `PWQ_PUBLIC_ORIGIN` to the externally reachable HTTPS origin. Register a confidential web client with each provider. Give it the exact callback below, substituting your hostname. Never register the app's random loopback port with an external provider.
+
+| Provider | Variables | Redirect URI |
+| --- | --- | --- |
+| [Discord](https://docs.discord.com/developers/topics/oauth2) | `PWQ_DISCORD_CLIENT_ID`, `PWQ_DISCORD_CLIENT_SECRET` | `https://quill.example.org/api/v1/oauth/callback/discord` |
+| [Google](https://developers.google.com/identity/openid-connect/openid-connect) | `PWQ_GOOGLE_CLIENT_ID`, `PWQ_GOOGLE_CLIENT_SECRET` | `https://quill.example.org/api/v1/oauth/callback/google` |
+| [Facebook](https://developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow/) | `PWQ_FACEBOOK_CLIENT_ID`, `PWQ_FACEBOOK_CLIENT_SECRET` | `https://quill.example.org/api/v1/oauth/callback/facebook` |
+| OpenID Connect | `PWQ_OIDC_ISSUER`, `PWQ_OIDC_CLIENT_ID`, `PWQ_OIDC_CLIENT_SECRET` | `https://quill.example.org/api/v1/oauth/callback/oidc` |
+
+Keep each secret in the server's private environment. With Compose, edit the private `.env` and recreate the server. Only configured providers appear. For the planned cloud service, configure the three social providers and leave the custom issuer unset. Self-hosters can enable any combination. Keep authentication query strings, cookies and headers out of access logs.
+
+### OpenID Connect
+
+For [Authelia](https://www.authelia.com/integration/openid-connect/introduction/), [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/) or another compatible provider, enable authorization code flow, PKCE S256, the `openid` scope and a signed ID token. Configure a confidential client with client secret basic or post authentication. Use the issuer exactly as it appears in the discovery document, including its path and trailing slash if present.
+
+```dotenv
+PWQ_PUBLIC_ORIGIN=https://quill.example.org
+PWQ_OIDC_ISSUER=https://identity.example.org/application/o/quill/
+PWQ_OIDC_CLIENT_ID=quill
+PWQ_OIDC_CLIENT_SECRET=replace-with-the-private-provider-secret
+```
+
+PWQ Server needs HTTPS access to discovery, signing keys and the token endpoint. The user's browser must reach the authorisation endpoint. Test with a disposable account before inviting players.
+
+### SAML through an identity broker
+
+PWQ speaks OpenID Connect directly. For SAML 2.0, configure a broker such as Authentik between PWQ and your organisation's identity provider.
+
+1. Create a [SAML source in Authentik](https://docs.goauthentik.io/users-sources/sources/protocols/saml/). Register the broker's entity ID and assertion consumer service URL at the upstream identity provider.
+2. Configure the upstream sign-in URL, signing certificate and persistent user identifier at the broker. Verify signed assertions, the intended audience and recipient there. Test a broker login.
+3. Create an OpenID Connect application for PWQ in the broker. Bind the intended users and source to its authentication flow. Use the PWQ HTTPS redirect URI above.
+4. Set the three OIDC variables to the broker's values and link **Single sign-on** in PWQ Server Settings. Multiple upstream sources can share this one issuer.
+
+PWQ does not accept raw SAML assertions or map upstream groups to workspace roles. Workspace invitations and permissions remain under the server owner's control.

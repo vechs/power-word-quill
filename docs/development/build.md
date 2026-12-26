@@ -52,6 +52,10 @@ On Linux, `nix build .#all-models` includes all four. NixOS and Home Manager use
 
 Build the [WebAssembly editor](browser.md) with `nix develop . --command ./scripts/build.sh web` on Linux or Apple Silicon macOS. The shell supplies the target and matching CLI. The desktop build script prepares the editor automatically when both tools are installed. With raw Cargo or native PowerShell, build the web target first so the desktop binary embeds `dist/pwq-web.zip`. Native-only builds without this bundle still support standalone HTML. Set `PWQ_REQUIRE_WEB=1` to fail a desktop build if the bundle is absent.
 
+## Server builds
+
+[Build and test the standalone Rust server and worker](../server/api.md) or [build the container images](../server/deploy.md). A desktop build needs neither service.
+
 ## Workspace layout
 
 | Path | Responsibility |

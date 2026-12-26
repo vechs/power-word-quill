@@ -1,0 +1,43 @@
+# Connect a desktop campaign
+
+Use the desktop as the source for one campaign in a PWQ Server workspace. Server sync is off by default. It works independently of the [Local Sync](../guide/local-sync.md) switch and phone pairing.
+
+## Link a campaign
+
+1. Select the campaign on the desktop. Check the workspace membership on the server and agree with participants about what to share.
+2. Open **Settings → Connected Devices → PWQ Server**. Choose **Self-hosted** and enter your server's HTTPS origin, or use **PWQ Cloud**. HTTP is accepted only on loopback for desktop development.
+3. [Sign in](signin.md) using your password, browser or phone. Existing device tokens still work via **Load workspaces with clipboard token**. Check the server first and clear the clipboard afterwards. Authorise keyring access when prompted.
+4. Check the campaign and workspace names. Optionally enable **Upload completed recordings**. Leave this off to share transcripts without audio.
+5. Choose **Sync with** beside the workspace name. The link takes effect immediately and resumes when the desktop starts.
+
+The desktop can link one campaign at a time. Selecting another campaign for viewing leaves the original link in place. The server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry entries, highlights, notes, reference titles and article headings. Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
+
+Optional audio includes completed microphone and Discord tracks or a supported older mixed recording. Recordings can contain people excluded from transcription. Uploads resume in 4 MiB chunks. The desktop replaces a recording only when the server still has the version that desktop previously published. **Recording changed on server** means the remote track was preserved. Check the session's **Audio** tab in the browser. If you intend to replace the remote track, choose it by name in that tab and explicitly confirm the replacement. Other tracks can continue syncing. Incomplete recording segments and spatial microphone data stay local.
+
+## Review changes
+
+Select **Review server edits** in the desktop status bar or reopen **Connected Devices**. Switch to the linked campaign and stop recording before applying edits. Each review shows the changed fields for one session and marks conflicting values. Sync pauses until you decide.
+
+- **Apply server edits** accepts the listed changes to existing dialogue, speakers, actors, classifications and highlights. Independent local edits are preserved. Where the same field changed on both sides, the server value wins.
+- **Keep desktop version** retains local values and publishes them against the reviewed server version. This can replace others’ changes. Structural differences require keeping the desktop copy or disconnecting to investigate.
+- **Recheck** fetches a fresh comparison. Use it if someone edited the session while the review was open.
+
+The desktop journal remains authoritative. Remote-only sessions are not imported. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.
+
+## Offline and disconnect
+
+PWQ retries while running. It compares revisions and sends only changed sessions, skipping matching rows at the beginning and end of a transcript. Unsynced edits survive restarts in your local library. Treat **Session missing on server** as a reason to check access and server history. PWQ avoids automatically recreating a remotely removed session.
+
+**Disconnect server** stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. To change the destination, rotate a token or change recording uploads, disconnect and link again.
+
+## Test with a disposable server
+
+Use an empty local workspace and its owner’s temporary device token. The integration test writes a synthetic campaign, edits its transcript, uploads a synthetic audio fixture and exercises Bin and restore. It leaves the synthetic session on the disposable server.
+
+```sh
+CALL_NOTES_PREVIEW_HOME="$(mktemp -d)" \
+PWQ_TEST_URL=http://127.0.0.1:8700 \
+PWQ_TEST_WORKSPACE="<workspace UUID>" \
+PWQ_TEST_TOKEN_FILE="/path/to/private/token-file" \
+cargo test --locked -p power-word-quill hosted_sync_roundtrip -- --ignored
+```

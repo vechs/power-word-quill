@@ -46,6 +46,16 @@ nav = [
     { "Connection diagnostics" = "foundry/operations.md" },
     { "Protocol and packaging" = "foundry/protocol.md" },
   ] },
+  { "PWQ Server" = [
+    { "Overview" = "server/index.md" },
+    { "Deploy and back up" = "server/deploy.md" },
+    { "Sign in and configure SSO" = "server/signin.md" },
+    { "Connect the desktop" = "server/desktop.md" },
+    { "Collaborate" = "server/collaboration.md" },
+    { "Android and browser" = "server/readers.md" },
+    { "Recordings and workers" = "server/media.md" },
+    { "API and tests" = "server/api.md" },
+  ] },
   { "Technical reference" = [
     { "Acknowledgements" = "reference/acknowledgements.md" },
     { "Privacy and sharing" = "reference/privacy.md" },

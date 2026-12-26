@@ -14,6 +14,8 @@ The settings file holds presentation preferences, paths, device choices, the sel
 
 [Local Sync](../guide/local-sync.md) stores the computer’s private TLS key and approved device certificates in `connected-devices/trust.json` next to the settings file. Protect this directory like a credential. Keep it out of campaign transfers and shared folders. The Android reader keeps its own encrypted cache in app-private storage with a key protected by Android Keystore.
 
+[PWQ Server](../server/desktop.md) stores shared sessions and materials in PostgreSQL, with optional recordings on disk or in object storage. The desktop stores the device token in the system keyring. Disconnecting leaves shared copies intact. [Back up the server](../server/deploy.md#back-up-and-upgrade) separately from the desktop.
+
 ## Campaign root
 
 The default root is the platform Documents directory followed by `Transcripts`. Change it in **Settings → General**. Allow relocation to finish before opening another copy. This is a representative tree. Files appear as features are used.

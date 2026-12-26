@@ -1,0 +1,94 @@
+# Recordings and inference workers
+
+Recording uploads and remote inference are optional. A server session can contain text alone. Before enabling uploads, check consent for the entire recording, including any voices you chose to ignore in the transcript. Everyone who can read the session can play its uploaded tracks.
+
+## Choose where to store audio
+
+The server writes to `PWQ_MEDIA_DIR`, which defaults to `./data/media`. Mount this directory on persistent, private storage. For S3-compatible storage, set these environment variables on the server instead.
+
+| Variable | Purpose |
+| --- | --- |
+| `PWQ_S3_BUCKET` | Existing private bucket dedicated to PWQ |
+| `AWS_REGION` | Region accepted by your provider |
+| `AWS_ENDPOINT` | Optional HTTPS endpoint for an S3-compatible service |
+| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` | Storage credentials if the server has no instance role |
+
+Allow object reads and writes under `audio/`. The audit command also needs permission to list that prefix. Grant object deletion only to the process running explicit cleanup. Keep the bucket private. All playback requests go through the server’s session permission check. The server operator and storage administrator can access the recordings. Enable encryption at rest in the storage layer.
+
+Back up both PostgreSQL and the media directory or bucket. The database contains the ordered chunk manifest. Switching storage settings does not copy existing objects. Copy the complete `audio/` tree while the server is stopped before switching backends. Incomplete uploads, replaced tracks and deleted sessions may retain stored objects. Collection is manual. Keep the storage root dedicated to one PWQ database. On Linux and macOS the server opens chunk directories relative to the configured root and refuses symbolic links below it. Use a private volume with file locking, atomic rename and directory sync support.
+
+## Upload and play a track
+
+The following routes are relative to `/api/v1/workspaces/{workspace}/sessions/{campaign}/{session}`. Use a user bearer token with edit access to upload. Use a new random UUID for each upload, including replacements. Track names use up to 80 ASCII letters, digits, underscores or hyphens.
+
+1. For a new track, use `If-None-Match: *`. For a replacement, read the current track's `ETag` with `HEAD audio/{track}` and send that exact quoted value as `If-Match` starting with the first chunk. The value is the current upload UUID. Missing conditions permit creation only. Never refresh the base ID to bypass a conflict.
+2. Send `PUT audio/{track}` with the raw audio bytes. Set `Upload-Id` to the UUID, `Content-Range` to a value such as `bytes 0-1048575/3145728` and `Content-Type` to `audio/wav`, `audio/ogg`, `audio/mp4`, `audio/mpeg`, `audio/flac` or `audio/aiff`.
+3. Continue from the returned `offset` until `complete` is true. After interruption, request `GET audio/{track}/uploads/{upload-id}` for the next byte. A missing upload returns 404. Replaying an identical chunk is safe. Conflicting bytes, skipped offsets or a replacement based on an older recording return 409. Check the current recording and decide whether to replace it. Progress returns 410 for retired uploads. Restart those from byte zero with a new ID and the same expected base.
+4. Use `GET audio` to list completed tracks. `GET audio/{track}` supports a single byte range for seeking. `HEAD` returns the length and MIME type. The old recording stays available until its replacement finishes uploading.
+
+Each chunk is limited to 8 MiB. Each upload accepts up to 131,072 chunks and 64 GiB in total. Prefer chunks of 1–8 MiB. Budget for a temporary local WAV file on the inference machine.
+
+## Audit and clean up recordings
+
+PWQ records an upload intent in PostgreSQL before writing each object. It checks the recording version, session and access again before committing the chunk. A failed commit leaves an intent for retry or cleanup. Playback verifies each chunk against the stored length and SHA-256 digest. An interrupt during playback can indicate a damaged chunk, a changed track or revoked access.
+
+Run maintenance against the **same database and storage** as your server. Back up both first. Let current transfers finish and stop the server to obtain a consistent inventory. Keep PostgreSQL running. With the standard Compose deployment, run these commands from `deployment/compose`.
+
+```sh
+docker compose stop server
+docker compose run --rm --no-deps server --audit-media
+```
+
+The audit reads all recorded chunks, including older versions. Budget for the full read cost on object storage. It reports incomplete uploads, committed chunks, invalid manifests or objects, staged writes, superseded recordings and untracked objects. If validation fails, check the mounted volume and configuration, then restore missing or corrupt data from a matching backup. The audit does not repair recordings.
+
+After reviewing the report, optionally run `docker compose run --rm --no-deps server --clean-media`. The command audits first, retires incomplete uploads idle for seven days, removes their chunks and clears abandoned staged writes older than seven days. It audits again after cleanup. An interrupted deletion retains its database record for retry. A failed preflight audit blocks removal.
+
+Completed recordings, including superseded and withdrawn ones, are retained. Files without corresponding PWQ records, including possible orphans from earlier versions, are reported by count and left alone. There is no automatic deletion on startup. Restart with `docker compose start server`. When running the binary directly, the equivalent commands are `quill_server --audit-media` and `quill_server --clean-media`.
+
+## Register a worker
+
+Use a trusted machine. It receives the audio or prompt of each job it claims. Run it as an unprivileged user with a private temporary directory. Install FFmpeg and the whisper.cpp `whisper-cli` binary for speech, or configure an Ollama model for text. Advertise only the capabilities the machine can run.
+
+1. Sign in as a workspace owner and choose **Settings → Register worker**. Alternatively, send an authenticated `POST /api/v1/workspaces/{workspace}/workers` with the example JSON below. Use a login session for worker administration.
+2. Save the returned `token` immediately as the worker's `PWQ_WORKER_TOKEN` secret. Keep it out of command history and logs.
+3. Build and start the worker from the repository root. It connects outbound to the server. No inbound worker port is needed.
+
+```json
+{"name":"Studio","capabilities":["whisper","rewhisper","llm"]}
+```
+
+```sh
+export PWQ_SERVER_URL=https://quill.example.org
+export PWQ_WHISPER_MODEL=/models/ggml-small.en-q5_1.bin
+export PWQ_REWHISPER_MODEL=/models/ggml-medium.en.bin
+export PWQ_OLLAMA_MODEL=your-local-model
+cargo run --locked --release --manifest-path crates/quill_worker/Cargo.toml
+```
+
+Set `PWQ_WHISPER_CLI` or `PWQ_FFMPEG` for executable paths outside `PATH`. Rewhisper falls back to `PWQ_WHISPER_MODEL` if its model is unset. `PWQ_OLLAMA_URL` defaults to `http://127.0.0.1:11434/api/generate`. An external URL sends the prompt to that provider. Both endpoints require HTTPS outside loopback. Append `-- --once` to the Cargo command to attempt one job and exit.
+
+## Submit and review jobs
+
+In the browser open the session and choose **Jobs → Submit a job**. To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
+
+```json
+{"kind":"whisper","track":"microphone"}
+```
+
+```json
+{"kind":"rewhisper","track":"speaker"}
+```
+
+```json
+{"kind":"llm","prompt":"Summarise the following public clue. The ferry docked at midnight."}
+```
+
+Each job keeps the session revision and, for speech, the exact upload ID. API callers can supply `version` and `upload_id` to reject a stale submission. The browser supplies these values. Changes to the transcript cancel pending jobs on that revision. Replacing a recording cancels pending jobs using the previous track. Submit a new job on the current version. Completed results retain their original version and input ID.
+
+Whisper and Rewhisper process a complete uploaded track and return plain text. An LLM receives only the supplied prompt, up to 128 KiB. Results are limited to 512 KiB. `GET` on the jobs route lists the requesting user's 25 most recent jobs. Compare the returned session version with the current one before using a result. Jobs never overwrite transcripts automatically. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
+
+Workers renew their two-minute lease every 30 seconds. An interrupted job can be leased up to three times. To retire a worker, list `GET /api/v1/workspaces/{workspace}/workers`, then send `DELETE` to that route with `/{worker-id}` appended. This prevents new claims and invalidates running leases. It cannot recall data already sent.
+
+## Test in isolation
+
+Put `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` and run `python3 tests/server/media.py`. The test creates its own temporary PostgreSQL cluster on a private socket, starts a loopback server and exercises synthetic audio, seek requests, worker revocation and a simulated Ollama endpoint. Run `python3 tests/server/consistency.py` to also exercise concurrent operations and interrupted writes against a local directory and a synthetic S3 endpoint. Set `PWQ_WHISPER_MODEL` and install FFmpeg and whisper.cpp to also run both speech jobs on generated silence.
