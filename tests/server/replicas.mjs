@@ -117,6 +117,11 @@ try {
   const text = await res.text();
   assert.match(text, /^pwq_event_disconnects_total 1$/m);
   assert.match(text, /^pwq_event_listener_up 1$/m);
+  assert.match(text, /^pwq_db_max_connections 4$/m);
+  assert.match(text, /^pwq_api_in_flight 0$/m);
+  assert.match(text, /^pwq_api_dispatch_seconds_count [1-9]/m);
+  const samples = text.match(/^pwq_api_dispatch_seconds_count (\d+)$/m)[1];
+  assert.equal(text.match(/^pwq_api_dispatch_seconds_bucket\{le="\+Inf"\} (\d+)$/m)[1], samples);
   assert.match(text, /^pwq_db_connections [1-4]$/m);
   assert.match(text, /^pwq_http_responses_total\{class="4xx"\} [1-9]/m);
   assert.match(text, /^pwq_media_chunks_total\{operation="read"\} 4$/m);

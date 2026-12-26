@@ -17,7 +17,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const WRITABLE: &str =
@@ -61,8 +61,29 @@ pub(super) async fn pool(url: &str) -> Result<PgPool, Box<dyn std::error::Error>
         .await?)
 }
 
+// Measure dispatch until the response is returned to Axum, excluding
+// response streaming, health checks and static files. Fixed bins avoid
+// exposing route names, client addresses or user-controlled labels.
+const LATENCY_MS: [u64; 8] = [5, 25, 100, 250, 500, 1000, 2500, 10000];
+const REASONS: [&str; 4] = ["drain", "storage", "listener", "database"];
+
+struct Dispatch<'a> {
+    metrics: &'a Metrics,
+    start: Instant,
+}
+
+impl Drop for Dispatch<'_> {
+    fn drop(&mut self) {
+        self.metrics.in_flight.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Metrics {
+    in_flight: AtomicU64,
+    dispatch_us: AtomicU64,
+    latency: [AtomicU64; LATENCY_MS.len() + 1],
+    unready: [AtomicU64; REASONS.len()],
     listening: AtomicBool,
     reconnects: AtomicU64,
     responses: [AtomicU64; 5],
@@ -137,12 +158,74 @@ impl Metrics {
         }
     }
 
+    fn begin(&self) -> Dispatch<'_> {
+        self.in_flight.fetch_add(1, Ordering::Relaxed);
+        Dispatch {
+            metrics: self,
+            start: Instant::now(),
+        }
+    }
+
+    fn observe(&self, duration: Duration) {
+        let bin = LATENCY_MS.partition_point(|&ms| duration > Duration::from_millis(ms));
+        self.latency[bin].fetch_add(1, Ordering::Relaxed);
+        self.dispatch_us
+            .fetch_add(duration.as_micros() as u64, Ordering::Relaxed);
+    }
+
+    fn append_load(&self, text: &mut String) {
+        writeln!(
+            text,
+            "# TYPE pwq_api_in_flight gauge\npwq_api_in_flight {}",
+            self.in_flight.load(Ordering::Relaxed)
+        )
+        .expect("format metrics");
+        text.push_str("# TYPE pwq_api_dispatch_seconds histogram\n");
+        let mut count = 0;
+        for (i, bin) in self.latency.iter().enumerate() {
+            count += bin.load(Ordering::Relaxed);
+            let bound = LATENCY_MS
+                .get(i)
+                .map_or_else(|| "+Inf".to_owned(), |ms| (*ms as f64 / 1000.).to_string());
+            writeln!(
+                text,
+                r#"pwq_api_dispatch_seconds_bucket{{le="{}"}} {}"#,
+                bound, count
+            )
+            .expect("format metrics");
+        }
+        writeln!(
+            text,
+            "pwq_api_dispatch_seconds_count {count}\npwq_api_dispatch_seconds_sum {}",
+            self.dispatch_us.load(Ordering::Relaxed) as f64 / 1e6
+        )
+        .expect("format metrics");
+        text.push_str("# TYPE pwq_readiness_failures_total counter\n");
+        for (reason, count) in REASONS.iter().zip(&self.unready) {
+            writeln!(
+                text,
+                r#"pwq_readiness_failures_total{{reason="{}"}} {}"#,
+                reason,
+                count.load(Ordering::Relaxed)
+            )
+            .expect("format metrics");
+        }
+    }
+
     pub(super) async fn count(
         State(metrics): State<Arc<Self>>,
         request: Request,
         next: Next,
     ) -> Response {
+        let active = request
+            .uri()
+            .path()
+            .starts_with("/api/v1/")
+            .then(|| metrics.begin());
         let response = next.run(request).await;
+        if let Some(active) = active {
+            metrics.observe(active.start.elapsed());
+        }
         let class = usize::from(response.status().as_u16()) / 100;
         if let Some(counter) = metrics.responses.get(class - 1) {
             counter.fetch_add(1, Ordering::Relaxed);
@@ -153,18 +236,22 @@ impl Metrics {
 
 pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
     // Acquisition checks writability for both new and reused connections.
-    if !*state.draining.borrow()
-        && crate::media::probe::ready()
-        && state.metrics.listening.load(Ordering::Relaxed)
-        && matches!(
-            tokio::time::timeout(Duration::from_secs(2), state.pool.acquire()).await,
-            Ok(Ok(_))
-        )
-    {
-        StatusCode::NO_CONTENT
+    let reason = if *state.draining.borrow() {
+        0
+    } else if !crate::media::probe::ready() {
+        1
+    } else if !state.metrics.listening.load(Ordering::Relaxed) {
+        2
+    } else if !matches!(
+        tokio::time::timeout(Duration::from_secs(2), state.pool.acquire()).await,
+        Ok(Ok(_))
+    ) {
+        3
     } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    }
+        return StatusCode::NO_CONTENT;
+    };
+    state.metrics.unready[reason].fetch_add(1, Ordering::Relaxed);
+    StatusCode::SERVICE_UNAVAILABLE
 }
 
 async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
@@ -179,6 +266,10 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
             u64::from(crate::media::probe::enabled() && crate::media::probe::ready()),
         ),
         ("pwq_draining", u64::from(*state.draining.borrow())),
+        (
+            "pwq_db_max_connections",
+            u64::from(state.pool.options().get_max_connections()),
+        ),
         ("pwq_db_connections", u64::from(state.pool.size())),
         ("pwq_db_idle_connections", state.pool.num_idle() as u64),
         (
@@ -204,6 +295,7 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
         crate::media::probe::failures()
     )
     .expect("format metrics");
+    state.metrics.append_load(&mut text);
     state.metrics.append_media(&mut text);
     text.push_str("# TYPE pwq_http_responses_total counter\n");
     for (index, value) in state.metrics.responses.iter().enumerate() {
@@ -246,6 +338,25 @@ pub(super) async fn serve(state: AppState) -> io::Result<Option<std::net::Socket
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latency_is_cumulative_and_cancellation_releases_capacity() {
+        let metrics = Metrics::default();
+        let dispatch = metrics.begin();
+        assert_eq!(metrics.in_flight.load(Ordering::Relaxed), 1);
+        drop(dispatch);
+        for ms in [0, 5, 6, 10001] {
+            metrics.observe(Duration::from_millis(ms));
+        }
+        let mut output = String::new();
+        metrics.append_load(&mut output);
+        assert!(output.contains("pwq_api_in_flight 0"));
+        assert!(output.contains(r#"pwq_api_dispatch_seconds_bucket{le="0.005"} 2"#));
+        assert!(output.contains(r#"pwq_api_dispatch_seconds_bucket{le="0.025"} 3"#));
+        assert!(output.contains(r#"pwq_api_dispatch_seconds_bucket{le="+Inf"} 4"#));
+        assert!(output.contains("pwq_api_dispatch_seconds_count 4"));
+        assert!(output.contains("pwq_api_dispatch_seconds_sum 10.012"));
+    }
 
     #[test]
     fn media_counters_distinguish_attempts_and_failures() {
