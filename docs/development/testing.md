@@ -16,6 +16,27 @@ The documentation check validates links in the workspace APIs. The standalone Pi
 
 The default suites skip the disk-intensive 12-hour recording test and three integration tests that open local sockets. Run the accelerated recording check with `cargo test --locked -p quill_core twelve_hour_dual_capture -- --ignored` with at least 6 GB of temporary space. The synthetic run crosses 144 five-minute boundaries and simulates a one-second remote outage before each. It checks both tracks and the on-demand mix at every boundary, the final sample and cleanup. Separately run a physical overnight test for device reconnects, sleep, disk pressure, capture backlog, pause and resume. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
+## Evaluate table capture
+
+Run the deterministic array regression with no USB hardware or model.
+
+```sh
+cargo test --locked -p quill_core spatial:: -- --nocapture
+```
+
+The fixture places two seats around a concave table with an off-centre simulated array. It assumes a four-centimetre square, plane waves at 343 m/s, separate harmonic bands and one common 16 kHz clock. Each seat gets three seconds of calibration. Six alternating solo turns include 5% of the other source, seeded per-channel noise and a steering reset before each turn. One silent frame precedes two seconds of equal-level overlap. A missing target must leave audio untouched. The regression compares squared error against the known clean target before and after processing. Positive dB values mean less error. Every sample counts, including steering boundaries and overlap onset.
+
+One synthetic run attributed 75/75 solo frames to each seat, with zero unidentified frames. Beamforming reduced error by 4.57 dB against the first element. Both directions were detected in 98/100 overlapping frames. Selective Rewhisper filtering reduced error by 14.79 and 13.59 dB for the two targets. Different tone bands make separation easier than normal conversation. These results exercise DSP and the private sidecar only. They cannot establish microphone routing, speech accuracy, USB reliability or room performance.
+
+### Physical array checklist
+
+Real-device verification is outstanding. Use a temporary campaign and only synthetic test signals. Follow the [table setup](../guide/table.md) and log the model, firmware, OS, endpoint format, table coordinates, gain and noise conditions without device IDs.
+
+1. Confirm six synchronous 16 kHz USB channels. Check that channels 3–6 carry four distinct raw elements by moving a test source around the array. Check for remixing, duplicate channels, discontinuities, clipping and channel swaps.
+2. Compare a rectangular table and an irregular outline, each with central and off-centre placement. Calibrate each seat again. Play timed solo cues from loudspeakers at known positions, then silence, unassigned directions, paired cues with unequal levels and true overlap. Include similar bearings and a reflecting obstacle.
+3. Count correct, wrong, unknown and false-active 20 ms windows separately. Compare aligned clean playback references against a single raw element and the beam output at matched gain. Measure both Rewhisper targets and an unassigned target on the same retained overlap. Confirm original playback remains unchanged.
+4. Disconnect and reconnect between turns and during overlap. Record the interruption length, time to first valid buffer, channel order, health warnings, timestamps and whether stale steering leaks across reconnection. Test pause and resume. Repeat on macOS, Wayland and Windows before claiming platform coverage.
+
 ## Check recording import
 
 With FFmpeg and FFprobe on PATH, run the synthetic import tests. The container test needs a full host FFmpeg with AAC, MP3 and Opus encoders. The reduced Mac bundle only needs to decode these fixtures.

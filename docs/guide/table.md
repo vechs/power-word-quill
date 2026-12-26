@@ -23,4 +23,6 @@ Calibration keeps relative arrival times and signal level. It discards the sound
 
 The private session file `recording.spatial` holds seat names, delays and four-channel audio for detected overlap only (about 7.7 MB per minute of overlap). It and the device-local `room-layout.json` stay out of ZIPs. Imported and audio-merged sessions use normal microphone playback and Rewhisper. Text-only merges can still use the original recording’s directional data while it is retained.
 
+See the [array test procedure](../development/testing.md#evaluate-table-capture) for synthetic results and pending physical checks.
+
 See [Rewhisper](review.md) for recovering overlapping speech and [storage](../reference/storage.md) for the recording layout.
