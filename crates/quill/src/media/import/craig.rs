@@ -360,7 +360,7 @@ mod tests {
         let path = root.path().join("example.zip");
         let mut audio = quill_core::recording::wav_header(32000);
         audio.extend(350i16.to_le_bytes().repeat(16000));
-        let raw=br#"{"startTime":"2026-01-12T06:30:00Z","tracks":{"1":{"username":"Harbour","id":"123456789012345678"},"2":{"username":"Guide","bot":true}}}
+        let raw=br#"{"startTime":"2026-01-12T06:30:26.875Z","tracks":{"1":{"username":"Harbour","id":"123456789012345678"},"2":{"username":"Guide","bot":true}}}
 binary"#;
         archive(
             &path,
@@ -374,7 +374,10 @@ binary"#;
         assert_eq!(tracks.len(), 2);
         let first = tracks[0].craig.as_ref().expect("Craig hint");
         assert_eq!(first.display, "Harbour");
-        assert!(first.start().is_some());
+        assert_eq!(
+            first.start().expect("original time").timestamp_millis() % 60_000,
+            26_875
+        );
         let mut settings = Settings::default();
         let campaign = Campaign {
             id: Uuid::new_v4(),

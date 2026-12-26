@@ -1,7 +1,7 @@
 //! Pick, audition and map local recordings before creating a historical session.
 use super::*;
 use crate::identity::Reviewed;
-use chrono::{Local, NaiveDateTime};
+use chrono::{DateTime, Local, NaiveDateTime};
 use media::import::{self, Alignment, Assignment, Plan, Progress, Track};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -60,12 +60,25 @@ impl Drop for Draft {
     }
 }
 
+fn precise_start(time: DateTime<Local>) -> String {
+    time.format("%Y-%m-%d %H:%M:%S%.3f %:z").to_string()
+}
+
 fn local_start(value: &str) -> Option<f64> {
-    let date = NaiveDateTime::parse_from_str(value.trim(), DATE)
-        .ok()?
-        .and_local_timezone(Local)
-        .single()?;
-    Some(date.timestamp() as f64 - 978_307_200.)
+    let value = value.trim();
+    // A Craig instant can be in either occurrence of a repeated local hour.
+    // Keep its offset visible, and never guess when it is removed.
+    let millis = if let Ok(instant) = DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f %:z") {
+        instant.timestamp_millis()
+    } else {
+        NaiveDateTime::parse_from_str(value, DATE)
+            .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f"))
+            .ok()?
+            .and_local_timezone(Local)
+            .single()?
+            .timestamp_millis()
+    };
+    Some((millis - 978_307_200_000) as f64 / 1000.)
 }
 
 impl Draft {
@@ -87,13 +100,14 @@ impl Draft {
             .first()
             .and_then(|track| track.craig.as_ref())
             .and_then(import::craig::Hint::start)
-            .unwrap_or_else(Local::now);
+            .map(precise_start)
+            .unwrap_or_else(|| Local::now().format(DATE).to_string());
         Self {
             id,
             campaign,
             stored,
             name: field("", cx),
-            date: field(start.format(DATE).to_string(), cx),
+            date: field(start, cx),
             rows: tracks
                 .into_iter()
                 .enumerate()
@@ -814,9 +828,28 @@ impl Desktop {
 mod tests {
     use super::*;
     #[test]
+    fn provider_clock_preserves_subminute_offsets_and_repeated_local_hours() {
+        for (iso, expected) in [
+            ("2001-01-01T00:00:42.375Z", 42.375),
+            ("2000-12-31T18:59:59.875-05:00", -0.125),
+            ("2001-01-01T05:30:12.250+05:30", 12.25),
+        ] {
+            let local = DateTime::parse_from_rfc3339(iso)
+                .expect("provider instant")
+                .with_timezone(&Local);
+            assert_eq!(local_start(&precise_start(local)), Some(expected));
+        }
+        let early = local_start("2025-11-02 01:30:15.125 -04:00").expect("early");
+        let late = local_start("2025-11-02 01:30:15.125 -05:00").expect("late");
+        assert_eq!(late - early, 3600.);
+        assert!(local_start("2025-11-02 01:30:15.125 -25:00").is_none());
+    }
+
+    #[test]
     fn local_dates_use_the_archive_epoch_and_reject_bad_input() {
         let start = local_start("2023-05-08 18:15").expect("ordinary local time");
         assert_eq!(store::clock(start), "18:15:00");
+        assert_eq!(local_start("2023-05-08 18:15:23.125"), Some(start + 23.125));
         assert_eq!(store::day(start).to_string(), "2023-05-08");
         assert!(local_start("2023-02-29 25:00").is_none());
     }
