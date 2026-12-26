@@ -7,6 +7,54 @@ import urllib.request
 from media import run, uid
 
 
+def exercise_review(call, materials, item, player, gm, viewer, editor):
+    token = player["token"]
+    note = materials + "/" + uid()
+    path = note + "/review"
+    shared = dict(item, visibility="campaign", tags=["voyage"],
+                  secrets=[dict(id=uid(), text="Concealed", revealed=False)])
+    call(note, gm, shared, method="PUT")
+    patch = dict(action="propose", base=1, title="Harbour", text="New body")
+    call(path, viewer, patch, method="PUT", status=403)
+    call(path, gm, patch, method="PUT", status=403)
+    call(path, token, dict(patch, visibility="private"), method="PUT", status=422)
+    call(path, token, patch, method="PUT")
+    call(path, token, patch, method="PUT", status=409)
+    assert any(m["pending_edits"] == 1 for m in call(materials, gm))
+    assert all(not m["pending_edits"] for m in call(materials, editor))
+    info = call(path + "?base=1", gm)
+    proposal = info["proposals"][0]["id"]
+    assert info["proposals"][0]["name"] == "player" and "Concealed" not in str(info)
+    assert not call(path + "?base=1", token)["history"]
+    call(path + "?base=1&revision=1", token, status=403)
+    call(path + "?base=1&proposal=" + proposal, editor, status=404)
+    decision = dict(base=1, action="decide", title=True, text=False, proposal=proposal)
+    call(path, editor, decision, method="PUT", status=403)
+    call(path, gm, dict(decision, base=2), method="PUT", status=409)
+    assert call(path, gm, decision, method="PUT") == dict(version=2)
+    call(path, gm, decision, method="PUT", status=409)
+    info = call(path + "?base=2", gm)
+    assert not info["proposals"] and info["history"][0]["name"] == "player"
+    assert call(path + "?base=2&revision=2", gm) == dict(title="Harbour", text=item["text"])
+    current = next(m for m in call(materials, gm) if m["id"] == note.split("/")[-1])
+    assert current["tags"] == shared["tags"] and current["secrets"] == shared["secrets"]
+    restore = dict(base=2, action="restore", revision=1, title=True, text=True)
+    call(path, token, restore, method="PUT", status=403)
+    assert call(path, gm, restore, method="PUT") == dict(version=3)
+    assert call(path + "?base=3", gm)["history"][0]["restored_from"] == 1
+    call(path, token, dict(patch, base=3), method="PUT")
+    second = call(path + "?base=3", gm)["proposals"][0]["id"]
+    call(path, gm, dict(decision, base=3, proposal=second, title=False), method="PUT")
+    call(path, token, dict(patch, base=3), method="PUT")
+    call(note + "/unshare", gm, dict(base=3), method="PUT")
+    call(path + "?base=4", token, status=404)
+    assert not call(path + "?base=4", gm)["proposals"]
+    call(note + "?base=4", gm, method="DELETE", status=204)
+    call(note, gm, shared, method="PUT")
+    call(path + "?base=5&revision=1", gm, status=404)
+    call(note + "?base=5", gm, method="DELETE", status=204)
+
+
 def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor):
     token = player["token"]
     path = materials + "/" + uid()
@@ -108,7 +156,7 @@ def test(base, password):
         with response:
             content = response.read()
             assert response.status == status, (method, path, response.status, status)
-            if content:
+            if content and status != 422:
                 return json.loads(content)
 
     call("/workspaces", status=401)
@@ -238,6 +286,7 @@ def test(base, password):
     card = next(m for m in call(materials, gm) if m["id"] == standalone.split("/")[-1])
     assert card["category"] == "Session" and card["status"] == "unverified"
     assert not {"session", "line", "time", "source_version"}.intersection(card)
+    exercise_review(call, materials, item, player, gm, viewer, editor)
     exercise_discussion(call, materials, item, player, gm, viewer, admin, editor)
     # Notebook secrets are withheld on the wire, even if a save forges a reveal.
     note_id, block_id = uid(), uid()

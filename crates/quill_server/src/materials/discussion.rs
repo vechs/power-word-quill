@@ -19,10 +19,10 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 #[derive(Deserialize)]
-struct Thread {
-    wid: Uuid,
-    cid: Uuid,
-    id: Uuid,
+pub(super) struct Thread {
+    pub(super) wid: Uuid,
+    pub(super) cid: Uuid,
+    pub(super) id: Uuid,
 }
 
 impl Thread {
@@ -36,10 +36,35 @@ impl Thread {
         base: i64,
         write: bool,
     ) -> ApiResult<auth::Tx> {
+        self.authorized(state, user, base, write)
+            .await
+            .map(|(tx, _)| tx)
+    }
+
+    pub(super) async fn authorized(
+        &self,
+        state: &AppState,
+        user: &User,
+        base: i64,
+        write: bool,
+    ) -> ApiResult<(auth::Tx, String)> {
         let (mut tx, role) = allowed(state, user, self.wid, self.cid).await?;
         if write && role == "viewer" {
             return Err(DENIED);
         }
+        self.lock_revision(&mut tx, user, base, &role, write)
+            .await?;
+        Ok((tx, role))
+    }
+
+    pub(super) async fn lock_revision(
+        &self,
+        tx: &mut auth::Tx,
+        user: &User,
+        base: i64,
+        role: &str,
+        write: bool,
+    ) -> ApiResult<()> {
         let lock = if write { "FOR UPDATE" } else { "FOR SHARE" };
         let version: i64 = sqlx::query_scalar(&format!(
             "SELECT version FROM materials
@@ -52,7 +77,7 @@ impl Thread {
         .bind(self.id)
         .bind(user.id)
         .bind(role)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if version != base {
             return Err(ApiError(
@@ -60,7 +85,7 @@ impl Thread {
                 "Material changed. Reload before continuing.",
             ));
         }
-        Ok(tx)
+        Ok(())
     }
 }
 

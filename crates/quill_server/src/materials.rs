@@ -1,6 +1,7 @@
 //! Attributed handouts, private notes and optionally sourced knowledge claims.
 mod discussion;
 mod notebook;
+mod review;
 use super::*;
 use crate::material_protocol::SecretBlock;
 use axum::{
@@ -12,6 +13,7 @@ use serde::Deserialize;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(discussion::routes())
+        .merge(review::routes())
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block}",
             put(notebook::visibility),
@@ -53,7 +55,10 @@ async fn list(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
-    let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object('changed_at',changed_at,'has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
+    let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object(
+        'pending_edits',CASE WHEN author=$3 AND $4<>'viewer' THEN (SELECT count(*) FROM material_proposals p
+          WHERE (p.workspace_id,p.campaign_id,p.material_id)=(materials.workspace_id,materials.campaign_id,materials.id)) ELSE 0 END,
+        'changed_at',changed_at,'has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
         WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
         .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
     notebook::project(&mut rows, &role);

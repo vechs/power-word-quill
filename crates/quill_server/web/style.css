@@ -107,3 +107,5 @@ dialog:has(.note-fields){width:min(94vw,48rem)}
 .speech-time{font-variant-numeric:tabular-nums;flex-shrink:0;color:var(--gold);padding:.3rem .45rem}
 .speech-word{background:transparent;padding:.15rem 0;border-radius:.2rem}
 .speech-word.uncertain{text-decoration:underline wavy #89c6ff;text-underline-offset:.25em}
+.version-pair { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)) }
+.version-pair p { white-space:pre-wrap; overflow-wrap:anywhere; max-height:34vh; overflow:auto }

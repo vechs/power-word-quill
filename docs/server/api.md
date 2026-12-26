@@ -83,6 +83,21 @@ A material write uses `base: 0` on creation and the current material version on 
 
 An optional note or handout `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` only. Readers must validate the image before rendering it.
 
+### Material review
+
+Use `/workspaces/{w}/campaigns/{c}/materials/{id}/review` with the current material version as `base`. GET lists the caller’s proposals or, for the author, all pending proposals and up to 25 text revisions. Pass `before` for older versions, `revision` for an author-only snapshot or `proposal` for the changed fields of a pending suggestion. Viewers cannot use review.
+
+Send PUT with one of the following bodies.
+
+| Operation | Example |
+| --- | --- |
+| Propose | `{"action":"propose","base":3,"text":"The ferry returned."}` |
+| Withdraw your suggestion | `{"action":"withdraw","base":3,"proposal":"<uuid>"}` |
+| Accept text and reject title | `{"action":"decide","base":3,"proposal":"<uuid>","title":false,"text":true}` |
+| Restore an earlier title | `{"action":"restore","base":3,"revision":1,"title":true,"text":false}` |
+
+Each contributor can submit one suggestion per material, with a changed title up to 240 UTF-8 bytes or text up to 1 MiB, or both. Only the author may decide or restore. Two false flags reject a suggestion. A material revision change invalidates pending suggestions. Reload after HTTP 409. A successful write returns the material version.
+
 ### Discussion
 
 Readers can view a discussion whenever they have access to its material. Players, editors, GMs and owners can post. The server checks the current membership, campaign, material audience and exact material version in the same transaction. All requests require the material version as `base`. HTTP 409 means the material changed or a comment ID was reused with different content. Reload and review the current audience before retrying.

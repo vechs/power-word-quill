@@ -73,6 +73,14 @@ The preview omits private links, Knowledge covers and relations where the reader
 
 Use **Refresh** to request the latest server materials. The open workspace also checks periodically. When offline, the private notebook remains available. Shared copies require server access. Publishing to Foundry is a separate action with its own audience.
 
+## Suggest and review edits in the browser
+
+Open **Materials**, choose another member’s entry and select **Suggest changes**. Edit the title or text and select **Send to author**. The browser keeps your unsent draft in memory while the dialog is open. Only you and the author can see your pending suggestion. To replace it, withdraw it first. Viewers cannot propose edits.
+
+As the author, choose **Review & history**, open a suggestion and compare it with your current version. Check each field you want to publish. Leave both unchecked to reject the suggestion. **Review decision** asks for confirmation. A new material version expires all outstanding suggestions for the previous version. If a conflict occurs, review the latest wording and audience before proposing again.
+
+The author’s private text history starts with the version present at upgrade or creation. Compare an older version, select the fields to restore and confirm publication to the **current** audience. Restoration creates a new version. It leaves secret blocks, access settings, images, citations, tags and links alone. Check older wording for anything you no longer want to share. Removing a material deletes its history.
+
 ## Discuss a material
 
 Expand **Discussion** on a note, handout or Knowledge entry. Select an emoji to add your reaction and select it again to remove it. Post a comment or choose **Reply** on a comment. Each message can contain up to 4096 UTF-8 bytes. Viewers can read shared discussions. Players, editors, GMs and owners who can see the material can also participate.

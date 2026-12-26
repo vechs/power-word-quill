@@ -384,10 +384,13 @@ async function materials(page,data) {
     if(epoch!==generation)return
     if(materialEditor && $('popup').open){
         const edit=materialEditor
+        const current=items.find(m=>m.id===edit.id)
         if(path!==edit.path || edit.role!==effectiveRole() ||
-            (edit.id && !items.some(m=>m.id===edit.id && m.author===workspace.user_id))){
+            (edit.id && (!current || current.author!==(edit.author??workspace.user_id)))){
             $('popup').close()
             notice('Your access to this entry changed.')
+        } else if(edit.onRefresh){
+            edit.onRefresh(current)
         }
     }
     if(discussion && $('popup').open){
@@ -419,7 +422,7 @@ async function materials(page,data) {
     const cards=[]
     for(const item of items){
         const tab=button(item.title,()=>show(item))
-        tab.append(el('small',[item.kind,item.visibility].join(' · ')))
+        tab.append(el('small',[item.kind,item.visibility,item.pending_edits&&item.pending_edits+' pending'].filter(Boolean).join(' · ')))
         sidebar.append(tab)
         cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,...(item.tags||[])].join(' ').toLowerCase(),item])
     }
@@ -456,6 +459,9 @@ async function materials(page,data) {
         }
         const actions=block(card,'actions')
         actions.append(button('Discussion',()=>openDiscussion(path,item)))
+        if(effectiveRole()!=='viewer'){
+            actions.append(button(item.author===workspace.user_id?'Review & history':'Suggest changes',()=>materialReview(path,item)))
+        }
         if(item.kind==='knowledge' && effectiveRole()!=='viewer'){
             actions.append(button('Note from knowledge',()=>materialForm(data,undefined,undefined,
                 {title:item.title,text:item.text})))
@@ -1325,4 +1331,137 @@ function noteFields(item,text,entries){
             secrets:gm?Array.from(blocks,([id,input])=>({id,text:input.value})):undefined
         }
     }}
+}
+
+// Only title and public text cross this boundary. Never clone a whole material
+// into a patch, even when the author has GM access.
+function proposalPatch(item, title, text) {
+    const patch={base:item.version,action:'propose'}
+    if(item.title!==title)patch.title=title
+    if(item.text!==text)patch.text=text
+    return patch
+}
+async function materialReview(path,item){
+    if(!selected || path!==materialsPath())return
+    const endpoint=path+'/'+item.id+'/review'
+    const owner=item.author===workspace.user_id
+    const popup=$('popup'), form=$('draft')
+    let sequence=0, busy=false, pending=null
+    const review={path,id:item.id,role:effectiveRole(),author:item.author,onRefresh:current=>{
+        if(current.version!==item.version){
+            sequence++
+            if(owner){
+                form.replaceChildren()
+                $('problem').textContent='The material changed. Reopen Review & history.'
+            }else{
+                $('problem').textContent='The material changed. Copy your draft and reopen Suggest changes.'
+                form.querySelectorAll('button').forEach(b=>b.disabled=true)
+            }
+        }else if(pending && !busy){
+            const ticket=sequence
+            request(endpoint+'?base='+item.version).then(info=>{
+                if(active(ticket)&&!info.proposals.some(p=>p.id===pending)){
+                    form.replaceChildren()
+                    return list()
+                }
+            }).catch(e=>{if(active(ticket)){form.replaceChildren();report(e)}})
+        }
+    }}
+    materialEditor=review
+    const active=ticket=>sequence===ticket && materialEditor===review && popup.open && selected && path===materialsPath()
+    $('heading').textContent=item.title
+    $('problem').textContent=''
+    form.onsubmit=e=>e.preventDefault()
+    form.replaceChildren()
+    popup.showModal()
+    async function send(body,ticket){
+        if(busy || !active(ticket))return
+        busy=true
+        try{
+            await request(endpoint,'PUT',{base:item.version,...body})
+            if(materialEditor===review && popup.open){
+                popup.close()
+                await draw()
+            }
+        }finally{busy=false}
+    }
+    async function list(before){
+        pending=null
+        const ticket=++sequence
+        const info=await request(endpoint+'?base='+item.version+(before?'&before='+before:''))
+        if(!active(ticket))return
+        form.replaceChildren(el('small','Version '+item.version+' · '+item.visibility))
+        if(!owner && !info.proposals.length){
+            const title=el('input'), body=el('textarea')
+            title.maxLength=240
+            title.value=item.title
+            body.value=item.text
+            const fields=[['Title',title],['Text',body]]
+            for(const [name,input] of fields){
+                const label=el('label',name)
+                label.append(input)
+                form.append(label)
+            }
+            form.append(el('p','Only the author can publish your suggestions. A new version expires pending suggestions.','muted'))
+            form.append(button('Send to author',()=>{
+                const patch=proposalPatch(item,title.value,body.value)
+                if(!title.value.trim() || !body.value.trim())throw Error('Title and text are required.')
+                if(!patch.title && !patch.text)throw Error('Make a change first.')
+                return send(patch,ticket)
+            },'primary'))
+            return
+        }
+        form.append(el('h3',owner?'Pending suggestions':'Your pending suggestion'))
+        if(!info.proposals.length)form.append(el('small','Nothing pending.'))
+        for(const p of info.proposals){
+            form.append(button(p.name+' · '+new Date(p.at).toLocaleString(),()=>compare(p.id,null,p.name)))
+        }
+        if(owner){
+            form.append(el('h3','Private text history'))
+            for(const r of info.history){
+                const parts=['v'+r.revision,r.at&&new Date(r.at).toLocaleString(),r.name&&'Suggested by '+r.name,r.restored_from&&'Restored from v'+r.restored_from]
+                form.append(button(parts.filter(Boolean).join(' · '),()=>compare(null,r.revision,'v'+r.revision)))
+            }
+            if(info.history.length===25)form.append(button('Older versions',()=>list(info.history.at(-1).revision)))
+            if(before)form.append(button('Newest versions',()=>list()))
+        }
+    }
+    async function compare(proposal,revision,source){
+        pending=proposal
+        const ticket=++sequence
+        const change=await request(endpoint+'?base='+item.version+(proposal?'&proposal='+proposal:'&revision='+revision))
+        if(!active(ticket))return
+        form.replaceChildren(button('← Back',()=>list()),el('strong','Compare with '+source))
+        const fields=[]
+        for(const key of ['title','text']){
+            if(change[key]==null || change[key]===item[key])continue
+            const pair=block(form,'version-pair')
+            for(const [label,value] of [['Current '+key,item[key]],[revision?'Previous '+key:'Suggested '+key,change[key]]]){
+                const col=el('div')
+                col.append(el('small',label),el('p',value))
+                pair.append(col)
+            }
+            if(!owner)continue
+            const flag=el('input')
+            flag.type='checkbox'
+            const label=el('label',(revision?'Restore ':'Accept ')+key)
+            label.prepend(flag)
+            form.append(label)
+            fields.push([key,flag])
+        }
+        if(!owner){
+            form.append(button('Withdraw suggestion',()=>send({action:'withdraw',proposal},ticket)))
+        }else if(!fields.length){
+            form.append(el('p','The title and text match.'))
+        }else{
+            form.append(el('p',revision?'Restoring creates a new version. The audience and attachments stay unchanged.':'Unchecked changes will be rejected. Publishing expires all other pending suggestions.','muted'))
+            form.append(button(revision?'Restore selected fields':'Review decision',()=>{
+                const selected=fields.filter(([,flag])=>flag.checked).map(([key])=>key)
+                if(revision && !selected.length)throw Error('Select a field first.')
+                if(!confirm(selected.length?'Publish '+selected.join(' and ')+' to the current audience? All pending suggestions expire.':'Reject this suggestion?'))return
+                return send({...(revision?{action:'restore',revision}:{action:'decide',proposal}),title:selected.includes('title'),text:selected.includes('text')},ticket)
+            },'primary'))
+        }
+    }
+    return list()
 }

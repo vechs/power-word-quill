@@ -134,3 +134,11 @@ test('Notebook renders inert formatted text, lists and callouts',()=>{
     assert.equal(body.children[2].children.length,2)
     assert.equal(body.children[2].children[0].children[0],'<script>')
 })
+
+test('a peer proposal sends only changed title and text pinned to the reviewed version',()=>{
+    const context={document:{getElementById:()=>new Element('div')},sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false})}
+    const patch=runInNewContext(source+'\n;proposalPatch',context)
+    const original={version:3,title:'Old',text:'Kept',secrets:[{text:'Hidden'}],visibility:'campaign'}
+    assert.deepEqual(JSON.parse(JSON.stringify(patch(original,'New','Kept'))),{base:3,action:'propose',title:'New'})
+    assert.deepEqual(JSON.parse(JSON.stringify(patch(original,'Old','Changed'))),{base:3,action:'propose',text:'Changed'})
+})

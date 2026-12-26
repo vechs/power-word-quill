@@ -178,6 +178,7 @@ Keep these three kinds of ordering distinct.
 - Keep offline snapshots read-only and time limited. Require a separate explicit connection, offline list flag and expiry before displaying them. Never fall back from a failed live connection or enable writes, secret sections, linked targets, scenes or live pack lookups in offline mode.
 
 - Keep account initials at the top right and connection status passive in the footer. Signing out clears the current server context. Leaving a campaign is a separate membership operation. Enforce campaign scope, departures and ownership in each transaction, including media and jobs. Transferring ownership must never grant GM visibility.
+- Limit collaborative review to public title and text. Lock the current audience and base revision. Keep pending suggestions visible only to their contributor and the author. Keep history author-only, expire suggestions on version changes, and restore selected fields as a new revision without changing readers, secrets, sources or attachments. Test with the disposable PostgreSQL fixture in tests/server/library.py.
 - Keep Notebook formatting inert. Filter secrets and relation IDs on the server before returning documents. Only the GM author may reveal a block with a separate revision-checked confirmation. New and edited blocks start hidden. Never include secret blocks in Foundry publication, Markdown or private copies of server materials. Connected comments and reactions require a matching published copy. Never publish a private note just to post a reaction.
 
 ## Foundry VTT 14
