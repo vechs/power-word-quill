@@ -4,6 +4,22 @@ The experimental [Local Sync reader](../guide/local-sync.md) starts empty. Pair 
 
 Choose **Open Knowledge on this phone** to write without pairing. The five [Knowledge views](../guide/knowledge.md#knowledge-on-android) share campaign rules with desktop. Open **PWQ Server** for a [shared journal](../server/readers.md#android) and [foreground playback](../server/readers.md#play-shared-audio) of published recordings.
 
+## Explore Knowledge on a phone
+
+Choose **Open Knowledge on this phone** to try a private journal. Use **+ New entry** to record an event, give it a date and link it to people or places. Tap a title in **Graph** to follow a connection. **Transfer** lets you review a copy before saving it.
+
+These screenshots show eight fictional entries on an Android 15 ARM64 emulator. Tap any screenshot to see it at full size.
+
+| Journal | Board | Graph |
+| --- | --- | --- |
+| [![Private journal listing quests, lore and events](../images/android-journal.png)](../images/android-journal.png) | [![Board grouping confirmed events, open questions and theories](../images/android-board.png)](../images/android-board.png) | [![A Light at Dusk points to a captain and a lantern](../images/android-graph.png)](../images/android-graph.png) |
+
+| Timeline | Transfer | Entry and discussion |
+| --- | --- | --- |
+| [![Timeline starting with Glass Harbour and the captain’s return](../images/android-timeline.png)](../images/android-timeline.png) | [![Preview of a quest being copied to Notebook](../images/android-transfer.png)](../images/android-transfer.png) | [![Event with linked text, reactions and a private comment control](../images/android-entry.png)](../images/android-entry.png) |
+
+The private discussion shown here stays on the phone. To collaborate, sign in to [PWQ Server](../server/readers.md#knowledge-and-offline-access) and open the shared copy.
+
 ## Why recording stays on desktop
 
 Use desktop capture to record Discord. Follow the attributed transcript on Android over Local Sync, or play completed tracks that the author has shared through PWQ Server. Startup and playback need no microphone or screen capture permission. The optional camera is for scanning a QR code. Android's document picker grants access to the chosen illustration without a general gallery permission.
