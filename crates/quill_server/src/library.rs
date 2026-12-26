@@ -46,7 +46,7 @@ async fn catalog(
         }
     }
     Ok(Json(
-        json!({"id":wid,"name":name,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles}),
+        json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles}),
     ))
 }
 

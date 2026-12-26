@@ -4,7 +4,7 @@
 
 In the server's browser interface choose a workspace and open **Settings** by clicking your initials in the top right. Choose **Invite member**. Pick a role and scope. Publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
 
-A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account has a default role and scope per workspace. The owner can remove a member and issue a fresh invitation to change either.
+A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. To change scope, remove the member and issue a fresh invitation.
 
 | Action within scope | Viewer | Player | Editor | GM | Owner |
 | --- | --- | --- | --- | --- | --- |
@@ -15,6 +15,14 @@ A new member fills in their username, password and invitation code on the sign-i
 | Publish or withdraw desktop sessions and invite campaign members | — | — | — | — | Yes |
 
 The GM role is separate from the speaker marked GM in Campaign Settings. The owner can invite a GM. To include an owner in a private discussion, use **Selected members**. Use a separate workspace if a participant needs a different role for another campaign.
+
+## Manage a workspace
+
+In the browser choose **Settings → Members**. Use a browser login for administration. A device token cannot change permissions.
+
+- **Change role** updates a member without another invitation. The scope, explicit campaign ownership and separately rejoined campaign roles stay in place. Switching to Viewer or Player cancels queued and running jobs for that member in the workspace. A changed membership requires refreshing Settings before retrying.
+- **Transfer ownership** is available for a member with a workspace-wide invitation. Review the successor carefully, then type `TRANSFER`. You become an editor, and the successor takes over workspace management and its default campaign ownership. A workspace-wide GM becoming owner loses the default GM role. Separately transferred campaigns keep their existing owners. Outstanding invitations expire. A successor who previously left a campaign with no separate owner must resolve that exception before transfer.
+- **Workspace activity** shows the latest 50 administrative changes. Choose **Load earlier activity** for another page. This owner-only history starts at the upgrade and records member names, role changes, invitations, ownership and departures. It omits campaign names, transcript text, tokens and codes. It is stored in the workspace database and does not provide tamper-proof logging.
 
 ## Leave a campaign
 

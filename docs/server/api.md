@@ -41,6 +41,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET /account` | Username and user ID, including for accounts that have left their last workspace |
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation |
 | `/workspaces/{w}/invitations`, `/workspaces/{w}/members` | Create or expire invitations, list members and remove a member by ID |
+| `PATCH /workspaces/{w}/members/{id}` | Browser owner sends `expected_role`, unchanged `campaign_id` or null, and `role`. Ownership requires `confirmation` equal to `TRANSFER`. A stale role or scope returns 409 |
+| `GET /workspaces/{w}/audit` | Owner-only recent activity. Use `?before={id}` for the next page of 50 |
 | `POST /workspaces/{w}/campaigns/{c}/leave` | Leave one campaign, transfer ownership or confirm deletion in a browser login session |
 | `GET /workspaces/{w}/catalog` | Scope-filtered session summaries and revision identifiers |
 | `PUT /workspaces/{w}/publish` | Owner submits a snapshot or replaces a range of rows |

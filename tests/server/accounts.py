@@ -61,6 +61,60 @@ def passwords(env):
     print("Account rotation race, revocation and private recovery passed")
 
 
+def administration(env):
+    password = env["PWQ_ADMIN_PASSWORD"]
+    with server(env) as base:
+        def call(*args, **kwargs):
+            return api(base, *args, **kwargs)
+        admin = call("/login", body={"username": "admin", "password": password})["token"]
+        ws = "/workspaces/" + call("/workspaces", admin)[0]["id"]
+        cid = uid()
+        call(ws+"/publish", admin, dict(campaign_id=cid, id=uid(), campaign="Harbour", name="One",
+            live=False, revision="1", operation_id=uid(), base=0, references=[], lines=[]), "PUT")
+
+        def member(name, campaign=None):
+            invite = call(ws+"/invitations", admin, dict(role="viewer", campaign_id=campaign))
+            return call("/register", body=dict(invite, username=name, password=password))
+
+        scoped = member("aria", cid)
+        candidate = member("blair")
+        path = ws+"/members/"+candidate["user_id"]
+        update = dict(expected_role="viewer", role="editor")
+        transfer = dict(expected_role="editor", role="owner", confirmation="TRANSFER")
+        device = call("/devices", admin, {"label": "Test"})["token"]
+        for who in [candidate["token"], device]:
+            call(path, who, update, "PATCH", 403)
+            call(ws+"/audit", who, status=403)
+        call(path, admin, dict(update, role="owner"), "PATCH", 400)
+        call(ws+"/members/"+scoped["user_id"], admin,
+             dict(transfer, expected_role="viewer", campaign_id=cid), "PATCH", 400)
+        call(path, admin, update, "PATCH", 204)
+        assert call(ws+"/catalog", candidate["token"])["role"] == "editor"
+        call(path, admin, update, "PATCH", 409)
+        # One delegated campaign must not acquire another owner during transfer.
+        leave = ws+"/campaigns/"+cid+"/leave"
+        call(leave, admin, dict(action="transfer", successor=scoped["user_id"]), status=204)
+        unused = call(ws+"/invitations", admin, {"role":"player"})
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: call(path, admin, transfer, "PATCH", None), range(2)))
+        assert sorted(results) == [204, 403]
+        owner = candidate["token"]
+        assert call(ws+"/catalog", admin)["role"] == "editor"
+        assert call(ws+"/catalog", owner)["campaign_roles"][cid] == "editor"
+        call(leave, owner, dict(action="delete", confirmation="DELETE"), status=403)
+        call("/register", body=dict(unused, username="cove", password=password), status=403)
+        call(ws+"/audit", admin, status=403)
+        history = call(ws+"/audit", owner)
+        assert history[0]["action"] == "Transferred ownership"
+        assert history[0]["actor"] == "admin" and history[0]["subject"] == "blair"
+        assert sum(e["action"] == "Changed role" for e in history) == 1
+        assert call(ws+"/audit?before="+history[0]["id"], owner) == history[1:]
+        assert all(value not in json.dumps(history) for value in [unused["invitation"], password, cid])
+    print("Scoped grants, ownership transfer race and private workspace activity passed")
+
+
 if __name__ == "__main__":
     with database() as instance:
         passwords(instance)
+    with database() as instance:
+        administration(instance)

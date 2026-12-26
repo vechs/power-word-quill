@@ -209,6 +209,13 @@ async function refresh(){
     }
     if(space!==workspace||ticket!==refreshNumber)return
     const oldRole=effectiveRole()
+    const changedRole=next.role && next.role!==space.role
+    if(changedRole){
+        space.role=next.role
+        $('popup').close()
+        $('view').replaceChildren()
+        stopAudio()
+    }
     catalog=next
     const old=selected
     selected=catalog.sessions.find(s=>s.id===old?.id)||catalog.sessions[0]
@@ -218,7 +225,7 @@ async function refresh(){
     }
     renderSessions()
     if(tab==='Settings'){
-        if(oldRole!==effectiveRole() || old?.id!==selected?.id)await settings()
+        if(changedRole || oldRole!==effectiveRole() || old?.id!==selected?.id)await settings()
         return
     }
     if(!selected) {
@@ -226,7 +233,7 @@ async function refresh(){
         generation++
         stopAudio()
         $('view').replaceChildren(el('h1','Your library is ready'),el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
-    } else if(oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Jobs')await draw()
+    } else if(changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Jobs')await draw()
 }
 function renderSessions(){
     const nav=$('sessions')
@@ -1013,6 +1020,49 @@ function inviteCampaign(path,campaigns){
     const role=add('Role','viewer','select',['viewer','player','editor','gm'])
     const campaign=add('Scope',campaigns[0][1],'select',campaigns)
 }
+function changeMember(space,member,transfer){
+    const path='/workspaces/'+space.id+'/members/'+member.user_id
+    const add=modal((transfer?'Transfer ownership to ':'Change role for ')+member.name,
+        transfer?'Transfer workspace':'Save role',async()=>{
+        if(workspace!==space)throw Error('Your workspace changed.')
+        const role=transfer?'owner':field.value
+        if(transfer && field.value!=='TRANSFER')throw Error('Type TRANSFER to confirm.')
+        if(role===member.role)throw Error('Choose a different role.')
+        await request(path,'PATCH',{role,expected_role:member.role,campaign_id:member.campaign_id,
+            confirmation:transfer?field.value:undefined})
+        if(workspace===space)await settings()
+    })
+    const field=transfer?add('Type TRANSFER to confirm'):add('Role',member.role,'select',['viewer','player','editor','gm'])
+    field.parentElement.before(el('p',transfer?
+        'You will become an editor. The new owner can administer the workspace and publish campaigns. Ownership does not grant GM access. Separate campaign grants remain in place. Unused invitations expire.':
+        'The current scope and separate campaign grants stay in place. Switching to player or viewer cancels pending and active jobs for this member.'))
+    field.required=true
+}
+async function workspaceActivity(space){
+    modal('Workspace activity','Done',()=>{})
+    const page=el('div')
+    const form=$('draft')
+    const more=button('Load earlier activity',load)
+    form.lastElementChild.before(page,more)
+    let cursor
+    async function load(){
+        if(workspace!==space || !page.isConnected)return
+        more.disabled=true
+        try {
+            const events=await request('/workspaces/'+space.id+'/audit'+(cursor?'?before='+cursor:''))
+            if(workspace!==space || !page.isConnected)return
+            if(!cursor && !events.length)page.append(el('p','No administrative changes recorded yet.'))
+            for(const event of events){
+                const card=block(page,'card')
+                card.append(el('small',new Date(event.at).toLocaleString()),el('p',
+                    [event.actor,event.action,event.subject,[event.previous,event.next].filter(Boolean).join(' → ')].filter(Boolean).join(' · ')))
+                cursor=event.id
+            }
+            more.hidden=events.length<50
+        } finally {more.disabled=false}
+    }
+    await load()
+}
 async function settings(){
     tab='Settings'
     const epoch=++generation
@@ -1095,11 +1145,16 @@ async function settings(){
         const members=await request(path+'/members')
         view.append(el('h3',workspace.name+' · Members'))
         const users=block(view,'actions')
-        users.append(button('Invite member',()=>inviteCampaign(path,[...campaigns.filter(([,id])=>ownsCampaign(id)),['All current and future campaigns','']])),
+        const space=workspace
+        users.append(button('Workspace activity',()=>workspaceActivity(space)),button('Invite member',()=>inviteCampaign(path,[...campaigns.filter(([,id])=>ownsCampaign(id)),['All current and future campaigns','']])),
             button('Expire all invitations',async()=>{await request(path+'/invitations','DELETE');notice('Unused invitations expired.')}))
         for(const m of members){
             const row=block(view,'row card')
             row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))
+            if(m.role!=='owner'){
+                row.append(button('Change role…',()=>changeMember(space,m,false)))
+                if(!m.campaign_id)row.append(button('Transfer ownership…',()=>changeMember(space,m,true)))
+            }
             if(!m.protected)row.append(button('Remove',async()=>{if(confirm('Remove this member from the workspace?')){
                 await request(path+'/members/'+m.user_id,'DELETE');await settings()
             }}))

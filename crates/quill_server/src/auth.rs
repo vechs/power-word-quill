@@ -1,4 +1,5 @@
 //! Local accounts, revocable sessions and invitation-only membership.
+mod admin;
 mod departures;
 mod password;
 pub(super) use password::recover;
@@ -40,7 +41,11 @@ pub(super) fn routes() -> Router<AppState> {
             post(departures::leave),
         )
         .route("/workspaces/{wid}/members", get(members))
-        .route("/workspaces/{wid}/members/{id}", delete(remove))
+        .route(
+            "/workspaces/{wid}/members/{id}",
+            delete(remove).patch(admin::change),
+        )
+        .route("/workspaces/{wid}/audit", get(admin::history))
 }
 
 pub(super) struct User {
@@ -173,7 +178,7 @@ pub(super) async fn authenticate(pool: &PgPool, key: &str) -> ApiResult<User> {
 }
 
 pub(super) struct Membership {
-    role: String,
+    pub(super) role: String,
     pub campaign: Option<Uuid>,
     pub owned: Vec<Uuid>,
     pub roles: std::collections::HashMap<Uuid, String>,
@@ -502,6 +507,7 @@ async fn register(
     let wid = consume(&mut tx, uid, &code).await?;
     crate::changes::workspace(&mut tx, wid).await?;
     let device = make_device(&mut tx, uid, "Browser", true).await?;
+    admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
     tx.commit().await?;
     Ok(device)
 }
@@ -519,6 +525,7 @@ async fn join(
     )
     .await?;
     crate::changes::workspace(&mut tx, wid).await?;
+    admin::audit(&mut tx, wid, user.id, "Joined workspace", None, None, None).await?;
     tx.commit().await?;
     Ok(Json(json!({"id":wid})))
 }
@@ -617,6 +624,16 @@ async fn create_workspace(
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
+    admin::audit(
+        &mut tx,
+        wid,
+        user.id,
+        "Created workspace",
+        None,
+        None,
+        Some("owner"),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({"id":wid})))
 }
@@ -653,9 +670,19 @@ async fn invite(
     )
     .bind(digest(&code))
     .bind(wid)
-    .bind(body.role)
+    .bind(&body.role)
     .bind(body.campaign_id)
     .execute(&mut *tx)
+    .await?;
+    admin::audit(
+        &mut tx,
+        wid,
+        user.id,
+        "Created invitation",
+        None,
+        None,
+        Some(&body.role),
+    )
     .await?;
     tx.commit().await?;
     Ok(Json(json!({"invitation":code})))
@@ -670,6 +697,16 @@ async fn clear_invitations(
         .bind(wid)
         .execute(&mut *tx)
         .await?;
+    admin::audit(
+        &mut tx,
+        wid,
+        user.id,
+        "Expired invitations",
+        None,
+        None,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -730,6 +767,16 @@ async fn remove(
     .execute(&mut *tx)
     .await?;
     crate::changes::workspace(&mut tx, wid).await?;
+    admin::audit(
+        &mut tx,
+        wid,
+        user.id,
+        "Removed member",
+        Some(target),
+        None,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

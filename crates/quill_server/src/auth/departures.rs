@@ -30,6 +30,11 @@ pub(super) async fn leave(
         .bind(cid)
         .fetch_one(&mut *tx)
         .await?;
+    let (event, target) = match &action {
+        Decision::Leave {} => ("Left campaign", None),
+        Decision::Delete { .. } => ("Deleted campaign", None),
+        Decision::Transfer { successor } => ("Transferred campaign", Some(*successor)),
+    };
     let delete = matches!(action, Decision::Delete { .. });
     match action {
         Decision::Leave {} if !m.owns(cid) => {}
@@ -74,6 +79,7 @@ pub(super) async fn leave(
     } else {
         depart(&mut tx, wid, cid, user.id, m.campaign.is_some()).await?;
     }
+    admin::audit(&mut tx, wid, user.id, event, target, None, None).await?;
     crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
     if delete {
