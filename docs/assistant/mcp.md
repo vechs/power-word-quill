@@ -16,6 +16,18 @@ The server accepts stateless JSON-RPC POST requests with `Content-Type: applicat
 
 You can combine grouped values and campaign roles, for example `speaker:@gm tag:(narration ic)`. Use `session:` for a saved session name or a merged session title. To restrict results to an unnamed session, pass its UUID in the tool’s `session` argument. The tool can search active citations with `has:reference` and `reference:"Harbour Guide"`. Inactive references are available only in desktop Find. The built-in Assistant also needs reference access enabled to use citation filters. Its `is:flagged` scan uses only the context it can access.
 
+## Inspect a session
+
+Pass a session UUID to these read-only tools. They follow the same session and Bin rules as transcript search.
+
+| Tool | Result |
+| --- | --- |
+| `session_statistics` | Speech entries, whitespace-separated word counts, timed duration and overlap indicators by speaker and actor, plus counts by classification and Foundry event type. |
+| `list_markers` | Chapters and scenes anchored to visible entries in transcript order. |
+| `list_foundry_events` | Public events saved in this session, including the natural d20 face and modified total when recorded. No live Foundry connection is needed. |
+
+For both lists, pass `nextOffset` as `offset` to continue. Use a result’s `transcriptOffset` with `read_session` to inspect surrounding evidence and check the line UUID if the transcript changed. Durations can overlap, older entries can lack timing, and simultaneous speaker labels alone cannot establish who interrupted whom.
+
 ## Propose a change
 
 Each proposal tool accepts a `session` UUID and a `suggestions` array of up to 150 items. Copy the entry UUID into `line` and its exact full text into `before`. Include a `reason`. Use separate proposals for corrections and highlights. Re-read the entry after a correction changes the text.

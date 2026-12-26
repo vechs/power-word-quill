@@ -14,6 +14,10 @@ Local transcription, search and **Review Queue** work without an API key. Use th
 - **Sharing scope** applies to every lookup. With a session selected, enable **Include other sessions** to allow more of the same campaign. **All Sessions** already includes the full campaign. Only **Include active references** enables reference search. Binned entries and inactive references are excluded. For example, select All Sessions and ask “When did the party first hear about the treaty? Cite the session and speaker.”
 - **Tool calls per question** defaults to 8 and accepts 0–32. Each follow-up can incur additional API charges. Calls in parallel count separately. The Assistant can send up to 512 KiB of additional tool results in one question. At the limit the model gets a final chance to answer without more calls. Choose **Stop after this request** to prevent further calls. Set the limit to **0** for a single request, including when using a model without tool support.
 
+## Explore participation and events
+
+Try “How many lines were attributed to each actor?” or “Find the scene where the first public check occurred and quote the following dialogue.” The Assistant can count speech, find chapter and scene boundaries, and look up recorded Foundry events within its permitted sessions. Word counts use whitespace and speaking times are estimates from timed transcript entries.
+
 ## Ask for changes
 
 Try “Identify in-character lines where the actor is missing. Suggest the tag and the character together only when you have evidence.” The Assistant can propose a classification and fill a missing in-character role from Current Actors or campaign defaults. It can include a text correction in the same proposal. It cannot replace an existing actor or change the speaker.

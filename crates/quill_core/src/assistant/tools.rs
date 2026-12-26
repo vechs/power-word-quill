@@ -1,4 +1,5 @@
 //! A capability bound to a campaign by the caller, never by tool arguments.
+mod session;
 mod transcript;
 use super::{campaign, excerpts, proposals::propose_highlights, propose, rows};
 use crate::{archive, classification, invalid, references, search::COLOURS, StorageResult};
@@ -63,6 +64,9 @@ impl<'a> Registry<'a> {
         let mut tools = vec![
             schema("list_sessions","List available sessions in this campaign and their UUIDs.",json!({}),json!([])),
             schema("read_session","Read a page of chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
+            schema("session_statistics","Count visible speaker and actor entries, approximate word counts, attributed durations, overlaps, tags and recorded Foundry event types. Excludes binned rows. Durations can overlap.",json!({"session":id}),json!(["session"])),
+            schema("list_markers","List visible chapter and scene starts in transcript order. Use transcriptOffset with read_session for evidence. Follow nextOffset.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
+            schema("list_foundry_events","List public Foundry events recorded in a session. Use transcriptOffset with read_session for the surrounding conversation. Follow nextOffset.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("campaign_context","Get the campaign roster, actors and optional session cast.",json!({"session":id}),json!([])),
             schema("suggest_corrections","Queue one proposal per speech entry for approval. Use its id as line and exact text as before. Combine changed fields only: after (full text), tag (ic, ooc, GM narration, rules, table talk, unclassified) and missing actor. Never edits directly.",
                 json!({"session":id,"suggestions":{"type":"array","items":suggestion,"maxItems":150}}),json!(["session","suggestions"])),
@@ -89,6 +93,9 @@ impl<'a> Registry<'a> {
         }
         match name {
             "list_sessions" => self.sessions(),
+            "session_statistics" | "list_markers" | "list_foundry_events" => {
+                session::call(self, name, session, args)
+            }
             "campaign_context" => campaign(self.folder, session.or(self.only)),
             "search_references" if self.references => {
                 let query = args["query"]
@@ -221,7 +228,7 @@ mod tests {
         }
         let registry = Registry::assistant(&folder, &json!({"session":first}))?;
         let defs = registry.definitions();
-        assert_eq!(defs.len(), 6);
+        assert_eq!(defs.len(), 9);
         assert!(!defs.iter().any(|d| d["name"] == "search_references"));
         assert!(registry
             .call("search_references", &json!({"query":"secret"}))

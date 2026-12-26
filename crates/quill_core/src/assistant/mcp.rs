@@ -260,7 +260,7 @@ fn streamable_http_auth_scope_and_lifecycle() -> StorageResult<()> {
             .as_array()
             .expect("JSON array")
             .len(),
-        7
+        10
     );
     let (_, body) = send(
         key,
