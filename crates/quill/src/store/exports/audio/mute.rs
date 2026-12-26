@@ -1,9 +1,9 @@
 //! Mute the mixed PCM before it reaches even the temporary destination.
 //! Never modify an archive, renumber waypoints or trim time from the copy.
 use super::*;
-use std::{ops::Range, time::SystemTime};
+use std::{collections::VecDeque, ops::Range, time::SystemTime};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Source {
     start: f64,
     files: Vec<(PathBuf, u64, SystemTime)>,
@@ -32,12 +32,13 @@ impl Source {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct MutedCopy {
     pub(crate) library: Library,
     pub(crate) session: Uuid,
     pub(crate) path: PathBuf,
     source: Source,
-    ms: Range<u64>,
+    ms: Vec<Range<u64>>,
 }
 
 impl MutedCopy {
@@ -45,16 +46,9 @@ impl MutedCopy {
         library: Library,
         session: Uuid,
         path: PathBuf,
-        (start, end): (f64, f64),
+        selection: (f64, f64),
     ) -> StorageResult<Self> {
-        if !start.is_finite() || !end.is_finite() || start < 0. || start >= end {
-            return Err(absent().into());
-        }
-        // Round outwards. No sample touching the selected interval can survive.
-        let ms = (start * 1000.).floor() as u64..(end * 1000.).ceil() as u64;
-        if ms.end > u64::MAX / 32 || ms.is_empty() {
-            return Err(absent().into());
-        }
+        let ms = vec![Self::interval(selection)?];
         let source = Source::current(&library, session, &path)?;
         Ok(Self {
             library,
@@ -65,12 +59,51 @@ impl MutedCopy {
         })
     }
 
-    pub(crate) fn bounds(&self) -> String {
-        format!(
-            "{} – {}",
-            stamp(self.ms.start, true),
-            stamp(self.ms.end, true)
-        )
+    fn interval((start, end): (f64, f64)) -> StorageResult<Range<u64>> {
+        if !start.is_finite() || !end.is_finite() || start < 0. || start >= end {
+            return Err(absent().into());
+        }
+        // Round outwards. No sample touching the selected interval can survive.
+        let ms = (start * 1000.).floor() as u64..(end * 1000.).ceil() as u64;
+        if ms.end > u64::MAX / 32 || ms.is_empty() {
+            return Err(absent().into());
+        }
+        Ok(ms)
+    }
+
+    pub(crate) fn include(&self, selection: Option<(f64, f64)>) -> StorageResult<Self> {
+        self.verify()?;
+        let mut next = self.clone();
+        if let Some(range) = selection {
+            next.ms.push(Self::interval(range)?);
+            next.ms.sort_unstable_by_key(|r| r.start);
+            // Merge adjacent/overlapping intervals before both preview and export.
+            next.ms.dedup_by(|later, earlier| {
+                if later.start <= earlier.end {
+                    earlier.end = earlier.end.max(later.end);
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        Ok(next)
+    }
+
+    pub(crate) fn remove(&mut self, index: usize) {
+        if self.ms.len() > 1 && index < self.ms.len() {
+            self.ms.remove(index);
+        }
+    }
+
+    pub(crate) fn ranges(&self) -> &[Range<u64>] {
+        &self.ms
+    }
+
+    pub(crate) fn bounds(&self) -> impl Iterator<Item = String> + '_ {
+        self.ms
+            .iter()
+            .map(|r| format!("{} – {}", stamp(r.start, true), stamp(r.end, true)))
     }
 
     fn verify(&self) -> StorageResult<()> {
@@ -92,7 +125,7 @@ impl MutedCopy {
             out: file,
             offset: 0,
             // 16 mono signed 16-bit samples per millisecond.
-            muted: self.ms.start * 32..self.ms.end * 32,
+            muted: self.ms.iter().map(|r| r.start * 32..r.end * 32).collect(),
         };
         let span = Span {
             path: self.path.clone(),
@@ -100,7 +133,9 @@ impl MutedCopy {
             end: None,
         };
         append_pcm(&span, &mut sink)?;
-        if sink.offset <= sink.muted.start || !sink.offset.is_multiple_of(2) {
+        if sink.muted.back().is_some_and(|r| sink.offset <= r.start)
+            || !sink.offset.is_multiple_of(2)
+        {
             return Err(absent().into());
         }
         finish_wav(sink.out)?;
@@ -113,22 +148,31 @@ impl MutedCopy {
 struct MutingWriter<W> {
     out: W,
     offset: u64,
-    muted: Range<u64>,
+    muted: VecDeque<Range<u64>>,
 }
 
 impl<W: Write> Write for MutingWriter<W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         let edge = |at: u64| at.saturating_sub(self.offset).min(data.len() as u64) as usize;
-        let left = edge(self.muted.start);
-        let right = edge(self.muted.end);
-        self.out.write_all(&data[..left])?;
-        if right > left {
+        let mut cursor = 0;
+        while let Some(range) = self.muted.front() {
+            let left = edge(range.start);
+            if left == data.len() {
+                break;
+            }
+            let right = edge(range.end);
+            self.out.write_all(&data[cursor..left])?;
             io::copy(
                 &mut io::repeat(0).take((right - left) as u64),
                 &mut self.out,
             )?;
+            cursor = right;
+            if range.end > self.offset + data.len() as u64 {
+                break;
+            }
+            self.muted.pop_front();
         }
-        self.out.write_all(&data[right..])?;
+        self.out.write_all(&data[cursor..])?;
         self.offset += data.len() as u64;
         Ok(data.len())
     }
@@ -147,12 +191,12 @@ mod tests {
         let mut sink = MutingWriter {
             out: Vec::new(),
             offset: 0,
-            muted: 2..10,
+            muted: VecDeque::from([2..5, 6..7, 8..10]),
         };
         for part in [3, 1, 5, 2, 1] {
             sink.write_all(&vec![7; part])?;
         }
-        assert_eq!(sink.out, [7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7]);
+        assert_eq!(sink.out, [7, 7, 0, 0, 0, 7, 0, 7, 0, 0, 7, 7]);
         Ok(())
     }
 }

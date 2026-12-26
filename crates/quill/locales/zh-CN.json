@@ -1578,7 +1578,6 @@
   "Find links": "查找链接",
   "No new links found": "未找到新链接",
   "Mute range in copy (.wav)": "在副本中静音所选范围 (.wav)",
-  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "所选范围内的所有声音都将静音。录音的其余部分（包括已移到回收站的对话）仍然可以听到。原始录音保持不变。",
   "The recording changed. Select the range again.": "录音已更改。请重新选择范围。",
   "Shift-drag on the session waveform to select a range first.": "请先按住 Shift 在场次波形上拖动以选择范围。",
   "Use as template": "用作模板",
@@ -1827,5 +1826,9 @@
   "Could not verify this archive. Do not install it.": "无法验证此压缩包。请勿安装。",
   "Reviewed text only": "仅包含已审核的文本",
   "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "此网络中任何拥有链接的人都可以通过未加密的 HTTP 读取已审核的文本。",
-  "Open the reviewed text on this computer only.": "仅在此计算机上打开已审核的文本。"
+  "Open the reviewed text on this computer only.": "仅在此计算机上打开已审核的文本。",
+  "Add another range": "添加另一个范围",
+  "Review muted ranges": "查看静音范围",
+  "Clear staged ranges": "清除已暂存的范围",
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "副本中列出范围内的所有声音都将静音。其他部分（包括回收站中的对话）仍可听见。播放和原始文件不受影响。"
 }

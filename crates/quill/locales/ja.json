@@ -1578,7 +1578,6 @@
   "Find links": "リンクを探す",
   "No new links found": "新しいリンクはありません",
   "Mute range in copy (.wav)": "コピーの選択範囲を消音 (.wav)",
-  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "この範囲のすべての声を消音します。ゴミ箱に移した会話を含め、範囲外の録音は引き続き聞こえます。元の録音は変更されません。",
   "The recording changed. Select the range again.": "録音が変更されました。範囲を選択し直してください。",
   "Shift-drag on the session waveform to select a range first.": "まず Shift キーを押しながらセッションの波形上でドラッグして範囲を選択してください。",
   "Use as template": "テンプレートとして使う",
@@ -1827,5 +1826,9 @@
   "Could not verify this archive. Do not install it.": "検証できませんでした。インストールしないでください。",
   "Reviewed text only": "確認済みのテキストのみ",
   "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "このネットワーク内でリンクを持つ人は誰でも、暗号化されていない HTTP 経由で確認済みのテキストを読めます。",
-  "Open the reviewed text on this computer only.": "このコンピューターだけで確認済みのテキストを開きます。"
+  "Open the reviewed text on this computer only.": "このコンピューターだけで確認済みのテキストを開きます。",
+  "Add another range": "別の範囲を追加",
+  "Review muted ranges": "消音範囲を確認",
+  "Clear staged ranges": "指定した範囲をクリア",
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "コピーでは一覧の範囲内のすべての声を消音します。ゴミ箱にある会話を含め、それ以外は聞こえます。再生と元のファイルは変わりません。"
 }

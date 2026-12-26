@@ -655,10 +655,12 @@ impl Desktop {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct MutePreview {
     campaign: Uuid,
-    selection: (f64, f64),
-    copy: store::exports::MutedCopy,
+    token: Arc<std::sync::atomic::AtomicBool>,
+    selection: Option<(f64, f64)>,
+    copy: Arc<store::exports::MutedCopy>,
 }
 
 impl MutePreview {
@@ -672,13 +674,14 @@ impl MutePreview {
             && app.playback.as_ref().is_some_and(|p| {
                 p.session == self.copy.session
                     && p.path == self.copy.path
-                    && p.wave.selected_range() == Some(self.selection)
+                    && Arc::ptr_eq(&p.wave.cancel, &self.token)
+                    && p.wave.selected_range() == self.selection
             })
     }
 
     pub(super) fn dialog(&self, cx: &Context<Desktop>) -> (String, Div, Option<Stateful<Div>>) {
         let notice = tr(
-            "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.",
+            "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.",
         );
         (
             tr("Mute range in copy (.wav)").into(),
@@ -686,8 +689,43 @@ impl MutePreview {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(self.copy.bounds())
-                .child(div().whitespace_normal().child(notice)),
+                .child(
+                    div()
+                        .id("mute-ranges")
+                        .max_h(px(180.))
+                        .overflow_y_scroll()
+                        .children(self.copy.bounds().enumerate().map(|(index, bounds)| {
+                            div().flex().items_center().gap_2().child(bounds).when(
+                                self.copy.ranges().len() > 1,
+                                |row| {
+                                    row.child(
+                                        tool_button(
+                                            ("remove-mute", index),
+                                            "close.svg",
+                                            tr("Remove"),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |app, _, _, cx| {
+                                                if let Some(Dialog::MutedCopy(p)) = &mut app.dialog
+                                                {
+                                                    Arc::make_mut(&mut Arc::make_mut(p).copy)
+                                                        .remove(index);
+                                                    cx.notify();
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                },
+                            )
+                        })),
+                )
+                .child(div().whitespace_normal().child(notice))
+                .child(
+                    div().flex().child(
+                        button("add-mute", tr("Add another range"))
+                            .on_click(cx.listener(|app, _, _, cx| app.stage_muted_copy(cx))),
+                    ),
+                ),
             Some(
                 button("save-muted-copy", tr("Save copy"))
                     .on_click(cx.listener(|app, _, _, cx| app.save_muted_copy(cx))),
@@ -697,6 +735,22 @@ impl MutePreview {
 }
 
 impl Desktop {
+    fn stage_muted_copy(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::MutedCopy(preview)) = &self.dialog else {
+            return;
+        };
+        if preview.current(self)
+            && let Some(p) = &mut self.playback
+        {
+            p.wave.stage_mutes(Arc::clone(&preview.copy));
+            self.inform(tr("Shift-drag to select audio"), cx);
+        } else {
+            self.inform(tr("The recording changed. Select the range again."), cx);
+        }
+        self.dialog = None;
+        cx.notify();
+    }
+
     pub(super) fn preview_mute(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
         if !self.copy_ready() {
@@ -712,28 +766,34 @@ impl Desktop {
             self.inform(tr("Select a single session for this export."), cx);
             return;
         };
-        let Some(selection) = playback
-            .wave
-            .selected_range()
-            .filter(|_| playback.session == session)
-        else {
+        let selection = playback.wave.selected_range();
+        let draft = playback.wave.mute_draft.as_ref().map(Arc::clone);
+        if playback.session != session || (selection.is_none() && draft.is_none()) {
             self.inform(
                 tr("Shift-drag on the session waveform to select a range first."),
                 cx,
             );
             return;
-        };
+        }
+        let token = Arc::clone(&playback.wave.cancel);
         let path = playback.path.clone();
         let id = Uuid::new_v4();
         self.dialog = Some(Dialog::PreparingCopy(id));
         let job = self.runtime.spawn_blocking(move || {
-            store::exports::MutedCopy::prepare(library, session, path, selection)
-                .map(|copy| MutePreview {
-                    campaign,
-                    selection,
-                    copy,
-                })
-                .map_err(|e| e.to_string())
+            let plan = match (draft, selection) {
+                (Some(draft), range) => draft.include(range),
+                (None, Some(range)) => {
+                    store::exports::MutedCopy::prepare(library, session, path, range)
+                }
+                (None, None) => unreachable!("a range or a draft is required"),
+            };
+            plan.map(|copy| MutePreview {
+                campaign,
+                token,
+                selection,
+                copy: Arc::new(copy),
+            })
+            .map_err(|e| e.to_string())
         });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -776,18 +836,35 @@ impl Desktop {
                     app.inform(tr("The recording changed. Select the range again."), cx);
                     return None;
                 }
+                // Retain the full plan on failure. On success clear only
+                // this export, never a newer draft or another session.
+                app.playback
+                    .as_mut()?
+                    .wave
+                    .stage_mutes(Arc::clone(&preview.copy));
                 app.inform(tr("Exporting…"), cx);
                 Some(app.runtime.clone())
             }) else {
                 return;
             };
+            let copy = Arc::clone(&preview.copy);
             let result = runtime
-                .spawn_blocking(move || preview.copy.save(&destination).map_err(|e| e.to_string()))
+                .spawn_blocking(move || copy.save(&destination).map_err(|e| e.to_string()))
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|r| r);
             let _ = this.update(cx, |app, cx| match result {
-                Ok(()) => app.inform(tr("Export finished"), cx),
+                Ok(()) => {
+                    if let Some(p) = &mut app.playback
+                        && p.wave
+                            .mute_draft
+                            .as_ref()
+                            .is_some_and(|d| Arc::ptr_eq(d, &preview.copy))
+                    {
+                        p.wave.mute_draft = None;
+                    }
+                    app.inform(tr("Export finished"), cx);
+                }
                 Err(e) => {
                     app.error = Some(i18n::diagnostic(&e));
                     cx.notify();

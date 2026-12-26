@@ -1578,7 +1578,6 @@
   "Find links": "Verknüpfungen suchen",
   "No new links found": "Keine neuen Verknüpfungen gefunden",
   "Mute range in copy (.wav)": "Bereich in Kopie stummschalten (.wav)",
-  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "Alle Stimmen in diesem Bereich werden stummgeschaltet. Der Rest der Aufnahme bleibt hörbar, auch Gespräche im Papierkorb. Das Original bleibt unverändert.",
   "The recording changed. Select the range again.": "Die Aufnahme hat sich geändert. Wähle den Bereich erneut aus.",
   "Shift-drag on the session waveform to select a range first.": "Wähle zuerst mit Umschalttaste und Ziehen einen Bereich der Sitzungswellenform aus.",
   "Use as template": "Als Vorlage verwenden",
@@ -1827,5 +1826,9 @@
   "Could not verify this archive. Do not install it.": "Archiv konnte nicht geprüft werden. Nicht installieren.",
   "Reviewed text only": "Nur geprüfter Text",
   "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "Wer in diesem Netzwerk den Link hat, kann den geprüften Text über unverschlüsseltes HTTP lesen.",
-  "Open the reviewed text on this computer only.": "Den geprüften Text nur auf diesem Computer öffnen."
+  "Open the reviewed text on this computer only.": "Den geprüften Text nur auf diesem Computer öffnen.",
+  "Add another range": "Weiteren Bereich hinzufügen",
+  "Review muted ranges": "Stumme Bereiche prüfen",
+  "Clear staged ranges": "Vorgemerkte Bereiche löschen",
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "In der Kopie sind alle Stimmen in den aufgeführten Bereichen stumm. Der Rest bleibt hörbar, auch Gespräche im Papierkorb. Wiedergabe und Originaldateien bleiben unverändert."
 }

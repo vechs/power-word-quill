@@ -1578,7 +1578,6 @@
   "Find links": "링크 찾기",
   "No new links found": "새 링크가 없습니다",
   "Mute range in copy (.wav)": "사본의 선택 구간 음소거 (.wav)",
-  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "이 구간의 모든 목소리가 음소거됩니다. 휴지통에 있는 대화를 포함해 나머지 녹음은 그대로 들립니다. 원본은 변경되지 않습니다.",
   "The recording changed. Select the range again.": "녹음이 변경되었습니다. 구간을 다시 선택하세요.",
   "Shift-drag on the session waveform to select a range first.": "먼저 Shift 키를 누른 채 세션 파형을 드래그하여 구간을 선택하세요.",
   "Use as template": "템플릿으로 사용",
@@ -1827,5 +1826,9 @@
   "Could not verify this archive. Do not install it.": "검증할 수 없습니다. 설치하지 마세요.",
   "Reviewed text only": "검토한 텍스트만",
   "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "이 네트워크에서 링크를 가진 사람은 누구나 암호화되지 않은 HTTP를 통해 검토한 텍스트를 읽을 수 있습니다.",
-  "Open the reviewed text on this computer only.": "이 컴퓨터에서만 검토한 텍스트를 엽니다."
+  "Open the reviewed text on this computer only.": "이 컴퓨터에서만 검토한 텍스트를 엽니다.",
+  "Add another range": "다른 구간 추가",
+  "Review muted ranges": "음소거 구간 검토",
+  "Clear staged ranges": "지정한 구간 지우기",
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "사본에서는 목록에 있는 구간의 모든 목소리가 음소거됩니다. 휴지통의 대화를 포함한 나머지 녹음은 그대로 들립니다. 재생과 원본 파일은 변경되지 않습니다."
 }

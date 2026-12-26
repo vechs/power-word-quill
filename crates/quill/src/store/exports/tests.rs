@@ -549,7 +549,10 @@ fn muted_copy_keeps_source_timing_and_refuses_stale_or_existing_destinations() -
     let full = fs::read(f.export(Format::Recording, &[])?)?;
     let prepare = |range| MutedCopy::prepare(f.library.clone(), f.session, path.clone(), range);
     let copy = prepare((0.1253, 0.6247))?;
-    assert_eq!(copy.bounds(), "00:00:00.125 – 00:00:00.625");
+    assert_eq!(
+        copy.bounds().collect::<Vec<_>>(),
+        ["00:00:00.125 – 00:00:00.625"]
+    );
     let dest = f.root.path().join("muted.wav");
     copy.save(&dest)?;
     let redacted = fs::read(&dest)?;
@@ -571,6 +574,44 @@ fn muted_copy_keeps_source_timing_and_refuses_stale_or_existing_destinations() -
     )?;
     assert!(copy.save(&changed).is_err());
     assert!(!changed.exists());
+    Ok(())
+}
+
+#[test]
+fn staging_muted_ranges_merges_intersections_and_preserves_gaps() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let (path, _) = f
+        .library
+        .recording(f.session, false)?
+        .expect("fixture audio");
+    let full = fs::read(f.export(Format::Recording, &[])?)?;
+    let first = MutedCopy::prepare(f.library.clone(), f.session, path, (0.625, 0.75))?;
+    let mut plan = first
+        .include(Some((0.125, 0.25)))?
+        .include(Some((0.25, 0.375)))?
+        .include(Some((0.2, 0.3)))?
+        .include(Some((0.875, 0.99)))?;
+    assert_eq!(plan.ranges(), &[125..375, 625..750, 875..990]);
+    plan.remove(2);
+    assert_eq!(plan.ranges(), &[125..375, 625..750]);
+    let dest = f.root.path().join("reviewed.wav");
+    plan.save(&dest)?;
+    let mut expected = full;
+    expected[80 + 125 * 32..80 + 375 * 32].fill(0);
+    expected[80 + 625 * 32..80 + 750 * 32].fill(0);
+    assert_eq!(fs::read(dest)?, expected);
+    plan.remove(0);
+    plan.remove(0);
+    assert_eq!(plan.ranges(), first.ranges());
+    assert!(plan.include(Some((0., f64::INFINITY))).is_err());
+    let late = f.root.path().join("late.wav");
+    assert!(plan.include(Some((1.25, 2.)))?.save(&late).is_err());
+    assert!(!late.exists());
+    write(
+        &f.library.package(f.session)?.join("recording-start.json"),
+        &101.,
+    )?;
+    assert!(plan.include(None).is_err());
     Ok(())
 }
 

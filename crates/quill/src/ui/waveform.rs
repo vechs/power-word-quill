@@ -116,6 +116,7 @@ pub(super) struct Waveform {
     center: Option<f64>,
     drag: Option<Drag>,
     range: Option<(f64, f64)>,
+    pub(super) mute_draft: Option<Arc<store::exports::MutedCopy>>,
     looping: bool,
     scroll_task: Option<Task<()>>,
     resume_scroll: bool,
@@ -141,6 +142,7 @@ impl Default for Waveform {
             center: None,
             drag: None,
             range: None,
+            mute_draft: None,
             looping: false,
             scroll_task: None,
             resume_scroll: false,
@@ -279,6 +281,12 @@ impl Waveform {
             .filter(|s| s.end > start && s.end > s.start)
             .map(|s| s.id)
             .collect()
+    }
+
+    pub(super) fn stage_mutes(&mut self, copy: Arc<store::exports::MutedCopy>) {
+        self.mute_draft = Some(copy);
+        self.range = None;
+        self.looping = false;
     }
 
     pub(super) fn reset_seek(&mut self) {
@@ -701,6 +709,7 @@ impl Desktop {
         let active = p.wave.active(at, None).map(|s| s.id);
         let lanes = if !overview && p.separated { 2 } else { 1 };
         let range = p.wave.range;
+        let muted = p.wave.mute_draft.as_ref().map(Arc::clone);
         let mut lane = div()
             .id(("wave-lane", usize::from(overview)))
             .aria_label(tr("Jump to playback position"))
@@ -795,6 +804,21 @@ impl Desktop {
                                 );
                             }
                         });
+                        if let Some(copy) = muted {
+                            let intervals = copy.ranges();
+                            let start =
+                                intervals.partition_point(|r| r.end as f64 <= view.start * 1000.);
+                            for r in intervals[start..]
+                                .iter()
+                                .take_while(|r| (r.start as f64) < (view.start + view.span) * 1000.)
+                            {
+                                let left = x(r.start as f64 / 1000.);
+                                let w = (x(r.end as f64 / 1000.) - left).max(2.);
+                                rect(left, 0., w, height, DANGER, 0.25);
+                                rect(left, 0., w, 2., DANGER, 1.);
+                                rect(left, height - 2., w, 2., DANGER, 1.);
+                            }
+                        }
                         if let Some((a, b)) = range {
                             rect(x(a), 0., x(b) - x(a), height, QUILL, 0.34);
                         }
@@ -1105,6 +1129,35 @@ impl Desktop {
                     })
                     .truncate(),
                 );
+            }
+            if range.is_some() && wave.mute_draft.is_none() {
+                tools = tools.child(
+                    tool_button(
+                        "wave-mute-copy",
+                        "muted.svg",
+                        tr("Mute range in copy (.wav)"),
+                    )
+                    .on_click(cx.listener(|v, _, _, cx| v.preview_mute(cx))),
+                );
+            }
+            if let Some(copy) = &wave.mute_draft {
+                tools = tools
+                    .child(
+                        button(
+                            "wave-mutes",
+                            format!("{} · {}", tr("Review muted ranges"), copy.ranges().len()),
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| v.preview_mute(cx))),
+                    )
+                    .child(
+                        tool_button("clear-wave-mutes", "close.svg", tr("Clear staged ranges"))
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                if let Some(p) = &mut v.playback {
+                                    p.wave.mute_draft = None;
+                                }
+                                cx.notify();
+                            })),
+                    );
             }
             tools = tools.child(div().flex_1()).child(
                 tool_button(

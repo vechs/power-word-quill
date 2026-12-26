@@ -1578,7 +1578,6 @@
   "Find links": "Buscar enlaces",
   "No new links found": "No se encontraron enlaces nuevos",
   "Mute range in copy (.wav)": "Silenciar intervalo en la copia (.wav)",
-  "All voices in this range will be silent. The rest of the recording, including binned dialogue, stays audible. The original is unchanged.": "Se silenciarán todas las voces de este intervalo. El resto de la grabación seguirá siendo audible, incluidos los diálogos de la papelera. El original no cambia.",
   "The recording changed. Select the range again.": "La grabación ha cambiado. Vuelve a seleccionar el intervalo.",
   "Shift-drag on the session waveform to select a range first.": "Mantén pulsada Mayús y arrastra sobre la forma de onda de la sesión para seleccionar un intervalo.",
   "Use as template": "Usar como plantilla",
@@ -1827,5 +1826,9 @@
   "Could not verify this archive. Do not install it.": "No se pudo verificar el archivo. No lo instales.",
   "Reviewed text only": "Solo texto revisado",
   "Anyone with the link on this network can read the reviewed text over unencrypted HTTP.": "Cualquiera con el enlace en esta red puede leer el texto revisado mediante HTTP sin cifrar.",
-  "Open the reviewed text on this computer only.": "Abrir el texto revisado solo en este equipo."
+  "Open the reviewed text on this computer only.": "Abrir el texto revisado solo en este equipo.",
+  "Add another range": "Añadir otro intervalo",
+  "Review muted ranges": "Revisar intervalos silenciados",
+  "Clear staged ranges": "Borrar intervalos preparados",
+  "All voices in the listed ranges will be silent in the copy. Everything else, including binned dialogue, stays audible. Playback and original files are unchanged.": "En la copia se silenciarán todas las voces en los intervalos indicados. El resto seguirá siendo audible, incluidos los diálogos de la papelera. La reproducción y los archivos originales no cambian."
 }
