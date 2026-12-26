@@ -74,6 +74,7 @@ pub struct Reader {
     knowledge: knowledge::Knowledge,
     journal_store: Option<quill_sync::JournalStore>,
     page: Page,
+    returns: Vec<Page>,
     client: Option<Arc<Client>>,
     alternate: Option<Arc<Client>>,
     remote: bool,
@@ -140,6 +141,7 @@ impl Reader {
             knowledge: Default::default(),
             journal_store: None,
             page: Page::Sync,
+            returns: Vec::new(),
             client: None,
             alternate: None,
             remote: false,
@@ -162,6 +164,12 @@ impl Reader {
         let switched = self.state.session != next.session;
         let old_live = self.session().is_some_and(|s| s.live);
         let old = std::mem::replace(&mut self.state, next);
+        if self.state.paired != old.paired
+            || self.state.account_id != old.account_id
+            || self.state.desktop_id != old.desktop_id
+        {
+            self.returns.clear();
+        }
         if !self.state.paired && old.paired {
             self.campaign = None;
             self.goto(self.connection());
@@ -267,12 +275,35 @@ impl Reader {
     }
 
     fn goto(&mut self, page: Page) {
+        self.navigate(page, false);
+    }
+
+    fn navigate(&mut self, page: Page, going_back: bool) {
         if self.page == Page::Knowledge && page != Page::Knowledge && self.knowledge_dirty() {
             self.drawer = false;
             self.knowledge_back();
             return;
         }
+        // Only follow nested detours, never keep a general browsing history.
+        // The longest chain is Knowledge → Highlights → Transcript → Settings.
+        if page != self.page {
+            if self.returns.last() == Some(&page) {
+                self.returns.pop();
+            } else if going_back {
+                self.returns.clear();
+            } else if page == Page::Settings
+                || (self.page == Page::Knowledge
+                    && (page.needs_session() || page == Page::References))
+                || (matches!(self.page, Page::Actors | Page::Highlights)
+                    && page == Page::Transcript)
+            {
+                self.returns.push(self.page);
+            } else {
+                self.returns.clear();
+            }
+        }
         if matches!(page, Page::Sync | Page::Server) && page != self.connection() {
+            self.returns.clear();
             // Keep the Local Sync pairing and the server account independent.
             // Never reuse a scroll anchor or a selected row across libraries.
             if let Some(c) = &self.client {
@@ -313,20 +344,32 @@ impl Reader {
         if self.page == Page::Knowledge && self.knowledge_back() {
             return true;
         }
-        self.goto(match self.page {
-            Page::Settings | Page::Actors | Page::Highlights | Page::References
-                if self.session().is_some() =>
-            {
-                Page::Transcript
+        if let Some(&page) = self.returns.last() {
+            // A permission or catalogue change can invalidate an old target
+            // while Settings is open. Never reopen missing sessions.
+            if !page.needs_session() || self.session().is_some() {
+                self.navigate(page, true);
+                return true;
             }
-            Page::Campaigns => return false,
-            Page::Sessions => Page::Campaigns,
-            Page::Sync if !self.state.paired => return false,
-            Page::Server if !self.state.paired => Page::Sync,
-            _ if !self.state.paired => self.connection(),
-            _ if self.campaign.is_none() => Page::Campaigns,
-            _ => Page::Sessions,
-        });
+            self.returns.clear();
+        }
+        self.navigate(
+            match self.page {
+                Page::Settings | Page::Actors | Page::Highlights | Page::References
+                    if self.session().is_some() =>
+                {
+                    Page::Transcript
+                }
+                Page::Campaigns => return false,
+                Page::Sessions => Page::Campaigns,
+                Page::Sync if !self.state.paired => return false,
+                Page::Server if !self.state.paired => Page::Sync,
+                _ if !self.state.paired => self.connection(),
+                _ if self.campaign.is_none() => Page::Campaigns,
+                _ => Page::Sessions,
+            },
+            true,
+        );
         true
     }
 

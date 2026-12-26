@@ -26,6 +26,8 @@ The private discussion shown here stays on the phone. To collaborate, sign in to
 
 Use **Settings** to adjust reading size, live following and sticky note colours. Text zoom applies to the transcript, annotations and journal body. The colour vision options include numbered swatches. Open a sticky note by tapping it in the transcript or holding it in **Highlights**. A short tap in **Highlights** jumps to the source passage. A colour selected on the first sheet stays on the phone. For a writable highlight, open **Edit entry · Server copy** and confirm the separate change to share it.
 
+Press Android **Back** after changing settings to return to your previous view. Following a highlight from Knowledge also retains the route back through Highlights to Knowledge. This history contains only page names and resets when you switch libraries.
+
 With an Android accessibility service, check that the journal heading, entry text and comments can be read. Transcript rows should identify speaker, time, actor and classification when available. Each pencil button identifies the speaker and time. Check the labelled zoom buttons and swatch numbers without relying on colour. Inspect only synthetic content with automated accessibility tools. An accessibility tree check does not replace testing gestures with TalkBack.
 
 ## Why recording stays on desktop

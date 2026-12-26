@@ -186,6 +186,56 @@ fn library_context_tracks_the_visible_data_and_workspace_even_when_offline() {
 }
 
 #[test]
+fn back_retraces_session_tools_and_settings_without_moving_the_transcript_anchor() {
+    let mut reader = live();
+    reader.goto(Page::Knowledge);
+    reader.goto(Page::Highlights);
+    reader.reveal(1);
+    reader.goto(Page::Settings);
+    reader.goto(Page::Settings);
+    assert_eq!(reader.returns.len(), 3);
+    for expected in [
+        Page::Transcript,
+        Page::Highlights,
+        Page::Knowledge,
+        Page::Sessions,
+    ] {
+        assert!(reader.back());
+        assert_eq!(reader.page, expected);
+        assert_eq!(reader.selected.as_deref(), Some("y"));
+    }
+    assert!(reader.returns.is_empty());
+}
+
+#[test]
+fn back_from_a_drawer_page_does_not_loop_between_a_tool_and_the_transcript() {
+    let mut reader = live();
+    reader.goto(Page::Actors);
+    for expected in [Page::Transcript, Page::Sessions, Page::Campaigns] {
+        assert!(reader.back());
+        assert_eq!(reader.page, expected);
+    }
+    assert!(!reader.back());
+}
+
+#[test]
+fn back_cannot_restore_a_session_after_revocation_or_switching_libraries() {
+    let mut reader = live();
+    reader.goto(Page::Settings);
+    let mut update = state();
+    update.catalog.as_mut().expect("catalog").sessions.remove(0);
+    reader.apply(Arc::new(update));
+    assert_eq!(reader.page, Page::Campaigns);
+    assert!(!reader.back());
+    let mut reader = live();
+    reader.goto(Page::Settings);
+    reader.goto(Page::Server);
+    assert!(reader.returns.is_empty());
+    reader.back();
+    assert_eq!(reader.page, Page::Sync);
+}
+
+#[test]
 fn switching_library_clears_selected_session_and_navigation() {
     let mut reader = live();
     reader.goto(Page::Highlights);
