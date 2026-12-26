@@ -77,6 +77,19 @@ The script creates synthetic campaigns of 5, 50 and 200 sessions with 1,000 line
 
 This measures desktop data handling. It excludes drawing the window, playing audio, opening the Bin and building the initial index.
 
+### Draw the transcript with GPUI
+
+Run in a graphical desktop session. The frame benchmark builds a dedicated executable under the `pwq-frames` Cargo profile. It creates a hidden 1360 × 850 window with a temporary campaign. Normal builds have no benchmark entry point.
+
+```sh
+python3 scripts/benchmark-desktop.py --frames
+python3 scripts/benchmark-desktop.py --frames --recover --stress
+```
+
+Each run opens five new sessions and then reopens them with a warm index. **Ready** measures the first draw with the full navigation directory, starting when the desktop constructor has scheduled the archive load. **Preview** appears only when the partial page was observed first. **Draw** reports the median and 95th percentile of 61 GPUI layout and paint passes that move down one row at a time. This excludes display presentation, compositor delay and GPU completion.
+
+**Feeds** measures when background discovery and queued JSONL publication finish. **Slowest wake** measures the longest observed wait for a 5 ms timer on the UI thread, including scheduling delays. Use `--recover` to omit public feeds for new sessions and exercise journal recovery. The warm pass reuses the recovered files. Use `--stress` to add 45 sessions and then 150 more in the same temporary campaign. Growth results include indexing the new sessions. Compare the same profile, window scale and machine. Use `--release` for optimised code or `--binary` with the dedicated benchmark executable.
+
 ## Evaluate Discord speaking events
 
 The desktop continues to read visible speaking rings. The [Social SDK Call reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Call.html) documents `SetSpeakingStatusChangedCallback` with a user ID and an active flag. It supplies neither a capture timestamp nor audio. The [Client reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html) describes joining SDK lobby calls, including a separate audio callback API. These references do not document attaching a listener to an ordinary call already in progress in the Discord client. The [OAuth2 scopes](https://docs.discord.com/developers/topics/oauth2) list partner approval for local voice RPC. No ordinary-call registration or latency measurement has been verified.

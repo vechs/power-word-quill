@@ -62,6 +62,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ).into());
         }
     }
+    #[cfg(pwq_frame_bench)]
+    ui::frame_bench::validate_fixture()?;
     let runtime = Runtime::new()?;
     let handle = runtime.handle().clone();
     #[cfg(target_os = "linux")]
@@ -80,6 +82,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ]);
             let bounds = Bounds::centered(None, size(px(1360.), px(850.)), app);
             let options = WindowOptions {
+                #[cfg(pwq_frame_bench)]
+                show: false,
+                #[cfg(pwq_frame_bench)]
+                focus: false,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(1040.), px(620.))),
                 // Keep the Wayland app ID paired with its installed desktop file.
@@ -120,6 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             })
             .detach();
+            #[cfg(not(pwq_frame_bench))]
             app.activate(true);
         });
     Ok(())

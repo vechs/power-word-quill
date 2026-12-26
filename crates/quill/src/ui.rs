@@ -14,6 +14,8 @@ mod exchange;
 mod exports;
 mod find;
 mod foundry;
+#[cfg(pwq_frame_bench)]
+pub(crate) mod frame_bench;
 mod health;
 mod learning;
 mod magic;
@@ -825,6 +827,11 @@ impl Desktop {
         })
         .detach();
         this.load_campaigns(cx);
+        #[cfg(pwq_frame_bench)]
+        frame_bench::start(_window, cx);
+        if cfg!(pwq_frame_bench) {
+            return this;
+        }
         this.resume_server(cx);
         if this.settings.release_notices && this.error.is_none() {
             this.check_release(true, cx);

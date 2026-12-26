@@ -1,5 +1,6 @@
 """Run the archive-scale release example on disposable synthetic session journals."""
 
+from contextlib import nullcontext
 import argparse
 import json
 import re
@@ -22,14 +23,16 @@ WORDS = [
 ]
 
 
-def synthetic(folder, session, count):
+def synthetic(folder, session, count, *, public=False):
     sid = uid(10_000_000 + session)
     package = folder / (sid.upper() + ".session")
     package.mkdir()
     start = 700_000_000 + session * 604_800
     first = 1_000_000 + session * count
     path = package / "feed-journal.jsonl"
-    with path.open("w", encoding="utf-8", newline="\n") as f:
+    feed_path = folder.parent / (sid.upper() + ".jsonl")
+    output = feed_path.open("w", encoding="utf-8", newline="\n") if public else nullcontext()
+    with output as feed, path.open("w", encoding="utf-8", newline="\n") as f:
         for i in range(count):
             lid = uid(first + i)
             actor = None if i % 10 == 0 else "Mara"
@@ -46,10 +49,14 @@ def synthetic(folder, session, count):
             )
             entry = dict(lineID=lid, line=line, record=record, publishAt=start + 10 * i + 3)
             print(json.dumps(entry, separators=(",", ":")), file=f)
+            if feed:
+                print(json.dumps(entry["record"], separators=(",", ":")), file=feed)
         for k in range(count // 10):
             edit = dict(type="correction", seq=count + k + 1, ref=10 * k + 1, actor="Mara")
             entry = dict(lineID=uid(first + 10 * k), record=edit, publishAt=start + count * 10 + 1)
             print(json.dumps(entry, separators=(",", ":")), file=f)
+            if feed:
+                print(json.dumps(entry["record"], separators=(",", ":")), file=feed)
     return path.stat().st_size
 
 
