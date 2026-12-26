@@ -98,7 +98,7 @@ jobs:
           python3 tests/server/operations.py
           python3 tests/server/access.py
           python3 tests/server/replicas.py
-          python3 tests/server/cluster_metrics.py
+          PATH="$RUNNER_TEMP/monitor/usr/bin:$PATH" python3 tests/server/cluster_metrics.py --lint
           python3 tests/server/failover.py
           /usr/bin/python3 tests/server/deployment.py
           python3 tests/server/media.py

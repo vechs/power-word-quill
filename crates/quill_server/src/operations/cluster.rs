@@ -62,14 +62,14 @@ impl Sampler {
             .filter(|s| s.start.elapsed() <= self.interval + Duration::from_secs(6));
         writeln!(
             output,
-            "# TYPE pwq_cluster_sample_up gauge\npwq_cluster_sample_up {}",
+            "# HELP pwq_cluster_sample_up Whether a fresh snapshot of shared state is available.\n# TYPE pwq_cluster_sample_up gauge\npwq_cluster_sample_up {}",
             u8::from(fresh.is_some())
         )
         .expect("format metrics");
         if let Some(sample) = fresh {
             writeln!(
                 output,
-                "# TYPE pwq_cluster_sample_age_seconds gauge\npwq_cluster_sample_age_seconds {}",
+                "# HELP pwq_cluster_sample_age_seconds Time since the current shared snapshot began.\n# TYPE pwq_cluster_sample_age_seconds gauge\npwq_cluster_sample_age_seconds {}",
                 sample.start.elapsed().as_secs()
             )
             .expect("format metrics");
@@ -91,37 +91,58 @@ async fn collect(pool: &PgPool) -> Result<String, sqlx::Error> {
         .await?;
     tx.commit().await?;
     let mut output = String::new();
-    for (name, label, columns) in [
+    for (name, help, label, columns) in [
         (
             "workspaces",
+            "Workspaces by effective recording limit pressure.",
             "pressure",
             ["unlimited", "normal", "high", "full"],
         ),
         (
             "jobs",
+            "Outstanding inference jobs by scheduling and lease state.",
             "state",
             ["queued", "scheduled", "running", "expired"],
         ),
     ] {
-        writeln!(output, "# TYPE pwq_cluster_{name} gauge").expect("format metrics");
+        writeln!(
+            output,
+            "# HELP pwq_cluster_{name} {help}\n# TYPE pwq_cluster_{name} gauge"
+        )
+        .expect("format metrics");
         for column in columns {
             let value: i64 = row.try_get(column)?;
             writeln!(output, "pwq_cluster_{name}{{{label}=\"{column}\"}} {value}")
                 .expect("format metrics");
         }
     }
-    for name in [
-        "received_bytes",
-        "reserved_bytes",
-        "pending_uploads",
-        "oldest_queue_seconds",
-        "workers_registered",
-        "workers_recent",
+    for (name, help) in [
+        (
+            "received_bytes",
+            "Recording bytes received including retired uploads.",
+        ),
+        (
+            "reserved_bytes",
+            "Logical recording bytes charged including unfinished reservations.",
+        ),
+        (
+            "pending_uploads",
+            "Unfinished recording uploads excluding retired uploads.",
+        ),
+        (
+            "oldest_queue_seconds",
+            "Time since the oldest due inference job became eligible.",
+        ),
+        ("workers_registered", "Workers with active credentials."),
+        (
+            "workers_recent",
+            "Registered workers seen in five minutes or holding a live lease.",
+        ),
     ] {
         let value: i64 = row.try_get(name)?;
         writeln!(
             output,
-            "# TYPE pwq_cluster_{name} gauge\npwq_cluster_{name} {value}"
+            "# HELP pwq_cluster_{name} {help}\n# TYPE pwq_cluster_{name} gauge\npwq_cluster_{name} {value}"
         )
         .expect("format metrics");
     }

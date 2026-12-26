@@ -33,6 +33,8 @@ promtool check config prometheus.yaml
 promtool check rules pwq.rules.yaml
 ```
 
+Each metric family includes a help line in the private response. Check the actual output locally with `curl -fsS http://127.0.0.1:8701/metrics | promtool check metrics` from the replica namespace.
+
 The [metric catalogue](deploy.md#health-probes-and-monitoring) explains the readings and their scope. Keep the load balancer probing `/ready` independently. A successful metrics scrape alone cannot establish readiness or playback integrity.
 
 ## Use the Compose collector

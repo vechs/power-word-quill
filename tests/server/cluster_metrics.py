@@ -1,4 +1,5 @@
 """Aggregate samples from synthetic workspaces over a private metrics port."""
+from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import secrets
@@ -38,7 +39,11 @@ def wait_for(scrape, up, timeout=24):
     raise AssertionError("Missing cluster sample state")
 
 
-def check(env):
+def check(env, lint):
+    def verify(body):
+        if lint:
+            subprocess.run(["promtool", "check", "metrics"], input=body, text=True, check=True)
+
     run(env, "--migrate-only", *confirm)
     workspace = uid()
     operator = dict(workspace_id=workspace, name="Synthetic coast", owner="captain",
@@ -69,9 +74,11 @@ def check(env):
             FROM sessions s CROSS JOIN users u CROSS JOIN generate_series(1,4) n;
     """)
     with monitor(env, "0") as (host, scrape):
+        verify(scrape())
         assert "pwq_cluster_" not in scrape() and probe(host + "/metrics") == 404
     with monitor(env, "15") as (host, scrape):
         body = wait_for(scrape, 1, 5)
+        verify(body)
         assert probe(host + "/metrics") == 404
         for name, values in [("workspaces", ("pressure", "unlimited", "normal", "high", "full")),
                              ("jobs", ("state", "queued", "scheduled", "running", "expired"))]:
@@ -97,6 +104,7 @@ def check(env):
                 with ThreadPoolExecutor(4) as readers:
                     assert all("pwq_cluster_reserved_bytes 80" in t for t in readers.map(lambda _: scrape(), range(8)))
                 failed = wait_for(scrape, 0)
+                verify(failed)
                 assert "pwq_cluster_reserved_bytes" not in failed
                 assert probe(host + "/ready") == 204
             finally:
@@ -107,5 +115,8 @@ def check(env):
 
 
 if __name__ == "__main__":
+    parser = ArgumentParser()
+    parser.add_argument("--lint", action="store_true", help="Check representative scrapes with promtool")
+    args = parser.parse_args()
     with database() as env:
-        check(env)
+        check(env, args.lint)

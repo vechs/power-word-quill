@@ -168,7 +168,7 @@ impl Metrics {
     }
 
     fn append_media(&self, text: &mut String) {
-        text.push_str("# TYPE pwq_media_chunks_total counter\n");
+        text.push_str("# HELP pwq_media_chunks_total Attempted recording chunk operations on this replica.\n# TYPE pwq_media_chunks_total counter\n");
         for (operation, count) in [("read", &self.media_reads), ("write", &self.media_writes)] {
             writeln!(
                 text,
@@ -177,7 +177,7 @@ impl Metrics {
             )
             .expect("format metrics");
         }
-        text.push_str("# TYPE pwq_media_failures_total counter\n");
+        text.push_str("# HELP pwq_media_failures_total Failed recording operations on this replica.\n# TYPE pwq_media_failures_total counter\n");
         for (operation, count) in [
             ("read", &self.media_read_failures),
             ("write", &self.media_write_failures),
@@ -210,11 +210,11 @@ impl Metrics {
     fn append_load(&self, text: &mut String) {
         writeln!(
             text,
-            "# TYPE pwq_api_in_flight gauge\npwq_api_in_flight {}",
+            "# HELP pwq_api_in_flight API requests waiting for response headers.\n# TYPE pwq_api_in_flight gauge\npwq_api_in_flight {}",
             self.in_flight.load(Ordering::Relaxed)
         )
         .expect("format metrics");
-        text.push_str("# TYPE pwq_api_dispatch_seconds histogram\n");
+        text.push_str("# HELP pwq_api_dispatch_seconds API dispatch duration through response headers, excluding response streaming.\n# TYPE pwq_api_dispatch_seconds histogram\n");
         let mut count = 0;
         for (i, bin) in self.latency.iter().enumerate() {
             count += bin.load(Ordering::Relaxed);
@@ -234,7 +234,7 @@ impl Metrics {
             self.dispatch_us.load(Ordering::Relaxed) as f64 / 1e6
         )
         .expect("format metrics");
-        text.push_str("# TYPE pwq_readiness_failures_total counter\n");
+        text.push_str("# HELP pwq_readiness_failures_total Failed readiness probes by first observed cause.\n# TYPE pwq_readiness_failures_total counter\n");
         for (reason, count) in REASONS.iter().zip(&self.unready) {
             writeln!(
                 text,
@@ -299,42 +299,63 @@ pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
 
 async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     let mut text = String::new();
-    for (name, value) in [
+    for (name, help, value) in [
         (
             "pwq_media_probe_enabled",
+            "Whether this replica checks the shared recording store identity.",
             u64::from(crate::media::probe::enabled()),
         ),
         (
             "pwq_media_probe_up",
+            "Whether the enabled recording store check is healthy.",
             u64::from(crate::media::probe::enabled() && crate::media::probe::ready()),
         ),
-        ("pwq_draining", u64::from(*state.draining.borrow())),
+        (
+            "pwq_draining",
+            "Whether this replica is withdrawing from traffic.",
+            u64::from(*state.draining.borrow()),
+        ),
         (
             "pwq_db_max_connections",
+            "Connection limit for the local PostgreSQL pool.",
             u64::from(state.pool.options().get_max_connections()),
         ),
-        ("pwq_db_connections", u64::from(state.pool.size())),
-        ("pwq_db_idle_connections", state.pool.num_idle() as u64),
+        (
+            "pwq_db_connections",
+            "Open connections in this replica pool.",
+            u64::from(state.pool.size()),
+        ),
+        (
+            "pwq_db_idle_connections",
+            "Connections available for immediate checkout.",
+            state.pool.num_idle() as u64,
+        ),
         (
             "pwq_event_subscriptions",
+            "Current event subscriptions on this replica.",
             state.changes.receiver_count() as u64,
         ),
         (
             "pwq_event_listener_up",
+            "Whether this replica is listening for PostgreSQL changes.",
             u64::from(state.metrics.listening.load(Ordering::Relaxed)),
         ),
     ] {
-        writeln!(text, "# TYPE {name} gauge\n{name} {value}").expect("format metrics");
+        writeln!(
+            text,
+            "# HELP {name} {help}\n# TYPE {name} gauge\n{name} {value}"
+        )
+        .expect("format metrics");
     }
     writeln!(
         text,
-        "# TYPE pwq_event_disconnects_total counter\npwq_event_disconnects_total {}",
+        "# HELP pwq_event_disconnects_total Interruptions to this replica event subscription.\n# TYPE pwq_event_disconnects_total counter\npwq_event_disconnects_total {}",
         state.metrics.reconnects.load(Ordering::Relaxed)
     )
     .expect("format metrics");
     writeln!(
         text,
-        "# TYPE pwq_media_probe_failures_total counter\npwq_media_probe_failures_total {}",
+        "# HELP pwq_media_probe_failures_total Failed recording store identity checks.\n# TYPE pwq_media_probe_failures_total counter\npwq_media_probe_failures_total {}",
         crate::media::probe::failures()
     )
     .expect("format metrics");
@@ -343,7 +364,7 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     }
     state.metrics.append_load(&mut text);
     state.metrics.append_media(&mut text);
-    text.push_str("# TYPE pwq_http_responses_total counter\n");
+    text.push_str("# HELP pwq_http_responses_total HTTP response headers returned by status class.\n# TYPE pwq_http_responses_total counter\n");
     for (index, value) in state.metrics.responses.iter().enumerate() {
         writeln!(
             text,
