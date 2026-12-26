@@ -156,3 +156,15 @@ On the synthetic English corpus with Small English Q5_1, 2 of 9 underlined words
 Both runs produced zero transcript entries on the three silence and noise controls. One noise clip produced a raw `[BLANK_AUDIO]` marker in both builds, which the app discards. The remaining errors were one character name and two instances of “harbour” rendered as “harbor”. These clips exercise specific failure modes. They cannot predict accuracy for natural conversation, overlapping speakers or different languages.
 
 A separate comparison replayed Silero 6.2.0 probabilities from whisper.cpp on the same audio. It held each result until the next 512-sample frame and kept the same audio-level checks and pause rules. At both 0.50 and 0.75 thresholds the result was also 3 word errors across 395 words. This was an experiment. The shipped detector is Earshot, and the example above tests the detector in the selected checkout.
+
+## macOS saved login
+
+The macOS release job checks the Keychain query using an injected result. Run this from the root in a normal macOS login session. It does not read, create or unlock Keychain items.
+
+```sh
+mkdir -p .build
+swiftc -warnings-as-errors platform/macos/ServerKeychain.swift tests/build/ServerKeychainTests.swift -o .build/test-server-keychain
+.build/test-server-keychain
+```
+
+If a sandbox prevents LocalAuthentication from recording the no-interaction policy, run the same binary with `--expect-restricted-context` **inside that sandbox**. The test fails if PWQ attempts the lookup there. For a separate UI check, use a disposable macOS user and a test server. Verify that a second launch with the same signing identity resumes the account, locked access waits for **Recheck**, and signing out stops new requests from every view.
