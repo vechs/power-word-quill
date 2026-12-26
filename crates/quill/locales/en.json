@@ -2028,5 +2028,9 @@
   "Local only": "Local only",
   "Unpublished note": "Unpublished note",
   "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.",
-  "Already highlighted. Double-click the highlight to change sharing.": "Already highlighted. Double-click the highlight to change sharing."
+  "Already highlighted. Double-click the highlight to change sharing.": "Already highlighted. Double-click the highlight to change sharing.",
+  "Mask names on page": "Mask names on page",
+  "Undo name masks": "Undo name masks",
+  "Check names on page": "Check names on page",
+  "No matching names on this page. Check the text manually.": "No matching names on this page. Check the text manually."
 }

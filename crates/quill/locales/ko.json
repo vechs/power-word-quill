@@ -2028,5 +2028,9 @@
   "Local only": "로컬 전용",
   "Unpublished note": "미공개 메모",
   "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "이 컴퓨터와 전체 ZIP 백업에만 강조 표시와 메모를 저장합니다. 대화와 이미 공유한 사본은 계속 보입니다.",
-  "Already highlighted. Double-click the highlight to change sharing.": "이미 강조 표시되었습니다. 공유 설정을 바꾸려면 강조 표시를 두 번 클릭하세요."
+  "Already highlighted. Double-click the highlight to change sharing.": "이미 강조 표시되었습니다. 공유 설정을 바꾸려면 강조 표시를 두 번 클릭하세요.",
+  "Mask names on page": "페이지에서 이름 가리기",
+  "Undo name masks": "이름 가리기 취소",
+  "Check names on page": "페이지에서 이름 확인",
+  "No matching names on this page. Check the text manually.": "이 페이지에 일치하는 이름이 없습니다. 내용을 직접 확인하세요."
 }

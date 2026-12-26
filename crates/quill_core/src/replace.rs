@@ -158,9 +158,105 @@ impl Matches {
     }
 }
 
+/// Literal, case-insensitive name matches for a reviewed public transcript.
+/// Keep the private pattern and any matched strings out of logs and exports.
+pub struct NameMask(regex::Regex);
+
+impl std::fmt::Debug for NameMask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NameMask").finish_non_exhaustive()
+    }
+}
+
+impl NameMask {
+    /// Compile the known labels once, matching longer names before nicknames.
+    /// An empty or oversized dictionary leaves review entirely manual.
+    pub fn new<'a>(names: impl Iterator<Item = &'a str>) -> Option<Self> {
+        let mut names = names
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.contains(['\n', '\r']))
+            .collect::<Vec<_>>();
+        names.sort_unstable_by_key(|s| std::cmp::Reverse(s.len()));
+        let mut expression = String::new();
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        for name in names {
+            if !expression.is_empty() {
+                expression.push('|');
+            }
+            if expression.len().saturating_add(name.len()) > 64 * 1024 {
+                return None;
+            }
+            if name.starts_with(word) {
+                expression.push_str(r"\b");
+            }
+            expression.push_str(&regex::escape(name));
+            if name.ends_with(word) {
+                expression.push_str(r"\b");
+            }
+        }
+        if expression.is_empty() {
+            return None;
+        }
+        RegexBuilder::new(&expression)
+            .case_insensitive(true)
+            .build()
+            .ok()
+            .map(Self)
+    }
+
+    /// Produce a proposed copy and its match count, keeping generated numbered
+    /// speaker labels and all whitespace untouched.
+    pub fn preview(&self, text: &str, label: &str) -> (String, usize) {
+        let mut output = String::with_capacity(text.len());
+        let mut count = 0;
+        for line in text.split_inclusive('\n') {
+            let mut dialogue = line;
+            if let Some((_, rest)) = line
+                .strip_prefix(label)
+                .and_then(|s| s.strip_prefix(' '))
+                .and_then(|s| s.split_once(": "))
+                .filter(|(number, _)| {
+                    !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
+                })
+            {
+                output.push_str(&line[..line.len() - rest.len()]);
+                dialogue = rest;
+            }
+            let mut cursor = 0;
+            for hit in self.0.find_iter(dialogue) {
+                output.push_str(&dialogue[cursor..hit.start()]);
+                output.push_str("[•••]");
+                cursor = hit.end();
+                count += 1;
+            }
+            output.push_str(&dialogue[cursor..]);
+        }
+        (output, count)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn masks_only_literal_name_mentions_in_dialogue() {
+        let mask =
+            NameMask::new(["Speaker", "River", "River Song", "Ūna", "山田", "J.R."].into_iter())
+                .expect("valid mask");
+        let (preview, count) = mask.preview(
+            "Speaker 12: Riverbank, RIVER SONG, river, speaker and ūna. ůna.\n山田 J.R. JoRo\n",
+            "Speaker",
+        );
+        assert_eq!(count, 6);
+        assert_eq!(
+            preview,
+            "Speaker 12: Riverbank, [•••], [•••], [•••] and [•••]. ůna.\n[•••] [•••] JoRo\n"
+        );
+        assert_eq!(mask.preview(&preview, "Speaker"), (preview, 0));
+        assert!(NameMask::new(["", " ", "two\nlines"].into_iter()).is_none());
+        assert!(NameMask::new(std::iter::once("a".repeat(65537).as_str())).is_none());
+    }
 
     #[test]
     fn cursor_errors_discard_partial_replace_previews() {

@@ -119,6 +119,14 @@ pub(crate) struct Snapshot {
     // Never written out. Invalidate review even if another row with the
     // exact same dialogue has replaced a binned or merged entry.
     pub ids: Vec<Uuid>,
+    // Only held in memory during local review. Approved and Page are text-only.
+    names: BTreeSet<String>,
+}
+
+impl Snapshot {
+    pub(crate) fn masker(&self) -> Option<quill_core::replace::NameMask> {
+        quill_core::replace::NameMask::new(self.names.iter().map(String::as_str))
+    }
 }
 
 impl Scope {
@@ -136,6 +144,7 @@ impl Scope {
         let mut page = String::new();
         let mut ids = Vec::new();
         let mut aliases = BTreeMap::new();
+        let mut names = BTreeSet::new();
         for line in transcript.display_rows(self.session) {
             if transcript.binned.contains(&line.id)
                 || line.foundry.is_some()
@@ -150,6 +159,11 @@ impl Scope {
             }
             let name = match self.audience {
                 Audience::Public => {
+                    for value in std::iter::once(&line.speaker).chain(line.actor.iter()) {
+                        if !names.contains(value) {
+                            names.insert(value.clone());
+                        }
+                    }
                     let next = aliases.len() + 1;
                     let number = aliases.entry(&line.speaker).or_insert(next);
                     format!("{} {number}", self.speaker_label)
@@ -180,7 +194,7 @@ impl Scope {
             .into());
         }
         pages.push(page);
-        Ok(Snapshot { pages, ids })
+        Ok(Snapshot { pages, ids, names })
     }
 
     pub(crate) fn approve<'a>(

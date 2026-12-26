@@ -729,3 +729,43 @@ fn completed_lock_leaves_audio_and_text_exports_intact() -> StorageResult<()> {
     assert!(!text.contains("Hidden meeting"));
     Ok(())
 }
+
+#[test]
+fn public_copy_masks_only_approved_words_in_files_and_browser_body() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut scope = reviewed::Scope {
+        campaign: f.campaign.id,
+        library: f.library.clone(),
+        session: Some(f.session),
+        selection: Some([f.entries[2].id].into_iter().collect()),
+        audience: reviewed::Audience::Public,
+        speaker_label: "Speaker",
+    };
+    f.library.correct(
+        &f.entries[2],
+        json!({"text":"Taylor! The Sailor has left."}),
+    )?;
+    let public = scope.load()?;
+    let page = &public.pages[0];
+    let (masked, count) = public
+        .masker()
+        .expect("names")
+        .preview(page, scope.speaker_label);
+    assert_eq!(count, 2);
+    assert_eq!(masked, "Speaker 1: [•••]! The [•••] has left.");
+    let html = scope.approve(&public, &masked)?.html();
+    let body = String::from_utf8_lossy(html.bytes());
+    assert!(body.contains(&masked));
+    for hidden in ["Taylor", "Sailor", "Café", "Ferry Night"] {
+        assert!(!body.contains(hidden));
+    }
+    let target = f.root.path().join("masked.txt");
+    scope.save(&public, &masked, reviewed::CopyFormat::Text, &target)?;
+    assert_eq!(fs::read_to_string(target)?, masked);
+    assert_eq!(scope.load()?.pages, public.pages);
+    scope.audience = reviewed::Audience::Players;
+    let players = scope.load()?;
+    assert!(players.masker().is_none());
+    assert!(players.pages[0].contains("Taylor (Sailor): Taylor!"));
+    Ok(())
+}

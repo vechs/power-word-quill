@@ -2028,5 +2028,9 @@
   "Local only": "Local uniquement",
   "Unpublished note": "Note non publiée",
   "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "Seuls cet ordinateur et les sauvegardes ZIP complètes conservent le surlignage et les notes. Les dialogues et les copies déjà partagées restent visibles.",
-  "Already highlighted. Double-click the highlight to change sharing.": "Déjà surligné. Double-cliquez sur le surlignage pour modifier le partage."
+  "Already highlighted. Double-click the highlight to change sharing.": "Déjà surligné. Double-cliquez sur le surlignage pour modifier le partage.",
+  "Mask names on page": "Masquer les noms de la page",
+  "Undo name masks": "Rétablir les noms",
+  "Check names on page": "Vérifier les noms de la page",
+  "No matching names on this page. Check the text manually.": "Aucun nom correspondant sur cette page. Vérifiez le texte manuellement."
 }

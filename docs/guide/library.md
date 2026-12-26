@@ -83,6 +83,10 @@ Choose **Export to File → Player copy…** to include speaker and actor labels
 2. Review each page and edit the text directly. **Check for names and secrets in the dialogue itself.** Numbered labels alone cannot anonymise spoken details. Use **Previous** to revisit a page.
 3. On the final page choose **Text**, **Markdown**, **CSV**, **PDF** or **HTML**. Choose **Save copy** and pick a new filename. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
 
+In a **Public copy**, **Mask names on page** shows the number of exact speaker and actor names found in that page’s dialogue. Select it to replace those mentions with `[•••]` in the preview. **Undo name masks** restores that page until you edit it or change pages. After an edit choose **Check names on page** to scan the new wording. This works for reviewed file and browser copies.
+
+The check runs locally against labels on the included entries, ignoring letter case. It can miss nicknames, spelling changes, names joined to other words and people who have no label in the selected entries. It may match ordinary words such as *River*. Very large name lists require manual review. Always read the result before sharing.
+
 All five formats contain only the text you approved. Markdown treats the dialogue as a literal block. CSV has one text column and a row for each line, with spreadsheet formulas escaped. HTML is a static page, so use your browser’s Find command to search. PDF uses the same font support as a full transcript.
 
 ### Export to Subtitle

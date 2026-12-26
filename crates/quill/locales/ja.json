@@ -2028,5 +2028,9 @@
   "Local only": "ローカルのみ",
   "Unpublished note": "未公開のメモ",
   "Only this desktop and full ZIP backups keep the mark and notes. Dialogue and copies already shared remain visible.": "ハイライトとメモはこの端末と完全な ZIP バックアップだけに残ります。会話と共有済みのコピーは引き続き閲覧できます。",
-  "Already highlighted. Double-click the highlight to change sharing.": "すでにハイライトされています。ダブルクリックして共有設定を変更してください。"
+  "Already highlighted. Double-click the highlight to change sharing.": "すでにハイライトされています。ダブルクリックして共有設定を変更してください。",
+  "Mask names on page": "このページの名前を隠す",
+  "Undo name masks": "名前を元に戻す",
+  "Check names on page": "このページの名前を確認",
+  "No matching names on this page. Check the text manually.": "このページに一致する名前はありません。本文を手作業で確認してください。"
 }

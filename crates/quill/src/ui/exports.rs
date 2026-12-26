@@ -281,7 +281,61 @@ pub(super) enum CopyTarget {
     Browser { lan: bool },
 }
 
+struct PageMask {
+    matcher: quill_core::replace::NameMask,
+    before: String,
+    after: String,
+    count: usize,
+}
+
+impl PageMask {
+    fn new(matcher: quill_core::replace::NameMask, text: &str, label: &str) -> Self {
+        let (after, count) = matcher.preview(text, label);
+        Self {
+            matcher,
+            before: text.to_owned(),
+            after,
+            count,
+        }
+    }
+
+    fn update(&mut self, text: &str, label: &str) {
+        self.before = text.to_owned();
+        (self.after, self.count) = self.matcher.preview(text, label);
+    }
+
+    fn caption(&self, current: &str) -> String {
+        if current == self.before && self.count > 0 {
+            format!("{} · {}", tr("Mask names on page"), self.count)
+        } else if current == self.after && self.count > 0 {
+            tr("Undo name masks").into()
+        } else {
+            tr("Check names on page").into()
+        }
+    }
+
+    // Any manual edit invalidates both the proposal and the undo target.
+    fn toggle(&mut self, current: &str, label: &str) -> Option<String> {
+        if current == self.before && self.count > 0 {
+            Some(self.after.clone())
+        } else if current == self.after && self.count > 0 {
+            Some(self.before.clone())
+        } else {
+            self.update(current, label);
+            None
+        }
+    }
+}
+
+fn copy_editor(text: String, cx: &mut Context<Desktop>) -> Field {
+    let input = field(text, cx);
+    cx.subscribe(&input, |_, _, _: &TextChanged, cx| cx.notify())
+        .detach();
+    input
+}
+
 pub(super) struct Preview {
+    mask: Option<PageMask>,
     id: Uuid,
     scope: Arc<Scope>,
     original: Arc<Snapshot>,
@@ -303,7 +357,10 @@ impl Preview {
         } else {
             self.page.saturating_sub(1)
         };
-        self.draft = field(self.edits[self.page].clone(), cx);
+        if let Some(mask) = &mut self.mask {
+            mask.update(&self.edits[self.page], self.scope.speaker_label);
+        }
+        self.draft = copy_editor(self.edits[self.page].clone(), cx);
         cx.notify();
     }
 
@@ -347,6 +404,26 @@ impl Preview {
                 .child(label(format!("{scope} · {}", self.original.ids.len())))
                 .child(div().whitespace_normal().child(policy))
                 .child(label(notice).whitespace_normal())
+                .when_some(self.mask.as_ref().filter(|_| !self.saving), |d, mask| {
+                    let current = self.draft.read(cx).as_str();
+                    if mask.count == 0 && current == mask.before {
+                        return d.child(label(tr("No matching names on this page. Check the text manually.")).whitespace_normal());
+                    }
+                    d.child(button("mask-copy", mask.caption(current)).on_click(cx.listener(
+                        |app, _, _, cx| {
+                            if let Some(Dialog::ShareCopy(p)) = &mut app.dialog
+                                && !p.saving
+                                && let Some(mask) = &mut p.mask
+                            {
+                                let current = p.draft.read(cx).as_str();
+                                if let Some(text) = mask.toggle(current, p.scope.speaker_label) {
+                                    p.draft = copy_editor(text, cx);
+                                }
+                                cx.notify();
+                            }
+                        }
+                    )))
+                })
                 .when(matches!(self.target, CopyTarget::Browser { .. }), |d| {
                     d.child(label(if matches!(self.target, CopyTarget::Browser {lan:true}) {
                         tr("Anyone with the link on this network can read the reviewed text over unencrypted HTTP.")
@@ -472,9 +549,16 @@ impl Desktop {
         let id = Uuid::new_v4();
         self.dialog = Some(Dialog::PreparingCopy(id));
         let read = Arc::clone(&scope);
-        let job = self
-            .runtime
-            .spawn_blocking(move || read.load().map_err(|e| e.to_string()));
+        let job = self.runtime.spawn_blocking(move || {
+            read.load()
+                .map(|data| {
+                    let mask = data
+                        .masker()
+                        .map(|matcher| PageMask::new(matcher, &data.pages[0], read.speaker_label));
+                    (data, mask)
+                })
+                .map_err(|e| e.to_string())
+        });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |app, cx| {
@@ -487,9 +571,10 @@ impl Desktop {
                     return;
                 }
                 match result {
-                    Ok(data) => {
-                        let draft = field(data.pages[0].clone(), cx);
+                    Ok((data, mask)) => {
+                        let draft = copy_editor(data.pages[0].clone(), cx);
                         app.dialog = Some(Dialog::ShareCopy(Box::new(Preview {
+                            mask,
                             id,
                             scope,
                             edits: data.pages.clone(),
@@ -909,5 +994,28 @@ impl Desktop {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod copy_mask_tests {
+    use super::*;
+
+    #[test]
+    fn applying_and_undoing_masks_never_overwrites_a_manual_edit() {
+        let matcher = quill_core::replace::NameMask::new(["Taylor"].into_iter()).expect("name");
+        let page = "Speaker 1: Taylor sails";
+        let mut mask = PageMask::new(matcher, page, "Speaker");
+        let masked = mask.toggle(page, "Speaker").expect("mask");
+        assert_eq!(masked, "Speaker 1: [•••] sails");
+        assert_eq!(mask.toggle(&masked, "Speaker").as_deref(), Some(page));
+        let edited = "Speaker 1: Taylor boards";
+        assert!(mask.toggle(edited, "Speaker").is_none());
+        assert_eq!(
+            mask.toggle(edited, "Speaker").as_deref(),
+            Some("Speaker 1: [•••] boards")
+        );
+        assert!(mask.toggle("Manual", "Speaker").is_none());
+        assert_eq!(mask.count, 0);
     }
 }
