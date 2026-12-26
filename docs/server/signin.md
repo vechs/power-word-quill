@@ -9,6 +9,24 @@ Choose **PWQ Cloud** or **Self-hosted** in the app. Cloud defaults to `https://c
 
 Use the same account as in the server library. If you have an invitation, create your account in the browser first. Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
 
+### Change a password
+
+Open the server library in a browser and choose **Settings → Change password**. Enter the current password and a different new one (12 to 512 UTF-8 bytes). This signs you out of every browser and revokes every device token, including QR logins. Sign in again on your devices. Linked providers stay linked. Review them under **Sign in to the app** and unlink any you no longer use.
+
+### Recover a self-hosted account
+
+There is no public password reset endpoint. If you lose access, contact your server operator. Verify the requester's identity separately before recovery. Changing the initial admin environment variable does not reset an existing account.
+
+As the operator, stop every server replica and keep PostgreSQL running. Use the matching server release with the existing database settings. Prepare the replacement password in a private, single-line file outside the checkout with mode 0600. Use a password manager or secret manager. Do not put the password in arguments or shell history. For example, for the `admin` account in [Compose](deploy.md) run the following commands.
+
+```sh
+docker compose stop server
+docker compose run --rm -T --no-deps server --reset-password admin < /secure/recovery-password
+docker compose up -d server
+```
+
+For a native installation use `quill_server --reset-password admin < /secure/recovery-password`. This command requires database access and reads only redirected input. It revokes all devices and removes the account’s linked sign-in providers. It never creates an account or grants new roles. Transfer the replacement securely, remove the temporary file, then have the user change their password and relink trusted providers. Review workspace members, pending invitations and worker credentials separately after suspected compromise.
+
 ## Sign in with a browser
 
 1. The first time, sign in to your server's browser library with your password. Open **Settings → Sign in to the app** and choose **Link** beside the provider. Complete the provider's consent flow in that tab. Only link an identity you control.

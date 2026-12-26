@@ -1,5 +1,7 @@
 //! Local accounts, revocable sessions and invitation-only membership.
 mod departures;
+mod password;
+pub(super) use password::recover;
 mod signin;
 use super::*;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
@@ -26,6 +28,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/devices/{device}", delete(revoke))
         .route("/logout", post(logout))
         .route("/account", get(account))
+        .route("/account/password", post(password::change))
         .route("/workspaces", get(workspaces).post(create_workspace))
         .route(
             "/workspaces/{wid}/invitations",
@@ -382,10 +385,35 @@ async fn check_password(
     platform: Option<signin::Platform>,
 ) -> ApiResult<Json<Value>> {
     let name = username(&body.username)?;
+    let (uid, encoded) = verify_password(&state, &name, body.password).await?;
+    let mut tx = state.pool.begin().await?;
+    // An earlier password check must never mint a session after rotation.
+    sqlx::query("UPDATE users SET attempts=0 WHERE id=$1 AND password_hash=$2 RETURNING id")
+        .bind(uid)
+        .bind(encoded)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(UNAUTH)?;
+    let device = make_device(
+        &mut tx,
+        uid,
+        platform.map_or("Browser", signin::Platform::label),
+        platform.is_none(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(device)
+}
+
+async fn verify_password(
+    state: &AppState,
+    name: &str,
+    password: String,
+) -> ApiResult<(Uuid, String)> {
     let permit = Arc::clone(&state.login)
         .try_acquire_owned()
         .map_err(|_| BUSY)?;
-    if body.password.len() > 512 {
+    if password.len() > 512 {
         return Err(UNAUTH);
     }
     let record:Option<(Uuid,String,i32)>=sqlx::query_as("UPDATE users SET attempts=CASE WHEN login_start < now()-interval '5 minutes' THEN 1 ELSE attempts+1 END,
@@ -394,7 +422,7 @@ async fn check_password(
     if record.as_ref().is_some_and(|r| r.2 > 12) {
         return Err(BUSY);
     }
-    let uid = tokio::task::spawn_blocking(move || {
+    let verified = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let Some((uid, encoded, _)) = record else {
             // Unknown names still pay the cost of a password check.
@@ -404,25 +432,15 @@ async fn check_password(
         PasswordHash::new(&encoded)
             .is_ok_and(|hash| {
                 Argon2::default()
-                    .verify_password(body.password.as_bytes(), &hash)
+                    .verify_password(password.as_bytes(), &hash)
                     .is_ok()
             })
-            .then_some(uid)
+            .then_some((uid, encoded))
     })
     .await
     .map_err(|_| BUSY)?
     .ok_or(UNAUTH)?;
-    sqlx::query("UPDATE users SET attempts=0 WHERE id=$1")
-        .bind(uid)
-        .execute(&state.pool)
-        .await?;
-    make_device(
-        &mut *state.pool.acquire().await?,
-        uid,
-        platform.map_or("Browser", signin::Platform::label),
-        platform.is_none(),
-    )
-    .await
+    Ok(verified)
 }
 async fn consume(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -483,8 +501,9 @@ async fn register(
         .await?;
     let wid = consume(&mut tx, uid, &code).await?;
     crate::changes::workspace(&mut tx, wid).await?;
+    let device = make_device(&mut tx, uid, "Browser", true).await?;
     tx.commit().await?;
-    make_device(&mut *state.pool.acquire().await?, uid, "Browser", true).await
+    Ok(device)
 }
 async fn join(
     State(state): State<AppState>,

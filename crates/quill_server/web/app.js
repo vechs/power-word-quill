@@ -1030,6 +1030,21 @@ async function settings(){
         if(owned)actions.append(button('Invite',()=>inviteCampaign(path,[[name,id]])))
         actions.append(button('Leave campaign…',()=>leaveCampaign(id,name)))
     }
+    view.append(el('h3','Password'),button('Change password…',()=>{
+        const add=modal('Sign out all devices','Change password and sign out',async()=>{
+            if(next.value!==again.value)throw Error('New passwords must match.')
+            await request('/account/password','POST',{current:current.value,replacement:next.value})
+            reset()
+            notice('Password changed. Sign in again on each device.')
+        })
+        const current=add('Current password')
+        const next=add('New password (12 to 512 bytes)')
+        const again=add('Repeat new password')
+        for(const input of [current,next,again]){
+            Object.assign(input,{type:'password',required:true,autocomplete:input===current?'current-password':'new-password'})
+        }
+        again.parentElement.after(el('p','All browser sessions and device tokens will be revoked. Linked sign-in providers stay connected.','muted'))
+    }))
     view.append(el('h3','Devices'))
     const devices=await request('/devices')
     view.append(button('New device token',()=>{

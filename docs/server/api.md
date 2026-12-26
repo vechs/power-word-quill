@@ -13,6 +13,7 @@ done
 export PATH="$CARGO_TARGET_DIR/debug:$PATH"
 python3 tests/server/signin.py  # Requires the Python cryptography package
 python3 tests/server/library.py
+python3 tests/server/accounts.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/media.py
 python3 tests/server/consistency.py
@@ -36,6 +37,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/oauth/providers`, `/oauth/link/{provider}` | Browser account controls for [linked providers](signin.md) |
 | `/oauth/choose`, `/oauth/start/{provider}`, `/oauth/callback/{provider}` | System browser sign-in and provider callbacks |
 | `/devices`, `/devices/{id}` | List or create a token, revoke a device |
+| `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |
 | `GET /account` | Username and user ID, including for accounts that have left their last workspace |
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation |
 | `/workspaces/{w}/invitations`, `/workspaces/{w}/members` | Create or expire invitations, list members and remove a member by ID |

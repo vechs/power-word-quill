@@ -1,0 +1,114 @@
+//! Rotate an existing password and revoke sessions together.
+use super::*;
+use std::io::{IsTerminal, Read};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Change {
+    current: String,
+    replacement: String,
+}
+
+pub(super) async fn change(
+    State(state): State<AppState>,
+    user: User,
+    Json(body): Json<Change>,
+) -> ApiResult<StatusCode> {
+    user.account()?;
+    let name: String = sqlx::query_scalar("SELECT username FROM users WHERE id=$1")
+        .bind(user.id)
+        .fetch_one(&state.pool)
+        .await?;
+    if body.current == body.replacement {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Choose a different password",
+        ));
+    }
+    let (uid, previous) = verify_password(&state, &name, body.current)
+        .await
+        .map_err(|e| {
+            if e.0 == StatusCode::UNAUTHORIZED {
+                ApiError(StatusCode::FORBIDDEN, "Current password is incorrect")
+            } else {
+                e
+            }
+        })?;
+    if uid != user.id {
+        return Err(UNAUTH);
+    }
+    let permit = Arc::clone(&state.login)
+        .try_acquire_owned()
+        .map_err(|_| BUSY)?;
+    let encoded = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash(&body.replacement)
+    })
+    .await
+    .map_err(|_| BUSY)??;
+    let mut tx = state.pool.begin().await?;
+    // Serialize rotations before locking any devices. A stale verification
+    // or a revoked browser login cannot authorise a second password change.
+    sqlx::query("SELECT id FROM users WHERE id=$1 AND password_hash=$2 FOR NO KEY UPDATE")
+        .bind(uid)
+        .bind(previous)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(UNAUTH)?;
+    user.lock_device(&mut tx).await?;
+    replace(tx, uid, &encoded, false).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn replace(mut tx: Tx, uid: Uuid, encoded: &str, recovery: bool) -> ApiResult<()> {
+    sqlx::query("UPDATE users SET password_hash=$2,attempts=0,login_start=now() WHERE id=$1")
+        .bind(uid)
+        .bind(encoded)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM oauth_grants WHERE user_id=$1")
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    // Cascades include approved QR logins, link requests and playback cookies.
+    sqlx::query("DELETE FROM devices WHERE user_id=$1")
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    if recovery {
+        sqlx::query("DELETE FROM oauth_identities WHERE user_id=$1")
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    crate::changes::account(&mut tx, uid).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(crate) async fn recover(pool: &PgPool, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let name = username(name).map_err(|e| e.1)?;
+    let input = std::io::stdin();
+    if input.is_terminal() {
+        return Err("Redirect a private password file to standard input".into());
+    }
+    let mut value = String::new();
+    input.take(515).read_to_string(&mut value)?;
+    let value = value
+        .strip_suffix("\r\n")
+        .or_else(|| value.strip_suffix('\n'))
+        .unwrap_or(&value);
+    if value.contains(['\r', '\n']) {
+        return Err("Expected a single password line".into());
+    }
+    let encoded = hash(value).map_err(|e| e.1)?;
+    let mut tx = pool.begin().await?;
+    let uid = sqlx::query_scalar("SELECT id FROM users WHERE username=$1 FOR NO KEY UPDATE")
+        .bind(name)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or("Unknown account")?;
+    replace(tx, uid, &encoded, true).await.map_err(|e| e.1)?;
+    println!("Password reset. Devices revoked and sign-in providers unlinked.");
+    Ok(())
+}

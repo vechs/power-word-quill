@@ -187,8 +187,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
     if let Some(arg) = env::args().nth(1) {
+        if arg == "--reset-password" && env::args().len() == 3 {
+            return auth::recover(&pool, &env::args().nth(2).ok_or("Specify the username")?).await;
+        }
         if !matches!(arg.as_str(), "--audit-media" | "--clean-media") || env::args().len() != 2 {
-            return Err("Expected --audit-media or --clean-media".into());
+            return Err("Expected --audit-media, --clean-media or --reset-password USER".into());
         }
         media::configure().map_err(|e| e.1)?;
         media::maintain(&pool, arg == "--clean-media")
