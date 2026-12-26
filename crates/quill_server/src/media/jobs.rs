@@ -92,7 +92,8 @@ pub(super) async fn queue(
     Path((w, c, t)): Path<Session>,
     Json(spec): Json<Job>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = user.session(&s.pool, w, c, t, true).await?;
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, true).await?;
+    policy.job(spec.track.as_deref())?;
     if !allowed(&spec.kind)
         || !spec.valid_options()
         || spec
@@ -131,7 +132,8 @@ pub(super) async fn list(
     user: User,
     Path((w, c, t)): Path<Session>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = user.session(&s.pool, w, c, t, false).await?;
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+    policy.job(None)?;
     let items = sqlx::query_scalar(include_str!("jobs/history.sql"))
         .bind(w)
         .bind(c)
@@ -146,7 +148,8 @@ pub(super) async fn details(
     user: User,
     Path((w, c, t, id)): Path<(Uuid, Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = user.session(&s.pool, w, c, t, false).await?;
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+    policy.job(None)?;
     let item = sqlx::query_scalar(
         "SELECT jsonb_build_object(
         'id',j.id,'version',j.version,'track',j.track,'upload_id',j.upload_id,'segments',j.speech,
@@ -154,7 +157,7 @@ pub(super) async fn details(
         (a.workspace_id,a.campaign_id,a.session_id,a.track,a.upload_id)=
         (j.workspace_id,j.campaign_id,j.session_id,j.track,j.upload_id)))
         FROM inference_jobs j WHERE j.workspace_id=$1 AND j.campaign_id=$2 AND j.session_id=$3
-        AND j.requester=$4 AND j.id=$5 AND j.speech IS NOT NULL",
+        AND j.requester=$4 AND j.id=$5 AND j.speech IS NOT NULL AND pwq_job_access($1,$2,$4,$3,j.track)",
     )
     .bind(w)
     .bind(c)
@@ -171,8 +174,9 @@ pub(super) async fn cancel(
     user: User,
     Path((w, c, t, id)): Path<(Uuid, Uuid, Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = user.session(&s.pool, w, c, t, false).await?;
-    sqlx::query("DELETE FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 AND id=$5")
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+    policy.job(None)?;
+    sqlx::query("DELETE FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 AND id=$5 AND pwq_job_access($1,$2,$4,$3,track)")
         .bind(w).bind(c).bind(t).bind(user.id).bind(id).execute(&mut *tx).await?;
     crate::changes::workspace(&mut tx, w).await?;
     tx.commit().await?;
@@ -213,6 +217,7 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
                  WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
              AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
              AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
+             AND pwq_job_access(j.workspace_id,j.campaign_id,j.requester,j.session_id,j.track)
                 AND (j.upload_id IS NULL OR EXISTS (SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
                 AND (j.status='queued' OR (j.status='running' AND j.expires<now()))
                 ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
@@ -256,6 +261,7 @@ pub(super) async fn leased(
                  WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
              AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
              AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
+             AND pwq_job_access(j.workspace_id,j.campaign_id,j.requester,j.session_id,j.track)
          AND s.version=j.version AND NOT s.deleted
          AND (j.upload_id IS NULL OR EXISTS(SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
          FOR SHARE OF w,m,s")
@@ -373,18 +379,19 @@ pub(super) async fn control(
         "retry" => true,
         _ => return Err(missing()),
     };
-    let mut tx = user.session(&s.pool, w, c, t, retry).await?;
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, retry).await?;
+    policy.job(None)?;
     let statement = if retry {
         "UPDATE inference_jobs j SET status='queued',attempts=0,lease=NULL,worker_id=NULL,
             expires=NULL,created_at=clock_timestamp(),not_before=NULL,started_at=NULL,finished_at=NULL,phase=NULL
          FROM sessions s, audio_tracks a
          WHERE (j.workspace_id,j.campaign_id,j.session_id,j.id,j.requester)=($1,$2,$3,$4,$5)
-         AND j.status IN ('failed','cancelled') AND j.kind IN ('whisper','rewhisper')
+         AND pwq_job_access($1,$2,$5,$3,j.track) AND j.status IN ('failed','cancelled') AND j.kind IN ('whisper','rewhisper')
          AND (s.workspace_id,s.campaign_id,s.id,s.version)=($1,$2,$3,j.version) AND NOT s.deleted
          AND (a.workspace_id,a.campaign_id,a.session_id,a.track,a.upload_id)=($1,$2,$3,j.track,j.upload_id)"
     } else {
         "UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL,phase=NULL
-         WHERE (workspace_id,campaign_id,session_id,id,requester)=($1,$2,$3,$4,$5)
+         WHERE (workspace_id,campaign_id,session_id,id,requester)=($1,$2,$3,$4,$5) AND pwq_job_access($1,$2,$5,$3,track)
          AND status IN ('queued','running')"
     };
     let result = sqlx::query(statement)

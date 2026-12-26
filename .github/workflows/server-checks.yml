@@ -86,6 +86,7 @@ jobs:
           /usr/bin/python3 tests/server/signin.py
           python3 tests/server/library.py
           python3 tests/server/accounts.py
+          python3 tests/server/access.py
           python3 tests/server/replicas.py
           /usr/bin/python3 tests/server/deployment.py
           python3 tests/server/media.py

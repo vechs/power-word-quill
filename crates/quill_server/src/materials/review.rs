@@ -118,6 +118,8 @@ async fn write(
         sqlx::query_scalar("SELECT s.version FROM sessions s JOIN materials m
           ON (s.workspace_id,s.campaign_id,s.id::text)=(m.workspace_id,m.campaign_id,m.body->>'session')
           WHERE (m.workspace_id,m.campaign_id,m.id,m.author,m.version)=($1,$2,$3,$4,$5)
+          AND NOT EXISTS(SELECT FROM campaign_access p WHERE (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,$4)
+          AND (NOT p.transcript OR NOT p.copy OR (p.sessions IS NOT NULL AND NOT s.id=ANY(p.sessions))))
           AND NOT s.deleted FOR SHARE OF s")
             .bind(wid).bind(cid).bind(id).bind(user.id).bind(base).fetch_optional(&mut *tx).await?
     } else {

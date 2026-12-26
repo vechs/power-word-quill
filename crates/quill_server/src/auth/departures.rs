@@ -42,6 +42,8 @@ pub(super) async fn leave(
             if user.id == successor {
                 return Err(INVALID);
             }
+            sqlx::query("DELETE FROM campaign_access WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3")
+                .bind(wid).bind(cid).bind(successor).execute(&mut *tx).await?;
             sqlx::query(
                 "INSERT INTO campaign_owners(workspace_id,campaign_id,user_id)
                  SELECT $1,$2,$3 FROM memberships
@@ -111,6 +113,9 @@ async fn depart(tx: &mut Tx, wid: Uuid, cid: Uuid, uid: Uuid, scoped: bool) -> A
     .bind(uid)
     .execute(&mut **tx)
     .await?;
+    // A new invitation does not restore delegated publication.
+    sqlx::query("UPDATE campaign_access SET publish=false, revision=gen_random_uuid() WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3")
+        .bind(wid).bind(cid).bind(uid).execute(&mut **tx).await?;
     // A campaign-only invitation has no remaining scope. Keep broad
     // memberships intact, subtracting only the campaign the user left.
     sqlx::query(if scoped {
@@ -144,6 +149,7 @@ async fn delete_campaign(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> {
          WHERE s.upload_id=a.id AND a.workspace_id=$1 AND a.campaign_id=$2",
         "DELETE FROM materials WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM deleted_material_versions WHERE workspace_id=$1 AND campaign_id=$2",
+        "DELETE FROM campaign_access WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM campaign_owners WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM campaign_departures WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM memberships WHERE workspace_id=$1 AND campaign_id=$2",

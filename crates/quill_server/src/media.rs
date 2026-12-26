@@ -102,7 +102,7 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> ApiResult<&'a str> {
         .and_then(|v| v.to_str().ok())
         .ok_or_else(bad)
 }
-fn valid_track(s: &str) -> bool {
+pub(crate) fn valid_track(s: &str) -> bool {
     (1..=80).contains(&s.len())
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
@@ -149,9 +149,14 @@ async fn tracks(
     user: User,
     Path((w, c, t)): Path<Session>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = user.session(&s.pool, w, c, t, false).await?;
-    let items=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id) FROM audio_tracks a JOIN audio_uploads u ON a.upload_id=u.id WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 ORDER BY a.track")
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+    let mut items=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id) FROM audio_tracks a JOIN audio_uploads u ON a.upload_id=u.id WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 ORDER BY a.track")
         .bind(w).bind(c).bind(t).fetch_all(&mut *tx).await?;
+    items.retain(|row| {
+        row["track"]
+            .as_str()
+            .is_some_and(|name| policy.track(name).is_ok())
+    });
     Ok(Json(Value::Array(items)))
 }
 fn status(offset: i64, size: i64) -> Json<Value> {
@@ -162,7 +167,8 @@ async fn progress(
     user: User,
     Path((w, c, t, track, id)): Path<(Uuid, Uuid, Uuid, String, Uuid)>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = user.session(&s.pool, w, c, t, true).await?;
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, true).await?;
+    policy.track(&track)?;
     let (offset,size,retired,base):(i64,i64,bool,Option<Uuid>)=sqlx::query_as("SELECT received,size,retired,base_upload FROM audio_uploads WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND track=$4 AND id=$5 AND uploader=$6")
         .bind(w).bind(c).bind(t).bind(&track).bind(id).bind(user.id).fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
     if retired {
@@ -234,6 +240,9 @@ async fn upload(
     let length = body.len() as i64;
     let mut tx = upload_lock(&s.pool, id).await?;
     user.lock_workspace(&mut tx, w).await?.check(c, true)?;
+    let policy = crate::auth::access::Policy::load(&mut tx, w, c, user.id).await?;
+    policy.session(t, true)?;
+    policy.track(&track)?;
     sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted FOR SHARE")
         .bind(w).bind(c).bind(t).fetch_one(&mut *tx).await?;
     let head = current(&mut tx, (w, c, t), &track).await?;
@@ -296,6 +305,9 @@ async fn upload(
     if offset != start {
         // An overlapping request committed this chunk between the two phases.
         user.lock_workspace(&mut tx, w).await?.check(c, true)?;
+        let policy = crate::auth::access::Policy::load(&mut tx, w, c, user.id).await?;
+        policy.session(t, true)?;
+        policy.track(&track)?;
         let same:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM audio_chunks WHERE upload_id=$1 AND start_byte=$2 AND digest=$3)")
             .bind(id).bind(start).bind(&digest).fetch_one(&mut *tx).await?;
         if same
@@ -315,6 +327,9 @@ async fn upload(
 
     // Re-check after external I/O, even if a session was deleted and restored.
     user.lock_workspace(&mut tx, w).await?.check(c, true)?;
+    let policy = crate::auth::access::Policy::load(&mut tx, w, c, user.id).await?;
+    policy.session(t, true)?;
+    policy.track(&track)?;
     sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted FOR UPDATE")
         .bind(w).bind(c).bind(t).fetch_one(&mut *tx).await?;
     if current(&mut tx, (w, c, t), &track).await? != base {
@@ -371,7 +386,11 @@ async fn play(
     method: Method,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let mut tx = user.session(&s.pool, w, c, t, false).await?;
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+    policy.track(&track)?;
+    if !policy.copy && headers.contains_key(header::AUTHORIZATION) {
+        return Err(crate::DENIED);
+    }
     let id=sqlx::query_scalar("SELECT upload_id FROM audio_tracks WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND track=$4")
         .bind(w).bind(c).bind(t).bind(track).fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
     // Browser audio elements cannot attach If-Match to their range requests.
@@ -394,10 +413,13 @@ impl Grant {
         match self {
             Grant::Reader(w, c, t, device) => {
                 let user = crate::auth::playback_user(&s.pool, device, headers).await?;
-                let mut tx = user.session(&s.pool, w, c, t, false).await?;
-                sqlx::query("SELECT 1 FROM audio_tracks WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND upload_id=$4")
+                let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+                if !policy.copy && headers.contains_key(header::AUTHORIZATION) {
+                    return Err(crate::DENIED);
+                }
+                let track:String=sqlx::query_scalar("SELECT track FROM audio_tracks WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND upload_id=$4")
                     .bind(w).bind(c).bind(t).bind(id).fetch_one(&mut *tx).await?;
-                Ok(())
+                policy.track(&track)
             }
             Grant::Job(job) => jobs::leased(s, job, headers).await.map(|_| ()),
         }

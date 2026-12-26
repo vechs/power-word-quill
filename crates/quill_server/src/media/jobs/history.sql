@@ -10,7 +10,7 @@ SELECT jsonb_build_object(
     'started_ms',(extract(epoch FROM j.started_at)*1000)::bigint,
     'earlier',CASE WHEN j.status='queued' THEN (
         SELECT count(*) FROM inference_jobs a
-        WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 AND a.requester=$4
+        WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 AND a.requester=$4 AND pwq_job_access($1,$2,$4,$3,a.track)
         AND a.status IN ('queued','running') AND a.created_at<j.created_at
         AND (a.not_before IS NULL OR a.not_before<=now())
     ) END,
@@ -18,7 +18,7 @@ SELECT jsonb_build_object(
         SELECT greatest(1,round(avg(seconds))) FROM (
             SELECT extract(epoch FROM (a.finished_at-a.started_at)) AS seconds
             FROM inference_jobs a
-            WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 AND a.requester=$4
+            WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 AND a.requester=$4 AND pwq_job_access($1,$2,$4,$3,a.track)
             AND a.kind=j.kind AND a.upload_id=j.upload_id AND a.status='completed'
             AND a.finished_at>a.started_at
             AND a.model IS NOT DISTINCT FROM j.model AND a.compute IS NOT DISTINCT FROM j.compute
@@ -28,5 +28,5 @@ SELECT jsonb_build_object(
     ) END
 )
 FROM inference_jobs j
-WHERE j.workspace_id=$1 AND j.campaign_id=$2 AND j.session_id=$3 AND j.requester=$4
+WHERE j.workspace_id=$1 AND j.campaign_id=$2 AND j.session_id=$3 AND j.requester=$4 AND pwq_job_access($1,$2,$4,$3,j.track)
 ORDER BY j.created_at DESC LIMIT 25

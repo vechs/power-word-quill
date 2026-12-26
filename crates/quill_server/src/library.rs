@@ -22,41 +22,75 @@ pub(super) fn routes() -> Router<AppState> {
         )
 }
 type Key = (Uuid, Uuid, Uuid);
+#[derive(Deserialize)]
+struct View {
+    #[serde(default)]
+    view: bool,
+}
+
 async fn catalog(
     State(state): State<AppState>,
     user: User,
     Path(wid): Path<Uuid>,
+    Query(view): Query<View>,
 ) -> ApiResult<Json<Value>> {
+    if view.view {
+        user.account()?;
+    }
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
     let name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id=$1")
         .bind(wid)
         .fetch_one(&mut *tx)
         .await?;
-    let rows:Vec<(Uuid,Value,Option<Value>)>=sqlx::query_as(
-        "SELECT campaign_id,summary,CASE WHEN row_number() OVER (PARTITION BY campaign_id ORDER BY updated DESC,id)=1 THEN refs END
-         FROM sessions WHERE workspace_id=$1 AND NOT deleted AND ($2::uuid IS NULL OR campaign_id=$2)
-         AND NOT (campaign_id=ANY($3))
-         ORDER BY updated DESC,id").bind(wid).bind(m.campaign).bind(&m.excluded).fetch_all(&mut *tx).await?;
+    // Remove inaccessible sessions before selecting the newest references.
+    // A browser can also display audio-only or view-only sessions. Do not
+    // offer those sessions to clients that persist a transcript locally.
+    let rows:Vec<(Value,Option<Value>)>=sqlx::query_as(
+        "SELECT CASE WHEN p.user_id IS NULL THEN s.summary ELSE s.summary || jsonb_build_object(
+            'access',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id'-'sessions') END,
+            CASE WHEN coalesce(p.transcript,true) AND row_number() OVER (PARTITION BY s.campaign_id ORDER BY s.updated DESC,s.id)=1 THEN s.refs END
+         FROM sessions s LEFT JOIN campaign_access p ON (p.workspace_id,p.campaign_id,p.user_id)=(s.workspace_id,s.campaign_id,$4)
+         WHERE s.workspace_id=$1 AND NOT s.deleted AND ($2::uuid IS NULL OR s.campaign_id=$2)
+         AND NOT (s.campaign_id=ANY($3)) AND (p.sessions IS NULL OR s.id=ANY(p.sessions))
+         AND ($5 OR p.user_id IS NULL OR (p.copy AND p.transcript))
+         ORDER BY s.updated DESC,s.id").bind(wid).bind(m.campaign).bind(&m.excluded).bind(user.id).bind(view.view).fetch_all(&mut *tx).await?;
     let mut sessions = vec![];
     let mut references = vec![];
-    for (_, s, r) in rows {
+    for (s, r) in rows {
         sessions.push(s);
         if let Some(Value::Array(a)) = r {
             references.extend(a)
         }
     }
-    Ok(Json(
-        json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles}),
-    ))
+    let mut catalog = json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles});
+    if view.view {
+        // Notebook audiences are separate. A member with no visible sessions
+        // still needs a way to open shared notes or leave the campaign.
+        let notebooks:Vec<Value>=sqlx::query_scalar(
+            "SELECT jsonb_build_object('campaign_id',p.campaign_id,'campaign',max(s.summary->>'campaign'),'revision',p.revision)
+             FROM campaign_access p JOIN sessions s USING(workspace_id,campaign_id)
+             WHERE p.workspace_id=$1 AND p.user_id=$2 AND ($3::uuid IS NULL OR p.campaign_id=$3)
+             AND NOT (p.campaign_id=ANY($4)) AND NOT s.deleted AND p.sessions IS NOT NULL
+             GROUP BY p.campaign_id,p.revision,p.sessions HAVING NOT bool_or(s.id=ANY(p.sessions))")
+             .bind(wid).bind(user.id).bind(m.campaign).bind(&m.excluded).fetch_all(&mut *tx).await?;
+        catalog["notebooks"] = Value::Array(notebooks);
+    }
+    Ok(Json(catalog))
 }
 
 async fn session(
     State(state): State<AppState>,
     user: User,
     Path((wid, cid, sid)): Path<Key>,
+    Query(view): Query<View>,
 ) -> ApiResult<Json<Value>> {
-    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    m.check(cid, false)?;
+    let (mut tx, policy) = user.session(&state.pool, wid, cid, sid, false).await?;
+    if !policy.transcript || (!policy.copy && !view.view) {
+        return Err(DENIED);
+    }
+    if view.view {
+        user.account()?;
+    }
     let body=sqlx::query_scalar("SELECT body FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted")
         .bind(wid).bind(cid).bind(sid).fetch_one(&mut *tx).await?;
     Ok(Json(body))
@@ -79,7 +113,10 @@ fn validate(body: &Value, cid: Uuid) -> ApiResult<()> {
     }
     body["live"].as_bool().ok_or(INVALID)?;
     if !body["session_start"].is_null()
-        && !body["session_start"].as_f64().is_some_and(|s| s.abs() <= 253_000_000_000.) {
+        && !body["session_start"]
+            .as_f64()
+            .is_some_and(|s| s.abs() <= 253_000_000_000.)
+    {
         return Err(INVALID);
     }
     for r in list(&body["references"])? {
@@ -252,7 +289,13 @@ async fn mutate(
     let base = body["base"].as_i64().ok_or(INVALID)?;
     let (mut tx, role) = user.workspace(&state.pool, wid).await?;
     role.check(cid, true)?;
-    if action != Action::Edit && !role.owns(cid) {
+    let access = auth::access::Policy::load(&mut tx, wid, cid, user.id).await?;
+    access.session(sid, true)?;
+    if !access.transcript
+        || (!access.copy && user.account().is_err())
+        || (!role.owns(cid)
+            && (action == Action::Remove || (action == Action::Publish && !access.publish)))
+    {
         return Err(DENIED);
     }
     let kind = match action {

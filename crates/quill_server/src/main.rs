@@ -172,6 +172,7 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         (15, include_str!("../migrations/0015_oidc_suggestions.sql")),
         (16, include_str!("../migrations/0016_material_review.sql")),
         (17, include_str!("../migrations/0017_discussion_alerts.sql")),
+        (18, include_str!("../migrations/0018_campaign_access.sql")),
     ] {
         if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(version)

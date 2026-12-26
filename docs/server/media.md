@@ -1,6 +1,6 @@
 # Recordings and inference workers
 
-Recording uploads and remote inference are optional. A server session can contain text alone. Before enabling uploads, check consent for the entire recording, including any voices you chose to ignore in the transcript. Everyone who can read the session can play its uploaded tracks.
+Recording uploads and remote inference are optional. A server session can contain text alone. Before enabling uploads, check consent for the entire recording, including any voices you chose to ignore in the transcript. By default members can play all tracks in visible sessions. A campaign owner can [restrict session and track access](api.md#session-permissions). Speech jobs require permission to copy and edit the transcript and hear the requested track. Changing access cancels affected pending jobs and revokes existing browser playback grants.
 
 ## When do I need a worker?
 

@@ -1,0 +1,152 @@
+"""Exercise granular permissions against two fresh replicas and private synthetic data."""
+from concurrent.futures import ThreadPoolExecutor
+from urllib import request, error
+
+from accounts import api
+from media import database, server, uid
+
+
+def exercise(env, base, other):
+    password = env["PWQ_ADMIN_PASSWORD"]
+
+    def call(*args, **kwargs):
+        return api(base, *args, **kwargs)
+
+    def raw(path, token=None, body=None, method=None, status=200, **headers):
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        req = request.Request(other + "/api/v1" + path, body, headers, method=method)
+        try:
+            result = request.urlopen(req, timeout=15)
+        except error.HTTPError as exc:
+            result = exc
+        with result:
+            assert result.status == status, (path, status, result.status)
+            return result.headers, result.read()
+
+    admin = call("/login", body=dict(username="admin", password=password))["token"]
+    ws = "/workspaces/" + call("/workspaces", admin)[0]["id"]
+    cid, sid, hidden = uid(), uid(), uid()
+    camp = ws + "/campaigns/" + cid
+    path = ws + "/sessions/" + cid + "/"
+    session = path + sid
+    track = session + "/audio/"
+    access = camp + "/access"
+    jobs = session + "/jobs"
+    line = dict(id=uid(), speaker="Robin", text="The ferry", actor=None, tag="ic", time="12:01", notes=[])
+
+    def snapshot(session_id, name):
+        reference = dict(campaign_id=cid, active=True, campaign="Harbour", name=name, articles=[])
+        return dict(campaign_id=cid, id=session_id, campaign="Harbour", name=name, live=False,
+                    revision="1", operation_id=uid(), base=0, references=[reference], lines=[line])
+
+    call(ws + "/publish", admin, snapshot(sid, "Voyage"), "PUT")
+    call(ws + "/publish", admin, snapshot(hidden, "Other"), "PUT")
+    for name in ["microphone", "speaker"]:
+        raw(track + name, admin, b"sound", "PUT", **{
+            "Upload-Id": uid(), "Content-Range": "bytes 0-4/5", "Content-Type": "audio/wav"})
+    invitation = call(ws + "/invitations", admin, dict(role="editor"))
+    account = call("/register", body=dict(invitation, username="editor", password=password))
+    editor = account["token"]
+    device = call("/devices", editor, dict(label="Test"))["token"]
+    member = access + "/" + account["user_id"]
+    call(access, editor, status=403)
+    call(access, call("/devices", admin, dict(label="Test"))["token"], status=403)
+    manager = call(access, admin)
+    assert len(manager["members"]) == 1 and manager["members"][0]["policy"] is None
+    assert sorted(t for s in manager["sessions"] for t in s["tracks"]) == ["microphone", "speaker"]
+
+    def policy():
+        return call(access, admin)["members"][0]["policy"]
+
+    rights = dict(role="editor", revision=None, sessions=[sid], tracks=["speaker"],
+                  edit=True, audio=True, copy=True, transcript=True, publish=False)
+    call(member, editor, rights, "PUT", 403)
+    call(member, admin, dict(rights, sessions=[uid()]), "PUT", 400)
+    call(member, admin, dict(rights, tracks=["not a track"]), "PUT", 400)
+    call(member, admin, {k: v for k, v in rights.items() if k != "sessions"}, "PUT", 422)
+    assert len(call(ws + "/catalog", device)["sessions"]) == 2
+    worker = call(ws + "/workers", admin, dict(name="CPU", capabilities=["whisper"]))["token"]
+    job = dict(kind="whisper", track="microphone")
+    call(jobs, editor, job)
+    lease = call("/worker/claim", worker, method="POST")
+    worker_path = "/worker/" + lease["id"] + "/audio"
+    lease_header = {"Job-Lease": lease["lease"]}
+    assert raw(worker_path, worker, **lease_header)[1] == b"sound"
+    call(jobs, editor, job)
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda host: api(host, member, admin, rights, "PUT", None), [base, other]))
+    assert sorted(results) == [204, 409]
+    raw(worker_path, worker, status=401, **lease_header)
+    assert call("/worker/claim", worker, method="POST") is None
+    assert not call(jobs, editor)
+    call(jobs, editor, job, status=403)
+    call(jobs, editor, dict(job, track="speaker"))
+    catalog = api(other, ws + "/catalog", device)
+    assert [s["name"] for s in catalog["sessions"]] == ["Voyage"]
+    assert [r["name"] for r in catalog["references"]] == ["Voyage"]
+    assert "sessions" not in catalog["sessions"][0]["access"]
+    for route in ["", "?view=true", "/audio", "/jobs"]:
+        call(path + hidden + route, editor, status=404)
+    assert [item["track"] for item in call(session + "/audio", editor)] == ["speaker"]
+    raw(track + "microphone", device, status=403)
+    raw(track + "microphone/listen", editor, method="POST", status=403)
+    raw(track + "microphone", editor, b"sound", "PUT", 403, **{
+        "Upload-Id": uid(), "Content-Range": "bytes 0-4/5", "Content-Type": "audio/wav"})
+    assert raw(track + "speaker", device)[1] == b"sound"
+    note = dict(base=0, kind="note", visibility="campaign", title="Link", text="Shared",
+                session=hidden, line=line["id"], source_version=1)
+    call(camp + "/materials/" + uid(), editor, note, "PUT", 404)
+    call(camp + "/materials/" + uid(), admin, note, "PUT")
+    assert "session" not in call(camp + "/materials", editor)[0]
+    assert call(camp + "/materials", admin)[0]["session"] == hidden
+
+    def change(**options):
+        call(member, admin, dict(policy(), role="editor", **options), "PUT", 204)
+
+    change(copy=False, edit=False)
+    assert not call(ws + "/catalog", device)["sessions"]
+    call(ws + "/catalog?view=true", device, status=403)
+    assert len(call(ws + "/catalog?view=true", editor)["sessions"]) == 1
+    call(session, editor, status=403)
+    call(session + "?view=true", device, status=403)
+    assert call(session + "?view=true", editor)["lines"] == [line]
+    call(session + "/edit", editor, dict(base=1, operation_id=uid(), changes=[]), status=403)
+    call(jobs, editor, status=403)
+    raw(track + "speaker", editor, status=403)
+    raw(track + "speaker/listen", device, method="POST", status=403)
+    headers, _ = raw(track + "speaker/listen", editor, method="POST", status=204)
+    cookie = headers["Set-Cookie"].split(";")[0]
+    assert raw(track + "speaker", Cookie=cookie)[1] == b"sound"
+    change(audio=False, transcript=False)
+    raw(track + "speaker", Cookie=cookie, status=401)
+    assert not call(session + "/audio", editor)
+    assert not call(ws + "/catalog?view=true", editor)["references"]
+    call(session + "?view=true", editor, status=403)
+    change(sessions=[])
+    browser = call(ws + "/catalog?view=true", editor)
+    assert not browser["sessions"] and len(browser["notebooks"]) == 1
+    assert "session" not in browser["notebooks"][0] and sid not in str(browser)
+
+    # Explicit publication cannot grant withdrawal, invitation or a higher role.
+    new = snapshot(uid(), "New")
+    call(ws + "/publish", editor, new, "PUT", 404)
+    change(transcript=True, copy=True, edit=True, sessions=None, tracks=None, publish=True)
+    call(ws + "/publish", editor, new, "PUT")
+    call(session + "?base=1", editor, method="DELETE", status=403)
+    call(ws + "/invitations", editor, dict(role="player", campaign_id=cid), status=403)
+    call(ws + "/members/" + account["user_id"], admin,
+         dict(expected_role="editor", role="viewer"), "PATCH", 204)
+    assert not policy()["publish"]
+    call(member, admin, dict(policy(), role="viewer", publish=True), "PUT", 400)
+    call(ws + "/publish", editor, snapshot(uid(), "Denied"), "PUT", 403)
+    call(camp + "/leave", admin, dict(action="transfer", successor=account["user_id"]), status=204)
+    assert len(call(session + "/audio", editor)) == 2
+    assert not call(access, editor)["members"]
+    print("Campaign visibility, cross-replica revocation, copy, media, workers and publication passed")
+
+
+if __name__ == "__main__":
+    with database() as settings, server(settings) as primary, server(settings) as replica:
+        exercise(settings, primary, replica)

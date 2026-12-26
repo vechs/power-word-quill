@@ -1,4 +1,5 @@
 //! Local accounts, revocable sessions and invitation-only membership.
+pub(crate) mod access;
 pub(crate) mod admin;
 mod departures;
 pub(crate) mod hints;
@@ -40,6 +41,14 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/workspaces/{wid}/campaigns/{cid}/leave",
             post(departures::leave),
+        )
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/access",
+            get(access::list),
+        )
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/access/{id}",
+            axum::routing::put(access::change),
         )
         .route("/workspaces/{wid}/members", get(members))
         .route(
@@ -141,7 +150,11 @@ async fn listen(
     user: User,
     Path((wid, cid, sid, track)): Path<(Uuid, Uuid, Uuid, String)>,
 ) -> ApiResult<Response> {
-    let mut tx = user.session(&state.pool, wid, cid, sid, false).await?;
+    let (mut tx, policy) = user.session(&state.pool, wid, cid, sid, false).await?;
+    policy.track(&track)?;
+    if !policy.copy {
+        user.account()?;
+    }
     if track.len() > 80
         || !track
             .bytes()
@@ -281,12 +294,14 @@ impl User {
         c: Uuid,
         t: Uuid,
         write: bool,
-    ) -> ApiResult<Tx> {
+    ) -> ApiResult<(Tx, access::Policy)> {
         let (mut tx, m) = self.workspace(pool, w).await?;
         m.check(c, write)?;
+        let policy = access::Policy::load(&mut tx, w, c, self.id).await?;
+        policy.session(t, write)?;
         sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted FOR SHARE")
             .bind(w).bind(c).bind(t).fetch_one(&mut *tx).await?;
-        Ok(tx)
+        Ok((tx, policy))
     }
 }
 #[derive(Deserialize)]

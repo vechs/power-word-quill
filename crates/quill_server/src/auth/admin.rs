@@ -128,6 +128,9 @@ pub(super) async fn change(
         .bind(&role)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM campaign_access a WHERE workspace_id=$1 AND user_id=$2
+            AND NOT EXISTS (SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,$2,a.campaign_id))")
+            .bind(wid).bind(target).execute(&mut *tx).await?;
         sqlx::query("UPDATE memberships SET role='editor' WHERE workspace_id=$1 AND user_id=$2")
             .bind(wid)
             .bind(user.id)
@@ -144,6 +147,8 @@ pub(super) async fn change(
         .bind(&body.role)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("UPDATE campaign_access SET publish=false, revision=gen_random_uuid() WHERE workspace_id=$1 AND user_id=$2")
+        .bind(wid).bind(target).execute(&mut *tx).await?;
     if matches!(body.role.as_str(), "viewer" | "player") {
         sqlx::query(
             "UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL

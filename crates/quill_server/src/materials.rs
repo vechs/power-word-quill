@@ -73,6 +73,19 @@ async fn list(
         ) inbox ON true
         WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
         .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
+    let policy = auth::access::Policy::load(&mut tx, wid, cid, user.id).await?;
+    for item in &mut rows {
+        if let Some(sid) = item["session"]
+            .as_str()
+            .and_then(|s| Uuid::parse_str(s).ok())
+            && !(policy.transcript && policy.copy && policy.visible(sid))
+            && let Some(body) = item.as_object_mut()
+        {
+            for field in ["session", "line", "source_version", "time"] {
+                body.remove(field);
+            }
+        }
+    }
     notebook::project(&mut rows, &role);
     Ok(Json(rows))
 }
@@ -227,6 +240,11 @@ async fn save(
     }
     if let Some(line) = item.line {
         let sid = item.session.ok_or(INVALID)?;
+        let policy = auth::access::Policy::load(&mut tx, wid, cid, user.id).await?;
+        policy.session(sid, false)?;
+        if !(policy.transcript && policy.copy) {
+            return Err(DENIED);
+        }
         let (row,version):(Value,i64)=sqlx::query_as(
             "SELECT l,s.version FROM sessions s, jsonb_array_elements(body->'lines') l
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted AND l->>'id'=$4 FOR SHARE OF s")
@@ -284,6 +302,9 @@ async fn save(
                 || (CASE WHEN body ? 'secrets' THEN jsonb_build_object('secrets',body->'secrets') ELSE '{}'::jsonb END)
                 || $8::jsonb, visibility=$6, recipients=$7, version=version+1
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
+             AND NOT EXISTS (SELECT FROM campaign_access p WHERE (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,$4)
+                AND materials.body ? 'session' AND (NOT p.transcript OR NOT p.copy OR
+                (p.sessions IS NOT NULL AND NOT (materials.body->>'session')::uuid=ANY(p.sessions))))
              RETURNING version",
         )
         .bind(wid)

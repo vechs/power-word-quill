@@ -14,6 +14,7 @@ export PATH="$CARGO_TARGET_DIR/debug:$PATH"
 python3 tests/server/signin.py  # Requires the Python cryptography package
 python3 tests/server/library.py
 python3 tests/server/accounts.py
+python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/media.py
 python3 tests/server/consistency.py
@@ -45,9 +46,11 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET` or `PUT /workspaces/{w}/usage` | Owner-only [recording limits](media.md#workspace-recording-limits). Send `expected` and `bytes` as nonnegative integer bytes or null for unlimited |
 | `GET /workspaces/{w}/role-hints` | Owner-only [SSO role suggestions](signin.md#suggest-roles-from-single-sign-on). Include the suggestion ID as `suggestion` on the member update for a checked approval |
 | `GET /workspaces/{w}/audit` | Owner-only recent activity. Use `?before={id}` for the next page of 50 |
+| `GET /workspaces/{w}/campaigns/{c}/access` | Campaign owner lists eligible members, policies, published sessions and track names |
+| `PUT /workspaces/{w}/campaigns/{c}/access/{user_id}` | Campaign owner replaces one member’s session access in a browser login |
 | `POST /workspaces/{w}/campaigns/{c}/leave` | Leave one campaign, transfer ownership or confirm deletion in a browser login session |
 | `GET /workspaces/{w}/catalog` | Scope-filtered session summaries and revision identifiers |
-| `PUT /workspaces/{w}/publish` | Owner submits a snapshot or replaces a range of rows |
+| `PUT /workspaces/{w}/publish` | Owner or delegated publisher submits a snapshot or replaces a range of rows |
 | `/workspaces/{w}/sessions/{c}/{s}` | Fetch the session or withdraw it with DELETE and a base revision |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
@@ -77,6 +80,22 @@ Send one of the following JSON bodies to the leave endpoint using a browser logi
 | Permanently delete as owner | `{"action":"delete","confirmation":"DELETE"}` |
 
 Each change locks the workspace before checking membership, then updates access, outstanding operations and relevant invitations in one transaction. Deletion keeps opaque campaign and upload IDs to reject delayed uploads and publications. A durable queue removes filesystem or S3 chunks after commit using each upload's lock. The server retries interrupted removals on restart and after storage errors. Running `--clean-media` also drains the queue.
+
+## Session permissions
+
+The access list returns `members` with `user_id`, `name`, effective `role` and nullable `policy`, plus `sessions` with `id`, `name` and `tracks`. Supply the returned role and the full replacement policy. Use the current policy revision or null for an unconfigured member. For example, this gives an editor browser access to a single transcript and its speaker track.
+
+```json
+{
+  "role": "editor", "revision": null,
+  "sessions": ["d2856dfd-d296-4829-9b2f-e69c0cfa5e99"], "tracks": ["speaker"],
+  "transcript": true, "audio": true, "copy": false, "edit": false, "publish": false
+}
+```
+
+Each list accepts null for all current and future values or an empty array for none. Session IDs must be published here. Track names match exactly across the selected sessions. A successful PUT returns 204. Refresh after a stale role or revision (409). Restrictions narrow the effective membership. Only an editor or GM with transcript, copy and edit rights can receive delegated publication. Withdrawal stays owner-only. Changing a member’s role clears delegated publication. A new campaign owner takes full session access. Upgrade all replicas before enabling policies.
+
+The default catalogue omits sessions without transcript and copy rights. Browser account sessions may append `?view=true` to the catalogue and single-session GET to use the reader, including when copying is disabled. A configured summary’s `access` includes the revision, five switches and track list. It omits the session allowlist. Unconfigured summaries retain the role defaults. Compare the access revision as well as the session revision on refresh. The browser catalogue’s `notebooks` lists campaign names and IDs with no visible sessions. Recording playback without copy permission requires the exact track’s browser cookie issued by `/listen`. Device bearer downloads are refused. This cannot prevent a reader from retaining delivered data.
 
 ## Campaign materials
 
