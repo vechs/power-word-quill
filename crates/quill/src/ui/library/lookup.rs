@@ -17,6 +17,8 @@ enum Source {
     },
     Material {
         key: Key,
+        author: Option<Uuid>,
+        kind: Kind,
         version: u64,
         comment: Option<(Uuid, usize)>,
     },
@@ -30,6 +32,7 @@ struct Record {
     title: String,
     body: String,
     offset: usize,
+    length: usize,
     topics: Vec<String>,
 }
 
@@ -41,13 +44,36 @@ impl Record {
             title: title.into(),
             body: text.into(),
             offset: 0,
+            length: text.len(),
             topics: Vec::new(),
         }
     }
 
     fn still_matches(&self, text: &str) -> bool {
-        text.get(self.offset..)
-            .is_some_and(|tail| tail.starts_with(&self.body))
+        self.length == text.len()
+            && text
+                .get(self.offset..)
+                .is_some_and(|tail| tail.starts_with(&self.body))
+    }
+
+    fn ordinary_text(item: &Material) -> std::borrow::Cow<'_, str> {
+        if item.images.is_empty() {
+            return std::borrow::Cow::Borrowed(&item.text);
+        }
+        std::borrow::Cow::Owned(
+            item.text
+                .split_inclusive('\n')
+                .map(|line| {
+                    if gallery::marker(line)
+                        .is_some_and(|id| item.images.iter().any(|image| image.id == id))
+                    {
+                        "\n"
+                    } else {
+                        line
+                    }
+                })
+                .collect(),
+        )
     }
 
     fn material(item: &Material) -> Self {
@@ -59,18 +85,39 @@ impl Record {
         let mut record = Self::new(
             Source::Material {
                 key: item.key(),
+                author: item.author,
+                kind: item.kind,
                 version: item.version,
                 comment: None,
             },
             workspace,
             &item.title,
-            &item.text,
+            &Self::ordinary_text(item),
         );
         record.topics.clone_from(&item.tags);
         if item.kind == Kind::Knowledge {
             record.topics.push(item.category.clone());
         }
         record
+    }
+
+    fn matches_material(&self, item: &Material) -> bool {
+        let Source::Material {
+            key,
+            author,
+            kind,
+            version,
+            comment,
+        } = self.source
+        else {
+            return false;
+        };
+        key == item.key()
+            && author == item.author
+            && kind == item.kind
+            && version == item.version
+            && self.title == item.title
+            && (comment.is_some() || self.still_matches(&Self::ordinary_text(item)))
     }
 
     fn label(&self) -> &'static str {
@@ -89,7 +136,7 @@ impl Record {
 struct Results {
     hits: Vec<Record>,
     counts: BTreeMap<&'static str, usize>,
-    limited: bool,
+    limited: BTreeSet<&'static str>,
     transcript_error: bool,
 }
 
@@ -97,11 +144,11 @@ impl Results {
     fn add(&mut self, query: &Query, mut record: Record) {
         let count = self.counts.entry(record.workspace).or_default();
         if *count >= LIMIT {
-            self.limited = true;
+            self.limited.insert(record.workspace);
             return;
         }
         *count += 1;
-        if let Some(hit) = query.concept_position(&record.body) {
+        if let Some(hit) = query.body_position(&record.body) {
             record.offset = record.body[..hit]
                 .char_indices()
                 .rev()
@@ -124,18 +171,20 @@ pub(in crate::ui) struct CampaignSearch {
     scroll: gpui::ScrollHandle,
     request: Option<Uuid>,
     generation: u64,
-    server: Option<remote::Target>,
+    server: Option<(remote::Target, Uuid)>,
+    workspace: Option<&'static str>,
+    folder: PathBuf,
     results: Results,
 }
 
 impl Desktop {
-    fn search_target(&self) -> Option<remote::Target> {
+    fn search_target(&self) -> Option<(remote::Target, Uuid)> {
         let target = remote::Target::open(self)?;
         self.materials
             .remote
             .as_ref()
             .filter(|r| r.target.same(&target) && r.data.is_some() && r.next > Instant::now())
-            .map(|_| target)
+            .and_then(|remote| Some((target, remote.data.as_ref()?.user)))
     }
 
     fn campaign_records(&self, campaign: Uuid, connected: bool) -> Vec<Record> {
@@ -145,6 +194,8 @@ impl Desktop {
             let key = item.key();
             let source = |comment| Source::Material {
                 key,
+                author: item.author,
+                kind: item.kind,
                 version: item.version,
                 comment,
             };
@@ -192,6 +243,14 @@ impl Desktop {
         let Some(library) = self.library() else {
             return;
         };
+        if state.folder != library.folder
+            || self.materials.campaign != Some(campaign)
+            || self.materials.path != Some(library.folder.join("Notebook.json"))
+        {
+            self.campaign_search = None;
+            self.inform(tr("Source unavailable"), cx);
+            return;
+        }
         let server = self.search_target();
         let records = self.campaign_records(campaign, server.is_some());
         let refs = self.references.clone();
@@ -220,6 +279,7 @@ impl Desktop {
         state.applied.clone_from(&expression);
         state.generation = self.materials.book.generation();
         state.server = server;
+        state.workspace = None;
         state.show_saved = false;
         state.results = Results::default();
         state.scroll = gpui::ScrollHandle::new();
@@ -312,7 +372,11 @@ impl Desktop {
     }
 
     fn visible_result(&self, state: &CampaignSearch, record: &Record) -> bool {
-        if self.active != Some(state.campaign) {
+        if self.active != Some(state.campaign)
+            || self
+                .library()
+                .is_none_or(|current| current.folder != state.folder)
+        {
             return false;
         }
         match &record.source {
@@ -330,31 +394,32 @@ impl Desktop {
                                 && record.still_matches(&line.text)
                         }))
             }),
-            Source::Material {
-                key,
-                version,
-                comment,
-            } => {
+            Source::Material { key, comment, .. } => {
                 let scope = if key.0 {
                     state
                         .server
                         .as_ref()
                         .zip(self.search_target())
-                        .is_some_and(|(a, b)| a.same(&b))
+                        .is_some_and(|((a, user), (b, current))| *user == current && a.same(&b))
                 } else {
                     state.generation == self.materials.book.generation()
                 };
                 scope
+                    && self.materials.campaign == Some(state.campaign)
+                    && self.materials.path == Some(state.folder.join("Notebook.json"))
+                    && !self.materials.failed
                     && self
                         .materials
                         .find(*key)
-                        .is_some_and(|item| item.version == *version)
+                        .is_some_and(|item| record.matches_material(item))
                     && comment.is_none_or(|(id, after)| {
                         self.discussion_key(*key) == Some(*key)
                             && self
                                 .materials
                                 .visible_comments(*key)
-                                .any(|(other, start, _)| other == id && after == start)
+                                .any(|(other, start, text)| {
+                                    other == id && after == start && record.still_matches(text)
+                                })
                     })
             }
             Source::Reference(citation) => self.references.get(citation).is_some_and(|(d, s)| {
@@ -460,6 +525,13 @@ mod tests {
     fn material_search_includes_tags_but_never_private_fields_or_secrets() {
         let mut item = Material::new(Kind::Knowledge, "Beacon".into(), "Last ferry".into());
         item.profile.fields = "secret".into();
+        let image = Uuid::new_v4();
+        item.images.push(gallery::Illustration {
+            id: image,
+            alt: "secret".into(),
+            png: None,
+        });
+        item.text.push_str(&format!("\n![[image:{image}]]"));
         item.tags.push("dock".into());
         item.secrets.push(SecretBlock {
             id: Uuid::new_v4(),
@@ -467,7 +539,7 @@ mod tests {
             revealed: true,
         });
         let r = Record::material(&item);
-        let finds = |query| {
+        let finds = |query: &str| {
             Query::compile(query).expect("query").matches_document(
                 r.workspace,
                 &r.title,
@@ -477,12 +549,43 @@ mod tests {
         };
         assert!(finds("topic:dock workspace:knowledge title:beac"));
         assert!(!finds("secret"));
+        assert!(!finds(&image.to_string()));
         assert!(!finds("workspace:notebook"));
         let mut results = Results::default();
         for _ in 0..=LIMIT {
             results.add(&Query::default(), Record::material(&item));
         }
         assert_eq!(results.hits.len(), LIMIT);
-        assert!(results.limited);
+        assert!(results.limited.contains("knowledge"));
+    }
+    #[test]
+    fn keyword_excerpt_and_shared_results_are_bound_to_the_viewed_revision_and_author() {
+        let mut item = Material::new(
+            Kind::Note,
+            "Tower".into(),
+            format!("{} FERRY docked", "İ港".repeat(300)),
+        );
+        item.author = Some(Uuid::new_v4());
+        let mut results = Results::default();
+        results.add(
+            &Query::compile("ferry").expect("query"),
+            Record::material(&item),
+        );
+        let hit = &results.hits[0];
+        assert!(hit.body.contains("FERRY"));
+        assert!(hit.matches_material(&item));
+        item.text.push('!');
+        assert!(!hit.matches_material(&item));
+        item.text.pop();
+        item.version += 1;
+        assert!(!hit.matches_material(&item));
+        item.version -= 1;
+        item.kind = Kind::Handout;
+        assert!(!hit.matches_material(&item));
+        item.kind = Kind::Note;
+        item.author = Some(Uuid::new_v4());
+        assert!(!hit.matches_material(&item));
+        item.author = None;
+        assert!(!hit.matches_material(&item));
     }
 }

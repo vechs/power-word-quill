@@ -386,6 +386,17 @@ impl Catalog {
             .map(|&i| &self.docs[i])
     }
 
+    // Search only the current directory and the one already validated,
+    // explicitly loaded pack index. Offline snapshots have their own rows.
+    pub(super) fn search_rows(&self) -> impl Iterator<Item = &Document> {
+        self.docs.iter().chain(
+            self.index
+                .iter()
+                .filter(|_| !self.offline)
+                .flat_map(|pack| pack.docs.iter()),
+        )
+    }
+
     pub(super) fn get(&self, id: &str) -> Option<&Document> {
         if !self.offline && id.starts_with("Compendium.") {
             let index = self.index.as_ref()?;
@@ -950,6 +961,18 @@ mod tests {
         assert!(c.install(index("world.logs")?));
         assert!(c.get("Compendium.world.logs.JournalEntry.start").is_some());
         assert_eq!(c.docs.len(), 1);
+        assert_eq!(c.search_rows().count(), 2);
+        let key = SearchKey::new(&c, c.search_rows().last().expect("pack"));
+        assert!(key.visible_in(&c));
+        c.gm = true;
+        assert!(!key.visible_in(&c));
+        c.gm = false;
+        c.offline = true;
+        assert_eq!(c.search_rows().count(), 1);
+        assert!(!key.visible_in(&c));
+        c.offline = false;
+        c.index = None;
+        assert!(!key.visible_in(&c));
         Ok(())
     }
 

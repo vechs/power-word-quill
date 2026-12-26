@@ -60,7 +60,7 @@ impl Desktop {
             if self
                 .campaign_search
                 .as_ref()
-                .is_none_or(|s| s.campaign != campaign)
+                .is_none_or(|s| s.campaign != campaign || s.folder != library.folder)
             {
                 let initial = self.search.read(cx).as_str().to_owned();
                 self.campaign_search = Some(CampaignSearch {
@@ -75,6 +75,8 @@ impl Desktop {
                     applied: String::new(),
                     generation: 0,
                     server: None,
+                    workspace: None,
+                    folder: library.folder.clone(),
                 });
             }
             if let Some(s) = &mut self.campaign_search {
@@ -208,13 +210,53 @@ impl Desktop {
         if s.applied.is_empty() {
             return view.into_any_element();
         }
-        let visible = s
+        let mut visible = s
             .results
             .hits
             .iter()
             .enumerate()
             .filter(|(_, r)| self.visible_result(s, r))
             .collect::<Vec<_>>();
+        // Derive badges solely from records that are still authorised, not
+        // the original snapshot. A revoked result must not leave a count.
+        let mut counts = BTreeMap::new();
+        for (_, hit) in &visible {
+            let (_, count) = counts
+                .entry(hit.workspace)
+                .or_insert_with(|| (hit.label(), 0_usize));
+            *count += 1;
+        }
+        let limited = counts.iter().any(|(workspace, (_, count))| {
+            *count == LIMIT
+                && s.results.limited.contains(workspace)
+                && s.workspace.is_none_or(|filter| filter == *workspace)
+        });
+        if counts.len() > 1 || s.workspace.is_some() {
+            let choices = std::iter::once((None, tr("All"), visible.len())).chain(
+                counts
+                    .into_iter()
+                    .map(|(workspace, (label, count))| (Some(workspace), label, count)),
+            );
+            view = view.child(row().children(choices.enumerate().map(
+                |(i, (workspace, title, count))| {
+                    let active = s.workspace == workspace;
+                    choice(("result-group", i), format!("{title} · {count}"), active)
+                        .aria_toggled(active.into())
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if let Some(state) = &mut app.campaign_search
+                                && state.workspace != workspace
+                            {
+                                state.workspace = workspace;
+                                state.scroll = gpui::ScrollHandle::new();
+                                cx.notify();
+                            }
+                        }))
+                },
+            )));
+        }
+        if let Some(filter) = s.workspace {
+            visible.retain(|(_, hit)| hit.workspace == filter);
+        }
         let save = if s.saved.contains(&s.applied) {
             tr("Remove saved search")
         } else {
@@ -227,7 +269,7 @@ impl Desktop {
                     .on_click(cx.listener(|app, _, _, cx| app.save_campaign_query(cx))),
             );
         view.child(summary)
-            .when(s.results.limited, |d| {
+            .when(limited, |d| {
                 d.child(label(tr(
                     "Showing up to 50 matches per workspace. Refine the search for more.",
                 )))
@@ -272,7 +314,19 @@ impl Desktop {
                                     .truncate()
                                     .child(record.title.clone()),
                             )
-                            .child(label(record.body.clone()).line_clamp(2))
+                            .child(
+                                label(format!(
+                                    "{}{}{}",
+                                    if record.offset == 0 { "" } else { "…" },
+                                    record.body.split_whitespace().collect::<Vec<_>>().join(" "),
+                                    if record.offset + record.body.len() == record.length {
+                                        ""
+                                    } else {
+                                        "…"
+                                    },
+                                ))
+                                .line_clamp(2),
+                            )
                             .on_click(cx.listener(move |app, _, window, cx| {
                                 app.open_result(i, window, cx)
                             }));

@@ -1012,6 +1012,33 @@ pub(super) struct SearchKey {
     user: String,
     id: String,
     revision: String,
+    owner: bool,
+    gm: bool,
+    offline: bool,
+}
+
+impl SearchKey {
+    fn new(catalog: &Catalog, doc: &catalog::Document) -> Self {
+        Self {
+            world: catalog.world.clone(),
+            user: catalog.user.clone(),
+            id: doc.uuid.clone(),
+            revision: doc.revision.clone(),
+            owner: doc.access == Access::Owner,
+            gm: catalog.gm,
+            offline: catalog.offline,
+        }
+    }
+
+    fn visible_in(&self, catalog: &Catalog) -> bool {
+        catalog.world == self.world
+            && catalog.user == self.user
+            && catalog.gm == self.gm
+            && catalog.offline == self.offline
+            && catalog.get(&self.id).is_some_and(|doc| {
+                doc.revision == self.revision && (doc.access == Access::Owner) == self.owner
+            })
+    }
 }
 
 impl World {
@@ -1035,13 +1062,8 @@ impl World {
         let Some(catalog) = self.search_catalog(campaign) else {
             return;
         };
-        for doc in &catalog.docs {
-            let key = SearchKey {
-                world: catalog.world.clone(),
-                user: catalog.user.clone(),
-                id: doc.uuid.clone(),
-                revision: doc.revision.clone(),
-            };
+        for doc in catalog.search_rows() {
+            let key = SearchKey::new(catalog, doc);
             let body = self
                 .page
                 .as_ref()
@@ -1052,11 +1074,8 @@ impl World {
     }
 
     pub(super) fn permits_result(&self, campaign: Uuid, key: &SearchKey) -> bool {
-        self.search_catalog(campaign).is_some_and(|c| {
-            c.world == key.world
-                && c.user == key.user
-                && c.get(&key.id).is_some_and(|d| d.revision == key.revision)
-        })
+        self.search_catalog(campaign)
+            .is_some_and(|catalog| key.visible_in(catalog))
     }
 }
 

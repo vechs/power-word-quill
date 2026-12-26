@@ -154,6 +154,29 @@ impl Query {
         visit(&self.root, text, false)
     }
 
+    /// Find the first positive phrase or concept cue in a matched body.
+    /// Map Unicode lowercase expansions back to original UTF-8 boundaries.
+    pub fn body_position(&self, text: &str) -> Option<usize> {
+        fn literal(expr: &Expression, folded: &str, negative: bool) -> Option<usize> {
+            match expr {
+                Expression::Test(Filter::Text(term)) if !negative => folded.find(term),
+                Expression::Test(_) => None,
+                Expression::Not(inner) => literal(inner, folded, !negative),
+                Expression::All(children) | Expression::Any(children) => children
+                    .iter()
+                    .find_map(|child| literal(child, folded, negative)),
+            }
+        }
+        self.concept_position(text).or_else(|| {
+            let offset = literal(&self.root, &text.to_lowercase(), false)?;
+            let mut folded = 0;
+            text.char_indices().find_map(|(original, ch)| {
+                folded += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+                (folded > offset).then_some(original)
+            })
+        })
+    }
+
     /// Test one visible row. Free text and highlights are evaluated lazily.
     pub fn matches(
         &self,
@@ -831,5 +854,16 @@ mod document_tests {
         assert!(!passes("harbour dusk"));
         assert!(Query::compile("topic:port OR workspace:secret").is_err());
         assert!(Query::compile("title:").is_err());
+    }
+    #[test]
+    fn excerpts_survive_unicode_case_expansion_and_ignore_exclusions() {
+        let text = "İ 港 · FERRY crossed";
+        let find = |input| Query::compile(input).expect("query").body_position(text);
+        assert_eq!(find("workspace:knowledge ferry"), text.find("FERRY"));
+        assert_eq!(find("NOT ferry"), None);
+        assert_eq!(find("NOT NOT ferry"), text.find("FERRY"));
+        assert_eq!(find("title:ferry"), None);
+        assert_eq!(find("\"ferry crossed\""), text.find("FERRY"));
+        assert_eq!(find("concept:travel"), text.find("FERRY"));
     }
 }
