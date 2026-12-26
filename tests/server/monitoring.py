@@ -176,8 +176,11 @@ def check_dashboard():
                                      (("Shared recording reservations", "Reserved"), 100),
                                      (("Event subscriptions", "Subscriptions"), 200)]]
         fixture = Path(temp) / "dashboard.test.yaml"
+        # promtool 2.45 does not inherit evaluation_interval for input samples.
+        # Twenty 30-second steps put the last sample at the 10-minute query.
         fixture.write_text(yaml.safe_dump({"rule_files": [rules_file.name], "evaluation_interval": "30s",
-                                           "tests": [{"input_series": inputs, "promql_expr_test": checks}]}))
+                                           "tests": [{"interval": "30s", "input_series": inputs,
+                                                      "promql_expr_test": checks}]}))
         subprocess.run(["promtool", "test", "rules", fixture.name], cwd=temp, check=True)
 
 
