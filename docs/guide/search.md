@@ -50,7 +50,7 @@ These `pwq://campaign/…` links work inside the desktop app. They contain ident
 
 ## Look up a concept
 
-If you remember an event but not the exact words, type `concept:` in Find and choose an English term. Combine it with any other filter or save the query. For example, `concept:travel speaker:Robin` includes Robin saying “We set sail at dawn” or “The ferry left”. Try `concept:(stealth investigation) NOT concept:combat` to narrow a search for a scouting scene.
+If you remember an event but not the exact words, open **Search campaign → Concepts**. Each group lists the English words and phrases it matches. Choose one to add it to the search field, then press **Enter** when ready. Choosing travel after `dawn OR dusk` produces `(dawn OR dusk) concept:travel`, so both times require a travel cue. You can also type `concept:` in Find and choose an English term. Combine it with any other filter or save the query. For example, `concept:travel speaker:Robin` includes Robin saying “We set sail at dawn” or “The ferry left”. Try `concept:(stealth investigation) NOT concept:combat` to narrow a search for a scouting scene.
 
 | Concept | Examples of matching words or phrases |
 | --- | --- |

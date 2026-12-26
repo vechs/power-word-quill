@@ -265,7 +265,7 @@ pub const CONCEPTS: &[&[&str]] = &[
     ],
 ];
 
-pub(super) fn resolve(name: &str) -> Option<&'static [&'static str]> {
+pub(crate) fn resolve(name: &str) -> Option<&'static [&'static str]> {
     // A canonical name is always authoritative. Alias collisions such as
     // "gold" must never silently choose between treasure and payment.
     if let Some(group) = CONCEPTS.iter().copied().find(|g| g[0] == name) {

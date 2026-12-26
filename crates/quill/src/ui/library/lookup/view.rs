@@ -71,7 +71,7 @@ impl Desktop {
                     request: None,
                     results: Results::default(),
                     saved: Vec::new(),
-                    show_saved: false,
+                    options: None,
                     applied: String::new(),
                     typed: String::new(),
                     cursor: None,
@@ -111,7 +111,7 @@ impl Desktop {
                     return false;
                 };
                 let current = state.request.is_none()
-                    && !state.show_saved
+                    && state.options.is_none()
                     && state.field.read(cx).as_str().trim() == state.typed;
                 if event.keystroke.key == "enter" {
                     if current && let Some(hit) = state.cursor {
@@ -138,6 +138,68 @@ impl Desktop {
             _ => return false,
         }
         true
+    }
+
+    fn campaign_options(&self, panel: OptionsPanel, cx: &Context<Self>) -> Stateful<Div> {
+        let active = self
+            .campaign_search
+            .as_ref()
+            .is_some_and(|s| s.options == Some(panel));
+        let (id, caption) = match panel {
+            OptionsPanel::Saved => ("campaign-saved", tr("Saved searches")),
+            OptionsPanel::Concepts => ("campaign-concepts", tr("Concepts")),
+        };
+        button(id, caption)
+            .aria_toggled(active.into())
+            .when(active, |d| d.bg(color(SELECTED)).text_color(color(ACCENT)))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                if let Some(s) = &mut app.campaign_search {
+                    s.options = (s.options != Some(panel)).then_some(panel);
+                }
+                cx.notify();
+            }))
+    }
+
+    fn concept_list(&self, cx: &Context<Self>) -> Div {
+        stack()
+            .min_h_0()
+            .child(label(tr(
+                "Choose an English concept to add these words and phrases to your search.",
+            )))
+            .child(
+                div()
+                    .id("campaign-concept-list")
+                    .min_h_0()
+                    .max_h(px(210.))
+                    .overflow_y_scroll()
+                    .children(search::CONCEPTS.iter().enumerate().map(|(index, terms)| {
+                        let name = terms[0];
+                        menu_item(("campaign-concept", index), format!("concept:{name}"))
+                            .py_2()
+                            .text_color(color(ACCENT))
+                            .child(label(terms[1..].join(" · ")).whitespace_normal())
+                            .on_click(cx.listener(move |app, _, window, cx| {
+                                let Some(s) = &mut app.campaign_search else {
+                                    return;
+                                };
+                                let Some(value) = search::with_concept(
+                                    &app.highlight_view
+                                        .categories
+                                        .resolve(s.field.read(cx).as_str()),
+                                    name,
+                                ) else {
+                                    app.error = Some(tr("Check search syntax").into());
+                                    cx.notify();
+                                    return;
+                                };
+                                s.field.update(cx, |field, cx| field.emplace(&value, cx));
+                                s.options = None;
+                                s.cursor = None;
+                                window.focus(&s.field.focus_handle(cx), cx);
+                                cx.notify();
+                            }))
+                    })),
+            )
     }
 
     fn save_campaign_query(&mut self, cx: &mut Context<Self>) {
@@ -179,14 +241,8 @@ impl Desktop {
                     row()
                         .child(heading(tr("Search campaign")))
                         .child(div().flex_1())
-                        .child(button("campaign-saved", tr("Saved searches")).on_click(
-                            cx.listener(|app, _, _, cx| {
-                                if let Some(s) = &mut app.campaign_search {
-                                    s.show_saved = !s.show_saved;
-                                }
-                                cx.notify();
-                            }),
-                        ))
+                        .child(self.campaign_options(OptionsPanel::Concepts,cx))
+                        .child(self.campaign_options(OptionsPanel::Saved,cx))
                         .child(button("campaign-close", tr("Close")).on_click(
                             cx.listener(|app, _, w, cx| app.toggle_campaign_search(w, cx)),
                         )),
@@ -209,7 +265,10 @@ impl Desktop {
                 .child(label(
                     "workspace:(notebook knowledge)  ·  title:\"Harbour\"  ·  topic:location  ·  concept:travel",
                 ));
-        if s.show_saved {
+        if s.options == Some(OptionsPanel::Concepts) {
+            view = view.child(self.concept_list(cx));
+        }
+        if s.options == Some(OptionsPanel::Saved) {
             view = view.child(
                 div()
                     .id("campaign-saved-results")
@@ -298,7 +357,7 @@ impl Desktop {
             );
         let cursor = s
             .cursor
-            .filter(|_| !s.show_saved && s.field.read(cx).as_str().trim() == s.typed);
+            .filter(|_| s.options.is_none() && s.field.read(cx).as_str().trim() == s.typed);
         view.child(summary)
             .when(limited, |d| {
                 d.child(label(tr(

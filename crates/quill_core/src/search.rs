@@ -85,7 +85,29 @@ pub fn quote(value: &str) -> String {
 
 /// Narrow Find to an actor, quoting even names that look like list references.
 pub fn with_actor(input: &str, actor: &str) -> String {
-    let filter = format!("actor:{}", quote(actor));
+    with_filter(input, format!("actor:{}", quote(actor)))
+}
+
+/// Append a known English concept to the entire expression, or fill a
+/// trailing empty concept filter. Only the editor changes until submission.
+pub fn with_concept(input: &str, name: &str) -> Option<String> {
+    let canonical = concepts::resolve(name)?.first()?;
+    let input = input.trim();
+    if input.starts_with("pwq://") {
+        return None;
+    }
+    let value = if input
+        .strip_suffix("concept:")
+        .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+    {
+        format!("{input}{canonical}")
+    } else {
+        with_filter(input, format!("concept:{canonical}"))
+    };
+    Query::parse(&value).map(|_| value)
+}
+
+fn with_filter(input: &str, filter: String) -> String {
     let input = input.trim();
     if input.is_empty() {
         return filter;
@@ -561,6 +583,30 @@ mod tests {
         assert!(Query::compile("has:(tag reference)")
             .expect("has")
             .uses_references());
+    }
+
+    #[test]
+    fn adding_a_concept_never_broadens_a_phrase_or_boolean_expression() {
+        assert_eq!(with_concept("", "ferry").as_deref(), Some("concept:travel"));
+        assert_eq!(
+            with_concept("speaker:Robin concept:", "travel").as_deref(),
+            Some("speaker:Robin concept:travel")
+        );
+        let value = with_concept("night OR dawn", "travel").expect("group");
+        assert_eq!(value, "(night OR dawn) concept:travel");
+        let query = Query::parse(&value).expect("valid");
+        assert!(!query.matches_document("knowledge", "", "night", &[]));
+        assert!(query.matches_document("knowledge", "", "dawn ferry", &[]));
+        assert_eq!(
+            with_concept("last crossing", "travel").as_deref(),
+            Some(r#""last crossing" concept:travel"#)
+        );
+        assert!(with_concept("", "gold").is_none());
+        assert!(with_concept("title:", "travel").is_none());
+        assert!(with_concept("pwq://campaign/abc", "travel").is_none());
+        for group in CONCEPTS {
+            assert!(with_concept("workspace:knowledge", group[0]).is_some());
+        }
     }
 
     #[test]

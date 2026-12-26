@@ -241,6 +241,12 @@ impl Results {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptionsPanel {
+    Saved,
+    Concepts,
+}
+
 pub(in crate::ui) struct CampaignSearch {
     campaign: Uuid,
     open: bool,
@@ -249,7 +255,7 @@ pub(in crate::ui) struct CampaignSearch {
     typed: String,
     cursor: Option<Hit>,
     saved: Vec<String>,
-    show_saved: bool,
+    options: Option<OptionsPanel>,
     scroll: gpui::ScrollHandle,
     request: Option<Uuid>,
     generation: u64,
@@ -365,7 +371,7 @@ impl Desktop {
         state.generation = self.materials.book.generation();
         state.server = server;
         state.workspace = None;
-        state.show_saved = false;
+        state.options = None;
         state.results = Results::default();
         state.scroll = gpui::ScrollHandle::new();
         let job = self.runtime.spawn_blocking(move || {
