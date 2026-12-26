@@ -25,6 +25,6 @@ PWQ Server is an optional self-hosted campaign library in early preview. Publish
 
 The Rust server uses PostgreSQL for the published library, revisions, membership, materials and jobs. It can run alone or with [multiple server replicas](deploy.md#run-multiple-server-replicas) using a shared database and media store. Each client signs in to one HTTPS origin. The same API and permissions apply to every installation. No external PWQ account, subscription, vault or hosting service is required.
 
-The server operator can read published content. Visibility rules apply within the application. There is no end-to-end encryption against the host. Use a trusted host, HTTPS and private backups. Removing a session from the catalogue can leave revisions, uploaded recordings, materials and backups behind. Removing someone's access cannot erase copies they already saved.
+The server operator can read published content. Visibility rules apply within the application. There is no end-to-end encryption against the host. Use a trusted host, HTTPS and [private backups](privacy.md). Removing a session from the catalogue can leave revisions, uploaded recordings, materials and backups behind. Removing someone's access cannot erase copies they already saved.
 
 Keep a separate backup of the desktop library. The shared data omits private desktop state and cannot replace a full archive. Review the [privacy guide](../reference/privacy.md) before sharing real data.

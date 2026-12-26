@@ -47,7 +47,7 @@ Open **… → Storage Manager** to see the current campaign’s sessions, large
 
 - **Clear previews** asks for confirmation and removes only recognised waveform PNGs that match their recordings. They regenerate when you next load the waveform. Unknown files, audio, interrupted captures and the search index remain untouched.
 - **Retry recovery** retries local recovery for an interrupted recording, including captures without transcript entries. Finish recording first. If recovery fails, keep the original session folder and its recording segments.
-- **Back up ZIP** creates a [transfer archive](#transfer-sessions-between-computers) for one session, including private history, campaign references and available recordings. Choose a new filename on a private disk. PWQ checks the session ID and reads every ZIP member to verify its checksum before saving. Existing files are never replaced.
+- **Back up ZIP** creates a [transfer archive](#transfer-sessions-between-computers) for one session, including private history, campaign references and available recordings. Choose a new filename on a private disk. PWQ checks the session ID and reads every ZIP member to verify its checksum before saving. Existing files are never replaced. You can [encrypt an offline copy](../server/privacy.md#encrypt-a-session-copy-offline) before moving it to separate storage.
 - Restore with **… → Import from ZIP**. For a complete machine backup, also keep a separate copy of your transcript root and any linked vaults. Transfer archives omit local locks, private spatial tracks and machine settings.
 
 ## Export transcripts and audio
