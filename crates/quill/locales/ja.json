@@ -1369,5 +1369,15 @@
   "Sessions": "セッション",
   "This session will leave the shared catalogue on the next successful sync.": "次回の同期が成功すると、このセッションは共有一覧から削除されます。",
   "Transcript and audio": "文字起こしと音声",
-  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "ワークスペースのメンバーは、リアルタイムの会話、名前、タグ、Foundry イベント、ハイライト、参考資料のタイトルを含む既存および今後のセッションを閲覧できます。"
+  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "ワークスペースのメンバーは、リアルタイムの会話、名前、タグ、Foundry イベント、ハイライト、参考資料のタイトルを含む既存および今後のセッションを閲覧できます。",
+  "Open external link?": "外部リンクを開きますか？",
+  "No item details available. Check the connector version and your Foundry permissions.": "アイテムの詳細を表示できません。コネクターのバージョンと Foundry の権限を確認してください。",
+  "Level": "レベル",
+  "Rarity": "レアリティ",
+  "Traits": "特性",
+  "Quantity": "数量",
+  "Usage": "使い方",
+  "Bulk": "バルク",
+  "Weight": "重量",
+  "Price": "価格"
 }

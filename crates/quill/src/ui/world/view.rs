@@ -337,7 +337,7 @@ impl Desktop {
             })
     }
 
-    fn world_detail(&self, catalog: &Catalog, page: &Page, cx: &Context<Self>) -> AnyElement {
+    fn world_detail(&self, page: &Page, cx: &Context<Self>) -> AnyElement {
         let d = &page.doc;
         let mut strip = row()
             .px_4()
@@ -384,20 +384,88 @@ impl Desktop {
                 })
                 .text_color(color(FOUNDRY)),
             );
-        let mut article = div()
+        if let (Some(_), Some(file)) = (d.kind.destination(), self.world.links.as_ref()) {
+            let linked = file.links.saved.contains(&d.uuid);
+            strip = strip.child(
+                action_button(
+                    "world-import",
+                    if linked { "check.svg" } else { "import.svg" },
+                    if linked {
+                        tr("Linked in PWQ")
+                    } else {
+                        tr("Import to PWQ")
+                    },
+                )
+                .on_click(cx.listener(|v, _, _, cx| {
+                    v.world.importing = !v.world.importing;
+                    if let Some(page) = &v.world.page {
+                        page.reader.scroll.splice(0..1, 1);
+                        page.reader.scroll.scroll_to_reveal_item(0);
+                    }
+                    cx.notify();
+                })),
+            );
+        }
+        let article = div()
             .id(SharedString::from(format!("world-body-{}", d.uuid)))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .p_6()
             .child(
-                heading_style()
-                    .text_size(px(25.))
-                    .line_height(px(32.))
-                    .whitespace_normal()
-                    .child(d.name.clone()),
+                gpui::list(
+                    page.reader.scroll.clone(),
+                    cx.processor(|view, index, _, cx| {
+                        view.world_page_row(index, cx).into_any_element()
+                    }),
+                )
+                .size_full(),
             );
-        if matches!(d.kind, Kind::Actor | Kind::Item) {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(strip)
+            .child(article)
+            .into_any_element()
+    }
+
+    fn world_page_row(&self, index: usize, cx: &Context<Self>) -> Div {
+        let (Some(catalog), Some(page)) = (&self.world.catalog, &self.world.page) else {
+            return div();
+        };
+        let article = div().px_6().w_full().min_w_0();
+        if index == 0 {
+            return article.pt_6().child(self.world_title(catalog, page, cx));
+        }
+        if let Some(body) = page.reader.render(index - 1, &page.blocks, cx) {
+            return article.child(
+                div()
+                    .id(("world-line", index))
+                    .whitespace_normal()
+                    .text_size(px(16.))
+                    .line_height(px(25.))
+                    .child(body),
+            );
+        }
+        article.pb_6().child(self.world_related(catalog, page, cx))
+    }
+
+    fn world_title(&self, catalog: &Catalog, page: &Page, cx: &Context<Self>) -> Div {
+        let d = &page.doc;
+        let mut article = div().child(
+            heading_style()
+                .id("document-title")
+                .role(Role::Heading)
+                .aria_level(1)
+                .text_size(px(25.))
+                .line_height(px(32.))
+                .whitespace_normal()
+                .child(d.name.clone()),
+        );
+        if !page.details.is_empty() {
+            article = article.child(rich::details(&page.details));
+        } else if d.kind == Kind::Actor {
             article = article.child(
                 row()
                     .mt_3()
@@ -413,74 +481,70 @@ impl Desktop {
                         d.parent.clone()
                     })),
             );
-        }
-        if let (Some(destination), Some(file)) = (d.kind.destination(), self.world.links.as_ref()) {
-            let linked = file.links.saved.contains(&d.uuid);
-            strip = strip.child(
-                action_button(
-                    "world-import",
-                    if linked { "check.svg" } else { "import.svg" },
-                    if linked {
-                        tr("Linked in PWQ")
-                    } else {
-                        tr("Import to PWQ")
-                    },
-                )
-                .on_click(cx.listener(|v, _, _, cx| {
-                    v.world.importing = !v.world.importing;
-                    cx.notify();
-                })),
+        } else if d.kind == Kind::Item && page.blocks.is_empty() && page.text.trim().is_empty() {
+            article = article.child(
+                label(tr("No item details available. Check the connector version and your Foundry permissions."))
+                    .mt_3()
+                    .whitespace_normal(),
             );
-            if self.world.importing {
-                let uuid = d.uuid.clone();
-                let mut actions = row();
-                if linked {
-                    actions = actions.child(button("world-unlink", tr("Remove link")).on_click(
+        }
+        if self.world.importing
+            && let (Some(destination), Some(file)) =
+                (d.kind.destination(), self.world.links.as_ref())
+        {
+            let linked = file.links.saved.contains(&d.uuid);
+            let uuid = d.uuid.clone();
+            let mut actions = row();
+            if linked {
+                actions = actions.child(button("world-unlink", tr("Remove link")).on_click(
+                    cx.listener(move |v, _, _, cx| {
+                        if !v.world.links.as_mut().is_some_and(|file| {
+                            file.change(|links| {
+                                links.saved.remove(&uuid);
+                            })
+                            .is_ok()
+                        }) {
+                            v.error = Some(tr("Could not remove the private link.").into());
+                        }
+                        v.world.importing = false;
+                        cx.notify();
+                    }),
+                ));
+            } else {
+                actions = actions.child(
+                    action_button("world-save-link", "link.svg", tr("Save private link")).on_click(
                         cx.listener(move |v, _, _, cx| {
-                            if !v.world.links.as_mut().is_some_and(|file| {
-                                file.change(|links| {
-                                    links.saved.remove(&uuid);
-                                })
-                                .is_ok()
-                            }) {
-                                v.error = Some(tr("Could not remove the private link.").into());
-                            }
-                            v.world.importing = false;
+                            v.world.read(&uuid, Intent::Link);
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+            let mut explain=card().p_3().mt_3().flex().flex_col().gap_2()
+                    .child(div().child(format!("{} · {}",tr(destination),tr("Private link"))))
+                    .child(label(tr("Links reopen the original while connected. Removing a link leaves Foundry unchanged.")).whitespace_normal());
+            if catalog.gm && d.kind == Kind::Journal && !page.text.trim().is_empty() {
+                let uuid = d.uuid.clone();
+                explain=explain.child(label(tr("A private copy keeps the page text without secret blocks, even if access changes.")).whitespace_normal());
+                actions =
+                    actions.child(button("world-save-note", tr("Copy to Notebook")).on_click(
+                        cx.listener(move |v, _, _, cx| {
+                            v.world.read(&uuid, Intent::Copy);
                             cx.notify();
                         }),
                     ));
-                } else {
-                    actions = actions.child(
-                        action_button("world-save-link", "link.svg", tr("Save private link"))
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.world.read(&uuid, Intent::Link);
-                                cx.notify();
-                            })),
-                    );
-                }
-                let mut explain=card().p_3().mt_3().flex().flex_col().gap_2()
-                    .child(div().child(format!("{} · {}",tr(destination),tr("Private link"))))
-                    .child(label(tr("Links reopen the original while connected. Removing a link leaves Foundry unchanged.")).whitespace_normal());
-                if catalog.gm && d.kind == Kind::Journal && !page.text.trim().is_empty() {
-                    let uuid = d.uuid.clone();
-                    explain=explain.child(label(tr("A private copy keeps the page text without secret blocks, even if access changes.")).whitespace_normal());
-                    actions =
-                        actions.child(button("world-save-note", tr("Copy to Notebook")).on_click(
-                            cx.listener(move |v, _, _, cx| {
-                                v.world.read(&uuid, Intent::Copy);
-                                cx.notify();
-                            }),
-                        ));
-                }
-                article = article.child(explain.child(actions.child(
-                    button("world-done", tr("Done")).on_click(cx.listener(|v, _, _, cx| {
-                        v.world.importing = false;
-                        cx.notify();
-                    })),
-                )));
             }
+            article = article.child(explain.child(actions.child(
+                button("world-done", tr("Done")).on_click(cx.listener(|v, _, _, cx| {
+                    v.world.importing = false;
+                    cx.notify();
+                })),
+            )));
         }
-        if !page.text.is_empty() && d.kind == Kind::Journal {
+        if page.blocks.is_empty()
+            && !page.text.is_empty()
+            && matches!(d.kind, Kind::Journal | Kind::Item)
+        {
             article = article.child(
                 div()
                     .mt_4()
@@ -490,6 +554,12 @@ impl Desktop {
                     .child(page.text.clone()),
             );
         }
+        article
+    }
+
+    fn world_related(&self, catalog: &Catalog, page: &Page, cx: &Context<Self>) -> Div {
+        let d = &page.doc;
+        let mut article = div();
         if catalog.gm && !page.secret.is_empty() {
             article = article.child(
                 card()
@@ -583,15 +653,7 @@ impl Desktop {
                 )
                 .child(related);
         }
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(strip)
-            .child(article)
-            .into_any_element()
+        article
     }
 
     fn world_publish_review(
@@ -697,7 +759,7 @@ impl Desktop {
             self.world_events(&query, cx)
         } else if let Some(catalog) = &w.catalog {
             let detail = if let Some(page) = &w.page {
-                self.world_detail(catalog, page, cx)
+                self.world_detail(page, cx)
             } else {
                 div()
                     .flex_1()

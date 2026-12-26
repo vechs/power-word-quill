@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 mod catalog;
 mod events;
+mod rich;
 mod view;
 use catalog::{Access, Catalog, Kind, LinkFile, Page, Published};
 
@@ -293,7 +294,7 @@ impl Desktop {
                 }
                 self.world.catalog = Some(catalog);
             }
-            (Some(Pending::Read(id, intent)), Response::Read { doc }) => {
+            (Some(Pending::Read(id, intent)), Response::Read { mut doc }) => {
                 let Some(catalog) = &self.world.catalog else {
                     return false;
                 };
@@ -301,6 +302,9 @@ impl Desktop {
                     self.world.notice = Some(tr("This document changed. Open it again."));
                     self.world.refresh();
                     return true;
+                }
+                if !rich::validate(&mut doc, catalog) {
+                    return false;
                 }
                 match intent {
                     Intent::Open => {}

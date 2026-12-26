@@ -1369,5 +1369,15 @@
   "Sessions": "Sessions",
   "This session will leave the shared catalogue on the next successful sync.": "This session will leave the shared catalogue on the next successful sync.",
   "Transcript and audio": "Transcript and audio",
-  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles."
+  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.",
+  "Open external link?": "Open external link?",
+  "No item details available. Check the connector version and your Foundry permissions.": "No item details available. Check the connector version and your Foundry permissions.",
+  "Level": "Level",
+  "Rarity": "Rarity",
+  "Traits": "Traits",
+  "Quantity": "Quantity",
+  "Usage": "Usage",
+  "Bulk": "Bulk",
+  "Weight": "Weight",
+  "Price": "Price"
 }

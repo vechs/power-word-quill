@@ -1369,5 +1369,15 @@
   "Sessions": "Sessions",
   "This session will leave the shared catalogue on the next successful sync.": "Cette session sera retirée du catalogue partagé à la prochaine synchronisation réussie.",
   "Transcript and audio": "Transcription et audio",
-  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "Les membres de l’espace peuvent lire les sessions existantes et futures, y compris les dialogues en direct, les noms, les étiquettes, les événements Foundry, les passages surlignés et les titres des références."
+  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "Les membres de l’espace peuvent lire les sessions existantes et futures, y compris les dialogues en direct, les noms, les étiquettes, les événements Foundry, les passages surlignés et les titres des références.",
+  "Open external link?": "Ouvrir le lien externe ?",
+  "No item details available. Check the connector version and your Foundry permissions.": "Les détails de l’objet sont indisponibles. Vérifiez la version du connecteur et vos autorisations dans Foundry.",
+  "Level": "Niveau",
+  "Rarity": "Rareté",
+  "Traits": "Traits",
+  "Quantity": "Quantité",
+  "Usage": "Utilisation",
+  "Bulk": "Encombrement",
+  "Weight": "Poids",
+  "Price": "Prix"
 }

@@ -16,7 +16,7 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 
 [Enable the desktop library](pairing.md#enable-the-desktop-library), select the registered campaign, then open **Foundry → Connect**. Browsing works without recording. The header identifies the paired world, user and role. The GM checkbox in Campaign Settings affects transcript attribution only.
 
-- **Journals** groups accessible text pages by journal. Choose a page to read its plain text. GM secret blocks require a separate **Reveal** and stay out of private copies.
+- **Journals** groups accessible text pages by journal. Choose a page to read it in your PWQ theme. GM secret blocks require a separate **Reveal** and stay out of private copies.
 - **Actors** and **Items** link visible inventory to its owner. An owned item and its world directory counterpart have different identities. The connector omits raw system data, private sheets and images.
 - **Scenes** shows a schematic of linked, visible map notes. Select a pin or the corresponding page name. Players need to be viewing the scene in Foundry to see its visible pins. **Back** returns to the previous document.
 - **Events** shows previous events recorded in this campaign, even while disconnected. Select an event and choose **Open in transcript** to revisit its dialogue and playback position. Use the history icon on a Foundry transcript row to inspect that event.
@@ -28,11 +28,23 @@ Search by document or parent name within each tab. A document needs at least obs
 Standard Foundry text pages work without additional modules. If your world runs [Monk’s Enhanced Journal](https://foundryvtt.com/packages/monks-enhanced-journal), the connector detects it automatically. Both kinds appear together under **Journals**. Search by title, journal or the displayed enhanced type. The integration targets version 14.02.
 
 - For players, enable player access in Monk’s settings and grant persistent Observer access to the journal and page. Hidden descriptions remain hidden. If the module is disabled, its specialised pages stay out of the library.
-- PWQ shows the title and plain description of enhanced journals, people, places, points of interest, organisations, quests and events. A quest description can provide a clue without revealing its private objectives or rewards.
+- PWQ shows the title and formatted description of enhanced journals, people, places, points of interest, organisations, quests and events. A quest description can provide a clue without revealing its private objectives or rewards.
 - Enhanced pages are read-only. Secret sections, personal notes, relationships, attributes, images and alternate content stay in Foundry, including for GMs. The connector skips shops, loot, encounters, lists, pictures, slideshows and unknown or conflicting types.
 - Publish handouts as standard pages. Converting a PWQ-managed journal or one of its pages into an enhanced sheet prevents PWQ from updating it.
 
 [![Synthetic player view with standard journal pages and an enhanced quest in the same directory](../images/foundry-journals.png)](../images/foundry-journals.png)
+
+### Reading formatted pages
+
+PWQ uses its own fonts and colours for headings, emphasis, lists, tables, quotes and dividers. Select a linked world document to open it and **Back** to return. Each destination requires its own permission check. PWQ asks before opening a supported HTTPS link in the browser. Labelled compendium references appear as text. PWQ does not fetch packs or run macros, rolls, scripts or embedded media.
+
+## Inspect an item
+
+Select **Foundry → Items** or follow a link from an actor. An identified item can show its public description, type, level, rarity, category, traits, quantity, usage, bulk, weight and price. Available fields depend on the game system. Players cannot read an unidentified item through this view. GM notes and alternate descriptions stay in Foundry.
+
+[![Synthetic item with a description, attributes, numbered instructions and a link back to its quest](../images/foundry-items.png)](../images/foundry-items.png)
+
+If you see plain journal text or only an item name, update the desktop, module and relay together and reopen the paired tab. The original v0.2.5 module and relay support the initial library format. Very large descriptions can fall back to plain text. A private Notebook copy always uses plain text.
 
 ## Keep a link or copy
 

@@ -19,6 +19,10 @@ The desktop opens a separate WebSocket at `/v2/library` with the campaign deskto
 
 Each connection has one outstanding request. The desktop sends `list`, `read` by full document UUID or GM-only `publish` with the proposed text, audience, target and revision. The paired module projects readable fields and checks access on each request. The relay limits desktop requests to 256 KiB and responses to 4 MiB. An `invalidate` evicts the open page and schedules a new list. On a disconnection the client clears visible documents and never automatically retries a write.
 
+The relay adds `rich: 1` to browser-bound read envelopes only. The request itself stays unchanged. An updated module may return structured `blocks` alongside the plain `text` of a journal or identified item, plus public item `details`. The relay validates block kinds, inline formatting, table sizes and link targets. No descriptions travel in list responses. Without the capability the module uses the original projection. Old modules ignore the capability. Oversized layouts fall back to plain text within the message limit.
+
+The browser observes document updates only while a desktop reader is attached. It batches player map visibility checks and reuses revision hashes for unchanged read-only data. It rechecks access for every list and read. A managed handout always gets a fresh revision check before publication.
+
 Standard journals omit `subtype`. For [enhanced descriptions](index.md#standard-and-enhanced-journals), the list and read operations carry the same `subtype` from `journalentry`, `person`, `place`, `poi`, `organization`, `quest` or `event`. These records cannot be managed handouts and have empty secret and audience fields. The module reads supported types without changing Foundry flags.
 
 Device-local `.callnotes/.foundry-links.json` stores private link UUIDs and managed page revisions scoped by registration, world and user. It contains no page bodies. A GM’s explicit Notebook copy is stored separately.
@@ -27,9 +31,9 @@ Run `python tests/foundry/relay.py` from the desktop checkout with the relay tes
 
 ## Publish a new version
 
-1. Increase `version` in `module/module.json` and push the tested commit to `main`. The [module workflow](https://github.com/vechs/power-word-quill-connector/actions/workflows/module-release.yml) checks changes on pull requests and on `main`.
-2. Wait for both the module tests and the relay image publication on `main` to pass. Tag that commit with the matching `vX.Y.Z` and push the tag. For example, for version `0.2.4` run `git tag v0.2.4` and `git push origin v0.2.4`. The tag also publishes the corresponding relay image.
-3. The workflow tests and packages the connector, checks the version and publishes the GitHub Release with both `module.json` and `power-word-quill-connector-X.Y.Z.zip`. The stable URL follows GitHub’s Latest release, so keep unrelated releases out of Latest. No personal token is needed.
+1. Increase `version` in `module/module.json` and push the tested commit to `main`. Wait for the [connector and relay workflow](https://github.com/vechs/power-word-quill-connector/actions/workflows/relay-image.yml) to pass and publish the branch image.
+2. Tag that exact commit with the matching `vX.Y.Z` and push the tag. The tag run rechecks the module, packaging, TLS relay, connector-to-relay integration and both native Linux images. A failed check blocks both publishers.
+3. The workflow checks the tag and manifest, publishes the versioned AMD64 and ARM64 relay image and verifies the registry index. Only then can it promote the tested `module.json` and `power-word-quill-connector-X.Y.Z.zip` together on GitHub. The stable installer follows the latest release. Keep unrelated releases out of Latest.
 
 To inspect the installer locally, derive the tag from the checked-out source.
 

@@ -4284,6 +4284,7 @@ dependencies = [
  "tokio",
  "ttf-parser",
  "ureq",
+ "url",
  "uuid",
  "wayland-sys",
  "windows",

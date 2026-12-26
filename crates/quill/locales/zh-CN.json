@@ -1369,5 +1369,15 @@
   "Sessions": "场次",
   "This session will leave the shared catalogue on the next successful sync.": "下次同步成功后，此场次将从共享目录中移除。",
   "Transcript and audio": "转录和音频",
-  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "工作区成员可以查看已有和将来的场次，包括实时对话、姓名、标签、Foundry 事件、高亮内容和参考资料标题。"
+  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "工作区成员可以查看已有和将来的场次，包括实时对话、姓名、标签、Foundry 事件、高亮内容和参考资料标题。",
+  "Open external link?": "打开外部链接？",
+  "No item details available. Check the connector version and your Foundry permissions.": "暂无物品详情。请检查连接器版本和你的 Foundry 权限。",
+  "Level": "等级",
+  "Rarity": "稀有度",
+  "Traits": "特性",
+  "Quantity": "数量",
+  "Usage": "用途",
+  "Bulk": "负载",
+  "Weight": "重量",
+  "Price": "价格"
 }

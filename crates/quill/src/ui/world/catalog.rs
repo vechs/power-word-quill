@@ -124,6 +124,12 @@ pub(super) struct Page {
     pub text: String,
     pub secret: String,
     #[serde(default)]
+    pub blocks: Vec<super::rich::Block>,
+    #[serde(default)]
+    pub details: Vec<super::rich::Detail>,
+    #[serde(skip)]
+    pub reader: super::rich::Reader,
+    #[serde(default)]
     pub pins: Vec<Pin>,
 }
 
@@ -136,6 +142,9 @@ pub(super) struct Catalog {
     pub players: Vec<Player>,
     pub docs: Vec<Document>,
     pub truncated: bool,
+    // Sorted positions avoid scanning the directory for every pin or inline link.
+    #[serde(skip)]
+    by_uuid: Vec<usize>,
 }
 
 fn opaque(id: &str) -> bool {
@@ -145,7 +154,7 @@ fn opaque(id: &str) -> bool {
 impl Catalog {
     pub(super) fn validate(&mut self) -> bool {
         let mut users = BTreeSet::new();
-        let mut ids = BTreeSet::new();
+        self.by_uuid.clear();
         if !opaque(&self.world)
             || !opaque(&self.user)
             || self.players.len() > 256
@@ -157,7 +166,6 @@ impl Catalog {
                 .all(|p| opaque(&p.id) && p.id != "*" && users.insert(&p.id))
             || !self.docs.iter().all(|d| {
                 opaque(&d.uuid)
-                    && ids.insert(&d.uuid)
                     && (d.subtype.is_none()
                         || (d.kind == Kind::Journal && !d.managed && d.audience.is_empty()))
                     && (!d.managed || (d.kind == Kind::Journal && opaque(&d.revision)))
@@ -168,17 +176,50 @@ impl Catalog {
         }
         self.docs
             .sort_by_cached_key(|d| (d.kind, d.parent.to_lowercase(), d.name.to_lowercase()));
+        self.by_uuid.extend(0..self.docs.len());
+        self.by_uuid.sort_unstable_by_key(|&i| &self.docs[i].uuid);
+        if self
+            .by_uuid
+            .windows(2)
+            .any(|pair| self.docs[pair[0]].uuid == self.docs[pair[1]].uuid)
+        {
+            self.by_uuid.clear();
+            return false;
+        }
         true
     }
 
     pub(super) fn get(&self, id: &str) -> Option<&Document> {
-        self.docs.iter().find(|d| d.uuid == id)
+        let position = self
+            .by_uuid
+            .binary_search_by_key(&id, |&i| self.docs[i].uuid.as_str())
+            .ok()?;
+        self.docs.get(self.by_uuid[position])
     }
 
     pub(super) fn matches(&self, id: &str, page: &Page) -> bool {
-        page.doc.uuid == id
-            && self.get(id) == Some(&page.doc)
-            && ((self.gm && page.doc.subtype.is_none()) || page.secret.is_empty())
+        let Some(listed) = self.get(id) else {
+            return false;
+        };
+        let doc = &page.doc;
+        // Gameplay can bump modifiedTime without changing the directory. Trust
+        // a fresh read-only revision only when the entire projection matches.
+        let same = listed == doc
+            || (doc.kind != Kind::Journal
+                && !doc.managed
+                && !listed.managed
+                && doc.revision.len() == 64
+                && doc.revision.bytes().all(|b| b.is_ascii_hexdigit())
+                && doc.uuid == listed.uuid
+                && doc.kind == listed.kind
+                && doc.subtype == listed.subtype
+                && doc.name == listed.name
+                && doc.parent == listed.parent
+                && doc.access == listed.access
+                && doc.links == listed.links
+                && doc.audience == listed.audience);
+        same && ((self.gm && doc.kind == Kind::Journal && doc.subtype.is_none())
+            || page.secret.is_empty())
             && page.pins.iter().all(|pin| {
                 page.doc.kind == Kind::Scene
                     && (0.0..=1.0).contains(&pin.x)
@@ -299,6 +340,62 @@ mod tests {
         let mut missing = doc();
         missing["subtype"] = json!("unknown-page");
         assert!(serde_json::from_value::<Document>(missing).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn lookup_tracks_sorted_documents_and_rejects_ambiguous_ids() -> StorageResult<()> {
+        let mut catalog = listed();
+        for (name, uuid) in [("Zephyr", "Item.a"), ("Bell", "Item.z")] {
+            let mut data = doc();
+            data["uuid"] = json!(uuid);
+            data["kind"] = json!("item");
+            data["name"] = json!(name);
+            catalog.docs.push(serde_json::from_value(data)?);
+        }
+        assert!(catalog.validate());
+        assert_eq!(
+            catalog.get("Item.a").map(|d| d.name.as_str()),
+            Some("Zephyr")
+        );
+        assert_eq!(catalog.get("Item.z").map(|d| d.name.as_str()), Some("Bell"));
+        catalog.docs.push(serde_json::from_value(doc())?);
+        assert!(!catalog.validate());
+        assert!(catalog.get("Item.a").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn read_only_gameplay_updates_still_require_the_same_access_and_links() -> StorageResult<()> {
+        for (kind, uuid) in [
+            ("actor", "Actor.guard"),
+            ("scene", "Scene.dock"),
+            ("item", "Item.key"),
+        ] {
+            let mut data = doc();
+            data["kind"] = json!(kind);
+            data["uuid"] = json!(uuid);
+            let mut catalog = listed();
+            catalog.docs[0] = serde_json::from_value(data.clone())?;
+            assert!(catalog.validate());
+            data["text"] = json!("");
+            data["secret"] = json!("");
+            data["revision"] = json!("a".repeat(64));
+            let page: Page = serde_json::from_value(data.clone())?;
+            assert!(catalog.matches(uuid, &page));
+            for (key, value) in [
+                ("revision", json!("")),
+                ("access", json!("owner")),
+                ("name", json!("Different")),
+                ("links", json!(["Item.extra"])),
+                ("parent", json!("Other")),
+                ("secret", json!("Hidden")),
+            ] {
+                let mut changed = data.clone();
+                changed[key] = value;
+                assert!(!catalog.matches(uuid, &serde_json::from_value(changed)?));
+            }
+        }
         Ok(())
     }
 

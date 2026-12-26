@@ -29,16 +29,24 @@ class Desktop(test_server.Session):
                    "managed": False, "links": [], "audience": []}
             quest = {**doc, "name": "Find the key", "subtype": "quest",
                      "uuid": "JournalEntry.road.JournalEntryPage.key"}
+            key = {**doc, "name": "Tide key", "kind": "item", "parent": "", "uuid": "Item.key"}
             listing = await publisher.receive_json(timeout=120)
             self.assertEqual(listing["request"], {"op": "list"})
             envelope = {"library": 2, "session": listing["session"]}
             response = {"op": "list", "world": "game", "user": "a", "name": "Alex", "gm": False,
-                        "players": [], "docs": [doc, quest], "truncated": False}
+                        "players": [], "docs": [doc, quest, key], "truncated": False}
             await publisher.send_json({**envelope, "last": True, "chunk": json.dumps(response)})
-            for entry, text in [(doc, "The bridge is open."), (quest, "Ask the keeper.")]:
+            for entry, text in [(doc, "The bridge is open."), (quest, "Ask the keeper."), (key, "Brass key.")]:
                 request = await publisher.receive_json(timeout=5)
                 self.assertEqual(request["request"], {"op": "read", "uuid": entry["uuid"]})
+                self.assertEqual(request["rich"], 1)
                 page = {"op": "read", "doc": {**entry, "text": text, "secret": ""}}
+                if entry is quest:
+                    page["doc"]["blocks"] = [{"kind": "bullet", "level": 0,
+                                              "runs": [{"text": text, "uuid": key["uuid"]}]}]
+                if entry is key:
+                    page["doc"]["details"] = [{"label": "Quantity", "value": "1"}]
+                    page["doc"]["blocks"] = [{"kind": "paragraph", "runs": [{"text": text, "bold": True}]}]
                 await publisher.send_json({**envelope, "last": True, "chunk": json.dumps(page)})
             await publisher.send_json({**envelope, "invalidate": True})
             await asyncio.sleep(0.25)

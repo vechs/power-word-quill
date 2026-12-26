@@ -303,6 +303,7 @@ mod tests {
         for (index, subtype, text) in [
             (0, None, "The bridge is open."),
             (1, Some("quest"), "Ask the keeper."),
+            (2, None, "Brass key."),
         ] {
             let doc = &list["docs"][index];
             assert_eq!(doc["subtype"].as_str(), subtype);
@@ -312,6 +313,12 @@ mod tests {
             assert_eq!(read["doc"]["subtype"].as_str(), subtype);
             assert_eq!(read["doc"]["text"], text);
             assert_eq!(read["doc"]["secret"], "");
+            if index == 1 {
+                assert_eq!(read["doc"]["blocks"][0]["runs"][0]["uuid"], "Item.key");
+            } else if index == 2 {
+                assert_eq!(read["doc"]["details"][0]["value"], "1");
+                assert_eq!(read["doc"]["blocks"][0]["runs"][0]["bold"], true);
+            }
         }
         assert_eq!(recv()["op"], "invalidate");
         assert!(worker.join().expect("worker shut down").is_err());

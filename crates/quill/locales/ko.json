@@ -1369,5 +1369,15 @@
   "Sessions": "세션",
   "This session will leave the shared catalogue on the next successful sync.": "다음 동기화가 성공하면 이 세션이 공유 목록에서 제거됩니다.",
   "Transcript and audio": "녹취록 및 오디오",
-  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "워크스페이스 구성원은 실시간 대화, 이름, 태그, Foundry 이벤트, 하이라이트 및 참조 제목을 포함한 기존 세션과 향후 세션을 읽을 수 있습니다."
+  "Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.": "워크스페이스 구성원은 실시간 대화, 이름, 태그, Foundry 이벤트, 하이라이트 및 참조 제목을 포함한 기존 세션과 향후 세션을 읽을 수 있습니다.",
+  "Open external link?": "외부 링크를 여시겠습니까?",
+  "No item details available. Check the connector version and your Foundry permissions.": "아이템 세부 정보를 볼 수 없습니다. 커넥터 버전과 Foundry 권한을 확인하세요.",
+  "Level": "레벨",
+  "Rarity": "희귀도",
+  "Traits": "특성",
+  "Quantity": "수량",
+  "Usage": "사용법",
+  "Bulk": "부피",
+  "Weight": "무게",
+  "Price": "가격"
 }
