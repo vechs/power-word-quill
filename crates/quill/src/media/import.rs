@@ -320,16 +320,29 @@ pub(crate) struct Alignment {
     pub(crate) lanes: Vec<(usize, i64)>,
 }
 
+/// Absolute peaks from the same PCM window as the preview. A missing value
+/// means the stream did not cover the window. A zero means recorded silence.
+#[derive(Default)]
+pub(crate) struct Peaks {
+    pub(crate) tracks: BTreeMap<usize, Option<i32>>,
+    pub(crate) mix: i32,
+    pub(crate) clips: bool,
+}
+
+pub(crate) struct Preview {
+    pub(crate) dir: tempfile::TempDir,
+    pub(crate) path: PathBuf,
+    pub(crate) peaks: Peaks,
+}
+
 impl Alignment {
-    pub(crate) fn preview(
-        &self,
-        tracks: &[Track],
-        stop: &AtomicBool,
-    ) -> StorageResult<(tempfile::TempDir, PathBuf)> {
+    pub(crate) fn preview(&self, tracks: &[Track], stop: &AtomicBool) -> StorageResult<Preview> {
         const SAMPLES: usize = 160_000;
         let mut mix = vec![0i32; SAMPLES];
         let mut end = 0;
+        let mut peaks = Peaks::default();
         for &(index, offset) in &self.lanes {
+            peaks.tracks.insert(index, None);
             if stop.load(Ordering::Relaxed) {
                 return Err(io::Error::from(io::ErrorKind::Interrupted).into());
             }
@@ -377,10 +390,14 @@ impl Alignment {
             {
                 return Err(io::Error::other(tr(DECODE)).into());
             }
+            let mut peak = 0;
             for (out, sample) in mix[delay..].iter_mut().zip(bytes.as_chunks::<2>().0) {
-                *out += i32::from(i16::from_le_bytes(*sample));
+                let pcm = i32::from(i16::from_le_bytes(*sample));
+                peak = peak.max(pcm.abs());
+                *out += pcm;
             }
             if !bytes.is_empty() {
+                peaks.tracks.insert(index, Some(peak));
                 end = end.max(delay + bytes.len() / 2);
             }
             track.check()?;
@@ -392,11 +409,13 @@ impl Alignment {
         let path = dir.path().join("alignment.wav");
         let mut wav = quill_core::recording::wav_header((end * 2) as u64);
         for sample in &mix[..end] {
+            peaks.mix = peaks.mix.max(sample.abs());
+            peaks.clips |= i16::try_from(*sample).is_err();
             let peak = i32::from(i16::MAX);
             wav.extend(((*sample).clamp(-peak, peak) as i16).to_le_bytes());
         }
         fs::write(&path, wav)?;
-        Ok((dir, path))
+        Ok(Preview { dir, path, peaks })
     }
 }
 
@@ -839,12 +858,12 @@ mod tests {
         assert_eq!(input.guest_hint(), Some("Finch"));
         assert_eq!(input.stored_start(), Some(start));
         let original = fs::read(&input.path)?;
-        let (_dir, preview) = Alignment {
+        let preview = Alignment {
             start: 1,
             lanes: vec![(second, 0)],
         }
         .preview(&inputs, &AtomicBool::default())?;
-        let excerpt = fs::read(&preview)?;
+        let excerpt = fs::read(&preview.path)?;
         assert_eq!(&excerpt[44..], &original[44 + 32000..]);
 
         plan.start = start;
@@ -960,7 +979,7 @@ mod tests {
                 lanes: vec![(0, 0)]
             }
             .preview(&tracks, &AtomicBool::default())?
-            .1
+            .path
             .is_file()
         );
         let mut decode = |_: &SpeechPacket| Some(("A light.".into(), Vec::new()));
@@ -1033,6 +1052,51 @@ mod tests {
 
     #[test]
     #[ignore = "requires FFmpeg"]
+    fn preview_distinguishes_missing_audio_silence_and_overload_before_clamping()
+    -> StorageResult<()> {
+        let (_dir, _, plan, _) = fixture()?;
+        let mut tracks = plan
+            .tracks
+            .into_iter()
+            .map(|(track, _)| track)
+            .collect::<Vec<_>>();
+        let write = |track: &mut Track, sample: i16| -> io::Result<()> {
+            let mut wave = recording::wav_header(32000);
+            wave.extend(sample.to_le_bytes().repeat(16000));
+            fs::write(&track.path, wave)?;
+            track.stamp = stamp(&track.path)?;
+            Ok(())
+        };
+        let stop = AtomicBool::default();
+        let mut alignment = Alignment {
+            start: 0,
+            lanes: vec![(0, 0), (1, 0)],
+        };
+        write(&mut tracks[0], -24000)?;
+        write(&mut tracks[1], -16000)?;
+        let preview = alignment.preview(&tracks, &stop)?;
+        assert_eq!(preview.peaks.tracks[&0], Some(24000));
+        assert_eq!(preview.peaks.tracks[&1], Some(16000));
+        assert_eq!(preview.peaks.mix, 40000);
+        assert!(preview.peaks.clips);
+        assert_eq!(fs::read(preview.path)?[44..46], (-32767i16).to_le_bytes());
+        write(&mut tracks[0], 0)?;
+        alignment.lanes[1].1 = 12_000;
+        let silent = alignment.preview(&tracks, &stop)?;
+        assert_eq!(silent.peaks.tracks[&0], Some(0));
+        assert_eq!(silent.peaks.tracks[&1], None);
+        assert_eq!(silent.peaks.mix, 0);
+        write(&mut tracks[0], i16::MIN)?;
+        alignment.lanes.pop();
+        let extreme = alignment.preview(&tracks, &stop)?;
+        assert_eq!(extreme.peaks.tracks[&0], Some(32768));
+        assert!(!extreme.peaks.clips);
+        assert!(!extreme.peaks.tracks.contains_key(&1));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg"]
     fn preview_uses_only_selected_streams_on_the_import_clock() -> StorageResult<()> {
         let (_dir, _, plan, _) = fixture()?;
         let tracks = plan
@@ -1046,8 +1110,8 @@ mod tests {
             lanes: vec![(0, 125), (1, -100)],
         };
         let read = |preview: &Alignment| -> StorageResult<Vec<i16>> {
-            let (_tmp, path) = preview.preview(&tracks, &stop)?;
-            Ok(fs::read(path)?[44..]
+            let excerpt = preview.preview(&tracks, &stop)?;
+            Ok(fs::read(excerpt.path)?[44..]
                 .as_chunks::<2>()
                 .0
                 .iter()
@@ -1104,16 +1168,16 @@ mod tests {
             start: 0,
             lanes: vec![(0, 0), (1, tracks[1].offset_ms)],
         };
-        let (_mixed, file) = mix.preview(&tracks, &AtomicBool::default())?;
-        let wav = fs::read(file)?;
+        let mixed = mix.preview(&tracks, &AtomicBool::default())?;
+        let wav = fs::read(mixed.path)?;
         assert_eq!(&wav[44 + 3998..44 + 4000], &4000i16.to_le_bytes());
         assert_eq!(&wav[44 + 4000..44 + 4002], &6000i16.to_le_bytes());
-        let (_dir, path) = Alignment {
+        let solo = Alignment {
             start: 0,
             lanes: vec![(1, 0)],
         }
         .preview(&tracks, &AtomicBool::default())?;
-        assert!(fs::read(path)?.ends_with(&2000i16.to_le_bytes().repeat(1024)));
+        assert!(fs::read(solo.path)?.ends_with(&2000i16.to_le_bytes().repeat(1024)));
         Ok(())
     }
 
@@ -1140,12 +1204,12 @@ mod tests {
                 .status()?;
             assert!(status.success(), "encode {ext}");
             let tracks = inspect(&[path])?;
-            let (_dir, preview) = Alignment {
+            let preview = Alignment {
                 start: 0,
                 lanes: vec![(0, 0)],
             }
             .preview(&tracks, &AtomicBool::default())?;
-            assert!(preview.metadata()?.len() > 16000, "decode {ext}");
+            assert!(preview.path.metadata()?.len() > 16000, "decode {ext}");
         }
         let playlist = dir.path().join("invalid.mp4");
         fs::write(&playlist, b"#EXTM3U\nTide.WAV\n")?;

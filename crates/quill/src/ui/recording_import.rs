@@ -46,6 +46,7 @@ pub(super) struct Draft {
     rows: Vec<Row>,
     at: Field,
     preview: Option<(Uuid, Option<usize>)>,
+    levels: Option<(Alignment, Option<usize>, import::Peaks)>,
     stop: Arc<AtomicBool>,
     player: Option<(media::Player, tempfile::TempDir)>,
     running: Option<Arc<Progress>>,
@@ -58,6 +59,27 @@ impl Drop for Draft {
             job.cancelled.store(true, Ordering::Relaxed);
         }
     }
+}
+
+fn peak_label(peak: Option<i32>, clips: bool) -> Div {
+    let title = match peak {
+        None => tr("Outside preview window").to_owned(),
+        Some(0) => tr("Silent preview").to_owned(),
+        Some(level) => {
+            let db = 20. * (f64::from(level) / f64::from(i16::MAX)).log10();
+            let title = if clips {
+                tr("Mix clips")
+            } else if level >= i32::from(i16::MAX) {
+                tr("Full scale")
+            } else {
+                tr("Preview peak")
+            };
+            format!("{title} · {db:.1} dBFS")
+        }
+    };
+    label(title).when(peak.is_some_and(|p| p >= i32::from(i16::MAX)), |el| {
+        el.text_color(color(ACCENT))
+    })
 }
 
 fn precise_start(time: DateTime<Local>) -> String {
@@ -125,6 +147,7 @@ impl Draft {
                 .collect(),
             at: field("0", cx),
             preview: None,
+            levels: None,
             stop: Arc::default(),
             player: None,
             running: None,
@@ -403,6 +426,7 @@ impl Desktop {
         self.error = None;
         let token = (Uuid::new_v4(), index);
         draft.preview = Some(token);
+        draft.levels = None;
         draft.stop = Arc::default();
         let stop = Arc::clone(&draft.stop);
         let tracks = draft
@@ -431,7 +455,9 @@ impl Desktop {
                     cx.notify();
                     return;
                 }
-                match preview.and_then(|(dir, path)| {
+                match preview.and_then(|preview| {
+                    let import::Preview { dir, path, peaks } = preview;
+                    draft.levels = Some((alignment.clone(), index, peaks));
                     media::play(
                         &path,
                         0.,
@@ -651,6 +677,9 @@ impl Desktop {
                 .rows
                 .iter()
                 .any(|row| row.assignment == Assignment::Mix);
+        let levels = draft.levels.as_ref().filter(|(selection, index, _)| {
+            draft.alignment(*index, cx).as_ref().ok() == Some(selection)
+        });
         let form = div()
             .flex()
             .flex_col()
@@ -688,7 +717,10 @@ impl Desktop {
                             },
                         )
                         .on_click(cx.listener(|v, _, _, cx| v.listen_to_import(None, cx))),
-                    ),
+                    )
+                    .when_some(levels.filter(|(_, index, _)| index.is_none()), |el, (_, _, peaks)| {
+                        el.child(peak_label(Some(peaks.mix), peaks.clips))
+                    }),
             )
             .when(suppress_mix, |form| {
                 form.child(
@@ -726,6 +758,7 @@ impl Desktop {
                     .items_center()
                     .gap_2()
                     .child(control)
+                    .when_some(levels.and_then(|(_, _, peaks)| peaks.tracks.get(&i)), |el, peak| el.child(peak_label(*peak, false)))
                     .child(assign)
                     .when_some(
                         row.track
