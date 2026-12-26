@@ -1,4 +1,4 @@
-//! A read-only GPUI companion for a paired Power Word Quill campaign.
+//! A GPUI journal and transcript companion for a paired Power Word Quill campaign.
 use gpui::{
     DispatchPhase, Div, FollowMode, FontWeight, HitboxBehavior, KeyDownEvent, ListAlignment,
     ListOffset, ListState, LongPressEvent, ScrollDelta, ScrollEvent, TouchPhase, Window,
@@ -9,6 +9,7 @@ use std::{sync::Arc, time::Duration};
 
 #[cfg(target_os = "android")]
 mod android;
+mod knowledge;
 mod library;
 mod navigation;
 mod settings;
@@ -29,6 +30,7 @@ enum Page {
     Sync,
     Server,
     Campaigns,
+    Knowledge,
     Sessions,
     Transcript,
     Actors,
@@ -43,6 +45,7 @@ impl Page {
             Self::Sync => "Local Sync",
             Self::Server => "PWQ Server",
             Self::Campaigns => "Campaigns",
+            Self::Knowledge => "Knowledge",
             Self::Sessions => "Sessions",
             Self::Transcript => "Transcript",
             Self::Highlights => "Highlights",
@@ -64,6 +67,8 @@ enum Dialog {
 
 /// One panel at a time. Retain the transcript scroll anchor across view changes.
 pub struct Reader {
+    knowledge: knowledge::Knowledge,
+    journal_store: Option<quill_sync::JournalStore>,
     page: Page,
     client: Option<Arc<Client>>,
     alternate: Option<Arc<Client>>,
@@ -112,6 +117,9 @@ impl Reader {
                                 cx.notify();
                             }
                         }
+                        if reader.poll_knowledge() {
+                            cx.notify();
+                        }
                     })
                     .is_err()
                 {
@@ -125,6 +133,8 @@ impl Reader {
 
     fn new(prefs: Preferences) -> Self {
         Self {
+            knowledge: Default::default(),
+            journal_store: None,
             page: Page::Sync,
             client: None,
             alternate: None,
@@ -173,6 +183,7 @@ impl Reader {
         {
             self.reference = None;
         }
+        self.update_knowledge(&old);
         let lines = &self.state.lines;
         let live = self.session().is_some_and(|s| s.live);
         if switched {
@@ -237,10 +248,18 @@ impl Reader {
     }
 
     fn goto(&mut self, page: Page) {
+        if self.page == Page::Knowledge && page != Page::Knowledge && self.knowledge_dirty() {
+            self.drawer = false;
+            self.knowledge_back();
+            return;
+        }
         if matches!(page, Page::Sync | Page::Server) && page != self.connection() {
             // Keep the Local Sync pairing and the server account independent.
             // Never reuse a scroll anchor or a selected row across libraries.
             if let Some(c) = &self.client {
+                if self.remote {
+                    c.watch_materials(None);
+                }
                 c.close_session();
             }
             std::mem::swap(&mut self.client, &mut self.alternate);
@@ -252,6 +271,7 @@ impl Reader {
             self.invitation_error = false;
             self.transcript.reset(0);
         }
+        self.knowledge_navigation(page);
         self.drawer = false;
         self.opening = None;
         self.swipe = None;
@@ -265,6 +285,9 @@ impl Reader {
         }
         if self.drawer {
             self.drawer = false;
+            return true;
+        }
+        if self.page == Page::Knowledge && self.knowledge_back() {
             return true;
         }
         self.goto(match self.page {
@@ -384,6 +407,8 @@ impl Render for Reader {
                     .map(|root| {
                         if self.page == Page::Transcript {
                             root.child(self.transcript_panel(cx))
+                        } else if self.page == Page::Knowledge {
+                            root.child(self.knowledge_panel(cx))
                         } else {
                             root.child(
                                 div()
@@ -410,7 +435,9 @@ impl Render for Reader {
                                                 }
                                                 Page::References => self.references(cx),
                                                 Page::Settings => self.settings(cx),
-                                                Page::Transcript => unreachable!(),
+                                                Page::Transcript | Page::Knowledge => {
+                                                    unreachable!()
+                                                }
                                             }),
                                     ),
                             )

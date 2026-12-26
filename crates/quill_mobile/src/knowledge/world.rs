@@ -1,0 +1,818 @@
+//! Explicit relay browsing and publication from Transfer. Never persist a
+//! registration or use the transcript GM label to decide access.
+use super::*;
+use foundry::{AutoSyncStatus, Client};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+#[derive(Default)]
+pub(super) struct World {
+    pub(super) url: String,
+    pub(super) token: String,
+    client: Option<Client>,
+    import: Option<String>,
+    revoked: Option<String>,
+    offline: bool,
+    list: Value,
+    pack: Value,
+    doc: Value,
+    busy: bool,
+    refresh: bool,
+    offset: usize,
+    detail_offset: usize,
+    confirm: Option<&'static str>,
+    audience: BTreeSet<String>,
+    packs: BTreeSet<String>,
+    status: AutoSyncStatus,
+    message: String,
+}
+
+fn rows(v: &Value) -> &[Value] {
+    v.as_array().map_or(&[], Vec::as_slice)
+}
+fn name(v: &Value) -> &str {
+    v["name"].as_str().unwrap_or_default()
+}
+
+impl World {
+    fn connect(&mut self, offline: bool) {
+        if self.client.is_some() {
+            return;
+        }
+        match Client::connect(&self.url, &self.token, offline) {
+            Ok(client) => {
+                self.client = Some(client);
+                self.token.clear();
+                self.offline = offline;
+                self.busy = true;
+                self.message.clear();
+            }
+            Err(error) => self.message = error.into(),
+        }
+    }
+    fn revoke(&mut self) {
+        if let Some(id) = self.import.take() {
+            self.revoked = Some(id);
+        }
+    }
+    fn disconnect(&mut self, message: &str) {
+        self.revoke();
+        *self = Self {
+            url: std::mem::take(&mut self.url),
+            revoked: self.revoked.take(),
+            message: message.into(),
+            ..Self::default()
+        };
+    }
+    fn request(&mut self, request: Value) {
+        if self.busy {
+            return;
+        }
+        self.confirm = None;
+        if self.client.as_ref().is_some_and(|c| c.send(request)) {
+            self.busy = true;
+        } else {
+            self.disconnect("Connection closed. Reconnect to continue.");
+        }
+    }
+    fn reset(&mut self) {
+        self.revoke();
+        self.list = Value::Null;
+        self.doc = Value::Null;
+        self.pack = Value::Null;
+        self.audience.clear();
+        self.confirm = None;
+        self.offset = 0;
+        self.packs.clear();
+        if let Some(c) = &self.client {
+            c.set_auto_sync(None);
+        }
+    }
+    fn reload(&mut self) {
+        self.reset();
+        self.refresh = self.busy;
+        if !self.busy {
+            self.request(json!({"op":"list"}));
+        }
+    }
+    fn docs(&self) -> &[Value] {
+        if self.pack.is_null() {
+            rows(&self.list["docs"])
+        } else {
+            rows(&self.pack["docs"])
+        }
+    }
+    fn apply_delta(&mut self, v: &Value) -> bool {
+        if !v["base"].is_u64()
+            || !v["seq"].is_u64()
+            || self.list["truncated"] == true
+            || self.list["seq"] != v["base"]
+            || v["base"].as_u64().and_then(|n| n.checked_add(1)) != v["seq"].as_u64()
+            || !v["remove"].is_array()
+            || !v["upsert"].is_array()
+            || rows(&v["upsert"]).len() + rows(&v["remove"]).len() > 10_000
+        {
+            return false;
+        }
+        let Some(docs) = self.list["docs"].as_array_mut() else {
+            return false;
+        };
+        let known: BTreeSet<_> = docs.iter().filter_map(|d| d["uuid"].as_str()).collect();
+        if rows(&v["remove"])
+            .iter()
+            .any(|id| !id.as_str().is_some_and(|id| known.contains(id)))
+        {
+            return false;
+        }
+        let mut changed = BTreeSet::new();
+        for id in rows(&v["remove"])
+            .iter()
+            .chain(rows(&v["upsert"]).iter().map(|d| &d["uuid"]))
+        {
+            let Some(id) = id.as_str() else { return false };
+            if id.is_empty() || id.starts_with("Compendium.") || !changed.insert(id) {
+                return false;
+            }
+        }
+        docs.retain(|doc| !changed.contains(doc["uuid"].as_str().unwrap_or_default()));
+        docs.extend_from_slice(rows(&v["upsert"]));
+        if docs.len() > 10000 {
+            return false;
+        }
+        self.list["seq"] = v["seq"].clone();
+        self.offset = 0;
+        true
+    }
+    fn matches(&self, doc: &Value) -> bool {
+        if !doc["uuid"].as_str().is_some_and(|id| !id.is_empty())
+            || !doc["revision"].is_string()
+            || !doc["text"].is_string()
+            || !matches!(doc["access"].as_str(), Some("owner" | "observer"))
+            || !matches!(
+                doc["kind"].as_str(),
+                Some("journal" | "item" | "actor" | "scene")
+            )
+        {
+            return false;
+        }
+        // Live, unmanaged gameplay updates can change the revision without
+        // changing any directory fields. Match the desktop exception exactly.
+        let gameplay = !self.offline
+            && self.pack.is_null()
+            && doc["kind"] != "journal"
+            && doc["managed"] == false
+            && doc["revision"]
+                .as_str()
+                .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+        self.docs().iter().any(|listed| {
+            (listed["revision"] == doc["revision"] || gameplay)
+                && [
+                    "uuid", "kind", "name", "subtype", "access", "parent", "managed", "audience",
+                    "links",
+                ]
+                .iter()
+                .all(|&key| listed[key] == doc[key])
+        })
+    }
+    fn receive(&mut self, mut v: Value) {
+        let op = v["op"].as_str().unwrap_or_default();
+        if matches!(op, "invalidate" | "error") {
+            self.revoke();
+        }
+        if op == "invalidate" {
+            // Drop any old detail immediately. Consume an outstanding operation
+            // before issuing a fresh list on the same ordered connection.
+            self.doc = Value::Null;
+            self.confirm = None;
+            if v["delta"] == true && !self.busy && self.list["seq"].is_u64() {
+                self.request(json!({"op":"sync","since":self.list["seq"]}));
+            } else {
+                self.reload();
+            }
+            return;
+        }
+        self.busy = false;
+        if op == "cleared" {
+            self.disconnect("Offline copies cleared.");
+            return;
+        }
+        if op == "published" {
+            self.message = "Published in Foundry.".into();
+            self.reload();
+            return;
+        }
+        if self.refresh {
+            self.reload();
+            return;
+        }
+        match op {
+            "list" => {
+                self.reset();
+                self.list = v;
+            }
+            "delta" => {
+                if !self.apply_delta(&v) {
+                    self.reload()
+                }
+            }
+            "pack" => {
+                self.pack = v;
+                self.offset = 0;
+            }
+            "read" => {
+                let doc = &v["doc"];
+                if self.matches(doc) {
+                    self.doc = v["doc"].take();
+                    self.detail_offset = 0;
+                } else {
+                    self.message = "Document changed. Open it again.".into();
+                    self.reload();
+                }
+            }
+            "saved" => self.message = "Saved a temporary offline copy on the relay.".into(),
+            "error" => match v["code"].as_str() {
+                Some("rejected") => self.message = "The Foundry GM declined or timed out.".into(),
+                Some("conflict") => {
+                    self.message = "The journal changed. Check Foundry before publishing.".into()
+                }
+                Some("busy") => self.message = "Foundry is busy. Try again later.".into(),
+                Some("stale") => {
+                    self.message = "The library changed. Choose the document again.".into();
+                    self.reload();
+                }
+                _ => self.disconnect("Access unavailable. Check your Foundry connection."),
+            },
+            _ => self.disconnect("Unexpected relay response."),
+        }
+    }
+    fn configure(&mut self, selection: Option<BTreeSet<String>>) {
+        self.confirm = None;
+        if self.client.as_ref().is_some_and(|c| {
+            c.set_auto_sync(selection.as_ref().map(|s| s.iter().cloned().collect()))
+        }) {
+            self.packs = selection.unwrap_or_default();
+            self.message.clear();
+        } else {
+            self.message = "Choose up to 32 compendiums.".into()
+        }
+    }
+}
+
+impl Reader {
+    pub(super) fn poll_world(&mut self) -> bool {
+        let k = &mut self.knowledge;
+        let w = &mut k.world;
+        let mut changed = false;
+        while let Some(c) = &w.client {
+            let status = c.auto_sync_status();
+            if status != w.status {
+                w.status = status;
+                changed = true;
+            }
+            match c.poll() {
+                Ok(Some(v)) => w.receive(v),
+                Ok(None) => break,
+                Err(reason) => w.disconnect(reason),
+            }
+            changed = true;
+        }
+        // Request failures and explicit disconnects can also happen between
+        // polls. Retire only the corresponding pending import.
+        if let Some(id) = w.revoked.take()
+            && k.transfer.imported.as_ref().is_some_and(|e| e.id == id)
+        {
+            changed = true;
+            k.transfer.imported = None;
+            k.notice = "Access changed. Choose the journal again.".into();
+        }
+        changed
+    }
+
+    pub(super) fn world_panel(&self, publish: Option<&Entry>, cx: &Context<Self>) -> Div {
+        let w = &self.knowledge.world;
+        let mut pane = stack().when(!w.message.is_empty(), |v| {
+            v.child(label(w.message.clone()).text_color(rgb(GOLD)))
+        });
+        if w.client.is_none() {
+            return pane
+                .child(label("Credentials last only for this Knowledge visit."))
+                .child(action(
+                    "relay-url",
+                    if w.url.is_empty() {
+                        "HTTPS relay URL"
+                    } else {
+                        &w.url
+                    },
+                    false,
+                    cx,
+                    |r| r.prompt(Input::Relay),
+                ))
+                .child(action(
+                    "relay-token",
+                    if w.token.is_empty() {
+                        "Enter Foundry token"
+                    } else {
+                        "Change token"
+                    },
+                    false,
+                    cx,
+                    |r| r.prompt(Input::Token),
+                ))
+                .child(
+                    row()
+                        .child(action("relay-live", "Connect live", true, cx, |r| {
+                            r.knowledge.world.connect(false)
+                        }))
+                        .when(publish.is_none(), |v| {
+                            v.child(action("relay-offline", "Offline copies", false, cx, |r| {
+                                r.knowledge.world.connect(true)
+                            }))
+                        }),
+                );
+        }
+        pane = pane.child(
+            row()
+                .child(label(if w.offline {
+                    "Relay copies"
+                } else {
+                    "Live library"
+                }))
+                .child(label(name(&w.list).to_owned()))
+                .child(action("relay-stop", "Disconnect", false, cx, |r| {
+                    let k = &mut r.knowledge;
+                    if k.transfer
+                        .imported
+                        .as_ref()
+                        .is_some_and(|e| k.world.import.as_ref() == Some(&e.id))
+                    {
+                        k.transfer.imported = None;
+                    }
+                    k.world.disconnect("")
+                })),
+        );
+        if w.busy {
+            return pane.child(label("Waiting for Foundry…"));
+        }
+        if let Some(entry) = publish {
+            return pane.child(self.publish_panel(entry, cx));
+        }
+        if w.list["snapshots"] == true {
+            pane = pane.child(self.snapshot_panel(cx));
+        }
+        if !w.doc.is_null() {
+            let doc = &w.doc;
+            pane = pane
+                .child(action("world-up", "Back to documents", false, cx, |r| {
+                    r.knowledge.world.doc = Value::Null;
+                    r.knowledge.world.confirm = None;
+                }))
+                .child(title(name(doc).to_owned()))
+                .child(w.details(cx));
+            if w.list["gm"] == true && doc["kind"] == "journal" && !w.offline {
+                let uuid = doc["uuid"].clone();
+                let revision = doc["revision"].clone();
+                pane = pane.child(action(
+                    "world-copy",
+                    "Use journal in Transfer",
+                    true,
+                    cx,
+                    move |r| {
+                        r.poll_world();
+                        let k = &mut r.knowledge;
+                        let w = &k.world;
+                        if w.busy
+                            || w.offline
+                            || w.list["gm"] != true
+                            || w.doc["uuid"] != uuid
+                            || w.doc["revision"] != revision
+                            || w.doc["kind"] != "journal"
+                        {
+                            return;
+                        }
+                        let mut e = Entry::new("Notebook", "Unverified");
+                        e.title = name(&w.doc).into();
+                        e.text = w.doc["text"].as_str().unwrap_or_default().into();
+                        k.world.import = Some(e.id.clone());
+                        k.transfer.imported = Some(e);
+                        k.world.doc = Value::Null;
+                    },
+                ));
+            }
+            return pane;
+        }
+        let query = self.knowledge.query.trim().to_lowercase();
+        let packs = if w.pack.is_null() {
+            rows(&w.list["packs"])
+        } else {
+            &[]
+        };
+        if !w.pack.is_null() {
+            pane = pane.child(action("world-up", "All documents", false, cx, |r| {
+                r.knowledge.world.pack = Value::Null;
+                r.knowledge.world.offset = 0;
+            }));
+        }
+        let mut items = packs
+            .iter()
+            .map(|d| (true, d))
+            .chain(w.docs().iter().map(|d| (false, d)))
+            .filter(|(_, d)| name(d).to_lowercase().contains(&query))
+            .skip(w.offset);
+        for (i, (pack, d)) in items.by_ref().take(12).enumerate() {
+            let id = d[if pack { "id" } else { "uuid" }].clone();
+            let kind = if pack {
+                "Compendium"
+            } else {
+                d["kind"].as_str().unwrap_or_default()
+            };
+            pane = pane.child(action(
+                ("world-doc", i),
+                format!("{} · {kind}", name(d)),
+                false,
+                cx,
+                move |r| {
+                    r.knowledge.world.request(if pack {
+                        json!({"op":"pack","pack":id})
+                    } else {
+                        json!({"op":"read","uuid":id})
+                    });
+                },
+            ));
+        }
+        pane.child(
+            row()
+                .when(w.offset > 0, |v| {
+                    v.child(action("world-prev", "Previous", false, cx, |r| {
+                        r.knowledge.world.offset = r.knowledge.world.offset.saturating_sub(12)
+                    }))
+                })
+                .when(items.next().is_some(), |v| {
+                    v.child(action("world-next", "Next", false, cx, |r| {
+                        r.knowledge.world.offset += 12
+                    }))
+                }),
+        )
+    }
+
+    fn snapshot_panel(&self, cx: &Context<Self>) -> Div {
+        let w = &self.knowledge.world;
+        let mut v = stack();
+        let running = !matches!(w.status, AutoSyncStatus::Off);
+        let mut controls = row();
+        if w.list["autoSync"] == true && !w.offline {
+            let status = match w.status {
+                AutoSyncStatus::Off => "Sync offline".to_string(),
+                AutoSyncStatus::Syncing { saved, total } => {
+                    format!("Syncing {saved}/{total} · Stop")
+                }
+                AutoSyncStatus::Partial { saved, total } => {
+                    format!("Partial {saved}/{total} · Stop")
+                }
+                AutoSyncStatus::Ready { saved } => format!("Synced {saved} · Stop"),
+                AutoSyncStatus::Unavailable => "Unavailable · Stop".into(),
+            };
+            controls = controls.child(action("world-auto", status, running, cx, move |r| {
+                let w = &mut r.knowledge.world;
+                if running {
+                    w.configure(None)
+                } else {
+                    w.confirm = Some("auto")
+                }
+            }));
+            if running && let Some(id) = w.pack["pack"].as_str() {
+                let selected = w.packs.contains(id);
+                let pack = id.to_owned();
+                controls = controls.child(action(
+                    "world-sync-pack",
+                    if selected {
+                        "Stop syncing pack"
+                    } else {
+                        "Sync this pack offline"
+                    },
+                    selected,
+                    cx,
+                    move |r| {
+                        let w = &mut r.knowledge.world;
+                        let mut selection = w.packs.clone();
+                        if !selection.remove(&pack) {
+                            selection.insert(pack.clone());
+                        }
+                        w.configure(Some(selection));
+                    },
+                ));
+            }
+        }
+        if !w.offline && !w.doc.is_null() && w.doc["kind"] != "scene" {
+            controls = controls.child(action("world-save", "Save offline", false, cx, |r| {
+                r.knowledge.world.confirm = Some("save")
+            }));
+        }
+        v = v.child(
+            controls.child(action("world-clear", "Clear copies", false, cx, |r| {
+                r.knowledge.world.confirm = Some("clear")
+            })),
+        );
+        if let Some(choice) = w.confirm {
+            let prompt = match choice {
+                "auto" => {
+                    "Keep temporary copies of accessible journals, actors and items on this relay while connected? Choose compendiums separately. Copies remain until cleared or expired."
+                }
+                "save" => "Save a temporary copy of this document on the relay?",
+                _ => "Clear your offline copies on the relay and disconnect?",
+            };
+            v = v.child(
+                card().child(prompt).child(
+                    row()
+                        .child(action("confirm-world", "Confirm", true, cx, move |r| {
+                            let w = &mut r.knowledge.world;
+                            if w.confirm != Some(choice) || w.busy {
+                                return;
+                            }
+                            match choice {
+                                "auto" => w.configure(Some(BTreeSet::new())),
+                                "save" => w.request(json!({"op":"snapshot","uuid":w.doc["uuid"]})),
+                                _ => {
+                                    w.configure(None);
+                                    w.request(json!({"op":"clear"}));
+                                }
+                            }
+                        }))
+                        .child(action("cancel-world", "Cancel", false, cx, |r| {
+                            r.knowledge.world.confirm = None
+                        })),
+                ),
+            );
+        }
+        v
+    }
+
+    fn publish_panel(&self, e: &Entry, cx: &Context<Self>) -> Div {
+        let w = &self.knowledge.world;
+        if w.offline || w.list["gm"] != true {
+            return stack().child(label("Connect live as the Foundry GM to publish."));
+        }
+        if e.shared
+            || e.title.trim().is_empty()
+            || e.title.chars().count() > 160
+            || e.text.trim().is_empty()
+            || e.text.chars().count() > 32768
+        {
+            return stack().child(label(
+                "Choose a private entry up to 160 title characters and 32,768 body characters.",
+            ));
+        }
+        let mut audience = row()
+            .child(action(
+                "world-gm",
+                "GM only",
+                w.audience.is_empty(),
+                cx,
+                |r| r.knowledge.world.audience.clear(),
+            ))
+            .child(action(
+                "world-all",
+                "All current and future players",
+                w.audience.contains("*"),
+                cx,
+                |r| r.knowledge.world.audience = BTreeSet::from(["*".into()]),
+            ));
+        for (i, player) in rows(&w.list["players"]).iter().take(256).enumerate() {
+            let Some(id) = player["id"].as_str().filter(|id| *id != "*") else {
+                continue;
+            };
+            let selected = w.audience.contains(id);
+            let key = id.to_owned();
+            audience = audience.child(action(
+                ("world-player", i),
+                format!("{} ({id})", name(player)),
+                selected,
+                cx,
+                move |r| {
+                    let a = &mut r.knowledge.world.audience;
+                    a.remove("*");
+                    if !a.remove(&key) {
+                        a.insert(key.clone());
+                    }
+                },
+            ));
+        }
+        let payload = json!({"op":"publish","name":e.title,"text":e.text,"audience":w.audience,"uuid":"","revision":""});
+        stack()
+            .child(label("New journal · title and body only"))
+            .child(title(e.title.clone()))
+            .child(e.text.clone())
+            .child(label("Audience"))
+            .child(audience)
+            .child(label("Publishing requires approval in Foundry."))
+            .child(action(
+                "world-publish",
+                "Send for GM approval",
+                true,
+                cx,
+                move |r| {
+                    r.poll_world();
+                    let w = &mut r.knowledge.world;
+                    if !w.busy && w.list["gm"] == true && payload["audience"] == json!(w.audience) {
+                        w.request(payload.clone());
+                    }
+                },
+            ))
+    }
+}
+
+// Native text only. Preserve emphasis without running Foundry actions,
+// opening unapproved URLs or requesting linked documents in offline mode.
+fn inline(block: &Value, prefix: String) -> gpui::StyledText {
+    let mut text = prefix;
+    let mut styles = Vec::new();
+    for run in rows(&block["runs"]).iter().take(1024) {
+        let start = text.len();
+        text.push_str(run["text"].as_str().unwrap_or_default());
+        if text.len() == start {
+            continue;
+        }
+        let marked = run["link"] == true || run["uuid"].is_string() || run["href"].is_string();
+        styles.push((
+            start..text.len(),
+            gpui::HighlightStyle {
+                font_weight: (run["bold"] == true || block["header"] == true)
+                    .then_some(FontWeight::BOLD),
+                font_style: (run["italic"] == true).then_some(gpui::FontStyle::Italic),
+                color: marked.then(|| rgb(GOLD).into()),
+                background_color: (run["code"] == true).then(|| rgb(RULE).into()),
+                underline: (run["underline"] == true).then_some(gpui::UnderlineStyle {
+                    thickness: px(1.),
+                    ..Default::default()
+                }),
+                strikethrough: (run["strike"] == true).then_some(gpui::StrikethroughStyle {
+                    thickness: px(1.),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        ));
+    }
+    gpui::StyledText::new(text).with_highlights(styles)
+}
+
+impl World {
+    fn details(&self, cx: &Context<Reader>) -> Div {
+        let mut body = stack();
+        for detail in rows(&self.doc["details"]).iter().take(24) {
+            let (Some(label), Some(value)) = (detail["label"].as_str(), detail["value"].as_str())
+            else {
+                continue;
+            };
+            body = body.child(
+                row()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(GOLD))
+                            .child(label.to_owned()),
+                    )
+                    .child(value.to_owned()),
+            );
+        }
+        let blocks = rows(&self.doc["blocks"]);
+        if blocks.is_empty() {
+            return body.child(self.doc["text"].as_str().unwrap_or_default().to_owned());
+        }
+        const PAGE_SIZE: usize = 18;
+        let mut lines = blocks
+            .iter()
+            .enumerate()
+            .flat_map(|(i, b)| {
+                let count = if b["kind"] == "table" {
+                    rows(&b["rows"]).len()
+                } else {
+                    1
+                };
+                (0..count).map(move |n| (i, b, n))
+            })
+            .skip(self.detail_offset);
+        for (i, b, n) in lines.by_ref().take(PAGE_SIZE) {
+            let kind = b["kind"].as_str().unwrap_or_default();
+            let level = b["level"].as_u64().unwrap_or_default().min(6) as f32;
+            let element = match kind {
+                "rule" => div().h(px(1.)).bg(rgb(RULE)),
+                "table" => div().child(
+                    div()
+                        .id(("foundry-table", i * 256 + n))
+                        .overflow_x_scroll()
+                        .flex()
+                        .children(rows(&b["rows"][n]).iter().take(24).map(|cell| {
+                            div()
+                                .w(px(132.))
+                                .flex_none()
+                                .p_2()
+                                .border_1()
+                                .border_color(rgb(RULE))
+                                .child(inline(cell, String::new()))
+                        })),
+                ),
+                "heading" => div()
+                    .font_family("Noto Serif")
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px((24. - level).max(17.)))
+                    .child(inline(b, String::new())),
+                "quote" => div()
+                    .border_l_2()
+                    .border_color(rgb(GOLD))
+                    .pl_2()
+                    .italic()
+                    .child(inline(b, String::new())),
+                "bullet" | "number" => div().pl(px(level * 8.)).child(inline(
+                    b,
+                    if kind == "bullet" {
+                        "•  ".into()
+                    } else {
+                        format!("{}.  ", b["number"])
+                    },
+                )),
+                _ => div().child(inline(b, String::new())),
+            };
+            body = body.child(element);
+        }
+        body.child(
+            row()
+                .when(self.detail_offset > 0, |v| {
+                    v.child(action("doc-earlier", "Earlier", false, cx, |r| {
+                        r.knowledge.world.detail_offset =
+                            r.knowledge.world.detail_offset.saturating_sub(PAGE_SIZE)
+                    }))
+                })
+                .when(lines.next().is_some(), |v| {
+                    v.child(action("doc-more", "Read more", false, cx, |r| {
+                        r.knowledge.world.detail_offset += PAGE_SIZE
+                    }))
+                }),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn delta_only_updates_current_world_rows() {
+        let mut world = World {
+            list: json!({"seq":3,"docs":[{"uuid":"Item.A"}]}),
+            ..Default::default()
+        };
+        let mut change = json!({"base":3,"seq":4,"remove":["Item.A"],"upsert":[{"uuid":"Item.B"}]});
+        assert!(world.apply_delta(&change));
+        assert_eq!(world.docs(), rows(&change["upsert"]));
+        assert!(!world.apply_delta(&change));
+        change["base"] = json!(4);
+        change["seq"] = json!(5);
+        change["upsert"][0]["uuid"] = json!("Compendium.world.tools.Item.B");
+        assert!(!world.apply_delta(&change));
+    }
+
+    #[test]
+    fn invalidation_discards_pending_detail_and_confirmation() {
+        let mut w = World {
+            busy: true,
+            import: Some("copy".into()),
+            list: json!({"gm":true}),
+            doc: json!({"uuid":"JournalEntry.x"}),
+            confirm: Some("save"),
+            ..Default::default()
+        };
+        w.receive(json!({"op":"invalidate"}));
+        assert!(w.import.is_none());
+        assert_eq!(w.revoked.as_deref(), Some("copy"));
+        assert!(w.list.is_null() && w.doc.is_null() && w.refresh && w.confirm.is_none());
+        w.receive(json!({"op":"read","doc":{"uuid":"JournalEntry.x"}}));
+        assert!(w.doc.is_null());
+    }
+
+    #[test]
+    fn read_requires_current_permissions_and_journal_revision() {
+        let row = json!({"uuid":"JournalEntry.x","access":"owner","kind":"journal","revision":"one","name":"Example"});
+        let w = World {
+            list: json!({"docs":[row]}),
+            ..Default::default()
+        };
+        let mut doc = row;
+        doc["text"] = json!("Body");
+        assert!(w.matches(&doc));
+        doc["access"] = json!("observer");
+        assert!(!w.matches(&doc));
+        doc["access"] = json!("owner");
+        doc["revision"] = json!("two");
+        assert!(!w.matches(&doc));
+    }
+
+    #[test]
+    fn stale_grant_loses_pending_copy_even_before_next_poll() {
+        let mut w = World {
+            import: Some("copy".into()),
+            ..Default::default()
+        };
+        w.disconnect("Closed");
+        assert!(w.import.is_none());
+        assert_eq!(w.revoked.as_deref(), Some("copy"));
+    }
+}

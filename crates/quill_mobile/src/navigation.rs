@@ -197,6 +197,30 @@ impl Reader {
                             .when(catalog.is_some(), |panel| {
                                 panel.child(button(Page::Campaigns))
                             })
+                            .child(button(Page::Knowledge))
+                            .when(
+                                self.campaign.is_some() && !self.knowledge_dirty(),
+                                |panel| {
+                                    panel.child(Self::button(
+                                        "phone-journal",
+                                        "On this phone",
+                                        false,
+                                        cx,
+                                        |r| {
+                                            if let Some(c) = &r.client {
+                                                c.close_session();
+                                                if r.remote {
+                                                    c.watch_materials(None);
+                                                }
+                                            }
+                                            r.campaign = None;
+                                            r.selected = None;
+                                            r.reference = None;
+                                            r.goto(Page::Knowledge);
+                                        },
+                                    ))
+                                },
+                            )
                             .when_some(self.campaign_name(), |panel, name| {
                                 panel
                                     .child(label(name.clone()).pt_2().pb_1())
@@ -250,7 +274,10 @@ impl Reader {
                 .child(
                     card()
                         .child(workspace.name.clone())
-                        .child(label(format!("{} · Read only on Android", workspace.role)))
+                        .child(label(format!(
+                            "{} · Transcripts are read only",
+                            workspace.role
+                        )))
                         .child(label(format!(
                             "{} sessions saved on this phone",
                             state.cached.len()
@@ -397,6 +424,7 @@ impl Reader {
                 .child(Self::button("code", "Enter pairing code", false, cx, |s| s.invite(false)))
                 .child(label("Only pair with a desktop you trust. Opened sessions are saved for offline reading."))
                 .child(Self::button("switch-server","Connect to PWQ Server",false,cx,|s|s.goto(Page::Server)))
+                .child(Self::button("phone-knowledge","Open Knowledge on this phone",false,cx,|s|s.goto(Page::Knowledge)))
                 .child(label("NEARBY DESKTOPS").pt_2().text_color(rgb(GOLD)))
                 .when(state.nearby.is_empty(), |d| d.child(label("Searching on this network…")))
                 .children(state.nearby.iter().map(|host| card().child(host.clone())))

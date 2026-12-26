@@ -10,6 +10,9 @@ use jni::{
 };
 use std::sync::{Mutex, Weak};
 
+mod input;
+pub(super) use input::{edit, export_markdown, import_markdown, pick_cover, take_input, token};
+
 static SERVER: Mutex<Weak<Client>> = Mutex::new(Weak::new());
 static MOBILE: Mutex<Weak<Client>> = Mutex::new(Weak::new());
 
@@ -200,7 +203,11 @@ pub(super) fn server_login() -> bool {
     .is_ok()
 }
 
-type Clients = (Option<Arc<Client>>, Option<Arc<Client>>);
+type Clients = (
+    Option<Arc<Client>>,
+    Option<Arc<Client>>,
+    Option<quill_sync::JournalStore>,
+);
 fn start(app: &android_activity::AndroidApp) -> Option<Clients> {
     let directory = app.internal_data_path()?.join("reader");
     let key = bridge::with_env(|env| {
@@ -227,7 +234,11 @@ fn start(app: &android_activity::AndroidApp) -> Option<Clients> {
         result.map(|_| ()).map_err(|e| e.to_string())
     })
     .ok()?;
-    Some((client, server))
+    Some((
+        client,
+        server,
+        quill_sync::JournalStore::open(&directory, &key).ok(),
+    ))
 }
 
 pub(super) fn invitation(scan: bool) -> bool {
@@ -284,7 +295,7 @@ fn android_main(app: android_activity::AndroidApp) {
     let Some(platform) = bridge::shared_platform() else {
         return;
     };
-    let (client, server) = start(&app).unwrap_or_default();
+    let (client, server, journal) = start(&app).unwrap_or_default();
     let prefs = settings();
     gpui::Application::with_platform(platform.into_rc()).run(move |cx| {
         gpui_mobile::set_system_chrome_with_navigation_bar_style(
@@ -299,6 +310,7 @@ fn android_main(app: android_activity::AndroidApp) {
             cx.new(move |cx| {
                 let mut reader = Reader::start(client, prefs, cx);
                 reader.alternate = server;
+                reader.journal_store = journal;
                 if !reader.state.paired
                     && reader.alternate.as_ref().is_some_and(|c| c.state().paired)
                 {
@@ -315,5 +327,63 @@ fn android_main(app: android_activity::AndroidApp) {
         })
         .detach();
         cx.activate(true);
+    });
+}
+
+// Android has the correct emoji font for this OS. Cache only the fixed palette.
+pub(super) fn emoji(index: usize) -> Option<Arc<gpui::Image>> {
+    static ICONS: [std::sync::OnceLock<Option<Arc<gpui::Image>>>; quill_sync::REACTIONS.len()] =
+        [const { std::sync::OnceLock::new() }; quill_sync::REACTIONS.len()];
+    ICONS
+        .get(index)?
+        .get_or_init(|| {
+            bridge::with_env(|env| {
+                let activity = bridge::activity(env)?;
+                let value = env
+                    .new_string(quill_sync::REACTIONS[index])
+                    .map_err(|e| e.to_string())?;
+                let png = env
+                    .call_method(
+                        &activity,
+                        jni_str!("emojiIcon"),
+                        jni_sig!("(Ljava/lang/String;)[B"),
+                        &[JValue::Object(&value)],
+                    )
+                    .and_then(|v| v.l())
+                    .and_then(|v| JByteArray::cast_local(env, v))
+                    .and_then(|v| env.convert_byte_array(v));
+                env.exception_clear();
+                png.map_err(|e| e.to_string())
+            })
+            .ok()
+            .filter(|v| !v.is_empty())
+            .map(|v| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, v)))
+        })
+        .as_ref()
+        .map(Arc::clone)
+}
+
+static BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// SAFETY: This matches the static no-argument nativeBack method. Neither JNI
+// reference leaves its frame. The GPUI thread consumes the flag on its next tick.
+#[expect(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeBack<'a>(
+    _: EnvUnowned<'a>,
+    _: JClass<'a>,
+) {
+    BACK.store(true, std::sync::atomic::Ordering::Release);
+}
+
+pub(super) fn take_back() -> bool {
+    BACK.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
+pub(super) fn background() {
+    let _ = bridge::with_env(|env| {
+        let activity = bridge::activity(env)?;
+        let result = env.call_method(&activity, jni_str!("leaveReader"), jni_sig!("()V"), &[]);
+        env.exception_clear();
+        result.map(|_| ()).map_err(|e| e.to_string())
     });
 }

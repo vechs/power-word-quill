@@ -86,57 +86,60 @@ impl Reader {
                 ));
         };
         let selected = |s: &&Session| Some(&s.campaign_id) == self.campaign.as_ref();
-        body.child(label(self.campaign_name().cloned().unwrap_or_default()).text_color(rgb(GOLD)))
-            .when(!catalog.sessions.iter().any(|s| selected(&s)), |body| {
-                body.child(label("No sessions to read yet."))
-            })
-            .children(
-                catalog
-                    .sessions
-                    .iter()
-                    .filter(selected)
-                    .enumerate()
-                    .map(|(i, session)| {
-                        let saved = self.state.cached.contains(&session.id);
-                        let online = self.state.status == Status::Connected;
-                        let id = session.id.clone();
-                        let status = if self.opening.as_ref() == Some(&id) {
-                            "Opening…"
-                        } else if !online && !saved {
-                            "Connect to download"
-                        } else if session.live && online {
-                            "●  Live transcript"
-                        } else if saved {
-                            "Saved offline"
-                        } else {
-                            "Open session"
-                        };
-                        div()
-                            .id(("session", i))
-                            .role(Role::Button)
-                            .aria_label(format!("{}. {status}", session.name))
-                            .child(card().child(session.name.clone()).child(
-                                label(status).text_color(rgb(if session.live && online {
-                                    MINT
-                                } else {
-                                    MUTED
-                                })),
-                            ))
-                            .when(online || saved, |button| {
-                                button.on_click(cx.listener(move |reader, _, _, cx| {
-                                    if let Some(client) = &reader.client {
-                                        if reader.state.session.as_ref() == Some(&id) {
-                                            reader.goto(Page::Transcript);
-                                        } else {
-                                            client.open(&id);
-                                            reader.opening = Some(id.clone());
-                                        }
-                                        cx.notify();
+        body.child(Self::button("knowledge", "Knowledge", false, cx, |s| {
+            s.goto(Page::Knowledge)
+        }))
+        .child(label(self.campaign_name().cloned().unwrap_or_default()).text_color(rgb(GOLD)))
+        .when(!catalog.sessions.iter().any(|s| selected(&s)), |body| {
+            body.child(label("No sessions to read yet."))
+        })
+        .children(
+            catalog
+                .sessions
+                .iter()
+                .filter(selected)
+                .enumerate()
+                .map(|(i, session)| {
+                    let saved = self.state.cached.contains(&session.id);
+                    let online = self.state.status == Status::Connected;
+                    let id = session.id.clone();
+                    let status = if self.opening.as_ref() == Some(&id) {
+                        "Opening…"
+                    } else if !online && !saved {
+                        "Connect to download"
+                    } else if session.live && online {
+                        "●  Live transcript"
+                    } else if saved {
+                        "Saved offline"
+                    } else {
+                        "Open session"
+                    };
+                    div()
+                        .id(("session", i))
+                        .role(Role::Button)
+                        .aria_label(format!("{}. {status}", session.name))
+                        .child(card().child(session.name.clone()).child(
+                            label(status).text_color(rgb(if session.live && online {
+                                MINT
+                            } else {
+                                MUTED
+                            })),
+                        ))
+                        .when(online || saved, |button| {
+                            button.on_click(cx.listener(move |reader, _, _, cx| {
+                                if let Some(client) = &reader.client {
+                                    if reader.state.session.as_ref() == Some(&id) {
+                                        reader.goto(Page::Transcript);
+                                    } else {
+                                        client.open(&id);
+                                        reader.opening = Some(id.clone());
                                     }
-                                }))
-                            })
-                    }),
-            )
+                                    cx.notify();
+                                }
+                            }))
+                        })
+                }),
+        )
     }
 
     pub(super) fn references(&self, cx: &Context<Self>) -> Div {

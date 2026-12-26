@@ -1,0 +1,533 @@
+//! Campaign journal and Notebook in a single phone-sized reading column.
+use super::*;
+
+fn metadata(e: &Entry) -> Div {
+    let state = if e.shared { "Server" } else { "Private" };
+    let day = if e.date.is_empty() {
+        &e.created
+    } else {
+        &e.date
+    };
+    row()
+        .child(label(e.category.clone()).text_color(rgb(e.tint())))
+        .child(label(format!("· {state}")))
+        .when(!day.is_empty(), |v| v.child(label(format!("· {day}"))))
+        .when(e.category != "Notebook", |v| {
+            v.child(
+                label(e.status.clone()).text_color(rgb(if e.status == STATUSES[4] {
+                    MINT
+                } else {
+                    QUILL
+                })),
+            )
+        })
+}
+
+fn filtered_label(index: Option<usize>, options: &[&str], fallback: &'static str) -> String {
+    index
+        .and_then(|i| options.get(i))
+        .copied()
+        .unwrap_or(fallback)
+        .into()
+}
+
+fn clear_selection(r: &mut Reader) {
+    r.knowledge.selected = None;
+    r.knowledge.deleting = false;
+    r.knowledge.sharing = false;
+}
+
+impl Reader {
+    pub(super) fn journal(&self, cx: &Context<Self>) -> Div {
+        if let Some(entry) = self.selected_entry() {
+            if self.knowledge.sharing && !entry.shared {
+                return self.share_panel(entry, cx);
+            }
+            return self.journal_detail(entry, cx);
+        }
+        let k = &self.knowledge;
+        let mut entries = self.filtered();
+        let collection = k.collection.and_then(|i| CATEGORIES.get(i));
+        let status = k.status.and_then(|i| STATUSES.get(i));
+        let counts = CATEGORIES.map(|name| entries.iter().filter(|e| e.category == name).count());
+        let all = entries.len();
+        entries.retain(|e| {
+            collection.is_none_or(|c| e.category == *c) && status.is_none_or(|s| e.status == *s)
+        });
+        let mut body = stack().child(
+            row()
+                .child(action(
+                    "journal-filters",
+                    if k.filters {
+                        "Hide filters"
+                    } else {
+                        "Collections"
+                    },
+                    k.filters,
+                    cx,
+                    |r| r.knowledge.filters = !r.knowledge.filters,
+                ))
+                .child(action("journal-note", "+ Note", false, cx, |r| {
+                    r.new_entry("Notebook", STATUSES[0])
+                })),
+        );
+        if k.filters {
+            let category = |idx: Option<usize>, count| {
+                let name = filtered_label(idx, &CATEGORIES, "All entries");
+                action(
+                    ("journal-collection", idx.unwrap_or(CATEGORIES.len())),
+                    format!("{name}  {count}"),
+                    k.collection == idx,
+                    cx,
+                    move |r| {
+                        r.knowledge.collection = idx;
+                        r.knowledge.offset = 0;
+                    },
+                )
+            };
+            let state = |idx: Option<usize>| {
+                action(
+                    ("journal-status", idx.unwrap_or(STATUSES.len())),
+                    filtered_label(idx, &STATUSES, "All"),
+                    k.status == idx,
+                    cx,
+                    move |r| {
+                        r.knowledge.status = idx;
+                        r.knowledge.offset = 0;
+                    },
+                )
+            };
+            body = body
+                .child(
+                    row().child(category(None, all)).children(
+                        counts
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, n)| category(Some(i), n)),
+                    ),
+                )
+                .child(label("Status"))
+                .child(
+                    row()
+                        .child(state(None))
+                        .children((0..STATUSES.len()).map(|i| state(Some(i)))),
+                );
+        }
+        let summary = format!(
+            "{}  ·  {}  ·  {}",
+            filtered_label(k.collection, &CATEGORIES, "All entries"),
+            filtered_label(k.status, &STATUSES, "All statuses"),
+            entries.len()
+        );
+        body = body.child(label(summary));
+        if self.campaign.is_some() {
+            let mut tools = row();
+            for p in [
+                Page::References,
+                Page::Actors,
+                Page::Highlights,
+                Page::Transcript,
+            ] {
+                if !p.needs_session() || self.session().is_some() {
+                    tools = tools.child(action(
+                        ("journal-tools", p as usize),
+                        p.title(),
+                        false,
+                        cx,
+                        move |r| r.goto(p),
+                    ));
+                }
+            }
+            body = body.child(label("Session tools")).child(tools);
+        }
+        if entries.is_empty() {
+            return body.child(
+                card()
+                    .child(if k.entries.is_empty() {
+                        "Start a journal entry or note. A transcript is optional."
+                    } else {
+                        "No matching entries. Try clearing the search or filters."
+                    })
+                    .when(k.collection.is_some() || k.status.is_some(), |v| {
+                        v.child(action(
+                            "clear-collection",
+                            "Clear filters",
+                            false,
+                            cx,
+                            |r| {
+                                r.knowledge.collection = None;
+                                r.knowledge.status = None;
+                                r.knowledge.offset = 0;
+                            },
+                        ))
+                    }),
+            );
+        }
+        const SIZE: usize = 12;
+        let page = (k.offset / SIZE).min((entries.len() - 1) / SIZE);
+        body.children(page_controls(
+            page,
+            entries.len().div_ceil(SIZE),
+            cx,
+            |k, i| k.offset = i * SIZE,
+        ))
+        .children(
+            entries
+                .iter()
+                .skip(page * SIZE)
+                .take(SIZE)
+                .enumerate()
+                .map(|(i, e)| {
+                    let id = e.id.clone();
+                    card()
+                        .id(("journal-reader", i))
+                        .role(Role::Button)
+                        .aria_label(e.title.clone())
+                        .children(self.cover(e, 94.))
+                        .child(metadata(e))
+                        .child(title(e.title.clone()).text_size(px(19.)).line_clamp(2))
+                        .child(label(e.preview()).line_clamp(3))
+                        .on_click(cx.listener(move |r, _, _, cx| {
+                            r.read_entry(id.clone());
+                            cx.notify();
+                        }))
+                }),
+        )
+    }
+
+    fn journal_detail(&self, entry: &Entry, cx: &Context<Self>) -> Div {
+        let k = &self.knowledge;
+        let server = &self.state.shared;
+        let same_campaign = self.remote && self.campaign.as_ref() == Some(&server.campaign);
+        let mut toolbar = row()
+            .child(action(
+                "journal-close",
+                "‹ Entries",
+                false,
+                cx,
+                clear_selection,
+            ))
+            .when(!entry.shared, |v| {
+                v.child(action("journal-edit", "Edit", false, cx, |r| {
+                    r.knowledge.deleting = false;
+                    r.knowledge.source_query.clear();
+                    r.knowledge.source_offset = 0;
+                    r.knowledge.draft = r.selected_entry().filter(|e| !e.shared).cloned();
+                }))
+            })
+            .when(self.can_copy(entry), |v| {
+                v.child(action("journal-copy", "Copy", false, cx, |r| {
+                    r.set_tab(Tab::Transfer)
+                }))
+            });
+        if !entry.shared && same_campaign && server.writable {
+            toolbar = toolbar.child(action("journal-share", "Share", true, cx, |r| {
+                r.knowledge.sharing = true;
+                r.knowledge.deleting = false;
+                r.knowledge.audience = 0;
+                r.knowledge.recipients.clear();
+            }));
+        }
+        let links = k
+            .entries
+            .iter()
+            .filter(|e| {
+                !entry.shared && !e.shared && e.id != entry.id && entry.links.contains(&e.id)
+            })
+            .collect::<Vec<_>>();
+        let mut body = stack()
+            .child(toolbar)
+            .child(metadata(entry))
+            .child(title(entry.title.clone()).text_size(px(25.)))
+            .children(self.cover(entry, 150.))
+            .child(self.journal_text(entry, &links, cx));
+        if !entry.shared {
+            let incoming = k
+                .entries
+                .iter()
+                .filter(|e| !e.shared && e.id != entry.id && e.links.contains(&entry.id))
+                .collect::<Vec<_>>();
+            body = body.child(
+                row()
+                    .child(title("Connections").text_size(px(18.)).flex_1())
+                    .child(action("journal-graph", "Graph", false, cx, |r| {
+                        r.set_tab(Tab::Graph)
+                    })),
+            );
+            if links.is_empty() && incoming.is_empty() && entry.sources.is_empty() {
+                body = body.child(label("Edit this entry to link a source."));
+            }
+            for (caption, items) in [("Links to", links), ("Linked from", incoming)] {
+                if !items.is_empty() {
+                    body = body.child(label(caption)).child(row().children(
+                        items.into_iter().enumerate().map(|(i, other)| {
+                            let key = other.id.clone();
+                            action((caption, i), other.title.clone(), false, cx, move |r| {
+                                r.read_entry(key.clone())
+                            })
+                        }),
+                    ));
+                }
+            }
+        }
+        if !entry.sources.is_empty() {
+            body = body.child(label("Sources"));
+            for (i, source) in entry.sources.iter().enumerate() {
+                if source.session.is_empty() && !source.key.starts_with("ref:") {
+                    body = body.child(label(source.label.clone()));
+                    continue;
+                }
+                let s = source.clone();
+                body = body.child(action(
+                    ("journal-source", i),
+                    source.label.clone(),
+                    false,
+                    cx,
+                    move |r| r.follow_source(s.clone()),
+                ));
+            }
+        }
+        body = body.child(self.discussion(entry, cx));
+        if entry.shared {
+            return body;
+        }
+        if k.deleting {
+            let key = entry.id.clone();
+            let cancel = action("journal-cancel", "Cancel", false, cx, |r| {
+                r.knowledge.deleting = false
+            });
+            let remove = action("journal-remove", "Delete entry", true, cx, move |r| {
+                if r.knowledge.deleting
+                    && r.selected_entry().is_some_and(|e| !e.shared && e.id == key)
+                    && r.save_entries(without_entry(&r.knowledge.entries, &key))
+                {
+                    clear_selection(r);
+                    r.knowledge.pages = Pages::default();
+                }
+            });
+            body.child(card()
+                .child("Delete this private entry, its discussion and links to it? Server copies will remain.")
+                .child(row().child(cancel).child(remove)))
+        } else {
+            body.child(action("journal-delete", "Delete…", false, cx, |r| {
+                r.knowledge.deleting = true
+            }))
+        }
+    }
+}
+
+// A private deletion cannot withdraw server content, even if an ID matches.
+fn without_entry(entries: &[Entry], id: &str) -> Vec<Entry> {
+    entries
+        .iter()
+        .filter(|e| e.shared || e.id != id)
+        .cloned()
+        .map(|mut e| {
+            if !e.shared {
+                e.links.retain(|key| key != id);
+            }
+            e
+        })
+        .collect()
+}
+
+fn page_controls(
+    page: usize,
+    count: usize,
+    cx: &Context<Reader>,
+    go: fn(&mut Knowledge, usize),
+) -> Option<Div> {
+    (count > 1).then(|| {
+        row()
+            .justify_center()
+            .when(page > 0, |v| {
+                v.child(action("journal-prev", "Previous", false, cx, move |r| {
+                    go(&mut r.knowledge, page - 1)
+                }))
+            })
+            .child(label(format!("{} / {}", page + 1, count)))
+            .when(page + 1 < count, |v| {
+                v.child(action("journal-next", "Next", false, cx, move |r| {
+                    go(&mut r.knowledge, page + 1)
+                }))
+            })
+    })
+}
+
+// Bound each render even for a large import consisting of a single paragraph.
+// Break between lines when practical and always at a UTF-8 boundary.
+fn sections(mut text: &str) -> Vec<&str> {
+    const LIMIT: usize = 10_000;
+    let mut pages = Vec::new();
+    while !text.is_empty() {
+        let prefix = &text[..text.floor_char_boundary(LIMIT)];
+        let end = prefix
+            .match_indices('\n')
+            .nth(59)
+            .map(|(i, _)| i + 1)
+            .or_else(|| {
+                (prefix.len() < text.len())
+                    .then(|| prefix.rfind('\n'))
+                    .flatten()
+                    .map(|n| n + 1)
+            })
+            .unwrap_or(prefix.len());
+        pages.push(&text[..end]);
+        text = &text[end..];
+    }
+    pages
+}
+
+impl Reader {
+    fn journal_text(&self, entry: &Entry, links: &[&Entry], cx: &Context<Self>) -> Div {
+        let pages = sections(&entry.text);
+        let page = self.knowledge.body_page.min(pages.len().saturating_sub(1));
+        let mut targets = links
+            .iter()
+            .map(|e| (e.title.as_str(), e.id.as_str()))
+            .collect::<Vec<_>>();
+        targets.sort_by_key(|e| std::cmp::Reverse(e.0.len()));
+        let mut body = stack()
+            .text_size(px(self.prefs.text_size()))
+            .line_height(px(self.prefs.text_size() * 1.48))
+            .children(page_controls(page, pages.len(), cx, |k, index| {
+                k.body_page = index
+            }));
+        let Some(section) = pages.get(page) else {
+            return body;
+        };
+        for (index, line) in section.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let (element, content) = if let Some(t) = line
+                .strip_prefix("# ")
+                .or_else(|| line.strip_prefix("## "))
+                .or_else(|| line.strip_prefix("### "))
+            {
+                let size = if line.starts_with("# ") {
+                    23.
+                } else if line.starts_with("## ") {
+                    20.
+                } else {
+                    18.
+                };
+                (
+                    div()
+                        .font_family("Noto Serif")
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(size))
+                        .line_height(px(size + 7.))
+                        .mt_2(),
+                    t,
+                )
+            } else if let Some(q) = line.strip_prefix("> ") {
+                (
+                    div()
+                        .bg(rgb(PANEL))
+                        .border_l_2()
+                        .border_color(rgb(GOLD))
+                        .italic()
+                        .p_2(),
+                    q,
+                )
+            } else if let Some(bullet) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* "))
+            {
+                (div().flex().pl_2().child("• "), bullet)
+            } else {
+                (div(), line)
+            };
+            if targets.is_empty() {
+                body = body.child(element.child(content.to_owned()));
+                continue;
+            }
+            let (plain, spans) = rules::inline_links(content, &targets);
+            if spans.is_empty() {
+                body = body.child(element.child(plain));
+                continue;
+            }
+            let styled =
+                gpui::StyledText::new(plain).with_highlights(spans.iter().map(|(range, _)| {
+                    (
+                        range.clone(),
+                        gpui::HighlightStyle {
+                            color: Some(rgb(GOLD).into()),
+                            font_weight: Some(FontWeight::SEMIBOLD),
+                            underline: Some(gpui::UnderlineStyle {
+                                thickness: px(1.),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )
+                }));
+            let ranges = spans.iter().map(|(range, _)| range.clone()).collect();
+            let ids: Vec<_> = spans.into_iter().map(|(_, id)| id.to_owned()).collect();
+            let interactive = gpui::InteractiveText::new(("journal-text", index), styled).on_click(
+                ranges,
+                cx.processor(move |r, i: usize, _, cx| {
+                    if let Some(id) = ids.get(i) {
+                        r.read_entry(id.clone());
+                        cx.notify();
+                    }
+                }),
+            );
+            body = body.child(element.child(interactive));
+        }
+        body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_removal_cleans_only_private_backlinks() {
+        let target = Entry {
+            id: "one".into(),
+            ..Default::default()
+        };
+        let other = Entry {
+            id: "two".into(),
+            links: vec!["one".into(), "third".into()],
+            ..Default::default()
+        };
+        let shared = Entry {
+            shared: true,
+            ..other.clone()
+        };
+        let after = without_entry(&[target, other, shared], "one");
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[0].links, ["third"]);
+        assert_eq!(after[1].links, ["one", "third"]);
+    }
+
+    #[test]
+    fn journal_sections_preserve_long_multibyte_lines() {
+        let long = format!("{}{}", "Map\r\n".repeat(64), "🌍日".repeat(13000));
+        let parts = sections(&long);
+        assert_eq!(parts.concat(), long);
+        assert!(
+            parts
+                .iter()
+                .all(|p| p.len() <= 10_000 && p.lines().count() <= 60)
+        );
+    }
+
+    #[test]
+    fn wiki_links_preserve_unicode_aliases_and_reject_ambiguous_names() {
+        use rules::inline_links;
+        let island = ("Île", "island");
+        let other = ("Île", "other");
+        let (text, links) = inline_links("See [[Île|島]] and Île, [[missing]]", &[island]);
+        assert_eq!(text, "See 島 and Île, [[missing]]");
+        let visible: Vec<_> = links
+            .iter()
+            .map(|(r, id)| (&text[r.clone()], *id))
+            .collect();
+        assert_eq!(visible, [("島", "island"), ("Île", "island")]);
+        assert!(inline_links("Île [[Île]]", &[island, other]).1.is_empty());
+        assert!(inline_links("Îles", &[island]).1.is_empty());
+    }
+}

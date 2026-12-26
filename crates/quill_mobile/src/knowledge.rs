@@ -1,0 +1,546 @@
+//! A campaign-scoped journal. Local drafts and links never join a network payload.
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use gpui::AnyElement;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+mod discussion;
+mod edit;
+mod foundry;
+mod journal;
+mod pages;
+mod transfer;
+mod world;
+use edit::Input;
+use pages::Pages;
+use transfer::Transfer;
+
+use quill_sync::knowledge::{self as rules, COLLECTIONS as CATEGORIES, ClaimStatus};
+const STATUSES: [&str; 5] = ClaimStatus::LABELS;
+const WIRE: [&str; 5] = ClaimStatus::WIRE;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Journal,
+    Board,
+    Graph,
+    Timeline,
+    Transfer,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Comment {
+    text: String,
+    reply: Option<usize>,
+    date: String,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Source {
+    key: String,
+    label: String,
+    date: String,
+    session: String,
+    line: String,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Entry {
+    id: String,
+    title: String,
+    text: String,
+    category: String,
+    status: String,
+    date: String,
+    created: String,
+    links: Vec<String>,
+    sources: Vec<Source>,
+    comments: Vec<Comment>,
+    reactions: Vec<String>,
+    png: String,
+    #[serde(skip)]
+    shared: bool,
+    #[serde(skip)]
+    version: u64,
+}
+impl Entry {
+    fn new(category: &str, status: &str) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            category: category.into(),
+            status: status.into(),
+            created: today(),
+            ..Default::default()
+        }
+    }
+    fn preview(&self) -> String {
+        rules::preview_text(&self.text, 150)
+    }
+    fn tint(&self) -> u32 {
+        rules::collection_tint(rules::collection_index(&self.category))
+    }
+    fn server(item: &quill_sync::SharedMaterial, campaign: &str) -> Self {
+        let category = if item.kind != "knowledge" {
+            "Notebook"
+        } else if CATEGORIES.contains(&item.category.as_str()) {
+            &item.category
+        } else {
+            "Lore"
+        };
+        let mut entry = Self {
+            id: format!("shared:{}", item.id),
+            version: item.version,
+            shared: true,
+            title: item.title.clone(),
+            text: item.text.clone(),
+            category: category.into(),
+            status: STATUSES[WIRE
+                .iter()
+                .position(|v| *v == item.status)
+                .unwrap_or_default()]
+            .into(),
+            ..Default::default()
+        };
+        if let (Some(session), Some(line)) = (&item.session, &item.line) {
+            let session = format!("{campaign}/{session}");
+            entry.sources.push(Source {
+                key: format!("{session}/{line}"),
+                label: format!("Transcript · {}", item.time.as_deref().unwrap_or_default()),
+                session,
+                line: line.clone(),
+                ..Default::default()
+            });
+        }
+        entry
+    }
+}
+fn today() -> String {
+    time::OffsetDateTime::now_utc().date().to_string()
+}
+
+#[derive(Default)]
+pub(super) struct Knowledge {
+    scope: String,
+    entries: Vec<Entry>,
+    selected: Option<String>,
+    query: String,
+    tab: Tab,
+    pages: Pages,
+    draft: Option<Entry>,
+    picking: bool,
+    source_query: String,
+    source_offset: usize,
+    collection: Option<usize>,
+    status: Option<usize>,
+    filters: bool,
+    body_page: usize,
+    comment_after: usize,
+    notice: String,
+    failed: bool,
+    offset: usize,
+    deleting: bool,
+    sharing: bool,
+    audience: usize,
+    recipients: Vec<String>,
+    input: Option<(u64, Input)>,
+    transfer: Transfer,
+    world: world::World,
+    covers: std::cell::RefCell<std::collections::HashMap<String, Arc<gpui::Image>>>,
+    pending_line: Option<(String, String)>,
+}
+
+fn stack() -> Div {
+    div().flex().flex_col().gap_2().flex_none().min_w_0()
+}
+fn row() -> Div {
+    div().flex().flex_wrap().items_center().gap_1()
+}
+fn action(
+    id: impl Into<gpui::ElementId>,
+    text: impl Into<String>,
+    active: bool,
+    cx: &Context<Reader>,
+    f: impl Fn(&mut Reader) + 'static,
+) -> gpui::Stateful<Div> {
+    let text = text.into();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(text.clone())
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_h(px(48.))
+        .rounded_lg()
+        .px_2()
+        .text_size(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .bg(rgb(if active { GOLD } else { RULE }))
+        .text_color(rgb(if active { PAGE } else { INK }))
+        .child(text)
+        .on_click(cx.listener(move |r, _, _, cx| {
+            f(r);
+            cx.notify();
+        }))
+}
+
+impl Reader {
+    fn scope(&self) -> String {
+        let Some(c) = self.campaign.as_deref() else {
+            return "personal".into();
+        };
+        let (mode, id) = if self.remote {
+            ("server", &self.state.account_id)
+        } else {
+            ("desktop", &self.state.desktop_id)
+        };
+        if id.is_empty() || !self.state.paired {
+            return String::new();
+        }
+        format!("{mode}/{id}/{c}")
+    }
+    pub(super) fn knowledge_dirty(&self) -> bool {
+        self.knowledge.draft.is_some() && self.knowledge.scope == self.scope()
+    }
+    pub(super) fn knowledge_navigation(&mut self, page: Page) {
+        if self.page == Page::Knowledge && page != Page::Knowledge {
+            self.knowledge.input = None;
+            self.knowledge.world = Default::default();
+            self.knowledge.pending_line = None;
+            self.knowledge.transfer = Transfer::default();
+            if self.remote
+                && let Some(c) = &self.client
+            {
+                c.watch_materials(None);
+            }
+            self.knowledge.entries.retain(|e| !e.shared);
+        }
+        if self.knowledge.scope != self.scope() {
+            self.knowledge = Default::default();
+        }
+        if page != Page::Knowledge {
+            return;
+        }
+        if self.knowledge.scope.is_empty() || self.knowledge.failed {
+            let scope = self.scope();
+            let mut k = Knowledge {
+                scope,
+                ..Default::default()
+            };
+            match self
+                .journal_store
+                .as_ref()
+                .filter(|_| !k.scope.is_empty())
+                .and_then(|s| s.load::<Vec<Entry>>(&k.scope).ok())
+            {
+                Some(entries) => k.entries = entries.unwrap_or_default(),
+                None => k.failed = true,
+            }
+            self.knowledge = k;
+        }
+        if self.remote
+            && let Some(c) = &self.client
+        {
+            c.watch_materials(self.campaign.as_deref());
+        }
+    }
+    pub(super) fn update_knowledge(&mut self, old: &ClientState) {
+        if self.knowledge.scope.is_empty() {
+            return;
+        }
+        if self.knowledge.scope != self.scope() {
+            self.knowledge = Default::default();
+            if self.page == Page::Knowledge {
+                self.goto(Page::Campaigns);
+            }
+            return;
+        }
+        if self.page == Page::Knowledge
+            && self.remote
+            && !Arc::ptr_eq(&old.shared, &self.state.shared)
+        {
+            let s = &self.state.shared;
+            let k = &mut self.knowledge;
+            k.entries.retain(|e| !e.shared);
+            if self.campaign.as_ref() == Some(&s.campaign) {
+                k.entries
+                    .extend(s.items.iter().map(|v| Entry::server(v, &s.campaign)));
+            }
+            if k.selected
+                .as_ref()
+                .is_some_and(|id| !k.entries.iter().any(|e| &e.id == id))
+            {
+                k.selected = None;
+                k.sharing = false;
+            }
+        }
+        if let Some((sid, line)) = &self.knowledge.pending_line
+            && !self.state.loading
+            && self.state.session.as_ref() == Some(sid)
+        {
+            let index = self.state.lines.iter().position(|l| &l.id == line);
+            self.knowledge.pending_line = None;
+            if let Some(i) = index {
+                self.reveal(i)
+            } else {
+                self.knowledge.notice = "This source is no longer available.".into()
+            }
+        }
+    }
+    pub(super) fn poll_knowledge(&mut self) -> bool {
+        let mut dirty = false;
+        #[cfg(target_os = "android")]
+        let input = {
+            if android::take_back() {
+                if !self.back() {
+                    android::background();
+                }
+                dirty = true;
+            }
+            android::take_input()
+        };
+        #[cfg(not(target_os = "android"))]
+        let input: Option<(u64, _)> = None;
+        if let Some((token, result)) = input
+            && self
+                .knowledge
+                .input
+                .as_ref()
+                .is_some_and(|(expected, _)| *expected == token)
+            && let Some((_, op)) = self.knowledge.input.take()
+        {
+            match result {
+                Ok((s, b)) => self.accept_input(op, s, b),
+                Err(reason) => self.knowledge.notice = reason,
+            }
+            dirty = true;
+        }
+        if self.page == Page::Knowledge {
+            dirty |= self.poll_world();
+        }
+        dirty
+    }
+    pub(super) fn knowledge_back(&mut self) -> bool {
+        let k = &mut self.knowledge;
+        if k.picking {
+            k.picking = false
+        } else if k.deleting || k.sharing {
+            k.deleting = false;
+            k.sharing = false
+        } else if k.draft.is_some() {
+            k.notice = "Save your changes or choose Discard.".into();
+        } else if k.tab != Tab::Journal {
+            self.set_tab(Tab::Journal);
+        } else if k.selected.take().is_none() {
+            return false;
+        }
+        true
+    }
+    fn save_entries(&mut self, items: Vec<Entry>) -> bool {
+        if self.scope() != self.knowledge.scope {
+            return false;
+        }
+        let k = &mut self.knowledge;
+        if k.failed
+            || k.scope.is_empty()
+            || self.journal_store.as_ref().is_none_or(|s| {
+                s.save(
+                    &k.scope,
+                    &items.iter().filter(|e| !e.shared).collect::<Vec<_>>(),
+                )
+                .is_err()
+            })
+        {
+            k.notice = "Could not save. Check available storage and retry.".into();
+            return false;
+        }
+        k.entries = items;
+        k.covers.borrow_mut().clear();
+        k.notice.clear();
+        true
+    }
+    fn filtered(&self) -> Vec<&Entry> {
+        let q = self.knowledge.query.trim().to_lowercase();
+        self.knowledge
+            .entries
+            .iter()
+            .filter(|e| {
+                q.is_empty()
+                    || [&e.title, &e.text, &e.category, &e.status]
+                        .iter()
+                        .any(|v| v.to_lowercase().contains(&q))
+                    || e.sources
+                        .iter()
+                        .any(|s| s.label.to_lowercase().contains(&q))
+            })
+            .collect()
+    }
+    fn selected_entry(&self) -> Option<&Entry> {
+        self.knowledge
+            .entries
+            .iter()
+            .find(|e| Some(&e.id) == self.knowledge.selected.as_ref())
+    }
+    fn read_entry(&mut self, id: String) {
+        self.knowledge.body_page = 0;
+        self.knowledge.comment_after = 0;
+        self.knowledge.tab = Tab::Journal;
+        self.knowledge.selected = Some(id);
+        self.knowledge.notice.clear();
+        self.knowledge.deleting = false;
+        self.knowledge.sharing = false;
+        if let Some(e) = self.selected_entry()
+            && e.shared
+            && let Some(c) = &self.client
+        {
+            c.discussion(e.id.trim_start_matches("shared:"), e.version, 0);
+        }
+    }
+    fn cover(&self, e: &Entry, height: f32) -> Option<AnyElement> {
+        if e.png.is_empty() {
+            return None;
+        }
+        let mut cache = self.knowledge.covers.borrow_mut();
+        if cache.len() >= 32 && !cache.contains_key(&e.id) {
+            cache.clear();
+        }
+        if !cache.contains_key(&e.id) {
+            let bytes = STANDARD.decode(&e.png).ok()?;
+            cache.insert(
+                e.id.clone(),
+                Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)),
+            );
+        }
+        Some(
+            gpui::img(Arc::clone(cache.get(&e.id)?))
+                .w_full()
+                .h(px(height))
+                .object_fit(gpui::ObjectFit::Cover)
+                .rounded_lg()
+                .into_any_element(),
+        )
+    }
+    fn set_tab(&mut self, t: Tab) {
+        let k = &mut self.knowledge;
+        if k.tab == Tab::Transfer && t != Tab::Transfer {
+            k.world = Default::default();
+            k.transfer = Transfer::default();
+        }
+        k.tab = t;
+        k.notice.clear();
+        k.sharing = false;
+        k.deleting = false;
+        if t == Tab::Graph {
+            k.pages.center(k.selected.clone());
+        }
+        if t == Tab::Transfer {
+            self.knowledge.transfer = Transfer::from_entry(self.selected_entry());
+        }
+    }
+    pub(super) fn knowledge_panel(&self, cx: &Context<Self>) -> Div {
+        let k = &self.knowledge;
+        if k.failed {
+            return card().child("Journal unavailable. Unlock the phone and reopen Knowledge.");
+        }
+        let editing = k.draft.is_some();
+        let tabs = [
+            (Tab::Journal, "Journal"),
+            (Tab::Board, "Board"),
+            (Tab::Graph, "Graph"),
+            (Tab::Timeline, "Timeline"),
+            (Tab::Transfer, "Transfer"),
+        ];
+        let top = stack()
+            .px_3()
+            .pt_2()
+            .child(
+                row()
+                    .child(title("Knowledge").flex_1())
+                    .when(!editing, |v| {
+                        v.child(action(
+                            "search-journal",
+                            "Search",
+                            !k.query.is_empty(),
+                            cx,
+                            |r| r.prompt(Input::Search),
+                        ))
+                        .child(action(
+                            "new-entry",
+                            "+ New entry",
+                            true,
+                            cx,
+                            |r| r.new_entry("Lore", "Unverified"),
+                        ))
+                    }),
+            )
+            .child(
+                label(
+                    self.campaign_name()
+                        .cloned()
+                        .unwrap_or_else(|| "On this phone".into()),
+                )
+                .truncate(),
+            )
+            .when(!editing, |v| {
+                v.child(
+                    row().children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
+                        action(("tab", i), name, k.tab == tab, cx, move |r| r.set_tab(tab))
+                            .into_any_element()
+                    })),
+                )
+                .when(!k.query.is_empty(), |v| {
+                    v.child(action(
+                        "clear-query",
+                        format!("×   {}", k.query),
+                        false,
+                        cx,
+                        |r| r.search_book(String::new()),
+                    ))
+                })
+            });
+        let panel = if editing {
+            self.entry_editor(cx)
+        } else {
+            match k.tab {
+                Tab::Journal => self.journal(cx),
+                Tab::Board => self.board(cx),
+                Tab::Graph => self.graph(cx),
+                Tab::Timeline => self.timeline(cx),
+                Tab::Transfer => self.transfer(cx),
+            }
+        };
+        let scroll: usize = if editing {
+            if k.picking { 8 } else { 7 }
+        } else if k.sharing {
+            6
+        } else if k.tab == Tab::Journal && k.selected.is_some() {
+            5
+        } else {
+            k.tab as usize
+        };
+        stack()
+            .flex_1()
+            .min_h_0()
+            .child(top)
+            .when(!k.notice.is_empty(), |v| {
+                v.child(label(k.notice.clone()).text_color(rgb(GOLD)).px_3())
+            })
+            .when_some(
+                self.state.shared.message.as_ref().filter(|_| {
+                    self.remote && self.campaign.as_ref() == Some(&self.state.shared.campaign)
+                }),
+                |v, s| v.child(label(s.clone()).px_3()),
+            )
+            .child(
+                div()
+                    .id(gpui::SharedString::from(format!(
+                        "knowledge-{scroll}-{:?}-{}-{}",
+                        k.selected, k.offset, k.body_page
+                    )))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_3()
+                    .pb_4()
+                    .child(panel),
+            )
+    }
+}

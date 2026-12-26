@@ -2,6 +2,7 @@ package dev.gpui.mobile;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.text.InputFilter;
@@ -22,6 +23,54 @@ public final class QuillActivity extends GpuiInputActivity {
     private boolean desktopScan;
     private Nearby nearby;
     private PairScanner scanner;
+    private final JournalInput journal = new JournalInput(this);
+
+    static native void nativeBack();
+
+    @Override public void onBackPressed() {
+        if (linked) nativeBack();
+        else moveTaskToBack(true);
+    }
+
+    public void leaveReader() {
+        runOnUiThread(() -> moveTaskToBack(true));
+    }
+
+    public byte[] emojiIcon(String value) {
+        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        paint.setTextSize(50);
+        if (!paint.hasGlyph(value)) return new byte[0];
+        android.graphics.Bitmap icon = android.graphics.Bitmap.createBitmap(72, 72,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        new android.graphics.Canvas(icon).drawText(value, 36,
+                36 - (paint.ascent() + paint.descent()) / 2, paint);
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        icon.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png);
+        icon.recycle();
+        return png.toByteArray();
+    }
+
+    static native void nativeInput(long token, boolean success, String text, byte[] data);
+
+    public void requestInput(long token, int operation, String title, String content) {
+        runOnUiThread(() -> {
+            if (active && !isFinishing() && !isDestroyed()) {
+                journal.request(token, operation, title, content);
+            } else {
+                nativeInput(token, false, "", new byte[0]);
+            }
+        });
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (!journal.receive(code, result, data)) super.onActivityResult(code, result, data);
+    }
+
+    @Override protected void onDestroy() {
+        journal.cancel();
+        super.onDestroy();
+    }
 
     static native void nativeSignIn(String url, String username, String password, String method);
     static native void nativeApprove(String request);
