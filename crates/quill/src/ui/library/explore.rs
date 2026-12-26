@@ -23,6 +23,7 @@ pub(super) struct State {
     tab: Tab,
     focus: Option<Uuid>,
     graph: GraphView,
+    viewport: GraphViewport,
     saved_open: bool,
     trail: Vec<(Uuid, GraphView, usize)>,
     filters: bool,
@@ -210,7 +211,8 @@ impl Desktop {
             .as_ref()
             .expect("initialised campaign search")
             .0;
-        let narrow = self.knowledge_width < 980.;
+        let compact = px(self.knowledge_width) < ui_px(1150.);
+        let narrow = px(self.knowledge_width) < ui_px(790.);
         let tabs = [
             (Tab::Journal, "book.svg", tr("Journal")),
             (Tab::Board, "board.svg", tr("Board")),
@@ -229,7 +231,7 @@ impl Desktop {
             .bg(color(SIDEBAR))
             .border_b_1()
             .border_color(color(BORDER))
-            .child(heading(tr("Knowledge")).mr_4())
+            .when(!narrow, |bar| bar.child(heading(tr("Knowledge")).mr_4()))
             .child(
                 div()
                     .id("knowledge-tabs")
@@ -258,8 +260,13 @@ impl Desktop {
                                 b.bg(color(SELECTED))
                                     .border_color(color(ACCENT).opacity(0.32))
                             })
-                            .child(glyph(icon, 16., tint))
-                            .child(name)
+                            .child(glyph(icon, f32::from(ui_px(16.)), tint))
+                            .when(!compact || active, |tab| tab.child(name))
+                            .when(compact && !active, |tab| {
+                                tab.tooltip(move |_, cx| {
+                                    cx.new(|_| ReferenceTooltip(name.into())).into()
+                                })
+                            })
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.menu = None;
                                 app.highlight_menu = None;
@@ -286,13 +293,22 @@ impl Desktop {
                     .child(
                         div()
                             .relative()
-                            .w(px(if narrow { 160. } else { 196. }))
+                            .w(ui_px(if narrow { 150. } else { 205. }))
                             .child(
-                                input("campaign-journal-query", search, tr("Search campaign"))
-                                    .pl_8()
-                                    .h(px(37.))
-                                    .flex()
-                                    .items_center(),
+                                input(
+                                    "campaign-journal-query",
+                                    search,
+                                    if narrow {
+                                        tr("Search…")
+                                    } else {
+                                        tr("Search campaign")
+                                    },
+                                )
+                                .aria_label(tr("Search campaign"))
+                                .pl_8()
+                                .h(px(37.))
+                                .flex()
+                                .items_center(),
                             )
                             .child(div().absolute().left_2().top(px(10.)).child(glyph(
                                 "search.svg",
@@ -310,8 +326,14 @@ impl Desktop {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .bg(color(ACCENT))
                             .text_color(color(BACKGROUND))
-                            .child(glyph("add.svg", 16., BACKGROUND))
-                            .child(tr("New entry"))
+                            .child(glyph("add.svg", f32::from(ui_px(16.)), BACKGROUND))
+                            .aria_label(tr("New entry"))
+                            .when(!narrow, |b| b.child(tr("New entry")))
+                            .when(narrow, |b| {
+                                b.tooltip(|_, cx| {
+                                    cx.new(|_| ReferenceTooltip(tr("New entry").into())).into()
+                                })
+                            })
                             .on_click(cx.listener(|app, _, _, cx| {
                                 if matches!(app.materials.explore.tab, Tab::Board)
                                     && let Some(draft) = app.materials.board.new_task()
@@ -432,8 +454,12 @@ impl Desktop {
             })
             .collect::<Vec<_>>();
         choices.sort_by_cached_key(|item| item.title.to_lowercase());
-        let mut stage = div().relative().size_full().min_w(px(680.)).min_h(px(560.));
-        let mut footer = view::row().absolute().left(px(18.)).bottom(px(14.));
+        let mut stage = div()
+            .relative()
+            .size_full()
+            .min_w(ui_px(740.))
+            .min_h(ui_px(460.));
+        let mut footer = view::row().flex_none().px_4().py_2();
         let mut pane = div().flex().flex_1().min_h_0().min_w_0();
         if let Some(center) = state
             .focus
@@ -467,24 +493,30 @@ impl Desktop {
                 },
             );
             let mut truncated = false;
-            let (visible, layout) = if view.depth() > 0 {
+            let (visible, mut layout) = if view.depth() > 0 {
                 let layers = network::Network::build(view, &links, center, ring.items);
-                stage = stage.min_w(px(layers.width)).min_h(px(layers.height));
+                stage = stage.min_w(ui_px(layers.width)).min_h(ui_px(layers.height));
                 truncated = layers.truncated;
                 (layers.nodes, layers.positions)
             } else {
                 if view.expanded {
-                    stage = stage.min_w(px(935.)).min_h(px(770.));
+                    stage = stage.min_w(ui_px(935.)).min_h(ui_px(770.));
                 }
                 view.layout(&links, center, ring.items)
             };
-            stage = stage.child(graph_canvas(&visible, &layout, view)).children(
-                visible
-                    .iter()
-                    .zip(layout)
-                    .enumerate()
-                    .map(|(index, (item, pos))| graph_node(item, center.id, index, pos, cx)),
-            );
+            // The edge endpoints and buttons must use the same scaled heights.
+            for pos in &mut layout {
+                pos.height = f32::from(ui_px(pos.height));
+            }
+            stage = stage
+                .child(graph_canvas(&visible, &layout, view, &state.viewport))
+                .children(
+                    visible
+                        .iter()
+                        .zip(layout)
+                        .enumerate()
+                        .map(|(index, (item, pos))| graph_node(item, center.id, index, pos, cx)),
+                );
             let initial = self.materials.selected[1].and_then(|(remote, id)| {
                 (!remote && choices.iter().any(|m| m.id == id)).then_some(id)
             });
@@ -493,6 +525,7 @@ impl Desktop {
                     explore_action("graph-recenter", "pin.svg", tr("Recenter")).on_click(
                         cx.listener(move |app, _, _, cx| {
                             let state = &mut app.materials.explore;
+                            state.viewport.last.set(None);
                             state.focus = initial;
                             state.pages[0..3].fill(0);
                             state.pages[4] = 0;
@@ -602,6 +635,7 @@ impl Desktop {
                 .child(graph_stage(
                     stage,
                     footer,
+                    &state.viewport.scroll,
                     format!("graph-{}-{}-{}", center.id, view.depth(), ring.number),
                 ))
                 .child(inspector);
@@ -611,18 +645,22 @@ impl Desktop {
             } else {
                 tr("No matches")
             };
-            stage = stage.child(graph_canvas(&[], &[], state.graph)).child(
-                div()
-                    .absolute()
-                    .size_full()
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .child(label(msg)),
-            );
+            state.viewport.last.set(None);
+            stage = stage
+                .child(graph_canvas(&[], &[], state.graph, &state.viewport))
+                .child(
+                    div()
+                        .absolute()
+                        .size_full()
+                        .flex()
+                        .justify_center()
+                        .items_center()
+                        .child(label(msg)),
+                );
             pane = pane.child(graph_stage(
                 stage,
                 footer.child(self.knowledge_tools_button(cx)),
+                &state.viewport.scroll,
                 "empty-graph".into(),
             ));
         }
@@ -1011,25 +1049,34 @@ fn link_chip(item: &Material, column: usize, cx: &Context<Desktop>) -> Stateful<
         }))
 }
 
-fn graph_stage(stage: Div, footer: Div, id: String) -> Stateful<Div> {
+// Keep navigation in the viewport. A long translated hint must never
+// cover a node, even when the user scrolls a large dependency diagram.
+fn graph_stage(stage: Div, footer: Div, scroll: &gpui::ScrollHandle, id: String) -> Div {
     div()
-        .id(SharedString::from(id))
-        .overflow_scroll()
+        .flex()
+        .flex_col()
         .flex_1()
         .min_w_0()
         .min_h_0()
         .child(
-            stage
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(23.))
-                        .top(px(22.))
-                        .child(display_heading(tr("Connections")))
-                        .child(label(tr("Choose a node to follow its links.")).mt_1()),
-                )
-                .child(footer),
+            view::row()
+                .flex_none()
+                .px_4()
+                .pt_2()
+                .child(display_heading(tr("Connections")))
+                .child(label(tr("Choose a node to follow its links.")).whitespace_normal()),
         )
+        .child(
+            div()
+                .id(SharedString::from(id))
+                .track_scroll(scroll)
+                .overflow_scroll()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .child(stage),
+        )
+        .child(footer)
 }
 
 // The canvas and the interactive controls share the same geometry. The
@@ -1105,9 +1152,10 @@ fn graph_node(
         .child(collection_badge(item, entry_origin(item)))
         .child(
             heading_style()
-                .text_size(px(if center { 22. } else { 17. }))
-                .line_height(px(if center { 25. } else { 21. }))
-                .line_clamp(if center { 2 } else { 1 })
+                .text_size(ui_px(if center { 22. } else { 17. }))
+                .line_height(ui_px(if center { 25. } else { 21. }))
+                .when(center, |title| title.line_clamp(2))
+                .when(!center, |title| title.truncate())
                 .child(title.clone()),
         )
         .aria_label(title.clone())
@@ -1122,11 +1170,60 @@ fn graph_node(
         }))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct GraphFrame {
+    id: Uuid,
+    view: GraphView,
+    extent: gpui::Point<gpui::Pixels>,
+    size: gpui::Size<gpui::Pixels>,
+}
+
+#[derive(Default, Clone)]
+struct GraphViewport {
+    scroll: gpui::ScrollHandle,
+    last: std::rc::Rc<std::cell::Cell<Option<GraphFrame>>>,
+}
+
+fn graph_offset(fraction: f32, extent: gpui::Pixels, visible: gpui::Pixels) -> gpui::Pixels {
+    (visible * 0.5 - (extent + visible) * fraction).clamp(-extent, px(0.))
+}
+
+impl GraphViewport {
+    fn center_once(&self, id: Uuid, pos: Position, view: GraphView, window: &Window) {
+        let extent = self.scroll.max_offset();
+        let size = self.scroll.bounds().size;
+        let frame = GraphFrame {
+            id,
+            view,
+            extent,
+            size,
+        };
+        // Ordinary repaints must never steal the reader's scroll position.
+        if self.last.replace(Some(frame)) == Some(frame) {
+            return;
+        }
+        let offset = gpui::point(
+            graph_offset(pos.x, extent.x, size.width),
+            graph_offset(pos.y, extent.y, size.height),
+        );
+        if self.scroll.offset() != offset {
+            self.scroll.set_offset(offset);
+            window.on_next_frame(|window, _| window.refresh());
+        }
+    }
+}
+
 fn graph_canvas(
     visible: &[&Material],
     positions: &[Position],
     view: GraphView,
+    viewport: &GraphViewport,
 ) -> impl IntoElement + use<> {
+    let viewport = viewport.clone();
+    let center = visible
+        .first()
+        .zip(positions.first())
+        .map(|(item, pos)| (item.id, *pos));
     use gpui::{PathBuilder, point};
     let mut edges = vec![];
     for (from, source) in visible.iter().enumerate() {
@@ -1142,6 +1239,9 @@ fn graph_canvas(
     gpui::canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
+            if let Some((id, pos)) = center {
+                viewport.center_once(id, pos, view, window);
+            }
             let width = f32::from(bounds.size.width);
             let height = f32::from(bounds.size.height);
             let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
@@ -1414,6 +1514,14 @@ mod tests {
     }
 
     #[test]
+    fn graph_center_keeps_the_selected_card_in_the_viewport() {
+        assert_eq!(graph_offset(0.5, px(300.), px(600.)), px(-150.));
+        assert_eq!(graph_offset(0.02, px(300.), px(600.)), px(0.));
+        assert_eq!(graph_offset(0.98, px(300.), px(600.)), px(-300.));
+        assert_eq!(graph_offset(0.8, px(0.), px(600.)), px(0.));
+    }
+
+    #[test]
     fn graph_ring_cards_never_overlap_at_minimum_size() {
         for count in 0..=8 {
             let cards = graph_layout(count);
@@ -1421,7 +1529,7 @@ mod tests {
                 for b in &cards[i + 1..] {
                     assert!(
                         (a.x - b.x).abs() > (a.width + b.width) * 0.5
-                            || (a.y - b.y).abs() * 560. > (a.height + b.height) * 0.5
+                            || (a.y - b.y).abs() * 460. > (a.height + b.height) * 0.5
                     );
                 }
             }
