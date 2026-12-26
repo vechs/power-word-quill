@@ -213,12 +213,13 @@ fn lazy_find_metadata_follows_only_visible_rows_and_one_share() -> StorageResult
         "# Trade Routes\nConfidential body of the section.\n",
     )?;
     let doc = references::Document::import(&reference, None)?;
+    references::Library::save(dir.path(), std::slice::from_ref(&doc))?;
     let context = SearchContext {
         gm: Some("Taylor".into()),
         speakers: vec!["Taylor".into(), "Hidden".into()],
         actors: vec!["Pilot".into(), "Hidden".into()],
         roster: vec!["Pilot".into()],
-        references: references::Library::new(vec![doc]),
+        reference_ids: [doc.id].into_iter().collect(),
         ..SearchContext::default()
     };
     let runtime = tokio::runtime::Builder::new_current_thread().build()?;

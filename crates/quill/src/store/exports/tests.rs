@@ -230,6 +230,51 @@ fn editor_link_denies_changed_audio_and_private_highlights_on_new_requests() -> 
     Ok(())
 }
 
+#[cfg(pwq_web)]
+#[test]
+fn browser_revokes_warm_search_results_after_reference_changes() -> StorageResult<()> {
+    use quill_core::references;
+    let f = Fixture::new()?;
+    let reference = f.root.path().join("Sailing.md");
+    fs::write(&reference, "# A safe arrival\nThis body stays private.\n")?;
+    let mut doc = references::Document::import(&reference, None)?;
+    let mut unrelated = doc.clone();
+    unrelated.id = Uuid::new_v4();
+    unrelated.title = "Never selected".into();
+    references::Library::save(&f.library.folder, &[doc.clone(), unrelated])?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let cache = web::SnapshotCache::default();
+    let open = |id| -> StorageResult<_> {
+        let (share, publish) = web::Share::start(runtime.handle(), false)?;
+        publish.ready(cache.prepare(
+            &f.library,
+            f.session,
+            false,
+            web::SearchContext {
+                reference_ids: [id].into_iter().collect(),
+                ..Default::default()
+            },
+        )?);
+        Ok(share)
+    };
+    let share = open(doc.id)?;
+    let search = String::from_utf8(read_share(&share, "search.json", "")?)?;
+    assert!(search.contains("Sailing"));
+    assert!(!search.contains("Never selected"));
+    assert!(!search.contains("This body stays private"));
+    doc.active = false;
+    references::Library::save(&f.library.folder, std::slice::from_ref(&doc))?;
+    for route in ["search.json", "flags.json", "session.jsonl"] {
+        assert!(read_share(&share, route, "")?.starts_with(b"HTTP/1.1 409"));
+    }
+    // Even a stale desktop selection cannot make an inactive reference public.
+    let fresh = open(doc.id)?;
+    let search = String::from_utf8(read_share(&fresh, "search.json", "")?)?;
+    assert!(search.starts_with("HTTP/1.1 200"));
+    assert!(!search.contains("Sailing"));
+    Ok(())
+}
+
 #[test]
 fn muted_share_serves_only_the_approved_mix_even_across_range_boundaries() -> StorageResult<()> {
     let f = Fixture::new()?;

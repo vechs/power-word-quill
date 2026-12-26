@@ -1399,6 +1399,7 @@ impl Desktop {
         let Some(control) = self.result(result, cx) else {
             return;
         };
+        self.end_browser_share_for_capture();
         self.health_count = 0;
         self.live = Some(ActiveRecording {
             guests: Vec::new(),

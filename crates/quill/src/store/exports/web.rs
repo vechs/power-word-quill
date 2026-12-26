@@ -6,7 +6,7 @@ pub(crate) use search::SearchContext;
 mod server;
 mod stream;
 use super::*;
-use quill_core::storage::{Index, session_revision};
+use quill_core::storage::{Index, reference_revision, session_revision};
 pub(crate) use server::Share;
 use std::sync::{Arc, Mutex};
 use tokio::sync::OnceCell;
@@ -33,6 +33,7 @@ struct Snapshot {
     library: Library,
     session: Session,
     revision: String,
+    reference_stamp: Option<String>,
     feed: Vec<u8>,
     count: usize,
     timed: Vec<confidence::Timed>,
@@ -61,6 +62,9 @@ impl SnapshotCache {
         context: SearchContext,
     ) -> StorageResult<Site> {
         let revision = session_revision(&library.folder, session)?;
+        let reference_stamp = (!context.reference_ids.is_empty())
+            .then(|| reference_revision(&library.folder))
+            .transpose()?;
         let previous = self
             .0
             .lock()
@@ -71,11 +75,18 @@ impl SnapshotCache {
                 if cached.library.folder == library.folder
                     && cached.session.id == session
                     && cached.revision == revision
+                    && cached.reference_stamp == reference_stamp
                     && cached.recordings_match(audio)? =>
             {
                 cached
             }
-            _ => Arc::new(Snapshot::build(library, session, audio, revision)?),
+            _ => Arc::new(Snapshot::build(
+                library,
+                session,
+                audio,
+                revision,
+                reference_stamp,
+            )?),
         };
         let audio = snapshot
             .sources
@@ -93,7 +104,10 @@ impl SnapshotCache {
         let metadata = serde_json::to_vec(&Metadata {
             title: snapshot.session.label(),
             count: snapshot.count,
-            references: context.references.documents.iter().any(|doc| doc.active),
+            references: snapshot
+                .reference_stamp
+                .as_ref()
+                .is_some_and(|s| !s.is_empty()),
             audio: &snapshot.tracks,
         })?;
         if !snapshot.current() {
@@ -120,6 +134,9 @@ impl SnapshotCache {
 impl Snapshot {
     fn current(&self) -> bool {
         session_revision(&self.library.folder, self.session.id).is_ok_and(|s| s == self.revision)
+            && self.reference_stamp.as_ref().is_none_or(|expected| {
+                reference_revision(&self.library.folder).is_ok_and(|stamp| &stamp == expected)
+            })
     }
 
     fn recordings_match(&self, audio: bool) -> StorageResult<bool> {
@@ -143,6 +160,7 @@ impl Snapshot {
         session: Uuid,
         audio: bool,
         revision: String,
+        reference_stamp: Option<String>,
     ) -> StorageResult<Self> {
         // On a cold open replay just the chosen session. Creating a searchable
         // SQLite projection would decode and persist every word before paint.
@@ -211,6 +229,7 @@ impl Snapshot {
             library: library.clone(),
             session,
             revision,
+            reference_stamp,
             feed,
             count,
             timed,

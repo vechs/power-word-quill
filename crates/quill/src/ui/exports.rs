@@ -111,6 +111,23 @@ pub(super) struct WebShare {
 }
 
 impl Desktop {
+    pub(super) fn end_browser_share_for_capture(&mut self) {
+        // A recorder may be starting up for several seconds before Started
+        // switches sessions. Drop the listener and pending share consent now.
+        self.web_share = None;
+        if matches!(
+            self.dialog,
+            Some(
+                Dialog::EditorConsent(_)
+                    | Dialog::PreparingCopy(_)
+                    | Dialog::MutedCopy(_)
+                    | Dialog::ShareCopy(_)
+            )
+        ) {
+            self.dialog = None;
+        }
+    }
+
     pub(super) fn clear_stale_share(&mut self) {
         if self.web_share.as_ref().is_some_and(|share| {
             self.active != Some(share.campaign)
@@ -230,7 +247,13 @@ impl Desktop {
                 .cloned()
                 .unwrap_or_default(),
             review_actors: self.review_actor_names(),
-            references: self.references.clone(),
+            reference_ids: self
+                .references
+                .documents
+                .iter()
+                .filter(|doc| doc.active)
+                .map(|doc| doc.id)
+                .collect(),
         };
         let prepare = self.runtime.spawn_blocking(move || {
             cache

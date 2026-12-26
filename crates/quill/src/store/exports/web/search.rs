@@ -11,7 +11,7 @@ pub(crate) struct SearchContext {
     pub roster: Vec<String>,
     pub actors: Vec<String>,
     pub review_actors: Vec<String>,
-    pub references: references::Library,
+    pub reference_ids: BTreeSet<Uuid>,
 }
 
 impl Site {
@@ -62,7 +62,26 @@ fn slice_empty(slice: &[Option<u8>]) -> bool {
 }
 
 impl SearchContext {
+    // Use only documents that were active in the owner’s view and remain
+    // active in the same saved revision. Keep private bodies out of the
+    // listener and load them on the worker only while projecting metadata.
+    fn active_references(&self, snapshot: &Snapshot) -> StorageResult<references::Library> {
+        if snapshot
+            .reference_stamp
+            .as_ref()
+            .is_none_or(String::is_empty)
+        {
+            return Ok(references::Library::default());
+        }
+        let file = fs::File::open(snapshot.library.folder.join("References.json"))?;
+        let mut docs: Vec<references::Document> =
+            serde_json::from_reader(io::BufReader::new(file))?;
+        docs.retain(|doc| doc.active && self.reference_ids.contains(&doc.id));
+        Ok(references::Library::new(docs))
+    }
+
     fn project(&self, snapshot: &Snapshot, flags: bool) -> StorageResult<Vec<u8>> {
+        let active = self.active_references(snapshot)?;
         let session = snapshot.session.id;
         let folder = &snapshot.library.folder;
         let data = snapshot
@@ -87,7 +106,7 @@ impl SearchContext {
                 &entries,
                 &self.speakers,
                 &self.review_actors,
-                &self.references,
+                &active,
             )?
             .into_iter()
             .map(|finding| finding.id)
@@ -151,9 +170,9 @@ impl SearchContext {
                 .is_none()
                 .then(|| index.reviewed(line.id, &line.speaker, line.actor.as_deref(), &line.text));
             let mut references = Vec::new();
-            if !self.references.documents.is_empty() {
-                for citation in self.references.matches(&line.text) {
-                    if let Some((doc, section)) = self.references.get(&citation)
+            if !active.documents.is_empty() {
+                for citation in active.matches(&line.text) {
+                    if let Some((doc, section)) = active.get(&citation)
                         && doc.active
                     {
                         references.push((doc.title.as_str(), section.heading.as_str()));
