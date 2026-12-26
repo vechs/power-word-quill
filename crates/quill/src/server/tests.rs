@@ -329,6 +329,8 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     let first = engine.api.get::<Remote>(&path)?;
     assert_eq!(first.version, 1);
     assert_eq!(first.lines.len(), 1);
+    let destination = tempfile::tempdir()?;
+    let stale_plan = engine.api.recovery_options(workspace_id)?.remove(0);
     let mut second = f.line.clone();
     second.id = Uuid::new_v4();
     second.time += 4.;
@@ -388,6 +390,40 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert!(matches!(engine.cycle(None)?, Update::Idle));
     let tracks: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
     assert_eq!(tracks[0]["size"], 4 * 1024 * 1024 + 32);
+    assert!(
+        stale_plan
+            .stage(&engine.api, destination.path(), false)
+            .is_err()
+    );
+    assert!(campaigns::load(destination.path())?.is_empty());
+    let plan = engine.api.recovery_options(workspace_id)?.remove(0);
+    let staged = plan.stage(&engine.api, destination.path(), true)?;
+    assert!(!staged.missing_clock);
+    let copy = staged.install(destination.path())?;
+    assert_eq!(copy.id, f.campaign);
+    let recovered = store::Library {
+        folder: destination.path().join(&copy.name).join(".callnotes"),
+    };
+    let transcript = recovered.load(false)?;
+    assert_eq!(transcript.lines.len(), 2);
+    assert_eq!(transcript.lines[0].id, f.line.id);
+    assert_eq!(transcript.lines[0].time, f.line.time);
+    assert_eq!(transcript.lines[0].recording_offset, Some(1.25));
+    assert_eq!(
+        transcript.highlights[0].1.shared_note.as_deref(),
+        Some("Look here")
+    );
+    assert!(transcript.highlights[0].1.note.is_none());
+    assert_eq!(
+        std::fs::metadata(
+            recovered
+                .package(f.session)?
+                .join("recording.microphone.wav")
+        )?
+        .len(),
+        4194336
+    );
+    assert!(plan.stage(&engine.api, destination.path(), false).is_err());
     std::fs::write(&track, b"updated")?;
     assert!(matches!(
         engine.cycle(None)?,

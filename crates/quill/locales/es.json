@@ -1707,5 +1707,16 @@
   "Session locked. Playback, search and export remain available.": "Sesión bloqueada. Puedes reproducir, buscar y exportar.",
   "Session unlocked.": "Sesión desbloqueada.",
   "This session is locked. Unlock it in the session menu before editing.": "Esta sesión está bloqueada. Desbloquéala en el menú de sesión antes de editar.",
-  "Wait for session changes to finish and try again.": "Espera a que terminen los cambios de la sesión y vuelve a intentarlo."
+  "Wait for session changes to finish and try again.": "Espera a que terminen los cambios de la sesión y vuelve a intentarlo.",
+  "Loading shared sessions…": "Cargando sesiones compartidas…",
+  "Recover from server": "Recuperar del servidor",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "Crea una campaña local con sesiones terminadas. No incluye notas privadas, historial, participantes, archivos de referencia ni detalles de tiradas. Las sesiones antiguas pueden usar la fecha de recuperación.",
+  "Download available recordings": "Descargar grabaciones disponibles",
+  "Recover campaign": "Recuperar campaña",
+  "No new campaigns with completed sessions.": "No hay campañas nuevas con sesiones terminadas.",
+  "Could not load shared sessions.": "No se pudieron cargar las sesiones compartidas.",
+  "Finish pending tasks before recovering a campaign.": "Termina las tareas pendientes antes de recuperar una campaña.",
+  "Campaign recovered. Some sessions use the recovery date.": "Campaña recuperada. Algunas sesiones usan la fecha de recuperación.",
+  "Campaign recovered. Choose it from Campaigns.": "Campaña recuperada. Selecciónala en Campañas.",
+  "Could not recover the campaign. Check access, storage and session versions.": "No se pudo recuperar la campaña. Comprueba el acceso, el almacenamiento y las versiones de sesión."
 }

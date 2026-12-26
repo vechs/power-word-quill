@@ -78,6 +78,10 @@ fn validate(body: &Value, cid: Uuid) -> ApiResult<()> {
         string(&body[name])?;
     }
     body["live"].as_bool().ok_or(INVALID)?;
+    if !body["session_start"].is_null()
+        && !body["session_start"].as_f64().is_some_and(|s| s.abs() <= 253_000_000_000.) {
+        return Err(INVALID);
+    }
     for r in list(&body["references"])? {
         if uuid(&r["campaign_id"])? != cid || !r["active"].is_boolean() {
             return Err(INVALID);
@@ -146,6 +150,7 @@ fn splice(mut body: Value, old: &mut Value) -> ApiResult<Value> {
                 | "name"
                 | "id"
                 | "live"
+                | "session_start"
                 | "references"
                 | "lines"
                 | "revision"

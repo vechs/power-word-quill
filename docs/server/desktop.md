@@ -32,7 +32,15 @@ When the status bar shows **Review server edits**, select your initials in the t
 - **Apply choices** saves the selected corrections to your local journal. The next sync publishes the combined copy against the reviewed version. Desktop-only changes remain in place. This can replace server-only entries and edits. To investigate first, leave the review pending.
 - **Recheck** fetches a fresh comparison. Use it if someone edited the session while the review was open.
 
-The desktop journal remains authoritative. Remote-only sessions are not imported. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.
+The desktop journal remains authoritative. Sync never automatically imports remote-only sessions. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.
+
+## Recover from server
+
+On a fresh desktop, sign in and choose **Recover from server** beside the workspace in **Connected Devices**. Select a campaign, check its list of completed sessions and optionally enable **Download available recordings**. Choose **Recover campaign**, then open it from **Campaigns**. This creates a local copy and leaves sharing off. Keep that copy private on a trusted device. Removing access on the server later cannot erase downloaded files.
+
+The review lists campaigns whose IDs are absent from this desktop. Recovery preserves the published lines, speaker and actor labels, classifications, shared highlights and recording offsets. Older sessions without a start time use the recovery date. Foundry events retain their visible text without the original roll breakdown. Private revisions, private notes, the campaign roster, reference files and live sessions are outside the snapshot. Keep a full local backup for those.
+
+If access, a reviewed revision or an audio upload changes during recovery, check the server and retry. PWQ stages the download before registering the campaign and never merges it into an existing local campaign.
 
 ## Offline and sign-out
 

@@ -1707,5 +1707,16 @@
   "Session locked. Playback, search and export remain available.": "セッションをロックしました。再生、検索、エクスポートは引き続き可能です。",
   "Session unlocked.": "セッションのロックを解除しました。",
   "This session is locked. Unlock it in the session menu before editing.": "このセッションはロックされています。編集前にセッションメニューからロックを解除してください。",
-  "Wait for session changes to finish and try again.": "セッションの変更が完了してから再試行してください。"
+  "Wait for session changes to finish and try again.": "セッションの変更が完了してから再試行してください。",
+  "Loading shared sessions…": "共有セッションを読み込み中…",
+  "Recover from server": "サーバーから復元",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "終了したセッションからローカルキャンペーンを新規作成します。非公開メモ、履歴、名簿、資料ファイル、出目の詳細は含まれません。古いセッションには復元日が使われる場合があります。",
+  "Download available recordings": "利用可能な録音をダウンロード",
+  "Recover campaign": "キャンペーンを復元",
+  "No new campaigns with completed sessions.": "終了済みのセッションがある新規キャンペーンはありません。",
+  "Could not load shared sessions.": "共有セッションを読み込めませんでした。",
+  "Finish pending tasks before recovering a campaign.": "進行中の作業を完了してからキャンペーンを復元してください。",
+  "Campaign recovered. Some sessions use the recovery date.": "キャンペーンを復元しました。一部のセッションには復元日が使われています。",
+  "Campaign recovered. Choose it from Campaigns.": "キャンペーンを復元しました。キャンペーン一覧から選んでください。",
+  "Could not recover the campaign. Check access, storage and session versions.": "復元できませんでした。アクセス権、空き容量、セッションのバージョンを確認してください。"
 }

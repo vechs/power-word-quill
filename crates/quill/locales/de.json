@@ -1707,5 +1707,16 @@
   "Session locked. Playback, search and export remain available.": "Sitzung gesperrt. Wiedergabe, Suche und Export bleiben verfügbar.",
   "Session unlocked.": "Sitzung entsperrt.",
   "This session is locked. Unlock it in the session menu before editing.": "Diese Sitzung ist gesperrt. Entsperre sie vor dem Bearbeiten im Sitzungsmenü.",
-  "Wait for session changes to finish and try again.": "Warte, bis alle Sitzungsänderungen gespeichert sind, und versuche es erneut."
+  "Wait for session changes to finish and try again.": "Warte, bis alle Sitzungsänderungen gespeichert sind, und versuche es erneut.",
+  "Loading shared sessions…": "Geteilte Sitzungen werden geladen…",
+  "Recover from server": "Vom Server wiederherstellen",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "Erstellt eine lokale Kampagne aus abgeschlossenen Sitzungen. Private Notizen, Verlauf, Besetzung, Referenzdateien und Würfeldetails fehlen. Ältere Sitzungen können das Wiederherstellungsdatum verwenden.",
+  "Download available recordings": "Verfügbare Aufnahmen herunterladen",
+  "Recover campaign": "Kampagne wiederherstellen",
+  "No new campaigns with completed sessions.": "Keine neuen Kampagnen mit abgeschlossenen Sitzungen.",
+  "Could not load shared sessions.": "Geteilte Sitzungen konnten nicht geladen werden.",
+  "Finish pending tasks before recovering a campaign.": "Schließe vor der Wiederherstellung alle laufenden Aufgaben ab.",
+  "Campaign recovered. Some sessions use the recovery date.": "Kampagne wiederhergestellt. Einige Sitzungen verwenden das Wiederherstellungsdatum.",
+  "Campaign recovered. Choose it from Campaigns.": "Kampagne wiederhergestellt. Wähle sie unter Kampagnen aus.",
+  "Could not recover the campaign. Check access, storage and session versions.": "Wiederherstellung fehlgeschlagen. Prüfe Zugriffsrechte, Speicher und Sitzungsversionen."
 }

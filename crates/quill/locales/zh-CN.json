@@ -1707,5 +1707,16 @@
   "Session locked. Playback, search and export remain available.": "场次已锁定，仍可播放、搜索和导出。",
   "Session unlocked.": "场次已解锁。",
   "This session is locked. Unlock it in the session menu before editing.": "此场次已锁定，请先在场次菜单中解锁再编辑。",
-  "Wait for session changes to finish and try again.": "请等待场次更改完成后重试。"
+  "Wait for session changes to finish and try again.": "请等待场次更改完成后重试。",
+  "Loading shared sessions…": "正在加载共享会话…",
+  "Recover from server": "从服务器恢复",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "使用已完成的会话新建本地战役。不含私人笔记、历史记录、成员名单、参考文件及原始掷骰详情。旧会话可能使用恢复日期。",
+  "Download available recordings": "下载可用录音",
+  "Recover campaign": "恢复战役",
+  "No new campaigns with completed sessions.": "没有包含已完成会话的新战役。",
+  "Could not load shared sessions.": "无法加载共享会话。",
+  "Finish pending tasks before recovering a campaign.": "请在恢复战役前完成待处理任务。",
+  "Campaign recovered. Some sessions use the recovery date.": "战役已恢复。部分会话使用恢复日期。",
+  "Campaign recovered. Choose it from Campaigns.": "战役已恢复。请从战役列表中选择。",
+  "Could not recover the campaign. Check access, storage and session versions.": "无法恢复战役。请检查访问权限、存储空间和会话版本。"
 }

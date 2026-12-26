@@ -134,6 +134,15 @@ impl Snapshot {
         Ok(snapshot)
     }
 
+    pub(super) fn start(&self) -> Option<f64> {
+        self.lines
+            .first()
+            .and_then(|line| line["id"].as_str())
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .and_then(|id| self.original.get(&id))
+            .map(|line| line.session_start)
+    }
+
     pub fn verify(&self, storage: &store::Library) -> StorageResult<()> {
         if self.revision != storage::session_revision(&storage.folder, self.id)? {
             return Err(invalid().into());
@@ -388,7 +397,7 @@ impl Change {
     }
 }
 
-fn merge_notes(
+pub(super) fn merge_notes(
     values: &mut Vec<store::Highlight>,
     line: Uuid,
     notes: &Value,

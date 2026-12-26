@@ -25,6 +25,7 @@ mod audio;
 pub(crate) mod keychain;
 #[cfg(target_os = "linux")]
 pub(crate) mod keyring;
+pub(crate) mod recovery;
 mod review;
 pub(crate) use review::Review;
 
@@ -437,7 +438,7 @@ impl Engine {
             let (prefix, suffix) = splice(&baseline.rows, &rows);
             let mut payload = json!({
                 "campaign_id":campaign,"campaign":session.campaign,"id":sid,
-                "name":session.name,"live":session.live,"revision":revision,"base":base,
+                "name":session.name,"session_start":snapshot.start(),"live":session.live,"revision":revision,"base":base,
                 "lines":snapshot.lines[prefix..rows.len()-suffix],"references":local.references
             });
             if prefix + suffix != 0 {

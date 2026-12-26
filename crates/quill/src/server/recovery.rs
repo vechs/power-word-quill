@@ -1,0 +1,335 @@
+//! Restore a reviewed, completed server snapshot into a fresh local campaign.
+//! Server data never supplies paths, prior revisions, credentials or access rights.
+use super::*;
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{Read, Write};
+
+#[derive(Clone)]
+pub(crate) struct Plan {
+    workspace: Uuid,
+    pub id: Uuid,
+    pub name: String,
+    pub sessions: Vec<Session>,
+}
+
+pub(crate) struct Staged {
+    staging: tempfile::TempDir,
+    campaign: campaigns::Campaign,
+    pub missing_clock: bool,
+}
+
+impl Staged {
+    pub fn install(self, root: &Path) -> StorageResult<campaigns::Campaign> {
+        campaigns::install_recovery(root, &self.staging.path().join("campaign"), self.campaign)
+    }
+}
+
+#[derive(Deserialize)]
+struct Published {
+    id: Uuid,
+    campaign_id: Uuid,
+    version: u64,
+    live: bool,
+    name: String,
+    session_start: Option<f64>,
+    lines: Vec<Value>,
+}
+
+#[derive(Deserialize, PartialEq)]
+struct Track {
+    track: String,
+    content_type: String,
+    size: u64,
+    upload_id: Uuid,
+}
+
+impl Track {
+    fn filename(&self) -> StorageResult<&'static str> {
+        match (self.track.as_str(), self.content_type.as_str()) {
+            ("microphone", "audio/wav") => Ok("recording.microphone.wav"),
+            ("speaker", "audio/wav") => Ok("recording.discord.wav"),
+            ("mixed", "audio/wav") => Ok("recording.wav"),
+            ("mixed", "audio/mp4") => Ok("recording.m4a"),
+            ("mixed", "audio/ogg") => Ok("recording.ogg"),
+            ("mixed", "audio/mpeg") => Ok("recording.mp3"),
+            ("mixed", "audio/flac") => Ok("recording.flac"),
+            ("mixed", "audio/aiff") => Ok("recording.aiff"),
+            _ => Err(invalid().into()),
+        }
+    }
+
+    fn fetch(&self, api: &Api, route: &str, package: &Path) -> StorageResult<()> {
+        let filename = self.filename()?;
+        let etag = format!("\"{}\"", self.upload_id);
+        let mut output = File::create_new(package.join(filename))?;
+        let mut start = 0;
+        if self.size == 0 || self.size > 1024 * 1024 * 1024 * 1024 {
+            return Err(invalid().into());
+        }
+        while start < self.size {
+            let end = (start + 4 * 1024 * 1024).min(self.size);
+            let mut response = api
+                .agent
+                .get(api.request(&format!("{route}/{}", self.track))?)
+                .header("Authorization", api.bearer())
+                .header("If-Match", &etag)
+                .header("Range", format!("bytes={start}-{}", end - 1))
+                .call()?;
+            if response.status() != 206
+                || response
+                    .headers()
+                    .get("etag")
+                    .is_none_or(|s| s != etag.as_str())
+                || response.headers().get("content-range").is_none_or(|s| {
+                    s != format!("bytes {start}-{}/{}", end - 1, self.size).as_str()
+                })
+            {
+                return Err(invalid().into());
+            }
+            let mut bounded = response.body_mut().as_reader().take(end - start + 1);
+            if io::copy(&mut bounded, &mut output)? != end - start {
+                return Err(invalid().into());
+            }
+            start = end;
+        }
+        output.flush()?;
+        output.sync_all()?;
+        Ok(())
+    }
+}
+
+impl Api {
+    pub(crate) fn recovery_options(&self, workspace: Uuid) -> StorageResult<Vec<Plan>> {
+        let catalog: Catalog = self.get(&format!("workspaces/{workspace}/catalog"))?;
+        if catalog.id != workspace.to_string() {
+            return Err(invalid().into());
+        }
+        let mut plans = BTreeMap::new();
+        for session in catalog.sessions.into_iter().filter(|s| !s.live) {
+            let id = Uuid::parse_str(&session.campaign_id)?;
+            let plan = plans.entry(id).or_insert_with(|| Plan {
+                workspace,
+                id,
+                name: session.campaign.clone(),
+                sessions: Vec::new(),
+            });
+            plan.sessions.push(session);
+        }
+        Ok(plans.into_values().collect())
+    }
+}
+
+impl Plan {
+    pub fn stage(&self, api: &Api, root: &Path, audio: bool) -> StorageResult<Staged> {
+        if self.sessions.is_empty() || campaigns::load(root)?.iter().any(|c| c.id == self.id) {
+            return Err(invalid().into());
+        }
+        archive::directory(root)?;
+        let staging = tempfile::Builder::new()
+            .prefix(".pwq-recovery-")
+            .tempdir_in(root)?;
+        let library = store::Library {
+            folder: staging.path().join("campaign/.callnotes"),
+        };
+        archive::directory(&library.folder)?;
+        let workspace = self.workspace;
+        let mut seen = BTreeSet::new();
+        let mut missing_clock = false;
+        let fallback = store::now();
+        let mut manifests = Vec::new();
+        for session in &self.sessions {
+            let (cid, sid) = session.id.split_once('/').ok_or_else(invalid)?;
+            let id = Uuid::parse_str(sid)?;
+            if Uuid::parse_str(cid)? != self.id || session.live || id.is_nil() || !seen.insert(id) {
+                return Err(invalid().into());
+            }
+            let route = format!("workspaces/{workspace}/sessions/{}/{id}", self.id);
+            let published: Published = api.get(&route)?;
+            if published.id != id
+                || published.campaign_id != self.id
+                || published.live
+                || published.version.to_string() != session.revision
+                || published.name != session.name
+            {
+                return Err(invalid().into());
+            }
+            missing_clock |= published.session_start.is_none();
+            published.write(&library, fallback)?;
+            if audio {
+                let route = format!("{route}/audio");
+                let tracks: Vec<Track> = api.get(&route)?;
+                for track in &tracks {
+                    track.fetch(api, &route, &library.package(id)?)?;
+                }
+                manifests.push((route, tracks));
+            }
+        }
+        // Compare again after the longest step, especially when a recording
+        // was replaced or a campaign was revoked during a large download.
+        for (route, tracks) in manifests {
+            if tracks != api.get::<Vec<Track>>(&route)? {
+                return Err(invalid().into());
+            }
+        }
+        let current = api.recovery_options(workspace)?;
+        let latest = current
+            .iter()
+            .find(|p| p.id == self.id)
+            .ok_or_else(invalid)?;
+        if !self.sessions.iter().all(|s| latest.sessions.contains(s)) {
+            return Err(invalid().into());
+        }
+        Ok(Staged {
+            staging,
+            missing_clock,
+            campaign: campaigns::Campaign {
+                id: self.id,
+                name: self.name.clone(),
+                server_name: "—".into(),
+                channel_members: Vec::new(),
+                gm: None,
+                default_actors: BTreeMap::new(),
+            },
+        })
+    }
+}
+
+impl Published {
+    fn write(&self, library: &store::Library, fallback: f64) -> StorageResult<()> {
+        let start = self.session_start.unwrap_or(fallback);
+        if !start.is_finite() || start.abs() > 253_000_000_000. {
+            return Err(invalid().into());
+        }
+        let package = library.package(self.id)?;
+        let mut seen = BTreeSet::new();
+        let mut highlights = Vec::new();
+        let mut marks = BTreeSet::new();
+        let lines = self.lines.iter().map(|row| -> StorageResult<store::Line> {
+            let line = recover_line(self.id, start, row)?;
+            if !seen.insert(line.id) {
+                return Err(invalid().into());
+            }
+            let mut local = Vec::new();
+            review::merge_notes(&mut local, line.id, &row["notes"], &line.text)?;
+            for mark in local {
+                if !marks.insert(mark.id) {
+                    return Err(invalid().into());
+                }
+                highlights.push(mark);
+            }
+            Ok(line)
+        });
+        Feed::stage_recovered(library, self.id, lines)?;
+        store::write(&package.join("recording-start.json"), &start)?;
+        store::write(&package.join("highlights.json"), &highlights)?;
+        archive::rename_session(&library.folder, self.id, &self.name)?;
+        Ok(())
+    }
+}
+
+fn recover_line(session: Uuid, start: f64, row: &Value) -> StorageResult<store::Line> {
+    let id = Uuid::parse_str(row["id"].as_str().ok_or_else(invalid)?)?;
+    let required = |k: &str| {
+        row[k]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned)
+            .ok_or_else(invalid)
+    };
+    let tag = required("tag")?;
+    if id.is_nil() || !quill_core::classification::TAGS.contains(&tag.as_str()) {
+        return Err(invalid().into());
+    }
+    let ms = |k: &str| -> StorageResult<Option<u64>> {
+        let n = serde_json::from_value::<Option<u64>>(row[k].clone())?;
+        if n.is_some_and(|n| n > 366 * 86_400_000) {
+            return Err(invalid().into());
+        }
+        Ok(n)
+    };
+    let actor: Option<String> = serde_json::from_value(row["actor"].clone())?;
+    let text = required("text")?;
+    let speaker = required("speaker")?;
+    // Older servers retain a public description but not the original roll
+    // fields. Never invent a natural die face, critical result or modifier.
+    let foundry = (row["foundry"] == true).then(|| quill_core::foundry::Event {
+        id: id.to_string(),
+        kind: "chat".into(),
+        user: speaker.clone(),
+        token: actor.clone(),
+        text: text.clone(),
+        total: None,
+        d20: None,
+        die_style: None,
+    });
+    Ok(store::Line {
+        id,
+        session,
+        session_start: start,
+        time: start + ms("start_ms")?.unwrap_or_default() as f64 / 1000.,
+        speaker,
+        actor,
+        text,
+        tag,
+        foundry,
+        source: required("source")?,
+        duration_ms: ms("duration_ms")?,
+        recording_offset: ms("recording_offset_ms")?.map(|ms| ms as f64 / 1000.),
+        audio_session_id: None,
+        origin_line_id: None,
+        words: vec![],
+        indexed_confidence: None,
+        original_text: None,
+        speaker_durations_ms: None,
+        absorbed_ids: vec![],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn recordings_are_limited_to_known_tracks_and_formats() {
+        let mut track = Track {
+            track: "speaker".into(),
+            content_type: "audio/wav".into(),
+            size: 42,
+            upload_id: Uuid::new_v4(),
+        };
+        assert_eq!(track.filename().ok(), Some("recording.discord.wav"));
+        track.track = "../speaker".into();
+        assert!(track.filename().is_err());
+        track.track = "mixed".into();
+        track.content_type = "text/html".into();
+        assert!(track.filename().is_err());
+    }
+
+    #[test]
+    fn old_snapshots_preserve_public_event_text_and_reject_invalid_lines() -> StorageResult<()> {
+        let session = Uuid::new_v4();
+        let row = json!({
+            "id": Uuid::new_v4(), "tag": "unclassified", "source": "Foundry",
+            "foundry": true, "speaker": "Robin", "text": "Check", "start_ms": 1250,
+        });
+        let line = recover_line(session, 100., &row)?;
+        assert_eq!(line.time, 101.25);
+        let event = line.foundry.ok_or_else(invalid)?;
+        assert_eq!(event.text, "Check");
+        assert!(event.total.is_none() && event.d20.is_none());
+        for (key, value) in [
+            ("id", json!(Uuid::nil())),
+            ("start_ms", json!(-1)),
+            ("text", Value::Null),
+            ("recording_offset_ms", json!(u64::MAX)),
+            ("tag", json!("unknown")),
+        ] {
+            let mut bad = row.clone();
+            bad[key] = value;
+            assert!(recover_line(session, 100., &bad).is_err(), "{key}");
+        }
+        Ok(())
+    }
+}

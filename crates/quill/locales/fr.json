@@ -1707,5 +1707,16 @@
   "Session locked. Playback, search and export remain available.": "Session verrouillée. La lecture, la recherche et l’export restent disponibles.",
   "Session unlocked.": "Session déverrouillée.",
   "This session is locked. Unlock it in the session menu before editing.": "Cette session est verrouillée. Déverrouillez-la dans le menu de session avant de la modifier.",
-  "Wait for session changes to finish and try again.": "Attendez la fin des modifications de la session et réessayez."
+  "Wait for session changes to finish and try again.": "Attendez la fin des modifications de la session et réessayez.",
+  "Loading shared sessions…": "Chargement des sessions partagées…",
+  "Recover from server": "Restaurer depuis le serveur",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "Crée une campagne locale à partir des sessions terminées. Les notes privées, l’historique, les participants, les fichiers de référence et le détail des jets sont indisponibles. Les anciennes sessions peuvent utiliser la date de restauration.",
+  "Download available recordings": "Télécharger les enregistrements disponibles",
+  "Recover campaign": "Restaurer la campagne",
+  "No new campaigns with completed sessions.": "Aucune nouvelle campagne avec des sessions terminées.",
+  "Could not load shared sessions.": "Impossible de charger les sessions partagées.",
+  "Finish pending tasks before recovering a campaign.": "Terminez les tâches en cours avant de restaurer une campagne.",
+  "Campaign recovered. Some sessions use the recovery date.": "Campagne restaurée. Certaines sessions utilisent la date de restauration.",
+  "Campaign recovered. Choose it from Campaigns.": "Campagne restaurée. Sélectionnez-la dans Campagnes.",
+  "Could not recover the campaign. Check access, storage and session versions.": "Impossible de restaurer la campagne. Vérifiez l’accès, le stockage et les versions des sessions."
 }

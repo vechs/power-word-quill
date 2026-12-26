@@ -680,13 +680,32 @@ pub(crate) fn install_import(
     staged: &Path,
     mut campaign: Campaign,
 ) -> StorageResult<Campaign> {
+    campaign.id = Uuid::new_v4();
+    install_recovery(root, staged, campaign)
+}
+
+/// Register a fully staged local snapshot with its stable campaign identity.
+/// Never merge into an existing folder or silently reuse a registered ID.
+///
+/// # Errors
+/// Fails for duplicate IDs, invalid names or errors moving the staged files
+/// and committing the local catalogue.
+pub fn install_recovery(
+    root: &Path,
+    staged: &Path,
+    mut campaign: Campaign,
+) -> StorageResult<Campaign> {
     validate_name(&campaign.name)?;
     if campaign.server_name.trim().is_empty() {
         return Err(invalid("The imported campaign has no Discord server name."));
     }
     let mut catalog = Catalog::read(root)?;
     campaign.gm = canonical_member(&campaign.channel_members, campaign.gm.as_deref());
-    campaign.id = Uuid::new_v4();
+    if campaign.id.is_nil() || catalog.campaigns.iter().any(|c| c.id == campaign.id) {
+        return Err(invalid(
+            "The campaign is already registered or has an invalid ID.",
+        ));
+    }
     let base = campaign.name.clone();
     let mut number = 1;
     loop {

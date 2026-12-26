@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
 mod publications;
+mod recovery;
 mod scope;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -100,6 +101,7 @@ pub(super) struct Panel {
     choices: Option<Choices>,
     confirm: Option<(Uuid, Uuid)>,
     draft: scope::Draft,
+    recovery: recovery::Recovery,
     busy: bool,
     client: Option<Api>,
     stop: Arc<AtomicBool>,
@@ -127,6 +129,7 @@ impl Panel {
             choices: None,
             confirm: None,
             draft: scope::Draft::default(),
+            recovery: Default::default(),
             busy: false,
             client: None,
             stop: Arc::default(),
@@ -937,6 +940,7 @@ impl Desktop {
                     button("server-logout", tr("Sign out"))
                         .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
                 );
+            group = self.recovery_form(group, cx);
             group = self.publication_list(group, cx);
             if self.active != Some(profile.campaign) && panel.client.is_some() && !panel.busy {
                 return self.add_campaign_form(group, profile, cx);
@@ -988,6 +992,7 @@ impl Desktop {
                 button("sign-out-account", tr("Sign out"))
                     .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
             );
+            group = self.recovery_form(group, cx);
             let Some(choices) = &panel.choices else {
                 return group.child(
                     button("retry-login", tr("Recheck"))

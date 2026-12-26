@@ -1707,5 +1707,16 @@
   "Session locked. Playback, search and export remain available.": "Session locked. Playback, search and export remain available.",
   "Session unlocked.": "Session unlocked.",
   "This session is locked. Unlock it in the session menu before editing.": "This session is locked. Unlock it in the session menu before editing.",
-  "Wait for session changes to finish and try again.": "Wait for session changes to finish and try again."
+  "Wait for session changes to finish and try again.": "Wait for session changes to finish and try again.",
+  "Loading shared sessions…": "Loading shared sessions…",
+  "Recover from server": "Recover from server",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.",
+  "Download available recordings": "Download available recordings",
+  "Recover campaign": "Recover campaign",
+  "No new campaigns with completed sessions.": "No new campaigns with completed sessions.",
+  "Could not load shared sessions.": "Could not load shared sessions.",
+  "Finish pending tasks before recovering a campaign.": "Finish pending tasks before recovering a campaign.",
+  "Campaign recovered. Some sessions use the recovery date.": "Campaign recovered. Some sessions use the recovery date.",
+  "Campaign recovered. Choose it from Campaigns.": "Campaign recovered. Choose it from Campaigns.",
+  "Could not recover the campaign. Check access, storage and session versions.": "Could not recover the campaign. Check access, storage and session versions."
 }

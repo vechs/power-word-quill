@@ -1364,6 +1364,40 @@ fn encoded(record: &impl Serialize) -> StorageResult<Vec<u8>> {
 }
 
 impl Feed {
+    /// Build a fresh, unpublished staging directory in one pass. Recovered
+    /// entries are snapshots and cannot reconstruct historical corrections.
+    pub(crate) fn stage_recovered(
+        library: &Library,
+        session: Uuid,
+        rows: impl Iterator<Item = StorageResult<Line>>,
+    ) -> StorageResult<()> {
+        use std::io::Write;
+        let package = library.package(session)?;
+        let mut feed = std::io::BufWriter::new(fs::File::create_new(library.feed_path(session))?);
+        let mut journal =
+            std::io::BufWriter::new(fs::File::create_new(package.join("feed-journal.jsonl"))?);
+        for (index, row) in rows.enumerate() {
+            let line = row?;
+            if line.session != session {
+                return Err(io::Error::other("Invalid session").into());
+            }
+            let record = speech_record(index + 1, &line);
+            feed.write_all(&encoded(&record)?)?;
+            journal.write_all(&encoded(&JournalEntry {
+                line_id: line.id,
+                record,
+                line: Some(line),
+                edit_group: None,
+                publish_at: 0.,
+            })?)?;
+        }
+        for mut output in [feed, journal] {
+            output.flush()?;
+            output.get_ref().sync_all()?;
+        }
+        Ok(())
+    }
+
     fn stamp(&self) -> Option<FeedStamp> {
         let metadata = |path: &Path| {
             let meta = fs::metadata(path).ok()?;

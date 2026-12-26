@@ -1,0 +1,223 @@
+//! Download a separate local archive without enabling reciprocal publication.
+use super::*;
+use crate::server::recovery::Plan;
+
+#[derive(Default)]
+pub(super) struct Recovery {
+    plans: Vec<Plan>,
+    audio: bool,
+    loading: bool,
+    page: usize,
+    selected: Option<usize>,
+}
+
+impl Desktop {
+    pub(super) fn recovery_form(&self, mut group: Div, cx: &Context<Self>) -> Div {
+        let panel = &self.server;
+        let state = &panel.recovery;
+        if state.loading {
+            return group.child(label(tr("Loading shared sessions…")));
+        }
+        if panel.client.is_none() || self.live.is_some() || panel.busy {
+            return group;
+        }
+        if state.plans.is_empty() {
+            let options = panel.current.profile.as_ref().map_or_else(
+                || panel.material_options(),
+                |p| std::slice::from_ref(&p.workspace),
+            );
+            for (index, workspace) in options.iter().enumerate() {
+                let wid = workspace.id;
+                group = group.child(
+                    button(
+                        ("restore-workspace", index),
+                        format!("{} · {}", tr("Recover from server"), workspace.name),
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| app.load_recovery(wid, cx))),
+                );
+            }
+            return group;
+        }
+        let mut body = div().flex().flex_col().gap_1();
+        if let Some(plan) = state.selected.and_then(|i| state.plans.get(i)) {
+            let id = plan.id;
+            let summary = tr(
+                "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.",
+            );
+            let download = option_switch(
+                "restore-recordings",
+                tr("Download available recordings"),
+                state.audio,
+            )
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.server.recovery.audio = !app.server.recovery.audio;
+                cx.notify();
+            }));
+            body = body
+                .child(heading(tr("Recover from server")))
+                .child(label(format!("{} · {}", plan.name, plan.sessions.len())))
+                .child(label(summary).whitespace_normal())
+                .child(download);
+            for session in plan.sessions.iter().skip(state.page * 6).take(6) {
+                body = body.child(label(session.name.clone()).whitespace_normal());
+            }
+            body = body
+                .child(self.recovery_pages(plan.sessions.len(), cx))
+                .child(
+                    button("restore-confirm", tr("Recover campaign"))
+                        .text_color(color(ACCENT))
+                        .on_click(cx.listener(move |app, _, _, cx| app.recover_campaign(id, cx))),
+                );
+        } else {
+            for (index, plan) in state.plans.iter().enumerate().skip(state.page * 6).take(6) {
+                body = body.child(
+                    button(
+                        ("recovery-plan", index),
+                        format!("{} · {}", plan.name, plan.sessions.len()),
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.server.recovery.selected = Some(index);
+                        app.server.recovery.page = 0;
+                        cx.notify();
+                    })),
+                );
+            }
+            body = body.child(self.recovery_pages(state.plans.len(), cx));
+        }
+        group.child(
+            body.child(button("close-recovery", tr("Cancel")).on_click(cx.listener(
+                |app, _, _, cx| {
+                    app.server.recovery = Recovery::default();
+                    cx.notify();
+                },
+            ))),
+        )
+    }
+
+    fn recovery_pages(&self, len: usize, cx: &Context<Self>) -> Div {
+        let page = self.server.recovery.page;
+        let pages = len.div_ceil(6);
+        let mut row = div().flex().items_center().gap_2();
+        if pages > 1 {
+            row = row.child(label(format!("{} / {pages}", page + 1)));
+            for (target, title) in [
+                (page.checked_sub(1), "Previous"),
+                ((page + 1 < pages).then_some(page + 1), "Next"),
+            ] {
+                if let Some(target) = target {
+                    row = row.child(button(("restore-page", target), tr(title)).on_click(
+                        cx.listener(move |app, _, _, cx| {
+                            app.server.recovery.page = target;
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+        }
+        row
+    }
+
+    fn load_recovery(&mut self, workspace: Uuid, cx: &mut Context<Self>) {
+        let Some(api) = self.server.client.clone() else {
+            return;
+        };
+        if self.server.recovery.loading {
+            return;
+        }
+        self.server.recovery.loading = true;
+        let stop = Arc::clone(&self.server.stop);
+        let task = self
+            .runtime
+            .spawn_blocking(move || api.recovery_options(workspace).ok());
+        cx.spawn(async move |this, cx| {
+            let result = task.await.ok().flatten();
+            let _ = this.update(cx, |app, cx| {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                app.server.recovery = Recovery::default();
+                if let Some(mut plans) = result {
+                    plans.retain(|p| !app.campaigns.iter().any(|c| c.id == p.id));
+                    if plans.is_empty() {
+                        app.inform(tr("No new campaigns with completed sessions."), cx);
+                    }
+                    app.server.recovery.plans = plans;
+                } else {
+                    app.error = Some(tr("Could not load shared sessions.").into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn recover_campaign(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        if self.importing_zip
+            || self.live.is_some()
+            || !self.feeds_idle()
+            || self.merging
+            || self.rewhispering.is_some()
+            || self.importing_references
+            || self.assistant.busy
+            || self.chapters.busy()
+            || self.campaigns.iter().any(|c| c.id == id)
+        {
+            self.error = Some(tr("Finish pending tasks before recovering a campaign.").into());
+            cx.notify();
+            return;
+        }
+        let Some(api) = self.server.client.clone() else {
+            return;
+        };
+        let state = &mut self.server.recovery;
+        let Some(plan) = state
+            .selected
+            .and_then(|i| state.plans.get(i))
+            .filter(|p| p.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let audio = state.audio;
+        state.loading = true;
+        self.importing_zip = true;
+        let root = self.settings.root.clone();
+        let target = root.clone();
+        let stop = Arc::clone(&self.server.stop);
+        let task = self
+            .runtime
+            .spawn_blocking(move || plan.stage(&api, &target, audio).ok());
+        cx.spawn(async move |this, cx| {
+            let staged = task.await.ok().flatten();
+            let _ = this.update(cx, |app, cx| {
+                app.importing_zip = false;
+                if stop.load(Ordering::Acquire) {
+                    cx.notify();
+                    return;
+                }
+                app.server.recovery = Recovery::default();
+                let lost_date = staged.as_ref().is_some_and(|s| s.missing_clock);
+                if let Some(campaign) = staged
+                    .filter(|_| app.settings.root == root && app.live.is_none())
+                    .and_then(|s| s.install(&root).ok())
+                {
+                    app.campaigns.push(campaign);
+                    app.campaigns.sort_by_cached_key(|c| c.name.to_lowercase());
+                    let message = if lost_date {
+                        tr("Campaign recovered. Some sessions use the recovery date.")
+                    } else {
+                        tr("Campaign recovered. Choose it from Campaigns.")
+                    };
+                    app.inform(message, cx);
+                } else {
+                    let error = tr("Could not recover the campaign. Check access, storage and session versions.");
+                    app.error = Some(error.into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
