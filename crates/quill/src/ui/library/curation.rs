@@ -43,6 +43,16 @@ fn claim<'a>(
     (item.line.is_some() && item.valid()).then_some(item)
 }
 
+// A legacy secondary citation has a label and a stable identity but no
+// content digest. Retain that original evidence without fabricating a revision.
+fn same_citations(old: &[Source], fresh: &[Source]) -> bool {
+    old.len()==fresh.len() && old.iter().zip(fresh).all(|(a,b)| {
+        a==b||matches!((&a.target,&b.target),
+            (SourceTarget::Passage{session,line,digest:None},SourceTarget::Passage{session:s,line:l,..})
+            if a.label==b.label && session==s && line==l)
+    })
+}
+
 impl KnowledgeBatch {
     pub(in crate::ui) fn prepare(session: Uuid, review: &Review) -> StorageResult<Self> {
         // Avoid turning many citations into one disk read per transcript line.
@@ -82,7 +92,7 @@ impl KnowledgeBatch {
                     && old.title == item.title
                     && old.text == item.text
                     && old.digest == item.digest
-                    && old.sources == item.sources
+                    && same_citations(&old.sources, &item.sources)
             })
         });
         let count = self.0.len();
@@ -208,10 +218,27 @@ mod tests {
                 matches!(item.sources[0].target, SourceTarget::Passage {session: s, line,digest:Some(_)} if s==session && line==ids[1])
             );
         }
-        saved.change(&path, |b| b.items[0].status = Status::Confirmed)?;
+        saved.change(&path, |b| {
+            b.items[0].status = Status::Confirmed;
+            b.items[0].sources[0].target = SourceTarget::Passage {
+                session,
+                line: ids[1],
+                digest: None,
+            };
+        })?;
+        let mut revised = items[1].clone();
+        revised.id = Uuid::new_v4();
+        if let SourceTarget::Passage { digest, .. } = &mut revised.sources[0].target {
+            *digest = Some("changed".into());
+        }
         assert_eq!(KnowledgeBatch(items).save(&mut saved, &path)?, 0);
         assert_eq!(saved.items.len(), 9);
         assert!(saved.items[0].status == Status::Confirmed);
+        assert!(matches!(
+            saved.items[0].sources[0].target,
+            SourceTarget::Passage { digest: None, .. }
+        ));
+        assert_eq!(KnowledgeBatch(vec![revised]).save(&mut saved, &path)?, 1);
         Ok(())
     }
 }

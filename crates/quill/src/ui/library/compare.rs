@@ -3,18 +3,22 @@ use super::*;
 use view::{row, stack};
 
 impl Material {
+    pub(super) fn subject_names(&self) -> BTreeSet<String> {
+        self.names()
+            .map(|name| name.trim().to_lowercase())
+            .collect()
+    }
     pub(super) fn overlaps(&self, other: &Self) -> bool {
+        let names = self.subject_names();
         self.author.is_none()
             && other.author.is_none()
             && self.kind == Kind::Knowledge
             && other.kind == Kind::Knowledge
             && self.id != other.id
             && self.category == other.category
-            && self.names().any(|a| {
-                other
-                    .names()
-                    .any(|b| a.trim().to_lowercase() == b.trim().to_lowercase())
-            })
+            && other
+                .names()
+                .any(|s| names.contains(&s.trim().to_lowercase()))
     }
 
     pub(super) fn comparison_label(&self, other: &Self) -> &'static str {

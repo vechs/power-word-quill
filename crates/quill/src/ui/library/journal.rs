@@ -458,6 +458,7 @@ impl Desktop {
             .children(self.material_links(item, 0, false, cx));
         if knowledge {
             let subject = item.subject();
+            let names = item.subject_names();
             let mut siblings = stack().child(heading(tr("Evidence")));
             let mut count = 0;
             for (i, v) in m
@@ -465,7 +466,12 @@ impl Desktop {
                 .filter(|v| {
                     v.key() != key
                         && v.kind == Kind::Knowledge
-                        && (v.subject() == subject || item.overlaps(v))
+                        && v.category == item.category
+                        && if key.0 || v.author.is_some() {
+                            v.subject() == subject
+                        } else {
+                            v.names().any(|s| names.contains(&s.trim().to_lowercase()))
+                        }
                 })
                 .enumerate()
             {
@@ -478,7 +484,7 @@ impl Desktop {
                     .truncate()
                     .on_click(cx.listener(move |app, _, _, cx| app.knowledge_read(other, cx))),
                 );
-                if item.overlaps(v) {
+                if !key.0 && v.author.is_none() {
                     siblings = siblings.child(self.compare_accounts(item, v, editable, cx));
                 }
                 count += 1;
