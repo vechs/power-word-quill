@@ -9,13 +9,101 @@ pub(super) fn backup_warning() -> &'static str {
     )
 }
 
+#[derive(Clone, Copy)]
+enum AudienceLabel {
+    Editor { audio: bool },
+    Reviewed(Audience),
+}
+
+impl AudienceLabel {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Editor { audio: true } => tr("Transcript with audio"),
+            Self::Editor { audio: false } => tr("Transcript only"),
+            Self::Reviewed(Audience::Players) => tr("Player copy · text only"),
+            Self::Reviewed(Audience::Public) => tr("Public copy · text only"),
+        }
+    }
+}
+
+pub(super) struct EditorConsent {
+    id: Uuid,
+    campaign: Uuid,
+    session: Uuid,
+    folder: PathBuf,
+    name: String,
+    lan: bool,
+    audio: bool,
+}
+
+impl EditorConsent {
+    fn required(lan: bool, audio: bool, partial: bool, mute_draft: bool) -> bool {
+        lan || partial || (audio && mute_draft)
+    }
+
+    fn current(&self, app: &Desktop) -> bool {
+        app.copy_ready()
+            && app.active == Some(self.campaign)
+            && app.session == Some(self.session)
+            && app
+                .library()
+                .is_some_and(|library| library.folder == self.folder)
+    }
+
+    pub(super) fn dialog(&self, cx: &Context<Desktop>) -> (String, Div, Option<Stateful<Div>>) {
+        let id = self.id;
+        let lan = self.lan;
+        let warning = tr(
+            "The editor includes all visible dialogue, names, Foundry events and search details. Filters and selections do not limit it.",
+        );
+        let form = div().flex().flex_col().gap_2()
+            .child(label(self.name.clone()).whitespace_normal().text_color(color(ACCENT)))
+            .child(div().whitespace_normal().child(warning))
+            .when(self.audio, |d| d.child(div().text_color(color(DANGER)).whitespace_normal()
+                .child(tr("This shares complete recordings, including hidden dialogue and audio from linked sessions. Waveform mutes do not apply."))))
+            .when(lan, |d| d.child(div().text_color(color(DANGER)).whitespace_normal()
+                .child(tr("Anyone with the link on this network can read and save a copy over unencrypted HTTP."))))
+            .child(label(tr("For a limited text-only copy, review the pages first.")).whitespace_normal())
+            .child(div().flex().gap_2().flex_wrap().children([Audience::Players, Audience::Public].map(|audience| {
+                button(("limited-editor", usize::from(audience == Audience::Public)), audience.label())
+                    .on_click(cx.listener(move |app,_,_,cx| {
+                        if matches!(&app.dialog, Some(Dialog::EditorConsent(p)) if p.id == id && p.current(app)) {
+                            app.dialog = None;
+                            app.review_copy(audience, CopyTarget::Browser { lan }, cx);
+                        }
+                    }))
+            })));
+        let action = button(
+            "open-full-editor",
+            if lan {
+                tr("Share full session")
+            } else {
+                tr("Open full session")
+            },
+        )
+        .on_click(cx.listener(move |app, _, _, cx| {
+            if !matches!(&app.dialog, Some(Dialog::EditorConsent(p)) if p.id == id) {
+                return;
+            }
+            if let Some(Dialog::EditorConsent(p)) = app.dialog.take() {
+                app.open_editor(p, cx);
+            }
+        }));
+        (
+            AudienceLabel::Editor { audio: self.audio }.label().into(),
+            form,
+            Some(action),
+        )
+    }
+}
+
 pub(super) struct WebShare {
     generation: Uuid,
     campaign: Uuid,
     session: Uuid,
     folder: std::path::PathBuf,
     lan: bool,
-    reviewed: bool,
+    audience: AudienceLabel,
     server: Option<store::exports::web::Share>,
     cache: Arc<store::exports::web::SnapshotCache>,
 }
@@ -33,6 +121,10 @@ impl Desktop {
 
     pub(super) fn share_web(&mut self, lan: bool, audio: bool, cx: &mut Context<Self>) {
         self.menu = None;
+        self.clear_stale_share();
+        if let Some(share) = &mut self.web_share {
+            share.server = None;
+        }
         let (Some(session), Some(campaign), Some(library)) =
             (self.session, self.active, self.library())
         else {
@@ -46,6 +138,51 @@ impl Desktop {
             );
             return;
         }
+        let name = self
+            .transcript
+            .as_ref()
+            .and_then(|t| t.sessions.iter().find(|s| s.id == session))
+            .map(store::Session::label)
+            .unwrap_or_else(|| tr("Session").into());
+        let request = EditorConsent {
+            id: Uuid::new_v4(),
+            campaign,
+            session,
+            folder: library.folder,
+            name,
+            lan,
+            audio,
+        };
+        let partial = self.selection.active() || !self.search.read(cx).as_str().trim().is_empty();
+        let mute_draft = self
+            .playback
+            .as_ref()
+            .is_some_and(|p| p.wave.mute_draft.is_some() || p.wave.selected_range().is_some());
+        if EditorConsent::required(lan, audio, partial, mute_draft) {
+            self.dialog = Some(Dialog::EditorConsent(request));
+            cx.notify();
+        } else {
+            self.open_editor(request, cx);
+        }
+    }
+
+    fn open_editor(&mut self, request: EditorConsent, cx: &mut Context<Self>) {
+        if !request.current(self) {
+            self.inform(
+                tr("The campaign or session changed. Choose the session again."),
+                cx,
+            );
+            return;
+        }
+        let EditorConsent {
+            campaign,
+            session,
+            folder,
+            lan,
+            audio,
+            ..
+        } = request;
+        let library = Library { folder };
         let (server, publish) = match store::exports::web::Share::start(&self.runtime, lan) {
             Ok(pair) => pair,
             Err(error) => {
@@ -69,7 +206,7 @@ impl Desktop {
             session,
             folder,
             lan,
-            reviewed: false,
+            audience: AudienceLabel::Editor { audio },
             server: Some(server),
             cache: Arc::clone(&cache),
         });
@@ -143,9 +280,7 @@ impl Desktop {
                 }))
                 .flex_1(),
             )
-            .when(share.reviewed, |row| {
-                row.child(label(tr("Reviewed text only")))
-            })
+            .child(label(share.audience.label()))
             .child(
                 button("open-share", tr("Open in Browser"))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -513,6 +648,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.menu = None;
+        if matches!(target, CopyTarget::Browser { .. }) {
+            // Retire the previous audience even when this preview cannot open.
+            self.web_share = None;
+        }
         if !self.copy_ready() {
             self.inform(
                 tr("Finish recording and saving before sharing a session."),
@@ -523,13 +662,9 @@ impl Desktop {
         let (Some(campaign), Some(library)) = (self.active, self.library()) else {
             return;
         };
-        if matches!(target, CopyTarget::Browser { .. }) {
-            if self.session.is_none() {
-                self.inform(tr("Select a single session for this export."), cx);
-                return;
-            }
-            // Retire a more permissive link before opening a limited preview.
-            self.web_share = None;
+        if matches!(target, CopyTarget::Browser { .. }) && self.session.is_none() {
+            self.inform(tr("Select a single session for this export."), cx);
+            return;
         }
         let selection = self
             .selection
@@ -646,7 +781,7 @@ impl Desktop {
                             session,
                             folder: scope.library.folder.clone(),
                             lan,
-                            reviewed: true,
+                            audience: AudienceLabel::Reviewed(scope.audience),
                             server: Some(server),
                             cache: Arc::default(),
                         });
@@ -1006,6 +1141,17 @@ impl Desktop {
 #[cfg(test)]
 mod copy_mask_tests {
     use super::*;
+
+    #[test]
+    fn full_editor_needs_consent_for_lan_partial_or_muted_contexts() {
+        for audio in [false, true] {
+            assert!(EditorConsent::required(true, audio, false, false));
+            assert!(EditorConsent::required(false, audio, true, false));
+            assert!(!EditorConsent::required(false, audio, false, false));
+        }
+        assert!(EditorConsent::required(false, true, false, true));
+        assert!(!EditorConsent::required(false, false, false, true));
+    }
 
     #[test]
     fn applying_and_undoing_masks_never_overwrites_a_manual_edit() {

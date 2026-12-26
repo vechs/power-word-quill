@@ -2099,5 +2099,13 @@
   "Missing recording times": "Horodatages manquants",
   "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "Une interruption possible commence au moins 250 ms après le début d’une autre voix, se superpose pendant au moins 250 ms et continue au moins 250 ms après sa fin. Ces durées ne révèlent pas l’intention.",
   "Recording download": "Téléchargement des enregistrements",
-  "Cancelling…": "Annulation…"
+  "Cancelling…": "Annulation…",
+  "Player copy · text only": "Copie joueur · texte seul",
+  "Public copy · text only": "Copie publique · texte seul",
+  "The editor includes all visible dialogue, names, Foundry events and search details. Filters and selections do not limit it.": "L’éditeur inclut tous les dialogues visibles, les noms, les événements Foundry et les données de recherche, indépendamment des filtres et sélections.",
+  "This shares complete recordings, including hidden dialogue and audio from linked sessions. Waveform mutes do not apply.": "Les enregistrements complets sont partagés, dialogues masqués et audio des sessions liées compris. Les plages coupées sur la forme d’onde restent audibles.",
+  "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "Toute personne du réseau disposant du lien peut lire et enregistrer une copie via HTTP non chiffré.",
+  "For a limited text-only copy, review the pages first.": "Pour une copie limitée au texte, vérifiez d’abord les pages.",
+  "Share full session": "Partager toute la session",
+  "Open full session": "Ouvrir toute la session"
 }

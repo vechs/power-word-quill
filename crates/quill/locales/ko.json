@@ -2099,5 +2099,13 @@
   "Missing recording times": "녹음 시점 누락",
   "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "다른 사람이 말하기 시작한 뒤 250ms 이상 지나 시작하고, 250ms 이상 겹치며 상대가 멈춘 뒤에도 250ms 이상 이어진 발언입니다. 시간만으로 의도를 판단할 수는 없습니다.",
   "Recording download": "녹음 다운로드",
-  "Cancelling…": "취소 중…"
+  "Cancelling…": "취소 중…",
+  "Player copy · text only": "플레이어 사본 · 텍스트만",
+  "Public copy · text only": "공개 사본 · 텍스트만",
+  "The editor includes all visible dialogue, names, Foundry events and search details. Filters and selections do not limit it.": "편집기는 필터와 선택 범위에 관계없이 표시 가능한 모든 대화, 이름, Foundry 이벤트와 검색 정보를 포함합니다.",
+  "This shares complete recordings, including hidden dialogue and audio from linked sessions. Waveform mutes do not apply.": "숨겨진 대화와 연결된 세션의 오디오를 포함한 전체 녹음을 공유합니다. 파형의 음소거는 적용되지 않습니다.",
+  "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "이 네트워크에서 링크가 있는 사람은 누구나 암호화되지 않은 HTTP로 사본을 읽고 저장할 수 있습니다.",
+  "For a limited text-only copy, review the pages first.": "공유 범위를 제한한 텍스트 사본은 먼저 페이지를 검토하세요.",
+  "Share full session": "전체 세션 공유",
+  "Open full session": "전체 세션 열기"
 }

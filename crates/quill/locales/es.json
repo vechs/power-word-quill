@@ -2099,5 +2099,13 @@
   "Missing recording times": "Sin tiempos de grabación",
   "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "Una posible interrupción empieza al menos 250 ms después de otra voz, se solapa al menos 250 ms y continúa al menos 250 ms tras el final de la otra voz. El tiempo no determina la intención.",
   "Recording download": "Descarga de grabaciones",
-  "Cancelling…": "Cancelando…"
+  "Cancelling…": "Cancelando…",
+  "Player copy · text only": "Copia para jugadores · solo texto",
+  "Public copy · text only": "Copia pública · solo texto",
+  "The editor includes all visible dialogue, names, Foundry events and search details. Filters and selections do not limit it.": "El editor incluye todos los diálogos visibles, nombres, eventos de Foundry y datos de búsqueda, sin aplicar filtros ni selecciones.",
+  "This shares complete recordings, including hidden dialogue and audio from linked sessions. Waveform mutes do not apply.": "Se comparten las grabaciones completas, incluidos los diálogos ocultos y el audio de las sesiones vinculadas. No se silencian los intervalos de la forma de onda.",
+  "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "Cualquier persona de esta red con el enlace puede leer y guardar una copia por HTTP sin cifrar.",
+  "For a limited text-only copy, review the pages first.": "Para una copia limitada a texto, revisa primero las páginas.",
+  "Share full session": "Compartir sesión completa",
+  "Open full session": "Abrir sesión completa"
 }

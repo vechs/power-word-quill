@@ -2099,5 +2099,13 @@
   "Missing recording times": "缺少录音时间",
   "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "可能的插话指比另一人晚至少 250 毫秒开始发言，重叠至少 250 毫秒，并在对方停止后继续至少 250 毫秒。仅凭时间无法判断意图。",
   "Recording download": "录音下载",
-  "Cancelling…": "正在取消…"
+  "Cancelling…": "正在取消…",
+  "Player copy · text only": "玩家副本 · 仅文本",
+  "Public copy · text only": "公开副本 · 仅文本",
+  "The editor includes all visible dialogue, names, Foundry events and search details. Filters and selections do not limit it.": "编辑器包含所有可见对话、姓名、Foundry 事件和搜索信息，不受筛选和选区限制。",
+  "This shares complete recordings, including hidden dialogue and audio from linked sessions. Waveform mutes do not apply.": "将共享完整录音，包括隐藏对话和关联会话的音频。波形静音设置不会生效。",
+  "Anyone with the link on this network can read and save a copy over unencrypted HTTP.": "此网络中拥有链接的任何人都可通过未加密的 HTTP 查看并保存副本。",
+  "For a limited text-only copy, review the pages first.": "如需仅含部分文本的副本，请先逐页审核。",
+  "Share full session": "共享整个会话",
+  "Open full session": "打开整个会话"
 }
