@@ -13,6 +13,7 @@ use range::Selection as RangeSelection;
 
 enum Scope {
     Session(Uuid),
+    Solo(Uuid, Arc<media::speakers::Track>),
     Selection(BTreeSet<Uuid>),
     Section(Uuid, Uuid, Option<Uuid>),
     Range(Uuid, PathBuf, f64, f64),
@@ -25,6 +26,11 @@ impl Scope {
         for line in lines {
             let include = match self {
                 Self::Session(id) | Self::Range(id, ..) => *id == line.session,
+                Self::Solo(session, track) => {
+                    *session == line.session
+                        && line.source.eq_ignore_ascii_case("Discord")
+                        && line.speaker == track.speaker
+                }
                 Self::Selection(ids) => ids.contains(&line.id),
                 Self::Section(session, first, end) => {
                     if line.session != *session {
@@ -46,6 +52,7 @@ impl Scope {
 
     fn includes(&self, path: &std::path::Path, offset: f64, duration: Option<u64>) -> bool {
         match self {
+            Self::Solo(_, track) => track.matches(path),
             Self::Range(_, file, start, end) => {
                 file == path
                     && offset < *end
@@ -498,7 +505,8 @@ fn targets<'a>(
                 } else {
                     delta
                 });
-                review_gap = !transcript.binned.contains(&next.id);
+                review_gap =
+                    !matches!(scope, Scope::Solo(..)) && !transcript.binned.contains(&next.id);
             }
         }
         targets.push(Target {
@@ -521,6 +529,10 @@ fn process(
     mut decode: impl FnMut(&Clip, bool) -> StorageResult<Review>,
 ) -> StorageResult<VecDeque<Proposal>> {
     let transcript = match scope {
+        Scope::Solo(id, track) => {
+            track.validate(library, *id)?;
+            library.load_session_view(*id)?
+        }
         Scope::Session(id) | Scope::Section(id, ..) | Scope::Range(id, ..) => {
             library.load_session_view(*id)?
         }
@@ -643,6 +655,10 @@ fn run(
         settings.review_model(),
         &settings.acceleration,
         settings.processing,
+        match scope {
+            Scope::Solo(_, track) => Some(Arc::clone(track)),
+            _ => None,
+        },
     )?;
     process(library, scope, cancel, progress, reviewer)
 }
@@ -737,6 +753,22 @@ impl Desktop {
 
     pub(super) fn rewhisper_session(&mut self, id: Uuid, cx: &mut Context<Self>) {
         self.start_batch(Scope::Session(id), cx);
+    }
+    pub(super) fn rewhisper_solo(
+        &mut self,
+        id: Uuid,
+        track: Arc<media::speakers::Track>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.exportable_speakers().is_some_and(|p| {
+            p.session == id
+                && p.speakers
+                    .selected
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &track))
+        }) {
+            self.start_batch(Scope::Solo(id, track), cx);
+        }
     }
     pub(super) fn rewhisper_selected(&mut self, ids: BTreeSet<Uuid>, cx: &mut Context<Self>) {
         self.start_batch(Scope::Selection(ids), cx);
@@ -1445,6 +1477,69 @@ mod tests {
         assert!(!range.includes(path, 4., Some(1000)));
         assert!(!range.includes(path, 6., None));
         assert!(!range.includes(std::path::Path::new("other.wav"), 5., None));
+    }
+
+    #[test]
+    fn solo_scope_keeps_the_selected_stem_clock_and_never_recovers_a_mixed_gap() -> StorageResult<()>
+    {
+        let temp = tempfile::tempdir()?;
+        let library = Library {
+            folder: temp.path().join(".callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let package = library.package(session)?;
+        store::write(&package.join("recording-start.json"), &100.)?;
+        let mut recorder = quill_core::recording::Recorder::new(package.join("recording.wav"), 0.)?;
+        let stem = Uuid::new_v4();
+        recorder.ingest_speaker(stem, "Example", &[0.25; 16000], 7.)?;
+        recorder.ingest_speaker(Uuid::new_v4(), "Other", &[0.5; 16000], 11.)?;
+        recorder.finish()?;
+        let (path, _) = library.recording(session, false)?.expect("session audio");
+        let selected = media::speakers::list(&path)?
+            .into_iter()
+            .find(|t| t.id == stem)
+            .expect("selected track");
+        let mut feed = Feed::open(&library, session)?;
+        let mut target = line(session, 91.);
+        target.recording_offset = Some(7.);
+        target.source = "Discord".into();
+        let mut other = line(session, 95.);
+        other.source = "Discord".into();
+        other.recording_offset = Some(11.);
+        other.speaker = "Other".into();
+        let mut edited = line(session, 96.);
+        edited.source = "Discord".into();
+        for entry in [&target, &other, &edited, &line(session, 98.)] {
+            feed.speech(entry, 0.)?;
+        }
+        feed.correct(edited.id, json!({"text":"Manual correction"}))?;
+        feed.publish_due(1.)?;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let cancel = AtomicBool::new(false);
+        let scope = Scope::Solo(session, Arc::new(selected));
+        let drafts = process(&library, &scope, &cancel, &tx, |clip, gap| {
+            assert!(!gap);
+            assert_eq!(clip.offset, 7.);
+            assert_eq!(clip.recording, path);
+            assert_eq!(clip.speaker, "Example");
+            Ok(Review {
+                text: Some("New wording".into()),
+                words: vec![],
+                gap: None,
+            })
+        })?;
+        assert_eq!(rx.try_recv()?.total, 1);
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].before.id, target.id);
+        assert_eq!(library.load(false)?.lines[0].text, target.text);
+        std::fs::remove_file(package.join("recording.speakers.json"))?;
+        assert!(
+            process(&library, &scope, &cancel, &tx, |_, _| panic!(
+                "stale speaker index"
+            ))
+            .is_err()
+        );
+        Ok(())
     }
 
     #[test]

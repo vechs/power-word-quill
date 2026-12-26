@@ -23,7 +23,7 @@ New Discord sessions save two synchronized lossless WAV tracks, **Mic** and **Di
 
 For [imported speaker tracks](library.md#import-an-existing-recording), open **All tracks** next to the gain controls in the main player or Review Queue. Choose a speaker to listen to just that input. **Discord** controls its volume and mute. Switching tracks preserves playback time and speed. Choose **All tracks** again to hear the full mix. The waveform continues to show the shared recording. Two inputs with the same name in a merge have separate numbers.
 
-The selector affects listening only. Rewhisper automatically uses a unique, available speaker track for that line and checks the mix for gaps. [Export one speaker WAV](library.md#export-audio) separately if needed. Standard Discord screen sharing still supplies one remote audio stream.
+Ordinary Rewhisper automatically uses a unique, available speaker track for that line and checks the mix for gaps. To review a single input, select it in **All tracks** and then choose **Transcript actions (…) → Rewhisper · Solo**. Review each suggestion before accepting it. [Export one speaker WAV](library.md#export-audio) separately if needed. Standard Discord screen sharing still supplies one remote audio stream.
 
 **All Sessions** initially loads the latest finished recording. Older recordings play without conversion. **Mixed recording** indicates an older mix or a merge that includes mixed-only audio.
 

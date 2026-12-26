@@ -62,6 +62,12 @@ Finish capture first. On a line with saved audio, choose the ear icon between Ed
 
 A reliable replacement can update the entry. Use **Revision History** to check the change. For a continuous gap before the next entry, Power Word Quill checks up to eight seconds of mixed audio for speech locally. Only audio around detected speech goes to Whisper, without written context. Very quiet or brief replies can still be missed. Review the separate draft and assign its speaker before inserting it. For supported [in-person recordings](table.md), directional processing can help isolate the selected seat during overlap. It leaves playback audio unchanged.
 
+## Review one imported speaker
+
+For a session with [separate speaker tracks](playback.md), choose a speaker in **All tracks** and open **Transcript actions (…) → Rewhisper · Solo**. This reviews eligible Discord entries with that speaker label using only the chosen recording input. Silent sections, manual edits and reviewed lines are skipped. The original recording clock and any pause offsets are preserved. Each proposed change needs your approval.
+
+Choose **Rewhisper session** instead to include other speakers and search for missed dialogue in gaps.
+
 ## Ask a model for a second opinion
 
 Choose **Review session** in the queue. Check [provider scope, estimates and review batches](../assistant/overview.md) before sending anything. A suggested edit only changes the transcript when you accept it.

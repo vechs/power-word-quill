@@ -175,12 +175,29 @@ pub fn open_reviewer(
     model: &Path,
     acceleration: &str,
     processing: quill_core::processing::Channels,
+    isolated: Option<Arc<speakers::Track>>,
 ) -> StorageResult<Reviewer> {
     let model = std::ffi::CString::new(model.as_os_str().as_encoded_bytes())?;
     let selection = whisper_acceleration(acceleration);
     let mut whisper = quill_core::whisper::Whisper::open_with(&model, selection)
         .ok_or_else(|| io::Error::other(crate::i18n::tr_format!("Whisper could not open this model with {}. Select Auto or CPU in Settings, or check the model.", [], selection.label())))?;
     Ok(Box::new(move |clip, gap| {
+        if let Some(track) = &isolated {
+            let (_, bytes) =
+                quill_core::recording::open_tracks(&clip.recording)?.ok_or_else(|| {
+                    io::Error::other(crate::i18n::tr(
+                        "The speaker track changed. Select the recording again.",
+                    ))
+                })?;
+            let file = track.pcm(&clip.recording, bytes)?;
+            return quill_core::rewhisper::review_isolated(
+                &mut whisper,
+                clip,
+                file,
+                bytes,
+                processing.discord,
+            );
+        }
         quill_core::rewhisper::review_with(
             || command("ffmpeg"),
             &mut whisper,
@@ -196,6 +213,7 @@ pub fn open_reviewer(
     _: &Path,
     _: &str,
     _: quill_core::processing::Channels,
+    _: Option<Arc<speakers::Track>>,
 ) -> StorageResult<Reviewer> {
     Err(io::Error::other(crate::i18n::tr(
         "This build does not include the Whisper decoder.",
@@ -209,7 +227,7 @@ pub fn rewhisper(
     acceleration: &str,
     processing: quill_core::processing::Channels,
 ) -> StorageResult<Review> {
-    open_reviewer(model, acceleration, processing)?(clip, true)
+    open_reviewer(model, acceleration, processing, None)?(clip, true)
 }
 
 pub fn encode(input: &Path, output: &Path, codec: &str, raw: bool) -> StorageResult<()> {

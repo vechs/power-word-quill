@@ -404,6 +404,50 @@ fn review_audio(
     Ok((audio, gap_audio))
 }
 
+// A deliberately selected input is a strict request. Never recover gaps
+// from the compatibility mix or silently substitute another person's audio.
+#[cfg(any(feature = "whisper", test))]
+fn isolated_audio(
+    mut file: std::fs::File,
+    bytes: u64,
+    clip: &Clip,
+    filters: crate::processing::Filters,
+) -> StorageResult<Vec<f32>> {
+    if clip.microphone != Some(false) || !clip.offset.is_finite() || clip.offset < 0. {
+        return Err(invalid("Invalid isolated recording target."));
+    }
+    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
+    let mut samples = read_track(&mut file, bytes, clip.offset, duration)?;
+    if !samples.iter().any(|s| *s != 0.) {
+        return Err(invalid("The selected speaker track is silent here."));
+    }
+    filters.apply(&mut samples);
+    Ok(samples)
+}
+
+/// Review only a verified remote speaker WAV positioned at its PCM payload.
+/// The source uses the session sample clock. A gap never switches to the mix.
+///
+/// # Errors
+/// Returns an error on invalid offsets, unreadable audio, silence or an unreliable result.
+#[cfg(feature = "whisper")]
+pub fn review_isolated(
+    whisper: &mut Whisper,
+    clip: &Clip,
+    file: std::fs::File,
+    bytes: u64,
+    filters: crate::processing::Filters,
+) -> StorageResult<Review> {
+    let samples = isolated_audio(file, bytes, clip, filters)?;
+    let pass = transcribe(whisper, &samples, &clip.context)?
+        .ok_or_else(|| invalid("Whisper could not find a reliable replacement."))?;
+    Ok(Review {
+        text: Some(pass.text),
+        words: pass.words,
+        gap: None,
+    })
+}
+
 /// Reuse an already-loaded model across multiple review clips. Each pass
 /// still receives only the context associated with its own clip.
 ///
@@ -721,17 +765,28 @@ mod tests {
                 assert!((sample - level).abs() < 1. / 32_768., "{sample} != {level}");
             }
         };
+        let isolated = |clip: &Clip| {
+            let track = crate::recording::speaker_tracks(&clip.recording)?
+                .into_iter()
+                .find(|t| t.id == river)
+                .expect("source UUID");
+            let (file, bytes) = crate::recording::open_mono(&track.path)?;
+            isolated_audio(file, bytes, clip, Default::default())
+        };
+        check(&isolated(&clip)?, 1600, 0.25);
         let (target, gap) = read(&clip)?;
         check(&target, 1_600, 0.25);
         // River has stopped speaking. Gap recovery still hears both the mic
         // and the other speakers at the ordinary 70% playback gains.
         check(&gap, 12_800, 0.7 * (0.125 + 0.125));
         clip.microphone = Some(true);
+        assert!(isolated(&clip).is_err());
         check(&read(&clip)?.0, 1_600, 0.125);
         clip.microphone = None;
         check(&read(&clip)?.0, 1_600, 0.7 * (0.125 + 0.375));
         clip.microphone = Some(false);
         clip.offset = 0.;
+        assert!(isolated(&clip).is_err());
         check(&read(&clip)?.0, 1_600, 0.125); // Silent stem at this offset.
         clip.offset = 0.1;
         for name in ["Sky", "river", "Renamed", ""] {

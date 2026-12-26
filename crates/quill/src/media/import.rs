@@ -999,6 +999,36 @@ mod tests {
             && line.speaker == "Tide"
             && !line.words.is_empty()
             && !line.text.trim().is_empty()));
+        let row = &data.lines[0];
+        let (recording, offset) = library.audio_location(row, false)?.expect("imported WAV");
+        let track = speakers::list(&recording)?
+            .pop()
+            .expect("one private track");
+        let clip = Clip {
+            recording,
+            offset,
+            speaker: row.speaker.clone(),
+            microphone: Some(false),
+            duration_ms: row.duration_ms,
+            seconds_to_next: Some(10.),
+            context: Vec::new(),
+        };
+        let stem = recording::speaker_tracks(&clip.recording)?
+            .pop()
+            .expect("one stem")
+            .path;
+        let before = fs::read(&stem)?;
+        let mut reviewer = open_reviewer(
+            &settings.model,
+            "CPU",
+            settings.processing,
+            Some(Arc::new(track)),
+        )?;
+        let result = reviewer(&clip, true)?;
+        assert!(result.text.is_some());
+        assert!(result.gap.is_none());
+        assert!(!result.words.is_empty());
+        assert_eq!(before, fs::read(&stem)?);
         Ok(())
     }
 }

@@ -87,7 +87,11 @@ impl Track {
         Ok(track)
     }
 
-    fn validate(&self, library: &Library, session: Uuid) -> StorageResult<()> {
+    pub(crate) fn matches(&self, mix: &Path) -> bool {
+        self.mix == mix
+    }
+
+    pub(crate) fn validate(&self, library: &Library, session: Uuid) -> StorageResult<()> {
         if !library
             .recording(session, false)?
             .is_some_and(|(path, _)| path == self.mix)

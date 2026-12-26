@@ -1436,6 +1436,16 @@ impl Desktop {
                         choices.push(Choice::new(tr("Rewhisper session"), move |v, _, cx| {
                             v.rewhisper_session(id, cx)
                         }));
+                        if let Some(p) = self.exportable_speakers()
+                            && let Some(track) = &p.speakers.selected
+                            && let Some(label) = p.speakers.label()
+                        {
+                            let track = Arc::clone(track);
+                            choices.push(Choice::new(
+                                format!("{} · {label}", tr("Rewhisper")),
+                                move |v, _, cx| v.rewhisper_solo(id, track, cx),
+                            ));
+                        }
                     }
                     choices.push(Choice::new(tr("Session statistics"), move |v, _, cx| {
                         v.open_statistics(id, cx)
