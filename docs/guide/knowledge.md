@@ -124,7 +124,7 @@ Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. 
 | Starting point | Action |
 | --- | --- |
 | PWQ journal or Notebook | A new private copy of a private entry keeps title, body, tags, in-world dates, citations and ordinary links to existing private entries in this campaign. A typed relationship becomes an ordinary link if its target resolves. Server sources provide title and body only. To preserve a link to the original, use the separate **Copy to Knowledge** or **Copy to Notebook** action on a private entry. |
-| Existing Obsidian vault or Markdown folder | Choose **Obsidian** as the source, then **Import Markdown** to pick one non-empty UTF-8 `.md` file up to 1 MiB. As a destination, Markdown export writes the title and body to a new file. Existing files are protected. |
+| Existing Obsidian vault or Markdown folder | Choose **Obsidian** as the source, then **Import Markdown** to pick one non-empty UTF-8 `.md` file up to 1 MiB. Use **Choose folder** to [review several notes together](#review-a-markdown-folder). As a destination, Markdown export writes the title and body to a new file. Existing files are protected. |
 | Curate | Choose **Knowledge** to [review a batch](#prepare-a-review) without a vault. In an **Obsidian Export** review you can also expand a suggestion and choose **Copy to Knowledge**. This creates a separate unverified draft with supporting passages. It leaves the approval decision unchanged and writes nothing to the vault. |
 | Foundry | Copy a visible document to Notebook, then copy it to Knowledge. Publishing to Foundry goes through a separate GM review. |
 
@@ -132,7 +132,18 @@ Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. 
 
 **Review update** appears when the same private source entry or Markdown file has one previous Transfer copy in that destination and the title or body differs. Compare the current copy, then review the incoming title and body in the editor. Save updates the same entry, keeps local metadata and discussions, resets verification and removes tool access. Discard leaves it alone. **Review copy** always starts a separate draft. A matching title, an older copy without a source identity or multiple copies of the same source cannot select an update target. Moving a file changes its identity. PWQ keeps a local digest of the selected file path, without storing the path itself.
 
-Changes to one copy do not automatically update the others. PWQ does not scan an entire vault or connect directly to LegendKeeper or World Anvil.
+Changes to one copy do not automatically update the others. PWQ does not connect directly to LegendKeeper or World Anvil.
+
+#### Review a Markdown folder
+
+1. On desktop, choose **Transfer → Obsidian** as the source. Set the destination to **PWQ** or **Notebook**, then **Choose folder**. Pick a vault or just one subfolder. PWQ lists names under that folder, skipping dotfiles, hidden dot folders and symbolic links. Choose a smaller folder for trees over 10,000 entries or 32 levels deep.
+2. Search by filename, select up to 24 notes and choose **Review**. Only selected notes are read. Use UTF-8 Markdown up to 1 MiB each and 8 MiB total. The first `# Heading` supplies the title if followed by body text. Otherwise PWQ uses the filename. Frontmatter stays in the text. Inspect it for private details before sharing or exporting later.
+3. Each note starts on **Skip**. Select each row and choose **New copy** or, for a unique earlier copy, **Review update**. New copies start unverified. Updates replace only title and body. Changing the selection with **Back** clears these decisions.
+4. New copies can link to other notes you choose to save together. Check the mapped names after choosing all actions. For example, `[[Locations/Beacon#Lamp|tower]]` points to `Locations/Beacon.md` under the selected folder. A bare `[[Beacon]]` requires a unique name. References to missing or skipped notes, ambiguous names, parent paths and URLs remain plain text. PWQ recognises literal wikilinks among the first 1,024 references per note, including those in examples. Ordinary Markdown links stay in the body.
+5. If a note embeds a PNG such as `![[Lantern.png]]`, select its filename to preview and attach one optional cover. Select it again to remove it. PWQ accepts static PNGs up to 512 KiB and 2,048 pixels per side, strips metadata and checks the size again. Other attachments stay as text. PWQ never downloads linked files.
+6. Choose **Save changes** to save the reviewed selection together. If the notebook changed or a target has an unfinished draft, finish the draft and review again. Cancel leaves everything untouched. Neither importing nor reviewing changes any source files, including player notes.
+
+[Obsidian Export](../assistant/obsidian.md) remains in early preview. Start with a new vault and keep regular backups or Git history.
 
 ### Ask about a subject
 

@@ -1759,5 +1759,14 @@
   "New question": "New question",
   "Follow up": "Follow up",
   "Check the original session, model, sharing settings and source access.": "Check the original session, model, sharing settings and source access.",
-  "Ask will include the previous question and answer.": "Ask will include the previous question and answer."
+  "Ask will include the previous question and answer.": "Ask will include the previous question and answer.",
+  "Skip": "Skip",
+  "Import finished": "Import finished",
+  "Choose a readable folder with Markdown files and at most 10,000 entries.": "Choose a readable folder with Markdown files and at most 10,000 entries.",
+  "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.",
+  "Could not save these changes. Check the notebook and review the selection again.": "Could not save these changes. Check the notebook and review the selection again.",
+  "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Search by filename. Choose up to 24 notes to review. The folder stays untouched.",
+  "Mapped wikilinks and embeds": "Mapped wikilinks and embeds",
+  "Choose one optional PNG cover. Only links to notes you save are mapped.": "Choose one optional PNG cover. Only links to notes you save are mapped.",
+  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Review each note. New copies are unverified. Only links between saved notes are mapped."
 }

@@ -1759,5 +1759,14 @@
   "New question": "新问题",
   "Follow up": "追问",
   "Check the original session, model, sharing settings and source access.": "请检查原始场次、模型、共享设置和来源访问权限。",
-  "Ask will include the previous question and answer.": "提问时将附上上一次提问和回答。"
+  "Ask will include the previous question and answer.": "提问时将附上上一次提问和回答。",
+  "Skip": "跳过",
+  "Import finished": "导入完成",
+  "Choose a readable folder with Markdown files and at most 10,000 entries.": "请选择包含 Markdown 文件且项目不超过 10,000 个的可读文件夹。",
+  "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "请检查所选笔记。使用短标题和非空 UTF-8 文件，每个文件不超过 1 MiB，总计不超过 8 MiB。",
+  "Could not save these changes. Check the notebook and review the selection again.": "无法保存更改。请检查笔记本并重新核对所选项目。",
+  "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "按文件名搜索。最多选择 24 条笔记进行审核。文件夹将保持不变。",
+  "Mapped wikilinks and embeds": "已映射的维基链接和嵌入项",
+  "Choose one optional PNG cover. Only links to notes you save are mapped.": "可选择一张 PNG 封面。只映射指向所保存笔记的链接。",
+  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "请逐条审核笔记。新副本标记为未验证。只映射所保存笔记之间的链接。"
 }

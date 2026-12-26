@@ -1,6 +1,7 @@
-//! One explicitly selected snapshot. Local destinations use the normal draft
-//! editor. Files and Foundry keep their existing save and approval boundaries.
+//! Single transfers use the private draft editor. Folder imports stage a
+//! generation-checked batch. Files and Foundry keep their existing save and approval boundaries.
 mod plan;
+mod vault;
 use super::view::{row, stack};
 use super::*;
 use plan::Plan;
@@ -66,6 +67,7 @@ pub(super) struct Transfer {
     entry: Option<Key>,
     pub(super) markdown: Option<Material>,
     pub(super) pending: Option<Uuid>,
+    folder: Option<vault::Folder>,
     choosing: bool,
     reviewing: Option<Key>,
 }
@@ -240,6 +242,7 @@ impl Desktop {
                     if source && endpoint != state.route.from {
                         state.source(endpoint);
                     } else if !source && state.route.from.supports(endpoint) {
+                        state.pending = None;
                         state.route.to = endpoint;
                     }
                     cx.notify();
@@ -334,6 +337,17 @@ impl Desktop {
                 )
             },
         )
+        .when(from == Obsidian, |p| {
+            p.child(
+                transfer_button(
+                    "choose-vault-folder",
+                    "folder.svg",
+                    tr("Choose folder"),
+                    false,
+                )
+                .on_click(cx.listener(|app, _, _, cx| app.pick_vault(cx))),
+            )
+        })
         .child(div().mt_3().mb_2().text_color(color(MUTED)).child(tr(
             "This is a snapshot. Changes here leave the original untouched.",
         )))
@@ -581,6 +595,9 @@ impl Desktop {
         let query = self.campaign_query(cx);
         let item = self.materials.transfer_item(&query);
         let state = &self.materials.transfer;
+        if let Some(folder) = &state.folder {
+            return self.vault_review(folder, &query, cx);
+        }
         let swap = control("transfer-swap")
             .aria_label(tr("Swap source and destination"))
             .self_center()

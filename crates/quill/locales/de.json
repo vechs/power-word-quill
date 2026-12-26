@@ -1759,5 +1759,14 @@
   "New question": "Neue Frage",
   "Follow up": "Nachfragen",
   "Check the original session, model, sharing settings and source access.": "Ursprüngliche Sitzung, Modell, Freigaben und Quellenzugriff prüfen.",
-  "Ask will include the previous question and answer.": "Die vorherige Frage und Antwort werden mitgesendet."
+  "Ask will include the previous question and answer.": "Die vorherige Frage und Antwort werden mitgesendet.",
+  "Skip": "Überspringen",
+  "Import finished": "Import abgeschlossen",
+  "Choose a readable folder with Markdown files and at most 10,000 entries.": "Wähle einen lesbaren Ordner mit Markdown-Dateien und höchstens 10.000 Einträgen.",
+  "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "Prüfe die Auswahl. Verwende kurze Titel und nicht leere UTF-8-Dateien bis je 1 MiB und insgesamt 8 MiB.",
+  "Could not save these changes. Check the notebook and review the selection again.": "Änderungen konnten nicht gespeichert werden. Prüfe Notizbuch und Auswahl erneut.",
+  "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Suche nach Dateinamen. Wähle bis zu 24 Notizen zur Prüfung. Der Ordner bleibt unverändert.",
+  "Mapped wikilinks and embeds": "Zugeordnete Wikilinks und Einbettungen",
+  "Choose one optional PNG cover. Only links to notes you save are mapped.": "Wähle optional ein PNG-Titelbild. Nur Links zu gespeicherten Notizen werden zugeordnet.",
+  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Prüfe jede Notiz. Neue Kopien sind ungeprüft. Nur Links zwischen gespeicherten Notizen werden zugeordnet."
 }

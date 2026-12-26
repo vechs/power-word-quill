@@ -697,13 +697,17 @@ pub(super) fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {
     if !path.extension()?.eq_ignore_ascii_case("md") || !path.symlink_metadata().ok()?.is_file() {
         return None;
     }
+    parse_markdown(
+        &path.canonicalize().ok()?,
+        std::fs::File::open(path).ok()?,
+        kind,
+    )
+}
+
+pub(super) fn parse_markdown(path: &Path, file: std::fs::File, kind: Kind) -> Option<Material> {
     const LIMIT: u64 = 1024 * 1024;
     let mut body = String::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(LIMIT + 1)
-        .read_to_string(&mut body)
-        .ok()?;
+    file.take(LIMIT + 1).read_to_string(&mut body).ok()?;
     if body.len() > LIMIT as usize || body.trim().is_empty() {
         return None;
     }
@@ -719,11 +723,9 @@ pub(super) fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {
         .filter(|(h, b)| !h.is_empty() && !b.trim().is_empty())
         .unwrap_or((name, &body));
     let mut item = Material::new(kind, title.into(), text.trim_end().into());
-    item.transfer_origin = path.canonicalize().ok().and_then(|p| {
-        Some(TransferOrigin::Markdown(quill_sync::digest(
-            p.to_str()?.as_bytes(),
-        )))
-    });
+    item.transfer_origin = path
+        .to_str()
+        .map(|name| TransferOrigin::Markdown(quill_sync::digest(name.as_bytes())));
     // Recognise Curate folders without retaining a path or scanning the vault.
     if kind == Kind::Knowledge
         && let Some(folder) = path
