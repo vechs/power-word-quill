@@ -15,6 +15,7 @@ python3 tests/server/signin.py  # Requires the Python cryptography package
 python3 tests/server/lifecycle.py  # Same package, temporary loopback CA
 python3 tests/server/library.py
 python3 tests/server/accounts.py
+python3 tests/server/operations.py  # Local operator commands against a temporary database
 python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/failover.py  # Requires pg_basebackup and psql
@@ -58,7 +59,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `POST /native/qr`, `/native/approve`, `/native/exchange` | Create a short-lived request, approve with a device, redeem QR or browser grants with the original verifier |
 | `/oauth/providers`, `/oauth/link/{provider}` | Browser account controls for [linked providers](signin.md) |
 | `/oauth/choose`, `/oauth/start/{provider}`, `/oauth/callback/{provider}` | System browser sign-in and provider callbacks |
-| `/devices`, `/devices/{id}` | List or create a token, revoke a device |
+| `/devices`, `/devices/{id}` | List or create a token, revoke a device. The browser list includes `kind` (browser, device or qr), `created`, `expires`, `current` and the approving device ID in `approved_by` for QR sessions. |
+| `POST /account/logout-others` | Browser sends the password in `current`. Returns 204 after revoking other sessions. The bearer token identifies the only session to keep. |
 | `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |
 | `GET /account` | Username and user ID, including for accounts that have left their last workspace |
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation |

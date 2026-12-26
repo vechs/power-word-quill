@@ -1,4 +1,4 @@
-//! Rotate an existing password and revoke sessions together.
+//! Confirm the current password before rotation or revoking other sessions.
 use super::*;
 use std::io::{IsTerminal, Read};
 
@@ -9,34 +9,64 @@ pub(super) struct Change {
     replacement: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Confirm {
+    current: String,
+}
+
+async fn verify(state: &AppState, user: &User, current: String) -> ApiResult<String> {
+    user.account()?;
+    let name: String = sqlx::query_scalar("SELECT username FROM users WHERE id=$1")
+        .bind(user.id)
+        .fetch_one(&state.pool)
+        .await?;
+    let (uid, previous) = verify_password(state, &name, current).await.map_err(|e| {
+        if e.0 == StatusCode::UNAUTHORIZED {
+            ApiError(StatusCode::FORBIDDEN, "Current password is incorrect")
+        } else {
+            e
+        }
+    })?;
+    if uid != user.id {
+        return Err(UNAUTH);
+    }
+    Ok(previous)
+}
+
+async fn lock_account(pool: &PgPool, user: &User, previous: &str) -> ApiResult<Tx> {
+    let mut tx = pool.begin().await?;
+    // Serialize before locking any device. A stale verification cannot
+    // authorise another change after a password rotation or revocation.
+    sqlx::query("UPDATE users SET attempts=0 WHERE id=$1 AND password_hash=$2 RETURNING id")
+        .bind(user.id)
+        .bind(previous)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(UNAUTH)?;
+    // Same order as individual revocation. Device issuance must either finish
+    // before our final DELETE or recheck a still-authorised device afterward.
+    sqlx::query("SELECT id FROM devices WHERE user_id=$1 ORDER BY id FOR UPDATE")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    user.lock_device(&mut tx).await?;
+    Ok(tx)
+}
+
 pub(super) async fn change(
     State(state): State<AppState>,
     user: User,
     Json(body): Json<Change>,
 ) -> ApiResult<StatusCode> {
     user.account()?;
-    let name: String = sqlx::query_scalar("SELECT username FROM users WHERE id=$1")
-        .bind(user.id)
-        .fetch_one(&state.pool)
-        .await?;
     if body.current == body.replacement {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "Choose a different password",
         ));
     }
-    let (uid, previous) = verify_password(&state, &name, body.current)
-        .await
-        .map_err(|e| {
-            if e.0 == StatusCode::UNAUTHORIZED {
-                ApiError(StatusCode::FORBIDDEN, "Current password is incorrect")
-            } else {
-                e
-            }
-        })?;
-    if uid != user.id {
-        return Err(UNAUTH);
-    }
+    let previous = verify(&state, &user, body.current).await?;
     let permit = Arc::clone(&state.login)
         .try_acquire_owned()
         .map_err(|_| BUSY)?;
@@ -46,18 +76,36 @@ pub(super) async fn change(
     })
     .await
     .map_err(|_| BUSY)??;
-    let mut tx = state.pool.begin().await?;
-    // Serialize rotations before locking any devices. A stale verification
-    // or a revoked browser login cannot authorise a second password change.
-    sqlx::query("SELECT id FROM users WHERE id=$1 AND password_hash=$2 FOR NO KEY UPDATE")
-        .bind(uid)
-        .bind(previous)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(UNAUTH)?;
-    user.lock_device(&mut tx).await?;
-    replace(tx, uid, &encoded, false).await?;
+    let tx = lock_account(&state.pool, &user, &previous).await?;
+    replace(tx, user.id, &encoded, false).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn logout_others(
+    State(state): State<AppState>,
+    user: User,
+    Json(body): Json<Confirm>,
+) -> ApiResult<StatusCode> {
+    let previous = verify(&state, &user, body.current).await?;
+    let mut tx = lock_account(&state.pool, &user, &previous).await?;
+    revoke_sessions(&mut tx, user.id, Some(user.device)).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn revoke_sessions(tx: &mut Tx, uid: Uuid, keep: Option<Uuid>) -> ApiResult<()> {
+    sqlx::query("DELETE FROM oauth_grants WHERE user_id=$1")
+        .bind(uid)
+        .execute(&mut **tx)
+        .await?;
+    // Cascades include approved QR logins, link requests and playback cookies.
+    sqlx::query("DELETE FROM devices WHERE user_id=$1 AND id IS DISTINCT FROM $2")
+        .bind(uid)
+        .bind(keep)
+        .execute(&mut **tx)
+        .await?;
+    crate::changes::account(tx, uid).await?;
+    Ok(())
 }
 
 async fn replace(mut tx: Tx, uid: Uuid, encoded: &str, recovery: bool) -> ApiResult<()> {
@@ -66,22 +114,13 @@ async fn replace(mut tx: Tx, uid: Uuid, encoded: &str, recovery: bool) -> ApiRes
         .bind(encoded)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM oauth_grants WHERE user_id=$1")
-        .bind(uid)
-        .execute(&mut *tx)
-        .await?;
-    // Cascades include approved QR logins, link requests and playback cookies.
-    sqlx::query("DELETE FROM devices WHERE user_id=$1")
-        .bind(uid)
-        .execute(&mut *tx)
-        .await?;
+    revoke_sessions(&mut tx, uid, None).await?;
     if recovery {
         sqlx::query("DELETE FROM oauth_identities WHERE user_id=$1")
             .bind(uid)
             .execute(&mut *tx)
             .await?;
     }
-    crate::changes::account(&mut tx, uid).await?;
     tx.commit().await?;
     Ok(())
 }

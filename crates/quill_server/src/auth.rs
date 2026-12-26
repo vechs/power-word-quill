@@ -36,6 +36,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/logout", post(logout))
         .route("/account", get(account))
         .route("/account/password", post(password::change))
+        .route("/account/logout-others", post(password::logout_others))
         .route("/workspaces", get(workspaces).post(create_workspace))
         .route(
             "/workspaces/{wid}/invitations",
@@ -578,7 +579,13 @@ async fn issue(
 async fn devices(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
     user.account()?;
     let mut tx = user.begin(&state.pool).await?;
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'label',label,'expires',expires,'current',id=$2) FROM devices WHERE user_id=$1 AND expires>now() ORDER BY created").bind(user.id).bind(user.device).fetch_all(&mut *tx).await?))
+    Ok(Json(sqlx::query_scalar(
+        "SELECT jsonb_build_object(
+             'id',id,'label',label,'expires',expires,'created',created,'current',id=$2,
+             'kind',CASE WHEN is_login THEN 'browser' WHEN approved_by IS NOT NULL THEN 'qr' ELSE 'device' END,
+             'approved_by',approved_by)
+         FROM devices WHERE user_id=$1 AND expires>now() ORDER BY (id=$2) DESC, created DESC"
+    ).bind(user.id).bind(user.device).fetch_all(&mut *tx).await?))
 }
 async fn revoke(
     State(state): State<AppState>,

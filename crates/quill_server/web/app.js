@@ -1482,7 +1482,8 @@ async function settings(){
     }))
     view.append(el('h3','Devices'))
     const devices=await request('/devices')
-    view.append(button('New device token',()=>{
+    const manageDevices=block(view,'actions')
+    manageDevices.append(button('New device token',()=>{
         const add=modal('Connect a device','Create token',async()=>{
             const result=await request('/devices','POST',{label:label.value})
             showKey('Device token',result.token)
@@ -1492,10 +1493,29 @@ async function settings(){
         const label=add('Device name')
         label.required=true
     },'primary'))
+    if(devices.some(d=>!d.current))manageDevices.append(button('Sign out other devices…',()=>{
+        const add=modal('Keep only this browser session','Sign out other devices',async()=>{
+            await request('/account/logout-others','POST',{current:password.value})
+            password.value=''
+            await settings()
+            notice('Other devices signed out.')
+        })
+        const password=add('Current password')
+        Object.assign(password,{type:'password',required:true,autocomplete:'current-password'})
+        password.parentElement.after(el('p','Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.','muted'))
+    }))
+    const labels=new Map(devices.map(d=>[d.id,d.label]))
+    const parentIds=new Set(devices.map(d=>d.approved_by).filter(Boolean))
     for(const d of devices){
         const row=block(view,'row card')
-        row.append(el('strong',d.label+(d.current?' · Current':'')),el('small','Expires '+new Date(d.expires).toLocaleDateString()))
-        if(!d.current)row.append(button('Revoke',async()=>{await request('/devices/'+d.id,'DELETE');await settings()}))
+        const kind=({browser:'Browser',qr:'QR via '+(labels.get(d.approved_by)||'another device'),device:'App or token'})[d.kind]
+        const dates=(d.created?'Connected '+new Date(d.created).toLocaleString()+' · ':'')+'Expires '+new Date(d.expires).toLocaleString()
+        row.append(el('strong',d.label+(d.current?' · Current':'')),el('small',[kind,dates].filter(Boolean).join(' · ')))
+        if(!d.current)row.append(button('Revoke',async()=>{
+            if(parentIds.has(d.id)&&!confirm('Revoke '+d.label+' and all QR sessions approved by that device?'))return
+            await request('/devices/'+d.id,'DELETE')
+            await settings()
+        }))
     }
     const {enabled,linked}=await request('/oauth/providers')
     const providers=[...new Set([...enabled,...linked])]

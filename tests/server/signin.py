@@ -121,6 +121,10 @@ def check(base, password, issuer, roles):
     delegated = request('/native/exchange', exchange)
     request('/native/exchange', exchange, expect=401)
     assert request('/workspaces', token=delegated['token'])
+    devices = {d['id']: d for d in request('/devices', token=web)}
+    assert devices[delegated['id']]['approved_by'] == phone['id']
+    assert devices[delegated['id']]['kind'] == 'qr' and devices[phone['id']]['kind'] == 'device'
+    assert all('created' in d and 'token' not in d for d in devices.values())
     other = request('/native/qr', dict(challenge=challenge(secrets.token_urlsafe(32))))
     request('/native/approve', other, token=delegated['token'], expect=403)
     request('/devices/'+phone['id'], token=web, method='DELETE', expect=204)
@@ -201,6 +205,13 @@ def check(base, password, issuer, roles):
     url, _ = request(callback+'test', cookie=cookie, expect=303)
     pending = dict(redeem,code=parse_qs(urlparse(url).query)['code'][0])
     assert len(request(suggestions, token=owner)) == 1
+    request('/account/logout-others', dict(current=password), token=web, expect=204)
+    request('/native/exchange', pending, expect=401)
+    request('/account', token=signed['token'], expect=401)
+    assert request('/oauth/providers', token=web)['linked'] == ['oidc']
+    callback, cookie, _ = start()
+    url, _ = request(callback+'test', cookie=cookie, expect=303)
+    pending = dict(redeem,code=parse_qs(urlparse(url).query)['code'][0])
     request('/oauth/link/oidc', method='DELETE', token=web, expect=204)
     assert request(suggestions, token=owner) == []
     request('/native/exchange', pending, expect=401)

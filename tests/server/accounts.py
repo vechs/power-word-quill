@@ -61,6 +61,37 @@ def passwords(env):
     print("Account rotation race, revocation and private recovery passed")
 
 
+def sign_out(env):
+    with server(env) as north, server(env) as south:
+        credentials = dict(username="admin", password=env["PWQ_ADMIN_PASSWORD"])
+        sessions = [api(host, "/login", body=credentials) for host in (north, south)]
+        admin = sessions[0]["token"]
+        device = api(north, "/devices", admin, {"label": "Tablet"})["token"]
+        ws = "/workspaces/" + api(south, "/workspaces", admin)[0]["id"]
+        invite = api(north, ws + "/invitations", admin, {"role": "viewer"})
+        viewer = api(north, "/register", body=dict(invite, username="member", password=secrets.token_hex(20)))
+        path = "/account/logout-others"
+        payload = {"current": credentials["password"]}
+        api(north, path, device, payload, status=403)
+        api(south, path, admin, {"current": "incorrect"}, status=403)
+        api(north, path, admin, dict(payload, keep=viewer["id"]), status=422)
+        assert len(api(south, "/devices", admin)) == 3
+
+        def close(index):
+            return api([north, south][index], path, sessions[index]["token"], payload, status=None)
+        with ThreadPoolExecutor(2) as group:
+            statuses = list(group.map(close, [0, 1]))
+        assert sorted(statuses) == [204, 401], statuses
+        kept = sessions[statuses.index(204)]
+        row, = api(south, "/devices", kept["token"])
+        assert row["current"] and row["kind"] == "browser" and row["id"] == kept["id"]
+        api(south, "/account", sessions[statuses.index(401)]["token"], status=401)
+        api(north, "/account", device, status=401)
+        api(north, "/account", viewer["token"])
+        api(south, "/login", body=credentials)
+    print("Reauthenticated sign-out kept one browser across replicas and preserved other accounts")
+
+
 def administration(env):
     password = env["PWQ_ADMIN_PASSWORD"]
     with server(env) as base:
@@ -166,6 +197,8 @@ def reservations(env):
 if __name__ == "__main__":
     with database() as instance:
         passwords(instance)
+    with database() as instance:
+        sign_out(instance)
     with database() as instance:
         administration(instance)
     with database() as instance:

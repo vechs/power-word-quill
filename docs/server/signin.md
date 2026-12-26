@@ -9,6 +9,12 @@ Choose **PWQ Cloud** or **Self-hosted** in the app. Cloud defaults to `https://c
 
 Use the same account as in the server library. If you have an invitation, create your account in the browser first. Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
 
+### Manage signed-in devices
+
+Open **Settings → Devices** in the browser library. Check when each connection was created, when it expires and which phone approved a QR login. A device name is a label supplied by its creator. Use **Revoke** to sign out an individual device. If it approved a desktop QR login, confirm that those sessions will end as well.
+
+To keep only the current browser session, choose **Sign out other devices** and enter the current account password. This ends other browser sessions, device tokens, related playback grants and pending sign-in codes for this account across all its workspaces. It leaves linked providers and the password unchanged. If you suspect someone else knows the password, change it and review the linked providers. Revocation prevents further server reads but cannot erase previously downloaded files or offline copies.
+
 ### Change a password
 
 Open the server library in a browser and choose **Settings → Change password**. Enter the current password and a different new one (12 to 512 UTF-8 bytes). This signs you out of every browser and revokes every device token, including QR logins. Sign in again on your devices. Linked providers stay linked. Review them under **Sign in to the app** and unlink any you no longer use.
