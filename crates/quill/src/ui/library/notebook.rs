@@ -28,47 +28,20 @@ pub(super) fn markup<K>(
     text: &str,
     links: &mut Vec<(std::ops::Range<usize>, K)>,
 ) -> (String, Vec<(std::ops::Range<usize>, gpui::HighlightStyle)>) {
-    let mut spans = vec![];
-    let mut output = String::new();
-    let mut removed = Vec::new();
-    let mut tail = text;
-    while let Some(i) = tail.find('*') {
-        output.push_str(&tail[..i]);
-        tail = &tail[i..];
-        let bold = tail.starts_with("**");
-        let delim = if bold { "**" } else { "*" };
-        let Some((value, rest)) = tail[delim.len()..].split_once(delim) else {
-            break;
-        };
-        if value.is_empty() {
-            output.push_str(delim);
-            tail = &tail[delim.len()..];
-            continue;
-        }
-        // Link ranges refer to the original UTF-8 text, including Markdown.
-        // Track removed ASCII delimiter bytes to keep click targets aligned.
-        let start = output.len();
-        let marker = text.len() - tail.len();
-        removed.extend(marker..marker + delim.len());
-        let closing = marker + delim.len() + value.len();
-        removed.extend(closing..closing + delim.len());
-        output.push_str(value);
-        spans.push((
-            start..output.len(),
-            gpui::HighlightStyle {
-                font_weight: bold.then_some(gpui::FontWeight::BOLD),
-                font_style: (!bold).then_some(gpui::FontStyle::Italic),
-                ..Default::default()
-            },
-        ));
-        tail = rest;
-    }
-    output.push_str(tail);
-    for (link, _) in links.iter_mut() {
-        link.start -= removed.partition_point(|&i| i < link.start);
-        link.end -= removed.partition_point(|&i| i < link.end);
-    }
-    links.retain(|(range, _)| !range.is_empty());
+    let (output, spans) = quill_sync::knowledge::emphasis(text, links);
+    let spans = spans
+        .into_iter()
+        .map(|(range, bold)| {
+            (
+                range,
+                gpui::HighlightStyle {
+                    font_weight: bold.then_some(gpui::FontWeight::BOLD),
+                    font_style: (!bold).then_some(gpui::FontStyle::Italic),
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
     (output, spans)
 }
 
