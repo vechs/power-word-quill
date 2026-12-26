@@ -1976,5 +1976,18 @@
   "Embed audio in offline HTML": "オフライン HTML に音声を埋め込む",
   "Save audio in HTML": "音声を HTML に保存",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "消音範囲を除くすべての録音が含まれます。文字起こしは含まれません。ファイルを持つ人なら誰でも音声を抽出できます。",
-  "Open this file in a browser with JavaScript enabled.": "JavaScript が有効なブラウザーでこのファイルを開いてください。"
+  "Open this file in a browser with JavaScript enabled.": "JavaScript が有効なブラウザーでこのファイルを開いてください。",
+  "January": "1月",
+  "February": "2月",
+  "March": "3月",
+  "April": "4月",
+  "May": "5月",
+  "June": "6月",
+  "July": "7月",
+  "August": "8月",
+  "September": "9月",
+  "October": "10月",
+  "November": "11月",
+  "December": "12月",
+  "{month} {year}": "{year}年{month}"
 }

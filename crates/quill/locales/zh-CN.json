@@ -1976,5 +1976,18 @@
   "Embed audio in offline HTML": "在离线 HTML 中嵌入音频",
   "Save audio in HTML": "将音频保存到 HTML",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "文件包含静音范围以外的全部录音，不含转录文本。任何拿到文件的人都可以提取音频。",
-  "Open this file in a browser with JavaScript enabled.": "请使用已启用 JavaScript 的浏览器打开此文件。"
+  "Open this file in a browser with JavaScript enabled.": "请使用已启用 JavaScript 的浏览器打开此文件。",
+  "January": "1月",
+  "February": "2月",
+  "March": "3月",
+  "April": "4月",
+  "May": "5月",
+  "June": "6月",
+  "July": "7月",
+  "August": "8月",
+  "September": "9月",
+  "October": "10月",
+  "November": "11月",
+  "December": "12月",
+  "{month} {year}": "{year}年{month}"
 }

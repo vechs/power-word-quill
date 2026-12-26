@@ -1976,5 +1976,18 @@
   "Embed audio in offline HTML": "오프라인 HTML에 오디오 포함",
   "Save audio in HTML": "HTML로 오디오 저장",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "이 파일에는 음소거 구간을 제외한 전체 녹음이 포함됩니다. 녹취록은 포함되지 않습니다. 파일을 가진 누구나 오디오를 추출할 수 있습니다.",
-  "Open this file in a browser with JavaScript enabled.": "JavaScript가 활성화된 브라우저에서 이 파일을 여세요."
+  "Open this file in a browser with JavaScript enabled.": "JavaScript가 활성화된 브라우저에서 이 파일을 여세요.",
+  "January": "1월",
+  "February": "2월",
+  "March": "3월",
+  "April": "4월",
+  "May": "5월",
+  "June": "6월",
+  "July": "7월",
+  "August": "8월",
+  "September": "9월",
+  "October": "10월",
+  "November": "11월",
+  "December": "12월",
+  "{month} {year}": "{year}년 {month}"
 }

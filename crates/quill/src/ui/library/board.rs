@@ -94,7 +94,10 @@ fn caption(item: &Material) -> String {
                 .and_then(|t| DateTime::from_timestamp(t, 0))
                 .map(|s| s.with_timezone(&Local).date_naive())
         });
-    day.map_or_else(|| tr("Undated").into(), |d| d.format("%d %b").to_string())
+    day.map_or_else(
+        || tr("Undated").into(),
+        |d| i18n::date_label(d, i18n::DateLabel::Day),
+    )
 }
 
 impl Desktop {

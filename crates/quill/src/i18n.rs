@@ -58,6 +58,49 @@ pub fn tr(source: &str) -> &str {
     translate(CURRENT.load(Ordering::Relaxed), source)
 }
 
+// These formats are for compact labels only. Preserve ISO dates in fields,
+// search syntax, imports and saved records.
+#[derive(Clone, Copy)]
+pub(crate) enum DateLabel {
+    Month,
+    Day,
+    DayAndYear,
+}
+
+pub(crate) fn date_label(date: chrono::NaiveDate, style: DateLabel) -> String {
+    localized_date(language(), date, style)
+}
+
+fn localized_date(locale: &str, date: chrono::NaiveDate, style: DateLabel) -> String {
+    use DateLabel::{Day, DayAndYear, Month};
+    use chrono::Datelike;
+    let pattern = match (locale, style) {
+        ("ja" | "zh-CN", Day) => "%-m月%-d日",
+        ("ja" | "zh-CN", DayAndYear) => "%Y年%-m月%-d日",
+        ("ko", Day) => "%-m월 %-d일",
+        ("ko", DayAndYear) => "%Y년 %-m월 %-d일",
+        ("de", Day) => "%d.%m.",
+        ("de", DayAndYear) => "%d.%m.%Y",
+        ("fr" | "es", Day) => "%d/%m",
+        ("fr" | "es", DayAndYear) => "%d/%m/%Y",
+        (_, Day) => "%d %b",
+        (_, DayAndYear) => "%-d %b %Y",
+        (_, Month) => {
+            let key = date.format("%B").to_string();
+            let month = translate(index(locale), &key);
+            let year = date.year();
+            let template = "{month} {year}";
+            return interpolate(
+                translate(index(locale), template),
+                &[("month", &month), ("year", &year)],
+                &[],
+            )
+            .unwrap_or_else(|| format!("{month} {year}"));
+        }
+    };
+    date.format(pattern).to_string()
+}
+
 // Treat interpolation values as opaque. A value containing braces cannot
 // introduce another placeholder. Named values can move within the sentence.
 fn interpolate(
@@ -163,6 +206,25 @@ pub fn revision_label(source: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knowledge_date_labels_follow_the_application_language() {
+        use DateLabel::{Day, DayAndYear, Month};
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 10, 2).expect("sample");
+        for (code, month, day, full) in [
+            ("en", "October 2026", "02 Oct", "2 Oct 2026"),
+            ("de", "Oktober 2026", "02.10.", "02.10.2026"),
+            ("fr", "octobre 2026", "02/10", "02/10/2026"),
+            ("es", "octubre de 2026", "02/10", "02/10/2026"),
+            ("ja", "2026年10月", "10月2日", "2026年10月2日"),
+            ("zh-CN", "2026年10月", "10月2日", "2026年10月2日"),
+            ("ko", "2026년 10월", "10월 2일", "2026년 10월 2일"),
+        ] {
+            assert_eq!(localized_date(code, date, Month), month);
+            assert_eq!(localized_date(code, date, Day), day);
+            assert_eq!(localized_date(code, date, DayAndYear), full);
+        }
+    }
 
     #[test]
     fn placeholders_are_not_reinterpreted() {

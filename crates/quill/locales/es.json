@@ -1976,5 +1976,18 @@
   "Embed audio in offline HTML": "Incrustar audio en HTML sin conexión",
   "Save audio in HTML": "Guardar audio en HTML",
   "This file includes the entire recording outside the muted ranges. No transcript is included. Anyone with the file can extract the audio.": "Este archivo incluye toda la grabación fuera de los intervalos silenciados. No contiene la transcripción. Cualquiera que tenga el archivo puede extraer el audio.",
-  "Open this file in a browser with JavaScript enabled.": "Abre este archivo en un navegador con JavaScript activado."
+  "Open this file in a browser with JavaScript enabled.": "Abre este archivo en un navegador con JavaScript activado.",
+  "January": "enero",
+  "February": "febrero",
+  "March": "marzo",
+  "April": "abril",
+  "May": "mayo",
+  "June": "junio",
+  "July": "julio",
+  "August": "agosto",
+  "September": "septiembre",
+  "October": "octubre",
+  "November": "noviembre",
+  "December": "diciembre",
+  "{month} {year}": "{month} de {year}"
 }

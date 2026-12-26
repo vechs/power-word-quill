@@ -726,7 +726,7 @@ impl Desktop {
             .and_then(|(m, _)| m.day)
             .map_or_else(
                 || tr("Timeline").to_owned(),
-                |d| d.format("%B %Y").to_string(),
+                |d| i18n::date_label(d, i18n::DateLabel::Month),
             );
         let title = self
             .current_campaign()
@@ -808,7 +808,7 @@ impl Desktop {
             }
             let day = moment.day.map_or_else(
                 || tr("Undated").to_owned(),
-                |d| d.format("%-d %b %Y").to_string(),
+                |d| i18n::date_label(d, i18n::DateLabel::DayAndYear),
             );
             let tint = rgb(collection_color(item));
             let date = div()
@@ -818,7 +818,13 @@ impl Desktop {
                 .pt_4()
                 .child(heading_style().text_size(ui_px(16.)).child(day))
                 .when_some(moment.end, |el, end| {
-                    el.child(label(format!("→ {end}")).text_color(tint))
+                    el.child(
+                        label(format!(
+                            "→ {}",
+                            i18n::date_label(end, i18n::DateLabel::DayAndYear)
+                        ))
+                        .text_color(tint),
+                    )
                 })
                 .child(label(moment.label))
                 .when_some(moment.time, |d, time| d.child(label(moment.times(time))));

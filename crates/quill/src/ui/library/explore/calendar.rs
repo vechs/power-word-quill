@@ -212,7 +212,7 @@ impl Calendar {
                     r.child(button("cal-prev", tr("Previous")).on_click(goto(prev)))
                 })
                 .child(
-                    heading(month.first.format("%Y-%m").to_string())
+                    heading(i18n::date_label(month.first, i18n::DateLabel::Month))
                         .flex_1()
                         .text_center(),
                 )
