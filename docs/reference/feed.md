@@ -4,6 +4,8 @@ Power Word Quill creates `<Transcript_Path>/<Campaign_Name>/<session-UUID>.jsonl
 
 When you reopen a campaign, PWQ checks for missing or interrupted feeds in the background. Recovery preserves an existing matching prefix and finishes a partial last record only when its bytes agree with the journal. A conflicting feed stays untouched. If recovery reports a conflict, back up both files before investigating. Live publication continues independently while earlier sessions recover.
 
+If the system clock moved backwards, a saved record may still be scheduled for the future. PWQ publishes the eligible prefix and holds the rest in order until that time. You can quit during an extended delay. Reopening the campaign resumes recovery from its journal.
+
 ## Speech and corrections
 
 ```json

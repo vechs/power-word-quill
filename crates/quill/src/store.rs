@@ -2,7 +2,7 @@ mod cuts;
 pub(crate) mod exports;
 mod history;
 mod publication;
-pub(crate) use publication::Publication;
+pub(crate) use publication::{Publication, PublicationStatus};
 pub(crate) mod pages;
 mod refresh;
 mod view;
@@ -2191,7 +2191,7 @@ mod tests {
             writer.speech(&second, 3.)?;
         }
         let early = prepare(5.)?;
-        assert!(early.publish(&library, session)?);
+        assert_eq!(early.publish(&library, session)?, PublicationStatus::Retry);
         assert!(!output.exists());
         let planned = prepare(8.)?;
         let original = fs::read(&journal)?;
@@ -2202,26 +2202,78 @@ mod tests {
             .expect("synthetic record");
         altered[i] = b'B';
         fs::write(&journal, altered)?;
-        assert!(planned.publish(&library, session)?);
+        assert_eq!(
+            planned.publish(&library, session)?,
+            PublicationStatus::Retry
+        );
         assert!(!output.exists());
         fs::write(&journal, original)?;
         let bytes = encoded(&speech_record(1, &first))?;
         let initial = prepare(8.)?;
         fs::write(&output, &bytes[..10])?;
-        assert!(initial.publish(&library, session)?);
+        assert_eq!(
+            initial.publish(&library, session)?,
+            PublicationStatus::Retry
+        );
         let partial = prepare(8.)?;
         fs::write(&output, b"xxxxxxxxxx")?;
-        assert!(partial.publish(&library, session)?);
+        assert_eq!(
+            partial.publish(&library, session)?,
+            PublicationStatus::Retry
+        );
         assert!(Publication::prepare(&library, session, 8.).is_err());
         assert_eq!(fs::read(&output)?, b"xxxxxxxxxx");
         fs::write(&output, &bytes[..10])?;
         let valid = prepare(8.)?;
-        assert!(!valid.publish(&library, session)?);
+        assert_eq!(
+            valid.publish(&library, session)?,
+            PublicationStatus::Complete
+        );
         assert_eq!(
             fs::read(&output)?,
             [bytes, encoded(&speech_record(2, &second))?].concat()
         );
         assert!(library.recover_feeds()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn clock_skew_defers_the_whole_suffix_without_blocking_shutdown() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let first = line(id);
+        let second = line(id);
+        let third = line(id);
+        {
+            let mut writer = Feed::open(&library, id)?;
+            writer.speech(&first, 0.)?;
+            writer.speech(&second, 86400.)?;
+            writer.speech(&third, 1.)?;
+        }
+        let publish = |at| {
+            Publication::prepare(&library, id, at)?
+                .expect("plan")
+                .publish(&library, id)
+        };
+        assert_eq!(publish(10.)?, PublicationStatus::Deferred(86400.));
+        let bytes = encoded(&speech_record(1, &first))?;
+        assert_eq!(fs::read(library.feed_path(id))?, bytes);
+        assert_eq!(library.recover_feeds()?, vec![id]);
+        assert_eq!(publish(86399.)?, PublicationStatus::Retry);
+        assert_eq!(fs::read(library.feed_path(id))?, bytes);
+        assert_eq!(publish(86400.)?, PublicationStatus::Complete);
+        assert_eq!(
+            fs::read(library.feed_path(id))?,
+            [
+                bytes,
+                encoded(&speech_record(2, &second))?,
+                encoded(&speech_record(3, &third))?
+            ]
+            .concat()
+        );
         Ok(())
     }
 
@@ -2239,7 +2291,10 @@ mod tests {
         assert!(before_lock.publish(&library, session).is_err());
         archive::set_session_locked(&library.folder, session, false)?;
         archive::move_session(&library.folder, session, true)?;
-        assert!(!before_bin.publish(&library, session)?);
+        assert_eq!(
+            before_bin.publish(&library, session)?,
+            PublicationStatus::Complete
+        );
         assert!(!library.feed_path(session).exists());
         assert!(!archive::package(&library.folder, session).exists());
         Ok(())

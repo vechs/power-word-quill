@@ -50,11 +50,20 @@ pub(super) fn complete(journal: &Path, output: &Path) -> StorageResult<bool> {
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum PublicationStatus {
+    Complete,
+    Retry,
+    // After a clock adjustment, an old journal can block for hours or days.
+    // Its records are durable and will also be rediscovered on next open.
+    Deferred(f64),
+}
+
 pub(crate) struct Publication {
     journal: Vec<u8>,
     output: Option<Vec<u8>>,
     suffix: Vec<u8>,
-    pending: bool,
+    status: PublicationStatus,
 }
 
 fn ordinary(path: &Path) -> StorageResult<bool> {
@@ -103,28 +112,33 @@ impl Publication {
             journal,
             output,
             suffix,
-            pending: next.0 < entries.len(),
+            status: match entries.get(next.0) {
+                None => PublicationStatus::Complete,
+                // Allow normal three-second speech delays to drain on quit.
+                Some(entry) if entry.publish_at <= at + 5. => PublicationStatus::Retry,
+                Some(entry) => PublicationStatus::Deferred(entry.publish_at),
+            },
         }))
     }
 
     /// Keep the serialized append tiny. A changed prefix goes back through
     /// validation, including same-size external rewrites and new partial tails.
-    pub(crate) fn publish(self, library: &Library, id: Uuid) -> StorageResult<bool> {
+    pub(crate) fn publish(self, library: &Library, id: Uuid) -> StorageResult<PublicationStatus> {
         let path = archive::package(&library.folder, id).join("feed-journal.jsonl");
         if !ordinary(&path)? {
-            return Ok(false); // moved to the Bin since discovery
+            return Ok(PublicationStatus::Complete); // moved to the Bin since discovery
         }
         let _edit = archive::session_edit(&library.folder, id)?;
         if !matches(&mut fs::File::open(path)?, &self.journal)? {
-            return Ok(true);
+            return Ok(PublicationStatus::Retry);
         }
         let output = library.feed_path(id);
         if ordinary(&output)? != self.output.is_some() {
-            return Ok(true);
+            return Ok(PublicationStatus::Retry);
         }
         let existing = self.output.as_deref();
         if existing.is_none() && self.suffix.is_empty() {
-            return Ok(self.pending);
+            return Ok(self.status);
         }
         let mut file = fs::OpenOptions::new()
             .read(true)
@@ -134,10 +148,10 @@ impl Publication {
         if let Some(bytes) = existing
             && !matches(&mut file, bytes)?
         {
-            return Ok(true);
+            return Ok(PublicationStatus::Retry);
         }
         file.write_all(&self.suffix)?;
-        Ok(self.pending)
+        Ok(self.status)
     }
 }
 

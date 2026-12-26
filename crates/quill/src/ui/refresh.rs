@@ -87,6 +87,23 @@ impl Desktop {
     }
 
     pub(super) fn publish_feeds(&mut self, cx: &mut Context<Self>) {
+        let now = store::now();
+        self.deferred_feeds.retain(|key, deadline| {
+            if self.feeds.contains(key) {
+                return false; // a new edit or scan supersedes this schedule
+            }
+            if *deadline > now {
+                return true;
+            }
+            if self
+                .campaigns
+                .iter()
+                .any(|c| self.settings.root.join(&c.name).join(".callnotes") == key.0)
+            {
+                self.feeds.insert(key.clone());
+            }
+            false
+        });
         // Never queue live captions behind a large interrupted archive.
         if let Some(live) = &self.live {
             let key = (live.library.folder.clone(), live.id);
@@ -143,12 +160,15 @@ impl Desktop {
                         }
                         match prepared.and_then(|plan| match plan {
                             Some(plan) => plan.publish(&library, id).map_err(|e| e.to_string()),
-                            None => Ok(false),
+                            None => Ok(store::PublicationStatus::Complete),
                         }) {
-                            Ok(true) => {
+                            Ok(store::PublicationStatus::Retry) => {
                                 view.feeds.insert(key);
                             }
-                            Ok(false) => {}
+                            Ok(store::PublicationStatus::Deferred(deadline)) => {
+                                view.deferred_feeds.insert(key, deadline);
+                            }
+                            Ok(store::PublicationStatus::Complete) => {}
                             Err(error) => {
                                 view.error = Some(error);
                                 cx.notify();

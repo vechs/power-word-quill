@@ -219,7 +219,7 @@ Keep these three kinds of ordering distinct.
 
 ## Public JSONL contract
 
-Multiple readers may keep the same file open. Journal first in `feed-journal.jsonl`, then append UTF-8 objects terminated by a newline. Live speech is eligible for publication three seconds after it appears. Earlier pending records block later corrections. Preserve existing bytes and reader offsets across restarts. Complete only a matching partial tail and report conflicting history. Create a missing legacy feed on demand.
+Multiple readers may keep the same file open. Journal first in `feed-journal.jsonl`, then append UTF-8 objects terminated by a newline. Live speech is eligible for publication three seconds after it appears. Earlier pending records block later corrections. Keep normal delays draining on quit. Defer clock-skewed journal tails without blocking shutdown or publishing out of order. Preserve existing bytes and reader offsets across restarts. Complete only a matching partial tail and report conflicting history. Create a missing legacy feed on demand.
 
 ```jsonl
 {"seq":1,"type":"speech","start_ms":0,"end_ms":610,"speaker":"You","actor":null,"text":"Right."}
