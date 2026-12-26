@@ -33,6 +33,8 @@ pub struct Proposal {
     pub text: String,
     /// Read-only supporting passages with time and transcript entry IDs.
     pub citations: String,
+    /// Plain time and attribution labels in the same order as the source IDs.
+    pub source_labels: Vec<String>,
     /// Validated transcript entry IDs in citation order for local journal copies.
     pub sources: Vec<Uuid>,
     /// Only explicitly approved files are written.
@@ -391,20 +393,25 @@ fn prepare(
         };
         validate_text(&draft.markdown)?;
         let mut citations = String::new();
+        let mut source_labels = Vec::with_capacity(draft.sources.len());
         for &id in &draft.sources {
             let row = lines
                 .get(&id)
                 .ok_or_else(|| invalid("A source line is no longer visible."))?;
-            let speaker = literal(row["speaker"].as_str().unwrap_or_default());
+            let speaker = row["speaker"].as_str().unwrap_or_default();
+            let time = timestamp(row);
+            let mut label = format!("{time} · {speaker}");
+            if let Some(name) = row["actor"].as_str().filter(|s| !s.trim().is_empty()) {
+                label.push_str(" · ");
+                label.push_str(name);
+            }
+            source_labels.push(label.replace(char::is_control, " "));
+            let speaker = literal(speaker);
             let actor = row["actor"]
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map_or(String::new(), |a| format!(" · {}", literal(a)));
-            writeln!(
-                citations,
-                "- {} · {speaker}{actor} · `{id}`",
-                timestamp(row)
-            )?;
+            writeln!(citations, "- {time} · {speaker}{actor} · `{id}`")?;
         }
         files.push(Proposal {
             section,
@@ -414,6 +421,7 @@ fn prepare(
             conflict,
             text: draft.markdown,
             citations,
+            source_labels,
             sources: draft.sources,
             approved: false,
             relative,

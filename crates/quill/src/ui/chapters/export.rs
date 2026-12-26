@@ -809,9 +809,62 @@ impl Desktop {
                 )),
             );
         }
-        card.when(!file.citations.is_empty(), |c| {
-            c.child(label(file.citations.clone()).whitespace_normal())
-        })
+        if file.sources.is_empty() {
+            return card;
+        }
+        let session = popup.scope.1;
+        let mut sources = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .pt_2()
+            .border_t_1()
+            .border_color(color(BORDER))
+            .child(label(tr("Sources")));
+        for (n, (&id, title)) in file.sources.iter().zip(&file.source_labels).enumerate() {
+            let button = control(format!("curate-cite-{index}-{n}"))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .bg(color(ACCENT).alpha(0.08))
+                .rounded_md()
+                .text_color(color(ACCENT))
+                .child(glyph("link.svg", 14., ACCENT))
+                .child(div().whitespace_normal().child(title.clone()))
+                .aria_label(format!("{} · {title}", tr("Jump to transcript entry")))
+                .when(popup.editor.is_some(), |b| {
+                    b.tab_stop(false).cursor_default().opacity(0.5)
+                })
+                .when(popup.editor.is_none(), |b| {
+                    b.on_click(cx.listener(move |app, _, window, cx| {
+                        let Some(Dialog::Obsidian(active)) = &app.dialog else {
+                            return;
+                        };
+                        if active.editor.is_some() || active.scope.1 != session {
+                            return;
+                        }
+                        let current = app
+                            .stage(&active.scope)
+                            .and_then(|stage| stage.review.files.get(index))
+                            .is_some_and(|f| {
+                                active.section == Some(&f.section) && f.sources.get(n) == Some(&id)
+                            });
+                        if !current || app.answer_entry(session, id).is_none() {
+                            app.error = Some(tr("Source unavailable").into());
+                            cx.notify();
+                            return;
+                        }
+                        app.dialog = None;
+                        app.jump_to_entry(id, cx);
+                        window.focus(&app.focus, cx);
+                    }))
+                });
+            sources = sources.child(button);
+        }
+        card.child(sources)
     }
 }
 

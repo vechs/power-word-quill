@@ -249,9 +249,10 @@ Choose a section to open its proposed entries. **Session** is the recap. **Chara
 
 - Expand one entry or use the collapse and expand controls for the whole section. Check the proposed text against its source times, speakers and entry IDs. A citation identifies the evidence the model selected. Check whether the speaker was speculating or speaking in character.
 - Double-click a suggestion or use the pencil to edit its prose. Save the edit and approve it again. An edit clears the earlier decision.
+- Select a time and speaker under **Sources** to jump to the original transcript. Finish or cancel any open text edit first. Reopen the same Curate section to continue reviewing. The exported Markdown keeps the full entry IDs.
 - Use the check mark to approve or the cross to reject. Repeat a decision to return the entry to pending. Close the dialog to review another section. All decisions and edits stay in memory.
 
-[![Finch’s character note is approved and Mara’s is pending. Each includes a source time, speaker and entry ID.](../images/knowledge.png)](../images/knowledge.png)
+[![Finch’s character note is approved and Mara’s is pending. Each has a link to the cited time and speaker.](../images/knowledge.png)](../images/knowledge.png)
 
 ### Save approved entries
 

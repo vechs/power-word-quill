@@ -410,7 +410,13 @@ fn knowledge_review_has_no_vault_and_validates_approved_evidence() -> StorageRes
     let rows = review.knowledge_sources()?;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[&line]["actor"], "Marigold");
-    assert!(review.files[1].citations.contains("00:01:13"));
+    let proposal = &review.files[1];
+    assert!(proposal.citations.contains("00:01:13"));
+    assert!(proposal.citations.contains(&format!("`{line}`")));
+    assert_eq!(proposal.source_labels.len(), proposal.sources.len());
+    let label = &proposal.source_labels[0];
+    assert!(label.starts_with("00:01:13 · ") && label.ends_with(" · Marigold"));
+    assert!(!label.contains(&line.to_string()) && !label.contains('`'));
     assert!(confirm(&review).is_err());
     assert!(bootstrap(input.clone()).is_err());
     assert!(!dir.path().join("Vault").exists());
