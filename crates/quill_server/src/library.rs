@@ -35,7 +35,8 @@ async fn catalog(
     let rows:Vec<(Uuid,Value,Option<Value>)>=sqlx::query_as(
         "SELECT campaign_id,summary,CASE WHEN row_number() OVER (PARTITION BY campaign_id ORDER BY updated DESC,id)=1 THEN refs END
          FROM sessions WHERE workspace_id=$1 AND NOT deleted AND ($2::uuid IS NULL OR campaign_id=$2)
-         ORDER BY updated DESC,id").bind(wid).bind(m.campaign).fetch_all(&mut *tx).await?;
+         AND NOT (campaign_id=ANY($3))
+         ORDER BY updated DESC,id").bind(wid).bind(m.campaign).bind(&m.excluded).fetch_all(&mut *tx).await?;
     let mut sessions = vec![];
     let mut references = vec![];
     for (_, s, r) in rows {
@@ -45,7 +46,7 @@ async fn catalog(
         }
     }
     Ok(Json(
-        json!({"id":wid,"name":name,"sessions":sessions,"references":references}),
+        json!({"id":wid,"name":name,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles}),
     ))
 }
 
@@ -246,7 +247,7 @@ async fn mutate(
     let base = body["base"].as_i64().ok_or(INVALID)?;
     let (mut tx, role) = user.workspace(&state.pool, wid).await?;
     role.check(cid, true)?;
-    if action != Action::Edit && role.role != "owner" {
+    if action != Action::Edit && !role.owns(cid) {
         return Err(DENIED);
     }
     let kind = match action {

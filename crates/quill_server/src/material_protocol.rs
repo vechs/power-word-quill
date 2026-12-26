@@ -1,5 +1,17 @@
 //! Shared by the standalone server, desktop and Android clients. Keep this
-//! module dependency-free so the server image can build from its own folder.
+//! module portable so the server image can build from its own folder.
+
+/// Text kept outside the public body. Only an explicit visibility action can reveal it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct SecretBlock {
+    /// Stable within the document through reordering.
+    pub id: uuid::Uuid,
+    /// Plain text, never interpreted as HTML or a link.
+    pub text: String,
+    /// Visibility to people who can read the enclosing document.
+    #[serde(default)]
+    pub revealed: bool,
+}
 
 /// Fixed reaction palette in picker order.
 pub const REACTIONS: [&str; 8] = ["👍", "❤️", "😂", "😮", "😢", "🎉", "👀", "🔥"];

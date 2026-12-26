@@ -162,8 +162,12 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
             WHERE id=(SELECT j.id FROM inference_jobs j
                 JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
                 JOIN memberships m ON m.user_id=j.requester AND m.workspace_id=j.workspace_id
+                LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=(j.workspace_id,j.campaign_id,j.requester)
                 WHERE j.workspace_id=$3 AND j.kind=ANY($4) AND s.version=j.version AND NOT s.deleted
-                AND m.role IN ('owner','gm','editor') AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
+                AND (COALESCE(d.rejoined_as,m.role) IN ('owner','gm','editor') OR EXISTS (SELECT FROM campaign_owners o
+                 WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
+             AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
+             AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
                 AND (j.upload_id IS NULL OR EXISTS (SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
                 AND (j.status='queued' OR (j.status='running' AND j.expires<now()))
                 ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
@@ -196,8 +200,12 @@ pub(super) async fn leased(
          JOIN inference_workers w ON (w.id,w.workspace_id)=(j.worker_id,j.workspace_id)
          JOIN memberships m ON (m.user_id,m.workspace_id)=(j.requester,j.workspace_id)
          JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
+         LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=(j.workspace_id,j.campaign_id,j.requester)
          WHERE j.id=$1 AND w.token_hash=$2 AND j.lease=$3 AND j.status='running' AND j.expires>clock_timestamp()
-         AND m.role IN ('owner','editor','gm') AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
+         AND (COALESCE(d.rejoined_as,m.role) IN ('owner','gm','editor') OR EXISTS (SELECT FROM campaign_owners o
+                 WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
+             AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
+             AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
          AND s.version=j.version AND NOT s.deleted
          AND (j.upload_id IS NULL OR EXISTS(SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
          FOR SHARE OF w,m,s")

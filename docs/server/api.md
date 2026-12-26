@@ -32,14 +32,16 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/oauth/providers`, `/oauth/link/{provider}` | Browser account controls for [linked providers](signin.md) |
 | `/oauth/choose`, `/oauth/start/{provider}`, `/oauth/callback/{provider}` | System browser sign-in and provider callbacks |
 | `/devices`, `/devices/{id}` | List or create a token, revoke a device |
+| `GET /account` | Username and user ID, including for accounts that have left their last workspace |
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation |
 | `/workspaces/{w}/invitations`, `/workspaces/{w}/members` | Create or expire invitations, list members and remove a member by ID |
+| `POST /workspaces/{w}/campaigns/{c}/leave` | Leave one campaign, transfer ownership or confirm deletion in a browser login session |
 | `GET /workspaces/{w}/catalog` | Scope-filtered session summaries and revision identifiers |
 | `PUT /workspaces/{w}/publish` | Owner submits a snapshot or replaces a range of rows |
 | `/workspaces/{w}/sessions/{c}/{s}` | Fetch the session or withdraw it with DELETE and a base revision |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
-| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible handout’s PNG as a base64 JSON string after checking access and revision |
+| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible note or handout’s PNG as a base64 JSON string after checking access and revision |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/unshare` | Author sends `{"base":version}` to withdraw access without changing cited sources |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/discussion?base={version}&after={seq}` | Read up to 50 comments, reply links and the current reaction counts |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/comments/{comment_id}` | Post a comment or a reply with a client-generated UUID |
@@ -51,11 +53,25 @@ Connect to `/api/v1/events` over WSS. Send a first JSON message containing `toke
 Publish and edit requests include a base version and a fresh operation UUID. Retry an identical request with its original ID. On HTTP 409, fetch the latest state before reconciling. A publish can provide `prefix` and `suffix` counts of unchanged rows plus replacement `lines`. Server revisions retain operations. The desktop still owns the local journal, public feed ordering and playback offsets. The executable examples in `tests/server/library.py` cover retries, competing writes, invitations and isolation.
 
 
+## Campaign membership
+
+`GET /workspaces` includes the account’s `username`, original workspace `role` and an `owned_campaigns` array for ownership acquired by transfer. The `departed_campaigns` array excludes campaigns a member left. For an explicit re-invitation, `campaign_roles` maps a campaign UUID to its new role, overriding the workspace default. The catalog also returns `owned_campaigns` and `campaign_roles`. For a recipient picker or transfer, use `GET /workspaces/{w}/members?campaign_id={c}`. It lists current members in scope, including each effective `role` and a separate `campaign_owner` flag so a GM can also own a campaign.
+
+Send one of the following JSON bodies to the leave endpoint using a browser login. Success returns HTTP 204.
+
+| Intent | Request |
+| --- | --- |
+| Leave as a member | `{"action":"leave"}` |
+| Transfer ownership and leave | `{"action":"transfer","successor":"<current member UUID>"}` |
+| Permanently delete as owner | `{"action":"delete","confirmation":"DELETE"}` |
+
+Each change locks the workspace before checking membership, then updates access, outstanding operations and relevant invitations in one transaction. Deletion keeps opaque campaign and upload IDs to reject delayed uploads and publications. A durable queue removes filesystem or S3 chunks after commit using each upload's lock. The server retries interrupted removals on restart and after storage errors. Running `--clean-media` also drains the queue.
+
 ## Campaign materials
 
 A material write uses `base: 0` on creation and the current material version on updates. All types can stand alone. For a transcript citation, supply both `session` and `line` along with the published `source_version` to detect changes. The server looks up the timestamp. Optional knowledge categories are `Session`, `Character`, `Monster`, `Lore`, `Location`, `Faction`, `Item`, `Quest` and `Event` (Timeline). Claims default to unverified.
 
-An optional handout `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` only. Readers must validate the image before rendering it.
+An optional note or handout `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` only. Readers must validate the image before rendering it.
 
 ### Discussion
 
@@ -70,3 +86,9 @@ Send a reaction with `{"base":3,"emoji":"👍","active":true}`. Use `false` to w
 Both writes return `{"ok":true,"version":3}` for a material at version 3. Discussion activity leaves this version unchanged. Visibility changes, changes to the selected recipient set and deletion clear the discussion. Reordering the same recipients or editing the material text preserves it. Warn authors about losing discussions before changing audiences.
 
 Deletion keeps the last material version keyed by workspace, campaign and material UUID. Sharing the same local UUID again advances that version so a delayed reply cannot enter the new discussion. Always read the returned version after creating a material.
+
+## Notebook blocks and relations
+
+A note or handout may include `tags` (32 labels of up to 64 UTF-8 bytes), `related` (64 visible material UUIDs in this campaign), `png` (one base64 PNG, 512 KiB and 2048 × 2048 maximum) and, for GMs, `secrets` (32 objects with a UUID `id` and up to 16 KiB of nonempty `text`). Omission preserves existing fields. Empty arrays remove entries. Use an empty string to detach the PNG. The material list removes invisible targets, omits image bytes and withholds unrevealed blocks from non-GMs.
+
+Send `PUT /api/v1/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block}` as the GM author with `{"base":4,"revealed":true}`. Use the current revision and confirm the audience before submitting. Send `false` to hide the block. The response includes the new version. Reload after a conflict. A regular material save cannot reveal a new or edited block.

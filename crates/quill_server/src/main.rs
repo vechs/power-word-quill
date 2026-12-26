@@ -148,6 +148,7 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         (4, include_str!("../migrations/0004_consistency.sql")),
         (5, include_str!("../migrations/0005_signin.sql")),
         (6, include_str!("../migrations/0006_discussion.sql")),
+        (7, include_str!("../migrations/0007_departures.sql")),
     ] {
         if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(version)
@@ -183,6 +184,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     migrate(&pool).await?;
     auth::bootstrap(&pool).await.map_err(|e| e.1)?;
     media::configure().map_err(|e| e.1)?;
+    media::schedule_purge(pool.clone());
     let state = AppState {
         pool,
         changes: broadcast::channel(256).0,

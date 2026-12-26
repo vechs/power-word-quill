@@ -239,6 +239,31 @@ def test(base, password):
     assert card["category"] == "Session" and card["status"] == "unverified"
     assert not {"session", "line", "time", "source_version"}.intersection(card)
     exercise_discussion(call, materials, item, player, gm, viewer, admin, editor)
+    # Notebook secrets are withheld on the wire, even if a save forges a reveal.
+    note_id, block_id = uid(), uid()
+    note_path = materials + "/" + note_id
+    toggle = note_path + "/secrets/" + block_id
+    block = dict(id=block_id, text="Lantern code", revealed=True)
+    draft = dict(item, visibility="campaign", tags=["coast"], png=png,
+                 related=[handout.split("/")[-1]], secrets=[block])
+    call(note_path, player["token"], draft, method="PUT", status=403)
+    call(note_path, gm, draft, method="PUT")
+    def read_note(token):
+        return next(v for v in call(materials, token) if v["id"] == note_id)
+    assert read_note(gm)["secrets"][0]["revealed"] is False
+    assert read_note(viewer)["related"] == [] and read_note(viewer)["secrets"] == []
+    assert read_note(player["token"])["related"] == draft["related"]
+    assert "Lantern code" not in json.dumps(call(materials, admin))
+    call(toggle, editor, dict(base=1, revealed=True), method="PUT", status=403)
+    call(toggle, gm, dict(base=1, revealed=True), method="PUT")
+    assert read_note(viewer)["secrets"] == [block]
+    call(toggle, gm, dict(base=1, revealed=False), method="PUT", status=409)
+    call(toggle, gm, dict(base=2, revealed=False), method="PUT")
+    assert not read_note(viewer)["secrets"]
+    call(toggle, gm, dict(base=3, revealed=True), method="PUT")
+    call(note_path, gm, dict(draft,base=4,secrets=[dict(block,text="Second code")]), method="PUT")
+    assert not read_note(viewer)["secrets"]
+    call(note_path+"?base=5",gm,method="DELETE",status=204)
     thread = handout + "/discussion"
     call(thread + "/comments/" + uid(), player["token"], dict(base=4, text="Selected only"), method="PUT")
     call(thread + "?base=4", admin, status=404)
@@ -274,7 +299,94 @@ def test(base, password):
     assert not call(ws + "/catalog", viewer)["sessions"]
     call("/devices/" + device["id"], admin, method="DELETE", status=204)
     call("/workspaces", pub, status=401)
+    exercise_departures(call, login, password, initial)
     print("Session sync, CAS, revocation, private materials and discussion passed")
+
+
+def exercise_departures(call, login, password, initial):
+    admin = login["token"]
+    ws = "/workspaces/" + call("/workspaces", admin, {"name": "Island"})["id"]
+    cid, other = uid(), uid()
+    publish = ws + "/publish"
+    for ident in [cid, other]:
+        call(publish, admin, dict(initial, campaign_id=ident), method="PUT")
+    session = ws + "/sessions/" + cid + "/" + initial["id"]
+    members = ws + "/members?campaign_id=" + cid
+    endpoint = ws + "/campaigns/" + cid + "/leave"
+    leave = dict(action="leave")
+    delete = dict(action="delete", confirmation="DELETE")
+
+    def member(name, scope=None):
+        code = call(ws + "/invitations", admin, dict(role="viewer", campaign_id=scope))
+        return call("/register", data=dict(code, username=name, password=password))
+
+    invited = member("casey", cid)
+    outside = member("taylor", other)
+    broad = member("alex")
+    promoted = member("blair")
+    temporary = member("pax", cid)
+    chosen = dict(action="transfer", successor=promoted["user_id"])
+    native = call("/devices", admin, {"label": "Mobile"})["token"]
+    call(endpoint, native, delete, status=403)
+    call(endpoint, admin, leave, status=403)
+    call(endpoint, admin, dict(delete, confirmation=""), status=400)
+    call(endpoint, admin, dict(chosen, successor=login["user_id"]), status=400)
+    call(endpoint, admin, dict(chosen, successor=outside["user_id"]), status=404)
+    call(endpoint, outside["token"], leave, status=404)
+    call(endpoint, broad["token"], delete, status=403)
+    call(endpoint, broad["token"], chosen, status=403)
+    call(endpoint, broad["token"], leave, status=204)
+    call(endpoint, temporary["token"], leave, status=204)
+    assert call("/workspaces", temporary["token"]) == []
+    assert call("/account", temporary["token"])["username"] == "pax"
+    assert call("/workspaces", broad["token"])[0]["departed_campaigns"] == [cid]
+    call(session, broad["token"], status=404)
+    call(members, broad["token"], status=404)
+    assert len(call(ws + "/catalog", broad["token"])["sessions"]) == 1
+    call(endpoint, admin, dict(chosen, successor=broad["user_id"]), status=404)
+    assert {m["name"] for m in call(members, admin)} == {"admin", "blair", "casey"}
+    call(ws + "/campaigns/" + cid + "/materials/" + uid(), admin,
+         dict(base=0, kind="handout", title="Ferry", text="Test",
+              visibility="selected", recipients=[broad["user_id"]]), method="PUT", status=400)
+    stale = call(ws + "/invitations", admin, dict(role="editor", campaign_id=cid))
+    call(endpoint, admin, chosen, status=204)
+    call("/join", broad["token"], stale, status=403)
+    call(session, native, status=404)
+    call(endpoint, admin, delete, status=404)
+    call(ws + "/invitations", admin, dict(role="editor", campaign_id=cid), status=404)
+    call(ws + "/members/" + promoted["user_id"], admin, method="DELETE", status=404)
+    assert len(call(ws + "/catalog", admin)["sessions"]) == 1
+
+    # Ownership changes for this campaign only. No workspace escalation.
+    first = promoted["token"]
+    info = call("/workspaces", first)[0]
+    assert info["role"] == "viewer" and info["username"] == "blair" and info["owned_campaigns"] == [cid]
+    assert [m["name"] for m in call(members, first) if m["campaign_owner"]] == ["blair"]
+    call(ws + "/invitations", first, dict(role="editor"), status=403)
+    # A new targeted invitation does not restore former ownership or grant
+    # the same role to the other campaigns in this workspace.
+    come_back = call(ws + "/invitations", first, dict(role="player", campaign_id=cid))
+    call("/join", admin, come_back)
+    returned = next(w for w in call("/workspaces", admin) if w["id"] == ws.split("/")[-1])
+    assert returned["role"] == "owner" and returned["campaign_roles"] == {cid: "player"}
+    assert returned["departed_campaigns"] == []
+    assert call(session, admin)["id"] == initial["id"]
+    assert [m["name"] for m in call(members, admin) if m["campaign_owner"]] == ["blair"]
+    call(endpoint, admin, delete, status=403)
+    call(publish, admin, dict(initial, campaign_id=cid, id=uid()), method="PUT", status=403)
+    call(ws + "/invitations", admin, dict(role="gm", campaign_id=cid), status=403)
+    call(endpoint, admin, leave, status=204)
+    call(publish, first, dict(initial, campaign_id=other), method="PUT", status=403)
+    call(publish, first, dict(initial, campaign_id=cid, id=uid(), operation_id=uid()), method="PUT")
+    call(endpoint, first, dict(chosen, successor=invited["user_id"]), status=204)
+    call(session, first, status=404)
+    second = invited["token"]
+    assert call(members, second)[0]["campaign_owner"]
+    call(endpoint, second, delete, status=204)
+    assert not call("/workspaces", second)
+    call(session, second, status=404)
+    call(publish, admin, dict(initial, campaign_id=cid), method="PUT", status=404)
+    assert len(call(ws + "/catalog", admin)["sessions"]) == 1
 
 
 if __name__ == "__main__":

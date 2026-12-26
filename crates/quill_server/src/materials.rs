@@ -1,6 +1,8 @@
 //! Attributed handouts, private notes and optionally sourced knowledge claims.
 mod discussion;
+mod notebook;
 use super::*;
+use crate::material_protocol::SecretBlock;
 use axum::{
     extract::{Path, Query},
     routing::put,
@@ -10,6 +12,10 @@ use serde::Deserialize;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(discussion::routes())
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block}",
+            put(notebook::visibility),
+        )
         .route("/workspaces/{wid}/campaigns/{cid}/materials", get(list))
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}",
@@ -31,7 +37,7 @@ async fn allowed(
     cid: Uuid,
 ) -> ApiResult<(auth::Tx, String)> {
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    m.check(cid, false)?;
+    let role = m.check(cid, false)?;
     sqlx::query(
         "SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted LIMIT 1 FOR SHARE",
     )
@@ -39,7 +45,7 @@ async fn allowed(
     .bind(cid)
     .fetch_one(&mut *tx)
     .await?;
-    Ok((tx, m.role))
+    Ok((tx, role.to_owned()))
 }
 async fn list(
     State(state): State<AppState>,
@@ -47,9 +53,11 @@ async fn list(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
-    Ok(Json(sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object('has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
+    let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object('has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
         WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
-        .bind(wid).bind(cid).bind(user.id).bind(role).fetch_all(&mut *tx).await?))
+        .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
+    notebook::project(&mut rows, &role);
+    Ok(Json(rows))
 }
 
 // Keep image payloads out of the list, and check both current access and
@@ -103,6 +111,9 @@ struct Material {
     // Older clients omit this, preserving the current attachment. Send
     // an empty string to explicitly clear it.
     png: Option<String>,
+    tags: Option<Vec<String>>,
+    related: Option<Vec<Uuid>>,
+    secrets: Option<Vec<SecretBlock>>,
 }
 async fn save(
     State(state): State<AppState>,
@@ -131,7 +142,9 @@ async fn save(
         return Err(INVALID);
     }
     if item.visibility == "selected" {
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM memberships WHERE workspace_id=$1 AND (campaign_id IS NULL OR campaign_id=$2) AND user_id=ANY($3) ORDER BY user_id FOR SHARE) AS recipients")
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM memberships WHERE workspace_id=$1 AND (campaign_id IS NULL OR campaign_id=$2) AND user_id=ANY($3)
+          AND NOT EXISTS (SELECT FROM campaign_departures d WHERE d.rejoined_as IS NULL AND (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2))
+          ORDER BY user_id FOR SHARE) AS recipients")
             .bind(wid).bind(cid).bind(&item.recipients).fetch_one(&mut *tx).await?;
         if count == 0 || count as usize != item.recipients.len() {
             return Err(INVALID);
@@ -141,7 +154,7 @@ async fn save(
     }
     let mut body = json!({"title":item.title,"text":item.text});
     if let Some(encoded) = item.png.as_deref().filter(|s| !s.is_empty()) {
-        if item.kind != "handout" || encoded.len() > 699_052 {
+        if item.kind == "knowledge" || encoded.len() > 699_052 {
             return Err(INVALID);
         }
         // The server stores opaque bytes, never opens a path or decodes
@@ -214,6 +227,7 @@ async fn save(
         body["time"] = row["time"].clone();
     }
 
+    notebook::prepare(&mut tx, &item, (wid, cid, id), &user, &role, &mut body).await?;
     let version: Option<i64> = if item.base == 0 {
         lock_material_id(&mut tx, wid, cid, id).await?;
         let previous: Option<i64> = sqlx::query_scalar(
@@ -248,6 +262,9 @@ async fn save(
             "UPDATE materials SET body =
                 (CASE WHEN $10 AND body ? 'png' THEN jsonb_build_object('png',body->'png') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'category' THEN jsonb_build_object('category',body->'category') ELSE '{}'::jsonb END)
+                || (CASE WHEN body ? 'tags' THEN jsonb_build_object('tags',body->'tags') ELSE '{}'::jsonb END)
+                || (CASE WHEN body ? 'related' THEN jsonb_build_object('related',body->'related') ELSE '{}'::jsonb END)
+                || (CASE WHEN body ? 'secrets' THEN jsonb_build_object('secrets',body->'secrets') ELSE '{}'::jsonb END)
                 || $8::jsonb, visibility=$6, recipients=$7, version=version+1
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
              RETURNING version",

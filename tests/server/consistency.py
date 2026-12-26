@@ -269,6 +269,37 @@ def test(base, password, env):
     else:
         assert foreign.read_bytes() == b"leave alone"
         assert not list((root/"audio"/stale).iterdir())
+    # Delete while an object is still being written. The committed intent
+    # must outlive the upload and cover superseded and partial recordings.
+    leave = ws + "/campaigns/" + cid + "/leave"
+    delete = dict(action="delete", confirmation="DELETE")
+    if remote:
+        Bucket.started.clear()
+        Bucket.resume.clear()
+        Bucket.pause = True
+        with ThreadPoolExecutor(1) as tasks:
+            put = tasks.submit(send, uid(), b"changing", previous=failed, status=404)
+            try:
+                assert Bucket.started.wait(5)
+                api(leave, delete, status=204)
+            finally:
+                Bucket.resume.set()
+            put.result()
+    else:
+        send(uid(), b"part", previous=failed)
+        api(leave, delete, status=204)
+    api(track, status=404)
+    for _ in range(100):
+        if sql("SELECT count(*) FROM deleted_chunks") == "0":
+            break
+        time.sleep(.02)
+    for table in ("sessions", "materials", "revisions", "inference_jobs", "audio_tracks",
+                  "audio_uploads", "audio_chunks", "audio_staging", "deleted_chunks"):
+        assert sql("SELECT count(*) FROM " + table) == "0", table
+    if remote:
+        assert not Bucket.objects
+    else:
+        assert [p for p in (root/"audio").rglob("*") if p.is_file()] == [foreign]
     print("Passed", "S3 test double" if remote else "filesystem", report.strip())
 
 

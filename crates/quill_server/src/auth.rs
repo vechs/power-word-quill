@@ -1,4 +1,5 @@
 //! Local accounts, revocable sessions and invitation-only membership.
+mod departures;
 mod signin;
 use super::*;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
@@ -24,12 +25,17 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/devices", get(devices).post(issue))
         .route("/devices/{device}", delete(revoke))
         .route("/logout", post(logout))
+        .route("/account", get(account))
         .route("/workspaces", get(workspaces).post(create_workspace))
         .route(
             "/workspaces/{wid}/invitations",
             post(invite).delete(clear_invitations),
         )
         .route("/join", post(join))
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/leave",
+            post(departures::leave),
+        )
         .route("/workspaces/{wid}/members", get(members))
         .route("/workspaces/{wid}/members/{id}", delete(remove))
 }
@@ -164,35 +170,45 @@ pub(super) async fn authenticate(pool: &PgPool, key: &str) -> ApiResult<User> {
 }
 
 pub(super) struct Membership {
-    pub role: String,
+    role: String,
     pub campaign: Option<Uuid>,
+    pub owned: Vec<Uuid>,
+    pub roles: std::collections::HashMap<Uuid, String>,
+    pub excluded: Vec<Uuid>,
 }
 impl Membership {
-    pub fn check(&self, cid: Uuid, write: bool) -> ApiResult<()> {
-        if self.campaign.is_some_and(|c| c != cid) {
+    pub fn owns(&self, cid: Uuid) -> bool {
+        self.owned.contains(&cid) || (self.role == "owner" && !self.roles.contains_key(&cid))
+    }
+    pub fn check(&self, cid: Uuid, write: bool) -> ApiResult<&str> {
+        if self.campaign.is_some_and(|c| c != cid) || self.excluded.contains(&cid) {
             return Err(MISSING);
         }
-        if write && !matches!(self.role.as_str(), "owner" | "gm" | "editor") {
+        // Ownership permits publishing, but does not confer the GM role.
+        let role = self.roles.get(&cid).unwrap_or(&self.role);
+        let effective = if role != "gm" && self.owns(cid) {
+            "owner"
+        } else {
+            role.as_str()
+        };
+        if write && !matches!(effective, "owner" | "gm" | "editor") {
             return Err(DENIED);
         }
-        Ok(())
+        Ok(effective)
     }
 }
-pub(super) async fn membership(pool: &PgPool, user: Uuid, wid: Uuid) -> ApiResult<Membership> {
-    let (role, campaign) = sqlx::query_as(
-        "SELECT role,campaign_id FROM memberships WHERE workspace_id=$1 AND user_id=$2",
-    )
-    .bind(wid)
-    .bind(user)
-    .fetch_optional(pool)
-    .await?
-    .ok_or(MISSING)?;
-    Ok(Membership { role, campaign })
+pub(super) async fn membership(pool: &PgPool, user: Uuid, wid: Uuid) -> ApiResult<()> {
+    sqlx::query("SELECT 1 FROM memberships WHERE workspace_id=$1 AND user_id=$2")
+        .bind(wid)
+        .bind(user)
+        .fetch_one(pool)
+        .await?;
+    Ok(())
 }
 pub(super) type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 // Keep the device and membership rows shared-locked through the operation.
-// Mutations lock in the order device -> membership -> session -> resources.
+// Mutations lock in the order device -> workspace -> membership -> session -> resources.
 // The websocket check above is intentionally a point-in-time read.
 impl User {
     pub(super) async fn begin(&self, pool: &PgPool) -> ApiResult<Tx> {
@@ -212,8 +228,19 @@ impl User {
     }
     pub(super) async fn lock_workspace(&self, tx: &mut Tx, wid: Uuid) -> ApiResult<Membership> {
         self.lock_device(tx).await?;
-        let (role, campaign) = sqlx::query_as(
-            "SELECT role,campaign_id FROM memberships
+        // Obtain a fresh statement snapshot after any concurrent departure.
+        sqlx::query("SELECT id FROM workspaces WHERE id=$1 FOR SHARE")
+            .bind(wid)
+            .fetch_one(&mut **tx)
+            .await?;
+        let (role, campaign, owned, sqlx::types::Json(roles), excluded) = sqlx::query_as(
+            "SELECT role,campaign_id,
+                ARRAY(SELECT campaign_id FROM campaign_owners WHERE workspace_id=$1 AND user_id=$2),
+                COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures
+                          WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NOT NULL),'{}'::jsonb),
+                ARRAY(SELECT campaign_id FROM campaign_departures WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NULL
+                      UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1)
+             FROM memberships
             WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
         )
         .bind(wid)
@@ -221,7 +248,13 @@ impl User {
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(MISSING)?;
-        Ok(Membership { role, campaign })
+        Ok(Membership {
+            role,
+            campaign,
+            owned,
+            roles,
+            excluded,
+        })
     }
     pub(super) async fn owner(&self, pool: &PgPool, wid: Uuid) -> ApiResult<Tx> {
         self.account()?;
@@ -396,7 +429,26 @@ async fn consume(
     uid: Uuid,
     code: &str,
 ) -> ApiResult<Uuid> {
+    sqlx::query("SELECT w.id FROM workspaces w JOIN invitations i ON i.workspace_id=w.id WHERE i.digest=$1 FOR SHARE OF w")
+        .bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
     let (wid,role,cid):(Uuid,String,Option<Uuid>)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>now() RETURNING workspace_id,role,campaign_id").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    if let Some(campaign) = cid {
+        // A scoped invitation can restore only a previously left campaign.
+        // Joining again can never upgrade an active membership in place.
+        let restored = sqlx::query(
+            "UPDATE campaign_departures SET rejoined_as=$4 WHERE workspace_id=$1
+             AND user_id=$2 AND campaign_id=$3 AND rejoined_as IS NULL",
+        )
+        .bind(wid)
+        .bind(uid)
+        .bind(campaign)
+        .bind(&role)
+        .execute(&mut **tx)
+        .await?;
+        if restored.rows_affected() == 1 {
+            return Ok(wid);
+        }
+    }
     sqlx::query("INSERT INTO memberships VALUES ($1,$2,$3,$4)")
         .bind(wid)
         .bind(uid)
@@ -505,9 +557,24 @@ async fn logout(state: State<AppState>, user: User) -> ApiResult<StatusCode> {
     let id = user.device;
     revoke(state, user, Path(id)).await
 }
+async fn account(State(state): State<AppState>, user: User) -> ApiResult<Json<Value>> {
+    let mut tx = user.begin(&state.pool).await?;
+    let name: String = sqlx::query_scalar("SELECT username FROM users WHERE id=$1")
+        .bind(user.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    Ok(Json(json!({"username":name,"user_id":user.id})))
+}
 async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = user.begin(&state.pool).await?;
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'role',m.role,'campaign_id',m.campaign_id,'user_id',m.user_id) FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE user_id=$1 ORDER BY w.name,w.id").bind(user.id).fetch_all(&mut *tx).await?))
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'role',m.role,'campaign_id',m.campaign_id,'user_id',m.user_id,
+        'username',u.username,'owned_campaigns',ARRAY(SELECT campaign_id FROM campaign_owners o
+          WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id),
+        'departed_campaigns',ARRAY(SELECT campaign_id FROM campaign_departures d
+          WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NULL),
+        'campaign_roles',COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures d
+          WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NOT NULL),'{}'::jsonb))
+        FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 ORDER BY w.name,w.id").bind(user.id).fetch_all(&mut *tx).await?))
 }
 async fn create_workspace(
     State(state): State<AppState>,
@@ -545,7 +612,16 @@ async fn invite(
     Path(wid): Path<Uuid>,
     Json(body): Json<Invite>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = user.owner(&state.pool, wid).await?;
+    user.account()?;
+    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
+    if let Some(cid) = body.campaign_id {
+        m.check(cid, false)?;
+        if !m.owns(cid) {
+            return Err(DENIED);
+        }
+    } else if m.role != "owner" {
+        return Err(DENIED);
+    }
     if !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer") {
         return Err(INVALID);
     }
@@ -578,13 +654,36 @@ async fn clear_invitations(
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
+#[derive(Deserialize)]
+struct MemberFilter {
+    campaign_id: Option<Uuid>,
+}
 async fn members(
     State(state): State<AppState>,
     user: User,
     Path(wid): Path<Uuid>,
+    axum::extract::Query(filter): axum::extract::Query<MemberFilter>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('user_id',user_id,'name',u.username,'role',role,'campaign_id',campaign_id) FROM memberships m JOIN users u ON u.id=m.user_id WHERE workspace_id=$1 AND ($2::uuid IS NULL OR campaign_id IS NULL OR campaign_id=$2) ORDER BY u.username").bind(wid).bind(m.campaign).fetch_all(&mut *tx).await?))
+    let scope = filter.campaign_id.or(m.campaign);
+    if let Some(cid) = scope {
+        m.check(cid, false)?;
+    }
+    let rows = sqlx::query_scalar(
+        "SELECT jsonb_build_object('user_id',m.user_id,'name',u.username,
+            'role',CASE WHEN o.user_id IS NOT NULL AND COALESCE(d.rejoined_as,m.role) <> 'gm'
+              THEN 'owner' ELSE COALESCE(d.rejoined_as,m.role) END,
+            'campaign_owner',o.user_id IS NOT NULL OR COALESCE(d.rejoined_as,m.role)='owner','campaign_id',m.campaign_id,
+            'protected',m.role='owner' OR ($2::uuid IS NULL AND EXISTS(SELECT FROM campaign_owners c
+                WHERE c.workspace_id=m.workspace_id AND c.user_id=m.user_id)))
+         FROM memberships m JOIN users u ON u.id=m.user_id
+         LEFT JOIN campaign_owners o ON (o.workspace_id,o.user_id,o.campaign_id)=($1,m.user_id,$2)
+         LEFT JOIN campaign_departures d ON (d.workspace_id,d.user_id,d.campaign_id)=($1,m.user_id,$2)
+         WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.campaign_id IS NULL OR m.campaign_id=$2)
+         AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
+         ORDER BY u.username")
+         .bind(wid).bind(scope).fetch_all(&mut *tx).await?;
+    Ok(Json(rows))
 }
 async fn remove(
     State(state): State<AppState>,
@@ -592,7 +691,8 @@ async fn remove(
     Path((wid, target)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = user.owner(&state.pool, wid).await?;
-    sqlx::query("DELETE FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND role<>'owner' RETURNING user_id")
+    sqlx::query("DELETE FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND role<>'owner'
+        AND NOT EXISTS (SELECT FROM campaign_owners WHERE workspace_id=$1 AND user_id=$2) RETURNING user_id")
         .bind(wid).bind(target).fetch_one(&mut *tx).await?;
     sqlx::query(
         "UPDATE materials SET recipients=array_remove(recipients,$2),version=version+1

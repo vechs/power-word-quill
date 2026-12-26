@@ -18,7 +18,7 @@ use uuid::Uuid;
 mod jobs;
 mod maintenance;
 mod storage;
-pub(crate) use maintenance::maintain;
+pub(crate) use maintenance::{maintain, request_purge, schedule_purge};
 
 const CHUNK: usize = 8 * 1024 * 1024;
 const MAX_BYTES: i64 = 64 * 1024 * 1024 * 1024;
@@ -234,7 +234,8 @@ async fn upload(
     }
     let (received,count,base):(i64,i32,Option<Uuid>)=sqlx::query_as(
         "SELECT received,parts,base_upload FROM audio_uploads WHERE id=$1 AND workspace_id=$2 AND campaign_id=$3
-         AND session_id=$4 AND track=$5 AND uploader=$6 AND content_type=$7 AND size=$8 AND NOT retired FOR UPDATE")
+         AND session_id=$4 AND track=$5 AND uploader=$6 AND content_type=$7 AND size=$8 AND NOT retired
+         AND NOT EXISTS(SELECT FROM deleted_uploads WHERE id=$1) FOR UPDATE")
         .bind(id).bind(w).bind(c).bind(t).bind(&track).bind(user.id).bind(mime).bind(total)
         .fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
     if (start == 0 && base != expected) || head != if received == total { Some(id) } else { base } {

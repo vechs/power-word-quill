@@ -1,4 +1,4 @@
-//! Explicit maintenance only. Never infer ownership merely from an object name.
+//! Media maintenance and approved campaign deletions. Never infer ownership merely from an object name.
 use super::*;
 use sqlx::PgPool;
 use std::collections::HashSet;
@@ -7,6 +7,7 @@ pub(crate) async fn maintain(pool: &PgPool, clean: bool) -> ApiResult<()> {
     let store = STORAGE.get().ok_or_else(unavailable)?;
     audit(pool, store).await?;
     if clean {
+        purge(pool, store).await?;
         prune(pool, store).await?;
         audit(pool, store).await?;
     }
@@ -48,7 +49,7 @@ async fn audit(pool: &PgPool, store: &'static storage::Storage) -> ApiResult<()>
         }
     }
     let pending: Vec<(Uuid, i64, String)> =
-        sqlx::query_as("SELECT upload_id,start_byte,digest FROM audio_staging")
+        sqlx::query_as("SELECT upload_id,start_byte,digest FROM audio_staging UNION ALL SELECT upload_id,start_byte,digest FROM deleted_chunks")
             .fetch_all(pool)
             .await?;
     for (id, start, digest) in &pending {
@@ -113,4 +114,52 @@ async fn prune(pool: &PgPool, store: &'static storage::Storage) -> ApiResult<()>
         tx.commit().await?;
     }
     Ok(())
+}
+
+// A single consumer per process. A restart also drains durable work left
+// behind after an interruption. Multiple servers may safely share a queue.
+static PURGE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+pub(crate) fn request_purge() {
+    PURGE.notify_one();
+}
+
+pub(crate) fn schedule_purge(pool: PgPool) {
+    tokio::spawn(async move {
+        let Some(store) = STORAGE.get() else { return };
+        loop {
+            if purge(&pool, store).await.is_ok() {
+                PURGE.notified().await;
+            } else {
+                eprintln!("Campaign media deletion pending. Retrying in 60 seconds.");
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        }
+    });
+}
+
+async fn purge(pool: &PgPool, store: &'static storage::Storage) -> ApiResult<()> {
+    loop {
+        let pending: Vec<(Uuid,i64,String)> = sqlx::query_as(
+            "SELECT upload_id,start_byte,digest FROM deleted_chunks ORDER BY upload_id,start_byte LIMIT 128")
+            .fetch_all(pool).await?;
+        if pending.is_empty() {
+            return Ok(());
+        }
+        for (id, start, digest) in pending {
+            let mut tx = upload_lock(pool, id).await?;
+            let removed = sqlx::query(
+                "DELETE FROM deleted_chunks WHERE upload_id=$1 AND start_byte=$2 AND digest=$3",
+            )
+            .bind(id)
+            .bind(start)
+            .bind(&digest)
+            .execute(&mut *tx)
+            .await?;
+            if removed.rows_affected() == 1 {
+                store.remove(id, start, &digest).await?;
+            }
+            tx.commit().await?;
+        }
+    }
 }
