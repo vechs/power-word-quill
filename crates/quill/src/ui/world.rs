@@ -390,6 +390,9 @@ impl World {
         }
         self.clear_search(cx);
         self.tab = tab;
+        if tab == Kind::Events {
+            self.events.start_page();
+        }
         self.back.clear();
         self.confirming = None;
         self.saved_until = None;

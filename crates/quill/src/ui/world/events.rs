@@ -57,6 +57,7 @@ pub(super) struct Events {
     snapshot: Option<(usize, usize, usize)>,
     selected: Option<Uuid>,
     encounters_only: bool,
+    scroll: gpui::ScrollHandle,
 }
 
 // Preserve feed order for simultaneous markers (start, round, turn) when
@@ -81,6 +82,45 @@ fn neighbours(list: &[&Event], index: usize) -> [Option<usize>; 2] {
 }
 
 impl Events {
+    pub(super) fn start_page(&mut self) {
+        self.selected = None;
+        self.scroll.scroll_to_top_of_item(0);
+    }
+
+    fn reveal(&self, index: usize) -> usize {
+        let slot = index % view::PAGE;
+        self.scroll.scroll_to_item(slot);
+        index - slot
+    }
+
+    pub(super) fn reveal_selected(&self, query: &str, binned: &BTreeSet<Uuid>) -> Option<usize> {
+        let id = self.selected?;
+        let index = self
+            .rows
+            .iter()
+            .filter(|event| event.matches(query, self.encounters_only, binned))
+            .position(|event| event.id == id)?;
+        Some(self.reveal(index))
+    }
+
+    fn restore_page(&mut self, offset: usize, query: &str, binned: &BTreeSet<Uuid>) -> usize {
+        if let Some(selected) = self.reveal_selected(query, binned) {
+            return selected;
+        }
+        if offset > 0
+            && self
+                .rows
+                .iter()
+                .filter(|event| event.matches(query, self.encounters_only, binned))
+                .nth(offset)
+                .is_none()
+        {
+            self.start_page();
+            return 0;
+        }
+        offset
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.snapshot = None;
         self.request = None;
@@ -96,8 +136,12 @@ impl Desktop {
         self.world.draft = None;
         self.world.events.encounters_only = false;
         self.world.events.selected = Some(id);
-        if let Some(i) = self.world.events.rows.iter().position(|e| e.id == id) {
-            self.world.offset = i / view::PAGE * view::PAGE;
+        if let Some(data) = &self.transcript {
+            self.world.offset = self
+                .world
+                .events
+                .reveal_selected("", &data.binned)
+                .unwrap_or_default();
         }
         cx.notify();
     }
@@ -165,8 +209,8 @@ impl Desktop {
                     state.snapshot = Some(stamp);
                     match result {
                         Ok(Some(events)) => {
+                            state.rows = events;
                             if view.world.tab == Kind::Events
-                                && let Some(id) = state.selected
                                 && let Some(data) = &view.transcript
                             {
                                 let query = view
@@ -175,17 +219,9 @@ impl Desktop {
                                     .as_ref()
                                     .map(|(s, _)| s.read(cx).as_str().trim().to_lowercase())
                                     .unwrap_or_default();
-                                if let Some(i) = events
-                                    .iter()
-                                    .filter(|e| {
-                                        e.matches(&query, state.encounters_only, &data.binned)
-                                    })
-                                    .position(|e| e.id == id)
-                                {
-                                    view.world.offset = i / view::PAGE * view::PAGE;
-                                }
+                                view.world.offset =
+                                    state.restore_page(view.world.offset, &query, &data.binned);
                             }
-                            state.rows = events;
                         }
                         _ => view.error = Some(tr("Could not read Foundry events.").into()),
                     }
@@ -222,13 +258,14 @@ impl Desktop {
             .on_click(cx.listener(|v, _, _, cx| {
                 let events = &mut v.world.events;
                 events.encounters_only = !events.encounters_only;
-                events.selected = None;
+                events.start_page();
                 v.world.offset = 0;
                 cx.notify();
             })),
         );
         let mut rows = div()
             .id("event-rows")
+            .track_scroll(&state.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
@@ -289,7 +326,7 @@ impl Desktop {
                         actions = actions.child(action_button(key, icon, title).on_click(
                             cx.listener(move |v, _, _, cx| {
                                 v.world.events.selected = Some(target_id);
-                                v.world.offset = i / view::PAGE * view::PAGE;
+                                v.world.offset = v.world.events.reveal(i);
                                 cx.notify();
                             }),
                         ));
@@ -373,6 +410,33 @@ mod tests {
             die_style: None,
             dice: None,
         }
+    }
+
+    #[test]
+    fn event_jumps_page_with_the_visible_results_and_reveal_the_selected_marker() {
+        let session = Uuid::new_v4();
+        let mut state = Events {
+            rows: (0..=view::PAGE)
+                .map(|i| event(session, "round", i as f64))
+                .collect(),
+            ..Default::default()
+        };
+        let target = event(session, "turn", 6.);
+        state.selected = Some(target.id);
+        state.rows.push(target);
+        let bin = BTreeSet::new();
+        assert_eq!(state.reveal_selected("", &bin), Some(view::PAGE));
+        assert_eq!(state.reveal_selected("turn", &bin), Some(0));
+        let bin = BTreeSet::from([state.rows[1].id, state.rows[4].id]);
+        assert_eq!(state.reveal_selected("", &bin), Some(0));
+        assert_eq!(state.reveal_selected("absent", &bin), None);
+        state.start_page();
+        assert_eq!(state.reveal_selected("", &bin), None);
+        assert_eq!(
+            state.restore_page(view::PAGE, "", &BTreeSet::new()),
+            view::PAGE
+        );
+        assert_eq!(state.restore_page(view::PAGE, "", &bin), 0);
     }
 
     #[test]

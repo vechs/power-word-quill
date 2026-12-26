@@ -20,7 +20,7 @@ PF2E cards use a short category label, including attacks, damage, saves, initiat
 
 ## Browse recorded encounters
 
-Open **Foundry → Events** and switch on **Encounters only** to browse the recorded turns, rounds, starts and ends. Search by player or token to narrow the list. **Earlier marker** and **Later marker** move between matching markers in the same session. Switch the filter off to navigate from a roll or chat message to its surrounding markers. Clear the search first to include everyone. **Open in transcript** takes you to the saved event and its surrounding conversation.
+Open **Foundry → Events** and switch on **Encounters only** to browse the recorded turns, rounds, starts and ends. Search by player or token to narrow the list. **Earlier marker** and **Later marker** move between matching markers in the same session. Switch the filter off to navigate from a roll or chat message to its surrounding markers. Clear the search first to include everyone. **Open in transcript** takes you to the saved event and its surrounding conversation. The history icon on a recorded event takes you back to its page in **Foundry → Events** and scrolls to that row, even when a previous search hid the event.
 
 For a memorable roll or turn, choose **New linked event**. Review and save the private draft in **Knowledge**. It starts as an unverified Timeline entry with a citation back to the recorded line. The recording clock comes from the citation. Enter a story date only if you know it.
 

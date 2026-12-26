@@ -538,6 +538,9 @@ impl Desktop {
                         icon_button("world-prev", "previous.svg", tr("Previous")).on_click(
                             cx.listener(|v, _, _, cx| {
                                 v.world.offset = v.world.offset.saturating_sub(PAGE);
+                                if v.world.tab == Kind::Events {
+                                    v.world.events.start_page();
+                                }
                                 cx.notify();
                             }),
                         ),
@@ -552,6 +555,9 @@ impl Desktop {
                     f.child(icon_button("world-next", "next.svg", tr("Next")).on_click(
                         cx.listener(|v, _, _, cx| {
                             v.world.offset += PAGE;
+                            if v.world.tab == Kind::Events {
+                                v.world.events.start_page();
+                            }
                             cx.notify();
                         }),
                     ))
@@ -1643,9 +1649,21 @@ impl Desktop {
         }
         if self.world.search.is_none() {
             let search = field("", cx);
-            let sub = cx.subscribe(&search, |v, _, _: &TextChanged, cx| {
+            let sub = cx.subscribe(&search, |v, field, _: &TextChanged, cx| {
                 v.world.search_collapsed.clear();
                 v.world.offset = 0;
+                if v.world.tab == Kind::Events {
+                    // Clearing search can be the deferred notification from
+                    // jumping from a transcript into an archived event page.
+                    if field.read(cx).as_str().trim().is_empty()
+                        && let Some(data) = &v.transcript
+                        && let Some(offset) = v.world.events.reveal_selected("", &data.binned)
+                    {
+                        v.world.offset = offset;
+                    } else {
+                        v.world.events.start_page();
+                    }
+                }
                 cx.notify();
             });
             self.world.search = Some((search, sub));
