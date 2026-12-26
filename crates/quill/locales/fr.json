@@ -1891,5 +1891,6 @@
   "Add inline PNG": "Insérer un PNG dans le texte",
   "Place after paragraph": "Placer après le paragraphe",
   "Describe each image in up to 240 UTF-8 bytes.": "Décrivez chaque image en 240 octets UTF-8 maximum.",
-  "All readers can see every attached image.": "Tous les lecteurs peuvent voir toutes les images jointes."
+  "All readers can see every attached image.": "Tous les lecteurs peuvent voir toutes les images jointes.",
+  "Larger classification buttons": "Boutons de classification agrandis"
 }

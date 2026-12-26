@@ -118,6 +118,7 @@ pub struct Settings {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub large_dialogue: bool,
     pub transcript_zoom: Option<u16>,
+    pub large_classification_targets: bool,
     pub keep_notices: bool,
     pub reduce_motion: bool,
     pub release_notices: bool,
@@ -240,6 +241,7 @@ impl Default for Settings {
             colour_vision: String::new(),
             large_dialogue: false,
             transcript_zoom: None,
+            large_classification_targets: false,
             keep_notices: false,
             reduce_motion: false,
             release_notices: option_env!("PWQ_OFFICIAL_DESKTOP").is_some(),
@@ -1828,6 +1830,7 @@ mod tests {
         let mut old: Settings =
             serde_json::from_value(json!({"largeDialogue":true})).expect("legacy settings");
         assert_eq!(old.dialogue_zoom(), 135);
+        assert!(!old.large_classification_targets);
         old.transcript_zoom = Some(10);
         assert_eq!(old.dialogue_zoom(), 75);
         old.transcript_zoom = Some(500);

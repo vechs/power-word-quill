@@ -324,12 +324,18 @@ impl Desktop {
 
     fn accessibility_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
         type Toggle = fn(&mut Settings) -> &mut bool;
-        let options: [(&str, &str, bool, Toggle); 4] = [
+        let options: [(&str, &str, bool, Toggle); 5] = [
             (
                 "confidence",
                 tr("Show confidence"),
                 draft.show_confidence,
                 |s| &mut s.show_confidence,
+            ),
+            (
+                "large-classifications",
+                tr("Larger classification buttons"),
+                draft.large_classification_targets,
+                |s| &mut s.large_classification_targets,
             ),
             ("contrast", tr("High contrast"), draft.high_contrast, |s| {
                 &mut s.high_contrast

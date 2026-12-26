@@ -1891,5 +1891,6 @@
   "Add inline PNG": "添加内嵌 PNG",
   "Place after paragraph": "放在段落后",
   "Describe each image in up to 240 UTF-8 bytes.": "每张图片的描述不得超过 240 个 UTF-8 字节。",
-  "All readers can see every attached image.": "所有读者都能看到全部附图。"
+  "All readers can see every attached image.": "所有读者都能看到全部附图。",
+  "Larger classification buttons": "放大分类按钮"
 }

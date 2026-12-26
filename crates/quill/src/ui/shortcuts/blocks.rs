@@ -176,7 +176,7 @@ impl Desktop {
                 .aligned
                 .is_some_and(|id| self.timeline.rows.get(top).is_some_and(|row| row.id == id))
         {
-            (self.transcript_scroll.viewport_bounds().size.height - px(tags::MIN_ROW_HEIGHT))
+            (self.transcript_scroll.viewport_bounds().size.height - px(self.timeline.targets.row()))
                 .max(px(0.))
         } else {
             px(0.)

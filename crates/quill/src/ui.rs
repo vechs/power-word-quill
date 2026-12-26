@@ -4128,7 +4128,7 @@ impl Desktop {
             .flex_col()
             .gap(px(3.))
             .pl_3()
-            .pr(px(22.))
+            .pr(px(self.timeline.targets.inset()))
             .py(px(6.))
             .child(
                 div()
@@ -4555,7 +4555,7 @@ impl Desktop {
                         .flex_none()
                         .relative()
                         .bg(surface)
-                        .when(speech, |row| row.min_h(px(tags::MIN_ROW_HEIGHT)))
+                        .when(speech, |row| row.min_h(px(self.timeline.targets.row())))
                         .border_x_1()
                         .when(first, |row| {
                             // Keep the group inset without breaking the selection outline.
@@ -4595,7 +4595,7 @@ impl Desktop {
                                     .flex()
                                     .justify_end()
                                     .pt_1()
-                                    .pr(px(22.))
+                                    .pr(px(self.timeline.targets.inset()))
                                     .child(self.classification_picker(line, surface, cx)),
                             )
                         })
@@ -4691,7 +4691,7 @@ impl Desktop {
     fn speaker_header(&self, line: &Line, surface: gpui::Rgba, cx: &Context<Self>) -> Div {
         div()
             .pl_3()
-            .pr(px(22.))
+            .pr(px(self.timeline.targets.inset()))
             .pt_2()
             .flex()
             .items_center()

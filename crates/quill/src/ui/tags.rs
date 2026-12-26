@@ -4,12 +4,31 @@ use quill_core::classification::{TAGS, suggest};
 
 // Keep the same six hit targets even on a short, selected passage. Reserve
 // the outline and bottom corner up front so selection never resizes a row.
-pub(super) const MIN_ROW_HEIGHT: f32 = 70.;
 const CORNER_RADIUS: f32 = 8.;
-const STRIP_HEIGHT: f32 = MIN_ROW_HEIGHT - 2. - CORNER_RADIUS;
-const TAB_HEIGHT: f32 = STRIP_HEIGHT / TAGS.len() as f32;
-const TAB_WIDTH: f32 = 12.;
 const EXTENSION: f32 = 6.;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Metrics {
+    pub large: bool,
+}
+
+impl Metrics {
+    fn width(self) -> f32 {
+        if self.large { 24. } else { 12. }
+    }
+    fn height(self) -> f32 {
+        if self.large { 24. } else { 10. }
+    }
+    fn strip(self) -> f32 {
+        self.height() * TAGS.len() as f32
+    }
+    pub fn row(self) -> f32 {
+        self.strip() + 2. + CORNER_RADIUS
+    }
+    pub fn inset(self) -> f32 {
+        self.width() + 10.
+    }
+}
 
 // Keep the order in classification::TAGS. The presets are display palettes,
 // checked for separation under simulated colour vision deficiencies in tests.
@@ -135,14 +154,15 @@ impl Desktop {
     ) -> Div {
         let id = line.id;
         let enabled = !self.selection.active();
+        let targets = self.timeline.targets;
         div()
             .absolute()
             .top(px(inset.y))
             // Include the extension in the hit area so the pointer stays on
             // the same button when following a tab into the right gutter.
             .right(px(-EXTENSION))
-            .w(px(TAB_WIDTH + inset.x + EXTENSION))
-            .h(px(STRIP_HEIGHT))
+            .w(px(targets.width() + inset.x + EXTENSION))
+            .h(px(targets.strip()))
             .flex()
             .flex_col()
             .children(TAGS.into_iter().enumerate().map(|(index, tag)| {
@@ -156,7 +176,7 @@ impl Desktop {
                     .aria_selected(active)
                     .aria_disabled(!enabled)
                     .flex_none()
-                    .h(px(TAB_HEIGHT))
+                    .h(px(targets.height()))
                     .relative()
                     .child(
                         tab(index, surface)
@@ -250,5 +270,22 @@ impl Desktop {
                 window.focus(&v.focus, cx);
                 v.add_manual_entry(id, None, cx);
             }))
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn equal_targets_fit_inside_rows_without_covering_controls() {
+        let compact = Metrics::default();
+        assert_eq!((compact.row(), compact.inset()), (70., 22.));
+        let large = Metrics { large: true };
+        assert!(large.width() >= 24. && large.height() >= 24.);
+        for style in [compact, large] {
+            assert!(style.inset() > style.width() + 3.);
+            assert_eq!(style.row() - 2. - CORNER_RADIUS, style.height() * 6.);
+        }
     }
 }

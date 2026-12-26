@@ -32,6 +32,7 @@ pub(super) struct Timeline {
     flagged: Option<(usize, HashSet<Uuid>)>,
     flag_refresh: Option<Uuid>,
     zoom: u16,
+    pub targets: tags::Metrics,
     pub notes: HashMap<Uuid, Vec<usize>>,
     day: Option<chrono::NaiveDate>,
     source_len: usize,
@@ -533,12 +534,17 @@ impl Desktop {
         let timeline = &mut self.timeline;
         let scroll = &self.transcript_scroll;
         let filter_changed = timeline.session != self.session || search != timeline.query;
-        let zoom = match &self.dialog {
-            Some(Dialog::Settings { draft, .. }) => draft.dialogue_zoom(),
-            _ => self.settings.dialogue_zoom(),
+        let prefs = match &self.dialog {
+            Some(Dialog::Settings { draft, .. }) => draft,
+            _ => &self.settings,
         };
-        if timeline.zoom != zoom {
+        let zoom = prefs.dialogue_zoom();
+        let targets = tags::Metrics {
+            large: prefs.large_classification_targets,
+        };
+        if timeline.zoom != zoom || timeline.targets != targets {
             timeline.zoom = zoom;
+            timeline.targets = targets;
             scroll.remeasure();
             self.review_scroll.remeasure();
         }
@@ -572,7 +578,7 @@ impl Desktop {
                     .find(|c| Some(c.id) == self.active)
                     .zip(self.cast.as_ref());
                 timeline.rebuild(self.transcript.as_ref(), &self.references, context);
-                scroll.reset_with_uniform_height(timeline.rows.len(), px(86.));
+                scroll.reset_with_uniform_height(timeline.rows.len(), px(targets.row() + 16.));
                 if !filter_changed && !timeline.rows.is_empty() {
                     anchor.item_ix = timeline
                         .rows
