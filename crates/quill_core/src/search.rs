@@ -139,10 +139,20 @@ impl Query {
     /// Byte offset for a concept hit in the original text. Only positive
     /// filters contribute a preview. Call after matching the whole expression.
     pub fn concept_position(&self, text: &str) -> Option<usize> {
-        fn visit(expr: &Expression, text: &str, negative: bool) -> Option<usize> {
+        self.concept_cue(text).map(|(_, range)| range.start)
+    }
+
+    /// Return the canonical concept and the exact original byte range of a
+    /// positive cue, for explaining an already authorised and matched result.
+    pub fn concept_cue(&self, text: &str) -> Option<(&'static str, std::ops::Range<usize>)> {
+        fn visit(
+            expr: &Expression,
+            text: &str,
+            negative: bool,
+        ) -> Option<(&'static str, std::ops::Range<usize>)> {
             match expr {
                 Expression::Test(Filter::Concept(terms)) if !negative => {
-                    concepts::position(text, terms)
+                    concepts::cue(text, terms).map(|range| (terms[0], range))
                 }
                 Expression::Test(_) => None,
                 Expression::Not(inner) => visit(inner, text, !negative),
@@ -462,6 +472,12 @@ mod tests {
         assert!(query.matches_document("notebook", "Market", "Two coins for the ferry.", &[]));
         assert_eq!(query.concept_position("Two coins for the ferry."), Some(4));
         assert_eq!(query.concept_position("Attack"), None);
+        let via_alias = Query::compile(r#"concept:"set sail" NOT concept:stole"#).expect("phrase");
+        assert!(via_alias.matches_document("knowledge", "", "FERRY", &[]));
+        assert!(!via_alias.matches_document("knowledge", "", "stolen boat", &[]));
+        assert_eq!(via_alias.concept_cue("FERRY"), Some(("travel", 0..5)));
+        assert_eq!(via_alias.concept_cue("stolen"), None);
+        assert!(Query::compile("concept:gold OR sail").is_err());
     }
 
     #[test]

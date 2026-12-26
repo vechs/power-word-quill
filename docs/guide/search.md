@@ -57,17 +57,25 @@ If you remember an event but not the exact words, type `concept:` in Find and ch
 | `combat` | initiative, roll to hit |
 | `danger` | ambush, trap, watch out |
 | `death` | dying, slain, last breath |
+| `deception` | disguise, bluff, lied |
+| `escape` | fled, ran away, broke free |
 | `healing` | cure, regain, patch up |
+| `imprisonment` | hostage, prisoner, shackles |
 | `investigation` | clue, footprints, inspect |
 | `magic` | cantrip, enchantment, curse |
 | `negotiation` | bargain, truce, persuade |
 | `payment` | coins, price, debt |
+| `promise` | sworn, vow, gave my word |
+| `rescue` | rescued, set free, saved them |
 | `rest` | sleep, campfire, inn |
 | `stealth` | sneak, quietly, unseen |
+| `theft` | stole, robbery, pickpocket |
 | `travel` | voyage, wagon, ferry |
 | `treasure` | loot, hoard, gems |
 
-The filter uses a small built-in English thesaurus of whole words and phrases. It runs on the visible transcript text and, in campaign search, the permitted titles and bodies. It creates no separate index, downloads no model and sends no text for processing. It can miss paraphrases outside the list or find an unrelated use of the same word. Check the quoted wording and open the source to verify it. Campaign results show the surrounding passage when the body matches a positive concept.
+You can enter an exact cue as a shortcut. Both `concept:ferry` and `concept:"set sail"` search the whole travel group. A cue shared by two groups, such as `gold`, requires you to choose `concept:payment` or `concept:treasure`. For a literal match, search for `"gold"`. Phrases can span a line break or a hyphen.
+
+The filter uses a small built-in English thesaurus of whole words and phrases. It runs on the visible transcript text and, in campaign search, the permitted titles and bodies. It creates no separate index, downloads no model and sends no text for processing. It can miss paraphrases outside the list or find an unrelated use of the same word. Check the quoted wording and open the source to verify it. Campaign results quote a matching cue alongside the group, such as **concept:travel · “SET SAIL”**, and show the surrounding passage. The match is a vocabulary lookup. It does not use embeddings or infer what the speaker intended.
 
 ## Combine conditions
 

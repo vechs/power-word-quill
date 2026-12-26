@@ -9,6 +9,8 @@ pub const CONCEPTS: &[&[&str]] = &[
         "attacked",
         "attacking",
         "fight",
+        "fighting",
+        "fought",
         "battle",
         "initiative",
         "melee",
@@ -43,7 +45,39 @@ pub const CONCEPTS: &[&[&str]] = &[
         "last breath",
     ],
     &[
+        "deception",
+        "deceive",
+        "deceived",
+        "lie",
+        "lied",
+        "lying",
+        "bluff",
+        "bluffed",
+        "disguise",
+        "disguised",
+        "forgery",
+        "forged",
+    ],
+    &[
+        "escape",
+        "escaped",
+        "escaping",
+        "flee",
+        "fled",
+        "retreat",
+        "retreated",
+        "run away",
+        "ran away",
+        "get away",
+        "got away",
+        "break free",
+        "broke free",
+    ],
+    &[
         "healing",
+        "healer",
+        "healers",
+        "healing potion",
         "heal",
         "heals",
         "healed",
@@ -57,8 +91,25 @@ pub const CONCEPTS: &[&[&str]] = &[
         "patch up",
     ],
     &[
+        "imprisonment",
+        "prison",
+        "prisoner",
+        "prisoners",
+        "captive",
+        "captives",
+        "imprisoned",
+        "shackles",
+        "locked up",
+        "jail",
+        "gaol",
+        "hostage",
+    ],
+    &[
         "investigation",
         "investigate",
+        "investigated",
+        "searched",
+        "searching",
         "investigating",
         "search",
         "clue",
@@ -87,6 +138,9 @@ pub const CONCEPTS: &[&[&str]] = &[
     &[
         "negotiation",
         "negotiate",
+        "negotiated",
+        "negotiating",
+        "bargained",
         "bargain",
         "deal",
         "truce",
@@ -100,6 +154,31 @@ pub const CONCEPTS: &[&[&str]] = &[
     &[
         "payment", "pay", "paid", "cost", "price", "gold", "coins", "coin", "silver", "copper",
         "reward", "debt", "bribe", "owed",
+    ],
+    &[
+        "promise",
+        "promises",
+        "promised",
+        "swear",
+        "swore",
+        "sworn",
+        "oath",
+        "vow",
+        "vowed",
+        "pledge",
+        "pledged",
+        "gave my word",
+    ],
+    &[
+        "rescue",
+        "rescued",
+        "rescuing",
+        "freed",
+        "liberated",
+        "set free",
+        "save them",
+        "saved them",
+        "let them go",
     ],
     &[
         "rest",
@@ -116,6 +195,9 @@ pub const CONCEPTS: &[&[&str]] = &[
     &[
         "stealth",
         "sneak",
+        "sneaked",
+        "snuck",
+        "hid",
         "sneaks",
         "sneaking",
         "hide",
@@ -127,12 +209,49 @@ pub const CONCEPTS: &[&[&str]] = &[
         "without being seen",
     ],
     &[
-        "travel", "journey", "voyage", "depart", "departed", "arrive", "arrived", "road", "ride",
-        "wagon", "horses", "ferry", "boat", "ship", "harbour", "harbor", "set sail",
+        "theft",
+        "steal",
+        "stealing",
+        "stole",
+        "stolen",
+        "thief",
+        "thieves",
+        "robbed",
+        "robbery",
+        "pickpocket",
+        "pickpocketed",
+        "burglary",
+    ],
+    &[
+        "travel",
+        "traveled",
+        "travelled",
+        "traveling",
+        "travelling",
+        "sailed",
+        "sailing",
+        "journey",
+        "voyage",
+        "depart",
+        "departed",
+        "arrive",
+        "arrived",
+        "road",
+        "ride",
+        "wagon",
+        "horses",
+        "ferry",
+        "boat",
+        "ship",
+        "harbour",
+        "harbor",
+        "set sail",
     ],
     &[
         "treasure",
         "loot",
+        "looted",
+        "looting",
         "treasury",
         "hoard",
         "jewels",
@@ -147,27 +266,50 @@ pub const CONCEPTS: &[&[&str]] = &[
 ];
 
 pub(super) fn resolve(name: &str) -> Option<&'static [&'static str]> {
-    CONCEPTS
-        .iter()
-        .copied()
-        .find(|terms| terms.first() == Some(&name))
+    // A canonical name is always authoritative. Alias collisions such as
+    // "gold" must never silently choose between treasure and payment.
+    if let Some(group) = CONCEPTS.iter().copied().find(|g| g[0] == name) {
+        return Some(group);
+    }
+    let mut groups = CONCEPTS.iter().copied().filter(|g| g.contains(&name));
+    let group = groups.next()?;
+    groups.next().is_none().then_some(group)
 }
 
-// English terms are ASCII. ASCII folding keeps UTF-8 byte offsets aligned
-// for the source preview. Do not match "inn" in "dinner" or "ship" in "friendship".
-pub(crate) fn position(text: &str, terms: &[&str]) -> Option<usize> {
+// ASCII folding preserves source byte offsets. Treat a line wrap or hyphen
+// inside a phrase as a space, but do not cross a sentence or a comma.
+pub(crate) fn cue(text: &str, terms: &[&str]) -> Option<std::ops::Range<usize>> {
     let lower = text.to_ascii_lowercase();
     let boundary = |c: char| !c.is_alphanumeric() && c != '_';
+    let separator = |c: char| c.is_whitespace() || matches!(c, '-' | '‐' | '‑' | '–' | '—');
     terms
         .iter()
-        .filter_map(|word| {
-            lower.match_indices(word).find_map(|(at, matched)| {
-                let before = lower[..at].chars().next_back();
-                let after = lower[at + matched.len()..].chars().next();
-                (before.is_none_or(boundary) && after.is_none_or(boundary)).then_some(at)
+        .filter_map(|term| {
+            let mut words = term.split_ascii_whitespace();
+            let first = words.next()?;
+            lower.match_indices(first).find_map(|(at, matched)| {
+                if !lower[..at].chars().next_back().is_none_or(boundary) {
+                    return None;
+                }
+                let mut tail = &lower[at + matched.len()..];
+                for word in words.clone() {
+                    let next = tail.trim_start_matches(separator);
+                    if next.len() == tail.len() {
+                        return None;
+                    }
+                    tail = next.strip_prefix(word)?;
+                }
+                tail.chars()
+                    .next()
+                    .is_none_or(boundary)
+                    .then_some(at..lower.len() - tail.len())
             })
         })
-        .min()
+        .min_by_key(|range| (range.start, std::cmp::Reverse(range.end)))
+}
+
+pub(crate) fn position(text: &str, terms: &[&str]) -> Option<usize> {
+    cue(text, terms).map(|range| range.start)
 }
 
 #[cfg(test)]
@@ -181,5 +323,36 @@ mod tests {
         assert_eq!(position("friendship", travel), None);
         assert_eq!(position("dinner", resolve("rest").expect("rest")), None);
         assert!(resolve("unknown").is_none());
+    }
+
+    #[test]
+    fn aliases_are_explicit_and_phrases_keep_the_actual_wording() {
+        assert_eq!(resolve("ferry"), resolve("travel"));
+        assert_eq!(resolve("set sail"), resolve("travel"));
+        assert!(resolve("gold").is_none());
+        assert!(resolve("silver").is_none());
+        assert!(resolve("sai").is_none());
+        let travel = resolve("travel").expect("travel");
+        for source in ["港 · SET\n  SAIL!", "港 · SET‑SAIL!"] {
+            let found = cue(source, travel).expect("cue");
+            assert_eq!(&source[found], &source["港 · ".len()..source.len() - 1]);
+        }
+        for source in [
+            "set. Sail",
+            "set, sail",
+            "upset sail",
+            "set sailing_away",
+            "setsail",
+        ] {
+            assert_eq!(position(source, travel), None, "{source}");
+        }
+        let text = "treasure chest";
+        assert_eq!(
+            cue(text, resolve("treasure").expect("group")),
+            Some(0..text.len())
+        );
+        for terms in CONCEPTS {
+            assert_eq!(resolve(terms[0]), Some(*terms));
+        }
     }
 }

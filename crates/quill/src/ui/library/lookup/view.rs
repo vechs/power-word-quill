@@ -295,6 +295,11 @@ impl Desktop {
                         } else {
                             record.label().to_owned()
                         };
+                        let badge = if let Some(reason) = &record.concept {
+                            format!("{badge} · {reason}")
+                        } else {
+                            badge
+                        };
                         let linkable = matches!(
                             record.source,
                             Source::Line { .. }

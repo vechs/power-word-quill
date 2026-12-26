@@ -33,6 +33,7 @@ struct Record {
     body: String,
     offset: usize,
     length: usize,
+    concept: Option<String>,
     topics: Vec<String>,
 }
 
@@ -45,6 +46,7 @@ impl Record {
             body: text.into(),
             offset: 0,
             length: text.len(),
+            concept: None,
             topics: Vec::new(),
         }
     }
@@ -148,7 +150,12 @@ impl Results {
             return;
         }
         *count += 1;
-        if let Some(hit) = query.body_position(&record.body) {
+        let cue = query.concept_cue(&record.body);
+        if let Some(hit) = cue
+            .as_ref()
+            .map(|(_, range)| range.start)
+            .or_else(|| query.body_position(&record.body))
+        {
             record.offset = record.body[..hit]
                 .char_indices()
                 .rev()
@@ -156,6 +163,27 @@ impl Results {
                 .map_or(0, |(at, _)| at);
         }
         record.body = record.body[record.offset..].chars().take(200).collect();
+        // Only explain cues that remain in the excerpt we can revalidate.
+        // A transcript's generated speaker/session heading is never a cue.
+        let cue = cue
+            .and_then(|(name, range)| {
+                let start = range.start.checked_sub(record.offset)?;
+                record
+                    .body
+                    .get(start..start + range.len())
+                    .map(|words| (name, words))
+            })
+            .or_else(|| {
+                if matches!(record.source, Source::Line { .. }) {
+                    return None;
+                }
+                let (name, range) = query.concept_cue(&record.title)?;
+                Some((name, &record.title[range]))
+            });
+        if let Some((name, words)) = cue.filter(|(_, words)| words.chars().take(49).count() <= 48) {
+            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+            record.concept = Some(format!("concept:{name} · “{words}”"));
+        }
         record.topics.clear();
         self.hits.push(record);
     }
@@ -517,8 +545,33 @@ mod tests {
         );
         let hit = &results.hits[0];
         assert!(hit.body.contains("ferry"));
+        assert_eq!(hit.concept.as_deref(), Some("concept:travel · “ferry”"));
         assert!(hit.still_matches(&item.text));
         assert!(!hit.still_matches("edited"));
+    }
+
+    #[test]
+    fn concept_reasons_show_visible_cues_and_exclude_speaker_labels() {
+        let mut results = Results::default();
+        let q = Query::compile("concept:boat OR dock").expect("query");
+        let source = Source::Line {
+            session: Uuid::new_v4(),
+            id: Uuid::new_v4(),
+            revision: None,
+        };
+        results.add(&q, Record::new(source.clone(), "sessions", "Ferry", "Dock"));
+        results.add(&q, Record::new(source, "sessions", "Crew", "We SET\nSAIL"));
+        let item = Material::new(Kind::Knowledge, "Ferry".into(), "Dock".into());
+        results.add(&q, Record::material(&item));
+        assert!(results.hits[0].concept.is_none());
+        assert_eq!(
+            results.hits[1].concept.as_deref(),
+            Some("concept:travel · “SET SAIL”")
+        );
+        assert_eq!(
+            results.hits[2].concept.as_deref(),
+            Some("concept:travel · “Ferry”")
+        );
     }
 
     #[test]
