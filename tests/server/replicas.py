@@ -1,4 +1,5 @@
 """Run the two-node fixture only against the disposable database from media.run."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import pathlib
 import subprocess
@@ -77,6 +78,38 @@ def exercise_outage(first, second, pg):
     print("Both server processes recovered after restarting PostgreSQL")
 
 
+def drain_during_probe(inputs, host):
+    # Block a readiness query until this process starts draining. The original
+    # probe must return 503 too, even though the schema itself was healthy.
+    command = ["psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", inputs["database"]]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as lock, ThreadPoolExecutor(1) as executor:
+        def sql(statement):
+            lock.stdin.write(statement + ";\n")
+            lock.stdin.flush()
+            return lock.stdout.readline().strip()
+        try:
+            assert sql("BEGIN; LOCK TABLE schema_versions IN ACCESS EXCLUSIVE MODE; SELECT 1") == "1"
+            inflight = executor.submit(probe, inputs["second"] + "/ready")
+            deadline = time.monotonic() + 1.5
+            while sql("SELECT EXISTS(SELECT FROM pg_locks WHERE relation='schema_versions'::regclass"
+                      " AND NOT granted AND mode='AccessShareLock')") != "t":
+                assert time.monotonic() < deadline, "Readiness probe was not blocked"
+                time.sleep(0.01)
+            host.terminate()
+            while True:
+                with urllib.request.urlopen(inputs["monitor"] + "/metrics", timeout=1) as response:
+                    if b"pwq_draining 1" in response.read().splitlines():
+                        break
+                assert time.monotonic() < deadline, "Drain did not start"
+                time.sleep(0.01)
+            assert sql("COMMIT; SELECT 1") == "1"
+            assert inflight.result(timeout=3) == 503, "Old probe passed after drain began"
+        finally:
+            lock.stdin.close()
+            lock.wait(timeout=5)
+
+
 def test(first, password, env):
     env.update(PWQ_METRICS_LISTEN="127.0.0.1:0", PWQ_DB_MAX_CONNECTIONS="4", PWQ_DRAIN_SECONDS="3")
     with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as host:
@@ -102,7 +135,7 @@ def test(first, password, env):
                     client.stdin.write(json.dumps(inputs))
                     client.stdin.close()
                     assert client.stdout.readline().strip() == "subscribed"
-                    host.terminate()
+                    drain_during_probe(inputs, host)
                     assert client.wait(timeout=15) == 0
                     assert host.wait(timeout=15) == 0
                 finally:

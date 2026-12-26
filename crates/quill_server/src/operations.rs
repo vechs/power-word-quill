@@ -236,24 +236,38 @@ impl Metrics {
     }
 }
 
-pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
-    // Acquisition checks writability for both new and reused connections.
-    let reason = if *state.draining.borrow() {
-        0
+fn local_failure(state: &AppState) -> Option<usize> {
+    if *state.draining.borrow() {
+        Some(0)
     } else if !crate::media::probe::ready() {
-        1
+        Some(1)
     } else if !state.metrics.listening.load(Ordering::Relaxed) {
-        2
+        Some(2)
     } else {
-        match tokio::time::timeout(Duration::from_secs(2), crate::schema::ready(&state.pool)).await
-        {
-            Ok(Ok(true)) => return StatusCode::NO_CONTENT,
-            Ok(Ok(false)) => 4,
-            _ => 3,
-        }
-    };
-    state.metrics.unready[reason].fetch_add(1, Ordering::Relaxed);
-    StatusCode::SERVICE_UNAVAILABLE
+        None
+    }
+}
+
+pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
+    let mut failure = local_failure(&state);
+    if failure.is_none() {
+        // Acquisition checks writability for both new and reused connections.
+        let schema =
+            tokio::time::timeout(Duration::from_secs(2), crate::schema::ready(&state.pool)).await;
+        // A probe started before SIGTERM must not put a draining replica back
+        // into rotation when the database finally replies.
+        failure = local_failure(&state).or(match schema {
+            Ok(Ok(true)) => None,
+            Ok(Ok(false)) => Some(4),
+            _ => Some(3),
+        });
+    }
+    if let Some(reason) = failure {
+        state.metrics.unready[reason].fetch_add(1, Ordering::Relaxed);
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::NO_CONTENT
+    }
 }
 
 async fn metrics(State(state): State<AppState>) -> impl IntoResponse {

@@ -140,7 +140,7 @@ In production, let the database operator fence the former writer and promote a s
 
 ### Drain a replica during a rollout
 
-Set `PWQ_DRAIN_SECONDS=10` for a ten-second window after SIGTERM or Ctrl+C. The process responds to readiness probes with 503, rejects new event subscriptions and asks connected WebSockets to reconnect with code 1012. It continues serving HTTP while the load balancer removes it. It then closes the listener and lets accepted HTTP requests finish. Keep the orchestrator’s termination grace period longer than the drain window plus the longest expected in-flight request. Clients should resume interrupted uploads using their original upload IDs.
+Set `PWQ_DRAIN_SECONDS=10` for a ten-second window after SIGTERM or Ctrl+C. The process responds to readiness probes with 503, rejects new event subscriptions and asks connected WebSockets to reconnect with code 1012. If a readiness check is waiting for the database when shutdown begins, it rechecks the drain state before replying. The server continues serving HTTP while the load balancer removes it. It then closes the listener and lets accepted HTTP requests finish. Keep the orchestrator’s termination grace period longer than the drain window plus the longest expected in-flight request. Clients should resume interrupted uploads using their original upload IDs.
 
 The window defaults to zero for a single host. Valid values are 0 to 120 seconds. Set the window longer than the load balancer's readiness failure threshold if you need a graceful WebSocket handoff.
 
