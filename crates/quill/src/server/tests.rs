@@ -444,6 +444,9 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     archive::move_session(&f.library.folder, f.session, false)?;
     assert!(matches!(engine.cycle(None)?, Update::Uploaded));
     assert_eq!(engine.api.get::<Remote>(&path)?.version, 6);
+    if std::env::var_os("PWQ_TEST_MICROPHONE_ROOM").is_some() {
+        microphone_roundtrip(&engine.api, &path, workspace_id)?;
+    }
     Ok(())
 }
 
@@ -482,5 +485,68 @@ fn sharing_preferences_round_trip_without_widening() -> StorageResult<()> {
     assert!(!saved.scope.track("microphone"));
     assert!(!saved.scope.track("unknown"));
     assert!(saved.scope.track("speaker"));
+    Ok(())
+}
+
+// The disposable integration runner supplies a temporary browser login.
+// Normal device credentials cannot create microphone rooms.
+fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult<()> {
+    let before = api.recovery_options(workspace)?.remove(0);
+    let post = |route: &str, data: Value| -> StorageResult<Value> {
+        Api::decode(
+            api.agent
+                .post(api.request(route)?)
+                .header("Authorization", api.bearer())
+                .header("Content-Type", "application/json")
+                .send(serde_json::to_vec(&data)?)?,
+        )
+    };
+    let base = format!("{path}/microphone");
+    let room: Uuid = serde_json::from_value(post(&base, json!({}))?["room"].clone())?;
+    let route = format!("{base}/{room}");
+    let take = post(
+        &route,
+        json!({"action":"consent","label":"River","consent":true}),
+    )?;
+    let upload = take["id"].as_str().ok_or_else(invalid)?;
+    for action in ["stop", "approve"] {
+        post(&route, json!({"action":action,"id":upload}))?;
+    }
+    let name = take["track"].as_str().ok_or_else(invalid)?;
+    let mut wav = quill_core::recording::wav_header(3200);
+    wav.resize(3244, 1);
+    let result: Value = Api::decode(
+        api.agent
+            .put(api.request(&format!("{path}/audio/{name}"))?)
+            .header("Authorization", api.bearer())
+            .header("Upload-Id", upload)
+            .header("Content-Type", "audio/wav")
+            .header("Content-Range", "bytes 0-3243/3244")
+            .send(wav)?,
+    )?;
+    assert_eq!(result["complete"], true);
+    api.remove_material(&route)?;
+    let temp = tempfile::tempdir()?;
+    assert!(before.stage(api, temp.path(), true).is_err());
+    let mut review = api.recovery_options(workspace)?.remove(0);
+    assert!(review.has_rooms() && !review.rooms);
+    assert!(review.room_labels(&review.sessions[0])[0].contains("River"));
+    let regular = tempfile::tempdir()?;
+    let copy = review
+        .stage(api, regular.path(), true)?
+        .install(regular.path())?;
+    assert!(!archive::package(&regular.path().join(copy.name).join(".callnotes"), room).exists());
+    review.rooms = true;
+    let copy = review
+        .stage(api, temp.path(), false)?
+        .install(temp.path())?;
+    let library = store::Library {
+        folder: temp.path().join(copy.name).join(".callnotes"),
+    };
+    assert!(library.load(false)?.sessions.iter().any(|s| s.id == room));
+    let tracks =
+        quill_core::recording::speaker_tracks(&library.package(room)?.join("recording.wav"))?;
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].id.to_string(), upload);
     Ok(())
 }

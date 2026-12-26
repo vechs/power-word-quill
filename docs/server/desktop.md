@@ -40,6 +40,10 @@ On a fresh desktop, sign in and choose **Recover from server** beside the worksp
 
 The review lists campaigns whose IDs are absent from this desktop. Recovery preserves the published lines, speaker and actor labels, classifications, shared highlights and recording offsets. Older sessions without a start time use the recovery date. Foundry events retain their visible text without the original roll breakdown. Private revisions, private notes, the campaign roster, reference files and live sessions are outside the snapshot. Keep a full local backup for those.
 
+[Microphone rooms](media.md#microphone-rooms) have a separate option, **Recover microphone rooms as separate audio sessions**. Check the room ID prefix, participant label, upload ID prefix and padded duration listed under each session. Only completed tracks you can access appear. Wait for everyone to finish uploading before recovery. Leave the option off to skip room audio, even when downloading other recordings.
+
+Each room becomes a new audio-only session in the recovered campaign. Its clock begins when the room opened. The desktop mixes the available tracks and keeps an aligned private track for each upload, including duplicate labels. It pads shorter tracks with silence. The original transcript remains with the source session because its clock may differ. Allow temporary space for the downloads, mix and uncompressed tracks. Recovery accepts up to 16 microphone tracks per room. Conflicting IDs, clock metadata or unsupported track formats cancel audio recovery.
+
 If access, a reviewed revision or an audio upload changes during recovery, check the server and retry. PWQ stages the download before registering the campaign and never merges it into an existing local campaign.
 
 ## Offline and sign-out

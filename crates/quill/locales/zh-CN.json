@@ -1801,6 +1801,8 @@
   "Recover from server": "从服务器恢复",
   "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "使用已完成的会话新建本地战役。不含私人笔记、历史记录、成员名单、参考文件及原始掷骰详情。旧会话可能使用恢复日期。",
   "Download available recordings": "下载可用录音",
+  "Microphone room": "麦克风房间",
+  "Recover microphone rooms as separate audio sessions": "将麦克风房间恢复为独立的音频会话",
   "Recover campaign": "恢复战役",
   "No new campaigns with completed sessions.": "没有包含已完成会话的新战役。",
   "Could not load shared sessions.": "无法加载共享会话。",

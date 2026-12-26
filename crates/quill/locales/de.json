@@ -1801,6 +1801,8 @@
   "Recover from server": "Vom Server wiederherstellen",
   "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "Erstellt eine lokale Kampagne aus abgeschlossenen Sitzungen. Private Notizen, Verlauf, Besetzung, Referenzdateien und Würfeldetails fehlen. Ältere Sitzungen können das Wiederherstellungsdatum verwenden.",
   "Download available recordings": "Verfügbare Aufnahmen herunterladen",
+  "Microphone room": "Mikrofonraum",
+  "Recover microphone rooms as separate audio sessions": "Mikrofonräume als separate Audiositzungen wiederherstellen",
   "Recover campaign": "Kampagne wiederherstellen",
   "No new campaigns with completed sessions.": "Keine neuen Kampagnen mit abgeschlossenen Sitzungen.",
   "Could not load shared sessions.": "Geteilte Sitzungen konnten nicht geladen werden.",

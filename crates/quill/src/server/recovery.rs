@@ -5,12 +5,16 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Write};
 
+mod rooms;
+
 #[derive(Clone)]
 pub(crate) struct Plan {
     workspace: Uuid,
     pub id: Uuid,
     pub name: String,
     pub sessions: Vec<Session>,
+    pub rooms: bool,
+    reviewed: BTreeMap<String, Vec<Track>>,
 }
 
 pub(crate) struct Staged {
@@ -36,12 +40,14 @@ struct Published {
     lines: Vec<Value>,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 struct Track {
     track: String,
     content_type: String,
     size: u64,
     upload_id: Uuid,
+    room: Option<Uuid>,
+    opened_ms: Option<i64>,
 }
 
 impl Track {
@@ -59,10 +65,9 @@ impl Track {
         }
     }
 
-    fn fetch(&self, api: &Api, route: &str, package: &Path) -> StorageResult<()> {
-        let filename = self.filename()?;
+    fn fetch(&self, api: &Api, route: &str, path: &Path) -> StorageResult<()> {
         let etag = format!("\"{}\"", self.upload_id);
-        let mut output = File::create_new(package.join(filename))?;
+        let mut output = File::create_new(path)?;
         let mut start = 0;
         if self.size == 0 || self.size > 1024 * 1024 * 1024 * 1024 {
             return Err(invalid().into());
@@ -113,7 +118,19 @@ impl Api {
                 id,
                 name: session.campaign.clone(),
                 sessions: Vec::new(),
+                rooms: false,
+                reviewed: BTreeMap::new(),
             });
+            let (cid, sid) = session.id.split_once('/').ok_or_else(invalid)?;
+            let source = Uuid::parse_str(sid)?;
+            if Uuid::parse_str(cid)? != id
+                || source.is_nil()
+                || plan.reviewed.contains_key(&session.id)
+            {
+                return Err(invalid().into());
+            }
+            let route = format!("workspaces/{workspace}/sessions/{id}/{source}/audio");
+            plan.reviewed.insert(session.id.clone(), self.get(&route)?);
             plan.sessions.push(session);
         }
         Ok(plans.into_values().collect())
@@ -156,11 +173,36 @@ impl Plan {
             }
             missing_clock |= published.session_start.is_none();
             published.write(&library, fallback)?;
-            if audio {
+            if audio || self.rooms {
                 let route = format!("{route}/audio");
                 let tracks: Vec<Track> = api.get(&route)?;
+                if self.reviewed.get(&session.id) != Some(&tracks) {
+                    return Err(invalid().into());
+                }
+                let mut groups: BTreeMap<Uuid, Vec<&Track>> = BTreeMap::new();
                 for track in &tracks {
-                    track.fetch(api, &route, &library.package(id)?)?;
+                    if let Some(room) = track.room {
+                        track.room_label()?;
+                        groups.entry(room).or_default().push(track);
+                    } else {
+                        let filename = track.filename()?;
+                        if track.opened_ms.is_some() {
+                            return Err(invalid().into());
+                        }
+                        if audio {
+                            track.fetch(api, &route, &library.package(id)?.join(filename))?;
+                        }
+                    }
+                }
+                if self.rooms {
+                    for (room, sources) in groups {
+                        if !seen.insert(room) {
+                            return Err(invalid().into());
+                        }
+                        rooms::restore(&library, id, room, &sources, |track, path| {
+                            track.fetch(api, &route, path)
+                        })?;
+                    }
                 }
                 manifests.push((route, tracks));
             }
@@ -172,12 +214,10 @@ impl Plan {
                 return Err(invalid().into());
             }
         }
-        let current = api.recovery_options(workspace)?;
-        let latest = current
-            .iter()
-            .find(|p| p.id == self.id)
-            .ok_or_else(invalid)?;
-        if !self.sessions.iter().all(|s| latest.sessions.contains(s)) {
+        let current: Catalog = api.get(&format!("workspaces/{workspace}/catalog"))?;
+        if current.id != workspace.to_string()
+            || !self.sessions.iter().all(|s| current.sessions.contains(s))
+        {
             return Err(invalid().into());
         }
         Ok(Staged {
@@ -299,6 +339,8 @@ mod tests {
             content_type: "audio/wav".into(),
             size: 42,
             upload_id: Uuid::new_v4(),
+            room: None,
+            opened_ms: None,
         };
         assert_eq!(track.filename().ok(), Some("recording.discord.wav"));
         track.track = "../speaker".into();

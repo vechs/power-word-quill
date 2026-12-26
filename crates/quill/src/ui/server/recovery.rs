@@ -58,8 +58,28 @@ impl Desktop {
                 .child(label(format!("{} · {}", plan.name, plan.sessions.len())))
                 .child(label(summary).whitespace_normal())
                 .child(download);
+            if plan.has_rooms() {
+                body = body.child(
+                    option_switch(
+                        "restore-rooms",
+                        tr("Recover microphone rooms as separate audio sessions"),
+                        plan.rooms,
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(current) =
+                            app.server.recovery.plans.iter_mut().find(|p| p.id == id)
+                        {
+                            current.rooms = !current.rooms;
+                            cx.notify();
+                        }
+                    })),
+                );
+            }
             for session in plan.sessions.iter().skip(state.page * 6).take(6) {
                 body = body.child(label(session.name.clone()).whitespace_normal());
+                for description in plan.room_labels(session) {
+                    body = body.child(label(description).whitespace_normal());
+                }
             }
             body = body
                 .child(self.recovery_pages(plan.sessions.len(), cx))

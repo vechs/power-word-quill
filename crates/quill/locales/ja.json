@@ -1801,6 +1801,8 @@
   "Recover from server": "サーバーから復元",
   "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "終了したセッションからローカルキャンペーンを新規作成します。非公開メモ、履歴、名簿、資料ファイル、出目の詳細は含まれません。古いセッションには復元日が使われる場合があります。",
   "Download available recordings": "利用可能な録音をダウンロード",
+  "Microphone room": "マイクルーム",
+  "Recover microphone rooms as separate audio sessions": "マイクルームを個別の音声セッションとして復元",
   "Recover campaign": "キャンペーンを復元",
   "No new campaigns with completed sessions.": "終了済みのセッションがある新規キャンペーンはありません。",
   "Could not load shared sessions.": "共有セッションを読み込めませんでした。",

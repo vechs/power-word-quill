@@ -26,7 +26,8 @@ def exercise(base, password):
             path.chmod(0o600)
             handle.write(token)
         env = dict(os.environ, CALL_NOTES_PREVIEW_HOME=home, PWQ_TEST_URL=base,
-                   PWQ_TEST_WORKSPACE=workspace, PWQ_TEST_TOKEN_FILE=str(path))
+                   PWQ_TEST_WORKSPACE=workspace, PWQ_TEST_TOKEN_FILE=str(path),
+                   PWQ_TEST_MICROPHONE_ROOM="1")
         subprocess.run(["cargo", "test", "--locked", "-p", "power-word-quill",
                         "server::tests::hosted_sync_roundtrip", "--", "--ignored", "--exact"],
                        check=True, env=env)
