@@ -520,7 +520,7 @@ impl Desktop {
                 body.child(row().child(label(tr("Recorded events")).flex_1()).child(
                     icon_button("update-events", "refresh.svg", tr("Refresh")).on_click(
                         cx.listener(|v, _, _, cx| {
-                            v.world.events = Default::default();
+                            v.world.events.invalidate();
                             cx.notify();
                         }),
                     ),

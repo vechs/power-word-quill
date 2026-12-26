@@ -15,6 +15,22 @@ struct Event {
 }
 
 impl Event {
+    fn marker(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "encounter start" | "encounter end" | "round" | "turn"
+        )
+    }
+
+    fn matches(&self, query: &str, encounters_only: bool, binned: &BTreeSet<Uuid>) -> bool {
+        (!encounters_only || self.marker())
+            && !binned.contains(&self.id)
+            && (query.is_empty()
+                || [&self.who, &self.text, &self.kind]
+                    .iter()
+                    .any(|s| s.to_lowercase().contains(query)))
+    }
+
     fn from_line(line: &Line) -> Option<Self> {
         let event = line.foundry.as_ref()?;
         Some(Self {
@@ -40,6 +56,28 @@ pub(super) struct Events {
     request: Option<Uuid>,
     snapshot: Option<(usize, usize, usize)>,
     selected: Option<Uuid>,
+    encounters_only: bool,
+}
+
+// Preserve feed order for simultaneous markers (start, round, turn) when
+// traversing forward. The sidebar displays the latest occurrence first.
+fn newest_first(mut rows: Vec<Event>) -> Vec<Event> {
+    let mut seen = BTreeSet::new();
+    rows.retain(|e| seen.insert(e.id));
+    rows.sort_by(|a, b| a.time.total_cmp(&b.time));
+    rows.reverse();
+    rows
+}
+
+// Only traverse the already filtered, visible rows. A turn label is a public
+// observation, not evidence of a complete combat history or initiative order.
+fn neighbours(list: &[&Event], index: usize) -> [Option<usize>; 2] {
+    let session = list[index].session;
+    let eligible = |i: &usize| list[*i].session == session && list[*i].marker();
+    [
+        (index + 1..list.len()).find(eligible),
+        (0..index).rev().find(eligible),
+    ]
 }
 
 impl Events {
@@ -56,6 +94,7 @@ impl Desktop {
         self.world.tab = Kind::Events;
         self.world.clear_search(cx);
         self.world.draft = None;
+        self.world.events.encounters_only = false;
         self.world.events.selected = Some(id);
         if let Some(i) = self.world.events.rows.iter().position(|e| e.id == id) {
             self.world.offset = i / view::PAGE * view::PAGE;
@@ -108,8 +147,7 @@ impl Desktop {
                 }
             }
             events.append(&mut live);
-            events.sort_by(|a, b| b.time.total_cmp(&a.time));
-            Some(events)
+            Some(newest_first(events))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -127,10 +165,25 @@ impl Desktop {
                     state.snapshot = Some(stamp);
                     match result {
                         Ok(Some(events)) => {
-                            if let Some(i) =
-                                events.iter().position(|e| Some(e.id) == state.selected)
+                            if view.world.tab == Kind::Events
+                                && let Some(id) = state.selected
+                                && let Some(data) = &view.transcript
                             {
-                                view.world.offset = i / view::PAGE * view::PAGE;
+                                let query = view
+                                    .world
+                                    .search
+                                    .as_ref()
+                                    .map(|(s, _)| s.read(cx).as_str().trim().to_lowercase())
+                                    .unwrap_or_default();
+                                if let Some(i) = events
+                                    .iter()
+                                    .filter(|e| {
+                                        e.matches(&query, state.encounters_only, &data.binned)
+                                    })
+                                    .position(|e| e.id == id)
+                                {
+                                    view.world.offset = i / view::PAGE * view::PAGE;
+                                }
                             }
                             state.rows = events;
                         }
@@ -151,20 +204,29 @@ impl Desktop {
         let list: Vec<_> = state
             .rows
             .iter()
-            .filter(|e| {
-                !data.binned.contains(&e.id)
-                    && (query.is_empty()
-                        || [&e.who, &e.text, &e.kind]
-                            .iter()
-                            .any(|s| s.to_lowercase().contains(query)))
-            })
+            .filter(|e| e.matches(query, state.encounters_only, &data.binned))
             .collect();
         let choice = list
             .iter()
-            .copied()
-            .find(|e| Some(e.id) == state.selected)
-            .or_else(|| list.first().copied());
-        let mut sidebar = self.world_index(cx);
+            .position(|e| Some(e.id) == state.selected)
+            .or_else(|| {
+                (!list.is_empty()).then_some(self.world.offset.min(list.len().saturating_sub(1)))
+            });
+        let mut sidebar = self.world_index(cx).child(
+            option_switch(
+                "world-encounters",
+                tr("Encounters only"),
+                state.encounters_only,
+            )
+            .flex_none()
+            .on_click(cx.listener(|v, _, _, cx| {
+                let events = &mut v.world.events;
+                events.encounters_only = !events.encounters_only;
+                events.selected = None;
+                v.world.offset = 0;
+                cx.notify();
+            })),
+        );
         let mut rows = div()
             .id("event-rows")
             .flex_1()
@@ -177,7 +239,7 @@ impl Desktop {
                     .w_full()
                     .mb_1()
                     .p_2()
-                    .when(choice.is_some_and(|c| c.id == id), |r| {
+                    .when(choice.is_some_and(|i| list[i].id == id), |r| {
                         r.bg(color(SELECTED))
                             .border_l_2()
                             .border_color(color(FOUNDRY))
@@ -205,8 +267,34 @@ impl Desktop {
             })
             .m_5()
             .into_any_element(),
-            Some(event) => {
+            Some(index) => {
+                let event = list[index];
                 let id = event.id;
+                let [earlier, later] = neighbours(&list, index);
+                let mut actions = div().flex().items_center().flex_wrap().gap_2().child(
+                    action_button("world-event-citation", "jump.svg", tr("Open in transcript"))
+                        .on_click(cx.listener(move |v, _, _, cx| v.jump_to_entry(id, cx))),
+                );
+                for (target, key, icon, title) in [
+                    (
+                        earlier,
+                        "world-event-earlier",
+                        "previous.svg",
+                        tr("Earlier marker"),
+                    ),
+                    (later, "world-event-later", "next.svg", tr("Later marker")),
+                ] {
+                    if let Some(i) = target {
+                        let target_id = list[i].id;
+                        actions = actions.child(action_button(key, icon, title).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.world.events.selected = Some(target_id);
+                                v.world.offset = i / view::PAGE * view::PAGE;
+                                cx.notify();
+                            }),
+                        ));
+                    }
+                }
                 let session = data
                     .sessions
                     .iter()
@@ -237,10 +325,7 @@ impl Desktop {
                                 event.dice.as_ref().map(|(d, m, t)| (d, *m, *t)),
                             )),
                     )
-                    .child(
-                        action_button("world-event-citation", "jump.svg", tr("Open in transcript"))
-                            .on_click(cx.listener(move |v, _, _, cx| v.jump_to_entry(id, cx))),
-                    )
+                    .child(actions)
                     .into_any_element()
             }
         };
@@ -250,5 +335,62 @@ impl Desktop {
             .child(sidebar)
             .child(detail)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(session: Uuid, kind: &str, time: f64) -> Event {
+        Event {
+            id: Uuid::new_v4(),
+            session,
+            time,
+            kind: kind.into(),
+            who: "Robin".into(),
+            text: "Round 3".into(),
+            roll: None,
+            die_style: None,
+            dice: None,
+        }
+    }
+
+    #[test]
+    fn navigation_follows_visible_markers_in_one_session_even_when_times_tie() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let duplicate = event(a, "turn", 1.);
+        let mut turn = event(a, "turn", 1.);
+        turn.id = duplicate.id;
+        let binned = event(a, "encounter end", 5.);
+        let bin = BTreeSet::from([binned.id]);
+        let rows = newest_first(vec![
+            event(a, "encounter start", 1.),
+            event(a, "round", 1.),
+            turn,
+            event(a, "roll", 2.),
+            event(b, "turn", 3.),
+            binned,
+            duplicate,
+        ]);
+        let all: Vec<_> = rows.iter().filter(|e| e.matches("", false, &bin)).collect();
+        assert_eq!(all.len(), 5);
+        assert_eq!(all[2].kind, "turn");
+        assert_eq!(neighbours(&all, 1), [Some(2), None]);
+        assert_eq!(neighbours(&all, 3), [Some(4), Some(2)]);
+        assert_eq!(neighbours(&all, 0), [None, None]);
+        let turns: Vec<_> = rows
+            .iter()
+            .filter(|e| e.matches("turn", true, &bin))
+            .collect();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(neighbours(&turns, 1), [None, None]);
+        assert_eq!(
+            rows.iter()
+                .filter(|e| e.matches("robin", true, &bin))
+                .count(),
+            4
+        );
     }
 }
