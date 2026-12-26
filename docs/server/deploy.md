@@ -190,6 +190,10 @@ Configure the matching PWQ Server release with a private `PWQ_DATABASE_URL` for 
 
 Schedule regular rehearsals and monitor the age of the most recent successful restore. For example, retain seven daily and four weekly copies on encrypted storage with a second independently protected copy. Use a storage lifecycle rule appropriate for your recovery goals. The script never removes old backups.
 
+### Recover an interrupted upgrade
+
+For a schema change, pause writes and start **one** upgraded replica first. PostgreSQL serialises schema upgrades in a transaction. If startup stops during migration, PostgreSQL rolls the transaction back when that database session ends. Check for a blocked or disconnected session and wait for rollback before retrying the same release. Do not manually insert migration markers. A failed start after the transaction commits can leave the new schema in place. Verify readiness and the media audit before starting other replicas. Only roll back the binary alone if it supports that schema. Otherwise restore the matching database and media backup together on a separate host before switching traffic.
+
 ### Upgrading from the first server preview
 
 Update the desktop and server together. Migration 4 preserves completed recordings and retires incomplete pre-migration uploads because their original track version is unknown. The updated desktop restarts a retired upload with a fresh ID. Older clients cannot overwrite an existing track without a version. See [recording maintenance](media.md#audit-and-clean-up-recordings) before removing abandoned data.
