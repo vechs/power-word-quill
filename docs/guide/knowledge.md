@@ -149,7 +149,7 @@ On desktop, the grouping menu also opens **Quests** and **Investigations**. A pr
 
 Choose the arrow below a card to stage its next step, review and save. You can also select the progress directly while editing. The **Blocked** lane collects unfinished work with unmet **Depends on** links. A prerequisite quest or investigation must be completed. Other Knowledge prerequisites must be confirmed. A missing record stays unresolved until you repair or remove that link. Under **Prerequisites**, 2/3 means two of three requirements are satisfied. A blocked card names up to three outstanding requirements. Select one to open it in Journal. Select **Prerequisites** for the full chain or **Required by** for the reverse diagram of entries that depend on this one. Both diagrams include dependencies outside your current search.
 
-[![Board comparing confirmed accounts with open questions and theories](../images/knowledge-board.png)](../images/knowledge-board.png)
+[![Board with saved views, group controls and columns for confirmed accounts, open questions and theories](../images/knowledge-board.png)](../images/knowledge-board.png)
 
 ### Explore connections
 
@@ -179,7 +179,7 @@ Layouts are private to this campaign, centre, filter, page and scale. Returning 
 
 **Save view** keeps the centre, direction, relationship filter, layout, page and scale on this device for the current campaign. Open **Saved views** to switch between diagrams using the latest entries. Removing a view leaves the entries untouched.
 
-[![Graph centred on the Hollow Beacon with its sources and incoming links](../images/knowledge-graph.png)](../images/knowledge-graph.png)
+[![Graph centred on the Hollow Beacon with Arrange, Find path and Fit diagram controls](../images/knowledge-graph.png)](../images/knowledge-graph.png)
 
 ### Put events in order
 
@@ -199,7 +199,7 @@ In the inspector for a private entry, use **New linked event** to start a relate
 
 Open **Timeline** and choose **Oldest first** or **Newest first**. The event date takes precedence, followed by the cited transcript time and then the local creation date. Entries without any of these appear under **Undated**. Select a card to inspect the event and its connections, or double-click to read it.
 
-[![Timeline showing events in October with a selected entry and related subjects](../images/knowledge-timeline.png)](../images/knowledge-timeline.png)
+[![October timeline with linked entry and date range filters and a selected event](../images/knowledge-timeline.png)](../images/knowledge-timeline.png)
 
 ### Copy between destinations
 
