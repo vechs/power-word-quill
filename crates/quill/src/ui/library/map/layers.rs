@@ -16,9 +16,20 @@ pub(super) struct View {
     tag: Option<String>,
     page: usize,
     pub(super) zoom: u8,
+    pub(super) overlay: Option<Uuid>,
+    opacity: Option<u8>,
 }
 
 impl Views {
+    pub(in crate::ui::library) fn invalidate(&mut self, id: Uuid) {
+        self.0.remove(&id);
+        for view in self.0.values_mut() {
+            if view.overlay == Some(id) {
+                view.overlay = None;
+            }
+        }
+    }
+
     pub(super) fn get(&self, key: Uuid) -> Option<&View> {
         self.0.get(&key)
     }
@@ -32,6 +43,10 @@ impl Views {
 }
 
 impl View {
+    pub(super) fn opacity(&self) -> u8 {
+        self.opacity.unwrap_or(50)
+    }
+
     pub(super) fn visible(&self, target: &Material) -> bool {
         !self.muted.contains(&board::collection_index(target))
             && self
@@ -49,6 +64,7 @@ impl View {
 pub(super) struct Legend<'a> {
     collections: BTreeMap<usize, usize>,
     tags: BTreeMap<String, &'a str>,
+    covers: Vec<&'a Material>,
     total: usize,
     visible: usize,
 }
@@ -70,7 +86,19 @@ impl<'a> Legend<'a> {
         visible
     }
 
-    pub(super) fn controls(self, id: Uuid, view: &View, cx: &Context<Desktop>) -> Div {
+    pub(super) fn cover(&mut self, target: &'a Material, id: Uuid, ratio: f32, view: &View) {
+        if view.open && target.compatible_cover(id, ratio) {
+            self.covers.push(target);
+        }
+    }
+
+    pub(super) fn controls(
+        self,
+        id: Uuid,
+        view: &View,
+        overlay: Option<&Material>,
+        cx: &Context<Desktop>,
+    ) -> Div {
         let filter = format!("{}  {}/{}", tr("Layers"), self.visible, self.total);
         let mut bar = row()
             .child(
@@ -127,6 +155,64 @@ impl<'a> Legend<'a> {
                         })),
                 ),
             );
+        }
+        if let Some(layer) = overlay {
+            let mut opacity = row()
+                .child(
+                    button("clear-overlay", format!("{} ×", layer.title))
+                        .max_w(px(190.))
+                        .truncate()
+                        .aria_label(format!("{} · {}", tr("Hide overlay"), layer.title))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.materials.journal.maps.edit(id).overlay = None;
+                            cx.notify();
+                        })),
+                )
+                .child(label(tr("Opacity")));
+            for value in [25u8, 50, 75, 100] {
+                let selected = value == view.opacity();
+                opacity = opacity.child(
+                    choice(
+                        ("atlas-alpha", value as usize),
+                        format!("{value}%"),
+                        selected,
+                    )
+                    .aria_selected(selected)
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.materials.journal.maps.edit(id).opacity = Some(value);
+                        cx.notify();
+                    })),
+                );
+            }
+            pane = pane.child(opacity);
+        } else if view.overlay.is_some() {
+            pane = pane.child(
+                button("clear-stale-overlay", tr("Could not open this image.")).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        app.materials.journal.maps.edit(id).overlay = None;
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+        if !self.covers.is_empty() {
+            let mut covers = row().child(label(tr("Image overlay")));
+            for (i, layer) in self.covers.into_iter().enumerate() {
+                let target = layer.id;
+                let active = view.overlay == Some(target);
+                covers = covers.child(
+                    choice(("atlas-overlay", i), layer.title.clone(), active)
+                        .max_w(px(190.))
+                        .truncate()
+                        .aria_selected(active)
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            let state = app.materials.journal.maps.edit(id);
+                            state.overlay = (state.overlay != Some(target)).then_some(target);
+                            cx.notify();
+                        })),
+                );
+            }
+            pane = pane.child(covers);
         }
         if !view.open {
             return pane;
@@ -230,6 +316,11 @@ mod tests {
         let b = Uuid::new_v4();
         views.edit(a).labels = true;
         assert!(!views.edit(b).labels);
+        views.edit(a).overlay = Some(b);
+        assert_eq!(views.edit(a).opacity(), 50);
+        views.invalidate(b);
+        assert!(views.get(b).is_none());
+        assert!(views.edit(a).overlay.is_none());
         for _ in 0..MAP_LIMIT {
             views.edit(Uuid::new_v4()).open = true;
         }

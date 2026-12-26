@@ -563,6 +563,7 @@ impl Desktop {
             let key = copy.key();
             m.book.save(path, copy, slot).map(|()| {
                 m.board.invalidate(key.1);
+                m.journal.maps.invalidate(key.1);
                 m.selected[slot] = Some(key);
                 m.filters[slot] = Filter::default();
                 if slot == 1 {
@@ -619,6 +620,7 @@ impl Desktop {
                 self.materials.file_preview = None;
                 self.materials.discussion.forget((false, id));
                 self.materials.board.invalidate(id);
+                self.materials.journal.maps.invalidate(id);
                 self.materials.confirm = None;
                 self.materials.image = None;
             }

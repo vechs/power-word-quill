@@ -33,11 +33,14 @@ impl Pin {
     }
 }
 
-fn ratio(image: &gpui::Image) -> Option<f32> {
-    // Only a private copy of a bounded, decoded and re-encoded PNG reaches here.
-    let width = u32::from_be_bytes(image.bytes.get(16..20)?.try_into().ok()?);
-    let height = u32::from_be_bytes(image.bytes.get(20..24)?.try_into().ok()?);
-    (width > 0 && height > 0).then(|| width as f32 / height as f32)
+fn aspect(bytes: &[u8]) -> Option<f32> {
+    if bytes.get(..16)? != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
+    let height = u32::from_be_bytes(bytes.get(20..24)?.try_into().ok()?);
+    ((1..=2048).contains(&width) && (1..=2048).contains(&height))
+        .then(|| width as f32 / height as f32)
 }
 
 impl Material {
@@ -47,6 +50,24 @@ impl Material {
             && self.has_image
             && self.png.is_some()
             && !self.pins.is_empty()
+    }
+
+    // Check only the 24-byte header when listing candidates. The selected
+    // overlay must also pass the bounded decoder used for the original cover.
+    fn compatible_cover(&self, base: Uuid, ratio: f32) -> bool {
+        if self.id == base
+            || self.author.is_some()
+            || self.visibility != Audience::Private
+            || !self.has_image
+        {
+            return false;
+        }
+        self.png
+            .as_deref()
+            .and_then(|s| s.get(..32))
+            .and_then(|prefix| STANDARD.decode(prefix).ok())
+            .and_then(|bytes| aspect(&bytes))
+            == Some(ratio)
     }
 
     fn maps(&self, target: Uuid) -> bool {
@@ -198,7 +219,7 @@ impl Desktop {
             Some(edit) => Arc::clone(edit.cover.as_ref()?),
             None => self.knowledge_image(item)?,
         };
-        let ratio = ratio(&image)?;
+        let ratio = aspect(&image.bytes)?;
         let editing = editor.is_some();
         let id = item.id;
         let defaults = layers::View::default();
@@ -253,12 +274,33 @@ impl Desktop {
                         }
                     }))
             });
+        let overlay = view.overlay.and_then(|target| {
+            let layer = self.materials.find((false, target))?;
+            if !item.links.contains(&target) || !layer.compatible_cover(id, ratio) {
+                return None;
+            }
+            let image = self.knowledge_image(layer)?;
+            (aspect(&image.bytes) == Some(ratio)).then_some((layer, image))
+        });
+        if let Some((_, image)) = &overlay {
+            map = map.child(
+                gpui::img(Arc::clone(image))
+                    .absolute()
+                    .size_full()
+                    .rounded_md()
+                    .object_fit(gpui::ObjectFit::Fill)
+                    .opacity(f32::from(view.opacity()) / 100.),
+            );
+        }
         let mut key = row();
         let mut count = 0;
         for (i, target) in item.links.iter().copied().enumerate() {
             let Some(link) = self.materials.find((false, target)) else {
                 continue;
             };
+            if !editing {
+                legend.cover(link, id, ratio, view);
+            }
             let position = item.pins.get(&target);
             if !editing && position.is_none() {
                 continue;
@@ -347,7 +389,7 @@ impl Desktop {
         }
         let mut pane = stack().gap_1();
         if !editing {
-            pane = pane.child(legend.controls(id, view, cx));
+            pane = pane.child(legend.controls(id, view, overlay.map(|(layer, _)| layer), cx));
         }
         pane = if zoom > 1. {
             pane.child(
@@ -432,6 +474,31 @@ mod tests {
         book.items[1].author = Some(Uuid::new_v4());
         assert_eq!(trail.path(&book, c), [c]);
         assert!(!trail.follow(&book, b, c));
+    }
+
+    #[test]
+    fn overlays_require_proportional_private_static_covers() {
+        let base = Uuid::new_v4();
+        let mut layer = Material::new(Kind::Knowledge, "Old roads".into(), String::new());
+        layer.has_image = true;
+        let mut bytes = Vec::new();
+        let encoder = png::Encoder::new(&mut bytes, 4, 2);
+        encoder
+            .write_header()
+            .expect("header")
+            .write_image_data(&[0; 8])
+            .expect("pixels");
+        let img = clean_png(bytes).expect("static layer");
+        let ratio = aspect(&img.bytes).expect("bounds");
+        layer.png = Some(STANDARD.encode(&img.bytes));
+        assert!(layer.compatible_cover(base, ratio));
+        assert!(!layer.compatible_cover(base, 1.));
+        assert!(!layer.compatible_cover(layer.id, ratio));
+        layer.author = Some(Uuid::new_v4());
+        assert!(!layer.compatible_cover(base, ratio));
+        layer.author = None;
+        layer.png = Some(STANDARD.encode([0; 24]));
+        assert!(!layer.compatible_cover(base, ratio));
     }
 
     #[test]

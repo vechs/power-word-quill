@@ -89,6 +89,12 @@ Use **Layers** above the map to hide or show collections of pins. Choose a tag t
 
 **Pin labels** adds titles to the image. Select **2×** or **3×** and scroll the enlarged map to see details. Choose **1×** to fit the image again. PWQ remembers these view choices in memory for up to 16 maps per campaign. Editing always shows the full map with all linked targets.
 
+### Compare two versions of a map
+
+To trace old roads, floor plans or changing borders, prepare a second PNG showing the same area at the same proportions. A transparent image works well for routes. Add it as the cover of another private entry. Link that entry from your map and save. You can leave the overlay entry unpinned as long as your map has another pin.
+
+Open **Layers → Image overlay** on the original map and choose a linked cover. Only private covers with a matching aspect ratio appear. Set **Opacity** to 25, 50, 75 or 100 percent. The overlay scales with the base image beneath the pins. Select its title with **×** to hide it. Both original images stay unchanged. Changing either entry clears the overlay.
+
 ### Compare accounts
 
 In **Journal → Evidence**, expand a comparison to see two private accounts, their review statuses and their sources side by side. PWQ finds titles or aliases that match in the same collection, including across sessions. **Possible duplicate** indicates matching text and private fields. **Different details** means a field such as Owner has different values. Both accounts could be true at different times.
