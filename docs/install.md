@@ -14,6 +14,10 @@ Use the ZIP or tarball for your operating system and CPU. The five packages shar
 - **Linux amd64 and arm64** require a Wayland desktop and the [Linux runtime dependencies](platforms/linux.md).
 - **Windows amd64 and arm64** require the [Windows runtime tools](#windows-preview).
 
+## Android ARM64 reader
+
+Use the [signed APK and installation guide](development/android.md#install-a-release) to follow a paired desktop or browse PWQ Server. The experimental reader supports offline transcripts. Capture and transcription stay on the desktop.
+
 ## Windows preview
 
 Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Install FFmpeg, Tesseract with English data and Poppler’s `pdftotext` on PATH. MSVC builds also need the matching Visual C++ runtime. Allow desktop microphone access. Discord audio stays scoped to its process tree even if capture fails.

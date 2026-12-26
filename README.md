@@ -106,7 +106,7 @@ rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 
 Use `BUILD_JOBS=1 ./scripts/build.sh` on small VMs. After building all five targets on a Mac, run `bash tests/build/check.sh` to verify the archives.
 
-The [Android ARM64 prototype](docs/development/android.md) is a separate read-only client for Local Sync and PWQ Server. Build it with `./scripts/build.sh android-arm64`.
+Install the [Android ARM64 reader](docs/development/android.md#install-a-release) from a signed release APK or build a local prototype with `./scripts/build.sh android-arm64`. [Self-host PWQ Server](docs/server/deploy.md) with prebuilt Linux AMD64 and ARM64 images. The inference worker is optional.
 
 See [macOS signing options](docs/development/signing.md), [Linux runtime packages](docs/platforms/linux.md) and the [developer guide](docs/development/build.md).
 

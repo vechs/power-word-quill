@@ -1,6 +1,12 @@
 # Android ARM64 prototype
 
-The experimental [Local Sync reader](../guide/local-sync.md) starts empty. Pair with a desktop to browse campaigns, follow a live session and save opened transcripts offline. Only one view is visible at a time. The reader uses the network and asks for camera permission when scanning a QR code. It has no audio capture or transcription pipeline. The desktop release workflow skips it.
+The experimental [Local Sync reader](../guide/local-sync.md) starts empty. Pair with a desktop to browse campaigns, follow a live session and save opened transcripts offline. Only one view is visible at a time. The reader uses the network and asks for camera permission when scanning a QR code. It has no audio capture or transcription pipeline. The [release workflow](release.md#android-signing) produces a signed ARM64 APK.
+
+## Install a release
+
+Download `power-word-quill-android-arm64.apk` and its `.sha256` file from [GitHub Releases](https://github.com/vechs/power-word-quill/releases). Check the digest before installing. On macOS or Linux use `shasum -a 256 -c power-word-quill-android-arm64.apk.sha256`. Transfer the APK to your phone and open it, or run `adb install -r power-word-quill-android-arm64.apk`.
+
+**Switching from a local prototype** requires uninstalling the debug-signed app because its signing key differs. This clears offline data, phone-only changes and pairing credentials. Check your desktop or server copies first, then pair or sign in again. Later releases signed with the same key can update in place.
 
 ## Build and install
 
