@@ -51,6 +51,8 @@ export function proposals(lines, track, segments) {
     return {changes,skipped}
 }
 
+const uncertain = word=>Number.isFinite(word.confidence) && word.confidence<0.65
+
 export function reviewSpeech(remote, tr, stage, pause) {
     const el = (tag,text)=>{
         const node = document.createElement(tag)
@@ -80,6 +82,34 @@ export function reviewSpeech(remote, tr, stage, pause) {
     const progress = el("output")
     const back = button("Previous",()=>{ index--; render() })
     const next = button("Next",()=>{ index++; render() })
+    const navigation = el("nav")
+    navigation.setAttribute("aria-label",title)
+    const jump = el("form")
+    const number = el("input")
+    number.type="number"
+    number.min="1"
+    number.required=true
+    number.setAttribute("aria-label",tr("Suggestion number"))
+    const go = el("button",tr("Go"))
+    go.type="submit"
+    jump.append(number,go)
+    jump.onsubmit = event=>{
+        event.preventDefault()
+        if (number.checkValidity()) navigate(number.valueAsNumber-1)
+    }
+    let uncertainIndices = []
+    const low = button("Next uncertain",()=>{
+        navigate(uncertainIndices.find(i=>i>index) ?? uncertainIndices[0])
+    })
+    const fix = button("Fix checked suggestion",()=>{
+        navigate(invalid.values().next().value)
+        row.querySelector("textarea").focus()
+    })
+    function navigate(target) {
+        if (!result?.changes[target]) return
+        index=target
+        render()
+    }
     const pauseButton = button("Pause review",()=>dialog.close("pause"))
     const apply = button("Update draft",()=>{
         if ([...edited].some(c=>!c.keep) &&
@@ -126,17 +156,19 @@ export function reviewSpeech(remote, tr, stage, pause) {
         // element's source, but keeps text edits and selection in tab memory.
         if (dialog.returnValue==="pause") pause(open)
     }
-    actions.append(back,progress,next,pauseButton,apply,cancel)
-    dialog.append(el("h2",title),job,message,row,audio,actions)
+    navigation.append(back,progress,next,jump,low)
+    actions.append(pauseButton,fix,apply,cancel)
+    dialog.append(el("h2",title),job,message,navigation,row,audio,actions)
     open()
     const failure = ()=>{ message.textContent=tr("Review failed. Check access and compare the latest version.") }
     const update = change=>{
         if (change) {
             if (change.keep) chosen.add(change)
             else chosen.delete(change)
-            if (change.keep && (!change.text.trim() || change.text.trim()===change.original)) invalid.add(change)
-            else invalid.delete(change)
+            if (change.keep && (!change.text.trim() || change.text.trim()===change.original)) invalid.add(index)
+            else invalid.delete(index)
         }
+        fix.hidden=!invalid.size
         apply.textContent=tr("Update draft")+" ("+chosen.size+")"
         apply.disabled=!chosen.size || invalid.size>0
     }
@@ -145,6 +177,12 @@ export function reviewSpeech(remote, tr, stage, pause) {
         row.replaceChildren()
         const change = result?.changes[index]
         progress.value = change ? (index+1)+" / "+result.changes.length : ""
+        navigation.hidden=!change
+        jump.hidden=result?.changes.length<2
+        number.max=String(result?.changes.length ?? 0)
+        number.value=String(index+1)
+        low.hidden=!uncertainIndices.length || result?.changes.length<2
+        low.disabled=uncertainIndices.length===1 && uncertainIndices[0]===index
         pauseButton.disabled=!change
         back.disabled=index===0
         next.disabled=!change || index+1===result.changes.length
@@ -186,9 +224,9 @@ export function reviewSpeech(remote, tr, stage, pause) {
         tick.onchange=()=>{change.keep=tick.checked; update(change)}
         choose.append(tick," "+tr("Use this change"))
         row.append(play,el("strong",change.speaker+" · "+tr("Original")),original,proposal)
-        const uncertain = change.words.filter(w=>Number.isFinite(w.confidence) && w.confidence<0.65)
-        if(uncertain.length) row.append(el("small",tr("Low transcription confidence")+" · "+
-            uncertain.map(w=>w.text+" ("+Math.round(w.confidence*100)+"%)").join(", ")))
+        const flagged = change.words.filter(uncertain)
+        if(flagged.length) row.append(el("small",tr("Low transcription confidence")+" · "+
+            flagged.map(w=>w.text+" ("+Math.round(w.confidence*100)+"%)").join(", ")))
         row.append(choose)
     }
     let selected = 0
@@ -201,12 +239,16 @@ export function reviewSpeech(remote, tr, stage, pause) {
         edited.clear()
         index=0
         result=undefined
+        uncertainIndices=[]
         render()
         message.textContent=tr("Loading…")
         try {
             const comparison = await remote.proposals(jobs[selected])
             if (ticket!==generation || !dialog.open) return
             result=comparison
+            result.changes.forEach((change,i)=>{
+                if(change.words.some(uncertain)) uncertainIndices.push(i)
+            })
             message.textContent=(comparison.changes.length ? tr("Only checked changes enter your draft.") :
                 tr("Nothing to review in this section."))+
                 (comparison.skipped ? " "+tr("Skipped {count} unclear timing matches.").replace("{count}",comparison.skipped) : "")

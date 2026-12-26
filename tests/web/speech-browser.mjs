@@ -94,11 +94,20 @@ async function probe(id,lang,labels) {
         check($('#speech h2').textContent===labels.review && fits($('#speech')),'Wrong dialog title or overflow')
         check($('#speech textarea').value==='The ferry' && $('#speech .primary').disabled,'Suggestion already selected')
         check($('#speech article small').textContent.includes('44%'),'Missing confidence')
+        check($('#speech nav form').hidden && $('#speech nav input').getAttribute('aria-label')===labels.number,'Suggestion jump')
+        const button=label=>Array.from(document.querySelectorAll('#speech button')).find(e=>e.textContent===label)
         const proposal=$('#speech textarea')
         proposal.value='The ferry.'
         proposal.dispatchEvent(new Event('input'))
-        $('#speech input').click()
-        const button=label=>Array.from(document.querySelectorAll('#speech button')).find(e=>e.textContent===label)
+        $('#speech article input').click()
+        proposal.value='  '
+        proposal.dispatchEvent(new Event('input'))
+        check($('#speech .primary').disabled && !button(labels.fix).hidden,'Invalid checked edit')
+        button(labels.fix).click()
+        check(document.activeElement===$('#speech textarea'),'Fix focus')
+        $('#speech textarea').value='The ferry.'
+        $('#speech textarea').dispatchEvent(new Event('input'))
+        check(!$('#speech .primary').disabled && button(labels.fix).hidden,'Unable to clear bad edit')
         button(labels.pause).click()
         await until(()=>!$('#speech'),'pause review')
         check($('#proposals').textContent===labels.resume && !sent.length && $('#dirty').hidden,'Incorrect pause state')
@@ -112,7 +121,7 @@ async function probe(id,lang,labels) {
         check(!$('#speech') && $('#proposals').textContent===labels.resume,'Session changed during pause')
         sessionStorage.setItem('pwq.token','synthetic')
         await $('#proposals').onclick()
-        check($('#speech textarea').value==='The ferry.' && $('#speech input').checked,'Changes lost on resume')
+        check($('#speech textarea').value==='The ferry.' && $('#speech article input').checked,'Changes lost on resume')
         const leaving=new Event('beforeunload',{cancelable:true})
         window.dispatchEvent(leaving)
         check(leaving.defaultPrevented,'Review is unprotected')
@@ -148,6 +157,7 @@ const languages=process.argv.includes('--locales')?['en','de','fr','es','ja','ko
 for(const lang of languages) {
     const words=JSON.parse(files.get('locales/'+lang+'.json')[1])
     const labels={mode:words['Server editor'],publish:words['Save to server'],review:words['Review speech'],track:words['Speaker audio'],
+        number:words['Suggestion number'],fix:words['Fix checked suggestion'],
         pause:words['Pause review'],resume:words['Resume review'],finish:words['Finish or cancel the paused review before editing.'],
         text:words['Text view'],transcript:words.Transcript,play:words['Play recording'],edit:words.Edit,next:words['Next page']}
     files.set('probe.js',['text/javascript','('+probe.toString()+')(...'+JSON.stringify([id,lang,labels])+')'])

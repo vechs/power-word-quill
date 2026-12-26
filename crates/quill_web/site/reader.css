@@ -80,6 +80,8 @@ dialog { overflow-wrap:anywhere }
 #speech { width:min(42rem,85%); max-height:85dvh; overflow-wrap:anywhere }
 #speech select,#speech textarea,#speech audio { box-sizing:border-box; width:100%; max-width:100% }
 #speech select,#speech article { margin-top:.8rem }
+#speech nav:not([hidden]),#speech form:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem }
+#speech form input { width:6.5rem }
 #speech article > button { margin-bottom:1rem }
 #speech article > strong { display:block; color:var(--gold) }
 #speech article p { white-space:pre-wrap; margin:.4rem 0 }

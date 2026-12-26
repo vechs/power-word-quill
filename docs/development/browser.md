@@ -93,6 +93,7 @@ After building the web target, run these commands with Node.js 22.12 or later an
 node tests/web/text-browser.mjs
 node tests/web/recovery-browser.mjs
 node tests/web/speech-browser.mjs --locales
+node tests/web/batch-browser.mjs 3600 3
 node tests/web/profile.mjs 3600 3
 node tests/web/profile.mjs 36000 3
 node tests/web/profile.mjs 3600 3 --audio
@@ -104,6 +105,8 @@ The Text view check verifies a correction and its preserved JSONL history in a s
 The recovery check simulates a failed initial load, a lost save response, interrupted refresh, cancellation and explicit replacement after reconnection. It verifies that reverting a possibly saved field still requires confirmation, cancellation keeps the draft, retrying preserves the operation ID and resolving a conflict requires a separate save.
 
 The speech review check uses the built editor and simulated API responses. It verifies the server badge, translated controls, a narrow layout, Text view headings and button names, filtered corrections, keyboard focus, UTF-16 word selections, dirty-state protection, pause and resume across account changes, staging and the final job-bound request in each language. Omit `--locales` for a single desktop run in English. It does not test real server credentials or font coverage.
+
+The batch review check accepts 25–12,000 suggestions and 1–10 runs. It tests jumping between suggestions, low-confidence navigation, fixing an invalid checked edit, resuming without fetching again and saving just two selected changes. It reports milliseconds to the next animation frame for opening, 21 evenly spaced jumps (median and maximum), resuming and staging. These figures include browser scheduling. They exclude worker time, audio playback, real network requests and physical display latency.
 
 The two numbers for `profile.mjs` specify the number of synthetic rows and the number of runs. A temporary loopback site serves the release editor and a generated feed. Every run uses a new headless browser profile. The check fails on an incomplete feed, missing startup marks, incorrect search counts or eager requests for confidence, search metadata, flags or the editor dialog. It prints JSON measurements in milliseconds. Compare the median for each field on the same machine and browser.
 
