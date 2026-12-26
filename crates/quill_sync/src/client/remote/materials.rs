@@ -3,6 +3,8 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 mod attachment;
+mod citation;
+pub use citation::MaterialCitation;
 pub mod peer;
 pub use attachment::MaterialImage;
 use serde_json::{Value, json};
@@ -248,7 +250,7 @@ enum Operation {
     Image(String, u64, Option<String>),
     Comment(String, u64, String, Option<String>, Option<String>),
     React(String, u64, String, bool),
-    Share(Box<SharedMaterial>),
+    Share(Box<SharedMaterial>, Option<MaterialCitation>),
     Update(Box<SharedMaterial>),
     Visibility(SecretChange),
     Preference(String, u64, Preference),
@@ -389,10 +391,19 @@ impl Client {
         item.version > 0 && self.reviewed_write(reviewed, Operation::Update(Box::new(item)))
     }
 
-    /// Create a reviewed text copy in the watched server campaign. No source
-    /// identifiers, private assets, local history or discussions are uploaded.
-    pub fn share_material(&self, reviewed: &ClientState, item: SharedMaterial) -> bool {
-        item.version == 0 && self.reviewed_write(reviewed, Operation::Share(Box::new(item)))
+    /// Create a reviewed copy in the watched campaign. Only an explicitly
+    /// selected citation may include identifiers from an open transcript.
+    pub fn share_material(
+        &self,
+        reviewed: &ClientState,
+        item: SharedMaterial,
+        source: Option<MaterialCitation>,
+    ) -> bool {
+        item.version == 0
+            && source
+                .as_ref()
+                .is_none_or(|s| s.current(reviewed).is_some() && s.current(&self.state()).is_some())
+            && self.reviewed_write(reviewed, Operation::Share(Box::new(item), source))
     }
 
     // Do not bind a reviewed copy (especially hidden text) to whichever
@@ -945,8 +956,14 @@ impl Account {
                 shared.discussion = None;
                 shared.message = Some("Server copy updated.".into());
             }
-            Operation::Share(item) => {
-                let body = shared.publication(&item)?;
+            Operation::Share(item, source) => {
+                if item.version != 0 {
+                    return Err(invalid());
+                }
+                let mut body = shared.publication(&item)?;
+                if let Some(citation) = source {
+                    citation.append(&mut body, &shared.campaign)?;
+                }
                 self.put_material(http, &format!("{path}/{}", Uuid::new_v4()), &body, 1)?;
                 shared.message = Some("Copy shared on PWQ Server.".into());
             }
@@ -1018,6 +1035,14 @@ impl Remote {
         }
         if !self.reader.network.active || self.reader.ui.status != Status::Connected {
             self.suspend_materials();
+            return Ok(());
+        }
+        if let Operation::Share(_, Some(source)) = &request.operation
+            && (source.current(&self.reader.ui).is_none()
+                || self.reader.saved.revision != source.version().to_string())
+        {
+            Arc::make_mut(&mut self.reader.ui.shared).message =
+                Some("The session changed. Review the latest edits.".into());
             return Ok(());
         }
         let activity = Arc::make_mut(&mut self.reader.ui.shared);

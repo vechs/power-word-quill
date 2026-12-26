@@ -343,6 +343,7 @@ impl Reader {
                         text: e.text.clone(),
                         ..Default::default()
                     });
+                r.knowledge.citation = None;
                 r.knowledge.sharing = true;
                 r.knowledge.include_cover = false;
                 r.knowledge.handout = false;

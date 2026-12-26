@@ -17,6 +17,12 @@ pub struct SessionAccess {
     edit: bool,
 }
 
+impl SessionAccess {
+    pub(super) fn can_copy(&self) -> bool {
+        self.transcript && self.copy
+    }
+}
+
 #[derive(Deserialize)]
 struct ServerSession {
     #[serde(flatten)]
@@ -26,7 +32,7 @@ struct ServerSession {
 
 impl ServerSession {
     fn downloadable(&self) -> bool {
-        self.access.as_ref().is_none_or(|a| a.transcript && a.copy)
+        self.access.as_ref().is_none_or(SessionAccess::can_copy)
     }
 }
 

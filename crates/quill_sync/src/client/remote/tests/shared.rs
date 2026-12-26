@@ -118,6 +118,16 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         for (path, body, response) in [
             (member.clone(), None, members.clone()),
             (list.clone(), None, materials.clone()),
+            (
+                format!("{list}/"),
+                Some(json!({
+                    "base":0,"kind":"note","title":"Buoy","text":"Sunrise","visibility":"private","recipients":[],
+                    "session":DOC,"line":PARENT,"source_version":8
+                })),
+                json!({"version":1}),
+            ),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
             (count.clone(), Some(join.clone()), json!({"others":1})),
             (count.clone(), Some(join.clone()), json!({"others":2})),
             (count.clone(), Some(leave.clone()), json!({})),
@@ -310,10 +320,26 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     };
     server.reader.ui.account_id = account.scope();
     server.reader.ui.status = Status::Connected;
+    let selected = format!("{C}/{DOC}");
+    server.reader.ui.session = Some(selected.clone());
+    server.reader.ui.paired = true;
+    server.reader.ui.workspace = Some(account.workspace.clone());
+    server.reader.ui.lines = Arc::new(vec![Line {
+        id: PARENT.into(),
+        text: "Personal dialogue".into(),
+        notes: vec![Note {
+            id: W.into(),
+            text: "Private annotation".into(),
+            colour: 3,
+        }],
+        ..Default::default()
+    }]);
     server.reader.ui.catalog = Some(Catalog {
         id: W.into(),
         sessions: vec![Session {
             campaign_id: C.into(),
+            id: selected.clone(),
+            revision: "8".into(),
             ..Default::default()
         }],
         ..Default::default()
@@ -342,6 +368,38 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     assert!(client.state().shared.items[0].related.is_empty());
     assert_eq!(client.state().shared.items[0].tags, ["coast"]);
     assert!(client.state().shared.items[0].image.is_none());
+    let entry = SharedMaterial {
+        title: "Buoy".into(),
+        text: "Sunrise".into(),
+        visibility: "private".into(),
+        kind: "note".into(),
+        ..Default::default()
+    };
+    let reviewed = client.state();
+    let citation = reviewed
+        .material_citation(&selected, PARENT)
+        .expect("source");
+    assert!(reviewed.material_citation(&selected, W).is_none());
+    let mut stale = reviewed.as_ref().clone();
+    stale.catalog.as_mut().expect("catalog").sessions[0].revision = "9".into();
+    assert!(citation.current(&stale).is_none());
+    assert!(!client.share_material(&stale, entry.clone(), Some(citation.clone())));
+    let mut denied = reviewed.as_ref().clone();
+    denied.access = Some(serde_json::from_value(json!({"transcript":true,"copy":false,"edit":true,"audio":true,"tracks":null,"revision":"8"})).expect("policy"));
+    assert!(citation.current(&denied).is_none());
+    let mut duplicate = reviewed.as_ref().clone();
+    Arc::make_mut(&mut duplicate.lines).push(reviewed.lines[0].clone());
+    assert!(citation.current(&duplicate).is_none());
+    server.reader.saved.revision = "7".into();
+    assert!(client.share_material(&reviewed, entry.clone(), Some(citation.clone())));
+    run(&mut server);
+    assert_eq!(
+        client.state().shared.message.as_deref(),
+        Some("The session changed. Review the latest edits.")
+    );
+    server.reader.saved.revision = "8".into();
+    assert!(client.share_material(&reviewed, entry, Some(citation)));
+    run(&mut server);
     use crate::peer::{ActionKind, Anchor, Answer, Target};
     let anchor = Anchor::new(&client.state(), DOC, 3).expect("available");
     use crate::peer::Count;
@@ -479,7 +537,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     stale.account_id = client.state().account_id.clone();
     Arc::make_mut(&mut stale.shared).campaign = W.into();
     assert!(!client.update_material(&stale, item.clone()));
-    assert!(!client.share_material(&client.state(), item.clone()));
+    assert!(!client.share_material(&client.state(), item.clone(), None));
     assert!(rx.try_recv().is_err());
     assert!(client.update_material(&client.state(), item.clone()));
     run(&mut server);

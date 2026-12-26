@@ -164,6 +164,7 @@ pub(super) struct Knowledge {
     deleting: bool,
     sharing: bool,
     include_cover: bool,
+    citation: Option<quill_sync::MaterialCitation>,
     handout: bool,
     update: Option<quill_sync::SharedMaterial>,
     secret_confirmation: Option<quill_sync::SecretChange>,
@@ -330,6 +331,7 @@ impl Reader {
                 })
             {
                 k.update = None;
+                k.citation = None;
                 k.input = None;
                 k.sharing = false;
                 if s.message.is_none() {

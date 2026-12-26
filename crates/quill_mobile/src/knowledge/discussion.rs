@@ -2,6 +2,7 @@
 //! Keep existing local threads private across reconnects.
 use super::*;
 mod alerts;
+mod citation;
 mod notification;
 pub(super) use alerts::Jump;
 pub(super) use notification::Mention;
@@ -477,6 +478,7 @@ impl Reader {
         };
         let k = &mut self.knowledge;
         k.secret_confirmation = None;
+        k.citation = None;
         k.covers.borrow_mut().remove("shared:preview");
         k.sharing = true;
         k.recipient_page = 0;
@@ -587,6 +589,7 @@ impl Reader {
         let shared = &self.state.shared;
         let cancel = action("cancel-sharing", "Cancel", false, cx, |r| {
             r.knowledge.sharing = false;
+            r.knowledge.citation = None;
             r.knowledge.update = None;
             r.knowledge
                 .covers
@@ -708,8 +711,26 @@ impl Reader {
                 .update
                 .as_ref()
                 .map_or_else(|| div().child(e.text.clone()), |v| self.review_text(v, cx));
-            panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(preview))
-                .child(label("Creates a separate copy. Dates, links, sources, comments and reactions stay on this phone."));
+            panel = panel
+                .child(
+                    card()
+                        .child(label(kind).text_color(rgb(e.tint())))
+                        .child(title(&e.title))
+                        .child(preview),
+                )
+                .child(label(tr(
+                    "This creates a separate server copy. Your original stays private.",
+                )))
+                .child(label(tr(
+                    "Private links, dates and local discussions stay on this device.",
+                )))
+                .children(self.publication_sources(e, cx));
+            if k.citation
+                .as_ref()
+                .is_some_and(|s| s.current(&self.state).is_none())
+            {
+                return panel.child(cancel);
+            }
         }
         if let Some(item) = k.update.as_ref().filter(|item| item.version > 0) {
             panel = panel.child(action("choose-image", tr("Choose image"), false, cx, |r| {
@@ -822,6 +843,7 @@ impl Reader {
         item.recipients = k.recipients.clone();
         let scope = k.scope.clone();
         let id = e.id.clone();
+        let citation = k.citation.clone();
         let changes_audience = e.shared
             && k.update
                 .as_ref()
@@ -848,6 +870,7 @@ impl Reader {
             cx,
             move |r| {
                 if r.knowledge.sharing
+                    && r.knowledge.citation == citation
                     && r.knowledge.scope == scope
                     && r.visible_campaign()
                     && r.state.shared.writable
@@ -884,12 +907,13 @@ impl Reader {
                         }
                         // Retain the draft on failure while this exact revision remains authorised.
                         return;
-                    } else if !c.share_material(&r.state, item.clone()) {
+                    } else if !c.share_material(&r.state, item.clone(), citation.clone()) {
                         r.knowledge.notice =
                             tr("This entry changed. Review the current version.").into();
                         return;
                     }
                     r.knowledge.sharing = false;
+                    r.knowledge.citation = None;
                     r.knowledge.update = None;
                     r.knowledge.input = None;
                     r.knowledge.audience = 0;
