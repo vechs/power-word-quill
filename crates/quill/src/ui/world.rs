@@ -59,6 +59,17 @@ impl History {
     }
 }
 
+#[derive(Clone, Copy)]
+enum SceneDestination {
+    Notebook,
+    Knowledge,
+}
+
+struct SceneCopy {
+    destination: SceneDestination,
+    revision: String,
+}
+
 enum Intent {
     Open,
     ReturnLevel(String),
@@ -66,7 +77,10 @@ enum Intent {
     Link,
     BindActor(Rc<catalog::ActorTarget>, String),
     Copy,
-    Scene { level: Option<String>, copy: bool },
+    Scene {
+        level: Option<String>,
+        copy: Option<SceneCopy>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -283,8 +297,12 @@ impl World {
             if page.doc.uuid != id
                 || page.doc.kind != Kind::Scene
                 || !self.catalog.as_ref().is_some_and(|c| c.gm && !c.offline)
-                || (*copy && (page.image.is_none() || page.level != *level))
-                || (!copy && level.is_none())
+                || copy.as_ref().is_some_and(|target| {
+                    page.image.is_none()
+                        || page.level != *level
+                        || target.revision != page.doc.revision
+                })
+                || (copy.is_none() && level.is_none())
             {
                 return;
             }
@@ -743,20 +761,38 @@ impl Desktop {
                             self.remember_foundry_copy(material, id);
                         }
                     }
-                    Intent::Scene { copy: true, .. }
-                        if doc.doc.kind == Kind::Scene && self.can_import_foundry() =>
-                    {
+                    Intent::Scene {
+                        copy: Some(target), ..
+                    } if doc.doc.kind == Kind::Scene && self.can_import_foundry() => {
                         use base64::{Engine, engine::general_purpose::STANDARD};
-                        if let Some((map, _)) = &doc.image {
+                        if target.revision != doc.doc.revision {
+                            self.world.notice = Some(tr("This document changed. Open it again."));
+                        } else if let Some((map, _)) = &doc.image {
                             let title = doc
                                 .levels
                                 .iter()
                                 .find(|l| Some(&l.id) == doc.level.as_ref() && doc.levels.len() > 1)
                                 .map(|l| format!("{} · {}", doc.doc.name, l.name))
                                 .unwrap_or_else(|| doc.doc.name.clone());
-                            if let Some(material) =
-                                self.import_foundry_scene(title, STANDARD.encode(&map.bytes), cx)
-                            {
+                            let draft = match target.destination {
+                                SceneDestination::Notebook => library::SceneDraft::Handout,
+                                SceneDestination::Knowledge => {
+                                    let Some(file) = &self.world.links else {
+                                        self.world.notice =
+                                            Some(tr("Private Foundry links could not be loaded."));
+                                        return true;
+                                    };
+                                    library::SceneDraft::Location(
+                                        file.links.scene_pins(&doc, catalog),
+                                    )
+                                }
+                            };
+                            if let Some(material) = self.import_foundry_scene(
+                                title,
+                                STANDARD.encode(&map.bytes),
+                                draft,
+                                cx,
+                            ) {
                                 self.remember_foundry_copy(material, id);
                             }
                         } else {

@@ -75,7 +75,11 @@ To associate a world actor with a differently named character, open **Foundry �
 
 The active GM can also choose **Copy to Notebook** on a journal page. Review and save the private draft there. This independent text copy survives changes to Foundry access. Avoid copying anything that should remain revocable.
 
-For a new journal or map copy, select its **↗ Foundry VTT** source in Notebook to reopen the live original. The link works while connected as the same active GM in the same world with the same registration. A scene opens at its currently allowed starting level. If the original becomes unavailable, the source stays as a plain label. Publishing a copy creates a separate managed handout and leaves the original untouched.
+To make a private atlas entry as the active GM, open **Scenes**, select a level and choose **Copy to Knowledge**. PWQ checks the level and revision again, then opens a **Locations** draft with the preview as its cover. Save the draft to keep it. The map can reveal unexplored areas. It stays private unless you share it yourself.
+
+To bring over pins, first copy and save the corresponding journal pages in Notebook. PWQ adds a pin only when a visible page has one map note and one matching private copy in the same registration. Missing or ambiguous matches are skipped. It never imports the linked text through a map. You can edit pins and add links in the draft. **Copy to Notebook** still creates a handout without these links.
+
+For a new journal or map copy, select its **↗ Foundry VTT** source in Notebook or Knowledge to reopen the live original. The link works while connected as the same active GM in the same world with the same registration. A scene opens at its currently allowed starting level. If the original becomes unavailable, the source stays as a plain label. Publishing a copy creates a separate managed handout and leaves the original untouched.
 
 ## Publish a handout
 

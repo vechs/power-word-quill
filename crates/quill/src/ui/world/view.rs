@@ -899,7 +899,7 @@ impl Desktop {
                                 &uuid,
                                 Intent::Scene {
                                     level: Some(target.clone()),
-                                    copy: false,
+                                    copy: None,
                                 },
                             );
                             cx.notify();
@@ -909,29 +909,39 @@ impl Desktop {
             }
         }
         if page.image.is_some() && self.can_import_foundry() {
-            let uuid = d.uuid.clone();
-            let level = page.level.clone();
-            strip = strip.child(
-                action_button("copy-scene", "import.svg", tr("Copy to Notebook")).on_click(
-                    cx.listener(move |v, _, _, cx| {
-                        if v.can_import_foundry()
-                            && v.world
-                                .page
-                                .as_ref()
-                                .is_some_and(|p| p.doc.uuid == uuid && p.image.is_some())
-                        {
+            for (key, name, destination) in [
+                (
+                    "copy-scene",
+                    tr("Copy to Notebook"),
+                    SceneDestination::Notebook,
+                ),
+                (
+                    "copy-location",
+                    tr("Copy to Knowledge"),
+                    SceneDestination::Knowledge,
+                ),
+            ] {
+                let uuid = d.uuid.clone();
+                let level = page.level.clone();
+                let revision = d.revision.clone();
+                strip = strip.child(action_button(key, "import.svg", name).on_click(cx.listener(
+                    move |v, _, _, cx| {
+                        if v.can_import_foundry() {
                             v.world.read(
                                 &uuid,
                                 Intent::Scene {
                                     level: level.clone(),
-                                    copy: true,
+                                    copy: Some(SceneCopy {
+                                        destination,
+                                        revision: revision.clone(),
+                                    }),
                                 },
                             );
                         }
                         cx.notify();
-                    }),
-                ),
-            );
+                    },
+                )));
+            }
         }
         if local
             && d.kind != Kind::Scene

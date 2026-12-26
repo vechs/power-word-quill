@@ -654,6 +654,46 @@ impl Links {
             .filter(|doc| matches!(doc.tab(), Kind::Journal | Kind::Scene))
     }
 
+    /// A PWQ map holds one position per linked note. Skip ambiguous
+    /// projections and never match a map note by its title or coordinates.
+    pub(super) fn scene_pins(&self, page: &Page, catalog: &Catalog) -> Vec<(Uuid, f32, f32)> {
+        if !catalog.gm
+            || catalog.offline
+            || page.doc.tab() != Kind::Scene
+            || !catalog.matches(&page.doc.uuid, page)
+            || page.pins.is_empty()
+        {
+            return vec![];
+        }
+        let mut copies = BTreeMap::new();
+        for (material, source) in &self.copied {
+            copies
+                .entry(source)
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(*material));
+        }
+        let mut seen = BTreeSet::new();
+        let mut repeated = BTreeSet::new();
+        for pin in &page.pins {
+            if !seen.insert(&pin.uuid) {
+                repeated.insert(&pin.uuid);
+            }
+        }
+        page.pins
+            .iter()
+            .filter_map(|pin| {
+                if repeated.contains(&pin.uuid) {
+                    return None;
+                }
+                copies
+                    .get(&pin.uuid)
+                    .copied()
+                    .flatten()
+                    .map(|id| (id, pin.x, pin.y))
+            })
+            .collect()
+    }
+
     pub(super) fn sync_packs(&self, catalog: &Catalog) -> Option<BTreeSet<String>> {
         let prefs = self.sync.as_ref()?;
         (catalog.auto_sync && prefs.gm == catalog.gm).then(|| {
@@ -1519,6 +1559,25 @@ mod tests {
         data["pins"] = json!([{"uuid":id, "x":0.5, "y":0.0}]);
         let mut page: Page = serde_json::from_value(data)?;
         assert!(c.matches("Scene.beacon", &page));
+        let mut links = Links::default();
+        let material = Uuid::new_v4();
+        links.copied.insert(material, id.clone());
+        assert_eq!(links.scene_pins(&page, &c), [(material, 0.5, 0.)]);
+        c.offline = true;
+        assert!(links.scene_pins(&page, &c).is_empty());
+        c.offline = false;
+        c.gm = false;
+        assert!(links.scene_pins(&page, &c).is_empty());
+        c.gm = true;
+        page.pins.push(Pin {
+            uuid: id.clone(),
+            x: 0.2,
+            y: 0.5,
+        });
+        assert!(links.scene_pins(&page, &c).is_empty());
+        page.pins.pop();
+        links.copied.insert(Uuid::new_v4(), id);
+        assert!(links.scene_pins(&page, &c).is_empty());
         page.pins[0].uuid = "Scene.beacon".into();
         assert!(!c.matches("Scene.beacon", &page));
         c.offline = true;

@@ -12,18 +12,71 @@ pub(super) struct Pin {
     x: u16,
     y: u16,
 }
+pub(in crate::ui) enum SceneDraft {
+    Handout,
+    Location(Vec<(Uuid, f32, f32)>),
+}
+
+impl SceneDraft {
+    pub(super) fn material(self, name: String, png: String, book: &Book) -> Material {
+        let kind = match self {
+            Self::Handout => Kind::Handout,
+            Self::Location(_) => Kind::Knowledge,
+        };
+        let mut item = Material::new(kind, name.clone(), name.clone());
+        item.sources.push(Source {
+            label: name,
+            target: SourceTarget::Foundry,
+        });
+        item.has_image = true;
+        item.png = Some(png);
+        if let Self::Location(points) = self {
+            item.category = "Locations".into();
+            let notes: BTreeSet<_> = book
+                .items
+                .iter()
+                .filter(|target| {
+                    target.kind == Kind::Note
+                        && target.author.is_none()
+                        && target.visibility == Audience::Private
+                        && target
+                            .sources
+                            .iter()
+                            .any(|s| s.target == SourceTarget::Foundry)
+                })
+                .map(|m| m.id)
+                .collect();
+            for (id, x, y) in points {
+                if notes.contains(&id)
+                    && let Some(pin) = Pin::from_fraction(x, y)
+                {
+                    item.links.push(id);
+                    item.pins.insert(id, pin);
+                }
+            }
+        }
+        item
+    }
+}
+
 impl Pin {
     fn place(bounds: Bounds<Pixels>, point: Point<Pixels>) -> Option<Self> {
-        let coordinate = |position: Pixels, length: Pixels| {
-            let value = f32::from(position) / f32::from(length);
+        let local = point - bounds.origin;
+        Self::from_fraction(
+            f32::from(local.x) / f32::from(bounds.size.width),
+            f32::from(local.y) / f32::from(bounds.size.height),
+        )
+    }
+
+    fn from_fraction(x: f32, y: f32) -> Option<Self> {
+        let coordinate = |value: f32| {
             (0.0..=1.0)
                 .contains(&value)
                 .then(|| (value * f32::from(u16::MAX)).round() as u16)
         };
-        let local = point - bounds.origin;
         Some(Self {
-            x: coordinate(local.x, bounds.size.width)?,
-            y: coordinate(local.y, bounds.size.height)?,
+            x: coordinate(x)?,
+            y: coordinate(y)?,
         })
     }
 
@@ -439,6 +492,44 @@ impl Desktop {
 mod tests {
     use super::*;
     use gpui::{point, size};
+
+    #[test]
+    fn foundry_location_keeps_only_private_local_notes_at_the_projected_positions() {
+        let note = || {
+            let mut material = Material::new(Kind::Note, "Pier".into(), "Text".into());
+            material.sources.push(Source {
+                label: "Pier".into(),
+                target: SourceTarget::Foundry,
+            });
+            material
+        };
+        let mut book = Book::default();
+        let target = note();
+        let id = target.id;
+        let mut shared = note();
+        shared.author = Some(Uuid::new_v4());
+        let mut plain = note();
+        plain.sources.clear();
+        let points = vec![
+            (id, 0.25, 1.),
+            (shared.id, 0.7, 0.),
+            (plain.id, 0.3, 0.5),
+            (Uuid::new_v4(), 0.5, 0.6),
+        ];
+        book.items = vec![target, shared, plain];
+        let location = SceneDraft::Location(points).material("Coast".into(), "PNG".into(), &book);
+        assert!(location.kind == Kind::Knowledge && location.visibility == Audience::Private);
+        assert_eq!(location.category, "Locations");
+        assert_eq!(location.links, [id]);
+        assert!(location.maps(id));
+        assert_eq!(location.pins.len(), 1);
+        let (x, y) = location.pins[&id].fraction();
+        assert!((x - 0.25).abs() < 0.0001 && (y - 1.).abs() < f32::EPSILON);
+        assert!(Pin::from_fraction(f32::NAN, 0.5).is_none());
+        let handout = SceneDraft::Handout.material("Coast".into(), "PNG".into(), &book);
+        assert!(handout.kind == Kind::Handout && handout.visibility == Audience::Private);
+        assert!(handout.links.is_empty() && handout.pins.is_empty());
+    }
 
     #[test]
     fn atlas_route_follows_nested_maps_without_cycles_or_stale_targets() {

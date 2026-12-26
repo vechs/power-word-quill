@@ -21,6 +21,7 @@ use board::{collection, collection_color, collection_icon, collection_name, entr
 mod discussion;
 mod explore;
 mod map;
+pub(super) use map::SceneDraft;
 mod model;
 mod notebook;
 use quill_sync::material_protocol::SecretBlock;
@@ -278,6 +279,7 @@ impl Desktop {
         &mut self,
         name: String,
         png: String,
+        draft: SceneDraft,
         cx: &mut Context<Self>,
     ) -> Option<Uuid> {
         if decode_image(&png).is_none() {
@@ -285,13 +287,12 @@ impl Desktop {
             cx.notify();
             return None;
         }
-        let mut item = Material::new(Kind::Handout, name.clone(), name.clone());
-        item.sources.push(Source {
-            label: name,
-            target: SourceTarget::Foundry,
-        });
-        item.has_image = true;
-        item.png = Some(png);
+        if !self.prepare_local_book(cx) {
+            self.error = Some(tr("Open a writable campaign notebook first.").into());
+            cx.notify();
+            return None;
+        }
+        let item = draft.material(name, png, &self.materials.book);
         let id = item.id;
         self.new_material(item, cx).then_some(id)
     }
