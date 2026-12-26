@@ -14,6 +14,49 @@ class Measurements(unittest.TestCase):
         self.assertEqual(perf.frames("Access denied"), (None, []))
         self.assertIsNone(perf.percentile([], 95))
 
+    def test_native_activity_and_android_15_names(self):
+        activity = f"{perf.PACKAGE}/dev.gpui.mobile.QuillActivity#101"
+        output = "\n".join((
+            f"RequestedLayerState{{{activity} parentId=100}}",
+            f"RequestedLayerState{{3861d7f {activity} parentId=93}}",
+            f"RequestedLayerState{{Surface(name={activity})#104}}",
+            f"RequestedLayerState{{ActivityRecord{{{activity} parentId=92}}",
+            f"SurfaceView[other.{perf.PACKAGE}/demo](BLAST)#3",
+        ))
+        self.assertEqual(perf.surface(output), activity)
+        self.assertEqual(perf.surface(activity), activity)
+        self.assertIsNone(perf.surface(output + "\n" + activity + "2"))
+        self.assertEqual(perf.surface(output + f"\nRequestedLayerState{{{LAYER}}}"), LAYER)
+        self.assertEqual(perf.frames("16666666\n"), (None, []))
+        self.assertEqual(perf.frames("16666666\n0 0 0"), (16666666, []))
+
+    def test_typing_requires_an_unambiguous_dialog_and_tracks_only_its_buffer(self):
+        activity = f"{perf.PACKAGE}/dev.gpui.mobile.QuillActivity#1"
+        dialog = activity + "2"
+        layers = activity
+
+        def shell(*cmd):
+            if cmd[0] == "pidof":
+                return "123"
+            if cmd[1] == "meminfo":
+                return ""
+            if cmd[-1] == "--list":
+                return layers
+            self.assertEqual(cmd[-1], dialog)
+            return "16666666\n0 0 0"
+
+        def open_editor(seconds):
+            nonlocal layers
+            if seconds == 6:
+                layers += "\n" + dialog
+
+        with self.assertRaisesRegex(RuntimeError, "Expected one PWQ"):
+            perf.measure(shell, "typing", 2, lambda _: None)
+        result = perf.measure(shell, "typing", 2, open_editor)
+        self.assertEqual(result["presentation_count"], 0)
+        with self.assertRaisesRegex(RuntimeError, "single PWQ"):
+            perf.measure(shell, "typing", 2, open_editor)
+
     def test_only_new_presentations_and_no_identifiers(self):
         snapshots = iter([100, 120, 120, 160, 200])
 

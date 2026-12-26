@@ -87,7 +87,9 @@ python3 tests/android/performance.py --serial SERIAL --scenario idle
 python3 tests/android/performance.py --serial SERIAL --scenario scroll
 ```
 
-The script uses read-only ADB diagnostics for 15 seconds plus sampling overhead. It reports process memory (PSS in KiB) and intervals between native surface presentations. A long gap while idle can mean that no redraw was needed. The script reports unavailable metrics as `null` when Android does not expose timing data or PWQ has multiple matching surfaces. No screenshots, text or device identifiers appear in the report.
+To check text entry, start from the Journal list and run with `--scenario typing`. Open **Search** in the first six seconds, then type synthetic text at the prompt and leave the field open. This measures the additional native dialog layer. It cannot measure keystroke latency or keyboard redraws. The script refuses ambiguous layers and never generates input.
+
+The script recognises a native activity layer or a SurfaceView, including Android 15 layer names. It uses read-only ADB diagnostics for 15 seconds plus sampling overhead. It reports process memory (PSS in KiB) and intervals between native surface presentations. A long gap while idle can mean that no redraw was needed. The script reports unavailable metrics as `null` when Android does not expose timing data or PWQ has multiple matching surfaces. No screenshots, text or device identifiers appear in the report.
 
 ## Sync architecture
 
