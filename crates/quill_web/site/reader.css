@@ -62,3 +62,6 @@ textarea { resize:vertical }
 #preview button:hover { text-decoration:underline }
 #preview strong { color:var(--gold) }
 #preview article div { margin-top:.4rem }
+#dirty, #review legend { color:var(--gold) }
+#review fieldset { border:1px solid var(--line); border-radius:8px; margin:.6rem 0; overflow-wrap:anywhere; min-width:0 }
+#review p { white-space:pre-wrap }

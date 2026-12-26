@@ -43,7 +43,9 @@ Sign in to the server, open a session and choose **Open editor** in the same tab
 
 Edit the dialogue, speaker, actor or classification in a speech row and choose **Save**. This stages the correction in the tab. **Save to server** submits the staged changes against the version you opened. You need permission to edit that session. Foundry events are read-only.
 
-**Save copy** downloads the current transcript as a local JSONL file. It does not update the server or the original desktop archive. If another reader changed the session, save a copy before reloading and reconcile your corrections against the new version. Returning to **Library** or reloading can discard unpublished edits.
+**Save copy** downloads the current transcript as a local JSONL file. It does not update the server or the original desktop archive. The **Unsaved changes** indicator stays visible until you publish or revert your edits. Closing an edited row without saving asks for confirmation. Your browser may also warn before navigating away. Save a copy before leaving the tab, especially on mobile. Drafts live in memory only.
+
+When someone else changes the transcript, **Review server edits** compares your draft with the latest version by entry ID. Changes to different fields can coexist. For each conflicting field, choose **Keep draft** or **Server copy**. If an entry disappeared or became read-only, save a copy before discarding that change. **Cancel** keeps the original draft intact. **Update draft** rebuilds the local preview. Check it before choosing **Save to server** again.
 
 The browser editor opens a snapshot of the transcript. It does not load recordings, private desktop sidecars or word confidence from this endpoint. The standalone JSONL editor and desktop **Open in Browser** shares remain independent of PWQ Server.
 

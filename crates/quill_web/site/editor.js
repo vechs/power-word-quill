@@ -10,20 +10,25 @@ export function createEditor(tr, names, changed) {
     document.body.append(fragment)
     const input = field("text"), choices = field("choices")
     input.oninput = () => { choices.hidden = true }
-    field("cancel").onclick = () => dialog.close()
+    let original
+    const values = () => [current, field("speaker").value, field("actor").value, input.value, field("tag").value]
+    const dirty = () => dialog.open && values().some((value,index) => value !== original[index])
+    const discard = () => !dirty() || confirm(tr("Discard unsaved changes?"))
+    field("cancel").onclick = () => { if (discard()) dialog.close() }
+    dialog.oncancel = event => { if (!discard()) event.preventDefault() }
     let current
     field("edit").onsubmit = event => {
         event.preventDefault()
         if (!input.value.trim()) return input.focus()
         try {
-            const values = [current, field("speaker").value, field("actor").value, input.value, field("tag").value]
-            if (edit(...values)) changed(...values)
+            const change = values()
+            if (edit(...change)) changed(...change)
             dialog.close()
         } catch {
             field("error").textContent = tr("Choose a session feed up to 32 MiB.")
         }
     }
-    return (index, speaker, actor, text, tag, hint) => {
+    const open = (index, speaker, actor, text, tag, hint) => {
         current = index
         field("speaker").value = speaker
         field("actor").value = actor
@@ -33,6 +38,7 @@ export function createEditor(tr, names, changed) {
         choices.replaceChildren()
         choices.hidden = !hint
         choices.onchange = null
+        original = values()
         dialog.showModal()
         if (hint) {
             const {start, end, confidence, alternatives} = JSON.parse(hint)
@@ -48,4 +54,5 @@ export function createEditor(tr, names, changed) {
             if (alternatives.length) choices.focus()
         }
     }
+    return {open, dirty}
 }

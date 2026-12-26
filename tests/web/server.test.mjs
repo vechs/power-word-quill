@@ -53,3 +53,60 @@ test('conflict preserves edits and does not lose base version',async t=>{
     assert.equal(requests[0].base,12)
     assert.equal(remote.edit(0,"Leo","Mayor","Try again","ooc"),false)
 })
+
+test('review resolves fields by ID and requires a separate save on the new version', async t => {
+    globalThis.sessionStorage = {getItem:()=>"test"}
+    t.after(()=>delete globalThis.sessionStorage)
+    let version = 1
+    const writes = []
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        if (init.body) {
+            writes.push(JSON.parse(init.body))
+            return Response.json({version:3}, {status:writes.length===1?409:200})
+        }
+        const lines = sample()
+        if (version===2) {
+            lines[0].actor = "Pilot"
+            lines[0].text = "Newer text"
+            lines.reverse()
+        }
+        return Response.json({name:"Trial",version,lines})
+    })
+    const original = await openRemote(link)
+    original.edit(0,"Leo","Mayor","My edit","ooc")
+    version = 2
+    assert.equal(await original.save(),409)
+    const review = await original.review()
+    assert.throws(review.resolve,/Unresolved/)
+    const clash = review.fields.find(f=>f.key==="text")
+    assert.equal(clash.theirs,"Newer text")
+    clash.keep = true
+    const merged = review.resolve()
+    assert.equal(merged.dirty,true)
+    const row = JSON.parse(merged.text.trim().split("\n")[1])
+    assert.equal(row.actor,"Pilot")
+    assert.equal(row.text,"My edit")
+    assert.equal(row.tag,"ooc")
+    assert.equal(writes.length,1)
+    assert.equal(await merged.save(),200)
+    assert.equal(writes[1].base,2)
+    assert.notEqual(writes[1].operation_id,writes[0].operation_id)
+    assert.deepEqual(writes[1].changes,[{id:"row", text:"My edit", tag:"ooc"}])
+})
+
+test('deleted and newly protected events cannot be restored by a conflict choice', async t=>{
+    globalThis.sessionStorage = {getItem:()=>"test"}
+    t.after(()=>delete globalThis.sessionStorage)
+    let lines = sample()
+    t.mock.method(globalThis,"fetch", async()=>Response.json({name:"Trial",version:1,lines}))
+    const remote = await openRemote(link)
+    remote.edit(0,"Leo","Mayor","My edit","ic")
+    for (lines of [sample().slice(1),[{...sample()[0],source:"Foundry"}]]) {
+        const review = await remote.review()
+        assert.ok(review.fields[0].missing)
+        review.fields[0].keep = true
+        assert.throws(review.resolve)
+        review.fields[0].keep = false
+        assert.equal(review.resolve().dirty,false)
+    }
+})

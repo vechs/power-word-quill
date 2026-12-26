@@ -145,15 +145,66 @@ async function openShare() {
         byId("splash").hidden = true
     }
 }
+function markDirty(value) {
+    dirty = value
+    byId("dirty").hidden = !value
+    publish.disabled = saving || !value
+}
+function mountRemote(next) {
+    total = begin_session(next.text, next.name, false)
+    remote = next
+    markDirty(next.dirty)
+    refresh()
+    byId("shared").textContent = next.name
+    byId("shared").hidden = false
+}
+async function reviewChanges() {
+    const {fields, resolve} = await remote.review()
+    const dialog = byId("review"), list = byId("fields")
+    list.replaceChildren()
+    const labels = {text:"Text", tag:"Classification", speaker:"Speaker", actor:"Actor"}
+    for (const field of fields) {
+        const row = document.createElement("fieldset")
+        const value = v => field.key === "tag" ? tr(names[v]) : v || "—"
+        const title = document.createElement("legend")
+        title.textContent = field.time + " · " + tr(labels[field.key])
+        row.append(title)
+        const original = document.createElement("p")
+        original.textContent = tr("Original") + " · " + value(field.original)
+        row.append(original)
+        const mine = document.createElement("p")
+        mine.textContent = tr("Unsaved changes") + " · " + value(field.mine)
+        row.append(mine)
+        if (field.keep == null) {
+            const theirs = document.createElement("p")
+            theirs.textContent = tr("Server copy") + " · " + (field.missing ? tr("Unavailable") : value(field.theirs))
+            const choice = document.createElement("select")
+            choice.required = true
+            choice.setAttribute("aria-label", title.textContent)
+            choice.add(new Option(tr("Conflict"), ""))
+            if (!field.missing) choice.add(new Option(tr("Keep draft"), "mine"))
+            choice.add(new Option(tr(field.missing ? "Discard draft" : "Server copy"), "server"))
+            choice.onchange = () => { field.keep = choice.value ? choice.value === "mine" : undefined }
+            row.append(theirs, choice)
+        }
+        list.append(row)
+    }
+    byId("dismiss").onclick = () => dialog.close()
+    dialog.querySelector("form").onsubmit = event => {
+        event.preventDefault()
+        dialog.close()
+        try {
+            mountRemote(resolve())
+            status(dirty ? "Review before sharing" : "")
+        } catch { status("Unable to save. Your edits are still open. Retry or save a copy.") }
+    }
+    dialog.showModal()
+}
 async function openServer() {
     loading = true
     try {
         const {openRemote} = await import("./server.js")
-        remote = await openRemote(location.search)
-        total = begin_session(remote.text, remote.name, false)
-        refresh()
-        byId("shared").textContent = remote.name
-        byId("shared").hidden = false
+        mountRemote(await openRemote(location.search))
         find.disabled = tags.disabled = download.disabled = false
         publish.hidden = false
         ready(true)
@@ -173,10 +224,11 @@ publish.onclick = async () => {
     try {
         const result = await remote.save()
         if (result === 200) {
-            dirty = false
+            markDirty(false)
             status("Saved to server.")
         } else if (result === 409) {
             status("This session changed. Save a copy of your edits before reloading.")
+            await reviewChanges()
         } else if ([401,403,404].includes(result)) {
             status("No edit access. Save a copy before returning to the server.")
         } else throw Error()
@@ -207,18 +259,17 @@ window.pwq_ready = ok => {
 let editor, editRequest = 0
 window.pwq_editor = async (...args) => {
     if (loading) return status("Loading…")
-    if (saving || (server && !remote)) return
+    if (saving || (server && !remote) || byId("review").open || byId("entry")?.open) return
     const request = ++editRequest
     try {
         const {createEditor} = await import("./editor.js")
         if (request !== editRequest || loading || saving) return
         editor ??= createEditor(tr, names, (...change) => {
-            dirty = remote ? remote.edit(...change) : true
-            publish.disabled = !dirty
+            markDirty(remote ? remote.edit(...change) : true)
             if (remote) status("")
             refresh()
         })
-        editor(...args)
+        editor.open(...args)
     } catch {
         status("Could not load the editor. Check the server and try again.")
     }
@@ -237,7 +288,7 @@ session.onchange = async () => {
     try {
         const text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer())
         total = open_session(text)
-        dirty = false
+        markDirty(false)
         resetFind()
         applied = find.value = tags.value = ""
         unloadAudio()
@@ -293,7 +344,7 @@ download.onclick = async () => {
     a.download = "transcript-copy.jsonl"
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 60000)
-    if (!server) dirty = false
+    if (!server) markDirty(false)
 }
 confidence.onchange = async () => {
     if (confidence.checked && !await withConfidence()) confidence.checked = false
@@ -301,13 +352,13 @@ confidence.onchange = async () => {
 }
 tags.onchange = refresh
 window.addEventListener("keydown", event => {
-    if (event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !find.disabled) {
+    if (event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !byId("review").open && !find.disabled) {
         event.preventDefault()
         find.select()
     }
 })
 window.addEventListener("beforeunload", event => {
-    if (dirty) {
+    if (dirty || editor?.dirty()) {
         event.preventDefault()
         event.returnValue = true
     }
