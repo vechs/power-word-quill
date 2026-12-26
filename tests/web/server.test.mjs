@@ -164,3 +164,40 @@ test("only scores from the original matching segment, revision and upload enter 
         assert.equal(await remote.confidence(),"")
     }
 })
+
+test("mixed score coverage survives an actor-only save while old revisions cannot donate scores",async t=>{
+    globalThis.sessionStorage = {getItem:()=>"test"}
+    t.after(()=>delete globalThis.sessionStorage)
+    let revision=1, calls=0
+    const line={...sample()[0], source:"Discord"}
+    const segment={start_ms:510,end_ms:900,text:"Try again",words:[
+        {text:"Try",confidence:0.2},{text:"again",confidence:null}
+    ]}
+    t.mock.method(globalThis,"fetch",async url=>{
+        const job={id,version:revision,has_speech:true,track:"speaker",upload_id:id}
+        if(url.endsWith("/edit"))return Response.json({version:++revision})
+        if(url.endsWith("/audio"))return Response.json([job])
+        if(url.endsWith("/jobs"))return Response.json([{...job,version:1,id:id.replace(/2/g,"3")},job])
+        if(url.endsWith("/jobs/"+id)){
+            calls++
+            return Response.json({...job,current_audio:true,segments:[segment]})
+        }
+        if(url.includes("/jobs/"))throw Error("Stale job")
+        return Response.json({name:"Trial",version:revision,lines:[line]})
+    })
+    const remote=await openRemote(link)
+    remote.edit(0,"Leo","Pilot","Try again","ic")
+    assert.equal(await remote.save(),200)
+    assert.deepEqual(JSON.parse(await remote.confidence()).words,[
+        {text:"Try",confidence:0.2,corrected:false},{text:"again",confidence:null,corrected:false}
+    ])
+    segment.words[0].confidence=null
+    assert.equal(await remote.confidence(),"")
+    assert.equal(calls,2)
+    remote.edit(0,"Leo","Pilot","Try once","ic")
+    assert.equal(await remote.save(),200)
+    segment.words[0].confidence=0.2
+    segment.words[1].text="once"
+    segment.text="Try once"
+    assert.equal(await remote.confidence(),"")
+})

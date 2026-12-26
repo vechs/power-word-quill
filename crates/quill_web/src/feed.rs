@@ -310,7 +310,8 @@ impl Feed {
             let mut record: Value = serde_json::from_str(original.next()?).ok()?;
             let words = metadata.get_mut("words")?.take();
             for word in words.as_array()? {
-                if !(0.0..=1.0).contains(&word["confidence"].as_f64()?)
+                let score = word.get("confidence")?;
+                if (!score.is_null() && !(0.0..=1.0).contains(&score.as_f64()?))
                     || word.get("corrected").is_some_and(|flag| !flag.is_boolean())
                 {
                     return None;
@@ -479,6 +480,20 @@ mod tests {
         assert!(feed.rows[0].uncertain.is_empty());
         let reopened = Feed::parse(feed.original).expect("edited copy");
         assert!(reopened.rows[0].uncertain.is_empty());
+    }
+
+    #[test]
+    fn unknown_scores_do_not_hide_neighbouring_words_or_count_as_zero() {
+        let mut feed = Feed::begin_snapshot(FIRST).expect("snapshot");
+        let data = concat!(
+            r#"{"seq":1,"words":[{"text":"Élan","confidence":0.3},{"text":"here","confidence":null}]}"#,
+            "\n"
+        );
+        feed.attach_confidence(data).expect("partial scores");
+        assert_eq!(feed.rows[0].uncertain.len(), 1);
+        assert_eq!(feed.rows[0].fields.mean, Some(0.3));
+        let reopened = Feed::parse(feed.original).expect("reopen");
+        assert_eq!(reopened.rows[0].fields.mean, Some(0.3));
     }
 
     #[test]

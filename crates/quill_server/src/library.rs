@@ -213,6 +213,12 @@ fn apply(old: &mut Value, changes: &Value) -> ApiResult<()> {
         if line["foundry"] == true || line["source"] == "Foundry" {
             return Err(DENIED);
         }
+        if c.get("text").is_some_and(|text| text != &line["text"]) {
+            // Scores and word alignments belong to the exact spoken text.
+            let row = line.as_object_mut().ok_or(INVALID)?;
+            row.remove("words");
+            row.remove("confidence");
+        }
         for (k, v) in c.as_object().ok_or(INVALID)? {
             match k.as_str() {
                 "id" => continue,
@@ -374,4 +380,27 @@ async fn mutate(
     crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
     Ok(success(next))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_edits_invalidate_scores_without_losing_audio_or_label_edits() {
+        let id = Uuid::new_v4();
+        let mut session = json!({"lines":[{"id":id,"text":"Ferry","words":[{"text":"Ferry","confidence":0.3}],
+            "confidence":0.3,"recording_offset_ms":250}]});
+        apply(
+            &mut session,
+            &json!([{"id":id,"actor":"Guide","text":"Ferry"}]),
+        )
+        .expect("label edit");
+        assert_eq!(session["lines"][0]["words"][0]["confidence"], 0.3);
+        apply(&mut session, &json!([{"id":id,"text":"Fairy"}])).expect("correction");
+        assert_eq!(
+            session["lines"][0],
+            json!({"id":id,"text":"Fairy","actor":"Guide","recording_offset_ms":250})
+        );
+    }
 }

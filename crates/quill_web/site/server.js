@@ -46,7 +46,13 @@ export function corrections(lines) {
             return {base, operation_id:operation, changes:Array.from(pending.values())}
         },
         commit() {
-            for (const [index, change] of pending) lines[index] = {...lines[index], ...change}
+            for (const [index, change] of pending) {
+                lines[index] = {...lines[index], ...change}
+                if ("text" in change) {
+                    delete lines[index].words
+                    delete lines[index].confidence
+                }
+            }
             pending.clear()
             operation = undefined
         }
@@ -98,7 +104,9 @@ function connection(url, token) {
 
 const score = n => Number.isFinite(n) && n >= 0 && n <= 1
 const aligned = (line, words) => Array.isArray(words) && words.length &&
-    words.every(w => typeof w.text === "string" && w.text.trim() && score(w.confidence)) &&
+    words.some(w => score(w?.confidence)) &&
+    words.every(w => typeof w?.text === "string" && w.text.trim() &&
+        (w.confidence == null || score(w.confidence))) &&
     words.map(w => w.text).join(" ") === line.text.trim().replace(/\s+/gu, " ")
 
 function automatic(line, tracks) {
@@ -136,7 +144,7 @@ export function matchWords(lines, tracks, recording, segments, matches) {
     }
 }
 
-async function timing(request, lines, version, tracks) {
+async function timing(request, lines, version, tracks, original) {
     const matches = new Map()
     lines.forEach((line,index) => {
         if (!event(line) && aligned(line,line.words)) matches.set(index,line.words)
@@ -157,9 +165,10 @@ async function timing(request, lines, version, tracks) {
             }
         }
     }
-    return Array.from(matches).sort(([a],[b])=>a-b).map(([i, words]) =>
+    return Array.from(matches).filter(([i])=>lines[i].text===original[i].text)
+        .sort(([a],[b])=>a-b).map(([i, words]) =>
         JSON.stringify({seq:i+1, words:words.map(({text,confidence,corrected})=>
-            ({text,confidence,corrected:corrected===true}))})+"\n").join("")
+            ({text,confidence:confidence??null,corrected:corrected===true}))})+"\n").join("")
 }
 
 async function snapshot(request) {
@@ -211,7 +220,12 @@ function session(request, {name, lines, version}, review = []) {
             return request.url+path+"?upload_id="+source.upload_id
         },
         async confidence() {
-            return timing(request,display,version,await recordings().catch(()=>[]))
+            const revision = base
+            // The renderer folds sparse words into the initial rows. Never
+            // attach current scores to a superseded copy of a corrected line.
+            const data = await timing(request,lines,revision,await recordings().catch(()=>[]),display)
+            if (revision !== base) throw Error("Session changed")
+            return data
         },
         async review() {
             const latest = await snapshot(request)
