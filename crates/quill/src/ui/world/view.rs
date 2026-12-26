@@ -1045,6 +1045,12 @@ impl Desktop {
                 .whitespace_normal()
                 .child(d.name.clone()),
         );
+        if self.can_import_foundry()
+            && let Some(file) = &self.world.links
+            && file.links.copied.values().any(|uuid| *uuid == d.uuid)
+        {
+            article = article.child(self.private_copies(page, cx));
+        }
         if !page.details.is_empty() {
             article = article.child(rich::details(&page.details));
         } else if d.kind == Kind::Actor {
@@ -1176,6 +1182,105 @@ impl Desktop {
             );
         }
         article
+    }
+
+    fn private_copies(&self, page: &Page, cx: &Context<Self>) -> Div {
+        let uuid = page.doc.uuid.clone();
+        let mut header = row().mt_2().child(
+            button("private-copies", tr("Private copies"))
+                .aria_expanded(page.private_copies.is_some())
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if !app.can_import_foundry()
+                        || app.world.pending.is_some()
+                        || !app.world.page.as_ref().is_some_and(|p| p.doc.uuid == uuid)
+                    {
+                        return;
+                    }
+                    let copies = if app
+                        .world
+                        .page
+                        .as_ref()
+                        .is_some_and(|p| p.private_copies.is_some())
+                    {
+                        None
+                    } else if let Some(file) = &app.world.links {
+                        let ids = file
+                            .links
+                            .copied
+                            .iter()
+                            .filter_map(|(id, source)| (source == &uuid).then_some(*id))
+                            .collect();
+                        app.load_foundry_copies(&ids, cx)
+                    } else {
+                        None
+                    };
+                    if let Some(page) = &mut app.world.page {
+                        page.private_copies = copies;
+                        page.reader.scroll.splice(0..1, 1);
+                    }
+                    cx.notify();
+                })),
+        );
+        let Some(copies) = &page.private_copies else {
+            return header;
+        };
+        if copies.rows.is_empty() {
+            return header.child(label(tr("No saved private copies.")));
+        }
+        const LIMIT: usize = 6;
+        let start = copies.offset;
+        let end = copies.rows.len().min(start + LIMIT);
+        header = header.child(label(format!(
+            "{}–{} / {}",
+            start + 1,
+            end,
+            copies.rows.len()
+        )));
+        for (visible, offset, icon, label) in [
+            (
+                start > 0,
+                start.saturating_sub(LIMIT),
+                "previous.svg",
+                tr("Previous"),
+            ),
+            (end < copies.rows.len(), end, "next.svg", tr("Next")),
+        ] {
+            if visible {
+                let uuid = page.doc.uuid.clone();
+                header = header.child(tool_button(("world-copies", offset), icon, label).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        if let Some(page) = &mut app.world.page
+                            && page.doc.uuid == uuid
+                            && let Some(copies) = &mut page.private_copies
+                            && offset < copies.rows.len()
+                        {
+                            copies.offset = offset;
+                            page.reader.scroll.splice(0..1, 1);
+                            cx.notify();
+                        }
+                    }),
+                ));
+            }
+        }
+        let generation = copies.generation;
+        div()
+            .child(header)
+            .children(copies.rows[start..end].iter().map(|(id, name)| {
+                let id = *id;
+                let uuid = page.doc.uuid.clone();
+                button(SharedString::from(format!("world-copy-{id}")), name.clone())
+                    .mt_1()
+                    .max_w_full()
+                    .truncate()
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if app.can_import_foundry()
+                            && app.world.page.as_ref().is_some_and(|p| p.doc.uuid == uuid)
+                            && app.foundry_copy_source(id) == Some(uuid.as_str())
+                        {
+                            app.visit_foundry_copy(id, generation, cx);
+                        }
+                    }))
+            }))
     }
 
     fn world_related(&self, catalog: &Catalog, page: &Page, cx: &Context<Self>) -> Div {

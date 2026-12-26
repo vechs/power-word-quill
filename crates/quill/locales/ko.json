@@ -1674,6 +1674,8 @@
   "Rerolled": "다시 굴림",
   "World item": "월드 아이템",
   "Inventory": "소지품",
+  "Private copies": "비공개 사본",
+  "No saved private copies.": "저장된 비공개 사본이 없습니다.",
   "Record item": "아이템 기록",
   "Keep a private item record with the current carrier and quantity when available.": "현재 소지자와 수량을 알 수 있으면 해당 정보와 함께 아이템을 비공개로 기록합니다.",
   "Carried by": "소지자",

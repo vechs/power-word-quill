@@ -1674,6 +1674,8 @@
   "Rerolled": "Repetido",
   "World item": "Objeto del mundo",
   "Inventory": "Inventario",
+  "Private copies": "Copias privadas",
+  "No saved private copies.": "No hay copias privadas guardadas.",
   "Record item": "Registrar objeto",
   "Keep a private item record with the current carrier and quantity when available.": "Guarda una ficha privada del objeto con su portador actual y la cantidad, si se conocen.",
   "Carried by": "Lo lleva",

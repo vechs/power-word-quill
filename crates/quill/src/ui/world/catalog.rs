@@ -172,6 +172,8 @@ pub(super) struct Page {
     pub pins: Vec<Pin>,
     #[serde(skip)]
     pub backlink_offset: usize,
+    #[serde(skip)]
+    pub private_copies: Option<library::Copies>,
     #[serde(default)]
     pub pages: Vec<usize>,
     pub map: Option<String>,

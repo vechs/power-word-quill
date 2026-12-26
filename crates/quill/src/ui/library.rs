@@ -9,6 +9,8 @@ pub(super) use curation::KnowledgeBatch;
 pub(super) use view::choice;
 mod claims;
 mod files;
+mod foundry_copies;
+pub(super) use foundry_copies::Copies;
 mod gallery;
 mod handouts;
 pub(super) use handouts::FoundrySource;

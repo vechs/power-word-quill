@@ -85,6 +85,8 @@ To bring over pins, first copy and save the corresponding journal pages in Noteb
 
 For an item observation, journal copy or map copy, select its **↗ Foundry VTT** source in Notebook or Knowledge to reopen the live original. The link works while connected as the same active GM in the same world with the same registration. A scene opens at its currently allowed starting level. If the original becomes unavailable, the source stays as a plain label. Publishing a copy creates a separate managed handout and leaves the original untouched.
 
+To go the other way, open the original in the live GM library and select **Private copies**. This lists saved copies on this device, newest first. Select a title to inspect the private note and its references. The list starts closed. No note titles or reference counts are sent to Foundry. Unsaved drafts, deleted copies and server copies do not appear.
+
 ## Publish a handout
 
 1. Connect as the active full GM. Open the saved note in **Notebook** and choose its Foundry publishing action.

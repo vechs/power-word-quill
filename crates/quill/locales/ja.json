@@ -1674,6 +1674,8 @@
   "Rerolled": "振り直し",
   "World item": "ワールドアイテム",
   "Inventory": "所持品",
+  "Private copies": "非公開のコピー",
+  "No saved private copies.": "保存済みの非公開コピーはありません。",
   "Record item": "アイテムを記録",
   "Keep a private item record with the current carrier and quantity when available.": "現在の所持者や数量が分かる場合は、その情報を含めてアイテムを非公開で記録します。",
   "Carried by": "所持者",

@@ -188,6 +188,23 @@ impl Desktop {
         }
     }
 
+    pub(in crate::ui) fn visit_foundry_copy(
+        &mut self,
+        id: Uuid,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(campaign) = self.active
+            && self.materials.campaign == Some(campaign)
+            && self.materials.book.generation() == generation
+            && let Some(anchor) = private_anchor(&self.materials.book.items, id)
+            && self.follow_link(Link { campaign, anchor }, cx)
+        {
+            return;
+        }
+        self.inform(tr("Source unavailable"), cx);
+    }
+
     pub(in crate::ui) fn reference_linkable(&self, citation: &Citation) -> bool {
         self.active.is_some() && reference_anchor(&self.references, citation).is_some()
     }

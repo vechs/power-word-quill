@@ -1674,6 +1674,8 @@
   "Rerolled": "重掷",
   "World item": "世界物品",
   "Inventory": "物品栏",
+  "Private copies": "私人副本",
+  "No saved private copies.": "没有已保存的私人副本。",
   "Record item": "记录物品",
   "Keep a private item record with the current carrier and quantity when available.": "保存物品的私人记录，并尽可能附上当前携带者和数量。",
   "Carried by": "持有者",
