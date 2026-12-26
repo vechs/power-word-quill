@@ -134,8 +134,15 @@ impl Record {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Hit {
+    request: Uuid,
+    index: usize,
+}
+
 #[derive(Default)]
 struct Results {
+    request: Uuid,
     hits: Vec<Record>,
     counts: BTreeMap<&'static str, usize>,
     limited: BTreeSet<&'static str>,
@@ -143,6 +150,51 @@ struct Results {
 }
 
 impl Results {
+    fn key(&self, index: usize) -> Hit {
+        Hit {
+            request: self.request,
+            index,
+        }
+    }
+
+    fn selected(&self, hit: Hit, workspace: Option<&str>) -> Option<&Record> {
+        if self.request != hit.request {
+            return None;
+        }
+        self.hits
+            .get(hit.index)
+            .filter(|r| workspace.is_none_or(|w| w == r.workspace))
+    }
+
+    // Keep the original result identity separate from its current scroll
+    // position. Revocation and narrowing both remove rows from the display.
+    fn step(
+        &self,
+        cursor: Option<Hit>,
+        down: bool,
+        workspace: Option<&str>,
+        allowed: impl Fn(&Record) -> bool,
+    ) -> Option<(Hit, usize)> {
+        let visible: Vec<_> = self
+            .hits
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| workspace.is_none_or(|w| w == r.workspace) && allowed(r))
+            .map(|(index, _)| self.key(index))
+            .collect();
+        let count = visible.len();
+        if count == 0 {
+            return None;
+        }
+        let position = visible.iter().position(|&key| Some(key) == cursor);
+        let next = if down {
+            position.map_or(0, |i| (i + 1) % count)
+        } else {
+            (position.unwrap_or(0) + count - 1) % count
+        };
+        Some((visible[next], next))
+    }
+
     fn add(&mut self, query: &Query, mut record: Record) {
         let count = self.counts.entry(record.workspace).or_default();
         if *count >= LIMIT {
@@ -194,6 +246,8 @@ pub(in crate::ui) struct CampaignSearch {
     open: bool,
     field: Field,
     applied: String,
+    typed: String,
+    cursor: Option<Hit>,
     saved: Vec<String>,
     show_saved: bool,
     scroll: gpui::ScrollHandle,
@@ -279,6 +333,7 @@ impl Desktop {
             self.inform(tr("Source unavailable"), cx);
             return;
         }
+        let typed = raw.to_owned();
         let server = self.search_target();
         let records = self.campaign_records(campaign, server.is_some());
         let refs = self.references.clone();
@@ -305,6 +360,8 @@ impl Desktop {
         };
         state.request = Some(request);
         state.applied.clone_from(&expression);
+        state.typed = typed;
+        state.cursor = None;
         state.generation = self.materials.book.generation();
         state.server = server;
         state.workspace = None;
@@ -312,7 +369,10 @@ impl Desktop {
         state.results = Results::default();
         state.scroll = gpui::ScrollHandle::new();
         let job = self.runtime.spawn_blocking(move || {
-            let mut results = Results::default();
+            let mut results = Results {
+                request,
+                ..Default::default()
+            };
             for record in records {
                 if query.matches_document(
                     record.workspace,
@@ -460,21 +520,25 @@ impl Desktop {
         }
     }
 
-    fn open_result(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let selected = self
+    fn result_source(&self, hit: Hit) -> Option<Source> {
+        let s = self
             .campaign_search
             .as_ref()
-            .and_then(|s| {
-                s.results
-                    .hits
-                    .get(index)
-                    .filter(|hit| self.visible_result(s, hit))
-            })
-            .map(|hit| hit.source.clone());
+            .filter(|s| s.open && s.request.is_none())?;
+        let record = s.results.selected(hit, s.workspace)?;
+        self.visible_result(s, record)
+            .then(|| record.source.clone())
+    }
+
+    fn open_result(&mut self, hit: Hit, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self.result_source(hit);
         let Some(target) = selected else {
             self.inform(tr("Source unavailable"), cx);
             return;
         };
+        if let Some(state) = &mut self.campaign_search {
+            state.cursor = Some(hit);
+        }
         match target {
             Source::Line { id, session, .. } => {
                 if self.line(id).is_none_or(|line| line.session != session) {
@@ -530,6 +594,46 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn result_cursor_preserves_identity_across_narrowing_revocation_and_requery() {
+        let mut rows = Results {
+            request: Uuid::new_v4(),
+            ..Default::default()
+        };
+        for (title, kind) in [
+            ("One", Kind::Note),
+            ("Two", Kind::Knowledge),
+            ("Three", Kind::Knowledge),
+        ] {
+            rows.add(
+                &Query::default(),
+                Record::material(&Material::new(kind, title.into(), "Text".into())),
+            );
+        }
+        let first = rows.key(0);
+        let middle = rows.key(1);
+        let last = rows.key(2);
+        assert_eq!(rows.step(None, true, None, |_| true), Some((first, 0)));
+        assert_eq!(rows.step(None, false, None, |_| true), Some((last, 2)));
+        assert_eq!(
+            rows.step(Some(last), true, Some("knowledge"), |_| true),
+            Some((middle, 0))
+        );
+        assert_eq!(
+            rows.step(Some(middle), false, Some("knowledge"), |_| true),
+            Some((last, 1))
+        );
+        assert_eq!(
+            rows.step(Some(first), true, None, |r| r.title != "Two"),
+            Some((last, 1))
+        );
+        assert_eq!(rows.step(Some(middle), true, None, |_| false), None);
+        assert!(rows.selected(first, Some("knowledge")).is_none());
+        assert!(rows.selected(middle, Some("knowledge")).is_some());
+        rows.request = Uuid::new_v4();
+        assert!(rows.selected(first, None).is_none());
+    }
 
     #[test]
     fn concept_preview_starts_near_the_actual_unicode_passage() {

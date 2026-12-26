@@ -24,7 +24,7 @@ Plain text finds a case-insensitive substring in dialogue, names, Foundry events
 
 ## Search across the campaign
 
-On desktop, choose the magnifying glass beside the workspace tabs. Enter a query and choose **Find** or press **Enter**. This searches all sessions in the current campaign alongside private notes, Knowledge entries, active reference sections, visible discussions and loaded Foundry documents. Use **Saved searches** or **Save current search** to reuse queries in this campaign.
+On desktop, choose the magnifying glass beside the workspace tabs. Press **Command+K** on macOS or **Ctrl+K** on Linux and Windows to open the same search. Enter a query and choose **Find** or press **Enter**. This searches all sessions in the current campaign alongside private notes, Knowledge entries, active reference sections, visible discussions and loaded Foundry documents. Use **Saved searches** or **Save current search** to reuse queries in this campaign.
 
 | Example | Scope |
 | --- | --- |
@@ -36,7 +36,7 @@ On desktop, choose the magnifying glass beside the workspace tabs. Enter a query
 
 `title:` matches part of a document or section title. `topic:` matches a complete tag or Knowledge collection. Transcript-specific fields such as `speaker:` only match transcript entries. The regular transcript Find bar still displays transcript results only.
 
-When results span several workspaces, choose a workspace above the results to narrow the list without rerunning the search. Choose **All** to restore the full list. Counts reflect results you can still open. Long previews start near a matching word or phrase. Select a result to open its source. For comments, the matching discussion page opens with the comment marked. The arrow beside the workspace tabs returns to the results at the previous scroll position. **Close** or **Escape** dismisses the search. Run it again to refresh after edits. Refine broad searches to see beyond the first 50 matches per workspace.
+When results span several workspaces, choose a workspace above the results to narrow the list without rerunning the search. Choose **All** to restore the full list. Counts reflect results you can still open. Long previews start near a matching word or phrase. Select a result to open its source. With the search field focused, use **↑** and **↓** to move through visible results and press **Enter** to open the selected source. Changing the query makes **Enter** run a fresh search. Use **Find** to refresh an unchanged query. For comments, the matching discussion page opens with the comment marked. The arrow beside the workspace tabs returns to the results at the previous scroll position. **Close** or **Escape** dismisses the search. Run it again to refresh after edits. Refine broad searches to see beyond the first 50 matches per workspace.
 
 Search reads saved private materials and currently authorised copies in memory. It excludes drafts, secret blocks, private profile fields, attachments, binned passages and archived reference editions. Assistant and MCP grants are independent of your own search. Local comments are available while disconnected. For shared content, open the relevant Notebook or Knowledge workspace to refresh access first. Search includes the currently loaded server discussion page. For Foundry it uses the loaded directory titles, including the currently open compendium index, and the open document’s ordinary text. Opening a result uses the normal permission checks. Search itself does not fetch remote content or send the query to any service.
 

@@ -174,18 +174,8 @@ impl Desktop {
         }
     }
 
-    pub(super) fn copy_result_link(&mut self, index: usize, cx: &mut Context<Self>) {
-        let source = self
-            .campaign_search
-            .as_ref()
-            .and_then(|s| {
-                s.results
-                    .hits
-                    .get(index)
-                    .filter(|hit| self.visible_result(s, hit))
-            })
-            .map(|hit| hit.source.clone());
-        match source {
+    pub(super) fn copy_result_link(&mut self, hit: Hit, cx: &mut Context<Self>) {
+        match self.result_source(hit) {
             Some(Source::Line { session, id, .. }) => {
                 self.copy_anchor(Anchor::Entry(session, id), cx)
             }

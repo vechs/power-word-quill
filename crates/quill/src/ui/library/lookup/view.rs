@@ -73,6 +73,8 @@ impl Desktop {
                     saved: Vec::new(),
                     show_saved: false,
                     applied: String::new(),
+                    typed: String::new(),
+                    cursor: None,
                     generation: 0,
                     server: None,
                     workspace: None,
@@ -100,13 +102,38 @@ impl Desktop {
         }
         match event.keystroke.key.as_str() {
             "escape" => self.toggle_campaign_search(window, cx),
-            "enter"
-                if self
+            "up" | "down" | "enter" => {
+                let Some(state) = self
                     .campaign_search
                     .as_ref()
-                    .is_some_and(|s| s.field.focus_handle(cx).is_focused(window)) =>
-            {
-                self.run_campaign_search(cx)
+                    .filter(|s| s.field.focus_handle(cx).is_focused(window))
+                else {
+                    return false;
+                };
+                let current = state.request.is_none()
+                    && !state.show_saved
+                    && state.field.read(cx).as_str().trim() == state.typed;
+                if event.keystroke.key == "enter" {
+                    if current && let Some(hit) = state.cursor {
+                        self.open_result(hit, window, cx);
+                    } else {
+                        self.run_campaign_search(cx);
+                    }
+                } else if current
+                    && let Some((hit, position)) = state.results.step(
+                        state.cursor,
+                        event.keystroke.key == "down",
+                        state.workspace,
+                        |record| self.visible_result(state, record),
+                    )
+                    && let Some(state) = &mut self.campaign_search
+                {
+                    state.cursor = Some(hit);
+                    state.scroll.scroll_to_item(position);
+                    cx.notify();
+                } else {
+                    return false;
+                }
             }
             _ => return false,
         }
@@ -247,6 +274,7 @@ impl Desktop {
                                 && state.workspace != workspace
                             {
                                 state.workspace = workspace;
+                                state.cursor = None;
                                 state.scroll = gpui::ScrollHandle::new();
                                 cx.notify();
                             }
@@ -268,6 +296,9 @@ impl Desktop {
                 button("campaign-save-query", save)
                     .on_click(cx.listener(|app, _, _, cx| app.save_campaign_query(cx))),
             );
+        let cursor = s
+            .cursor
+            .filter(|_| !s.show_saved && s.field.read(cx).as_str().trim() == s.typed);
         view.child(summary)
             .when(limited, |d| {
                 d.child(label(tr(
@@ -288,6 +319,8 @@ impl Desktop {
                         d.child(label(tr("No matching materials.")))
                     })
                     .children(visible.into_iter().map(|(i, record)| {
+                        let hit = s.results.key(i);
+                        let selected = cursor == Some(hit);
                         let shared =
                             matches!(record.source, Source::Material { key: (true, _), .. });
                         let badge = if shared {
@@ -310,6 +343,8 @@ impl Desktop {
                                 }
                         ) || matches!(&record.source, Source::Reference(citation) if self.reference_linkable(citation));
                         let result = menu_item(("campaign-hit", i), badge)
+                            .aria_toggled(selected.into())
+                            .when(selected, |d| d.bg(color(SELECTED)).border_l_2().border_color(color(ACCENT)))
                             .py_2()
                             .text_color(color(ACCENT))
                             .child(
@@ -333,7 +368,7 @@ impl Desktop {
                                 .line_clamp(2),
                             )
                             .on_click(cx.listener(move |app, _, window, cx| {
-                                app.open_result(i, window, cx)
+                                app.open_result(hit, window, cx)
                             }));
                         row()
                             .flex_nowrap()
@@ -342,7 +377,7 @@ impl Desktop {
                                 d.child(
                                     tool_button(("hit-link", i), "link.svg", tr("Copy link"))
                                         .on_click(cx.listener(move |app, _, _, cx| {
-                                            app.copy_result_link(i, cx)
+                                            app.copy_result_link(hit, cx)
                                         })),
                                 )
                             })
