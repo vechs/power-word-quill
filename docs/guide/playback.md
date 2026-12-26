@@ -29,7 +29,14 @@ The selector affects listening only. Rewhisper automatically uses a unique, avai
 
 ## Recover after an interruption
 
-**Long sessions and recovery.** The recorder checkpoints five-minute segments on one continuous timeline. Stop joins them into one file per source, verifies the files and removes the segments. After an interruption, reopen the campaign to recover saved audio in the background. A few seconds of buffered audio and pending Whisper work can be lost. Recovery leaves the transcript intact and never resumes capture automatically. If recovery fails, keep the session folder intact, check free space and reopen the campaign to retry.
+**Long sessions and recovery.** The recorder checkpoints five-minute segments on one continuous timeline. Stop joins them into one file per source, verifies the files and removes the segments. After an interruption, reopen the campaign to recover saved audio in the background. A few seconds of buffered audio, unfinished phrases and pending Live transcription can be lost. Recovery leaves the transcript intact and never resumes capture automatically. If recovery fails, keep the session folder intact, check free space and reopen the campaign to retry.
+
+Once audio recovery finishes, open **Transcript actions (…)** in the campaign. Two actions are available while recording and other transcription jobs are stopped.
+
+- **Resume Deferred transcription** processes saved phrases in unlocked original sessions with available recordings. It uses the current local Whisper settings and the speaker evidence, GM actor and pause timing saved with each phrase. Already published lines keep their edits. Failed decodes can be retried. This action can append speech to the live JSONL feed.
+- **Restore Rewhisper suggestions** brings completed drafts back for review. An accepted, rejected or dismissed suggestion is removed. Restore skips locked sessions and suggestions whose source entries have changed. It never accepts a suggestion for you. Start another Rewhisper pass for entries that had not yet been processed.
+
+The session package holds private audio packets in `deferred/` until each phrase is transcribed or identified as blank. Private Rewhisper drafts live in `rewhisper-drafts/`. Both take local space and stay outside ZIP exports. Keep enough space for the recording and pending work.
 
 Allow about **230 MB per hour** for both sources or **115 MB per hour** for microphone only (16 kHz, 16-bit). Joining needs temporary space for another copy. For 12 hours of Discord audio, plan for at least **5.6 GB** free before starting, plus room for other work. The finished tracks occupy about **2.8 GB**. Low-space warnings estimate remaining recording time including finalization. If Whisper falls behind, queued phrases can temporarily use additional disk space and stopping can take longer while they finish.
 

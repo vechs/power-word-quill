@@ -105,6 +105,11 @@ impl Desktop {
                 .is_none_or(|name| available(self.cast.as_ref(), session, name))
         {
             gm.set(actor, Instant::now());
+            if live.mode == store::TranscriptionMode::Deferred
+                && let Ok(mut roles) = live.roles.lock()
+            {
+                roles.clone_from(&gm.changes);
+            }
         }
     }
 
@@ -116,6 +121,11 @@ impl Desktop {
             && !available(self.cast.as_ref(), live.id, actor)
         {
             gm.set(None, Instant::now());
+            if live.mode == store::TranscriptionMode::Deferred
+                && let Ok(mut roles) = live.roles.lock()
+            {
+                roles.clone_from(&gm.changes);
+            }
         }
     }
 

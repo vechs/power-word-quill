@@ -12,7 +12,7 @@ Set **Settings → Audio → Whisper → Transcription** and save before recordi
 | Deferred | Speech and speaker information queue locally. Whisper stays unloaded. | Recording finishes first, then Whisper processes the queue. Keep the app open until it finishes. |
 | Hybrid | You get the live transcript and can edit it. | After a successful stop, [batch Rewhisper](review.md#review-a-batch) proposes changes for approval. |
 
-All three use the bundled English model by default. Deferred can help if games and voice chat already occupy the GPU. The temporary speech queue needs extra disk space. An interruption can lose pending transcription work even when the [recorded tracks are recoverable](playback.md#recover-after-an-interruption). Times in the transcript and JSONL refer to when people spoke, including in Deferred mode.
+All three use the bundled English model by default. Deferred can help if games and voice chat already occupy the GPU. The speech queue needs extra disk space. After an interruption, [recover the recording and resume saved Deferred phrases](playback.md#recover-after-an-interruption). Times in the transcript and JSONL refer to when people spoke, including in Deferred mode.
 
 ## How phrases are detected
 

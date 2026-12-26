@@ -1,4 +1,5 @@
 mod backlog;
+pub(crate) mod deferred;
 pub(crate) mod import;
 pub(crate) mod sound_check;
 mod space;
@@ -60,6 +61,8 @@ impl Activity {
 
 #[derive(Clone)]
 pub struct Plan {
+    pub campaign: Option<quill_core::campaigns::Campaign>,
+    pub roles: deferred::Roles,
     pub id: Uuid,
     pub library: Library,
     pub settings: Settings,
@@ -1174,7 +1177,7 @@ fn phrase_line(
 fn decoder(
     plan: &Plan,
     events: &UnboundedSender<Event>,
-    deferred: Option<usize>,
+    deferred: Option<Vec<deferred::Key>>,
 ) -> StorageResult<Decoder> {
     use quill_core::whisper::Whisper;
     let model = std::ffi::CString::new(plan.settings.model.as_os_str().as_encoded_bytes())?;
@@ -1182,6 +1185,7 @@ fn decoder(
     let (tx, rx) = mpsc::sync_channel::<DecodeJob>(16);
     let (ready_tx, ready_rx) = mpsc::sync_channel(0);
     let events = events.clone();
+    let library = plan.library.clone();
     let session = plan.id;
     let processing = plan.settings.processing;
     let vault = plan.vault.clone();
@@ -1207,8 +1211,8 @@ fn decoder(
         )));
         let _ = ready_tx.send(true);
         for (index, (source, mut packet, started, paused)) in rx.into_iter().enumerate() {
-            if let Some(total) = deferred {
-                let _ = events.send(Event::Deferred(index + 1, total));
+            if let Some(keys) = &deferred {
+                let _ = events.send(Event::Deferred(index + 1, keys.len()));
             }
             let skipped = |reason: &str| {
                 let _ = events.send(Event::Incident(Incident::new(
@@ -1228,11 +1232,20 @@ fn decoder(
                 || matches!(text.as_str(), "[BLANK_AUDIO]" | "(silence)")
             {
                 skipped("Possible speech without text");
+                if let Some(keys) = &deferred
+                    && let Err(error) = deferred::acknowledge(&library, session, keys[index].id)
+                {
+                    let _ = events.send(Event::Warning(error.to_string()));
+                }
                 continue;
             }
             let voiced_at = packet.metadata.voiced_at;
-            let (line, winner) =
+            let (mut line, winner) =
                 phrase_line(session, started, paused, &source, packet, text, words);
+            if let Some(keys) = &deferred {
+                line.id = keys[index].id;
+                line.actor.clone_from(&keys[index].actor);
+            }
             let _ = events.send(Event::Text {
                 line: Box::new(line),
                 dominant: winner,
@@ -1248,7 +1261,11 @@ fn decoder(
 }
 
 #[cfg(not(feature = "live-whisper"))]
-fn decoder(_: &Plan, _: &UnboundedSender<Event>, _: Option<usize>) -> StorageResult<Decoder> {
+fn decoder(
+    _: &Plan,
+    _: &UnboundedSender<Event>,
+    _: Option<Vec<deferred::Key>>,
+) -> StorageResult<Decoder> {
     Err(io::Error::other(crate::i18n::tr(
         "Build the desktop with the live-whisper feature to transcribe.",
     ))
@@ -1365,10 +1382,11 @@ fn record(
     let mut backlog = backlog::Backlog::default();
     let mut disk_check = Instant::now();
     let mut warning = 31;
-    let send = |backlog: &mut backlog::Backlog,
-                source: Source,
-                packet: Option<SpeechPacket>,
-                paused: f64| {
+    let mut queued = Vec::new();
+    let mut send = |backlog: &mut backlog::Backlog,
+                    source: Source,
+                    packet: Option<SpeechPacket>,
+                    paused: f64| {
         if let Some(mut packet) = packet {
             if spatial {
                 // A short directional transient cannot name an otherwise unknown phrase.
@@ -1386,6 +1404,20 @@ fn record(
             }
             if spatial && packet.metadata.speaker_counts.is_empty() {
                 packet.metadata.speaker = "Microphone".into();
+            }
+            if deferred {
+                let at = packet.metadata.time - paused;
+                match deferred::save(plan, queued.len(), (source, packet, captured_at, paused)) {
+                    Ok(key) => queued.push(key),
+                    Err(error) => {
+                        let _ = events.send(Event::Incident(Incident::new(
+                            at,
+                            "Deferred checkpoint failed",
+                        )));
+                        let _ = events.send(Event::Warning(error.to_string()));
+                    }
+                }
+                return;
             }
             backlog.submit(
                 worker.as_ref().map(|(tx, _)| tx),
@@ -1723,19 +1755,17 @@ fn record(
         send(&mut backlog, source, packet, paused);
     }
     let audio_saved = recorder.finish();
-    let (speech, decoder) = if let Some(worker) = worker {
-        worker
+    if let Some((speech, decoder)) = worker {
+        let drained = backlog.drain(&speech, true);
+        drop(speech);
+        let decoded = decoder.join();
+        audio_saved?;
+        drained?;
+        decoded.map_err(|_| io::Error::other("Whisper worker stopped unexpectedly"))?;
     } else {
-        let total = backlog.len();
-        let _ = events.send(Event::Deferred(0, total));
-        decoder(plan, events, Some(total))?
-    };
-    let drained = backlog.drain(&speech, true);
-    drop(speech);
-    let decoded = decoder.join();
-    audio_saved?;
-    drained?;
-    decoded.map_err(|_| io::Error::other("Whisper worker stopped unexpectedly"))?;
+        audio_saved?;
+        deferred::decode(plan, events, &queued, captured_at)?;
+    }
     if let Some(error) = fatal {
         return Err(error.into());
     }
@@ -2037,6 +2067,8 @@ mod tests {
         // Use the real worker on the same gated packets after capture. Only
         // the method of delivery changes, never the start of the session.
         let plan = Plan {
+            roles: Default::default(),
+            campaign: None,
             id: Uuid::new_v4(),
             settings: Settings {
                 model: PathBuf::from(std::env::var("PWQ_FIXTURE_MODEL")?),
@@ -2065,7 +2097,18 @@ mod tests {
             );
         }
         assert!(rx.try_recv().is_err());
-        let (tx, worker) = decoder(&plan, &events, Some(pending.len()))?;
+        let (tx, worker) = decoder(
+            &plan,
+            &events,
+            Some(
+                (0..pending.len())
+                    .map(|_| deferred::Key {
+                        id: Uuid::new_v4(),
+                        actor: None,
+                    })
+                    .collect(),
+            ),
+        )?;
         pending.drain(&tx, true)?;
         drop(tx);
         worker.join().expect("deferred worker");

@@ -1,4 +1,4 @@
-//! Local, opt-in second passes. Workers only read the archive. The UI owns
+//! Local, opt-in second passes. Workers checkpoint private drafts. The UI owns
 //! proposals, checks the current revision and publishes only accepted changes.
 use super::*;
 use quill_core::{rewhisper::Review, timing::Word};
@@ -53,6 +53,7 @@ impl Scope {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 enum Change {
     Text(Vec<Word>),
     Gap {
@@ -63,6 +64,7 @@ enum Change {
     },
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Proposal {
     before: Line,
     draft: EntryContent,
@@ -70,6 +72,40 @@ struct Proposal {
 }
 
 impl Proposal {
+    fn path(&self, folder: &std::path::Path) -> StorageResult<PathBuf> {
+        let package = archive::package(folder, self.before.session);
+        let drafts = package.join("rewhisper-drafts");
+        let (id, gap) = self.key();
+        let path = drafts.join(format!("{id}-{gap}.json"));
+        if package.is_symlink() || !package.is_dir() || drafts.is_symlink() || path.is_symlink() {
+            return Err(io::Error::other(tr("Entry changed while Rewhisper was running.")).into());
+        }
+        Ok(path)
+    }
+
+    fn checkpoint(&self, folder: &std::path::Path, replace: bool) -> StorageResult<()> {
+        let _edit = archive::session_edit(folder, self.before.session)?;
+        let path = self.path(folder)?;
+        if !replace
+            && let Some(saved) = store::read::<Proposal>(&path)?
+            && self.key() == saved.key()
+            && saved.unchanged(&self.before)
+        {
+            return Ok(());
+        }
+        store::write(&path, self)?;
+        Ok(())
+    }
+
+    fn remove(&self, folder: &std::path::Path) -> StorageResult<()> {
+        let _edit = archive::session_edit(folder, self.before.session)?;
+        let path = self.path(folder)?;
+        if path.try_exists()? {
+            std::fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+
     fn replacement(line: &Line, text: String, words: Vec<quill_core::timing::Word>) -> Self {
         Self {
             before: line.clone(),
@@ -185,7 +221,66 @@ pub(super) struct Batch {
     proposals: VecDeque<Proposal>,
 }
 
+fn restore(library: &Library) -> StorageResult<VecDeque<Proposal>> {
+    let mut drafts = VecDeque::new();
+    for package in archive::list_packages(&library.folder)? {
+        let folder = package.join("rewhisper-drafts");
+        if package.is_symlink() || folder.is_symlink() || !folder.is_dir() {
+            continue;
+        }
+        let Some(session) = package
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.parse().ok())
+        else {
+            continue;
+        };
+        if archive::package(&library.folder, session) != package
+            || archive::session_locked(&library.folder, session)?
+        {
+            continue;
+        }
+        let data = library.load_session_view(session)?;
+        for entry in std::fs::read_dir(&folder)? {
+            let path = entry?.path();
+            if path.is_symlink()
+                || !path.is_file()
+                || path.extension().is_none_or(|ext| ext != "json")
+            {
+                continue;
+            }
+            if let Some(proposal) = store::read::<Proposal>(&path)?
+                && proposal.before.session == session
+                && proposal.path(&library.folder)? == path
+                && proposal.matches_archive(&data)
+            {
+                drafts.push_back(proposal);
+            }
+        }
+    }
+    drafts.make_contiguous().sort_by(|a, b| {
+        a.before
+            .time
+            .total_cmp(&b.before.time)
+            .then_with(|| b.key().cmp(&a.key()))
+    });
+    Ok(drafts)
+}
+
 impl Batch {
+    fn discard(&mut self, all: bool) -> StorageResult<()> {
+        while let Some(proposal) = self.proposals.front() {
+            if let Some(folder) = &self.folder {
+                proposal.remove(folder)?;
+            }
+            self.proposals.pop_front();
+            if !all {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn current_words(&self, id: Uuid, gap: bool) -> Option<(&str, &[Word])> {
         let proposal = self.proposals.front().filter(|p| p.key() == (id, gap))?;
         Some((&proposal.draft.text, proposal.words()))
@@ -204,7 +299,13 @@ impl Batch {
         let words = match &mut proposal.change {
             Change::Text(words) | Change::Gap { words, .. } => words,
         };
-        quill_core::timing::replace_word(&mut proposal.draft.text, words, index, alternative)
+        if !quill_core::timing::replace_word(&mut proposal.draft.text, words, index, alternative) {
+            return false;
+        }
+        if let Some(folder) = &self.folder {
+            return proposal.checkpoint(folder, true).is_ok();
+        }
+        true
     }
 
     fn revise(&mut self, key: (Uuid, bool), draft: EntryContent) -> StorageResult<()> {
@@ -218,6 +319,9 @@ impl Batch {
             proposal.words_mut().clear();
         }
         proposal.draft = draft;
+        if let Some(folder) = &self.folder {
+            proposal.checkpoint(folder, true)?;
+        }
         Ok(())
     }
 
@@ -405,6 +509,7 @@ fn process(
             seconds_to_next: item.seconds_to_next,
             context,
         };
+        let previous = proposals.len();
         match decode(&clip, item.review_gap) {
             Ok(result) => {
                 if let Some(gap) = result.gap
@@ -420,6 +525,11 @@ fn process(
                 }
             }
             Err(_) => failed += 1,
+        }
+        if !cancel.load(Ordering::Relaxed) {
+            for proposal in proposals.range(previous..) {
+                proposal.checkpoint(&library.folder, false)?;
+            }
         }
         if progress
             .send(Progress {
@@ -451,6 +561,53 @@ fn run(
 }
 
 impl Desktop {
+    fn discard_proposals(&mut self, all: bool, cx: &mut Context<Self>) {
+        let result = self.batch.discard(all);
+        self.result(result, cx);
+    }
+    pub(super) fn restore_proposals(&mut self, cx: &Context<Self>) {
+        let Some(library) = self.library() else {
+            return;
+        };
+        let folder = library.folder.clone();
+        let active = self.active;
+        let token = Uuid::new_v4();
+        self.rewhispering = Some(token);
+        self.menu = None;
+        let job = self
+            .runtime
+            .spawn_blocking(move || restore(&library).map_err(|e| e.to_string()));
+        cx.spawn(async move |this, cx| {
+            let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |view, cx| {
+                if view.rewhispering != Some(token) {
+                    return;
+                }
+                view.rewhispering = None;
+                cx.notify();
+                if view.active != active || view.library().is_none_or(|l| l.folder != folder) {
+                    return;
+                }
+                match result {
+                    Ok(proposals) => {
+                        view.batch.folder = Some(folder);
+                        let mut seen: BTreeSet<_> =
+                            view.batch.proposals.iter().map(Proposal::key).collect();
+                        let previous = view.batch.proposals.len();
+                        view.batch
+                            .proposals
+                            .extend(proposals.into_iter().filter(|p| seen.insert(p.key())));
+                        if view.batch.proposals.len() == previous {
+                            view.inform(tr("No pending work found."), cx);
+                        }
+                    }
+                    Err(error) => view.error = Some(error),
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn mode_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
         use TranscriptionMode::{Deferred, Hybrid, Live};
         let detail = match draft.transcription_mode {
@@ -640,7 +797,7 @@ impl Desktop {
                     && proposal.matches_archive(&data)
             });
         if !self.result(fresh, cx)? {
-            self.batch.proposals.pop_front();
+            self.discard_proposals(false, cx);
             self.dialog = None;
             self.error = Some(tr("Entry changed while Rewhisper was running.").into());
             return None;
@@ -666,7 +823,7 @@ impl Desktop {
             Vec::new()
         };
         if self.add_manual_entry(id, Some((proposal.playback_offset(), draft, words)), cx) {
-            self.batch.proposals.pop_front();
+            self.discard_proposals(false, cx);
             self.dialog = None;
             self.menu = None;
             self.error = None;
@@ -697,7 +854,7 @@ impl Desktop {
         let session = proposal.before.session;
         let saved = library.correct(&proposal.before, proposal.replacement_patch());
         if self.result(saved, cx).is_some() {
-            self.batch.proposals.pop_front();
+            self.discard_proposals(false, cx);
             self.refresh_sessions([session], cx);
         }
     }
@@ -778,7 +935,7 @@ impl Desktop {
                         .child(
                             button("reject-rewhisper", tr("✗ Reject")).on_click(cx.listener(
                                 |v, _, _, cx| {
-                                    v.batch.proposals.pop_front();
+                                    v.discard_proposals(false, cx);
                                     cx.notify();
                                 },
                             )),
@@ -790,7 +947,7 @@ impl Desktop {
                                 tr("Dismiss all suggestions"),
                             )
                             .on_click(cx.listener(|v, _, _, cx| {
-                                v.batch.clear();
+                                v.discard_proposals(true, cx);
                                 cx.notify();
                             })),
                         ),
@@ -1043,8 +1200,8 @@ mod tests {
     }
 
     #[test]
-    fn batch_does_not_write_and_respects_manual_edits_pauses_and_cancellation() -> StorageResult<()>
-    {
+    fn batch_keeps_drafts_private_and_respects_manual_edits_pauses_and_cancellation()
+    -> StorageResult<()> {
         let temp = tempfile::tempdir()?;
         let library = Library {
             folder: temp.path().join(".callnotes"),
@@ -1108,6 +1265,23 @@ mod tests {
         assert_eq!(offsets, [1., 5., 7.]);
         assert_eq!(rx.try_recv()?.total, 3);
         assert_eq!(proposals.len(), 4);
+        let mut restored = Batch {
+            folder: Some(library.folder.clone()),
+            proposals: restore(&library)?,
+            progress: Default::default(),
+            running: false,
+            cancel: Default::default(),
+        };
+        assert_eq!(restored.proposals.len(), 4);
+        let key = restored.proposals[0].key();
+        let mut draft = restored.proposals[0].draft.clone();
+        draft.text = "Private revision".into();
+        restored.revise(key, draft)?;
+        assert_eq!(restore(&library)?[0].draft.text, "Private revision");
+        restored.discard(false)?;
+        assert_eq!(restore(&library)?.len(), 3);
+        restored.discard(true)?;
+        assert!(restore(&library)?.is_empty());
         assert!(matches!(proposals[0].change, Change::Gap { .. }));
         assert_eq!(proposals[0].playback_offset(), 1.75);
         assert_eq!(proposals[1].playback_offset(), 0.);

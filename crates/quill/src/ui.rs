@@ -3,6 +3,7 @@ mod actors;
 mod assistant;
 mod banner;
 mod batch;
+mod recovery;
 use banner::Banner;
 mod bin;
 mod chapters;
@@ -281,6 +282,7 @@ enum Dialog {
 }
 
 struct ActiveRecording {
+    roles: media::deferred::Roles,
     global_keys: Option<Task<()>>,
     mode: store::TranscriptionMode,
     gm_actor: Option<actors::GmActor>,
@@ -335,7 +337,7 @@ enum EditTarget {
     ConfirmGap,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct EntryContent {
     tag: String,
     speaker: String,
@@ -1283,7 +1285,10 @@ impl Desktop {
             self.open_templates(cx);
             return;
         }
+        let roles = media::deferred::Roles::default();
         let plan = media::Plan {
+            campaign: self.current_campaign().cloned(),
+            roles: Arc::clone(&roles),
             room,
             id,
             library: library.clone(),
@@ -1306,6 +1311,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
+            roles,
             global_keys: None,
             timer: Default::default(),
             mode: self.audio_settings().transcription_mode,
@@ -1434,7 +1440,11 @@ impl Desktop {
             } => {
                 let library = live.library.clone();
                 let spatial = live.table_input.is_some();
-                if let Some(time) = voiced_at {
+                let deferred =
+                    live.mode == store::TranscriptionMode::Deferred && voiced_at.is_some();
+                if let Some(time) = voiced_at
+                    && !deferred
+                {
                     let speaker = dominant.as_deref().unwrap_or(&line.speaker);
                     let selected = live.gm_actor.as_ref().and_then(|gm| gm.at(time));
                     line.actor = campaign()
@@ -1459,6 +1469,9 @@ impl Desktop {
                     Ok(())
                 });
                 if self.result(result, cx).is_some() {
+                    if deferred {
+                        self.result(media::deferred::acknowledge(&library, id, line.id), cx);
+                    }
                     self.feeds.insert(id, library);
                     if self.archive_load.is_some()
                         || !self

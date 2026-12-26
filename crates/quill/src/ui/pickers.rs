@@ -1353,6 +1353,21 @@ impl Desktop {
                 }
             }
             Menu::TranscriptActions => {
+                if self.live.is_none()
+                    && !self.merging
+                    && self.rewhispering.is_none()
+                    && !self.importing_zip
+                    && self.active.is_some()
+                {
+                    choices.push(Choice::new(
+                        tr("Resume Deferred transcription"),
+                        |v, _, cx| v.resume_deferred(cx),
+                    ));
+                    choices.push(Choice::new(
+                        tr("Restore Rewhisper suggestions"),
+                        |v, _, cx| v.restore_proposals(cx),
+                    ));
+                }
                 choices.push(Choice::new(tr("Keyboard shortcuts…"), |v, window, cx| {
                     v.show_shortcuts(window, cx)
                 }));

@@ -1539,6 +1539,31 @@ impl Feed {
         })
     }
 
+    // After interruption the journal may contain the speech but not yet
+    // its automatic attribution. Respect subsequent manual speaker edits.
+    pub(crate) fn resume_speech(
+        &mut self,
+        line: &Line,
+        dominant: Option<&str>,
+    ) -> StorageResult<()> {
+        self.speech(line, 0.)?;
+        if let Some(speaker) = dominant
+            && !self.entries.iter().rev().any(|entry| {
+                entry.line_id == line.id
+                    && entry.record["type"] == "correction"
+                    && entry.record.get("speaker").is_some()
+            })
+        {
+            let source = if line.source == "Discord" {
+                "Discord activity"
+            } else {
+                "Table activity"
+            };
+            self.correct(line.id, json!({"speaker":speaker,"edit_source": source}))?;
+        }
+        Ok(())
+    }
+
     pub fn speech(&mut self, line: &Line, publish_at: f64) -> StorageResult<()> {
         if self.references.contains_key(&line.id) {
             return Ok(());

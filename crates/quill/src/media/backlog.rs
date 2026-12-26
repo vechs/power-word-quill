@@ -98,6 +98,7 @@ impl Backlog {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         usize::from(self.head.is_some()) + self.queue.len()
     }
