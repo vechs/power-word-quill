@@ -219,6 +219,46 @@ fn markdown_links_are_relative_and_cannot_select_unrelated_files() -> StorageRes
 }
 
 #[test]
+fn bracketed_markdown_destinations_map_only_selected_names_inside_the_root() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("A"))?;
+    fs::create_dir(root.join("B"))?;
+    fs::write(root.join("B/Blue (West).md"), "Pier")?;
+    fs::write(root.join("B/Blue (West).png"), "never opened")?;
+    let path = root.join("A/Note.md");
+    let body = "[pier](<../B/Blue (West).md#Docks>) ![map](<../B/Blue (West).png>)";
+    fs::write(&path, body)?;
+    let folder = review(root, &Book::default());
+    let first = &folder.pages[0];
+    assert_eq!(first.item.text, body);
+    assert_eq!(first.links, [1].into());
+    assert_eq!(first.images.len(), 1);
+    assert!(first.cover.is_none());
+    let single = folder
+        .index
+        .load(&[0].into(), Kind::Knowledge)
+        .expect("single");
+    assert!(single[0].links.is_empty());
+    let invalid = [
+        "<../../B/Blue (West).md>",
+        "<%2e%2e/B/Blue (West).md>",
+        "<..%2fB/Blue (West).md>",
+        "<../B/Blue (West).md?query>",
+        "<../B/Blue (West).md>suffix",
+        "<https://example.invalid/B/Blue (West).md>",
+        "../B/Blue (West).md",
+        "<../B/Blue (West).md",
+    ]
+    .map(|raw| format!("[ignored]({raw})"))
+    .join("\n");
+    fs::write(path, invalid)?;
+    let folder = review(root, &Book::default());
+    assert!(folder.pages[0].links.is_empty());
+    Ok(())
+}
+
+#[test]
 fn link_existing_requires_explicit_unique_origin_and_keeps_local_edits_and_access()
 -> StorageResult<()> {
     let dir = tempfile::tempdir()?;

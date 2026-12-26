@@ -197,7 +197,7 @@ impl Index {
 
     fn relative(&self, index: usize, raw: &str, embed: bool) -> Option<Target> {
         let raw = raw.split('#').next()?;
-        if raw.is_empty() || raw.len() > 1024 || raw.contains(['?', '<', '>', '(', ')']) {
+        if raw.is_empty() || raw.len() > 1024 || raw.contains(['?', '<', '>']) {
             return None;
         }
         // Resolve names against the scanned index, never the filesystem.
@@ -244,8 +244,27 @@ impl Index {
                     let Some(destination) = after.strip_prefix('(') else {
                         continue;
                     };
-                    let Some((target, next)) = destination.split_once(')') else {
-                        break;
+                    // Angle-bracket destinations can contain literal spaces
+                    // and parentheses. Parse the delimiters before resolving
+                    // against the same scanned, bounded index as bare links.
+                    let (target, next) = if let Some(quoted) = destination.strip_prefix('<') {
+                        let Some((target, tail)) = quoted.split_once('>') else {
+                            break;
+                        };
+                        let Some(next) = tail.strip_prefix(')') else {
+                            rest = tail;
+                            continue;
+                        };
+                        (target, next)
+                    } else {
+                        let Some((target, next)) = destination.split_once(')') else {
+                            break;
+                        };
+                        if target.contains('(') {
+                            rest = next;
+                            continue;
+                        }
+                        (target, next)
                     };
                     rest = next;
                     if label.contains('[') {
