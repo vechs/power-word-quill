@@ -101,6 +101,16 @@ To check text entry, start from the Journal list and run with `--scenario typing
 
 The script recognises a native activity layer or a SurfaceView, including Android 15 layer names. It uses read-only ADB diagnostics for 15 seconds plus sampling overhead. It reports process memory (PSS in KiB) and intervals between native surface presentations. A long gap while idle can mean that no redraw was needed. The script reports unavailable metrics as `null` when Android does not expose timing data or PWQ has multiple matching surfaces. No screenshots, text or device identifiers appear in the report.
 
+## Test Android accessibility actions
+
+Use a disposable English Android 15 ARM64 emulator named `QuillSynthetic` with no account, paired device or real data. Install the local debug APK built in this checkout and keep text zoom at 100%. Open **Knowledge on this phone** and create a single private entry titled **A Light at Dusk** with **Captain Lark raises the lantern.** in its body. Leave Android unlocked. Run from the repository root with the emulator serial and the same Android and Java tools as the debug build.
+
+```sh
+bash tests/android/accessibility.sh emulator-5554
+```
+
+The test installs a temporary instrumentation APK signed with your local debug key. It starts PWQ, uses Android accessibility actions to open the journal entry, checks the content, changes text zoom in Settings, returns it to 100% and checks that Back returns to the entry. It removes its own instrumentation package on exit. The reader and its synthetic journal remain installed. The check refuses physical devices, other emulator names and an existing instrumentation package. It cannot run against release builds.
+
 ## Sync architecture
 
 The shared `quill_sync` crate separates the library interface from its desktop implementation in `crates/quill/src/sync_archive.rs`. The [PWQ Server reader](../server/readers.md) uses HTTPS and a revocable device token with separate encrypted storage. The following pairing protocol applies only to Local Sync. The desktop advertises `_pwq._tcp.local.` and the phone uses Android network service discovery. Only the invitation pins the server identity. An approved client reconnects with its own certificate over mutual TLS. The versioned WebSocket endpoint at `/v1` sends a catalogue and chunks of the selected transcript, followed by changes to that session. Android Keystore protects the key for local storage.
