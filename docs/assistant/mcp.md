@@ -67,7 +67,7 @@ Call `search_materials` with `{"query":"lighthouse"}` to search titles, bodies, 
 
 For an approved note, handout or Knowledge entry, call `read_material` with its `id`. Continue with the same `id` and the returned `nextCursor` as `cursor` until it is null. Each call rechecks the grant. A changed or revoked entry stops pagination. To include a Foundry document, import your permitted copy into Notebook first and grant access to that saved revision. The tools cannot read a live Foundry library or its private metadata.
 
-**Revoke MCP** stops future reads. Saving an edited entry revokes both permissions. Stopping a client or rotating a token does not change approved entries. Drafts, separate secret blocks, attachments, discussion, source metadata, related IDs, tags and server copies stay out of the tool. Text and links written in the ordinary body can be read, including pasted excerpts. Previously retrieved results cannot be recalled.
+**Knowledge → Journal → Tool access** lists approved private entries and puts pending proposals first. Select an entry to compare the evidence or revoke the client’s permission. **Revoke MCP** stops future reads. Saving an edited entry revokes both permissions. Stopping a client or rotating a token does not change approved entries. Drafts, separate secret blocks, attachments, discussion, source metadata, related IDs, tags and server copies stay out of the tool. Text and links written in the ordinary body can be read, including pasted excerpts. Previously retrieved results cannot be recalled.
 
 ## Propose relationships between notes
 

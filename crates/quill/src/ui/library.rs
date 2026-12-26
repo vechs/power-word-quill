@@ -66,6 +66,7 @@ struct Editor {
 
 #[derive(Default)]
 struct Filter {
+    tools: bool,
     atlas: bool,
     unread: bool,
     query: Option<(Field, Subscription)>,
@@ -621,6 +622,9 @@ impl Desktop {
             } else {
                 self.materials.file_preview = None;
                 self.materials.discussion.forget((false, id));
+                if let Some(folder) = path.parent() {
+                    quill_core::assistant::MaterialProposal::forget(folder, id);
+                }
                 self.materials.board.invalidate(id);
                 self.materials.journal.maps.invalidate(id);
                 self.materials.confirm = None;

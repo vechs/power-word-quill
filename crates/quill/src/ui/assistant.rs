@@ -1069,6 +1069,29 @@ impl Desktop {
                     ),
             )
             .child(label(disclosure).whitespace_normal())
+            .when(
+                (self.session.is_none() || self.settings.assistant_history)
+                    && self.settings.assistant_tool_limit > 0
+                    && panel.folder.is_some(),
+                |body| {
+                    body.child(
+                        control("assistant-access")
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .p_1()
+                            .child(glyph("spark.svg", 14., ACCENT))
+                            .child(
+                                label(tr(
+                                    "Tools can read approved notes and claims. Review access",
+                                ))
+                                .flex_1()
+                                .whitespace_normal(),
+                            )
+                            .on_click(cx.listener(|app, _, _, cx| app.review_tool_access(cx))),
+                    )
+                },
+            )
             .when(panel.saved.follow, |body| {
                 body.child(
                     label(tr("Ask will include the previous question and answer."))

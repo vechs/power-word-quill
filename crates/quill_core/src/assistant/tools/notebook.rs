@@ -274,6 +274,24 @@ pub struct MaterialProposal {
 }
 
 impl MaterialProposal {
+    /// Count pending changes by target in this campaign without returning quotes.
+    pub fn counts(folder: &Path) -> BTreeMap<Uuid, usize> {
+        let mut counts = BTreeMap::new();
+        if let Ok(list) = QUEUE.lock() {
+            for (_, proposal) in list.iter().filter(|(p, _)| p == folder) {
+                *counts.entry(proposal.change.target).or_default() += 1;
+            }
+        }
+        counts
+    }
+
+    /// Drop proposals referring to a deleted entry in this campaign.
+    pub fn forget(folder: &Path, id: Uuid) {
+        if let Ok(mut list) = QUEUE.lock() {
+            list.retain(|(p, c)| p != folder || (c.change.target != id && c.change.evidence != id));
+        }
+    }
+
     /// Look up the first proposal for a private item in this campaign.
     pub fn first(folder: &Path, target: Uuid) -> Option<Self> {
         let list = QUEUE.lock().ok()?;
@@ -388,12 +406,18 @@ mod tests {
             assert_eq!(registry.call(tool, &request)?["pending"], true);
         }
         assert_eq!(std::fs::read(&file)?, original);
+        assert_eq!(MaterialProposal::counts(folder).get(&a), Some(&1));
+        assert!(MaterialProposal::counts(&folder.join("other")).is_empty());
+        MaterialProposal::forget(&folder.join("other"), b);
         let item = MaterialProposal::first(folder, a).expect("queued");
         assert!(item.external);
         assert_eq!(item.change.action, MaterialAction::Contradiction);
         assert!(MaterialProposal::first(folder, b).is_none());
         item.dismiss(folder);
         assert!(MaterialProposal::first(folder, a).is_none());
+        registry.call(tool, &request)?;
+        MaterialProposal::forget(folder, b);
+        assert!(MaterialProposal::counts(folder).is_empty());
         book["items"][1]["text"] = json!("Two lights revised");
         archive::write_json(&file, &book)?;
         assert!(registry.call(tool, &request).is_err());

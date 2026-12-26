@@ -69,16 +69,39 @@ fn reviewed_draft(
 }
 
 impl Desktop {
-    pub(super) fn tool_review(&self, id: Uuid, cx: &Context<Self>) -> Option<Div> {
+    pub(in crate::ui) fn review_tool_access(&mut self, cx: &mut Context<Self>) {
+        if !self.prepare_local_book(cx) {
+            return;
+        }
+        if self.materials.edit.is_some() || self.materials.share.is_some() {
+            self.error = Some(tr("Finish the current notebook or knowledge draft first.").into());
+            cx.notify();
+            return;
+        }
+        self.open_knowledge(cx);
+        self.knowledge_journal();
+        let m = &mut self.materials;
+        m.explore.clear_search(cx);
+        m.filters[1] = Filter {
+            tools: true,
+            ..Default::default()
+        };
+        m.journal.notebook = false;
+        m.journal.expanded = true;
+        m.selected[1] = None;
+        m.confirm = None;
+        cx.notify();
+    }
+
+    pub(super) fn tool_review(&self, id: Uuid, overview: bool, cx: &Context<Self>) -> Option<Div> {
         let folder = self.materials.path.as_ref()?.parent()?;
         let p = MaterialProposal::first(folder, id)?;
         let request = p.id;
-        let mut controls =
-            view::row().child(button("reject-material-proposal", tr("Reject")).on_click(
-                cx.listener(move |app, _, _, cx| {
-                    app.review_material_change(id, request, false, cx)
-                }),
-            ));
+        let mut controls = view::row().child(
+            button("reject-material-proposal", tr("Reject")).on_click(cx.listener(
+                move |app, _, _, cx| app.review_material_change(id, request, false, overview, cx),
+            )),
+        );
         let mut card = view::stack().p_2().bg(color(SIDEBAR)).rounded_md();
         if let Some((target, evidence)) = self.materials.book.proposal_pair(&p) {
             let title = match p.change.action {
@@ -109,7 +132,9 @@ impl Desktop {
             }
             controls = controls.child(
                 button("review-material-proposal", tr("Open as draft")).on_click(cx.listener(
-                    move |app, _, _, cx| app.review_material_change(id, request, true, cx),
+                    move |app, _, _, cx| {
+                        app.review_material_change(id, request, true, overview, cx)
+                    },
                 )),
             );
         } else {
@@ -125,6 +150,7 @@ impl Desktop {
         id: Uuid,
         request: Uuid,
         open: bool,
+        overview: bool,
         cx: &mut Context<Self>,
     ) {
         let Some(folder) = self
@@ -136,7 +162,13 @@ impl Desktop {
         else {
             return;
         };
-        if self.materials.campaign != self.active || self.materials.tool_access_panel != Some(id) {
+        if self.materials.campaign != self.active
+            || (if overview {
+                !self.materials.filters[1].tools
+            } else {
+                self.materials.tool_access_panel != Some(id)
+            })
+        {
             return;
         }
         let Some(proposal) = MaterialProposal::first(&folder, id).filter(|p| p.id == request)

@@ -30,6 +30,8 @@ Try “How many lines were attributed to each actor?” or “Find the scene whe
 
 ## Include individual notes
 
+Open **Review access** under Ask or **Knowledge → Journal → Tool access** to see which private entries Assistant and MCP can read. This collection lists entries with pending proposals first. Check the quoted evidence and choose **Reject** or **Open as draft**. You can revoke each permission separately here. To grant new access, open the original entry in its collection.
+
 Open a saved local Notebook or Knowledge entry. Choose the sparkle icon **Tool access → Allow Assistant** to let the Assistant search its title and text, including any excerpts you pasted. For Knowledge, the category and claim status are included. This applies to the Assistant provider selected when you ask a question, even if you switch providers later. Leave it off for private information.
 
 Select **All Sessions** or enable **Include other sessions**. Ask “Compare the accounts of the lighthouse in approved notes and the transcript. Which are theories?” The Assistant can request excerpts or read the approved body in pages. To ask about a Foundry journal, first import the permitted content to a private entry and approve it for Assistant. There is no live library access. Separate secret blocks, images, discussions and drafts stay private. Saving an edit clears permission. Use **Revoke Assistant** to stop future access without editing. External MCP clients have a [separate permission](mcp.md#search-approved-notes).

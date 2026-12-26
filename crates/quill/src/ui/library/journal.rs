@@ -60,7 +60,16 @@ impl Desktop {
         let query = self.campaign_query(cx);
         let m = &self.materials;
         let atlas = CATEGORIES.len() + 1;
-        let current = if m.filters[1].atlas {
+        let tools = atlas + 1;
+        let pending = m
+            .path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .map(quill_core::assistant::MaterialProposal::counts)
+            .unwrap_or_default();
+        let current = if m.filters[1].tools {
+            Some(tools)
+        } else if m.filters[1].atlas {
             Some(atlas)
         } else if m.journal.notebook {
             Some(CATEGORIES.len())
@@ -71,7 +80,8 @@ impl Desktop {
         };
         let mut counts = [0usize; 10];
         let mut maps = 0;
-        let entries: Vec<_> = m
+        let mut access = 0;
+        let mut entries: Vec<_> = m
             .all()
             .filter(|v| {
                 (!m.filters[1].unread || m.server().is_none() || v.unread > 0)
@@ -85,10 +95,24 @@ impl Desktop {
                 counts[i] += 1;
                 let map = v.is_map();
                 maps += usize::from(map);
-                current.is_none_or(|c| if c == atlas { map } else { c == i })
+                let granted = v.author.is_none()
+                    && (m.book.tool_access.contains_key(&v.id) || pending.contains_key(&v.id));
+                access += usize::from(granted);
+                current.is_none_or(|c| {
+                    if c == tools {
+                        granted
+                    } else if c == atlas {
+                        map
+                    } else {
+                        c == i
+                    }
+                })
             })
             .map(Material::key)
             .collect();
+        if current == Some(tools) {
+            entries.sort_by_key(|(_, id)| !pending.contains_key(id));
+        }
         let selected = m.selected[1]
             .filter(|key| entries.contains(key))
             .or_else(|| entries.first().copied());
@@ -123,9 +147,14 @@ impl Desktop {
             );
         }
         left = left.children(self.unread_toggle(1, cx));
-        for i in 0usize..=atlas + 1 {
+        for i in 0usize..=tools + 1 {
             let filter = i.checked_sub(1usize);
-            let (name, icon, n) = if filter == Some(atlas) {
+            let (name, icon, n) = if filter == Some(tools) {
+                if access == 0 && current != filter {
+                    continue;
+                }
+                (tr("Tool access"), "spark.svg", access)
+            } else if filter == Some(atlas) {
                 if maps == 0 && current != filter {
                     continue;
                 }
@@ -165,6 +194,10 @@ impl Desktop {
                         m.journal.expanded = !active || !m.journal.expanded;
                         m.journal.notebook = filter == Some(CATEGORIES.len());
                         m.filters[1].atlas = filter == Some(atlas);
+                        m.filters[1].tools = filter == Some(tools);
+                        if !active && m.filters[1].tools {
+                            m.selected[1] = None;
+                        }
                         if m.journal.notebook {
                             m.filters[1].status = None;
                         }
@@ -188,7 +221,20 @@ impl Desktop {
                                 .child(div().truncate().child(item.title.clone()))
                                 .children(item.unread_label())
                                 .child(
-                                    label(if key.0 {
+                                    label(if current == Some(tools) {
+                                        let grants = m.book.tool_access.get(&key.1);
+                                        let mut names = Vec::new();
+                                        if let Some(n) = pending.get(&key.1) {
+                                            names.push(format!("{} · {n}", tr("Review")));
+                                        }
+                                        if grants.is_some_and(|g| g.assistant.is_some()) {
+                                            names.push(tr("Assistant").to_owned());
+                                        }
+                                        if grants.is_some_and(|g| g.mcp.is_some()) {
+                                            names.push("MCP".to_owned());
+                                        }
+                                        names.join(" · ")
+                                    } else if key.0 {
                                         self.audience_label(item)
                                     } else {
                                         entry_origin(item).to_owned()
@@ -246,7 +292,9 @@ impl Desktop {
             } else {
                 stack()
                     .child(heading(tr("Campaign knowledge")))
-                    .child(label(if m.filters[1].atlas {
+                    .child(label(if m.filters[1].tools {
+                        tr("No matching tool permissions or proposals.")
+                    } else if m.filters[1].atlas {
                         tr("No matching maps.")
                     } else if query.is_empty() {
                         tr("Create an entry or import Markdown. Sources are optional.")
@@ -453,6 +501,9 @@ impl Desktop {
                         .font_weight(gpui::FontWeight::BOLD),
                 ),
         );
+        if m.filters[1].tools && !key.0 && m.edit.is_none() && m.share.is_none() {
+            page = page.child(self.tool_access_card(item.id, 0, true, cx));
+        }
         if item.has_image {
             page = page.child(
                 self.journal_map(item, None, cx)
@@ -527,7 +578,7 @@ impl Desktop {
             }
             page = page.child(row().child(self.journal_assistant(item.title.clone(), cx)));
         }
-        if knowledge {
+        if knowledge && !m.filters[1].tools {
             page = page.child(self.material_actions(item, 0, cx));
         }
         page
