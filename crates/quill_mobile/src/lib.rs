@@ -9,7 +9,10 @@ use std::{sync::Arc, time::Duration};
 
 #[cfg(target_os = "android")]
 mod android;
+mod corrections;
 mod knowledge;
+mod locale;
+use locale::tr;
 mod library;
 mod navigation;
 mod settings;
@@ -61,6 +64,7 @@ impl Page {
 }
 
 enum Dialog {
+    Correction(Box<corrections::Editor>),
     Forget,
     Colour(String),
 }
@@ -117,7 +121,7 @@ impl Reader {
                                 cx.notify();
                             }
                         }
-                        if reader.poll_knowledge() {
+                        if reader.poll_reader() {
                             cx.notify();
                         }
                     })
@@ -186,6 +190,11 @@ impl Reader {
         self.update_knowledge(&old);
         let lines = &self.state.lines;
         let live = self.session().is_some_and(|s| s.live);
+        if old.account_id != self.state.account_id
+            && matches!(self.dialog, Some(Dialog::Correction(_)))
+        {
+            self.dialog = None;
+        }
         if switched {
             self.selected = None;
             self.dialog = None;
@@ -280,6 +289,10 @@ impl Reader {
     }
 
     fn back(&mut self) -> bool {
+        if matches!(self.dialog, Some(Dialog::Correction(_))) {
+            self.cancel_correction();
+            return true;
+        }
         if self.dialog.take().is_some() {
             return true;
         }

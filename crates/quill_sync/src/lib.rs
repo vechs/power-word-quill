@@ -152,6 +152,9 @@ pub struct ClientState {
     /// Volatile campaign publications, never part of the offline transcript cache.
     #[cfg(feature = "server-client")]
     pub shared: Arc<SharedMaterials>,
+    /// Volatile edit eligibility from the online server snapshot only.
+    #[cfg(feature = "server-client")]
+    pub edits: Option<Arc<TranscriptEdits>>,
     /// Outcome of the last explicit desktop sign-in approval.
     pub approved_desktop: Option<bool>,
     /// Server workspaces available during sign-in.
@@ -188,6 +191,8 @@ mod wire;
 pub use client::Client;
 #[cfg(feature = "server-client")]
 pub use client::remote::audio::Recordings;
+#[cfg(feature = "server-client")]
+pub use client::remote::edits::{Correction, CorrectionOutcome, TranscriptEdits};
 #[cfg(feature = "server-client")]
 pub use client::remote::materials::{
     Discussion, REACTIONS, SharedComment, SharedMaterial, SharedMaterials, SharedMember,

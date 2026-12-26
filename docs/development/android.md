@@ -52,6 +52,8 @@ Use a synthetic campaign. Check that an unapproved phone cannot see the catalogu
 
 Save a private entry, link it to a second one and inspect Board, Graph and Timeline. Check that Back protects a draft. Preview a copy in Transfer and discard it, then restart and check both originals. Switch campaigns and accounts to verify isolation. Check the reaction palette and replies on a private entry before testing a separate shared copy with a second account.
 
+Verify the edit pencil for a completed server session as an editor, then as a player without edit permission. Test the four supported speech fields, a read-only Foundry row, a stale native callback, simultaneous saves, sign-out and offline recovery. The Android correction sheet takes labels from the desktop translation catalogues according to the device language.
+
 On the server, publish a synthetic completed session with two WAV tracks. In the Android transcript, open **Audio**, switch tracks, play, pause, seek near the end and back, and interrupt playback with another audio app. Background the reader and verify that sound stops. Test replacing a track, losing access, signing out and opening a session with no audio. Verify that live sessions, offline copies and Local Sync have no **Audio** control.
 
 On the Android 15 AOSP emulator, the light system theme can leave the three system navigation buttons hard to see. Gesture navigation or the dark system theme worked in testing.

@@ -215,6 +215,7 @@ impl Reader {
         let owner = cx.entity();
         let live = self.session().is_some_and(|s| s.live) && self.state.status == Status::Connected;
         let loading = self.state.loading;
+        let access = self.state.edits.as_ref().map(Arc::clone);
         let header = div()
             .flex()
             .flex_none()
@@ -234,8 +235,10 @@ impl Reader {
                     )
                     .child(label(if loading {
                         "Updating…".to_owned()
+                    } else if access.is_some() {
+                        format!("{} entries", entries.len())
                     } else {
-                        format!("{} entries  ·  Read only", entries.len())
+                        format!("{} entries  ·  {}", entries.len(), tr("Read only"))
                     })),
             )
             .when(
@@ -275,14 +278,7 @@ impl Reader {
                     let Some(line) = entries.get(index) else {
                         return div().into_any_element();
                     };
-                    let tag = match line.tag.as_str() {
-                        "ic" => "In Character",
-                        "ooc" => "Out of Character",
-                        "rules" => "Rules",
-                        "table" => "Table Talk",
-                        "narration" => "Narration",
-                        _ => "",
-                    };
+                    let tag = corrections::classification(&line.tag);
                     let details = [line.actor.as_deref().unwrap_or_default(), tag]
                         .into_iter()
                         .filter(|s| !s.is_empty())
@@ -296,7 +292,12 @@ impl Reader {
                                 .when(selected.as_ref() == Some(&line.id), |row| {
                                     row.border_color(rgb(GOLD))
                                 })
-                                .child(heading(&line.speaker, &line.time))
+                                .child(heading(&line.speaker, &line.time).when(
+                                    access.as_ref().is_some_and(|a| a.editable(&line.id)),
+                                    |header| {
+                                        header.child(Self::edit_pencil(index, &entries, &owner))
+                                    },
+                                ))
                                 .when(!details.is_empty(), |row| row.child(label(details)))
                                 .child(
                                     div()

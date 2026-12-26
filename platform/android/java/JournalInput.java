@@ -107,8 +107,8 @@ final class JournalInput {
         container.addView(input, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         dialog = new AlertDialog.Builder(activity).setTitle(title)
                 .setView(container)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Done", (d, b) -> finish(id, true, input.getText().toString(), EMPTY))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, b) -> finish(id, true, input.getText().toString(), EMPTY))
                 .create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE

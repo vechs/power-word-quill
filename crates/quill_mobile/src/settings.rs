@@ -187,6 +187,7 @@ impl Reader {
     pub(super) fn modal(&self, dialog: &Dialog, cx: &Context<Self>) -> impl IntoElement + use<> {
         let mut sheet = card().max_w(px(360.)).w_full().gap_2();
         match dialog {
+            Dialog::Correction(editor) => sheet = self.correction_sheet(sheet, editor, cx),
             Dialog::Forget => {
                 sheet = sheet.child(title(if self.remote {"Sign out of PWQ Server?"} else {"Forget desktop?"}))
                     .child(label(if self.remote {"This clears the saved server token, downloads and server note colours from your phone. Your Local Sync pairing stays intact."} else {"This removes the pairing, saved sessions and local colours from this phone."}))
@@ -265,9 +266,11 @@ impl Reader {
                     .max_w(px(360.))
                     .overflow_y_scroll()
                     .child(
-                        sheet.child(Self::button("cancel-dialog", "Cancel", false, cx, |s| {
-                            s.dialog = None
-                        })),
+                        sheet.when(!matches!(dialog, Dialog::Correction(_)), |view| {
+                            view.child(Self::button("cancel-dialog", "Cancel", false, cx, |s| {
+                                s.dialog = None
+                            }))
+                        }),
                     ),
             )
     }

@@ -88,6 +88,10 @@ public final class QuillActivity extends GpuiInputActivity {
         });
     }
 
+    public String readerLanguage() {
+        return getResources().getConfiguration().getLocales().get(0).getLanguage();
+    }
+
     public int readerPreferences() {
         return getSharedPreferences("reader", MODE_PRIVATE).getInt("appearance", 0);
     }

@@ -272,6 +272,25 @@ pub(super) fn save(settings: Preferences) {
     });
 }
 
+pub(super) fn language() -> String {
+    bridge::with_env(|env| {
+        let activity = bridge::activity(env)?;
+        let value = env
+            .call_method(
+                &activity,
+                jni_str!("readerLanguage"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )
+            .and_then(|v| v.l())
+            .and_then(|v| JString::cast_local(env, v))
+            .map(|v| v.to_string());
+        env.exception_clear();
+        value.map_err(|e| e.to_string())
+    })
+    .unwrap_or_default()
+}
+
 fn settings() -> Preferences {
     let bits = bridge::with_env(|env| {
         let activity = bridge::activity(env)?;

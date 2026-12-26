@@ -9,7 +9,13 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 3. [Sign in](signin.md) using a username and password, a linked browser identity or a device token.
 4. Choose one workspace, then a campaign and session. Open each session you want to keep available offline.
 
-The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. The transcript stays read-only on Android. Recording remains on the desktop.
+The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. Recording remains on the desktop.
+
+### Correct a server transcript
+
+Open a completed session while connected. If your campaign role allows edits, tap the pencil next to a speech row. Change the speaker, actor, dialogue or classification. Clear the actor field to remove the assignment. Confirming a text field only changes the private draft in memory. **Save to server** sends the four fields for that line. The server checks your access and the session version again. Other readers see the published change after refresh. The desktop archive still requires a separate review.
+
+If someone else saves first, your draft stays visible for comparison. Close it and reopen the current row to reapply changes. Unsaved corrections do not survive changing accounts or sessions, or closing the app. Foundry events, live sessions, offline copies and Local Sync are read-only.
 
 ### Play shared audio
 

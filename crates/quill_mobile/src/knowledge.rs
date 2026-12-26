@@ -286,7 +286,7 @@ impl Reader {
             }
         }
     }
-    pub(super) fn poll_knowledge(&mut self) -> bool {
+    pub(super) fn poll_reader(&mut self) -> bool {
         let mut dirty = false;
         #[cfg(target_os = "android")]
         let input = {
@@ -299,8 +299,15 @@ impl Reader {
             android::take_input()
         };
         #[cfg(not(target_os = "android"))]
-        let input: Option<(u64, _)> = None;
-        if let Some((token, result)) = input
+        type NativeInput = (u64, Result<(String, Vec<u8>), String>);
+        #[cfg(not(target_os = "android"))]
+        let input: Option<NativeInput> = None;
+        if let Some((token, result)) = input.as_ref()
+            && let Some(Dialog::Correction(editor)) = &mut self.dialog
+            && editor.receive(*token, result.as_ref().ok().map(|(s, _)| s.as_str()))
+        {
+            dirty = true;
+        } else if let Some((token, result)) = input
             && self
                 .knowledge
                 .input
@@ -317,6 +324,7 @@ impl Reader {
         if self.page == Page::Knowledge {
             dirty |= self.poll_world();
         }
+        dirty |= self.poll_correction();
         dirty
     }
     pub(super) fn knowledge_back(&mut self) -> bool {

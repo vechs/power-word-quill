@@ -274,10 +274,7 @@ impl Reader {
                 .child(
                     card()
                         .child(workspace.name.clone())
-                        .child(label(format!(
-                            "{} · Transcripts are read only",
-                            workspace.role
-                        )))
+                        .child(label(workspace.role.clone()))
                         .child(label(format!(
                             "{} sessions saved on this phone",
                             state.cached.len()

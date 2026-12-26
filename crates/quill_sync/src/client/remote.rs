@@ -2,6 +2,7 @@
 //! Only the user-selected HTTPS origin can receive a device token. Service
 //! discovery and desktop pairing are deliberately unavailable on this client.
 pub(crate) mod audio;
+pub(crate) mod edits;
 pub(crate) mod materials;
 use super::*;
 use std::net::ToSocketAddrs;
@@ -21,7 +22,7 @@ struct Transcript {
     campaign_id: String,
     id: String,
     version: u64,
-    lines: Vec<Line>,
+    lines: Vec<edits::ServerLine>,
 }
 
 fn uuid(id: &str) -> bool {
@@ -261,6 +262,7 @@ impl Remote {
             };
             if let Err(error) = result {
                 self.playback = None;
+                self.reader.ui.edits = None;
                 self.socket = None;
                 self.refresh = Instant::now() + Duration::from_secs(6);
                 self.reader.ui.loading = false;
@@ -292,8 +294,10 @@ impl Remote {
             Action::Active(false) | Action::Forget | Action::Open(_)
         ) {
             self.playback = None;
+            self.reader.ui.edits = None;
         }
         match action {
+            Action::Correct(request) => self.submit_correction(&request)?,
             Action::Audio(request) => self.authorise_playback(&request),
             Action::Materials(request) => self.material_request(*request)?,
             Action::SigningIn if self.account.is_none() => {
@@ -428,7 +432,7 @@ impl Remote {
             self.reader.ui.account_id = account.scope();
             self.reader.ui.workspace = Some(account.workspace.clone());
         }
-        let catalog: Catalog = match account.read(&self.http, "catalog") {
+        let snapshot: edits::ServerCatalog = match account.read(&self.http, "catalog") {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 // A hidden workspace and an unavailable catalog can both yield 404.
                 // Only forget the cached account on confirmed revocation.
@@ -441,6 +445,11 @@ impl Remote {
             }
             other => other?,
         };
+        let writable = snapshot.writable(account, self.reader.ui.session.as_deref());
+        let catalog = snapshot.catalog;
+        if !writable {
+            self.reader.ui.edits = None;
+        }
         if catalog.id != account.workspace.id {
             return Err(invalid());
         }
@@ -453,7 +462,8 @@ impl Remote {
                 .catalog
                 .as_ref()
                 .and_then(|c| c.sessions.iter().find(|s| s.id == id))
-            && entry.revision != self.reader.saved.revision
+            && (entry.revision != self.reader.saved.revision
+                || (writable && self.reader.ui.edits.is_none()))
         {
             let (cid, sid) = id.split_once('/').ok_or_else(invalid)?;
             if !uuid(cid) || !uuid(sid) || cid != entry.campaign_id {
@@ -463,16 +473,20 @@ impl Remote {
             if doc.id != sid || doc.campaign_id != cid {
                 return Err(invalid());
             }
+            let access =
+                writable.then(|| Arc::new(TranscriptEdits::new(&self.reader.ui, &id, &doc)));
             self.reader.receive(Ok(Received::Data(Event::Begin {
                 session: id,
                 base: None,
                 prefix: 0,
                 suffix: 0,
             })))?;
-            self.reader
-                .receive(Ok(Received::Data(Event::Rows(doc.lines))))?;
+            self.reader.receive(Ok(Received::Data(Event::Rows(
+                doc.lines.into_iter().map(|v| v.line).collect(),
+            ))))?;
             self.reader
                 .receive(Ok(Received::Data(Event::Commit(doc.version.to_string()))))?;
+            self.reader.ui.edits = access;
         }
         self.reader.ui.loading = false;
         if self.reader.ui.recorded_session().is_none() {
@@ -502,6 +516,7 @@ mod tests {
     };
 
     mod audio;
+    mod edits;
     mod shared;
 
     #[test]
