@@ -177,21 +177,26 @@ pub(crate) async fn set(
     Ok(StatusCode::NO_CONTENT)
 }
 
+fn parse_limit(raw: &str) -> Result<Option<i64>, Box<dyn std::error::Error>> {
+    if raw == "unlimited" {
+        return Ok(None);
+    }
+    let bytes = raw.parse::<i64>()?;
+    if !(0..=MAX_LIMIT).contains(&bytes) {
+        return Err("Invalid recording limit".into());
+    }
+    Ok(Some(bytes))
+}
+
 pub(crate) async fn operator(
     pool: &PgPool,
     workspace: &str,
     raw: &str,
+    expected: Option<&str>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str(workspace)?;
-    let cap = if raw == "unlimited" {
-        None
-    } else {
-        let bytes = raw.parse::<i64>()?;
-        if !(0..=MAX_LIMIT).contains(&bytes) {
-            return Err("Invalid recording limit".into());
-        }
-        Some(bytes)
-    };
+    let cap = parse_limit(raw)?;
+    let expected = expected.map(parse_limit).transpose()?;
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT id FROM workspaces WHERE id=$1 FOR SHARE")
         .bind(wid)
@@ -199,6 +204,20 @@ pub(crate) async fn operator(
         .await?
         .ok_or("Unknown workspace")?;
     lock(&mut tx, wid).await.map_err(|e| e.1)?;
+    let actual: Option<i64> =
+        sqlx::query_scalar("SELECT operator_limit FROM recording_limits WHERE workspace_id=$1")
+            .bind(wid)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+    if actual == cap {
+        tx.commit().await?;
+        println!("Operator recording limit already set.");
+        return Ok(());
+    }
+    if expected.is_some_and(|value| value != actual) {
+        return Err("Operator recording limit changed. Check the latest usage report.".into());
+    }
     sqlx::query(
         "INSERT INTO recording_limits(workspace_id,operator_limit) VALUES ($1,$2)
                  ON CONFLICT(workspace_id) DO UPDATE SET operator_limit=EXCLUDED.operator_limit",

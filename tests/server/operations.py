@@ -117,8 +117,34 @@ def retention(env, east, owner, workspace):
     print("Retention preview, bounded concurrent pruning, active devices and recordings passed")
 
 
+def concurrent_limits(env, east, owner, workspace):
+    command = ["quill_server", "--set-recording-limit", workspace]
+    def set_cap(cap, prior):
+        result = subprocess.run([*command, str(cap), "--if-current", str(prior)], env=env,
+                                capture_output=True, timeout=20)
+        return result.returncode == 0
+
+    with ThreadPoolExecutor(2) as group:
+        outcomes = list(group.map(lambda n: set_cap(n, 8192), [9000, 10000]))
+    assert sum(outcomes) == 1
+    current = [9000, 10000][outcomes.index(True)]
+    assert set_cap(current, 8192)
+    path = "/workspaces/" + workspace
+    assert api(east, path + "/usage", owner)["operator_limit"] == current
+    logs = api(east, path + "/audit", owner)
+    assert sum(e["action"] == "Changed operator recording limit" for e in logs) == 1
+    assert set_cap("unlimited", current)
+    assert not set_cap(9999, current)
+    assert set_cap(8192, "unlimited")
+    print("Conditional operator limit transactions and idempotent retries passed")
+
+
 def exercise(env):
     del env["PWQ_ADMIN_PASSWORD"]
+    private_env = dict(env)
+    del private_env["PWQ_DATABASE_URL"]
+    help_text = subprocess.check_output(["quill_server", "--help"], env=private_env, text=True)
+    assert "--set-recording-limit" in help_text and "--provision-workspace" in help_text
     first = dict(workspace_id=uid(), name="Ferry guild", owner="river", password=secrets.token_hex(22),
                  recording_limit=8192)
     run(env, *provision, body=first, success=False)
@@ -160,6 +186,7 @@ def exercise(env):
         assert len(api(west, "/workspaces", visitor)) == 1
         assert len(api(east, "/workspaces", owner)) == 1
         assert api(west, ws + "/usage", visitor, status=None) in (403, 404)
+        concurrent_limits(env, east, owner, first["workspace_id"])
         report(env, east, west, owner, first, other)
         retention(env, east, owner, first["workspace_id"])
         api(west, "/account/password", owner, dict(current=first["password"], replacement=secrets.token_hex(24)),

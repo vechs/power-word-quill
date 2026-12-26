@@ -85,6 +85,12 @@ docker compose run --rm --no-deps server --set-recording-limit WORKSPACE_UUID 10
 
 Replace the number with `unlimited` to remove the operator ceiling. The lower limit applies immediately across all replicas. The operator and workspace limits are independent.
 
+When multiple operators or automation can change a limit, guard against stale updates with `--if-current`. Read the previous `operator_limit` from the [usage report](operations.md#monitor-recording-reservations). Use `unlimited` for a JSON `null`. This example raises a 10 GiB ceiling to 20 GiB only if it still matches. A retry when already at the desired value succeeds without another audit record.
+
+```sh
+quill_server --set-recording-limit WORKSPACE_UUID 21474836480 --if-current 10737418240
+```
+
 - Starting an upload reserves the whole declared recording size once, even if the first chunk is small. Competing uploads cannot both reserve the last available space. HTTP 507 indicates the new upload would exceed the limit.
 - Existing reservations can finish after the limit is lowered. Retries with the original upload ID reuse the reservation. A replacement needs room for the complete new version alongside the old recording. Lowering the cap never deletes data.
 - Retained older versions and partial bytes in retired uploads count toward usage. [Audit and clean up](#audit-and-clean-up-recordings) stale reservations during maintenance. Account separately for temporary staging files, untracked objects, database storage, backups and bucket version history. The quota controls logical recording uploads and cannot prevent a disk from filling.

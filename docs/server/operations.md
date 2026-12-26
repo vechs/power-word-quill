@@ -2,6 +2,8 @@
 
 Self-hosted and managed deployments use the same server executable and commands. Run them from a trusted operator environment with `PWQ_DATABASE_URL` pointing at the PostgreSQL writer. They do not require access to media, open a public port or send email. Run [schema checks and migrations](deploy.md#check-and-apply-schema-updates-separately) first.
 
+Run `quill_server --help` locally to list operator commands without database access.
+
 ## Provision a separate workspace
 
 Use this for a new owner with an independent workspace on the same server. For an existing account, use [invitations and membership controls](collaboration.md). Normal installations can still use [first-run setup](deploy.md).

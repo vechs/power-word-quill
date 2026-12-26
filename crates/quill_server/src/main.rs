@@ -6,6 +6,7 @@ mod material_protocol;
 mod materials;
 mod media;
 mod operations;
+mod operator;
 mod restore;
 mod schema;
 
@@ -175,72 +176,17 @@ const MIGRATIONS: &[(i32, &str)] = &[
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    if matches!(args.as_slice(), ["--help" | "-h"]) {
+        println!("{}", operator::HELP);
+        return Ok(());
+    }
     let database = env::var("PWQ_DATABASE_URL")
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
-    if let Some(arg) = env::args().nth(1) {
-        if arg == "--expired-grants" && env::args().len() == 2 {
-            return auth::expired(&pool, None).await;
-        }
-        if arg == "--usage-report" && env::args().len() == 2 {
-            return media::quota::report(&pool).await;
-        }
-        if arg == "--check-schema" && env::args().len() == 2 {
-            return schema::check(&pool).await;
-        }
-        if matches!(
-            arg.as_str(),
-            "--migrate-only"
-                | "--invalidate-restored-credentials"
-                | "--provision-workspace"
-                | "--prune-expired-grants"
-        ) {
-            if env::args().len() != 4 || env::args().nth(2).as_deref() != Some("--confirm-database")
-            {
-                return Err("Expected --confirm-database DATABASE".into());
-            }
-            let name = env::args().nth(3).ok_or("Specify database name")?;
-            if arg == "--prune-expired-grants" {
-                return auth::expired(&pool, Some(&name)).await;
-            }
-            if arg == "--provision-workspace" {
-                return auth::provision(&pool, &name).await;
-            }
-            if arg == "--invalidate-restored-credentials" {
-                return restore::invalidate(&pool, &name).await;
-            }
-            schema::migrate(&pool, Some(&name)).await?;
-            return schema::check(&pool).await;
-        }
-        if arg == "--set-recording-limit" && env::args().len() == 4 {
-            return media::quota::operator(
-                &pool,
-                &env::args().nth(2).ok_or("Specify workspace ID")?,
-                &env::args().nth(3).ok_or("Specify bytes or unlimited")?,
-            )
-            .await;
-        }
-        if arg == "--reset-password" && env::args().len() == 3 {
-            return auth::recover(&pool, &env::args().nth(2).ok_or("Specify the username")?).await;
-        }
-        if arg == "--init-media-probe" && env::args().len() == 2 {
-            media::configure().map_err(|e| e.1)?;
-            schema::prepare(&pool, false).await?;
-            media::probe::initialize(&pool).await.map_err(|_|"Shared media check failed. Verify the original S3 bucket, its permissions and the database backup.")?;
-            println!("Shared media identity verified.");
-            return Ok(());
-        }
-        if !matches!(arg.as_str(), "--audit-media" | "--clean-media") || env::args().len() != 2 {
-            return Err("Expected --init-media-probe, --audit-media, --clean-media, --reset-password USER or --set-recording-limit WORKSPACE BYTES".into());
-        }
-        media::configure().map_err(|e| e.1)?;
-        media::probe::configure(&pool, false)
-            .await
-            .map_err(|e| e.1)?;
-        media::maintain(&pool, arg == "--clean-media")
-            .await
-            .map_err(|e| e.1)?;
-        return Ok(());
+    if !args.is_empty() {
+        return operator::run(&pool, &args).await;
     }
     auth::hints::validate()?;
     schema::prepare(&pool, true).await?;
