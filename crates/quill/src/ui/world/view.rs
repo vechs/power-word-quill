@@ -1064,6 +1064,11 @@ impl Desktop {
         }
         for (i, id) in d.links.iter().enumerate() {
             if let Some(doc) = catalog.get(id) {
+                // Newer directories list the owner on the item as well as
+                // the item on its actor. Display that relationship only once.
+                if d.kind == Kind::Item && doc.kind == Kind::Actor && doc.links.contains(&d.uuid) {
+                    continue;
+                }
                 let mut title = doc.name.clone();
                 if let Some(numbers) = pin_numbers.get(id.as_str()) {
                     title = format!("{} · {title}", numbers.join(", "));
