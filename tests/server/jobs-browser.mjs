@@ -25,6 +25,7 @@ async function probe(){
     const tracks=[{track:'speaker',upload_id:speech.upload_id}]
     const body='<b>Untrusted text</b>'
     const path=sessionPath()
+    let checks=0, missing=false, wrong=false
     let history=[speech],refuse=false,wait,reads=0,submission,writes=0,interrupted=false,offline=false
     request=async(url,method='GET',payload)=>{
         if(url===path+'/jobs' && method==='POST'){
@@ -35,6 +36,12 @@ async function probe(){
             return {id:uid(),version:payload.version}
         }
         check(method==='GET','Unexpected write')
+        if(url===path+'/job-receipts/'+submission?.operation_id){
+            checks++
+            if(offline)throw Error('Network down')
+            if(missing)throw Object.assign(Error('Missing'),{status:404})
+            return {id:uid(),version:wrong?2:3,status:'running'}
+        }
         if(url===root()+'/catalog?view=true')return {sessions:[structuredClone(published)]}
         if(url===path+'?view=true' && tab==='Transcript')return {lines:[]}
         if(url===path+'/audio')return structuredClone(tracks)
@@ -120,6 +127,8 @@ async function probe(){
     check(submission.kind==='rewhisper' && submission.model==='turbo' && submission.track==='speaker' &&
         submission.upload_id===speech.upload_id && submission.compute==='gpu' && submission.version===3,'Changed wire values')
     check(!$('popup').open && writes===1,'Confirmed submission did not close')
+    const previous=submission.operation_id
+    check(previous?.length===36,'Missing operation ID')
     interrupted='invalid'
     await submit.onclick()
     const form=$('draft'), type=form.querySelector('select')
@@ -141,9 +150,20 @@ async function probe(){
     await form.onsubmit({preventDefault(){}})
     check(writes===3 && $('popup').open && prompt.value===submission.prompt &&
         $('problem').textContent===tr('Unable to check jobs. Copy your prompt before closing.'),'Failed check lost the original prompt')
+    check(submission.operation_id!==previous && checks===1,'Receipt is not specific to the submitted operation')
     offline=false
+    missing=true
     await form.onsubmit({preventDefault(){}})
-    check(writes===3 && !$('popup').open && row.isConnected,'Checking jobs submitted again or interrupted another review')
+    check($('popup').open && prompt.readOnly && $('problem').textContent===
+        tr('No receipt available yet. Check again before creating another job.'),'Missing receipt lost the prompt')
+    missing=false
+    wrong=true
+    await form.onsubmit({preventDefault(){}})
+    check($('popup').open && prompt.readOnly,'Accepted a stale receipt')
+    wrong=false
+    await form.onsubmit({preventDefault(){}})
+    check(writes===3 && checks===4 && !$('popup').open && row.isConnected,'Checking jobs submitted again or interrupted another review')
+    check($('notice').textContent===tr('Job received')+' · '+tr('Running'),'Receipt status missing')
     wait=true
     const older=$('view').firstElementChild.refreshJobs()
     const finish=wait

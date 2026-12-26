@@ -2316,5 +2316,7 @@
   "Expires": "到期时间",
   "Only saved sources with verified reader access can be previewed.": "仅可预览已保存且已验证读者权限的来源。",
   "Check shared source": "检查共享来源",
-  "Current entry": "当前条目"
+  "Current entry": "当前条目",
+  "Job received": "已收到任务",
+  "No receipt available yet. Check again before creating another job.": "暂无回执。创建其他任务前请再次检查。"
 }

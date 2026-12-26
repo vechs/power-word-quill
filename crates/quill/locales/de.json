@@ -2316,5 +2316,7 @@
   "Expires": "Gültig bis",
   "Only saved sources with verified reader access can be previewed.": "Nur gespeicherte Quellen mit bestätigtem Leserzugriff sind in der Vorschau sichtbar.",
   "Check shared source": "Geteilte Quelle prüfen",
-  "Current entry": "Aktueller Eintrag"
+  "Current entry": "Aktueller Eintrag",
+  "Job received": "Auftrag empfangen",
+  "No receipt available yet. Check again before creating another job.": "Noch keine Bestätigung verfügbar. Prüfe erneut, bevor du einen weiteren Auftrag erstellst."
 }

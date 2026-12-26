@@ -2316,5 +2316,7 @@
   "Expires": "Expires",
   "Only saved sources with verified reader access can be previewed.": "Only saved sources with verified reader access can be previewed.",
   "Check shared source": "Check shared source",
-  "Current entry": "Current entry"
+  "Current entry": "Current entry",
+  "Job received": "Job received",
+  "No receipt available yet. Check again before creating another job.": "No receipt available yet. Check again before creating another job."
 }

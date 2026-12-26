@@ -1365,7 +1365,7 @@ async function jobs(page,path,version,access,reader){
     if(editor()){
         page.append(button(tr('Submit a job'),()=>{
             const tracks=available
-            let uncertain=false
+            let uncertain=false, operation
             const currentForm=()=>active() && $('popup').open && $('draft').contains(kind)
             const add=modal(tr('Send to a registered worker'),tr('Submit'),async()=>{
                 if(!currentForm())throw Error(tr('Job changed. Reload the session.'))
@@ -1373,14 +1373,26 @@ async function jobs(page,path,version,access,reader){
                 // another click or Enter submit the same job from this form.
                 if(uncertain){
                     try{
-                        if(await update())return
-                    }catch{
-                        if(currentForm())report(Error(tr('Unable to check jobs. Copy your prompt before closing.')))
+                        const receipt=await request(path+'/job-receipts/'+operation,'GET',null,
+                            {signal:AbortSignal.timeout(15000)})
+                        if(!currentForm())return false
+                        if(!receipt?.id || receipt.version!==version ||
+                            !['queued','running','completed','failed','cancelled'].includes(receipt.status))
+                            throw Error()
+                        notice(tr('Job received')+' · '+jobLabel(receipt.status))
+                        update().catch(error=>{if(active())notice(error.message)})
+                        return
+                    }catch(error){
+                        if(currentForm())report(Error(error.status===404?
+                            tr('No receipt available yet. Check again before creating another job.'):
+                            tr('Unable to check jobs. Copy your prompt before closing.')))
                     }
                     return false
                 }
                 const body=jobSpec(kind.value,version,tracks[track.selectedIndex],prompt.value,
                     model.value,compute.value,start.value,end.value,scheduled.value)
+                operation=uid()
+                body.operation_id=operation
                 const fields=[kind,track,model,compute,start,end,scheduled]
                 for(const field of fields)field.disabled=true
                 prompt.readOnly=true

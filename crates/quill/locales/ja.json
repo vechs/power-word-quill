@@ -2316,5 +2316,7 @@
   "Expires": "有効期限",
   "Only saved sources with verified reader access can be previewed.": "保存済みで読者のアクセスを確認できた出典のみプレビューできます。",
   "Check shared source": "共有された出典を確認",
-  "Current entry": "現在の項目"
+  "Current entry": "現在の項目",
+  "Job received": "ジョブを受け付けました",
+  "No receipt available yet. Check again before creating another job.": "まだ受領を確認できません。別のジョブを作成する前にもう一度確認してください。"
 }
