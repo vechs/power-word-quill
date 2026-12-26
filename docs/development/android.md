@@ -22,6 +22,16 @@ These screenshots show eight fictional entries on an Android 15 ARM64 emulator. 
 
 The private discussion shown here stays on the phone. To collaborate, sign in to [PWQ Server](../server/readers.md#knowledge-and-offline-access) and open the shared copy.
 
+### Review shared Notebook changes
+
+Select **Review & history** on a server copy you wrote. Compare the wording and choose the fields to publish. In the example below, the author selected the body and kept the original title. **Apply selected** opens a confirmation before publishing. In the discussion, the recipient chip identifies who will be mentioned in the next comment or reply. Tap **×** to remove that selection.
+
+| Review one suggestion | Follow a discussion |
+| --- | --- |
+| [![Android word comparison with the proposed text selected and the original title retained](../images/android-peer-comparison.png)](../images/android-peer-comparison.png) | [![Android discussion with Robin selected for a mention, a follow control and one unread comment](../images/android-discussion.png)](../images/android-discussion.png) |
+
+These two emulator captures use an in-memory example of a server response. They show the [Android review controls](../server/readers.md#suggest-changes-and-review-history-on-android) without a real account or campaign.
+
 ## Reading and accessibility
 
 Use **Settings** to adjust reading size, live following and sticky note colours. Text zoom applies to the transcript, annotations and journal body. The colour vision options include numbered swatches. Open a sticky note by tapping it in the transcript or holding it in **Highlights**. A short tap in **Highlights** jumps to the source passage. A colour selected on the first sheet stays on the phone. For a writable highlight, open **Edit entry · Server copy** and confirm the separate change to share it.
