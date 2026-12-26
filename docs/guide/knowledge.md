@@ -77,6 +77,12 @@ Select a linked title under the map, then click the image to place its pin. Sele
 
 Pins follow the image when the window changes size. Replacing or removing the cover in the draft clears the pin positions. Removing a link clears its pin. Save to keep those changes. Cover images and their pins stay on this device.
 
+### Explore nested maps
+
+**Journal → Collections → Atlas** lists your private Knowledge covers with pins. Use campaign search to narrow the list. A pin label ending in **› Atlas** leads to another map. For example, pin a town map on a regional map, then pin the tavern keeper’s entry on the town map.
+
+Select a map title in the trail above the entry to retrace your steps. PWQ keeps up to 16 stops in memory. Choosing an earlier map again shortens the trail. If you opened an entry directly, **Pinned on** lists maps that point to it.
+
 ### Compare accounts
 
 In **Journal → Evidence**, expand a comparison to see two private accounts, their review statuses and their sources side by side. PWQ finds titles or aliases that match in the same collection, including across sessions. **Possible duplicate** indicates matching text and private fields. **Different details** means a field such as Owner has different values. Both accounts could be true at different times.

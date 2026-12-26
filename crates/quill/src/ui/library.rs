@@ -64,6 +64,7 @@ struct Editor {
 
 #[derive(Default)]
 struct Filter {
+    atlas: bool,
     unread: bool,
     query: Option<(Field, Subscription)>,
     kind: Option<Kind>,

@@ -39,6 +39,18 @@ fn ratio(image: &gpui::Image) -> Option<f32> {
 }
 
 impl Material {
+    pub(super) fn is_map(&self) -> bool {
+        self.author.is_none()
+            && self.kind == Kind::Knowledge
+            && self.has_image
+            && self.png.is_some()
+            && !self.pins.is_empty()
+    }
+
+    fn maps(&self, target: Uuid) -> bool {
+        self.is_map() && self.links.contains(&target) && self.pins.contains_key(&target)
+    }
+
     fn mark(&mut self, target: Uuid, pin: Pin) -> bool {
         if self.author.is_some()
             || self.kind != Kind::Knowledge
@@ -60,7 +72,113 @@ impl Editor {
     }
 }
 
+/// Only keep IDs. A breadcrumb is usable while all its links still exist in
+/// this campaign, even if an earlier map has been unlinked or deleted.
+#[derive(Default)]
+pub(super) struct Trail(Vec<Uuid>);
+
+impl Trail {
+    fn path(&self, book: &Book, target: Uuid) -> Vec<Uuid> {
+        let mut path = vec![target];
+        if self.0.last() == Some(&target) {
+            let mut next = target;
+            for &id in self.0.iter().rev().skip(1) {
+                if !book.items.iter().any(|m| m.id == id && m.maps(next)) {
+                    break;
+                }
+                path.push(id);
+                next = id;
+            }
+        }
+        path.reverse();
+        path
+    }
+
+    fn follow(&mut self, book: &Book, from: Uuid, to: Uuid) -> bool {
+        if !book.items.iter().any(|m| m.id == from && m.maps(to))
+            || !book.items.iter().any(|m| m.id == to && m.author.is_none())
+        {
+            return false;
+        }
+        self.0 = self.path(book, from);
+        if let Some(at) = self.0.iter().position(|id| *id == to) {
+            self.0.truncate(at + 1);
+        } else {
+            self.0.push(to);
+            if self.0.len() > 16 {
+                self.0.remove(0);
+            }
+        }
+        true
+    }
+}
+
 impl Desktop {
+    fn follow_pin(&mut self, from: Uuid, to: Uuid, cx: &mut Context<Self>) {
+        let m = &mut self.materials;
+        if m.edit.is_none() && m.share.is_none() && m.journal.trail.follow(&m.book, from, to) {
+            self.knowledge_read((false, to), cx);
+        }
+    }
+
+    pub(super) fn map_trail(&self, item: &Material, cx: &Context<Self>) -> Option<Div> {
+        if item.author.is_some() {
+            return None;
+        }
+        let m = &self.materials;
+        let id = item.id;
+        let mut path = m.journal.trail.path(&m.book, id);
+        path.pop();
+        let mut trail = row().child(glyph("pin.svg", 16., ACCENT));
+        if path.is_empty() {
+            let mut parents = m.book.items.iter().filter(|v| v.maps(id)).peekable();
+            parents.peek()?;
+            trail = trail.child(label(tr("Pinned on")));
+            for (i, parent) in parents.enumerate() {
+                let target = parent.id;
+                trail = trail.child(
+                    button(("parent-map", i), parent.title.clone())
+                        .max_w(px(175.))
+                        .truncate()
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if app
+                                .materials
+                                .find((false, target))
+                                .is_some_and(|v| v.maps(id))
+                            {
+                                app.knowledge_read((false, target), cx);
+                            }
+                        })),
+                );
+            }
+        } else {
+            for (i, target) in path.into_iter().enumerate() {
+                let source = m.find((false, target))?;
+                trail = trail
+                    .child(
+                        button(("map-trail", i), source.title.clone())
+                            .max_w(px(175.))
+                            .truncate()
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                let m = &mut app.materials;
+                                let mut path = m.journal.trail.path(&m.book, id);
+                                if path.get(i) == Some(&target)
+                                    && m.edit.is_none()
+                                    && m.share.is_none()
+                                {
+                                    path.truncate(i + 1);
+                                    m.journal.trail.0 = path;
+                                    app.knowledge_read((false, target), cx);
+                                }
+                            })),
+                    )
+                    .child(label("›"));
+            }
+            trail = trail.child(label(item.title.clone()).truncate());
+        }
+        Some(trail)
+    }
+
     pub(super) fn journal_map(
         &self,
         item: &Material,
@@ -139,7 +257,7 @@ impl Desktop {
                 cx.listener(move |app, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     if !editing {
-                        app.open_material_link((false, target), cx);
+                        app.follow_pin(id, target, cx);
                     } else if let Some(edit) = &mut app.materials.edit
                         && edit.item.id == id
                     {
@@ -181,7 +299,9 @@ impl Desktop {
                         .on_click(choose()),
                 );
             }
-            let caption = if position.is_some() {
+            let caption = if position.is_some() && link.is_map() {
+                format!("{count} · {title}  › {}", tr("Atlas"))
+            } else if position.is_some() {
                 format!("{count} · {title}")
             } else {
                 format!("+ {title}")
@@ -231,6 +351,42 @@ impl Desktop {
 mod tests {
     use super::*;
     use gpui::{point, size};
+
+    #[test]
+    fn atlas_route_follows_nested_maps_without_cycles_or_stale_targets() {
+        let map = |name: &str| {
+            let mut m = Material::new(Kind::Knowledge, name.into(), "Map".into());
+            m.has_image = true;
+            m.png = Some(String::new());
+            m
+        };
+        let mut book = Book::default();
+        let [mut coast, mut city, inn] = ["Coast", "Town", "Inn"].map(map);
+        let (a, b, c) = (coast.id, city.id, inn.id);
+        let pin = Pin { x: 1, y: 2 };
+        coast.links = vec![b];
+        city.links = vec![a, c];
+        assert!(coast.mark(b, pin));
+        assert!(city.mark(a, pin));
+        assert!(city.mark(c, pin));
+        assert!(coast.is_map());
+        assert!(!inn.is_map());
+        book.items = vec![coast, city, inn];
+        let mut trail = Trail::default();
+        assert!(trail.follow(&book, a, b));
+        assert!(trail.follow(&book, b, a));
+        assert_eq!(trail.path(&book, a), [a]);
+        assert!(trail.follow(&book, a, b));
+        assert!(trail.follow(&book, b, c));
+        assert_eq!(trail.path(&book, c), [a, b, c]);
+        assert_eq!(trail.path(&book, b), [b]);
+        book.items[0].unlink(b);
+        assert_eq!(trail.path(&book, c), [b, c]);
+        assert!(!trail.follow(&book, a, b));
+        book.items[1].author = Some(Uuid::new_v4());
+        assert_eq!(trail.path(&book, c), [c]);
+        assert!(!trail.follow(&book, b, c));
+    }
 
     #[test]
     fn pin_coordinates_scale_and_reject_outside_clicks() {

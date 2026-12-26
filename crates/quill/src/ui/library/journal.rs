@@ -5,6 +5,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Journal {
+    pub(super) trail: map::Trail,
     pub(super) sources: bool,
     pub(super) history: Option<(Uuid, usize)>,
     pub(super) pair: Option<(Uuid, Uuid)>,
@@ -57,7 +58,10 @@ impl Desktop {
     pub(super) fn knowledge_journal_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let query = self.campaign_query(cx);
         let m = &self.materials;
-        let current = if m.journal.notebook {
+        let atlas = CATEGORIES.len() + 1;
+        let current = if m.filters[1].atlas {
+            Some(atlas)
+        } else if m.journal.notebook {
             Some(CATEGORIES.len())
         } else {
             CATEGORIES
@@ -65,6 +69,7 @@ impl Desktop {
                 .position(|&n| Some(n) == m.filters[1].category)
         };
         let mut counts = [0usize; 10];
+        let mut maps = 0;
         let entries: Vec<_> = m
             .all()
             .filter(|v| {
@@ -77,7 +82,9 @@ impl Desktop {
             .filter(|v| {
                 let i = board::collection_index(v);
                 counts[i] += 1;
-                current.is_none_or(|c| c == i)
+                let map = v.is_map();
+                maps += usize::from(map);
+                current.is_none_or(|c| if c == atlas { map } else { c == i })
             })
             .map(Material::key)
             .collect();
@@ -115,9 +122,14 @@ impl Desktop {
             );
         }
         left = left.children(self.unread_toggle(1, cx));
-        for i in 0usize..=10 {
+        for i in 0usize..=atlas + 1 {
             let filter = i.checked_sub(1usize);
-            let (name, icon, n) = if let Some(g) = filter {
+            let (name, icon, n) = if filter == Some(atlas) {
+                if maps == 0 && current != filter {
+                    continue;
+                }
+                (tr("Atlas"), "pin.svg", maps)
+            } else if let Some(g) = filter {
                 let (name, icon, _) = collection(g);
                 (name, icon, counts[g])
             } else {
@@ -151,6 +163,7 @@ impl Desktop {
                         let m = &mut app.materials;
                         m.journal.expanded = !active || !m.journal.expanded;
                         m.journal.notebook = filter == Some(CATEGORIES.len());
+                        m.filters[1].atlas = filter == Some(atlas);
                         if m.journal.notebook {
                             m.filters[1].status = None;
                         }
@@ -232,7 +245,9 @@ impl Desktop {
             } else {
                 stack()
                     .child(heading(tr("Campaign knowledge")))
-                    .child(label(if query.is_empty() {
+                    .child(label(if m.filters[1].atlas {
+                        tr("No matching maps.")
+                    } else if query.is_empty() {
                         tr("Create an entry or import Markdown. Sources are optional.")
                     } else {
                         tr("No matching materials.")
@@ -425,12 +440,17 @@ impl Desktop {
             meta = meta.child(label(session.label()));
         }
         let mut page = stack().gap_5().child(
-            stack().gap_2().child(bar.mb_2()).child(meta).child(
-                heading(item.title.clone())
-                    .text_size(ui_px(36.))
-                    .line_height(ui_px(44.))
-                    .font_weight(gpui::FontWeight::BOLD),
-            ),
+            stack()
+                .gap_2()
+                .child(bar.mb_2())
+                .children(self.map_trail(item, cx))
+                .child(meta)
+                .child(
+                    heading(item.title.clone())
+                        .text_size(ui_px(36.))
+                        .line_height(ui_px(44.))
+                        .font_weight(gpui::FontWeight::BOLD),
+                ),
         );
         if item.has_image {
             page = page.child(
