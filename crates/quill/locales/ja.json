@@ -1392,5 +1392,17 @@
   "Remove all your saved copies for this world from the relay?": "このワールドの自分のコピーをすべてリレーから削除しますか？",
   "Save this document on the relay for temporary offline reading?": "一時的にオフラインで読むために、この文書をリレーに保存しますか？",
   "No offline copies are available. Check relay storage, expiry and your registration.": "オフラインのコピーがありません。リレーの保存設定、有効期限、登録情報を確認してください。",
-  "This Foundry library is already open on another connection.": "このFoundryライブラリは別の接続で既に開かれています。"
+  "This Foundry library is already open on another connection.": "このFoundryライブラリは別の接続で既に開かれています。",
+  "Sync offline": "オフライン同期",
+  "Syncing…": "同期中…",
+  "Synced": "同期済み",
+  "Partial sync": "一部のみ同期",
+  "Sync unavailable": "同期できません",
+  "Stop sync": "同期を停止",
+  "Sync stopped. Existing copies remain until cleared or expired.": "同期を停止しました。既存のコピーは削除するか期限が切れるまで残ります。",
+  "Could not save sync settings.": "同期設定を保存できませんでした。",
+  "Select up to 32 compendiums.": "コンペンディウムは32個まで選択できます。",
+  "Sync this pack offline": "このパックをオフライン同期",
+  "Stop syncing this pack": "このパックの同期を停止",
+  "Automatically save accessible journals, actors and items on the relay whenever you connect? Choose compendiums separately. Copies may remain readable until expiry.": "接続するたびに、閲覧可能なジャーナル、アクター、アイテムをリレーに自動保存しますか？ コンペンディウムは別途選択してください。コピーは期限が切れるまで閲覧できる場合があります。"
 }

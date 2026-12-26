@@ -1392,5 +1392,17 @@
   "Remove all your saved copies for this world from the relay?": "¿Eliminar del servidor de retransmisión todas tus copias de este mundo?",
   "Save this document on the relay for temporary offline reading?": "¿Guardar este documento en el servidor de retransmisión para leerlo temporalmente sin conexión?",
   "No offline copies are available. Check relay storage, expiry and your registration.": "No hay copias sin conexión. Comprueba el almacenamiento del servidor de retransmisión, la caducidad y tu registro.",
-  "This Foundry library is already open on another connection.": "Esta biblioteca de Foundry ya está abierta en otra conexión."
+  "This Foundry library is already open on another connection.": "Esta biblioteca de Foundry ya está abierta en otra conexión.",
+  "Sync offline": "Sincronizar sin conexión",
+  "Syncing…": "Sincronizando…",
+  "Synced": "Sincronizado",
+  "Partial sync": "Sincronización parcial",
+  "Sync unavailable": "Sincronización no disponible",
+  "Stop sync": "Detener sincronización",
+  "Sync stopped. Existing copies remain until cleared or expired.": "Sincronización detenida. Las copias se conservan hasta que se borren o caduquen.",
+  "Could not save sync settings.": "No se pudo guardar la configuración de sincronización.",
+  "Select up to 32 compendiums.": "Selecciona hasta 32 compendios.",
+  "Sync this pack offline": "Sincronizar este paquete sin conexión",
+  "Stop syncing this pack": "Dejar de sincronizar este paquete",
+  "Automatically save accessible journals, actors and items on the relay whenever you connect? Choose compendiums separately. Copies may remain readable until expiry.": "¿Guardar automáticamente los diarios, actores y objetos accesibles en el relé cada vez que te conectes? Elige los compendios por separado. Las copias pueden seguir siendo legibles hasta que caduquen."
 }

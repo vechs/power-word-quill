@@ -1,14 +1,76 @@
 """Optional integration test against the separate FoundryVTT checkout."""
 import asyncio
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(os.environ.get("PWQ_CONNECTOR_DIR", ROOT / "FoundryVTT")) / "relay"))
+CONNECTOR = Path(os.environ.get("PWQ_CONNECTOR_DIR", ROOT / "FoundryVTT"))
+sys.path.insert(0, str(CONNECTOR / "relay"))
 import test_server
+from snapshots import SnapshotConfig
+
+
+class AutomaticLibrary(test_server.RelayFixture):
+    """Exercise the real Rust scheduler, TLS relay, SQLite and JS projection together."""
+
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        storage = SnapshotConfig(str(Path(folder.name) / "library.sqlite3"))
+        application = test_server.application
+        with patch.object(test_server, "application", lambda cfg: application(replace(cfg, snapshots=storage))):
+            await super().asyncSetUp()
+
+    async def test_automatic_library(self):
+        await self.roster()
+        publisher = await self.connect(await self.ticket("player", "a", test_server.ONE))
+        self.assertEqual((await publisher.receive_json(timeout=2))["library"], 2)
+        await publisher.send_json({"library": 2, "enable": True})
+        bridge = await asyncio.create_subprocess_exec(
+            "node", str(CONNECTOR / "tests/library-bridge.mjs"),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        desktop = await asyncio.create_subprocess_exec(
+            "cargo", "test", "--locked", "-p", "quill_core", "--lib",
+            "--target-dir", os.environ.get("CARGO_TARGET_DIR", ".build/gpui-desktop"),
+            "foundry::library::tests::automatic_tls", "--", "--ignored",
+            cwd=ROOT, env=dict(os.environ, CN_TEST_PORT=str(self.client.server.port),
+                              CN_TEST_CERT=str(self.cert)))
+        try:
+            seen = set()
+            while True:
+                packet = await publisher.receive_json(timeout=10 if seen else 120)
+                if packet.get("close"):
+                    break
+                request = packet["request"]
+                if request["op"] != "list":
+                    self.assertEqual(packet["snapshot"], 1)
+                if request["op"] == "read":
+                    self.assertNotIn(request["uuid"], seen)
+                    seen.add(request["uuid"])
+                bridge.stdin.write(json.dumps(packet).encode() + b"\n")
+                await bridge.stdin.drain()
+                while True:
+                    frame = await asyncio.wait_for(bridge.stdout.readline(), 5)
+                    self.assertNotIn(b"PRIVATE", frame)
+                    await publisher.send_str(frame.decode())
+                    if json.loads(frame)["last"]:
+                        break
+            await publisher.close()
+            bridge.stdin.close()
+            self.assertEqual(await asyncio.wait_for(bridge.wait(), 5), 0)
+            self.assertIn("Compendium.world.guide.Item.key", seen)
+            self.assertEqual(await asyncio.wait_for(desktop.wait(), 15), 0)
+        finally:
+            for child in (desktop, bridge):
+                if child.returncode is None:
+                    child.kill()
+                    await child.wait()
 
 
 class Desktop(test_server.Session):

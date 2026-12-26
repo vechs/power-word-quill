@@ -80,7 +80,7 @@ After startup, [pair the module and desktop](pairing.md).
 
 ## Optional offline copies
 
-The relay keeps no library content on disk by default. To allow [explicit offline saves](index.md#reading-without-foundry), use a private directory on an encrypted local disk. The directory must be owned by the relay user, mode `0700`. Do not mount Foundry's data directory. The SQLite database stores readable copies and scoped registration verifiers. Keep it away from web roots, source control and shared volumes.
+The relay keeps no library content on disk by default. To allow [manual or automatic offline copies](index.md#reading-without-foundry), use a private directory on an encrypted local disk. The directory must be owned by the relay user, mode `0700`. Do not mount Foundry's data directory. The SQLite database stores readable copies and scoped registration verifiers. Keep it away from web roots, source control and shared volumes.
 
 In the [Compose directory](compose.md#optional-offline-copies) run `mkdir -m 700 snapshots` as the service account. Add this top-level section to the relay’s private `config.yaml`.
 
@@ -88,8 +88,12 @@ In the [Compose directory](compose.md#optional-offline-copies) run `mkdir -m 700
 snapshots:
   path: /snapshots/library.sqlite3
   ttl_seconds: 86400
+  max_pages: 128
+  max_bytes: 8388608
 ```
 
 In `relay/`, run `docker compose -f compose.yaml -f compose.snapshots.yaml up -d` or the equivalent Podman Compose command. For a native service use the actual absolute path and restart the relay. The default lifetime is one day, with a maximum of seven days. Use a single relay process per database.
 
-Changes suspend offline reads until the browser confirms which documents changed. The relay discards affected copies. A full invalidation, an interrupted check or an observed revocation can clear all copies for that user and world. A relay cannot see changes while disconnected from Foundry. For immediate operator revocation and the exact retention limits, see the [snapshot administration guide](https://github.com/vechs/power-word-quill-connector/blob/main/SNAPSHOTS.md) in the connector package.
+The last two settings are optional in builds with automatic sync. They limit each user in each world to 128 copies and 8 MiB by default. Increase them up to 1,024 copies and 33,554,432 bytes (32 MiB) for larger collections. Lowering a limit can remove older copies at restart. The relay-wide caps are 4,096 copies and 128 MiB. Each document must fit in 512 KiB.
+
+Changes suspend offline reads until the browser confirms which documents changed. The relay discards affected copies. Automatic sync can replace them after a fresh permission check. A full invalidation, an interrupted check or an observed revocation can clear all copies for that user and world. A relay cannot see changes while disconnected from Foundry. For immediate operator revocation, see the [snapshot administration guide](https://github.com/vechs/power-word-quill-connector/blob/main/SNAPSHOTS.md) in the connector package.

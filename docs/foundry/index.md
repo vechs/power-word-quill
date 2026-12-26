@@ -26,9 +26,18 @@ Search by document or parent name within each tab. A document needs at least obs
 
 ## Reading without Foundry
 
-If the operator has [enabled snapshots on the relay](relay.md#optional-offline-copies), open a live world journal page, actor or item and choose **Save offline → Confirm**. PWQ checks permission again and shows the expiry time. You can save more than one document. This does not save compendiums, map pins, GM secrets, links or editing controls.
+Offline copies live on your group's relay. You can read them when Foundry or the paired browser is closed, provided PWQ can still reach the relay. Ask the operator to [enable snapshot storage](relay.md#optional-offline-copies) and update PWQ, the connector and relay together. The original v0.2.6 release supports manual saves only.
 
-Disconnect the live library and choose **Open offline copies**. You still need a connection to the relay and the same campaign registration. The header marks the view read-only. Copies can be outdated. When the first expires, reconnect to see any others. **Clear offline copies → Confirm** removes your saved pages for this world from the relay.
+1. Open **Foundry → Connect** and check the displayed world, account and role. Choose **Sync offline → Confirm**. PWQ remembers this choice for this campaign and paired account on this device.
+2. Keep the live library and paired browser connected during sync. PWQ copies eligible journal pages, actor summaries and items in the background, even while you use another workspace. Browsing takes priority. Changes trigger updates, and copies nearing expiry are checked again while connected.
+3. To include a compendium, open it under **Compendiums** and choose **Sync this pack offline**. You can select up to 32 packs. **Stop syncing this pack** removes it from the next sync plan and the relay drops its copies.
+4. Check the count next to **Stop sync**. **Partial sync** means some content may be missing. Check access, [relay limits](relay.md#optional-offline-copies) and whether the directory was truncated. Use **Refresh** to check again.
+
+For just one world journal page, actor or item, use **Save offline → Confirm** on the open document. Both modes check access through the paired browser. Neither saves scenes, pins, GM secret sections, link targets or editing controls.
+
+Disconnect the live library and choose **Open offline copies** using the same campaign registration. The read-only view groups saved compendium entries by pack. Copies can be outdated. When the first expires, reconnect to see any others.
+
+**Stop sync** stops scheduling copies. To erase them too, stop sync on each desktop, disconnect, then choose **Open offline copies → Clear offline copies → Confirm**. If you leave automatic sync enabled, the next live connection can recreate them.
 
 A change to permissions can go unseen while the paired browser is disconnected. Keep lifetimes short. Logging out while the GM is online, disconnecting and forgetting the pairing, or changing permissions may remove copies early. Previously imported Notebook copies are separate.
 

@@ -1,7 +1,7 @@
 //! Explicit document browsing is independent of record-time event capture.
 //! The paired Foundry user, never the transcript GM flag, determines access.
 use super::*;
-use quill_core::foundry::library::Client;
+use quill_core::foundry::library::{AutoSyncStatus, Client};
 use serde::Deserialize;
 
 mod catalog;
@@ -43,6 +43,13 @@ enum Intent {
     Copy,
 }
 
+#[derive(Clone, Copy)]
+enum Confirmation {
+    Save,
+    Clear,
+    EnableSync,
+}
+
 enum Pending {
     List,
     Sync,
@@ -72,7 +79,8 @@ pub(super) struct World {
     pending: Option<Pending>,
     refresh: bool,
     stale_retries: u8,
-    confirming: bool,
+    confirming: Option<Confirmation>,
+    sync_status: AutoSyncStatus,
     saved_until: Option<i64>,
     notice: Option<&'static str>,
     tab: Kind,
@@ -90,7 +98,7 @@ pub(super) struct World {
 
 impl World {
     pub(super) fn leave(&mut self) {
-        self.confirming = false;
+        self.confirming = None;
         self.saved_until = None;
         self.page = None;
         self.importing = false;
@@ -104,6 +112,7 @@ impl World {
     fn reset_access(&mut self) {
         self.leave();
         self.catalog = None;
+        self.sync_status = AutoSyncStatus::Off;
         self.links = None;
         self.back.clear();
         self.selected.clear();
@@ -187,7 +196,7 @@ impl World {
         if self.pending.is_some() || self.catalog.as_ref().and_then(|c| c.get(id)).is_none() {
             return;
         }
-        self.confirming = false;
+        self.confirming = None;
         self.saved_until = None;
         self.page = None;
         self.importing = false;
@@ -212,11 +221,7 @@ impl World {
         {
             self.back.push(page.doc.uuid.clone());
         }
-        self.tab = if id.starts_with("Compendium.") {
-            Kind::Packs
-        } else {
-            doc.kind
-        };
+        self.tab = doc.tab();
         self.draft = None;
         self.selected.insert(self.tab, id.to_owned());
         self.collapsed.remove(&doc.parent);
@@ -240,7 +245,7 @@ impl World {
         self.clear_search(cx);
         self.tab = tab;
         self.back.clear();
-        self.confirming = false;
+        self.confirming = None;
         self.saved_until = None;
         self.page = None;
         self.draft = None;
@@ -249,6 +254,80 @@ impl World {
         if let Some(uuid) = self.selected.get(&tab).cloned() {
             self.open(&uuid, false, cx);
         }
+    }
+
+    fn sync_preference(&self) -> Option<&catalog::SyncPreference> {
+        let catalog = self.catalog.as_ref()?;
+        self.links
+            .as_ref()?
+            .links
+            .sync
+            .as_ref()
+            .filter(|p| catalog.auto_sync && p.gm == catalog.gm)
+    }
+
+    fn configure_sync(&mut self) {
+        let (Some(catalog), Some(file), Some(client)) = (&self.catalog, &self.links, &self.client)
+        else {
+            return;
+        };
+        if catalog.auto_sync {
+            let selection = file
+                .links
+                .sync_packs(catalog)
+                .map(|ids| ids.into_iter().collect());
+            if !client.set_auto_sync(selection) {
+                self.disconnect(Some(tr("Foundry connection interrupted.")));
+            }
+        }
+    }
+
+    fn change_sync(&mut self, packs: Option<BTreeSet<String>>) {
+        let (Some(catalog), Some(file)) = (&self.catalog, &mut self.links) else {
+            return;
+        };
+        if !catalog.auto_sync {
+            return;
+        }
+        if packs.as_ref().is_some_and(|ids| ids.len() > 32) {
+            self.notice = Some(tr("Select up to 32 compendiums."));
+            return;
+        }
+        let stop = packs.is_none();
+        if file
+            .change(|links| {
+                links.sync = packs.map(|packs| catalog::SyncPreference {
+                    gm: catalog.gm,
+                    packs,
+                });
+            })
+            .is_err()
+        {
+            self.notice = Some(tr("Could not save sync settings."));
+            if stop {
+                self.disconnect(self.notice);
+            }
+            return;
+        }
+        self.notice =
+            stop.then(|| tr("Sync stopped. Existing copies remain until cleared or expired."));
+        self.configure_sync();
+    }
+
+    fn toggle_pack_sync(&mut self) {
+        let Some(catalog) = &self.catalog else { return };
+        let Some(index) = &catalog.index else { return };
+        let Some(mut packs) = self
+            .links
+            .as_ref()
+            .and_then(|f| f.links.sync_packs(catalog))
+        else {
+            return;
+        };
+        if !packs.remove(&index.pack) {
+            packs.insert(index.pack.clone());
+        }
+        self.change_sync(Some(packs));
     }
 
     fn remember_publication(&mut self, source: String, result: Published) {
@@ -331,6 +410,15 @@ impl Desktop {
             self.world.disconnect(Some(tr("Offline copies expired.")));
             cx.notify();
         }
+        if let Some(client) = &self.world.client {
+            let status = client.auto_sync_status();
+            if status != self.world.sync_status {
+                self.world.sync_status = status;
+                if self.workspace == Workspace::Foundry {
+                    cx.notify();
+                }
+            }
+        }
         while let Some(client) = &self.world.client {
             let result = match client.poll() {
                 Ok(Some(reply)) => serde_json::from_value(reply).ok(),
@@ -405,7 +493,7 @@ impl Desktop {
                 let Some(client) = &self.world.client else {
                     return false;
                 };
-                if self.world.tab == Kind::Packs && catalog.packs.is_empty() {
+                if self.world.tab == Kind::Packs && !catalog.has_packs() {
                     self.world.tab = Kind::Journal;
                 }
                 if catalog.offline {
@@ -415,6 +503,11 @@ impl Desktop {
                     {
                         return false;
                     }
+                    if matches!(self.world.tab, Kind::Events | Kind::Scene)
+                        && let Some(doc) = catalog.docs.first()
+                    {
+                        self.world.tab = doc.tab();
+                    }
                     self.world.catalog = Some(catalog);
                     return true;
                 }
@@ -423,6 +516,7 @@ impl Desktop {
                     self.world.notice = Some(tr("Private Foundry links could not be loaded."));
                 }
                 self.world.catalog = Some(catalog);
+                self.world.configure_sync();
             }
             (Some(Pending::Read(id, intent)), Response::Read { mut doc }) => {
                 let Some(catalog) = &self.world.catalog else {
@@ -511,8 +605,8 @@ impl Desktop {
     }
 
     pub(super) fn world_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.world.confirming {
-            self.world.confirming = false;
+        if self.world.confirming.is_some() {
+            self.world.confirming = None;
         } else if self.world.importing {
             self.world.importing = false;
         } else if self.world.draft.take().is_some() {

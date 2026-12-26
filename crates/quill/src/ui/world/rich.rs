@@ -133,6 +133,9 @@ fn prepare_runs(runs: &mut [Run], catalog: &Catalog, budget: &mut usize) -> bool
         if !readable(&run.text) {
             return false;
         }
+        if catalog.offline && (run.uuid.is_some() || run.href.is_some() || run.link) {
+            return false;
+        }
         // Preserve the label even if a target isn't part of this user's
         // catalogue. Never guess targets by document name.
         match (run.uuid.take(), run.href.take()) {

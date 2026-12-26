@@ -1,6 +1,9 @@
 //! Explicit, non-reconnecting Foundry library connection. No event subscription,
 //! cookie jar, automatic write retries or local cache of remote document bodies.
+mod automatic;
 mod packs;
+
+pub use automatic::AutoSyncStatus;
 
 use super::*;
 use ring::digest::{digest, SHA256};
@@ -10,10 +13,17 @@ use std::time::Instant;
 type Reply = Result<Value, &'static str>;
 const BAD_REPLY: &str = "Unexpected Foundry library response. Check the module and relay versions.";
 
+#[derive(Default)]
+struct Connection {
+    inbox: Mutex<Inbox>,
+    automatic: Mutex<automatic::Control>,
+    offline: bool,
+}
+
 /// A single desktop connection, independent of the live recording. Drop to disconnect.
 pub struct Client {
     scope: String,
-    inbox: Arc<Mutex<Inbox>>,
+    connection: Arc<Connection>,
     commands: SyncSender<Value>,
     replies: Receiver<Reply>,
 }
@@ -31,7 +41,7 @@ impl Client {
     /// Returns an error if registration is missing, unreadable or invalid, or
     /// if the background worker cannot start. Network errors arrive via poll.
     pub fn connect(folder: &Path) -> StorageResult<Self> {
-        Self::connect_mode(folder, false)
+        Self::connect_mode(folder, false, None)
     }
 
     /// Explicitly request a read-only connection for relay snapshots.
@@ -39,15 +49,22 @@ impl Client {
     /// # Errors
     /// Returns an error under the same conditions as [Self::connect].
     pub fn connect_offline(folder: &Path) -> StorageResult<Self> {
-        Self::connect_mode(folder, true)
+        Self::connect_mode(folder, true, None)
     }
 
-    fn connect_mode(folder: &Path, offline: bool) -> StorageResult<Self> {
+    fn connect_mode(
+        folder: &Path,
+        offline: bool,
+        tls: Option<tungstenite::Connector>,
+    ) -> StorageResult<Self> {
         let config = load(folder)?.ok_or_else(|| invalid("Register FoundryVTT first."))?;
         let scope = fingerprint(&config);
         let folder = folder.to_owned();
-        let inbox = Arc::new(Mutex::new(Inbox::default()));
-        let worker = Arc::clone(&inbox);
+        let connection = Arc::new(Connection {
+            offline,
+            ..Connection::default()
+        });
+        let worker = Arc::clone(&connection);
         let (commands, rx) = mpsc::sync_channel(1);
         let (tx, replies) = mpsc::sync_channel(8);
         commands
@@ -57,14 +74,14 @@ impl Client {
             .name("foundry-library".into())
             .spawn(move || {
                 if let Err(Failure::Stop(message) | Failure::Retry(message, _)) =
-                    serve(&config, &folder, &worker, &rx, &tx, None, offline)
+                    serve(&config, &folder, &worker, &rx, &tx, tls)
                 {
                     let _ = tx.try_send(Err(message));
                 }
             })?;
         Ok(Self {
             scope,
-            inbox,
+            connection,
             commands,
             replies,
         })
@@ -74,6 +91,27 @@ impl Client {
     /// relays never resolves old links against the new connection.
     pub fn scope(&self) -> &str {
         &self.scope
+    }
+
+    /// Opt into temporary copies of world documents and the named compendiums
+    /// on the relay. Pass `None` to stop scheduling new copies. A new full list
+    /// requires fresh consent from the matching local registration.
+    /// Returns false offline or for an invalid selection.
+    pub fn set_auto_sync(&self, packs: Option<Vec<String>>) -> bool {
+        !self.connection.offline
+            && self
+                .connection
+                .automatic
+                .lock()
+                .is_ok_and(|mut c| c.set(packs))
+    }
+
+    /// Return the latest background progress without consuming an interactive reply.
+    pub fn auto_sync_status(&self) -> AutoSyncStatus {
+        self.connection
+            .automatic
+            .lock()
+            .map_or(AutoSyncStatus::Unavailable, |c| c.status)
     }
 
     /// Submit a single library operation after receiving the previous reply.
@@ -97,7 +135,11 @@ impl Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        let mut state = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self
+            .connection
+            .inbox
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         state.closed = true;
         if let Some(socket) = state.socket.take() {
             let _ = socket.shutdown(Shutdown::Both);
@@ -129,15 +171,29 @@ fn expected(request: &Value) -> Option<&'static str> {
     }
 }
 
+fn unix_seconds() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
 fn serve(
     config: &Config,
     folder: &Path,
-    inbox: &Mutex<Inbox>,
+    connection: &Connection,
     commands: &Receiver<Value>,
     replies: &SyncSender<Reply>,
     tls: Option<tungstenite::Connector>,
-    offline: bool,
 ) -> Result<(), Failure> {
+    let Connection {
+        inbox,
+        automatic,
+        offline,
+    } = connection;
+    let offline = *offline;
+    let mut planner = automatic::Planner::default();
+    let mut background = None;
     let uri = config.endpoint_for("v2/library").map_err(|_| UNAVAILABLE)?;
     let mut ws = upgrade(config, inbox, tls, uri, "2", 4 * 1024 * 1024, offline)?;
     let mut packs = packs::Cache::default();
@@ -161,7 +217,10 @@ fn serve(
         }
         let next = if pending.is_none() {
             match commands.try_recv() {
-                Ok(value) => Some(value),
+                Ok(value) => Some((value, false)),
+                Err(TryRecvError::Empty) if !offline => {
+                    planner.next(automatic, unix_seconds()).map(|v| (v, true))
+                }
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => return Ok(()),
             }
@@ -176,14 +235,18 @@ fn serve(
             }
             check = Instant::now();
         }
-        if let Some(mut command) = next {
+        if let Some((mut command, is_auto)) = next {
             if offline && !matches!(command["op"].as_str(), Some("list" | "read" | "clear")) {
                 return Err(Failure::Stop(BAD_REPLY));
             }
-            if command["op"] == "pack" {
+            if command["op"] == "pack" && !is_auto {
                 packs.prepare(&mut command)?;
             }
-            pending = expected(&command);
+            pending = if is_auto && command["op"] == "autosync" {
+                Some("plan")
+            } else {
+                expected(&command)
+            };
             deadline = Instant::now()
                 + Duration::from_secs(if pending == Some("published") {
                     130
@@ -195,6 +258,9 @@ fn serve(
                 return Err(Failure::Stop("Foundry request rejected locally."));
             }
             ws.send(Message::Text(text.into())).map_err(|_| LOST)?;
+            if is_auto {
+                background = Some(command);
+            }
         }
         if pending.is_some() && Instant::now() >= deadline
             || activity.elapsed() > Duration::from_secs(60)
@@ -214,7 +280,7 @@ fn serve(
                     std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
                 ) =>
             {
-                continue
+                continue;
             }
             Err(_) => return Err(LOST.into()),
         };
@@ -230,9 +296,14 @@ fn serve(
                             || (op == "list" && pending == Some("delta"))
                             || (op == "error" && pending.is_some()) =>
                     {
+                        if let Some(request) = background.take() {
+                            pending = None;
+                            planner.background(&request, &reply, automatic, unix_seconds());
+                            continue;
+                        }
                         match op {
                             "list" if reply["offline"].as_bool().unwrap_or(false) != offline => {
-                                return Err(Failure::Stop(BAD_REPLY))
+                                return Err(Failure::Stop(BAD_REPLY));
                             }
                             "list" if !offline => packs.bind(folder, config, &reply),
                             "pack" => packs.accept(&mut reply)?,
@@ -241,6 +312,9 @@ fn serve(
                         pending = None
                     }
                     _ => return Err(Failure::Stop(BAD_REPLY)),
+                }
+                if !offline {
+                    planner.foreground(&reply, automatic);
                 }
                 replies.try_send(Ok(reply)).map_err(|_| LOST)?;
             }
@@ -289,9 +363,7 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    #[ignore = "run via tests/foundry/relay.py with the companion repo"]
-    fn library_tls() -> StorageResult<()> {
+    fn tls_registration() -> StorageResult<(tempfile::TempDir, Config, Arc<rustls::ClientConfig>)> {
         use rustls::{
             pki_types::{pem::PemObject, CertificateDer},
             ClientConfig, RootCertStore,
@@ -315,17 +387,94 @@ mod tests {
             excluded: Vec::new(),
         };
         archive::write_json(&folder.join(FILE), &json!(config))?;
+        Ok((dir, config, Arc::new(tls)))
+    }
+
+    #[test]
+    #[ignore = "run via tests/foundry/relay.py with the companion repo"]
+    fn automatic_tls() -> StorageResult<()> {
+        let (dir, _, tls) = tls_registration()?;
+        let connect = |offline| {
+            Client::connect_mode(
+                dir.path(),
+                offline,
+                Some(tungstenite::Connector::Rustls(Arc::clone(&tls))),
+            )
+        };
+        let live = connect(false)?;
+        let receive = |client: &Client| {
+            client
+                .replies
+                .recv_timeout(Duration::from_secs(10))
+                .expect("response")
+                .expect("valid frame")
+        };
+        let list = receive(&live);
+        assert_eq!(list["autoSync"], true);
+        let eligible = list["docs"]
+            .as_array()
+            .expect("world list")
+            .iter()
+            .filter(|d| d["kind"] != "scene")
+            .count();
+        assert!(eligible > 1);
+        assert_eq!(live.auto_sync_status(), AutoSyncStatus::Off);
+        assert!(live.set_auto_sync(Some(vec!["world.guide".into()])));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while matches!(live.auto_sync_status(), AutoSyncStatus::Syncing { .. })
+            && Instant::now() < deadline
+        {
+            assert!(matches!(live.poll(), Ok(None)));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            live.auto_sync_status(),
+            AutoSyncStatus::Ready {
+                saved: eligible + 1
+            }
+        );
+        drop(live);
+        let offline = connect(true)?;
+        let saved = receive(&offline);
+        assert_eq!(saved["offline"], true);
+        assert!(!offline.set_auto_sync(Some(Vec::new())));
+        let rows = saved["docs"].as_array().expect("saved rows");
+        assert_eq!(rows.len(), eligible + 1);
+        for row in rows {
+            assert_ne!(row["kind"], "scene");
+            assert!(offline.send(json!({"op":"read","uuid":row["uuid"]})));
+            let read = receive(&offline);
+            let doc = &read["doc"];
+            assert_eq!(doc["uuid"], row["uuid"]);
+            assert_eq!(doc["secret"], "");
+            assert_eq!(doc["managed"], false);
+            assert_eq!(doc["links"], json!([]));
+            assert!(!doc.to_string().contains("PRIVATE"));
+            if doc["uuid"] == "Compendium.world.guide.Item.key" {
+                assert!(doc["text"]
+                    .as_str()
+                    .expect("pack text")
+                    .contains("An engraved key."));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "run via tests/foundry/relay.py with the companion repo"]
+    fn library_tls() -> StorageResult<()> {
+        let (dir, config, tls) = tls_registration()?;
+        let folder = dir.path().to_owned();
         let (tx, rx) = mpsc::sync_channel(1);
         let (out, input) = mpsc::sync_channel(4);
         let worker = std::thread::spawn(move || {
             serve(
                 &config,
                 &folder,
-                &Mutex::new(Inbox::default()),
+                &Connection::default(),
                 &rx,
                 &out,
-                Some(tungstenite::Connector::Rustls(Arc::new(tls))),
-                false,
+                Some(tungstenite::Connector::Rustls(tls)),
             )
         });
         let recv = || {

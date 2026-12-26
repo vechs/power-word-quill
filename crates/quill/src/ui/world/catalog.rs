@@ -122,6 +122,16 @@ pub(super) struct Document {
     pub audience: Vec<String>,
 }
 
+impl Document {
+    pub(super) fn tab(&self) -> Kind {
+        if self.uuid.starts_with("Compendium.") {
+            Kind::Packs
+        } else {
+            self.kind
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct Page {
     #[serde(flatten)]
@@ -179,6 +189,8 @@ pub(super) struct Catalog {
     pub index: Option<PackIndex>,
     #[serde(default)]
     pub snapshots: bool,
+    #[serde(default, rename = "autoSync")]
+    pub auto_sync: bool,
     #[serde(default)]
     pub offline: bool,
     pub expires: Option<i64>,
@@ -192,9 +204,31 @@ fn opaque(id: &str) -> bool {
 }
 
 impl Catalog {
+    pub(super) fn has_packs(&self) -> bool {
+        !self.packs.is_empty()
+            || self.offline && self.docs.iter().any(|d| d.uuid.starts_with("Compendium."))
+    }
+
     fn valid_world_row(&self, d: &Document) -> bool {
+        if let Some(path) = d.uuid.strip_prefix("Compendium.") {
+            // A saved pack entry is a single inert document, never an
+            // authorisation to open the live index or follow its links.
+            let mut parts = path.split('.');
+            return self.offline
+                && opaque(&d.uuid)
+                && parts.next().is_some_and(opaque)
+                && parts.next().is_some_and(opaque)
+                && matches!(
+                    (parts.next(), d.kind),
+                    (Some("JournalEntry"), Kind::Journal)
+                        | (Some("Actor"), Kind::Actor)
+                        | (Some("Item"), Kind::Item)
+                )
+                && parts.next().is_some_and(opaque)
+                && parts.next().is_none()
+                && d.subtype.is_none();
+        }
         opaque(&d.uuid)
-            && !d.uuid.starts_with("Compendium.")
             && (d.subtype.is_none()
                 || (d.kind == Kind::Journal && !d.managed && d.audience.is_empty()))
             && (!d.managed || (d.kind == Kind::Journal && opaque(&d.revision)))
@@ -205,6 +239,7 @@ impl Catalog {
         let mut users = BTreeSet::new();
         let mut ids = BTreeSet::new();
         if self.packs.len() > 512
+            || self.auto_sync && (!self.snapshots || self.seq.is_none() || self.offline)
             || self.seq == Some(0)
             || (!self.packs.is_empty() && self.seq.is_none())
             || self
@@ -217,7 +252,11 @@ impl Catalog {
                     || self.seq.is_some()
                     || self.expires.is_none()
                     || self.docs.iter().any(|doc| {
-                        doc.managed || doc.kind == Kind::Scene || !doc.links.is_empty()
+                        doc.managed
+                            || doc.kind == Kind::Scene
+                            || !doc.links.is_empty()
+                            || !doc.audience.is_empty()
+                            || doc.access != Access::Observer
                     })))
         {
             return false;
@@ -237,7 +276,7 @@ impl Catalog {
             return false;
         }
         self.docs
-            .sort_by_cached_key(|d| (d.kind, d.parent.to_lowercase(), d.name.to_lowercase()));
+            .sort_by_cached_key(|d| (d.tab(), d.parent.to_lowercase(), d.name.to_lowercase()));
         self.by_uuid.extend(0..self.docs.len());
         self.by_uuid.sort_unstable_by_key(|&i| &self.docs[i].uuid);
         if self
@@ -252,7 +291,7 @@ impl Catalog {
     }
 
     pub(super) fn get(&self, id: &str) -> Option<&Document> {
-        if id.starts_with("Compendium.") {
+        if !self.offline && id.starts_with("Compendium.") {
             let index = self.index.as_ref()?;
             let position = index
                 .by_uuid
@@ -405,6 +444,28 @@ pub(super) struct Published {
 pub(super) struct Links {
     pub saved: BTreeSet<String>,
     pub published: BTreeMap<String, Published>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncPreference>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub(super) struct SyncPreference {
+    pub gm: bool,
+    pub packs: BTreeSet<String>,
+}
+
+impl Links {
+    pub(super) fn sync_packs(&self, catalog: &Catalog) -> Option<BTreeSet<String>> {
+        let prefs = self.sync.as_ref()?;
+        (catalog.auto_sync && prefs.gm == catalog.gm).then(|| {
+            catalog
+                .packs
+                .iter()
+                .filter(|p| prefs.packs.contains(&p.id))
+                .map(|p| p.id.clone())
+                .collect()
+        })
+    }
 }
 
 pub(super) struct LinkFile {
@@ -519,6 +580,81 @@ mod tests {
                 .get(&id)
                 .is_none()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn automatic_sync_is_opt_in_and_bound_to_registration_account_world_and_role()
+    -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let mut catalog = listed();
+        let load = |c: &Catalog, registration| LinkFile::load(temp.path(), registration, c);
+        let mut file = load(&catalog, "one")?;
+        // Existing link files must neither fail nor silently enrol their owner.
+        let legacy: Links = serde_json::from_value(json!({"saved": [], "published": {}}))?;
+        assert!(legacy.sync.is_none());
+        catalog.auto_sync = true;
+        assert!(!catalog.validate());
+        catalog.snapshots = true;
+        catalog.seq = Some(1);
+        catalog.packs =
+            serde_json::from_value(json!([{"id":"world.tools","name":"Tools","kind":"item"}]))?;
+        assert!(catalog.validate());
+        assert!(file.links.sync_packs(&catalog).is_none());
+        file.change(|links| {
+            links.sync = Some(SyncPreference {
+                gm: false,
+                packs: BTreeSet::from(["world.tools".into(), "world.hidden".into()]),
+            })
+        })?;
+        let current = |c: &Catalog| -> StorageResult<_> { Ok(load(c, "one")?.links.sync_packs(c)) };
+        assert_eq!(
+            current(&catalog)?,
+            Some(BTreeSet::from(["world.tools".into()]))
+        );
+        assert!(load(&catalog, "two")?.links.sync_packs(&catalog).is_none());
+        catalog.packs.clear();
+        assert_eq!(current(&catalog)?, Some(BTreeSet::new()));
+        catalog.gm = true;
+        assert!(current(&catalog)?.is_none());
+        catalog.gm = false;
+        catalog.user = "different".into();
+        assert!(current(&catalog)?.is_none());
+        catalog.user = "player".into();
+        catalog.world = "different".into();
+        assert!(current(&catalog)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn offline_pack_entries_are_read_only_and_have_no_navigation_targets() -> StorageResult<()> {
+        let mut catalog = listed();
+        let mut row = doc();
+        let id = "Compendium.world.logs.JournalEntry.first";
+        row["uuid"] = json!(id);
+        catalog.docs.push(serde_json::from_value(row.clone())?);
+        assert!(!catalog.validate());
+        catalog.offline = true;
+        catalog.snapshots = true;
+        catalog.expires = Some(100);
+        assert!(catalog.validate() && catalog.has_packs());
+        assert!(catalog.get(id).is_some_and(|d| d.tab() == Kind::Packs));
+        row["text"] = json!("Handout");
+        row["secret"] = json!("");
+        let mut page: Page = serde_json::from_value(row.clone())?;
+        assert!(catalog.matches(id, &page) && rich::validate(&mut page, &catalog));
+        page.secret = "Secret".to_owned();
+        assert!(!catalog.matches(id, &page));
+        row["blocks"] =
+            json!([{"kind":"paragraph","runs":[{"text":"Link","href":"https://example.org"}]}]);
+        assert!(!rich::validate(&mut serde_json::from_value(row)?, &catalog));
+        catalog
+            .docs
+            .iter_mut()
+            .find(|d| d.uuid == id)
+            .expect("pack")
+            .access = Access::Owner;
+        assert!(!catalog.validate());
         Ok(())
     }
 

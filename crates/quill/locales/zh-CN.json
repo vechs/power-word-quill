@@ -1392,5 +1392,17 @@
   "Remove all your saved copies for this world from the relay?": "从中继服务器移除此世界中你的所有副本？",
   "Save this document on the relay for temporary offline reading?": "将此文档保存到中继服务器以便临时离线阅读？",
   "No offline copies are available. Check relay storage, expiry and your registration.": "没有可用的离线副本。请检查中继存储、有效期和注册信息。",
-  "This Foundry library is already open on another connection.": "此 Foundry 资料库已通过其他连接打开。"
+  "This Foundry library is already open on another connection.": "此 Foundry 资料库已通过其他连接打开。",
+  "Sync offline": "离线同步",
+  "Syncing…": "正在同步…",
+  "Synced": "已同步",
+  "Partial sync": "部分同步",
+  "Sync unavailable": "同步不可用",
+  "Stop sync": "停止同步",
+  "Sync stopped. Existing copies remain until cleared or expired.": "同步已停止。现有副本将保留至被清除或过期。",
+  "Could not save sync settings.": "无法保存同步设置。",
+  "Select up to 32 compendiums.": "最多可选择 32 个合集。",
+  "Sync this pack offline": "离线同步此包",
+  "Stop syncing this pack": "停止同步此包",
+  "Automatically save accessible journals, actors and items on the relay whenever you connect? Choose compendiums separately. Copies may remain readable until expiry.": "每次连接时，自动将有权访问的日志、角色和物品保存到中继服务器？请单独选择合集。副本在过期前仍可能可读。"
 }

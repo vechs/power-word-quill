@@ -1392,5 +1392,17 @@
   "Remove all your saved copies for this world from the relay?": "릴레이에서 이 월드에 저장한 내 사본을 모두 삭제할까요?",
   "Save this document on the relay for temporary offline reading?": "잠시 오프라인으로 읽을 수 있도록 이 문서를 릴레이에 저장할까요?",
   "No offline copies are available. Check relay storage, expiry and your registration.": "오프라인 사본이 없습니다. 릴레이 저장소, 만료일 및 등록 상태를 확인하세요.",
-  "This Foundry library is already open on another connection.": "다른 연결에서 이 Foundry 라이브러리를 이미 열었습니다."
+  "This Foundry library is already open on another connection.": "다른 연결에서 이 Foundry 라이브러리를 이미 열었습니다.",
+  "Sync offline": "오프라인 동기화",
+  "Syncing…": "동기화 중…",
+  "Synced": "동기화 완료",
+  "Partial sync": "일부 동기화됨",
+  "Sync unavailable": "동기화할 수 없음",
+  "Stop sync": "동기화 중지",
+  "Sync stopped. Existing copies remain until cleared or expired.": "동기화를 중지했습니다. 기존 사본은 삭제하거나 만료될 때까지 남습니다.",
+  "Could not save sync settings.": "동기화 설정을 저장할 수 없습니다.",
+  "Select up to 32 compendiums.": "컴펜디엄은 최대 32개까지 선택할 수 있습니다.",
+  "Sync this pack offline": "이 팩 오프라인 동기화",
+  "Stop syncing this pack": "이 팩 동기화 중지",
+  "Automatically save accessible journals, actors and items on the relay whenever you connect? Choose compendiums separately. Copies may remain readable until expiry.": "연결할 때마다 열람 가능한 저널, 액터와 아이템을 릴레이에 자동 저장할까요? 컴펜디엄은 별도로 선택하세요. 사본은 만료될 때까지 열람 가능할 수 있습니다."
 }

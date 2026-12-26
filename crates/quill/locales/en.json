@@ -1392,5 +1392,17 @@
   "Remove all your saved copies for this world from the relay?": "Remove all your saved copies for this world from the relay?",
   "Save this document on the relay for temporary offline reading?": "Save this document on the relay for temporary offline reading?",
   "No offline copies are available. Check relay storage, expiry and your registration.": "No offline copies are available. Check relay storage, expiry and your registration.",
-  "This Foundry library is already open on another connection.": "This Foundry library is already open on another connection."
+  "This Foundry library is already open on another connection.": "This Foundry library is already open on another connection.",
+  "Sync offline": "Sync offline",
+  "Syncing…": "Syncing…",
+  "Synced": "Synced",
+  "Partial sync": "Partial sync",
+  "Sync unavailable": "Sync unavailable",
+  "Stop sync": "Stop sync",
+  "Sync stopped. Existing copies remain until cleared or expired.": "Sync stopped. Existing copies remain until cleared or expired.",
+  "Could not save sync settings.": "Could not save sync settings.",
+  "Select up to 32 compendiums.": "Select up to 32 compendiums.",
+  "Sync this pack offline": "Sync this pack offline",
+  "Stop syncing this pack": "Stop syncing this pack",
+  "Automatically save accessible journals, actors and items on the relay whenever you connect? Choose compendiums separately. Copies may remain readable until expiry.": "Automatically save accessible journals, actors and items on the relay whenever you connect? Choose compendiums separately. Copies may remain readable until expiry."
 }

@@ -117,6 +117,12 @@ impl Desktop {
                 )),
             );
         } else if w.registered {
+            if w.tab == Kind::Events {
+                bar = bar.child(
+                    button("world-offline", tr("Open offline copies"))
+                        .on_click(cx.listener(|v, _, _, cx| v.connect_world(true, cx))),
+                );
+            }
             bar = bar.child(
                 action_button("world-connect", "link.svg", tr("Connect"))
                     .on_click(cx.listener(|v, _, _, cx| v.connect_world(false, cx))),
@@ -130,7 +136,7 @@ impl Desktop {
             .border_b_1()
             .border_color(color(BORDER));
         for kind in Kind::TABS {
-            if kind == Kind::Packs && w.catalog.as_ref().is_none_or(|c| c.packs.is_empty()) {
+            if kind == Kind::Packs && w.catalog.as_ref().is_none_or(|c| !c.has_packs()) {
                 continue;
             }
             let active = w.tab == kind;
@@ -154,6 +160,38 @@ impl Desktop {
                     })),
             );
         }
+        if w.catalog.as_ref().is_some_and(|c| c.auto_sync) && w.links.is_some() && w.draft.is_none()
+        {
+            tabs = tabs.child(div().flex_1());
+            if w.sync_preference().is_some() {
+                let status = match w.sync_status {
+                    AutoSyncStatus::Syncing { saved, total } => {
+                        format!("{} {saved}/{total}", tr("Syncing…"))
+                    }
+                    AutoSyncStatus::Ready { saved } => format!("{} · {saved}", tr("Synced")),
+                    AutoSyncStatus::Partial { saved, total } => {
+                        format!("{} · {saved}/{total}", tr("Partial sync"))
+                    }
+                    AutoSyncStatus::Unavailable => tr("Sync unavailable").to_owned(),
+                    AutoSyncStatus::Off => tr("Syncing…").to_owned(),
+                };
+                tabs = tabs.child(label(status)).child(
+                    button("stop-library-sync", tr("Stop sync")).on_click(cx.listener(
+                        |v, _, _, cx| {
+                            v.world.change_sync(None);
+                            cx.notify();
+                        },
+                    )),
+                );
+            } else if !busy && w.confirming.is_none() {
+                tabs = tabs.child(button("start-library-sync", tr("Sync offline")).on_click(
+                    cx.listener(|v, _, _, cx| {
+                        v.world.confirming = Some(Confirmation::EnableSync);
+                        cx.notify();
+                    }),
+                ));
+            }
+        }
         let mut header = div().flex().flex_col().flex_none().child(bar).child(tabs);
         let offline = w.catalog.as_ref().is_some_and(|c| c.offline);
         if offline && let Some(end) = w.catalog.as_ref().and_then(|c| c.expires) {
@@ -170,11 +208,11 @@ impl Desktop {
                         .flex_1()
                         .whitespace_normal(),
                     )
-                    .when(!busy && !w.confirming, |r| {
+                    .when(!busy && w.confirming.is_none(), |r| {
                         r.child(
                             button("clear-offline", tr("Clear offline copies")).on_click(
                                 cx.listener(|v, _, _, cx| {
-                                    v.world.confirming = true;
+                                    v.world.confirming = Some(Confirmation::Clear);
                                     cx.notify();
                                 }),
                             ),
@@ -182,17 +220,19 @@ impl Desktop {
                     }),
             );
         }
-        if w.confirming && !busy {
+        if let Some(confirmation) = w.confirming
+            && !busy
+        {
             header = header.child(
                 row()
                     .px_4()
                     .py_2()
                     .bg(color(SELECTED))
                     .child(
-                        label(if offline {
-                            tr("Remove all your saved copies for this world from the relay?")
-                        } else {
-                            tr("Save this document on the relay for temporary offline reading?")
+                        label(match confirmation {
+                            Confirmation::Clear => tr("Remove all your saved copies for this world from the relay?"),
+                            Confirmation::Save => tr("Save this document on the relay for temporary offline reading?"),
+                            Confirmation::EnableSync => tr("Automatically save accessible journals, actors and items on the relay whenever you connect? Choose compendiums separately. Copies may remain readable until expiry."),
                         })
                         .flex_1()
                         .whitespace_normal(),
@@ -200,7 +240,7 @@ impl Desktop {
                     .child(
                         button("snapshot-cancel", tr("Cancel")).on_click(cx.listener(
                             |v, _, _, cx| {
-                                v.world.confirming = false;
+                                v.world.confirming = None;
                                 cx.notify();
                             },
                         )),
@@ -208,15 +248,19 @@ impl Desktop {
                     .child(
                         button("snapshot-confirm", tr("Confirm")).on_click(cx.listener(
                             move |v, _, _, cx| {
-                                v.world.confirming = false;
-                                if offline {
-                                    v.world.request(Pending::Clear, json!({"op":"clear"}));
-                                } else if let Some(page) = &v.world.page {
-                                    let id = page.doc.uuid.clone();
-                                    v.world.request(
-                                        Pending::Snapshot(id.clone()),
-                                        json!({"op":"snapshot","uuid":id}),
-                                    );
+                                match v.world.confirming.take() {
+                                    Some(Confirmation::Clear) => v.world.request(Pending::Clear, json!({"op":"clear"})),
+                                    Some(Confirmation::EnableSync) => v.world.change_sync(Some(BTreeSet::new())),
+                                    Some(Confirmation::Save) => {
+                                        if let Some(page) = &v.world.page {
+                                            let id = page.doc.uuid.clone();
+                                            v.world.request(
+                                                Pending::Snapshot(id.clone()),
+                                                json!({"op":"snapshot","uuid":id}),
+                                            );
+                                        }
+                                    }
+                                    None => {}
                                 }
                                 cx.notify();
                             },
@@ -333,7 +377,7 @@ impl Desktop {
             .min_h_0()
             .overflow_y_scroll();
         let pack = w.tab == Kind::Packs;
-        if pack && catalog.index.is_none() {
+        if pack && !catalog.offline && catalog.index.is_none() {
             let packs: Vec<_> = catalog
                 .packs
                 .iter()
@@ -371,7 +415,7 @@ impl Desktop {
             .map_or(&catalog.docs, |i| &i.docs)
             .iter()
             .filter(|d| {
-                (pack || d.kind == w.tab)
+                d.tab() == w.tab
                     && (query.is_empty()
                         || d.name.to_lowercase().contains(query)
                         || d.parent.to_lowercase().contains(query)
@@ -453,7 +497,7 @@ impl Desktop {
             );
         }
         self.world_index(cx)
-            .when(pack, |body| {
+            .when(index.is_some(), |body| {
                 body.child(
                     action_button("pack-back", "back.svg", tr("Compendiums")).on_click(
                         cx.listener(|v, _, _, cx| {
@@ -467,6 +511,24 @@ impl Desktop {
                             }
                         }),
                     ),
+                )
+            })
+            .when_some(index.zip(w.sync_preference()), |body, (index, prefs)| {
+                let selected = prefs.packs.contains(&index.pack);
+                body.child(
+                    button(
+                        "sync-pack",
+                        if selected {
+                            tr("Stop syncing this pack")
+                        } else {
+                            tr("Sync this pack offline")
+                        },
+                    )
+                    .when(selected, |b| b.text_color(color(ACCENT)))
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        v.world.toggle_pack_sync();
+                        cx.notify();
+                    })),
                 )
             })
             .child(list.when(docs.is_empty(), |list| {
@@ -540,10 +602,10 @@ impl Desktop {
                 .filter(|end| *end > chrono::Utc::now().timestamp())
             {
                 strip = strip.child(label(format!("{} {}", tr("Saved until"), expiry(end))));
-            } else if !self.world.confirming && self.world.pending.is_none() {
+            } else if self.world.confirming.is_none() && self.world.pending.is_none() {
                 strip = strip.child(button("save-offline", tr("Save offline")).on_click(
                     cx.listener(|v, _, _, cx| {
-                        v.world.confirming = true;
+                        v.world.confirming = Some(Confirmation::Save);
                         cx.notify();
                     }),
                 ));
