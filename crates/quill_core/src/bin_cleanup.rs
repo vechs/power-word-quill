@@ -78,6 +78,7 @@ pub fn binned_sessions(folder: &Path) -> StorageResult<BTreeSet<Uuid>> {
 /// Fails if the archive cannot be inspected or the requested purge cannot be completed
 /// safely.
 pub fn empty_bin(folder: &Path) -> StorageResult<()> {
+    let _edits = preflight(folder)?;
     purge(folder, targets(folder)?)
 }
 
@@ -99,7 +100,24 @@ pub fn empty_bin_with_notes(
             "The Bin changed. Reopen Empty Bin to review the sessions.",
         ));
     }
+    let _edits = preflight(folder)?;
     obsidian::with_note_cleanup(vault, choices, || purge(folder, targets))
+}
+
+fn preflight(folder: &Path) -> StorageResult<SessionEdit> {
+    let mut affected = Vec::new();
+    for package in list_packages(folder)? {
+        ordinary(&package)?;
+        if !ids(&package.join("binned-entries.json"))?.is_empty() {
+            let id = package
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| invalid("Invalid session package."))?;
+            affected.push(id);
+        }
+    }
+    session_edits(folder, affected)
 }
 
 fn purge(folder: &Path, targets: Vec<(Uuid, PathBuf)>) -> StorageResult<()> {

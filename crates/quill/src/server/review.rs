@@ -300,6 +300,12 @@ impl Review {
     /// Local state is checked again on the serialized writer path. The next
     /// push uses the reviewed server revision as its compare-and-set base.
     pub fn resolve(&mut self, engine: &mut Engine, library: &store::Library) -> StorageResult<()> {
+        let _edit = self
+            .changes
+            .iter()
+            .any(|change| change.use_server == Some(true))
+            .then(|| archive::session_edit(&library.folder, self.snapshot.id))
+            .transpose()?;
         self.snapshot.verify(library)?;
         if !self.ready() {
             return Err(invalid().into());

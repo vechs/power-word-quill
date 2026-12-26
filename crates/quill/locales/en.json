@@ -1700,5 +1700,12 @@
   "Link an entry to place a map pin.": "Link an entry to place a map pin.",
   "Click the map to place or move the pin.": "Click the map to place or move the pin.",
   "Select a linked entry to pin it on this map.": "Select a linked entry to pin it on this map.",
-  "Remove pin": "Remove pin"
+  "Remove pin": "Remove pin",
+  "Lock session": "Lock session",
+  "Unlock session": "Unlock session",
+  "Locked": "Locked",
+  "Session locked. Playback, search and export remain available.": "Session locked. Playback, search and export remain available.",
+  "Session unlocked.": "Session unlocked.",
+  "This session is locked. Unlock it in the session menu before editing.": "This session is locked. Unlock it in the session menu before editing.",
+  "Wait for session changes to finish and try again.": "Wait for session changes to finish and try again."
 }

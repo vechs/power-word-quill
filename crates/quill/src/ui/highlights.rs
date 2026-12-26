@@ -839,6 +839,7 @@ mod tests {
             latest: 5.,
             merged_name: None,
             custom_name: None,
+            read_only: false,
         });
         let samples = [
             (1, "Pat", 2., Some(1)),

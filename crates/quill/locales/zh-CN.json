@@ -1700,5 +1700,12 @@
   "Link an entry to place a map pin.": "关联条目后即可在地图上放置标记。",
   "Click the map to place or move the pin.": "点击地图放置或移动标记。",
   "Select a linked entry to pin it on this map.": "选择关联条目以在地图上标记。",
-  "Remove pin": "移除标记"
+  "Remove pin": "移除标记",
+  "Lock session": "锁定场次",
+  "Unlock session": "解锁场次",
+  "Locked": "已锁定",
+  "Session locked. Playback, search and export remain available.": "场次已锁定，仍可播放、搜索和导出。",
+  "Session unlocked.": "场次已解锁。",
+  "This session is locked. Unlock it in the session menu before editing.": "此场次已锁定，请先在场次菜单中解锁再编辑。",
+  "Wait for session changes to finish and try again.": "请等待场次更改完成后重试。"
 }

@@ -1700,5 +1700,12 @@
   "Link an entry to place a map pin.": "ピンを配置するには項目をリンクしてください。",
   "Click the map to place or move the pin.": "マップをクリックしてピンを配置または移動します。",
   "Select a linked entry to pin it on this map.": "リンクした項目を選択してマップにピンを配置します。",
-  "Remove pin": "ピンを削除"
+  "Remove pin": "ピンを削除",
+  "Lock session": "セッションをロック",
+  "Unlock session": "セッションのロックを解除",
+  "Locked": "ロック中",
+  "Session locked. Playback, search and export remain available.": "セッションをロックしました。再生、検索、エクスポートは引き続き可能です。",
+  "Session unlocked.": "セッションのロックを解除しました。",
+  "This session is locked. Unlock it in the session menu before editing.": "このセッションはロックされています。編集前にセッションメニューからロックを解除してください。",
+  "Wait for session changes to finish and try again.": "セッションの変更が完了してから再試行してください。"
 }

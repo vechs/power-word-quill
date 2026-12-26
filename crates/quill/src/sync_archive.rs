@@ -128,6 +128,7 @@ impl Campaign {
                 id,
                 start,
                 latest: start,
+                read_only: false,
                 custom_name: store::read(&package.join("session-name.json"))?,
                 merged_name: merged.map(|m| m.name),
             }));

@@ -25,6 +25,14 @@ Ignored speakers are unavailable for assignment. A shared mix has no speaker ide
 
 The Mac app includes FFmpeg and FFprobe. Install both on Linux and Windows. Codec support depends on the installation. If a file cannot be read, try converting a copy to WAV first.
 
+### Lock a finished session
+
+Select a session, wait for recording and saving to finish, then choose **… → Lock session**. A padlock replaces the rename pencil. Click it or choose **… → Unlock session** to edit again. You can still search, play, export and read the session while it is locked.
+
+The local lock protects transcript and waveform edits, review status, highlights, chapters, cast membership, renaming and deletion. Bulk edits that include locked sessions stop before applying changes. Unlock a session with binned entries before emptying the Bin. You can still combine sessions into a separate copy.
+
+The lock stays on this computer. It does not restrict access to the files, change server permissions or lock exported copies. Other users may still propose changes on the server. Unlock the session to accept them into your local archive.
+
 ## Export transcripts and audio
 
 Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Standard transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.

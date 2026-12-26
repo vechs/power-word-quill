@@ -494,3 +494,16 @@ fn muted_copy_also_filters_solo_and_legacy_decoder_output() -> StorageResult<()>
     }
     Ok(())
 }
+
+#[test]
+fn completed_lock_leaves_audio_and_text_exports_intact() -> StorageResult<()> {
+    let fixture = Fixture::new()?;
+    let original = fs::read(fixture.export(Format::Recording, &[])?)?;
+    archive::set_session_locked(&fixture.library.folder, fixture.session, true)?;
+    assert!(fixture.library.recording(fixture.session, false)?.is_some());
+    assert_eq!(fs::read(fixture.export(Format::Recording, &[])?)?, original);
+    let text = fs::read_to_string(fixture.export(Format::Text, &[])?)?;
+    assert!(text.contains("Café 船旅"));
+    assert!(!text.contains("Hidden meeting"));
+    Ok(())
+}

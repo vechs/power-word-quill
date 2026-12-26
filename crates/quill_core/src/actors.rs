@@ -134,6 +134,12 @@ pub(crate) fn rename(
 
     // Names are keys in both files. Keep the originals for rollback if a later
     // write fails, and leave the session journals and published feeds alone.
+    let _edits = archive::session_edits(
+        folder,
+        cast.stages
+            .iter()
+            .filter_map(|(&id, names)| names.iter().any(|n| n == original).then_some(id)),
+    )?;
     let old_actors = serde_json::to_value(&actors)?;
     let old_cast = serde_json::to_value(&cast)?;
     for list in std::iter::once(&mut actors)
@@ -211,6 +217,21 @@ pub fn state(
     if matches!(action, "remove" | "assign" | "import") && existing.is_none() {
         return Err(invalid("Choose an actor from this campaign."));
     }
+    let _edits = match action {
+        "remove" => Some(archive::session_edits(
+            folder,
+            cast.stages
+                .iter()
+                .filter_map(|(&id, names)| names.iter().any(|n| n == name).then_some(id)),
+        )?),
+        "add" | "import" | "dismiss" => session
+            .map(|id| archive::session_edit(folder, id))
+            .transpose()?,
+        _ if inherit.is_some() => session
+            .map(|id| archive::session_edit(folder, id))
+            .transpose()?,
+        _ => None,
+    };
     let mut save_cast = !action.is_empty();
     if let (Some(id), Some(previous)) = (session, inherit) {
         if !cast.stages.contains_key(&id) {

@@ -1700,5 +1700,12 @@
   "Link an entry to place a map pin.": "Verknüpfe einen Eintrag, um eine Kartenmarkierung zu setzen.",
   "Click the map to place or move the pin.": "Klicke auf die Karte, um die Markierung zu setzen oder zu verschieben.",
   "Select a linked entry to pin it on this map.": "Wähle einen verknüpften Eintrag für die Karte aus.",
-  "Remove pin": "Markierung entfernen"
+  "Remove pin": "Markierung entfernen",
+  "Lock session": "Sitzung sperren",
+  "Unlock session": "Sitzung entsperren",
+  "Locked": "Gesperrt",
+  "Session locked. Playback, search and export remain available.": "Sitzung gesperrt. Wiedergabe, Suche und Export bleiben verfügbar.",
+  "Session unlocked.": "Sitzung entsperrt.",
+  "This session is locked. Unlock it in the session menu before editing.": "Diese Sitzung ist gesperrt. Entsperre sie vor dem Bearbeiten im Sitzungsmenü.",
+  "Wait for session changes to finish and try again.": "Warte, bis alle Sitzungsänderungen gespeichert sind, und versuche es erneut."
 }

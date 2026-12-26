@@ -1700,5 +1700,12 @@
   "Link an entry to place a map pin.": "지도에 핀을 놓을 항목을 연결하세요.",
   "Click the map to place or move the pin.": "지도를 클릭해 핀을 놓거나 이동하세요.",
   "Select a linked entry to pin it on this map.": "지도에 표시할 연결된 항목을 선택하세요.",
-  "Remove pin": "핀 제거"
+  "Remove pin": "핀 제거",
+  "Lock session": "세션 잠금",
+  "Unlock session": "세션 잠금 해제",
+  "Locked": "잠김",
+  "Session locked. Playback, search and export remain available.": "세션을 잠갔습니다. 재생, 검색, 내보내기는 계속 사용할 수 있습니다.",
+  "Session unlocked.": "세션 잠금을 해제했습니다.",
+  "This session is locked. Unlock it in the session menu before editing.": "이 세션은 잠겨 있습니다. 편집하기 전에 세션 메뉴에서 잠금을 해제하세요.",
+  "Wait for session changes to finish and try again.": "세션 변경이 완료될 때까지 기다렸다가 다시 시도하세요."
 }

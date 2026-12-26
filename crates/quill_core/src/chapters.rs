@@ -220,6 +220,7 @@ pub fn request(input: Value) -> StorageResult<Value> {
         _ => return Err(invalid("Unknown chapter action.")),
     }
     if persist {
+        let _edit = archive::session_edit(folder, session)?;
         if !package.exists()
             && folder
                 .join(format!("{}.jsonl", session.to_string().to_uppercase()))

@@ -1,5 +1,7 @@
+mod lock;
 pub use crate::bin_cleanup::{binned_sessions, empty_bin, empty_bin_with_notes};
 use crate::{exists, invalid, StorageResult};
+pub use lock::{session_edit, session_edits, session_locked, set_session_locked, SessionEdit};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -93,6 +95,7 @@ pub fn package(folder: &Path, session: Uuid) -> PathBuf {
 /// Rejects control characters, names longer than 160 characters and missing sessions.
 /// Saving the label may also fail.
 pub fn rename_session(folder: &Path, session: Uuid, name: &str) -> StorageResult<Option<String>> {
+    let _edit = session_edit(folder, session)?;
     let name = name.trim();
     if name.chars().any(char::is_control) || name.chars().count() > 160 {
         return Err(invalid(
@@ -474,6 +477,7 @@ pub(crate) const WITHDRAWN: &str = "withdrawn-feed.jsonl";
 /// # Errors
 /// Fails on conflicting paths or if the package and feed cannot be moved together.
 pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult<()> {
+    let _edit = session_edit(folder, session)?;
     let bin = folder.join("Bin");
     if to_bin {
         directory(&bin)?;
@@ -538,6 +542,7 @@ pub fn move_session(folder: &Path, session: Uuid, to_bin: bool) -> StorageResult
 /// # Errors
 /// Fails if the entry cannot be encoded or appended to its session file.
 pub fn append_line(folder: &Path, session: Uuid, line: &Value) -> StorageResult<()> {
+    let _edit = session_edit(folder, session)?;
     let session_package = package(folder, session);
     let legacy = legacy_path(folder, session);
     let path = if exists(&session_package)? && !exists(&legacy)? {

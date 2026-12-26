@@ -515,6 +515,7 @@ pub struct Session {
     pub latest: f64,
     pub merged_name: Option<String>,
     pub custom_name: Option<String>,
+    pub read_only: bool,
 }
 
 impl Session {
@@ -544,6 +545,7 @@ impl Session {
             latest: start,
             merged_name: None,
             custom_name: None,
+            read_only: false,
         };
         let older = items
             .iter()
@@ -668,6 +670,7 @@ impl Transcript {
                 start: line.session_start,
                 latest: line.time,
                 custom_name: None,
+                read_only: false,
                 merged_name: None,
             });
         }
@@ -797,6 +800,7 @@ impl Library {
         entries: impl IntoIterator<Item = Uuid>,
         binned: bool,
     ) -> StorageResult<()> {
+        let _edit = archive::session_edit(&self.folder, session)?;
         let file = self.package(session)?.join("binned-entries.json");
         let mut ids: BTreeSet<Uuid> = read(&file)?.unwrap_or_default();
         for id in entries {
@@ -824,6 +828,7 @@ impl Library {
         colour: Option<u8>,
         note: Option<&str>,
     ) -> StorageResult<()> {
+        let _edit = archive::session_edit(&self.folder, line.session)?;
         let utf16: Vec<_> = line.text.encode_utf16().collect();
         let selection = utf16.get(range.clone()).ok_or_else(|| {
             io::Error::other(crate::i18n::tr(
@@ -874,6 +879,7 @@ impl Library {
         private: &str,
         shared: &str,
     ) -> StorageResult<()> {
+        let _edit = archive::session_edit(&self.folder, session)?;
         let file = self.package(session)?.join("highlights.json");
         let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
         let item = values
@@ -897,6 +903,7 @@ impl Library {
         id: Uuid,
         edit: impl FnOnce(&mut Highlight),
     ) -> StorageResult<()> {
+        let _edit = archive::session_edit(&self.folder, session)?;
         let file = self.package(session)?.join("highlights.json");
         let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
         let item = values
@@ -908,6 +915,7 @@ impl Library {
     }
 
     pub fn remove_highlight(&self, session: Uuid, id: Uuid) -> StorageResult<()> {
+        let _edit = archive::session_edit(&self.folder, session)?;
         let file = self.package(session)?.join("highlights.json");
         let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
         values.retain(|item| item.id != id);
@@ -1013,6 +1021,7 @@ impl Library {
         suggestion: &quill_core::review::Suggestion,
         accept: bool,
     ) -> StorageResult<()> {
+        let _edit = archive::session_edit(&self.folder, line.session)?;
         let mut entry = line.review_entry();
         let replacement = suggestion.verify(&self.folder, &entry)?;
         if accept {
@@ -1307,6 +1316,7 @@ impl LiveWriter {
 }
 
 pub struct Feed {
+    _edit: Option<archive::SessionEdit>,
     library: Library,
     journal: PathBuf,
     output: PathBuf,
@@ -1367,8 +1377,11 @@ impl Feed {
     }
 
     pub fn open(library: &Library, id: Uuid) -> StorageResult<Self> {
+        let edit = archive::session_edit(&library.folder, id)?;
         let journal = library.package(id)?.join("feed-journal.jsonl");
-        Self::read(library, id, journal)
+        let mut feed = Self::read(library, id, journal)?;
+        feed._edit = Some(edit);
+        Ok(feed)
     }
 
     fn read(library: &Library, id: Uuid, journal: PathBuf) -> StorageResult<Self> {
@@ -1395,6 +1408,7 @@ impl Feed {
         // public feed is recreated from the journal without touching other copies.
         Ok(Self {
             library: library.clone(),
+            _edit: None,
             journal,
             output,
             entries,
@@ -1628,6 +1642,7 @@ mod tests {
             latest: time,
             merged_name,
             custom_name: None,
+            read_only: false,
         };
         let items = [
             item(start, Some("Merged".into())),
@@ -1968,6 +1983,51 @@ mod tests {
             assert_eq!(rules[0].rejections, usize::from(!accept));
             assert_eq!(rules[0].active, accept);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn completed_lock_protects_edits_but_keeps_playback_search_and_export_reads()
+    -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let lib = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let id = Uuid::new_v4();
+        let row = line(id);
+        {
+            let mut feed = Feed::open(&lib, id)?;
+            feed.speech(&row, 0.)?;
+            feed.publish_due(now())?;
+            assert!(archive::set_session_locked(&lib.folder, id, true).is_err());
+        }
+        lib.add_highlight(&row, 0..1)?;
+        let before = fs::read(lib.feed_path(id))?;
+        archive::set_session_locked(&lib.folder, id, true)?;
+        assert!(lib.open_timeline(|_| {})?.sessions[0].read_only);
+        assert_eq!(lib.load(false)?.lines[0].text, row.text);
+        let view = lib.load_session_view(id)?;
+        assert_eq!(view.display_rows(Some(id)).count(), 1);
+        assert!(lib.correct(&row, json!({"text":"Change"})).is_err());
+        assert!(
+            lib.correct_many(id, &[&row, &row], json!({"tag":"table"}))
+                .is_err()
+        );
+        assert!(lib.remove_highlight(id, view.highlights[0].1.id).is_err());
+        assert!(lib.set_line_bin(&row, true).is_err());
+        assert!(archive::rename_session(&lib.folder, id, "Edited").is_err());
+        assert!(archive::move_session(&lib.folder, id, true).is_err());
+        assert!(quill_core::review::mark(&lib.folder, &row.review_entry()).is_err());
+        assert!(quill_core::actors::state(&lib.folder, Some(id), None, "add", "Mira", "").is_err());
+        assert!(archive::session_edits(&lib.folder, [Uuid::new_v4(), id]).is_err());
+        assert_eq!(before, fs::read(lib.feed_path(id))?);
+        archive::set_session_locked(&lib.folder, id, false)?;
+        lib.correct(&row, json!({"text":"Edited"}))?;
+        assert_eq!(lib.load_session_view(id)?.lines[0].text, "Edited");
+        lib.set_line_bin(&row, true)?;
+        archive::set_session_locked(&lib.folder, id, true)?;
+        assert!(archive::empty_bin(&lib.folder).is_err());
+        assert!(lib.load_session_view(id)?.binned.contains(&row.id));
         Ok(())
     }
 

@@ -1700,5 +1700,12 @@
   "Link an entry to place a map pin.": "Liez une entrée pour placer un repère sur la carte.",
   "Click the map to place or move the pin.": "Cliquez sur la carte pour placer ou déplacer le repère.",
   "Select a linked entry to pin it on this map.": "Sélectionnez une entrée liée pour la placer sur cette carte.",
-  "Remove pin": "Retirer le repère"
+  "Remove pin": "Retirer le repère",
+  "Lock session": "Verrouiller la session",
+  "Unlock session": "Déverrouiller la session",
+  "Locked": "Verrouillée",
+  "Session locked. Playback, search and export remain available.": "Session verrouillée. La lecture, la recherche et l’export restent disponibles.",
+  "Session unlocked.": "Session déverrouillée.",
+  "This session is locked. Unlock it in the session menu before editing.": "Cette session est verrouillée. Déverrouillez-la dans le menu de session avant de la modifier.",
+  "Wait for session changes to finish and try again.": "Attendez la fin des modifications de la session et réessayez."
 }

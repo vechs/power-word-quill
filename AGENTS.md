@@ -112,6 +112,8 @@ Use `crates/quill_core/src/storage/` for the disposable SQLite projection. Sessi
 
 Keep the desktop navigation directory independent of transcript text. Use a five-page LRU of 512 archived rows per page for the viewport and Review Queue, prefetch adjacent pages and keep live lines separate. A partial opening preview is read-only. Discard stale page and search deliveries on filter, campaign, session and revision changes. Load Bin contents only on demand. Use scoped reads for edits and explicit bulk reads for whole-archive operations. Check warm time and peak memory with the [desktop benchmark](docs/development/testing.md#measure-desktop-paging). Resolve lazy words with `Library::timed_line` before audio edits or word-level seeking. Invalidate affected session revisions when the in-memory view changes. Apply FTS candidates only to matching revision snapshots, run the Rust matcher for final results and preserve chapter and merge context. Keep background feed discovery read-only and recheck on the serialized publisher path. Never hold an index snapshot across UI waits, network requests or recording.
 
+- Keep the completed-session lock local in `read-only.json`. Hold `archive::session_edit` or `session_edits` through the last mutation, including accepting server changes and purging binned entries. Preflight every affected session before bulk writes. Leave reading, playback, search and export available. Never transfer locks as server permissions.
+
 Keep these three kinds of ordering distinct.
 
 | Purpose | Rule |

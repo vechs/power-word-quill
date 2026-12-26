@@ -70,6 +70,7 @@ impl Library {
             pages.hydrate_labels(&index, &mut data.highlights)?;
         }
         data.revisions.extend(index.revisions()?);
+        data.read_locks(&self.folder);
         Ok(data)
     }
 
@@ -113,7 +114,9 @@ impl Library {
             Some(session) => Index::open_session(&self.folder, session)?,
             None => Index::open(&self.folder)?,
         };
-        Self::from_index(&index, scope, compact)
+        let mut data = Self::from_index(&index, scope, compact)?;
+        data.read_locks(&self.folder);
+        Ok(data)
     }
 
     pub(super) fn from_index(
@@ -171,7 +174,9 @@ impl Library {
             });
         }
         let lines = serde_json::from_value(Value::Array(archive::load_scope(folder, scope)?))?;
-        Ok(Transcript::assemble(packages, lines, None))
+        let mut data = Transcript::assemble(packages, lines, None);
+        data.read_locks(folder);
+        Ok(data)
     }
 
     // A line from a live feed, direct archive replay or an older untimed
@@ -205,6 +210,12 @@ impl Library {
 }
 
 impl Transcript {
+    fn read_locks(&mut self, folder: &Path) {
+        for session in &mut self.sessions {
+            session.read_only = archive::session_locked(folder, session.id).unwrap_or(true);
+        }
+    }
+
     fn assemble(
         packages: Vec<Package>,
         lines: Vec<Line>,
@@ -227,6 +238,7 @@ impl Transcript {
                         start: merged.start,
                         latest: merged.last_transcribed,
                         custom_name: None,
+                        read_only: false,
                         merged_name: Some(merged.name),
                     },
                 );
@@ -238,6 +250,7 @@ impl Transcript {
                         start,
                         latest: start,
                         custom_name: None,
+                        read_only: false,
                         merged_name: None,
                     },
                 );
@@ -267,6 +280,7 @@ impl Transcript {
                 start: line.session_start,
                 latest: line.time,
                 custom_name: None,
+                read_only: false,
                 merged_name: None,
             });
             session.latest = session.latest.max(line.time);

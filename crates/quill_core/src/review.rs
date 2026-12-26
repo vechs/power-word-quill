@@ -160,6 +160,7 @@ pub(crate) fn reviewed(folder: &Path) -> StorageResult<BTreeMap<Uuid, Reviewed>>
 /// # Errors
 /// Returns an error if the review history cannot be read or updated.
 pub fn mark(folder: &Path, entry: &Entry) -> StorageResult<()> {
+    let _edit = archive::session_edit(folder, entry.session)?;
     let mut entries = reviewed(folder)?;
     entries.insert(entry.id, entry.into());
     archive::write_json(

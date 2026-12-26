@@ -209,6 +209,12 @@ impl Desktop {
             }
         }
         let sessions = by_session.keys().copied().collect::<Vec<_>>();
+        let Some(_edits) = self.result(
+            archive::session_edits(&library.folder, sessions.iter().copied()),
+            cx,
+        ) else {
+            return;
+        };
         let result = by_session
             .into_iter()
             .try_for_each(|(session, lines)| match action {

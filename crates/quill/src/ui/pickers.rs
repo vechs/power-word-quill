@@ -299,6 +299,37 @@ fn printable(event: &KeyDownEvent) -> Option<&str> {
 }
 
 impl Desktop {
+    pub(super) fn lock_session(&mut self, id: Uuid, locked: bool, cx: &mut Context<Self>) {
+        self.menu = None;
+        if self.session != Some(id)
+            || self.live.is_some()
+            || self.merging
+            || self.importing_zip
+            || !self.feeds_idle()
+            || self.archive_load.is_some()
+        {
+            self.inform(tr("Wait for session changes to finish and try again."), cx);
+            return;
+        }
+        let Some(library) = self.library() else {
+            return;
+        };
+        if self
+            .result(archive::set_session_locked(&library.folder, id, locked), cx)
+            .is_some()
+        {
+            self.inform(
+                if locked {
+                    tr("Session locked. Playback, search and export remain available.")
+                } else {
+                    tr("Session unlocked.")
+                },
+                cx,
+            );
+        }
+        self.refresh_sessions([id], cx);
+    }
+
     pub(super) fn close_gm_picker(&mut self) {
         if self
             .menu
@@ -1139,11 +1170,16 @@ impl Desktop {
                 );
                 for session in self.transcript.iter().flat_map(|data| &data.sessions) {
                     let id = session.id;
-                    let mut choice = Choice::new(session.label(), move |v, _, cx| {
-                        v.pick_session(Some(id), cx)
-                    })
-                    .current(self.session == Some(id));
-                    if self.workspace == Workspace::Sessions
+                    let label = if session.read_only {
+                        format!("{} · {}", session.label(), tr("Locked"))
+                    } else {
+                        session.label()
+                    };
+                    let mut choice =
+                        Choice::new(label, move |v, _, cx| v.pick_session(Some(id), cx))
+                            .current(self.session == Some(id));
+                    if !session.read_only
+                        && self.workspace == Workspace::Sessions
                         && self.live.as_ref().is_none_or(|live| live.id != id)
                     {
                         choice.remove = Some(Remove::Session(id));
@@ -1337,7 +1373,21 @@ impl Desktop {
                     }));
                 }
                 if let Some(id) = self.session {
-                    if self.page == Page::Transcript
+                    let locked = self.transcript.as_ref().is_some_and(|data| {
+                        data.sessions.iter().any(|s| s.id == id && s.read_only)
+                    });
+                    if self.live.is_none() {
+                        let label = if locked {
+                            tr("Unlock session")
+                        } else {
+                            tr("Lock session")
+                        };
+                        choices.push(Choice::new(label, move |app, _, cx| {
+                            app.lock_session(id, !locked, cx)
+                        }));
+                    }
+                    if !locked
+                        && self.page == Page::Transcript
                         && self.live.is_none()
                         && self.rewhispering.is_none()
                     {

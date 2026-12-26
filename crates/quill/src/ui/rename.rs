@@ -77,6 +77,7 @@ impl Plan {
                 groups.entry((line.session, index)).or_default().push(line);
             }
         }
+        let _edits = archive::session_edits(&self.library.folder, groups.keys().map(|k| k.0))?;
         for ((session, index), lines) in groups {
             self.library.correct_many(
                 session,

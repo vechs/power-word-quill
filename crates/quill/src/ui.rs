@@ -3675,6 +3675,16 @@ impl Desktop {
                         cx,
                     ))
                     .when_some(self.session, |bar, id| {
+                        if self.transcript.as_ref().is_some_and(|data| {
+                            data.sessions.iter().any(|s| s.id == id && s.read_only)
+                        }) {
+                            return bar.child(
+                                tool_button("unlock-session", "lock.svg", tr("Unlock session"))
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.lock_session(id, false, cx)
+                                    })),
+                            );
+                        }
                         bar.child(
                             tool_button("rename-session", "edit.svg", tr("Rename session"))
                                 .on_click(cx.listener(move |view, _, window, cx| {
