@@ -8,7 +8,7 @@ mod catalog;
 mod events;
 mod rich;
 mod view;
-use catalog::{Access, Catalog, Kind, LinkFile, Page, Published};
+use catalog::{Access, Catalog, Kind, LinkFile, Page, Publication, Published};
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
@@ -82,7 +82,7 @@ enum Pending {
     Snapshot(String),
     Clear,
     Read(String, Intent),
-    Publish(String),
+    Publish(Publication),
 }
 
 struct Draft {
@@ -457,13 +457,21 @@ impl World {
         self.change_sync(Some(packs));
     }
 
-    fn remember_publication(&mut self, source: String, result: Published) {
+    fn remember_publication(&mut self, publication: Publication, result: Published) {
+        if !self
+            .catalog
+            .as_ref()
+            .is_some_and(|catalog| publication.accepts(catalog, &result))
+        {
+            self.notice = Some(tr(
+                "Publication status unknown. Check Foundry before trying again.",
+            ));
+            return;
+        }
         self.notice = Some(
             if self.links.as_mut().is_some_and(|file| {
-                file.change(|links| {
-                    links.published.insert(source, result);
-                })
-                .is_ok()
+                file.change_checked(|links| publication.record(links, result))
+                    .is_ok()
             }) {
                 tr("Published in Foundry.")
             } else {
@@ -760,11 +768,9 @@ impl Desktop {
                     self.world.page = Some(doc);
                 }
             }
-            (Some(Pending::Publish(source)), Response::Published { uuid, revision })
-                if !uuid.is_empty() && !revision.is_empty() =>
-            {
+            (Some(Pending::Publish(publication)), Response::Published { uuid, revision }) => {
                 self.world
-                    .remember_publication(source, Published { uuid, revision });
+                    .remember_publication(publication, Published { uuid, revision });
                 self.world.refresh();
             }
             (
@@ -1055,8 +1061,13 @@ impl Desktop {
             "op":"publish", "name":d.source.title, "text":d.source.body,
             "audience":d.audience, "uuid":d.previous.uuid, "revision":d.previous.revision
         });
-        self.world
-            .request(Pending::Publish(d.source.id.to_string()), command);
+        self.world.request(
+            Pending::Publish(Publication {
+                source: d.source.id,
+                previous: d.previous.clone(),
+            }),
+            command,
+        );
         self.world.draft = None;
     }
 

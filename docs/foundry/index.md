@@ -84,7 +84,7 @@ For a new journal or map copy, select its **↗ Foundry VTT** source in Notebook
 3. Select **Send for GM approval**. PWQ rechecks the saved source on disk or, for a server copy, with PWQ Server. If the source, your access or the selected campaign changes, reopen the entry to start a new review.
 4. Review the same text and audience in the paired GM’s Foundry window and approve or decline. The review expires after 90 seconds. If you see a conflict or the connection drops after approval, check Foundry before trying again. A hook or a concurrent edit can change the saved page before the connector confirms it.
 
-The connector writes a plain text handout in a **Power Word Quill** journal. Titles allow up to 160 characters and bodies up to 32,768. Remove Foundry enrichment syntax, inline rolls or templates if the module rejects the text. Repeat publication from the same local note to update the linked, unchanged page. A changed revision, a missing page or a page no longer managed by the connector blocks replacement. Check the existing page in Foundry before creating a separate handout.
+The connector writes a plain text handout in a **Power Word Quill** journal. Titles allow up to 160 characters and bodies up to 32,768. Remove Foundry enrichment syntax, inline rolls or templates if the module rejects the text. Repeat publication from the same local note to update the linked, unchanged page. A changed revision, a missing page or a page no longer managed by the connector blocks replacement. Check the existing page in Foundry before creating a separate handout. If another copy of PWQ changed the local link while the GM was reviewing, PWQ keeps that newer link. Check the resulting pages before sending another update.
 
 ## Choose one deployment
 

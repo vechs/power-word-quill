@@ -544,10 +544,76 @@ impl Catalog {
     }
 }
 
-#[derive(Deserialize, Serialize, Clone, Default)]
+#[derive(Deserialize, Serialize, Clone, Default, PartialEq, Eq)]
 pub(super) struct Published {
     pub uuid: String,
     pub revision: String,
+}
+
+impl Published {
+    fn valid(&self) -> bool {
+        let valid_id = |id: &str| {
+            (1..=64).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        };
+        let mut parts = self.uuid.split('.');
+        parts.next() == Some("JournalEntry")
+            && parts.next().is_some_and(valid_id)
+            && parts.next() == Some("JournalEntryPage")
+            && parts.next().is_some_and(valid_id)
+            && parts.next().is_none()
+            && self.revision.len() == 64
+            && self
+                .revision
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    }
+}
+
+// A response can only confirm the reviewed source and destination. In
+// particular, never adopt another page from a malformed relay response.
+pub(super) struct Publication {
+    pub source: Uuid,
+    pub previous: Published,
+}
+
+impl Publication {
+    pub(super) fn accepts(&self, catalog: &Catalog, result: &Published) -> bool {
+        catalog.gm
+            && !catalog.offline
+            && result.valid()
+            && if self.previous.uuid.is_empty() {
+                self.previous.revision.is_empty() && catalog.get(&result.uuid).is_none()
+            } else {
+                self.previous.valid()
+                    && self.previous.uuid == result.uuid
+                    && catalog.get(&result.uuid).is_some_and(|doc| {
+                        doc.managed
+                            && doc.tab() == Kind::Journal
+                            && doc.revision == self.previous.revision
+                    })
+            }
+    }
+
+    pub(super) fn record(self, links: &mut Links, result: Published) -> bool {
+        let key = self.source.to_string();
+        if links
+            .published
+            .get(&key)
+            .is_some_and(|prior| prior != &self.previous)
+            || (!self.previous.uuid.is_empty() && !links.published.contains_key(&key))
+            || links
+                .published
+                .iter()
+                .any(|(other, page)| other != &key && page.uuid == result.uuid)
+        {
+            return false;
+        }
+        links.published.insert(key, result);
+        true
+    }
 }
 
 // No names, bodies, images or ownership are persisted. Rotating credentials,
@@ -670,6 +736,10 @@ impl LinkFile {
         to: Option<&str>,
     ) -> StorageResult<()> {
         let path = Self::path(folder)?;
+        if !path.try_exists()? {
+            return Ok(());
+        }
+        let _lock = Self::lock(&path)?;
         let Some(mut maps): Option<BTreeMap<String, Links>> = store::read(&path)? else {
             return Ok(());
         };
@@ -719,7 +789,34 @@ impl LinkFile {
         })
     }
 
+    // Serialise the read/compare/write sequence across PWQ windows. The
+    // JSON file itself is atomically replaced, so lock its stable sibling.
+    fn lock(path: &Path) -> StorageResult<std::fs::File> {
+        let sibling = path.with_extension("lock");
+        if sibling.is_symlink() {
+            return Err(io::Error::other("Unsafe Foundry link lock").into());
+        }
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(sibling)?;
+        file.try_lock()?;
+        Ok(file)
+    }
+
     pub(super) fn change(&mut self, update: impl FnOnce(&mut Links)) -> StorageResult<()> {
+        self.change_checked(|links| {
+            update(links);
+            true
+        })
+    }
+
+    pub(super) fn change_checked(
+        &mut self,
+        update: impl FnOnce(&mut Links) -> bool,
+    ) -> StorageResult<()> {
         if self.path.is_symlink()
             || self
                 .path
@@ -728,9 +825,12 @@ impl LinkFile {
         {
             return Err(io::Error::other("Unsafe Foundry link path").into());
         }
+        let _lock = Self::lock(&self.path)?;
         let mut maps: BTreeMap<String, Links> = store::read(&self.path)?.unwrap_or_default();
         let links = maps.entry(self.key.clone()).or_default();
-        update(links);
+        if !update(links) {
+            return Err(io::Error::other("Foundry source mapping changed").into());
+        }
         store::write(&self.path, &maps)?;
         self.links = maps.remove(&self.key).unwrap_or_default();
         Ok(())
@@ -1063,6 +1163,113 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn concurrent_link_updates_cannot_replace_a_newer_publication() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let load = || LinkFile::load(dir.path(), "scope", &listed());
+        let mut stale = load()?;
+        let mut live = load()?;
+        let source = Uuid::new_v4();
+        let request = || Publication {
+            source,
+            previous: Published::default(),
+        };
+        let first = Published {
+            uuid: "JournalEntry.log.JournalEntryPage.first".into(),
+            revision: "a".repeat(64),
+        };
+        let second = Published {
+            uuid: "JournalEntry.log.JournalEntryPage.second".into(),
+            revision: "b".repeat(64),
+        };
+        let lock = LinkFile::lock(&live.path)?;
+        assert!(
+            live.change(|_| panic!("a different writer holds the lock"))
+                .is_err()
+        );
+        drop(lock);
+        live.change_checked(|links| request().record(links, first.clone()))?;
+        let original = std::fs::read(&live.path)?;
+        assert!(
+            stale
+                .change_checked(|links| request().record(links, second))
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&live.path)?, original);
+        assert!(load()?.links.published.get(&source.to_string()) == Some(&first));
+        Ok(())
+    }
+
+    #[test]
+    fn publication_receipts_cannot_replace_other_pages_or_newer_local_links() {
+        let mut c = listed();
+        c.gm = true;
+        c.docs[0].managed = true;
+        assert!(c.validate());
+        let source = Uuid::new_v4();
+        let existing = Published {
+            uuid: c.docs[0].uuid.clone(),
+            revision: c.docs[0].revision.clone(),
+        };
+        let page = Published {
+            uuid: "JournalEntry.log.JournalEntryPage.new".into(),
+            revision: "b".repeat(64),
+        };
+        let create = || Publication {
+            source,
+            previous: Published::default(),
+        };
+        assert!(!create().accepts(&c, &existing));
+        assert!(create().accepts(&c, &page));
+        for uuid in [
+            "Item.key",
+            "JournalEntry.book",
+            "JournalEntry.log.JournalEntryPage.unsafe.extra",
+            "JournalEntry.log.JournalEntryPage.",
+        ] {
+            assert!(!create().accepts(
+                &c,
+                &Published {
+                    uuid: uuid.into(),
+                    ..page.clone()
+                }
+            ));
+        }
+        assert!(!create().accepts(
+            &c,
+            &Published {
+                revision: "unverified".into(),
+                ..page.clone()
+            }
+        ));
+        let update = || Publication {
+            source,
+            previous: existing.clone(),
+        };
+        assert!(!update().accepts(&c, &page));
+        let newer = Published {
+            revision: "e".repeat(64),
+            ..existing.clone()
+        };
+        assert!(update().accepts(&c, &newer));
+        c.gm = false;
+        assert!(!update().accepts(&c, &newer));
+        let mut links = Links::default();
+        assert!(!update().record(&mut links, newer.clone()));
+        links.published.insert(source.to_string(), existing.clone());
+        assert!(update().record(&mut links, newer.clone()));
+        assert!(!update().record(&mut links, existing.clone()));
+        assert!(!create().record(&mut links, page));
+        assert!(
+            !Publication {
+                source: Uuid::new_v4(),
+                previous: Published::default()
+            }
+            .record(&mut links, existing)
+        );
+        assert!(links.published.get(&source.to_string()) == Some(&newer));
     }
 
     #[test]
