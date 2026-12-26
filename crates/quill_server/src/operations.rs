@@ -23,6 +23,15 @@ use std::{
 const WRITABLE: &str =
     "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'";
 
+pub(super) fn drain_delay(raw: Option<&str>) -> Result<Duration, &'static str> {
+    raw.unwrap_or("0")
+        .parse::<u64>()
+        .ok()
+        .filter(|seconds| *seconds <= 120)
+        .map(Duration::from_secs)
+        .ok_or("Set PWQ_DRAIN_SECONDS to a number between 0 and 120")
+}
+
 fn connections(raw: Option<&str>) -> Result<u32, &'static str> {
     raw.unwrap_or("16")
         .parse::<u32>()
@@ -83,7 +92,8 @@ impl Metrics {
 
 pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
     // Acquisition checks writability for both new and reused connections.
-    if state.metrics.listening.load(Ordering::Relaxed)
+    if !*state.draining.borrow()
+        && state.metrics.listening.load(Ordering::Relaxed)
         && matches!(
             tokio::time::timeout(Duration::from_secs(2), state.pool.acquire()).await,
             Ok(Ok(_))
@@ -98,6 +108,7 @@ pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
 async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     let mut text = String::new();
     for (name, value) in [
+        ("pwq_draining", u64::from(*state.draining.borrow())),
         ("pwq_db_connections", u64::from(state.pool.size())),
         ("pwq_db_idle_connections", state.pool.num_idle() as u64),
         (
@@ -158,6 +169,15 @@ pub(super) async fn serve(state: AppState) -> io::Result<Option<std::net::Socket
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_delay_is_opt_in_and_bounded() {
+        assert_eq!(drain_delay(None), Ok(Duration::ZERO));
+        assert_eq!(drain_delay(Some("120")), Ok(Duration::from_secs(120)));
+        for invalid in ["", "121", "-1", "invalid"] {
+            assert!(drain_delay(Some(invalid)).is_err());
+        }
+    }
 
     #[test]
     fn connection_limit_reserves_capacity_beyond_listener() {

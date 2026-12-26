@@ -37,7 +37,7 @@ def exercise_outage(first, second, pg):
 
 
 def test(first, password, env):
-    env.update(PWQ_METRICS_LISTEN="127.0.0.1:0", PWQ_DB_MAX_CONNECTIONS="4")
+    env.update(PWQ_METRICS_LISTEN="127.0.0.1:0", PWQ_DB_MAX_CONNECTIONS="4", PWQ_DRAIN_SECONDS="3")
     with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as host:
         try:
             address = host.stdout.readline().strip().split()[-1]
@@ -51,6 +51,19 @@ def test(first, password, env):
             subprocess.run(["node", script], input=json.dumps(inputs), text=True, check=True,
                            timeout=45)
             exercise_outage(first, inputs["second"], pathlib.Path(env["PWQ_MEDIA_DIR"]).parent / "postgres")
+            # Mark this backend unavailable before closing its listener.
+            drain = pathlib.Path(__file__).with_name("drain.mjs")
+            with subprocess.Popen(["node", drain], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True) as client:
+                try:
+                    client.stdin.write(json.dumps(inputs))
+                    client.stdin.close()
+                    assert client.stdout.readline().strip() == "subscribed"
+                    host.terminate()
+                    assert client.wait(timeout=15) == 0
+                    assert host.wait(timeout=15) == 0
+                finally:
+                    client.terminate()
         finally:
             host.terminate()
 

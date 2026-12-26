@@ -12,7 +12,7 @@ use axum::{
     Json, Router,
     extract::{
         DefaultBodyLimit, State, WebSocketUpgrade,
-        ws::{Message, WebSocket},
+        ws::{CloseFrame, Message, WebSocket, close_code},
     },
     http::{HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{env, io, sync::Arc, time::Duration};
 use tokio::{
-    sync::{Semaphore, broadcast},
+    sync::{Semaphore, broadcast, watch},
     time::timeout,
 };
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
@@ -34,6 +34,7 @@ struct AppState {
     changes: broadcast::Sender<changes::Change>,
     login: Arc<Semaphore>,
     metrics: Arc<operations::Metrics>,
+    draining: watch::Receiver<bool>,
 }
 
 #[derive(Debug)]
@@ -72,11 +73,26 @@ impl IntoResponse for ApiError {
 }
 
 async fn events(State(state): State<AppState>, ws: WebSocketUpgrade) -> Response {
+    if *state.draining.borrow() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     ws.max_message_size(1024)
         .max_frame_size(1024)
-        .on_upgrade(move |s| watch(s, state))
+        .on_upgrade(move |mut socket| async move {
+            let mut draining = state.draining.clone();
+            tokio::select! {
+                _ = watch(&mut socket, state) => {}
+                _ = draining.changed() => {
+                    let restart = Message::Close(Some(CloseFrame {
+                        code: close_code::RESTART,
+                        reason: "Reconnecting".into(),
+                    }));
+                    let _ = timeout(Duration::from_secs(2), socket.send(restart)).await;
+                }
+            }
+        })
 }
-async fn watch(mut socket: WebSocket, state: AppState) {
+async fn watch(socket: &mut WebSocket, state: AppState) {
     #[derive(serde::Deserialize)]
     struct Subscribe {
         token: String,
@@ -183,7 +199,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     media::configure().map_err(|e| e.1)?;
     media::schedule_purge(pool.clone());
     let metrics = Arc::new(operations::Metrics::default());
+    let drain = operations::drain_delay(env::var("PWQ_DRAIN_SECONDS").ok().as_deref())?;
+    let (stop, draining) = watch::channel(false);
     let state = AppState {
+        draining,
         changes: changes::start(&pool, Arc::clone(&metrics)).await?,
         metrics: Arc::clone(&metrics),
         pool,
@@ -239,7 +258,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("Metrics listening on {addr}");
     }
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown())
+        .with_graceful_shutdown(async move {
+            shutdown().await;
+            // Fail readiness and ask sockets to reconnect before the proxy
+            // stops routing requests here. Finish accepted HTTP work normally.
+            stop.send_replace(true);
+            if !drain.is_zero() {
+                tokio::time::sleep(drain).await;
+            }
+        })
         .await?;
     Ok(())
 }

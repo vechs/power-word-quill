@@ -126,6 +126,12 @@ Keep one stable HTTPS origin for your clients. A regional load balancer can send
 
 PostgreSQL delivers change hints on commit. A server that reconnects its listener asks existing clients to refresh their authorised snapshots. Campaign deletion work is durable and another replica can resume it if the original process stops. Stop **all** replicas before a consistent backup, offline media cleanup or incompatible schema upgrade.
 
+### Drain a replica during a rollout
+
+Set `PWQ_DRAIN_SECONDS=10` for a ten-second window after SIGTERM or Ctrl+C. The process responds to readiness probes with 503, rejects new event subscriptions and asks connected WebSockets to reconnect with code 1012. It continues serving HTTP while the load balancer removes it. It then closes the listener and lets accepted HTTP requests finish. Keep the orchestrator’s termination grace period longer than the drain window plus the longest expected in-flight request. Clients should resume interrupted uploads using their original upload IDs.
+
+The window defaults to zero for a single host. Valid values are 0 to 120 seconds. Set the window longer than the load balancer's readiness failure threshold if you need a graceful WebSocket handoff.
+
 ### Health probes and monitoring
 
 Use `GET /health` for liveness. Direct new requests to a replica only when `GET /ready` returns HTTP 204. A 503 means the change listener is disconnected or the database pool could not supply a writable connection within two seconds. Configure the balancer to allow at least three seconds for a probe. Readiness does not test S3, inference workers or sign-in providers. Monitor those independently.
@@ -136,6 +142,7 @@ To enable a private Prometheus endpoint, set `PWQ_METRICS_LISTEN=127.0.0.1:8701`
 
 | Series | What to check |
 | --- | --- |
+| `pwq_draining` | Whether a shutdown is in progress |
 | `pwq_event_listener_up`, `pwq_event_disconnects_total` | A disconnected PostgreSQL listener or repeated interruptions |
 | `pwq_db_connections`, `pwq_db_idle_connections` | Pool size and spare capacity per replica |
 | `pwq_event_subscriptions` | WebSocket subscriptions on this replica |
