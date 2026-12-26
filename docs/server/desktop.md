@@ -78,7 +78,7 @@ cargo test --locked -p power-word-quill hosted_sync_roundtrip -- --ignored
 
 ## Returning to a saved login
 
-PWQ stores the device token in the operating system keyring. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation.
+PWQ stores the device token in the operating system keyring. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation. If PWQ cannot confirm revocation, open the same server in your browser and check **Settings → Devices**. Revoke the old device there if it is still listed. A separate notice tells you if the OS could not delete the saved login.
 
 If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. In **Connected Devices**, choose **Sign out** and sign in again. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.
 

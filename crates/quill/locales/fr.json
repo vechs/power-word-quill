@@ -2190,5 +2190,9 @@
   "Search filters and selected entries do not limit this export.": "Les filtres de recherche et les entrées sélectionnées ne limitent pas cet export.",
   "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.": "Les extraits et chapitres peuvent inclure des voix masquées ou simultanées. Les plages sélectionnées ou coupées sur la forme d’onde ne s’appliquent pas.",
   "Choose export file…": "Choisir le fichier d’export…",
-  "Review export": "Vérifier l’export"
+  "Review export": "Vérifier l’export",
+  "Signing out…": "Déconnexion…",
+  "The session ended. The keyring could not remove the saved login.": "La session est terminée. Le trousseau n’a pas pu supprimer les identifiants enregistrés.",
+  "Signed out locally. Check Devices in the server browser and revoke this device.": "Déconnexion locale effectuée. Dans le navigateur, ouvrez Appareils sur le serveur et révoquez cet appareil.",
+  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "Impossible de supprimer les identifiants ou de confirmer la révocation. Révoquez cet appareil sur le serveur dans votre navigateur."
 }

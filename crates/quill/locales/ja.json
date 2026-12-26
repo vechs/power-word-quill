@@ -2190,5 +2190,9 @@
   "Search filters and selected entries do not limit this export.": "検索フィルターや選択した項目にかかわらず書き出されます。",
   "Clips and chapters can include hidden or overlapping speech. Waveform mutes and range selections do not apply.": "クリップや章には、非表示の発言や重なった声が含まれる場合があります。波形の消音や範囲選択は適用されません。",
   "Choose export file…": "書き出すファイルを選択…",
-  "Review export": "書き出し内容を確認"
+  "Review export": "書き出し内容を確認",
+  "Signing out…": "サインアウト中…",
+  "The session ended. The keyring could not remove the saved login.": "セッションは終了しました。キーリングから保存済みのログイン情報を削除できませんでした。",
+  "Signed out locally. Check Devices in the server browser and revoke this device.": "ローカルでサインアウトしました。ブラウザーでサーバーのデバイス一覧を開き、この端末のアクセスを取り消してください。",
+  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "ログイン情報の削除と失効の確認ができませんでした。ブラウザーからサーバーでこの端末のアクセスを取り消してください。"
 }

@@ -117,6 +117,19 @@ impl Drop for Panel {
 
 const EXPIRED: &str = "Your server session ended. Sign out, then sign in again.";
 
+fn sign_out_status(removed: bool, revoked: bool) -> &'static str {
+    match (removed, revoked) {
+        (true, true) => "",
+        (false, true) => "The session ended. The keyring could not remove the saved login.",
+        (true, false) => {
+            "Signed out locally. Check Devices in the server browser and revoke this device."
+        }
+        (false, false) => {
+            "Could not remove the saved login or confirm revocation. Revoke this device in the server browser."
+        }
+    }
+}
+
 impl Panel {
     fn rejected(&self) -> bool {
         self.client.as_ref().is_some_and(Api::rejected)
@@ -613,29 +626,37 @@ impl Desktop {
         let client = self.server.client_for(&url, &self.server.stop);
         // A user-initiated logout may still need the saved credential if the
         // OS refused automatic access on launch. Never re-read a live session.
-        let read = (client.is_none() && !self.server.rejected()).then(|| cx.read_credentials(&key));
+        let rejected = self.server.rejected();
+        let read = (client.is_none() && !rejected).then(|| cx.read_credentials(&key));
         let runtime = self.runtime.clone();
         let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
         self.server = Panel::new(cx);
         self.materials.sign_out();
         self.result(result, cx);
         self.server.busy = true;
+        self.server.current.status = "Signing out…";
         cx.spawn(async move |this, cx| {
-            if let Some(api) = client {
-                runtime.spawn_blocking(move || api.revoke());
+            let revoke = if let Some(api) = client {
+                Some(runtime.spawn_blocking(move || api.revoke()))
             } else if let Some(read) = read
                 && let Some((_, bytes)) = read.await.ok().flatten()
                 && let Ok(token) = String::from_utf8(bytes)
             {
                 let token = zeroize::Zeroizing::new(token);
-                runtime.spawn_blocking(move || signin::logout(&url, &token));
-            }
-            let failed = cx.update(|app| app.delete_credentials(&key)).await.is_err();
+                Some(runtime.spawn_blocking(move || signin::logout(&url, &token)))
+            } else {
+                None
+            };
+            // Forget locally in parallel with the bounded HTTP request. A slow
+            // or unreachable server must not leave a usable credential behind.
+            let removed = cx.update(|app| app.delete_credentials(&key)).await.is_ok();
+            let revoked = match revoke {
+                Some(job) => matches!(job.await, Ok(Ok(()))),
+                None => rejected,
+            };
             let _ = this.update(cx, |v, cx| {
                 v.server.busy = false;
-                if failed {
-                    v.server.current.status = "Unlock your desktop keyring and try again.";
-                }
+                v.server.current.status = sign_out_status(removed, revoked);
                 cx.notify();
             });
         })
@@ -1347,6 +1368,16 @@ impl Panel {
 #[cfg(test)]
 mod account_tests {
     use super::*;
+    #[test]
+    fn logout_reports_remote_and_local_cleanup_independently() {
+        assert_eq!(sign_out_status(true, true), "");
+        assert!(sign_out_status(false, true).contains("keyring"));
+        assert!(sign_out_status(true, false).contains("locally"));
+        for removed in [true, false] {
+            assert!(sign_out_status(removed, false).contains("server browser"));
+        }
+    }
+
     #[test]
     fn initials_and_ownership_follow_the_current_campaign() -> Result<(), serde_json::Error> {
         assert_eq!(initials("robin.lark@example.test"), "RL");
