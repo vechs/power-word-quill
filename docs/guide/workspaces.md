@@ -5,8 +5,8 @@ Choose a campaign in the top bar. **Sessions** opens first. You can take notes, 
 | Workspace | What you can do |
 | --- | --- |
 | **Sessions** | Record, play back, search and edit dialogue. Open **Session tools** for references, highlights, actors and Curate. The bookmark opens Chapters in Curate. |
-| **Notebook** | Write a private note, prepare a handout, attach a PNG or collect a link to a journal. |
-| **Knowledge** | Compare claims by subject, category and status. Jump to the line behind each account. |
+| **Notebook** | Write a private note, prepare a handout, attach a PNG or [discuss a shared copy](../server/collaboration.md#discuss-a-material). |
+| **Knowledge** | [Start a Journal](knowledge.md#start-a-campaign-journal), compare claims on the Board, explore the Graph, follow the Timeline or [Transfer a copy](knowledge.md#copy-between-destinations). Open References, Highlights, Actors and Curate here or in Session tools. |
 | **Foundry** | Read documents available to the paired account, follow map pins and revisit public events. This tab appears for a campaign with a registration or recorded events. |
 
 [![A private Notebook entry with a citation to the conversation about the tide key](../images/workspace-notebook.png)](../images/workspace-notebook.png)

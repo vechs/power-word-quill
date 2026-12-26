@@ -4,13 +4,60 @@
 
     We recommend starting with a new, separate Obsidian vault. Back it up regularly or use Git to track changes and restore earlier versions of your notes.
 
-## Compare accounts without a vault
+## Start a campaign journal
 
-Choose **New claim from this line** on a transcript. Set a category and subject, then mark the claim **Unverified**, **Player theory**, **Character statement**, **Contradiction** or **Confirmed**. Claims start unverified. In **Knowledge**, matching subjects within a category appear together, each with its own evidence. Use **View in transcript** to check a source. PWQ warns if the line has changed.
+Open **Knowledge**. The same top bar lets you switch between **Journal**, **Board**, **Graph**, **Timeline** and **Transfer**. **Search campaign** keeps your query as you switch views. Clear it to see the full collection again.
+
+Choose **New entry**. Enter a subject and text. You can start before the first recording, without a transcript, vault or server. Choose **Session**, **Character**, **Monster**, **Lore**, **Location**, **Faction**, **Item**, **Quest** or **Event**. Give events an optional date in `YYYY-MM-DD` format.
+
+To start with evidence, choose **New claim from this line** on a transcript. Entries start **Unverified**. Mark an account **Player theory**, **Character statement**, **Contradiction** or **Confirmed** as appropriate. Matching subjects within a category appear together, each with its own evidence. Use **View in transcript** to check a source. PWQ warns if the line has changed.
+
+In **Journal**, choose a collection or use the status filter beside **Collections**. You can include a local PNG cover and use headings and quotations in the body. Open **Discussion** for [reactions and replies](../server/collaboration.md#discuss-a-material) or **Sources** to check the evidence. A private entry’s discussion stays on this device.
+
+[![Journal with a lighthouse cover, linked entries and a private conversation](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
+
+### Follow a thread
+
+In a local draft, open **Link sources**. Cite a transcript line or link private Notebook and Knowledge entries, highlights and reference sections. Selecting a link again removes it. **Insert excerpt** also copies the selected text into the draft. Check that text before sharing.
+
+**References**, **Highlights**, **Actors** and **Curate** also open directly in Knowledge. Use the session picker to set the scope for Actors and Curate. The same controls remain available under **Sessions → Session tools**.
+
+### Compare accounts on the Board
+
+**Board** groups cards under **Confirmed**, **Open questions** and **Player theories**. Open questions include unverified claims, character statements and contradictions. Switch to **Group by collection** to compare entries by subject. Open a card to read it in Journal or use **+** on a column to start a draft there.
+
+[![Board comparing confirmed accounts with open questions and theories](../images/knowledge-board.png)](../images/knowledge-board.png)
+
+### Explore connections
+
+Open **Graph** to follow incoming and outgoing links. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
+
+[![Graph centred on the Hollow Beacon with its sources and incoming links](../images/knowledge-graph.png)](../images/knowledge-graph.png)
+
+### Put events in order
+
+Open **Timeline** and choose **Oldest first** or **Newest first**. The event date takes precedence, followed by the cited transcript time and then the local creation date. Entries without any of these appear under **Undated**. Select a card to inspect the event and its connections, or double-click to read it.
+
+[![Timeline showing events in October with a selected entry and related subjects](../images/knowledge-timeline.png)](../images/knowledge-timeline.png)
+
+### Copy between destinations
+
+Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. Use the swap button to reverse a supported route. **Choose another entry** lets you change the selection. Check the preview and choose **Review copy** before saving a private draft. You can also copy within the journal or within Notebook.
+
+[![Transfer preview of a journal entry before copying its text to Notebook](../images/knowledge-transfer.png)](../images/knowledge-transfer.png)
+
+| Starting point | Action |
+| --- | --- |
+| PWQ journal or Notebook | Transfer copies the title and body. Links, covers, comments, reactions, approvals and sharing settings stay with the original. To preserve a link to the original, use the separate **Copy to Knowledge** or **Copy to Notebook** action on a private entry. |
+| Existing Obsidian vault or Markdown folder | Choose **Obsidian** as the source, then **Import Markdown** to pick one non-empty UTF-8 `.md` file up to 1 MiB. As a destination, Markdown export writes the title and body to a new file. Existing files are protected. |
+| Curate | Expand a suggestion in the Obsidian review and choose **Copy to Knowledge**. The new unverified draft keeps the supporting passages. This leaves the approval decision unchanged and writes nothing to the vault. Generating this review still requires a linked vault. |
+| Foundry | Copy a visible document to Notebook, then copy it to Knowledge. Publishing to Foundry goes through a separate GM review. |
+
+These are deliberate copies. Changes to one copy do not automatically update the others. PWQ does not scan an entire vault or connect directly to LegendKeeper or World Anvil.
+
+### Ask about a subject
 
 **Ask Assistant** opens the prompt. If it was empty, PWQ prepares a question about this subject. Check the question, selected session and history settings before sending it. This action does not submit the notebook or automatically confirm claims. [Sharing a claim](../server/collaboration.md#share-from-the-desktop) is optional.
-
-[![A character statement and a player theory about the same item, each linked to its source](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
 
 ## Trace a clue to its source
 

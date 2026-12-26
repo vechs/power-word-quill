@@ -74,7 +74,7 @@ Follow a private note back to Finch's statement. Compare what Finch reported wit
 
 [![The tide key note in Notebook](images/workspace-notebook.png)](images/workspace-notebook.png)
 
-[![Two claims about the same key in Knowledge](images/workspace-knowledge.png)](images/workspace-knowledge.png)
+[![The Hollow Beacon in Knowledge with linked entries and discussion](images/workspace-knowledge.png)](images/workspace-knowledge.png)
 
 ### Assistant
 
