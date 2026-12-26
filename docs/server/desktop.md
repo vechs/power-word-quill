@@ -78,6 +78,12 @@ cargo test --locked -p power-word-quill hosted_sync_roundtrip -- --ignored
 
 ## Returning to a saved login
 
+Open **Connected Devices → Check this login** to verify the current desktop session. PWQ uses its existing connection and shows the scheduled expiry in your local time, along with a short device reference. This check does not renew a session. A QR login may also end when you revoke the phone that approved it. Older servers may omit the date.
+
+[![Checking a QR login and expiry in Connected Devices](../images/server-login-check.png)](../images/server-login-check.png)
+
+To manage devices while signed in, select **Manage account in browser**. Sign in independently to the same account, then compare the reference and expiry in **Devices** before revoking an old login. The button sends no token or device identifier to your browser. If two devices have the same reference, compare their labels and dates too.
+
 PWQ stores the device token in the operating system keyring. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation. If PWQ cannot confirm revocation, open the same server in your browser and check **Settings → Devices**. Revoke the old device there if it is still listed. A separate notice tells you if the OS could not delete the saved login.
 
 If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. In **Connected Devices**, choose **Sign out** and sign in again. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.

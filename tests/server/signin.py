@@ -122,6 +122,14 @@ def check(base, password, issuer, roles):
     request('/native/exchange', exchange, expect=401)
     assert request('/workspaces', token=delegated['token'])
     devices = {d['id']: d for d in request('/devices', token=web)}
+    for credential, delegated_login in [(phone, False), (delegated, True)]:
+        details = request('/account', token=credential['token'])
+        assert details['session'] == {
+            'reference': credential['id'][:8], 'delegated': delegated_login,
+            'expires': devices[credential['id']]['expires']
+        }
+        assert set(details) == {'user_id', 'username', 'session'}
+        request('/devices', token=credential['token'], expect=403)
     assert devices[delegated['id']]['approved_by'] == phone['id']
     assert devices[delegated['id']]['kind'] == 'qr' and devices[phone['id']]['kind'] == 'device'
     assert all('created' in d and 'token' not in d for d in devices.values())
@@ -129,6 +137,7 @@ def check(base, password, issuer, roles):
     request('/native/approve', other, token=delegated['token'], expect=403)
     request('/devices/'+phone['id'], token=web, method='DELETE', expect=204)
     request('/workspaces', token=delegated['token'], expect=401)
+    request('/account', token=delegated['token'], expect=401)
 
     enabled = request('/oauth/providers', token=web)
     assert enabled == {'enabled': ['discord','google','facebook','oidc'], 'linked': []}

@@ -2195,5 +2195,13 @@
   "The session ended. The keyring could not remove the saved login.": "세션이 종료되었습니다. 키링이 저장된 로그인 정보를 삭제하지 못했습니다.",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "로컬에서 로그아웃했습니다. 브라우저에서 서버의 기기 목록을 확인하고 이 기기의 권한을 취소하세요.",
   "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "저장된 로그인 정보를 삭제하거나 권한 취소를 확인하지 못했습니다. 브라우저에서 서버에 접속하여 이 기기의 권한을 취소하세요.",
-  "Session changed. Open a new link to resume sharing.": "세션이 변경되었습니다. 공유를 재개하려면 새 링크를 여세요."
+  "Session changed. Open a new link to resume sharing.": "세션이 변경되었습니다. 공유를 재개하려면 새 링크를 여세요.",
+  "Check this login": "현재 로그인 확인",
+  "Manage account in browser": "브라우저에서 계정 관리",
+  "Checking login…": "로그인 확인 중…",
+  "Unable to verify this login. Check your connection.": "로그인을 확인할 수 없습니다. 연결을 확인하세요.",
+  "Login verified. This server did not supply an expiry date.": "로그인이 확인되었습니다. 서버가 만료일을 제공하지 않았습니다.",
+  "QR login": "QR 로그인",
+  "This login": "현재 로그인",
+  "Expires": "만료"
 }

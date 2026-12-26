@@ -51,6 +51,17 @@ async function probe(){
     finish([activity])
     await changing
     check(!form.textContent.includes(activity.action),'Previous account activity displayed')
+    history.replaceState(null,'','#account')
+    const space={id:uid(),username:'reader'}
+    request=async path=>{check(path==='/workspaces','Unexpected account navigation');return [space]}
+    switchTo=async current=>{workspace=current}
+    let opened=0
+    settings=async()=>{opened++}
+    await start()
+    check(opened===1,'Did not open account settings')
+    history.replaceState(null,'','#account-extra')
+    await start()
+    check(opened===1,'Unexpected fragment opened settings')
 }
 
 await checkBrowser('Accounts',probe)

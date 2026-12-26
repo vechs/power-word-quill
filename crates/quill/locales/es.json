@@ -2195,5 +2195,13 @@
   "The session ended. The keyring could not remove the saved login.": "La sesión terminó. El llavero no pudo eliminar el acceso guardado.",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "Se cerró la sesión local. Revisa Dispositivos en el navegador del servidor y revoca este dispositivo.",
   "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "No se pudo eliminar el acceso guardado ni confirmar la revocación. Revoca este dispositivo en el servidor desde el navegador.",
-  "Session changed. Open a new link to resume sharing.": "La sesión ha cambiado. Abre un nuevo enlace para volver a compartir."
+  "Session changed. Open a new link to resume sharing.": "La sesión ha cambiado. Abre un nuevo enlace para volver a compartir.",
+  "Check this login": "Verificar este inicio de sesión",
+  "Manage account in browser": "Gestionar la cuenta en el navegador",
+  "Checking login…": "Verificando el inicio de sesión…",
+  "Unable to verify this login. Check your connection.": "No se pudo verificar este inicio de sesión. Comprueba tu conexión.",
+  "Login verified. This server did not supply an expiry date.": "Inicio de sesión verificado. El servidor no proporcionó una fecha de caducidad.",
+  "QR login": "Acceso por QR",
+  "This login": "Este inicio de sesión",
+  "Expires": "Caduca"
 }

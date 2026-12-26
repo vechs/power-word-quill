@@ -64,6 +64,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/oauth/providers`, `/oauth/link/{provider}` | Browser account controls for [linked providers](signin.md) |
 | `/oauth/choose`, `/oauth/start/{provider}`, `/oauth/callback/{provider}` | System browser sign-in and provider callbacks |
 | `/devices`, `/devices/{id}` | List or create a token, revoke a device. The browser list includes `kind` (browser, device or qr), `created`, `expires`, `current` and the approving device ID in `approved_by` for QR sessions. |
+| `GET /account` | Authenticated account name and ID, plus only this session’s display reference (first eight UUID characters), expiry and QR delegation flag. The display reference does not authorise requests. |
 | `GET /account/activity` | Browser login only. Up to 50 completed security events for this account in reverse order, with only `at` and `action`. |
 | `POST /account/logout-others` | Browser sends the password in `current`. Returns 204 after revoking other sessions. The bearer token identifies the only session to keep. |
 | `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |

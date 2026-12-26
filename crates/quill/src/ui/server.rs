@@ -10,6 +10,7 @@ use quill_sync::signin;
 mod publications;
 mod recovery;
 mod scope;
+mod session;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
@@ -104,6 +105,7 @@ pub(super) struct Panel {
     confirm: Option<(Uuid, Uuid)>,
     draft: scope::Draft,
     recovery: recovery::Recovery,
+    inspection: session::Inspection,
     busy: bool,
     client: Option<Api>,
     stop: Arc<AtomicBool>,
@@ -151,6 +153,7 @@ impl Panel {
             confirm: None,
             draft: scope::Draft::default(),
             recovery: Default::default(),
+            inspection: Default::default(),
             busy: false,
             client: None,
             stop: Arc::default(),
@@ -1090,6 +1093,7 @@ impl Desktop {
                     .text_color(color(ACCENT)),
             );
         }
+        group = self.session_controls(group, cx);
         // Keep the recovery action above publication controls and distinct
         // from removing the account, including on narrow translated layouts.
         if let Some(url) = &panel.account

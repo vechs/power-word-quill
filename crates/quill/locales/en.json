@@ -2195,5 +2195,13 @@
   "The session ended. The keyring could not remove the saved login.": "The session ended. The keyring could not remove the saved login.",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "Signed out locally. Check Devices in the server browser and revoke this device.",
   "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.",
-  "Session changed. Open a new link to resume sharing.": "Session changed. Open a new link to resume sharing."
+  "Session changed. Open a new link to resume sharing.": "Session changed. Open a new link to resume sharing.",
+  "Check this login": "Check this login",
+  "Manage account in browser": "Manage account in browser",
+  "Checking login…": "Checking login…",
+  "Unable to verify this login. Check your connection.": "Unable to verify this login. Check your connection.",
+  "Login verified. This server did not supply an expiry date.": "Login verified. This server did not supply an expiry date.",
+  "QR login": "QR login",
+  "This login": "This login",
+  "Expires": "Expires"
 }

@@ -206,6 +206,10 @@ async function start(preferred) {
     const invite=ids.length===4 && ids.every(id=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id))
     const space=spaces.find(w=>w.id===(invite?ids[0]:preferred)) || spaces[0]
     await switchTo(space)
+    if(hash==='#account' && space && workspace===space && epoch===accountNumber){
+        await settings()
+        return
+    }
     if(invite && workspace===space){
         const session=workspace?.id===ids[0]&&catalog?.sessions.find(s=>s.id===ids[1]+'/'+ids[2])
         if(!session){notice('This microphone invitation is unavailable to this account.');return}
@@ -1592,7 +1596,7 @@ async function settings(){
         const row=block(view,'row card')
         const kind=({browser:'Browser',qr:'QR via '+(labels.get(d.approved_by)||'another device'),device:'App or token'})[d.kind]
         const dates=(d.created?'Connected '+new Date(d.created).toLocaleString()+' · ':'')+'Expires '+new Date(d.expires).toLocaleString()
-        row.append(el('strong',d.label+(d.current?' · Current':'')),el('small',[kind,dates].filter(Boolean).join(' · ')))
+        row.append(el('strong',d.label+(d.current?' · Current':'')),el('small',[kind,'#'+d.id.slice(0,8),dates].filter(Boolean).join(' · ')))
         if(!d.current)row.append(button(tr('Revoke'),async()=>{
             if(parentIds.has(d.id)&&!confirm('Revoke '+d.label+' and all QR sessions approved by that device?'))return
             await request('/devices/'+d.id,'DELETE')

@@ -664,11 +664,19 @@ async fn logout(state: State<AppState>, user: User) -> ApiResult<StatusCode> {
 }
 async fn account(State(state): State<AppState>, user: User) -> ApiResult<Json<Value>> {
     let mut tx = user.begin(&state.pool).await?;
-    let name: String = sqlx::query_scalar("SELECT username FROM users WHERE id=$1")
-        .bind(user.id)
-        .fetch_one(&mut *tx)
-        .await?;
-    Ok(Json(json!({"username":name,"user_id":user.id})))
+    // Unlike /devices (browser only), identify just this login so a user
+    // can match it to the browser list without disclosing other devices.
+    let data = sqlx::query_scalar(
+        "SELECT jsonb_build_object('username',u.username,'user_id',u.id,
+            'session',jsonb_build_object('reference',left(d.id::text,8),
+                'expires',d.expires,'delegated',d.approved_by IS NOT NULL))
+         FROM users u JOIN devices d ON d.user_id=u.id WHERE u.id=$1 AND d.id=$2",
+    )
+    .bind(user.id)
+    .bind(user.device)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Json(data))
 }
 async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = user.begin(&state.pool).await?;

@@ -2195,5 +2195,13 @@
   "The session ended. The keyring could not remove the saved login.": "La session est terminée. Le trousseau n’a pas pu supprimer les identifiants enregistrés.",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "Déconnexion locale effectuée. Dans le navigateur, ouvrez Appareils sur le serveur et révoquez cet appareil.",
   "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "Impossible de supprimer les identifiants ou de confirmer la révocation. Révoquez cet appareil sur le serveur dans votre navigateur.",
-  "Session changed. Open a new link to resume sharing.": "Session modifiée. Ouvrez un nouveau lien pour reprendre le partage."
+  "Session changed. Open a new link to resume sharing.": "Session modifiée. Ouvrez un nouveau lien pour reprendre le partage.",
+  "Check this login": "Vérifier cette connexion",
+  "Manage account in browser": "Gérer le compte dans le navigateur",
+  "Checking login…": "Vérification de la connexion…",
+  "Unable to verify this login. Check your connection.": "Impossible de vérifier cette connexion. Vérifiez votre réseau.",
+  "Login verified. This server did not supply an expiry date.": "Connexion vérifiée. Le serveur n’a pas indiqué de date d’expiration.",
+  "QR login": "Connexion par QR",
+  "This login": "Cette connexion",
+  "Expires": "Expiration"
 }
