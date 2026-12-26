@@ -420,7 +420,7 @@ impl Desktop {
             };
             let job = runtime.spawn_blocking(move || {
                 request
-                    .save(&library, destination, campaign, &references)
+                    .save(&library, &destination, campaign, &references)
                     .map_err(|error| error.to_string())
             });
             let result = job

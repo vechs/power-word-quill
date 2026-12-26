@@ -2152,5 +2152,6 @@
   "This entry changed. Review the current version.": "この項目は変更されました。現在のバージョンを確認してください。",
   "Clear": "クリア",
   "Choose image": "画像を選択",
-  "Share copy": "コピーを共有"
+  "Share copy": "コピーを共有",
+  "Choose an export file outside PWQ session folders. Keep existing recordings and data files intact.": "PWQ のセッションフォルダー以外の場所に書き出してください。既存の録音やデータファイルはそのまま残してください。"
 }

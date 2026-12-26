@@ -67,7 +67,7 @@ impl Fixture {
             .join(format!("Shared.{}", request.extension()));
         request.save(
             &self.library,
-            path.clone(),
+            &path,
             self.campaign.clone(),
             &quill_core::references::Library::default(),
         )?;
@@ -1009,5 +1009,49 @@ fn public_mask_context_follows_only_participating_sessions_and_visible_speech() 
     f.library
         .correct(&f.entries[0], json!({"actor":"Visitor"}))?;
     assert!(scope.approve(&both, "Outdated check").is_err());
+    Ok(())
+}
+
+#[test]
+fn ordinary_exports_protect_recordings_feeds_and_campaign_files() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let (source, _) = f.library.recording(f.session, false)?.expect("recording");
+    let request = Request {
+        format: Format::Recording,
+        session: Some(f.session),
+        clips: BTreeSet::new(),
+        multi_track: false,
+    };
+    let export =
+        |path: &Path| request.save(&f.library, path, f.campaign.clone(), &Default::default());
+    for private in [
+        source.clone(),
+        f.library.feed_path(f.session),
+        f.root.path().join(".call-notes-campaigns.json"),
+        f.library.package(f.session)?.join("recording-start.json"),
+    ] {
+        let before = fs::read(&private)?;
+        assert!(export(&private).is_err());
+        assert_eq!(fs::read(&private)?, before);
+    }
+    let internal = f.library.folder.join("Bin").join("unused.wav");
+    fs::create_dir_all(internal.parent().expect("Bin"))?;
+    assert!(export(&internal).is_err());
+    assert!(!internal.exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let linked_dir = f.root.path().join("linked");
+        symlink(f.library.package(f.session)?, &linked_dir)?;
+        assert!(export(&linked_dir.join("copy.wav")).is_err());
+        let alias = f.root.path().join("alias.wav");
+        symlink(&source, &alias)?;
+        assert!(export(&alias).is_err());
+        assert!(alias.is_symlink());
+    }
+    let ordinary = f.root.path().join("output.wav");
+    fs::write(&ordinary, b"earlier copy")?;
+    export(&ordinary)?;
+    assert!(fs::read(ordinary)?.starts_with(b"RIFF"));
     Ok(())
 }

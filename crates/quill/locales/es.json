@@ -2152,5 +2152,6 @@
   "This entry changed. Review the current version.": "Esta entrada ha cambiado. Revisa la versión actual.",
   "Clear": "Borrar",
   "Choose image": "Elegir imagen",
-  "Share copy": "Compartir copia"
+  "Share copy": "Compartir copia",
+  "Choose an export file outside PWQ session folders. Keep existing recordings and data files intact.": "Elige un archivo de exportación fuera de las carpetas de sesión de PWQ. Conserva las grabaciones y los datos existentes."
 }

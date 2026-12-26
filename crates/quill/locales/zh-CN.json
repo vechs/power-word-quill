@@ -2152,5 +2152,6 @@
   "This entry changed. Review the current version.": "该条目已更改。请检查当前版本。",
   "Clear": "清除",
   "Choose image": "选择图片",
-  "Share copy": "分享副本"
+  "Share copy": "分享副本",
+  "Choose an export file outside PWQ session folders. Keep existing recordings and data files intact.": "请选择 PWQ 场次文件夹之外的导出文件。保留现有录音和数据文件。"
 }

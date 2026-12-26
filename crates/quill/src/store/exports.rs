@@ -60,13 +60,57 @@ impl Request {
         }
     }
 
+    // The native save sheet allows an existing file and may follow directory
+    // links. Resolve its parent before creating a temp file, then use that
+    // directory for the entire export. A recording must never become its own
+    // mixed copy, even if its file extension is correct.
+    fn output_path(&self, destination: &Path) -> StorageResult<PathBuf> {
+        let unsafe_target = || {
+            io::Error::other(tr(
+                "Choose an export file outside PWQ session folders. Keep existing recordings and data files intact.",
+            ))
+        };
+        let name = destination.file_name().ok_or_else(unsafe_target)?;
+        let parent = destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let folder = fs::canonicalize(parent)?;
+        if folder.ancestors().any(|dir| {
+            dir.file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(".callnotes"))
+                || dir
+                    .extension()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("session"))
+        }) || name.eq_ignore_ascii_case(".call-notes-campaigns.json")
+            || destination
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("jsonl"))
+        {
+            return Err(unsafe_target().into());
+        }
+        let path = folder.join(name);
+        match fs::symlink_metadata(&path) {
+            Ok(meta)
+                if meta.is_file()
+                    && path
+                        .extension()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(self.extension())) => {}
+            Ok(_) => return Err(unsafe_target().into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        Ok(path)
+    }
+
     pub(crate) fn save(
         &self,
         library: &Library,
-        destination: PathBuf,
+        destination: &Path,
         campaign: campaigns::Campaign,
         references: &quill_core::references::Library,
     ) -> StorageResult<()> {
+        let destination = self.output_path(destination)?;
         let data = match self.session {
             Some(id) => library.load_session_view(id)?,
             None => library.load_view()?,

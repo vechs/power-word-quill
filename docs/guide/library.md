@@ -75,6 +75,8 @@ For scheduled backups of the entire transcript library, see [encrypted increment
 
 Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Standard transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.
 
+Save standard exports outside PWQ session packages and the hidden `.callnotes` folder. Standard exports cannot target a JSONL feed or the campaign catalogue. To replace an earlier export, choose a regular file with the matching extension. Reviewed handouts and muted copies always require a new filename.
+
 | Choose | What you get |
 | --- | --- |
 | **Open in Browser** | [Review one finished session in a browser](#share-one-session-in-a-browser), with optional audio. |

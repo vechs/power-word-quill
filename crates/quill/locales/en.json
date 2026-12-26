@@ -2152,5 +2152,6 @@
   "This entry changed. Review the current version.": "This entry changed. Review the current version.",
   "Clear": "Clear",
   "Choose image": "Choose image",
-  "Share copy": "Share copy"
+  "Share copy": "Share copy",
+  "Choose an export file outside PWQ session folders. Keep existing recordings and data files intact.": "Choose an export file outside PWQ session folders. Keep existing recordings and data files intact."
 }
