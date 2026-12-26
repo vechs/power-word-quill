@@ -15,7 +15,7 @@ const locale = lang === "zh" ? "zh-CN" : supported.includes(lang) ? lang : "en"
 const server = location.pathname === "/editor/" && new URLSearchParams(location.search).has("workspace")
 const hosted = !server && document.documentElement.hasAttribute("data-hosted")
 let remote, saving = false
-const publish = byId("publish")
+const publish = byId("publish"), proposals = byId("proposals")
 // Fetch the first page in parallel with locale and renderer startup.
 const data = hosted && snapshot().catch(() => null)
 const frame = () => new Promise(resolve => {
@@ -170,6 +170,7 @@ function markDirty(value) {
     dirty = value
     byId("dirty").hidden = !value
     publish.disabled = saving || !value
+    proposals.disabled = saving || value
 }
 function mountRemote(next) {
     total = begin_session(next.text, next.name, false)
@@ -237,7 +238,7 @@ async function openServer() {
         const {openRemote} = await import("./server.js")
         mountRemote(await openRemote(location.search))
         find.disabled = tags.disabled = download.disabled = false
-        publish.hidden = false
+        proposals.hidden = publish.hidden = false
         ready(true)
     } catch {
         status("Could not open this session. Return to the server to sign in or choose another session.")
@@ -248,8 +249,24 @@ async function openServer() {
     }
 }
 
+proposals.onclick = async () => {
+    if (!server || !remote || saving || dirty || byId("entry")?.open || byId("speech")) return
+    const snapshot = remote
+    try {
+        const {reviewSpeech} = await import("./speech.js")
+        if (remote!==snapshot || saving || dirty || byId("entry")?.open || byId("speech")) return
+        ++editRequest
+        player.pause()
+        ++seek
+        reviewSpeech(remote,tr,next=>{
+            if (remote!==snapshot || saving || dirty) throw Error("Session changed")
+            mountRemote(next)
+            status("Review before sharing")
+        })
+    } catch { status("Review failed. Check access and compare the latest version.") }
+}
 publish.onclick = async () => {
-    if (saving || !remote || !dirty || byId("entry")?.open) return
+    if (saving || !remote || !dirty || byId("entry")?.open || byId("speech")) return
     publish.disabled = saving = true
     status("Saving…")
     try {
@@ -260,6 +277,8 @@ publish.onclick = async () => {
         } else if (result === 409) {
             status("This session changed. Save a copy of your edits before reloading.")
             await reviewChanges()
+        } else if (result === 412) {
+            status("The recording or job changed. Save a copy and review again.")
         } else if ([401,403,404].includes(result)) {
             status("No edit access. Save a copy before returning to the server.")
         } else throw Error()
@@ -268,6 +287,7 @@ publish.onclick = async () => {
     } finally {
         saving = false
         publish.disabled = !dirty
+        proposals.disabled = dirty
     }
 }
 
@@ -289,7 +309,7 @@ window.pwq_ready = ok => {
 let editor, editRequest = 0
 window.pwq_editor = async (...args) => {
     if (loading) return status("Loading…")
-    if (saving || (server && !remote) || byId("review").open || byId("entry")?.open) return
+    if (saving || (server && !remote) || byId("review").open || byId("entry")?.open || byId("speech")) return
     const request = ++editRequest
     try {
         const {createEditor} = await import("./editor.js")
@@ -403,7 +423,7 @@ confidence.onchange = async () => {
 }
 tags.onchange = refresh
 window.addEventListener("keydown", event => {
-    if (event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !byId("review").open && !find.disabled) {
+    if (event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !byId("review").open && !byId("speech") && !find.disabled) {
         event.preventDefault()
         find.select()
     }

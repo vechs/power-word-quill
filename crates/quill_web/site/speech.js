@@ -1,0 +1,208 @@
+// PWQ Server only. Match by the compacted recording clock, never a display
+// timestamp. A mixed recording cannot identify which speaker supplied a word.
+const channel = source => {
+    if (source === "Microphone" || source === "microphone") return "microphone"
+    if (source === "Discord" || source === "speaker") return "speaker"
+}
+
+function spans(items, project) {
+    const sorted = items.map(project).filter(Boolean).sort((a,b)=>a.start-b.start)
+    let end = 0
+    for (let i=0; i<sorted.length; i++) {
+        const span = sorted[i]
+        span.previous = end
+        span.next = sorted[i+1]?.start ?? Infinity
+        span.clear = span.start >= span.previous && span.end <= span.next
+        end = Math.max(end, span.end)
+    }
+    return sorted
+}
+
+export function proposals(lines, track, segments) {
+    const rows = spans(lines,(line,index)=>{
+        const start = line.recording_offset_ms
+        if (line.foundry || channel(line.source) !== track || !Number.isSafeInteger(start) || start<0) return
+        const timed = Number.isSafeInteger(line.duration_ms) && line.duration_ms>0
+        return {index,line,start,end:start+(timed ? line.duration_ms : 1),timed}
+    })
+    const turns = spans(segments,segment=>({
+        segment, start:segment.start_ms, end:segment.end_ms
+    }))
+    let cursor = 0, skipped = 0
+    const changes = []
+    for (const turn of turns) {
+        const {segment,start,end} = turn
+        while (cursor<rows.length && rows[cursor].end<=start) cursor++
+        const row = rows[cursor]
+        // Require exactly one complete, isolated utterance on each side.
+        // Exclude split or merged segments and large changes to the interval.
+        if (!turn.clear || !row?.clear || !row.timed || start>=end ||
+            turn.previous>row.start || turn.next<row.end || row.previous>start || row.next<end ||
+            Math.abs(start-row.start)>500 || Math.abs(end-row.end)>500 ||
+            2*(Math.min(end,row.end)-Math.max(start,row.start))<=Math.max(end-start,row.end-row.start)) {
+            skipped++
+            continue
+        }
+        const original = row.line.text
+        const text = segment.text.trim()
+        if (text.replace(/\s+/gu," ")===original.trim().replace(/\s+/gu," ")) continue
+        changes.push({index:row.index,start,original,text,speaker:row.line.speaker,words:segment.words})
+    }
+    return {changes,skipped}
+}
+
+export function reviewSpeech(remote, tr, stage) {
+    const el = (tag,text)=>{
+        const node = document.createElement(tag)
+        if (text!=null) node.textContent = text
+        return node
+    }
+    const button = (text,action)=>{
+        const node = el("button",tr(text))
+        node.type = "button"
+        node.onclick = action
+        return node
+    }
+    const dialog = el("dialog")
+    dialog.id = "speech"
+    const title = tr("Review speech")
+    dialog.setAttribute("aria-label",title)
+    const job = el("select")
+    job.setAttribute("aria-label",title)
+    job.hidden = true
+    const message = el("p",tr("Loading…"))
+    message.setAttribute("role","status")
+    const audio = el("audio")
+    audio.controls = true
+    audio.hidden = true
+    const row = el("article")
+    const actions = el("div")
+    const progress = el("output")
+    const back = button("Previous",()=>{ index--; render() })
+    const next = button("Next",()=>{ index++; render() })
+    const apply = button("Update draft",()=>{
+        try {
+            stage(result.stage())
+            dialog.close()
+        } catch { failure() }
+    })
+    apply.className = "primary"
+    let result, jobs, index=0, generation=0, seek=0, hasEdits=false
+    const pending = ()=>hasEdits || result?.changes.some(c=>c.keep)
+    const discard = ()=>!pending() || confirm(tr("Discard unsaved changes?"))
+    const cancel = button("Cancel",()=>{ if (discard()) dialog.close() })
+    dialog.oncancel = event=>{ if(!discard())event.preventDefault() }
+    const unload = event=>{
+        if (pending()) {
+            event.preventDefault()
+            event.returnValue = true
+        }
+    }
+    window.addEventListener("beforeunload",unload)
+    function stop() {
+        seek++
+        audio.pause()
+        audio.removeAttribute("src")
+        audio.load()
+        audio.hidden = true
+    }
+    dialog.onclose = ()=>{
+        generation++
+        stop()
+        window.removeEventListener("beforeunload",unload)
+        dialog.remove()
+    }
+    actions.append(back,progress,next,apply,cancel)
+    dialog.append(el("h2",title),job,message,row,audio,actions)
+    document.body.append(dialog)
+    dialog.showModal()
+    const failure = ()=>{ message.textContent=tr("Review failed. Check access and compare the latest version.") }
+    const update = ()=>{
+        const selected = result?.changes.filter(c=>c.keep)??[]
+        apply.textContent=tr("Update draft")+" ("+selected.length+")"
+        apply.disabled=!selected.length || selected.some(c=>!c.text.trim() || c.text.trim()===c.original)
+    }
+    function render(){
+        stop()
+        row.replaceChildren()
+        const change = result?.changes[index]
+        progress.value = change ? (index+1)+" / "+result.changes.length : ""
+        back.disabled=index===0
+        next.disabled=!change || index+1===result.changes.length
+        update()
+        if (!change) return
+        const stamp = [Math.floor(change.start/3600000),Math.floor(change.start/60000)%60,Math.floor(change.start/1000)%60]
+            .map(n=>String(n).padStart(2,"0")).join(":")
+        const play = button("Play recording",async()=>{
+            const ticket = ++seek
+            try {
+                const source = await remote.listen(change.index,jobs[selected].track)
+                if (ticket!==seek || !dialog.open) return
+                if (source!==audio.getAttribute("src")) audio.src=source
+                audio.hidden=false
+                audio.currentTime=change.start/1000
+                await audio.play()
+            } catch {
+                if (ticket===seek) message.textContent=tr("No audio recording is available for this entry.")
+            }
+        })
+        play.textContent+=" · "+stamp
+        const original = el("p",change.original)
+        const proposal = el("label",tr("Suggestion"))
+        const text = el("textarea")
+        text.value=change.text
+        text.rows=4
+        text.oninput=()=>{change.text=text.value; hasEdits=true; update()}
+        proposal.append(text)
+        const choose = el("label")
+        const tick = el("input")
+        tick.type="checkbox"
+        tick.checked=!!change.keep
+        tick.onchange=()=>{change.keep=tick.checked; update()}
+        choose.append(tick," "+tr("Use this change"))
+        row.append(play,el("strong",change.speaker+" · "+tr("Original")),original,proposal)
+        const uncertain = change.words.filter(w=>Number.isFinite(w.confidence) && w.confidence<0.65)
+        if(uncertain.length) row.append(el("small",tr("Low transcription confidence")+" · "+
+            uncertain.map(w=>w.text+" ("+Math.round(w.confidence*100)+"%)").join(", ")))
+        row.append(choose)
+    }
+    let selected = 0
+    job.onchange = async()=>{
+        if (!discard()) { job.selectedIndex=selected; return }
+        selected=job.selectedIndex
+        const ticket = ++generation
+        hasEdits=false
+        index=0
+        result=undefined
+        render()
+        message.textContent=tr("Loading…")
+        try {
+            const comparison = await remote.proposals(jobs[selected])
+            if (ticket!==generation || !dialog.open) return
+            result=comparison
+            message.textContent=(comparison.changes.length ? tr("Only checked changes enter your draft.") :
+                tr("Nothing to review in this section."))+
+                (comparison.skipped ? " "+tr("Skipped {count} unclear timing matches.").replace("{count}",comparison.skipped) : "")
+            render()
+        } catch { if (ticket===generation) failure() }
+    }
+    render()
+    remote.speechJobs().then(items=>{
+        if (!dialog.open) return
+        if (!items.length) {
+            message.textContent=tr("No matching worker results. Check Jobs in the server library.")
+            return
+        }
+        jobs=items
+        for(const item of jobs) {
+            const preset = item.model ? item.model[0].toUpperCase()+item.model.slice(1) : tr("Worker default")
+            const when = item.started_ms ? new Date(item.started_ms).toLocaleString() : item.id.slice(0,8)
+            const task = item.kind==="whisper" ? "Whisper" : "Rewhisper"
+            const track = tr(item.track==="microphone" ? "Microphone" : "Speaker")
+            const span = item.start_ms==null ? "" : " · "+item.start_ms/1000+"–"+item.end_ms/1000+" s"
+            job.add(new Option([task,preset,track,when].join(" · ")+span))
+        }
+        job.hidden=false
+        void job.onchange()
+    }).catch(failure)
+}

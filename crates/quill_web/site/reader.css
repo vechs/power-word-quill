@@ -65,3 +65,12 @@ textarea { resize:vertical }
 #dirty, #review legend { color:var(--gold) }
 #review fieldset { border:1px solid var(--line); border-radius:8px; margin:.6rem 0; overflow-wrap:anywhere; min-width:0 }
 #review p { white-space:pre-wrap }
+#speech { width:min(42rem,85%); max-height:85dvh; overflow-wrap:anywhere }
+#speech select,#speech textarea,#speech audio { box-sizing:border-box; width:100%; max-width:100% }
+#speech select,#speech article { margin-top:.8rem }
+#speech article > button { margin-bottom:1rem }
+#speech article > strong { display:block; color:var(--gold) }
+#speech article p { white-space:pre-wrap; margin:.4rem 0 }
+#speech article label:last-child { display:block; color:var(--gold); cursor:pointer }
+#speech > div { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding-top:1rem; border-top:1px solid var(--line) }
+#speech > div .primary { margin-left:auto }

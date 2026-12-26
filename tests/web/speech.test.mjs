@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {openRemote} from '../../crates/quill_web/site/server.js'
+import {proposals} from '../../crates/quill_web/site/speech.js'
+
+const id='12345678-1234-1234-1234-123456789012'
+const path='?workspace='+id+'&campaign='+id+'&session='+id
+const job={id,kind:'rewhisper',version:1,upload_id:id,track:'speaker',status:'completed',has_speech:true}
+const line={id:'a',tag:'ic',time:'21:02:20',start_ms:10400,recording_offset_ms:500,
+    duration_ms:1200,speaker:'Robin',source:'Discord',text:'The fairy',actor:'Guide'}
+const segment={start_ms:505,end_ms:1650,text:' The ferry',words:[]}
+
+test('only one-to-one timed speech may be reviewed, using recording time after pauses',()=>{
+    const rows=[line,{...line,foundry:true},{...line,source:'Microphone'}]
+    const {changes}=proposals(rows,'speaker',[segment])
+    assert.equal(changes.length,1)
+    assert.equal(changes[0].index,0)
+    assert.equal(changes[0].text,'The ferry')
+    for(const [lines,segments,track] of [
+        [rows,[segment],'mixed'],
+        [[line,line],[segment]],
+        [[{...line,recording_offset_ms:null}],[segment]],
+        [[{...line,duration_ms:null}],[segment]],
+        [[line],[segment,segment]],
+        [[line],[{...segment,start_ms:0,end_ms:500}]],
+        [[line],[{...segment,start_ms:1200}]],
+        [[line],[{...segment,end_ms:800}]],
+        [[line],[{...segment,end_ms:1450},{...segment,start_ms:1450}]],
+        [[{...line,duration_ms:950},{...line,recording_offset_ms:1450}],[segment]],
+        [[{...line,source:'Foundry'}],[segment]]
+    ]){
+        assert.deepEqual(proposals(lines,track||'speaker',segments),{changes:[],skipped:segments.length})
+    }
+    assert.deepEqual(proposals(rows,'speaker',[{...segment,text:' The   fairy '}]),{changes:[],skipped:0})
+})
+
+function service(t){
+    const state={writes:[],detail:{...job,current_audio:true,segments:[segment,
+        {...segment,start_ms:2200,end_ms:3400,text:'Moored'}]},status:200}
+    globalThis.sessionStorage = {getItem:()=>"test"}
+    t.after(()=>delete globalThis.sessionStorage)
+    t.mock.method(globalThis,'fetch',async(url,options)=>{
+        if(url.endsWith('/audio'))return Response.json([job])
+        if(url.endsWith('/jobs'))return Response.json([
+            {...job,upload_id:'wrong'},{...job,version:2},{...job,kind:'llm'},{...job,status:'queued'},
+            {...job,has_speech:false},{...job,track:'microphone'},job])
+        if(url.endsWith('/jobs/'+id))return Response.json(state.detail)
+        if(options.method==='POST'){
+            assert.ok(url.endsWith('/edit/speech'))
+            state.writes.push(JSON.parse(options.body))
+            return Response.json({version:2},{status:state.status})
+        }
+        return Response.json({name:'Voyage',version:1,lines:[line,
+            {...line,id:'b',recording_offset_ms:2200,text:'Moved'}]})
+    })
+    return state
+}
+
+test('explicit review creates an editable private draft and a separate job-bound save', async t=>{
+    const state=service(t)
+    const session=await openRemote(path)
+    assert.deepEqual(await session.speechJobs(),[job])
+    const preview=await session.proposals(job)
+    assert.throws(preview.stage)
+    preview.changes[1].keep=true
+    preview.changes[1].text='Moored.'
+    const draft=preview.stage()
+    assert.equal(draft.dirty,true)
+    assert.equal(JSON.parse(draft.text.split('\n')[0]).text,line.text)
+    assert.equal(JSON.parse(draft.text.split('\n')[1]).text,'Moored.')
+    assert.equal(JSON.parse(session.text.split('\n')[1]).text,'Moved')
+    await assert.rejects(draft.speechJobs)
+    draft.edit(1,'Robin','Pilot','Moored.','ic')
+    assert.deepEqual(state.writes,[])
+    state.status=409
+    assert.equal(await draft.save(),412)
+    await assert.rejects(draft.review)
+    state.status=200
+    assert.equal(await draft.save(),200)
+    assert.equal(state.writes.length,2)
+    assert.deepEqual(state.writes[0],state.writes[1])
+    const {operation_id,...payload}=state.writes[1]
+    assert.ok(operation_id)
+    assert.deepEqual(payload,{base:1,job_id:id,track:'speaker',upload_id:id,
+        changes:[{id:'b',actor:'Pilot',text:'Moored.'}]})
+})
+
+test('replaced audio, mismatched details and late results never override a draft',async t=>{
+    const state=service(t)
+    const original=state.detail
+    const remote=await openRemote(path)
+    for(const change of [{current_audio:false},{id:'wrong'},{track:'mixed'},{version:9},{upload_id:'new'}]){
+        state.detail={...original,...change}
+        await assert.rejects(remote.proposals(job))
+    }
+    state.detail=original
+    const preview=await remote.proposals(job)
+    preview.changes[0].keep=true
+    remote.edit(0,'Robin','Captain',line.text,line.tag)
+    assert.throws(preview.stage)
+    assert.deepEqual(state.writes,[])
+})

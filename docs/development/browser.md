@@ -74,6 +74,7 @@ Run `cargo test --locked -p power-word-quill store::exports` after building the 
 After building the web target, run these commands with Node.js 22.12 or later and an installed Chrome or Chromium. Set `PWQ_CHROME` to the executable path if the default for your OS differs.
 
 ```sh
+node tests/web/speech-browser.mjs
 node tests/web/profile.mjs 3600 3
 node tests/web/profile.mjs 36000 3
 ```

@@ -190,6 +190,8 @@ Whisper and Rewhisper process a complete uploaded track or selected range in Eng
 
 If you replace the track, PWQ keeps the original suggestions and disables playback from that result. Check any warning about the transcript revision before editing. Jobs never overwrite transcripts automatically. **Full text** shows the complete result. Older workers and jobs without usable timings show plain text directly.
 
+To apply individual corrections, open the session in the [browser editor](readers.md#review-worker-suggestions) and choose **Review speech**. You can edit a suggestion before staging it. Publishing the draft requires a separate save.
+
 #### Compare two speech runs
 
 If two completed results use the same session revision, recording and track, open **Review segments** and choose **Compare another result**. The list includes recent runs with overlapping ranges. For example, you can compare a whole session decoded with Small against a short passage you asked Turbo to check. Opening the list does not send another job.

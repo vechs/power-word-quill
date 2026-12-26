@@ -75,6 +75,15 @@ For sessions with uploaded recordings, select a timestamp to play from the recor
 
 The standalone JSONL editor and desktop **Open in Browser** shares remain independent of PWQ Server.
 
+### Review worker suggestions
+
+If you submitted a [Whisper or Rewhisper job](media.md#submit-and-review-jobs), open **Review speech** before making other edits. Finish or revert any pending draft first. This checks your last 25 jobs in this session for completed, timed results from the current transcript revision and the same microphone or speaker upload. It never starts a new job.
+
+1. Select a result. PWQ compares each segment with the speech on that track. It skips unclear matches, including overlaps, splits and lines without usable timing. The start and end must each agree within half a second and the overlap must cover more than half of both intervals. Mixed recordings and Foundry events are excluded.
+2. Use **Play recording** to check the original audio and **Previous** or **Next** to compare changes. You can edit the suggestion. Tick **Use this change** for each correction you want to keep.
+3. Choose **Update draft**. Only the checked corrections enter your private draft. The speaker, actor and classification stay as recorded unless you edit them yourself.
+4. Check the transcript before choosing **Save to server**. The server checks the job, upload and revision again. If they changed, choose **Save copy** to keep your work, then reopen the latest session and review again.
+
 ### Enable the editor on a self-hosted server
 
 Build the browser bundle with `./scripts/build.sh web`. Make the complete `dist/web/` directory available to the server and set `PWQ_EDITOR_DIR` to its absolute path before starting the server. The editor must share the same HTTPS origin as the library. Keep the contents of this directory restricted to trusted application assets. Forward `/editor/`, `/api/v1/` and WebSocket upgrades for `/api/v1/events` to the server.

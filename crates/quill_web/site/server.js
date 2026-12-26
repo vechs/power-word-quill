@@ -1,5 +1,6 @@
 // Only used by PWQ Server's same-origin editor. The LAN share and standalone
 // files never read credentials or issue requests to this API.
+
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function address(search) {
     const query = new URLSearchParams(search)
@@ -40,6 +41,7 @@ export function corrections(lines) {
             operation = undefined
             return pending.size > 0
         },
+        get dirty() { return pending.size > 0 },
         request(base) {
             // Reuse the operation ID if the server committed but its response was lost.
             operation ??= crypto.randomUUID()
@@ -180,7 +182,7 @@ async function snapshot(request) {
     return data
 }
 
-function session(request, {name, lines, version}, review = []) {
+function session(request, {name, lines, version}, review = [], speech) {
     const edits = corrections(lines)
     const display = lines.slice()
     for (const {index, key, mine, keep, missing} of review) {
@@ -207,8 +209,42 @@ function session(request, {name, lines, version}, review = []) {
         return tracks
     }
     return {
-        name, text:feed(display), edit:edits.edit, dirty,
+        name, text:feed(display), dirty,
+        edit(...values) {
+            const changed = edits.edit(...values)
+            if (!changed) speech = undefined
+            return changed
+        },
         recordings,
+        async speechJobs() {
+            if (edits.dirty) throw Error("Unsaved changes")
+            const list = await recordings()
+            const response = await request("/jobs")
+            if (!response.ok) throw Error("Jobs unavailable")
+            return (await response.json()).filter(job =>
+                uuid.test(job.id) && job.version===base && job.status==="completed" && job.has_speech &&
+                ["whisper","rewhisper"].includes(job.kind) && ["speaker","microphone"].includes(job.track) &&
+                list.some(t=>t.track===job.track && t.upload_id===job.upload_id))
+        },
+        async proposals(job) {
+            const {proposals} = await import("./speech.js")
+            const {id,track,upload_id,version} = job
+            if (edits.dirty || version!==base || !uuid.test(id) || !["speaker","microphone"].includes(track) ||
+                !(await recordings()).some(t=>t.track===track && t.upload_id===upload_id)) throw Error("Stale review")
+            const response = await request("/jobs/"+id)
+            if (!response.ok) throw Error("No speech result")
+            const data = await response.json()
+            if (edits.dirty || version!==base || !data.current_audio || data.id!==id || data.version!==base ||
+                data.track!==track || data.upload_id!==upload_id) throw Error("Stale review")
+            const {changes,skipped} = proposals(lines,track,data.segments)
+            return {changes,skipped,stage(){
+                if (edits.dirty || base!==version) throw Error("Session changed")
+                const fields = changes.filter(c=>c.keep && c.text.trim()!==c.original)
+                    .map(c=>({index:c.index,key:"text",mine:c.text.trim(),keep:true}))
+                if (!fields.length || fields.some(f=>!f.mine)) throw Error("No changes")
+                return session(request,{name,lines,version},fields,{job_id:id,track,upload_id})
+            }}
+        },
         async listen(index, selected) {
             const line = display[index]
             if (!Number.isSafeInteger(line?.recording_offset_ms) || line.recording_offset_ms < 0) throw Error("No offset")
@@ -228,16 +264,18 @@ function session(request, {name, lines, version}, review = []) {
             return data
         },
         async review() {
+            if (speech) throw Error("Stale review")
             const latest = await snapshot(request)
             const fields = compare(lines, edits.request(base).changes, latest.lines)
             return {fields, resolve:() => session(request, latest, fields)}
         },
         async save() {
-            const result = await request("/edit", edits.request(base))
-            if (!result.ok) return result.status
+            const result = await request(speech ? "/edit/speech" : "/edit", {...edits.request(base),...speech})
+            if (!result.ok) return speech && result.status===409 ? 412 : result.status
             const saved = await result.json()
             if (!Number.isSafeInteger(saved.version)) throw Error("Unknown revision")
             base = saved.version
+            speech = undefined
             edits.commit()
             return 200
         }
