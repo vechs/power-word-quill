@@ -1617,10 +1617,14 @@ impl Desktop {
             (
                 self.result(foundry::Registration::load(&folder), cx)
                     .unwrap_or_default(),
-                self.result(learning::Draft::load(&folder), cx),
+                self.result(review::learning::Memory::load(&folder), cx)
+                    .map(|memory| learning::Draft::new(memory, cx)),
             )
         } else {
-            (Default::default(), Some(learning::Draft::default()))
+            (
+                Default::default(),
+                Some(learning::Draft::new(Default::default(), cx)),
+            )
         };
         window.focus(&name.read(cx).focus_handle(cx), cx);
         self.menu = None;

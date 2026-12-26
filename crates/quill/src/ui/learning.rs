@@ -3,22 +3,27 @@ use super::*;
 use quill_core::review::learning::{Memory, Rule};
 use std::path::Path;
 
-#[derive(Default)]
 pub(super) struct Draft {
     memory: Memory,
+    heard: Field,
+    written: Field,
+    invalid: bool,
     rules: Vec<Rule>,
     expanded: bool,
     changed: bool,
 }
 
 impl Draft {
-    pub(super) fn load(folder: &Path) -> StorageResult<Self> {
-        let memory = Memory::load(folder)?;
-        Ok(Self {
+    pub(super) fn new(memory: Memory, cx: &mut Context<Desktop>) -> Self {
+        Self {
             rules: memory.rules(),
             memory,
-            ..Self::default()
-        })
+            heard: field("", cx),
+            written: field("", cx),
+            expanded: false,
+            invalid: false,
+            changed: false,
+        }
     }
 
     pub(super) fn save(&self, folder: &Path) -> StorageResult<()> {
@@ -64,6 +69,38 @@ impl Draft {
                 ),
             )
             .when(enabled, |form| form.child(label(hint).whitespace_normal()))
+            .when(enabled, |form| {
+                form.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            input("heard-as", &self.heard, tr("Heard as"))
+                                .flex_1()
+                                .min_w_0(),
+                        )
+                        .child(label("→"))
+                        .child(
+                            input("written-as", &self.written, tr("Preferred spelling"))
+                                .flex_1()
+                                .min_w_0(),
+                        )
+                        .child(
+                            tool_button("add-pronunciation", "add.svg", tr("Add pronunciation"))
+                                .on_click(cx.listener(Self::add)),
+                        ),
+                )
+            })
+            .when(enabled && self.invalid, |form| {
+                form.child(
+                    label(tr(
+                        "Enter a new pair of different spellings, up to three words each.",
+                    ))
+                    .text_color(color(DANGER))
+                    .whitespace_normal(),
+                )
+            })
             .when(count > 0, |form| form.child(self.controls(cx)))
             .when(count > 0 && expanded, |form| {
                 form.child(
@@ -82,6 +119,29 @@ impl Draft {
                         ),
                 )
             })
+    }
+
+    fn add(view: &mut Desktop, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<Desktop>) {
+        let Some(Dialog::Campaign {
+            learning: Some(draft),
+            ..
+        }) = &mut view.dialog
+        else {
+            return;
+        };
+        draft.invalid = !draft.memory.add_pronunciation(
+            draft.heard.read(cx).as_str(),
+            draft.written.read(cx).as_str(),
+        );
+        if !draft.invalid {
+            for input in [&draft.heard, &draft.written] {
+                input.update(cx, |field, cx| field.emplace("", cx));
+            }
+            draft.changed = true;
+            draft.expanded = true;
+            draft.rules = draft.memory.rules();
+        }
+        cx.notify();
     }
 
     fn controls(&self, cx: &Context<Desktop>) -> Div {
@@ -127,13 +187,18 @@ fn rule_row(i: usize, rule: &Rule, cx: &Context<Desktop>) -> Div {
     let Rule {
         from,
         to,
+        pronunciation,
         edits,
         accepted,
         rejections,
         active,
         paused,
     } = rule;
-    let name = format!("{from} → {to}");
+    let name = if *pronunciation {
+        format!("{} · {from} → {to}", tr("Pronunciation"))
+    } else {
+        format!("{from} → {to}")
+    };
     let state = if *paused {
         tr("Paused")
     } else if *active {

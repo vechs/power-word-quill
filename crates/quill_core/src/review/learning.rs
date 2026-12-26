@@ -30,6 +30,8 @@ pub struct Memory {
     examples: BTreeMap<Uuid, Observation>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     paused: BTreeSet<(String, String)>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pronunciations: BTreeSet<(String, String)>,
 }
 
 debug_summary!(Memory, "enabled" => enabled, "examples" => examples.len());
@@ -40,6 +42,8 @@ pub struct Rule {
     pub from: String,
     /// User-supplied replacement with its original capitalisation.
     pub to: String,
+    /// A manually entered pronunciation may be used without prior examples.
+    pub pronunciation: bool,
     /// Number of independent edits.
     pub edits: usize,
     /// Explicit approvals in the local Review Queue, counted separately from edits.
@@ -72,6 +76,31 @@ impl Memory {
         archive::write_json(&folder.join(FILE), &serde_json::to_value(self)?)
     }
 
+    /// Add a deliberately spelled-out pronunciation, without training the decoder.
+    /// Refuse duplicate entries, empty words or more than three words on either side.
+    pub fn add_pronunciation(&mut self, heard: &str, written: &str) -> bool {
+        let heard = heard.trim().to_lowercase();
+        let written = written.trim();
+        let valid = |s: &str| {
+            s.len() <= 96
+                && s.split(' ').all(|w| w.chars().any(char::is_alphabetic))
+                && term_span(s, &terms(s).collect::<Vec<_>>()) == Some((0, s))
+        };
+        self.enabled
+            && valid(&heard)
+            && valid(written)
+            && heard != written.to_lowercase()
+            && self.pronunciations.insert((heard, written.to_owned()))
+    }
+
+    fn contains(&self, pair: &(String, String)) -> bool {
+        self.pronunciations.contains(pair)
+            || self
+                .examples
+                .values()
+                .any(|e| e.from == pair.0 && e.to == pair.1)
+    }
+
     /// Summarise exact pairs. Never choose between competing spellings.
     pub fn rules(&self) -> Vec<Rule> {
         let mut pairs = BTreeMap::new();
@@ -80,7 +109,7 @@ impl Memory {
                 .entry(&example.from)
                 .or_insert_with(BTreeMap::new)
                 .entry(&example.to)
-                .or_insert((0usize, 0usize, 0usize));
+                .or_insert((0usize, 0usize, 0usize, false));
             if example.rejected {
                 counts.1 += 1;
             } else if example.accepted {
@@ -89,22 +118,29 @@ impl Memory {
                 counts.0 += 1;
             }
         }
+        for (from, to) in &self.pronunciations {
+            pairs.entry(from).or_default().entry(to).or_default().3 = true;
+        }
         let mut rules = Vec::new();
         for (from, options) in pairs {
             let unique = options
                 .values()
-                .filter(|(edits, _, accepted)| edits + accepted > 0)
+                .filter(|(edits, _, accepted, pronunciation)| {
+                    edits + accepted > 0 || *pronunciation
+                })
                 .count()
                 == 1;
-            for (to, (edits, rejections, accepted)) in options {
+            for (to, (edits, rejections, accepted, pronunciation)) in options {
                 let key = (from.clone(), to.clone());
                 let paused = self.paused.contains(&key);
                 // Approval of a prompted suggestion carries half the weight of
                 // an independent correction. One dismissal cancels a full edit.
-                let supported = edits + accepted / 2 >= rejections + 2;
+                let supported =
+                    (pronunciation && rejections == 0) || edits + accepted / 2 >= rejections + 2;
                 rules.push(Rule {
                     from: key.0,
                     to: key.1,
+                    pronunciation,
                     edits,
                     accepted,
                     rejections,
@@ -121,7 +157,7 @@ impl Memory {
         let key = (from.to_owned(), to.to_owned());
         if !paused {
             self.paused.remove(&key);
-        } else if self.examples.values().any(|e| e.from == from && e.to == to) {
+        } else if self.contains(&key) {
             self.paused.insert(key);
         }
     }
@@ -129,20 +165,24 @@ impl Memory {
     /// Forget an individual spelling pair and its past dismissals.
     pub fn forget(&mut self, from: &str, to: &str) {
         self.examples.retain(|_, e| e.from != from || e.to != to);
+        self.pronunciations
+            .remove(&(from.to_owned(), to.to_owned()));
         self.set_paused(from, to, false);
     }
 
     /// Forget all examples while preserving the opt-in setting.
     pub fn clear(&mut self) {
         self.examples.clear();
+        self.pronunciations.clear();
         self.paused.clear();
     }
 
     fn prune_pauses(&mut self) {
         if !self.paused.is_empty() {
             let retained: HashSet<_> = self.examples.values().map(|e| (&e.from, &e.to)).collect();
-            self.paused
-                .retain(|(from, to)| retained.contains(&(from, to)));
+            self.paused.retain(|pair| {
+                self.pronunciations.contains(pair) || retained.contains(&(&pair.0, &pair.1))
+            });
         }
     }
 }
@@ -281,7 +321,7 @@ impl Rule {
     /// Smoothed support on a 0–100 scale. This is a ranking heuristic, not
     /// a speech recognition probability. Prompted approvals count half as much.
     pub fn score(&self) -> usize {
-        let support = 2 + 2 * self.edits + self.accepted;
+        let support = 2 + 2 * self.edits + self.accepted + 4 * usize::from(self.pronunciation);
         100 * support / (support + 2 + 2 * self.rejections)
     }
 }
@@ -299,6 +339,7 @@ struct Match<'a> {
     phonetic: bool,
     nearby: bool,
     on_stage: bool,
+    in_scene: bool,
     known: bool,
 }
 
@@ -309,6 +350,8 @@ pub(super) struct Matcher {
     sounds: HashMap<String, Option<String>>,
     known: HashSet<String>,
     casts: HashMap<Uuid, HashSet<String>>,
+    scenes: HashMap<Uuid, Uuid>,
+    participants: HashMap<(Uuid, Uuid), HashSet<String>>,
     blocked: HashSet<String>,
     seen: HashSet<Uuid>,
 }
@@ -324,8 +367,8 @@ impl Matcher {
         }
         let mut supported_sources = HashSet::new();
         for rule in memory.rules() {
-            let conflict =
-                rule.edits + rule.accepted > 0 && !supported_sources.insert(rule.from.clone());
+            let conflict = (rule.pronunciation || rule.edits + rule.accepted > 0)
+                && !supported_sources.insert(rule.from.clone());
             if rule.paused || conflict || rule.rejections > 0 {
                 lookup.blocked.insert(rule.from.clone());
             }
@@ -366,6 +409,48 @@ impl Matcher {
             }
         }
         lookup
+    }
+
+    /// Explicit scene markers bound nearby evidence and let a participant
+    /// mentioned earlier than the one-minute context still support a spelling.
+    pub(super) fn index_scenes(
+        &mut self,
+        folder: &Path,
+        sessions: &HashMap<Uuid, Vec<usize>>,
+        entries: &[Entry],
+    ) {
+        if self.exact.is_empty() {
+            return;
+        }
+        for (&session, indices) in sessions {
+            let Ok(notes) = crate::chapters::Notes::read(&archive::package(folder, session)) else {
+                continue;
+            };
+            if notes.markers.is_empty() {
+                continue;
+            }
+            let anchors: HashSet<_> = notes.markers.iter().map(|m| m.line).collect();
+            let mut scene = None;
+            for &index in indices {
+                let line = &entries[index];
+                if anchors.contains(&line.id) {
+                    scene = Some(line.id);
+                }
+                if let Some(id) = scene {
+                    self.scenes.insert(line.id, id);
+                    if let Some(actor) = &line.actor {
+                        self.participants
+                            .entry((session, id))
+                            .or_default()
+                            .extend(super::tokens(actor));
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn same_scene(&self, a: Uuid, b: Uuid) -> bool {
+        self.scenes.get(&a) == self.scenes.get(&b)
     }
 
     /// Keep ordinary vocabulary matching from overriding a paused or rejected rule.
@@ -423,14 +508,20 @@ impl Matcher {
                     .get(&entry.session)
                     .is_some_and(|cast| target.split_whitespace().all(|s| cast.contains(s)))
                     || target.split_whitespace().all(|s| participants.contains(s));
+                let in_scene = self
+                    .scenes
+                    .get(&entry.id)
+                    .and_then(|id| self.participants.get(&(entry.session, *id)))
+                    .is_some_and(|actors| target.split_whitespace().all(|s| actors.contains(s)));
                 let known = self.known.contains(target);
-                if phonetic && !(nearby || on_stage) {
+                if phonetic && !(nearby || on_stage || in_scene) {
                     continue;
                 }
                 let base = candidate.rule.score();
                 let score = (base
                     + 8 * usize::from(nearby)
                     + 6 * usize::from(on_stage)
+                    + 10 * usize::from(in_scene)
                     + 4 * usize::from(known))
                 .min(99)
                 .saturating_sub(15 * usize::from(phonetic));
@@ -446,6 +537,7 @@ impl Matcher {
                         phonetic,
                         nearby,
                         on_stage,
+                        in_scene,
                         known,
                     });
                 }
@@ -459,6 +551,7 @@ impl Matcher {
             phonetic,
             nearby,
             on_stage,
+            in_scene,
             known,
         } = best?;
         let mut replacement = entry.text.clone();
@@ -466,9 +559,10 @@ impl Matcher {
         reasons.push(format!("Learned spelling “{original}” → “{}”", rule.to));
         reasons.push(format!("Spelling score {score}%"));
         for (include, label) in [
+            (rule.pronunciation, "Pronunciation"),
             (phonetic, "Similar sound"),
             (nearby, "Nearby mention"),
-            (on_stage, "Scene participant"),
+            (on_stage || in_scene, "Scene participant"),
             (known, "Campaign vocabulary"),
         ] {
             if include {
@@ -495,12 +589,7 @@ impl Suggestion {
         }
         let pair = if let Some(pair) = &self.learned {
             // A stale queue must never recreate a forgotten rule.
-            if memory.paused.contains(pair)
-                || !memory
-                    .examples
-                    .values()
-                    .any(|e| e.from == pair.0 && e.to == pair.1)
-            {
+            if memory.paused.contains(pair) || !memory.contains(pair) {
                 return Ok(());
             }
             Some(pair.clone())
@@ -778,6 +867,99 @@ mod tests {
         memory.forget("cameros", "Cameron");
         memory.save(folder)?;
         assert!(check()?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn pronunciation_requires_review_and_can_be_paused_or_forgotten() -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path();
+        let mut memory = Memory::default();
+        assert!(!memory.add_pronunciation("Show vahn", "Siobhan"));
+        memory.enabled = true;
+        for invalid in [
+            "",
+            "'''",
+            "One two three four",
+            "with! punctuation",
+            "124",
+            "Siobhan",
+        ] {
+            assert!(!memory.add_pronunciation(invalid, "Siobhan"));
+        }
+        assert!(memory.add_pronunciation("Show vahn", "Siobhan"));
+        assert!(!memory.add_pronunciation("SHOW VAHN", "Siobhan"));
+        memory.save(folder)?;
+        let candidate = entry("Ask Show Vahn first.");
+        let result = proposal(folder, &candidate)?.expect("explicit pronunciation");
+        assert_eq!(
+            result.replacement_for(&candidate),
+            Some("Ask Siobhan first.")
+        );
+        assert_eq!(candidate.text, "Ask Show Vahn first.");
+        memory.set_paused("show vahn", "Siobhan", true);
+        memory.save(folder)?;
+        assert!(proposal(folder, &candidate)?.is_none());
+        memory.set_paused("show vahn", "Siobhan", false);
+        memory.save(folder)?;
+        result.record_feedback(folder, false)?;
+        assert!(proposal(folder, &entry("Show Vahn"))?.is_none());
+        memory = Memory::load(folder)?;
+        assert_eq!(memory.rules()[0].rejections, 1);
+        memory.forget("show vahn", "Siobhan");
+        memory.save(folder)?;
+        result.record_feedback(folder, true)?;
+        assert!(Memory::load(folder)?.rules().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn marked_scenes_rank_participants_without_leaking_across_boundaries() -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path();
+        let mut memory = Memory {
+            enabled: true,
+            ..Default::default()
+        };
+        assert!(memory.add_pronunciation("Shore", "Shaur"));
+        assert!(memory.add_pronunciation("Lock", "Lark"));
+        memory.save(folder)?;
+        let line = entry("Shore and Lock");
+        let mut before = entry("Earlier.");
+        before.session = line.session;
+        before.time = -121.;
+        before.actor = Some("Lark".into());
+        let mut after = entry("Later.");
+        after.session = line.session;
+        after.time = 1.;
+        after.actor = Some("Shaur".into());
+        let package = archive::package(folder, line.session);
+        std::fs::create_dir_all(&package)?;
+        archive::write_json(
+            &package.join("chapters.json"),
+            &serde_json::json!({"markers":[
+                {"id":Uuid::new_v4(), "lineID":before.id, "kind":"scene", "title":"Arrival"},
+                {"id":Uuid::new_v4(), "lineID":after.id, "kind":"chapter", "title":"Departure"}
+            ]}),
+        )?;
+        let findings = review::scan(
+            folder,
+            &[before, line.clone(), after],
+            &[],
+            &[],
+            &Default::default(),
+        )?;
+        let result = findings
+            .into_iter()
+            .find(|f| f.id == line.id)
+            .expect("ranked");
+        assert_eq!(
+            result
+                .suggestion
+                .expect("participant")
+                .replacement_for(&line),
+            Some("Shore and Lark")
+        );
         Ok(())
     }
 

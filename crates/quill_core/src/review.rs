@@ -267,7 +267,7 @@ pub fn scan(
             .or_default()
             .push(index);
     }
-    let learned = learning::Matcher::load(
+    let mut learned = learning::Matcher::load(
         folder,
         roster
             .iter()
@@ -280,6 +280,7 @@ pub fn scan(
                     .map(String::as_str),
             ),
     );
+    learned.index_scenes(folder, &sessions, entries);
     let mut findings = Vec::new();
     for index in ordered {
         let entry = &entries[index];
@@ -387,15 +388,18 @@ pub fn scan(
         {
             reasons.push("Duplicate wording in nearby entries".into());
         }
-        let nearby_words: HashSet<_> = context
+        let scene = context
             .iter()
+            .filter(|&&i| learned.same_scene(entry.id, entries[i].id));
+        let nearby_words: HashSet<_> = scene
+            .clone()
             .filter(|&&i| i != index)
             .flat_map(|&i| words[i].iter().map(String::as_str))
             .collect();
         let mut suggestion = learned.suggest(
             entry,
             &nearby_words,
-            context.iter().filter_map(|&i| entries[i].actor.as_deref()),
+            scene.filter_map(|&i| entries[i].actor.as_deref()),
             &mut reasons,
         );
         for (word, (start, original)) in current.iter().zip(terms(&entry.text)) {

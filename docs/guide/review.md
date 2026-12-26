@@ -31,14 +31,15 @@ The local pass skips manual inserts and edits, reviewed versions, merged groups,
 - **Correct a suggestion** by double-clicking the proposed text or focusing it with Tab and pressing Enter. The transcript editor lets you change the speaker, actor, classification and text together. Choose a speaker from the campaign roster and an actor from the campaign defaults or that session’s **Current Actors**, or choose **No actor**. **Suggest classification** uses the draft. Choose **Save suggestion** or use your configured Enter or Shift+Enter shortcut. The changes stay in the queue until you approve them.
 - **Accept** updates only the proposed entry. **Review recovered speech** opens your saved draft for a final check. **Add Entry** inserts it at the recovered audio position. Cancelling either dialog keeps the last saved suggestion in the queue. Reject skips one proposal. The × dismisses all remaining suggestions.
 
-Pending suggestions are temporary. Finish reviewing before leaving the campaign or quitting.
+PWQ saves pending suggestions privately in each session package and checks the original entries before restoring them. A suggestion with a changed source is skipped.
 
 ## Learn spellings for one campaign
 
 Enable **Learn from corrections** in Campaign Settings. If you correct “Silver Shore” to “Silvershore” in two separate entries, the local Review Queue can suggest that spelling elsewhere. You still decide whether to change each line.
 
+- To teach a pronunciation directly, enter what the transcript usually shows in **Heard as** and the spelling you want in **Preferred spelling**. For example, enter “Show Vahn” and “Siobhan”. Use up to three words on each side, press **+** and save the campaign. These pairs can produce review suggestions immediately. A dismissal removes the initial preference until independent edits support it or you forget the rule and add it again.
 - The single-entry editor learns short spelling changes of up to three words. Each transcript entry contributes at most one example. Two explicit approvals in the local queue count as much as one independent edit. A dismissal offsets one edit. Competing replacements suspend suggestions for that spelling.
-- The **Spelling score** ranks suggestions. It increases with supporting examples and decreases after dismissals. The queue gives extra weight to the session cast, actors and dialogue within a minute of the line, campaign terms and active references. The score is separate from Whisper's audio confidence.
+- The **Spelling score** ranks suggestions. It increases with supporting examples and decreases after dismissals. The queue gives extra weight to the session cast, actors and dialogue within a minute of the line, campaign terms and active references. A chapter or scene marker starts a new context for nearby dialogue. Actors assigned within that marked scene also help rank suggestions beyond the one-minute window. The score is separate from Whisper's audio confidence.
 - Exact matches take priority. A close English sound-alike also needs support from nearby speech or a scene participant. An unfamiliar word alone is insufficient.
 
 Open **Learned spellings** to see edit, acceptance and dismissal counts. Pause a rule to keep its examples, resume it later, remove a pair or choose **Forget all**. Save the campaign to apply changes. Disabling learning keeps existing examples and stops collecting and suggesting learned spellings.
