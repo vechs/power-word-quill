@@ -104,13 +104,13 @@ Check whether Robin is speaking as Captain Lark. Review a proposed blue highligh
 
 ### Curate
 
-[Obsidian Export](guide/knowledge.md) is still in early preview. We recommend a new vault and regular backups or Git history. The nine sections above Chapters show how many drafts you have approved.
+Curate sends approved drafts to your private [Knowledge journal](guide/knowledge.md#curate-session-notes) by default. The nine sections above Chapters show how many drafts you have approved. Optional [Obsidian Export](guide/knowledge.md#curate-an-obsidian-export) is still in early preview. We recommend a new vault and regular backups or Git history.
 
-[![Curate with five approved files, chapter markers and scenes](images/curate.png)](images/curate.png)
+[![Curate with Knowledge selected and five approved entries, chapter markers and scenes](images/curate.png)](images/curate.png)
 
 ### Character notes
 
-Review each proposed file against its sources. Closing the dialog leaves the decisions staged. [Review each file](guide/knowledge.md#decide-what-to-keep)
+Choose a source timestamp to read the original line in the transcript. Closing the dialog leaves the decisions staged. [Review each draft](guide/knowledge.md#decide-what-to-keep)
 
 [![Finch’s note is approved while Mara’s awaits review](images/knowledge.png)](images/knowledge.png)
 
@@ -118,7 +118,7 @@ Review each proposed file against its sources. Closing the dialog leaves the dec
 
 Keep the crossing, the seal and the meeting at the observatory in the recap. Leave the cause of the blackout unresolved. [Confirm approved changes](guide/knowledge.md#save-approved-entries)
 
-[![Proposed Markdown recap with its destination, approval state and citation](images/recap.png)](images/recap.png)
+[![Approved Knowledge recap with three links to the source transcript](images/recap.png)](images/recap.png)
 
 ## Set up the table
 

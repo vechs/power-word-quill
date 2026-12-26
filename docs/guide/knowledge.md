@@ -241,13 +241,13 @@ Use **Curate** in Session tools or Knowledge to turn a finished session into jou
 
 This sends the visible session transcript, including public game events, together with the campaign name, roster, cast, tags and markers. **Include active references** adds relevant excerpts from active documents. A long session takes several requests and a cloud provider may charge for each one. This review is independent of the Review Queue, the Ask tool limit and the MCP listener. It does not send recordings, player pages or the entire vault.
 
-[![Curate shows nine export sections, five approved files and chapter and scene markers underneath](../images/curate.png)](../images/curate.png)
+[![Curate shows the Knowledge destination, nine sections, five approved entries and chapter and scene markers underneath](../images/curate.png)](../images/curate.png)
 
 ### Decide what to keep
 
-Choose a section to open its proposed entries. **Session** is the recap. **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
+Choose a section to open its proposed entries. **Session** is the [recap](../images/recap.png). **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
 
-- Expand one entry or use the collapse and expand controls for the whole section. Check the proposed text against its source times, speakers and entry IDs. A citation identifies the evidence the model selected. Check whether the speaker was speculating or speaking in character.
+- Expand one entry or use the collapse and expand controls for the whole section. Check the proposed text against its source times, speakers and actors. A citation identifies the evidence the model selected. Check whether the speaker was speculating or speaking in character.
 - Double-click a suggestion or use the pencil to edit its prose. Save the edit and approve it again. An edit clears the earlier decision.
 - Select a time and speaker under **Sources** to jump to the original transcript. Finish or cancel any open text edit first. Reopen the same Curate section to continue reviewing. The exported Markdown keeps the full entry IDs.
 - Use the check mark to approve or the cross to reject. Repeat a decision to return the entry to pending. Close the dialog to review another section. All decisions and edits stay in memory.
@@ -264,4 +264,4 @@ Choose **Confirm** below the sections to save only approved entries. The other s
 
 **Obsidian Export** writes approved files to the selected campaign’s vault. It never replaces a player’s own notes.
 
-The Session file includes the [approved recap](../images/recap.png), cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. Keep your own writing in **Player Notes**. For a full copy of the dialogue, use [Export to File → Markdown (.md)](library.md#export-to-file).
+The Session file includes the approved recap, cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. Keep your own writing in **Player Notes**. For a full copy of the dialogue, use [Export to File → Markdown (.md)](library.md#export-to-file).

@@ -24,7 +24,7 @@ For an [imported recording](library.md#import-an-existing-recording), assign the
 
 During recording, **GM Actor** appears beside **Review Queue** if the campaign has a designated GM. Pick a character before the GM starts speaking. For example, select **Captain Lark** for the harbour scene, then choose **GM** when the narrator returns.
 
-[![GM Actor beside Review Queue with Captain Lark selected and GM pinned above the cast](../images/gm-actor.png)](../images/gm-actor.png)
+[![GM Actor beside Review with Captain Lark selected during live capture](../images/gm-actor.png)](../images/gm-actor.png)
 
 - **GM** stays at the top. The rest of the menu lists the live session’s **Current Actors** alphabetically, even if you’re reading an older session. Type to filter, then press Enter to select.
 - The selection applies to new speech attributed to the designated GM. Other speakers keep their own defaults. If you are the GM and your local microphone is labelled **You**, designate **You** as GM in the campaign. Power Word Quill cannot infer your Discord name from the microphone alone.
