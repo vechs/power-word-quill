@@ -62,6 +62,8 @@ def test_rules():
         series("pwq_db_connections", "8x20", **base), series("pwq_db_max_connections", "8x20", **base),
         series("pwq_cluster_workspaces", one, **base, pressure="unlimited"),
         series("pwq_cluster_workers_recent", zero, **base),
+        series("pwq_cluster_pending_uploads", one, **base),
+        series("pwq_cluster_pending_deletions", "0x14 1x5", **base),
         series("pwq_cluster_jobs", one, **base, state="scheduled"),
         series("pwq_cluster_oldest_queue_seconds", "600x20", **base),
     ], {})
@@ -78,13 +80,18 @@ def test_rules():
         series("pwq_cluster_workspaces", one, **designated, pressure="full"),
         series("pwq_cluster_oldest_queue_seconds", "601x20", **designated),
         series("pwq_cluster_jobs", one, **designated, state="expired"),
+        series("pwq_cluster_pending_deletions", one, **designated),
+        series("pwq_cluster_stale_uploads", one, **designated),
     ], {
         "PWQListenerDisconnected": [designated], "PWQDatabasePoolFull": [designated],
         "PWQMediaProbeDown": [designated], "PWQReadinessFailing": [dict(designated, reason="storage")],
         "PWQMediaFailures": [dict(designated, operation="purge")],
         "PWQRecordingPressure": [dict(designated, pressure=p) for p in ("high", "full")],
+        "PWQRecordingMaintenance": [designated], "PWQDeletionBacklog": [designated],
         "PWQInferenceBacklog": [designated], "PWQExpiredLeases": [dict(designated, state="expired")],
     })
+    scenario([series("up", one, **base), series("pwq_cluster_stale_staged_chunks", one, **base)],
+             {"PWQRecordingMaintenance": [base]})
     scenario([series("up", zero, **designated)], {"PWQMetricsUnavailable": [designated]})
     scenario([], {"PWQMetricsUnavailable": [{"job": "pwq"}]})
     for additional in [[], [series("pwq_cluster_sample_up", zero, **designated)]]:

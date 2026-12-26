@@ -194,6 +194,8 @@ A background task reads a single snapshot with a 1.5-second SQL timeout and a th
 | `pwq_cluster_sample_up`, `pwq_cluster_sample_age_seconds` | Successful sample available and its age in seconds |
 | `pwq_cluster_workspaces` | Counts by `pressure`. Uncapped workspaces are `unlimited`. Otherwise `normal` means below 80%, `high` starts at 80% and `full` means at or over the effective limit, including a zero cap. |
 | `pwq_cluster_received_bytes`, `pwq_cluster_reserved_bytes`, `pwq_cluster_pending_uploads` | Logical bytes received, reservations including unfinished uploads, and count of those unfinished uploads |
+| `pwq_cluster_stale_uploads`, `pwq_cluster_stale_staged_chunks` | Incomplete uploads with no recent staged write and uncommitted staged chunks beyond the seven-day maintenance threshold |
+| `pwq_cluster_pending_deletions` | Number of chunks waiting for background removal after campaign deletion |
 | `pwq_cluster_jobs` | Counts by `state`. Jobs awaiting their retry time are `scheduled`, due jobs are `queued`, live leases are `running` and lapsed or missing leases on running jobs are `expired`. |
 | `pwq_cluster_oldest_queue_seconds` | Age since the oldest due job entered the queue or became eligible for retry, zero if none are due |
 | `pwq_cluster_workers_registered`, `pwq_cluster_workers_recent` | Registered workers with active credentials and the subset seen within five minutes or holding a live lease |

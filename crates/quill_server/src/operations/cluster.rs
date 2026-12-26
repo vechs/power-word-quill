@@ -130,6 +130,18 @@ async fn collect(pool: &PgPool) -> Result<String, sqlx::Error> {
             "Unfinished recording uploads excluding retired uploads.",
         ),
         (
+            "stale_uploads",
+            "Incomplete uploads idle for seven days without recent staged activity.",
+        ),
+        (
+            "stale_staged_chunks",
+            "Uncommitted staged chunks idle for seven days.",
+        ),
+        (
+            "pending_deletions",
+            "Recording chunks awaiting durable deletion after campaign removal.",
+        ),
+        (
             "oldest_queue_seconds",
             "Time since the oldest due inference job became eligible.",
         ),

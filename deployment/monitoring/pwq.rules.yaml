@@ -66,6 +66,20 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Check worker connectivity and lease recovery before manually retrying work.
+      - alert: PWQRecordingMaintenance
+        expr: |
+          pwq_cluster_stale_uploads{job="pwq"} > 0
+          or pwq_cluster_stale_staged_chunks{job="pwq"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Review idle uploads and abandoned chunks during scheduled offline maintenance.
+      - alert: PWQDeletionBacklog
+        expr: pwq_cluster_pending_deletions{job="pwq"} > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Check progress and recording store access before intervening in the deletion queue.
   - name: pwq.host
     rules:
       - alert: PWQVolumeSamplerMissing

@@ -60,6 +60,9 @@ def check(env, lint):
         INSERT INTO audio_uploads(id,workspace_id,campaign_id,session_id,track,uploader,content_type,size,received)
             SELECT gen_random_uuid(),workspace_id,campaign_id,s.id,'private-track',u.id,'audio/wav',80,25
             FROM sessions s CROSS JOIN users u;
+        UPDATE audio_uploads SET updated_at=now()-interval '9 days';
+        INSERT INTO audio_staging(upload_id,start_byte,digest,touched)
+            SELECT id,25,'private-digest',now()-interval '8 days' FROM audio_uploads;
         INSERT INTO inference_workers(id,workspace_id,name,capabilities,token_hash,last_seen)
             SELECT gen_random_uuid(),workspace_id,'private-worker','{llm}',n::text::bytea,
                 CASE WHEN n=1 THEN now() END FROM sessions CROSS JOIN generate_series(1,2) n;
@@ -85,12 +88,13 @@ def check(env, lint):
             for value in values[1:]:
                 assert f'pwq_cluster_{name}{{{values[0]}="{value}"}} 1' in body.splitlines()
         for name, expected in dict(reserved_bytes=80, received_bytes=25, pending_uploads=1,
+                                   stale_uploads=1, stale_staged_chunks=1, pending_deletions=0,
                                    workers_registered=2, workers_recent=1).items():
             assert f"pwq_cluster_{name} {expected}" in body.splitlines()
         age, = (int(row.split()[-1]) for row in body.splitlines() if row.startswith("pwq_cluster_oldest_queue_seconds "))
         assert 3600 <= age < 3650
         for private in [workspace, operator["name"], operator["owner"], operator["password"],
-                        "private-track", "private-worker", "private-prompt"]:
+                        "private-track", "private-digest", "private-worker", "private-prompt"]:
             assert private not in body
 
         # Lock a sampled resource. Scrapes must remain independent of SQL,
@@ -107,10 +111,16 @@ def check(env, lint):
                 verify(failed)
                 assert "pwq_cluster_reserved_bytes" not in failed
                 assert probe(host + "/ready") == 204
+                # A recent staged write protects its upload from idle cleanup,
+                # even if the last acknowledged bytes arrived nine days ago.
+                sql(env, "UPDATE audio_staging SET touched=now()")
             finally:
                 holder.stdin.close()
                 holder.wait(timeout=5)
-        assert "pwq_cluster_reserved_bytes 80" in wait_for(scrape, 1)
+        recovered = wait_for(scrape, 1)
+        assert "pwq_cluster_reserved_bytes 80" in recovered
+        assert "pwq_cluster_stale_uploads 0" in recovered
+        assert "pwq_cluster_stale_staged_chunks 0" in recovered
     print("Private aggregate cluster gauges, nonblocking scrapes, timeout and recovery passed")
 
 

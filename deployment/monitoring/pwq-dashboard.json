@@ -215,6 +215,39 @@
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
       "options": {},
       "targets": [{"refId": "A", "expr": "max(pwq_cluster_workers_registered{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Registered", "instant": false, "range": true}, {"refId": "B", "expr": "max(pwq_cluster_workers_recent{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Recent", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Unfinished uploads",
+      "description": "Pending uploads include active work. Stale uploads have been idle for at least seven days.",
+      "id": 17,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 0, "y": 36, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_pending_uploads{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Pending", "instant": false, "range": true}, {"refId": "B", "expr": "max(pwq_cluster_stale_uploads{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Stale", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Abandoned writes",
+      "description": "Uncommitted staged chunks older than seven days. Review with the offline media audit.",
+      "id": 18,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 8, "y": 36, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_stale_staged_chunks{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Staged chunks", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Queued chunk deletions",
+      "description": "Durable deletion intents. A steady queue can reflect active removals, so check progress and purge failures together.",
+      "id": 19,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 16, "y": 36, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_pending_deletions{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Queued chunks", "instant": false, "range": true}]
     }
   ]
 }

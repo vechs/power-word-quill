@@ -20,6 +20,19 @@ WITH usage AS (
            coalesce(sum(reserved),0)::bigint AS reserved_bytes,
            coalesce(sum(pending),0)::bigint AS pending_uploads
     FROM limits
+), maintenance AS (
+    -- Mirror the offline media audit and pruning predicates. A recent staged
+    -- write protects even an old partial upload. Never walk the bucket here.
+    SELECT (SELECT count(*) FROM audio_uploads u
+            WHERE u.received<u.size AND u.updated_at<now()-interval '7 days'
+                AND (NOT u.retired OR u.parts>0)
+                AND NOT EXISTS (SELECT FROM audio_staging s WHERE s.upload_id=u.id
+                    AND s.touched>=now()-interval '7 days')) AS stale_uploads,
+           (SELECT count(*) FROM audio_staging s
+            WHERE s.touched<now()-interval '7 days'
+                AND NOT EXISTS (SELECT FROM audio_chunks c WHERE c.upload_id=s.upload_id
+                    AND c.start_byte=s.start_byte AND c.digest=s.digest)) AS stale_staged_chunks,
+           (SELECT count(*) FROM deleted_chunks) AS pending_deletions
 ), active AS (
     SELECT worker_id, status, expires, greatest(created_at,not_before) AS ready_at
     FROM inference_jobs WHERE status IN ('queued','running')
@@ -37,4 +50,4 @@ WITH usage AS (
                  id IN (SELECT worker_id FROM active WHERE status='running' AND expires>now())) AS workers_recent
     FROM inference_workers WHERE token_hash IS NOT NULL
 )
-SELECT * FROM space CROSS JOIN jobs CROSS JOIN workers
+SELECT * FROM space CROSS JOIN maintenance CROSS JOIN jobs CROSS JOIN workers
