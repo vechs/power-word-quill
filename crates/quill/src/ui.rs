@@ -252,6 +252,7 @@ enum Dialog {
     },
     About(about::About),
     Settings {
+        template: Option<templates::Editor>,
         page: SettingsPage,
         recorder: shortcuts::Recorder,
         root: Field,
@@ -1333,7 +1334,7 @@ impl Desktop {
             room,
             id,
             library: library.clone(),
-            settings: self.audio_settings().clone(),
+            settings: self.job_settings(),
             activity: Arc::clone(&self.activity),
             microphone_only,
             #[cfg(target_os = "macos")]
@@ -1941,6 +1942,7 @@ impl Desktop {
             .collect();
         let mcp_port = port_field(self.settings.mcp_port);
         self.dialog = Some(Dialog::Settings {
+            template: None,
             page,
             recorder: Default::default(),
             root: field(self.settings.root.to_string_lossy(), cx),
@@ -1961,6 +1963,16 @@ impl Desktop {
     }
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.dialog,
+            Some(Dialog::Settings {
+                template: Some(_),
+                ..
+            })
+        ) {
+            self.save_template_editor(cx);
+            return;
+        }
         if !self.flush_material_draft(cx) {
             return;
         }
@@ -5078,10 +5090,13 @@ impl Desktop {
                         .on_click(cx.listener(|v, _, _, cx| v.submit_edit(cx)))),
                 )
             }
-            Dialog::Settings { .. } => (
-                tr("Settings").into(),
+            Dialog::Settings { template, .. } => (
+                template.as_ref().map_or_else(
+                    || tr("Settings").to_owned(),
+                    |editor| format!("{} · {}", tr("Session templates"), editor.name),
+                ),
                 self.settings_form(cx),
-                Some(button("save-settings", tr("Save changes"))
+                Some(button("save-settings", if template.is_some() { tr("Save template") } else { tr("Save changes") })
                     .on_click(cx.listener(|v, _, _, cx| v.save_settings(cx)))),
             ),
             Dialog::Merge { name, ids, audio } => {
@@ -5249,17 +5264,20 @@ impl Desktop {
                                 .flex_none()
                                 .justify_end()
                                 .gap_2()
-                                .when(matches!(dialog, Dialog::Settings { .. }), |row| {
-                                    row.child(
-                                        button("about", tr("About"))
-                                            .bg(color(BACKGROUND))
-                                            .text_color(color(ACCENT))
-                                            .mr_auto()
-                                            .on_click(cx.listener(|v, _, window, cx| {
-                                                v.show_about(window, cx)
-                                            })),
-                                    )
-                                })
+                                .when(
+                                    matches!(dialog, Dialog::Settings { template: None, .. }),
+                                    |row| {
+                                        row.child(
+                                            button("about", tr("About"))
+                                                .bg(color(BACKGROUND))
+                                                .text_color(color(ACCENT))
+                                                .mr_auto()
+                                                .on_click(cx.listener(|v, _, window, cx| {
+                                                    v.show_about(window, cx)
+                                                })),
+                                        )
+                                    },
+                                )
                                 .child(
                                     button(
                                         "close-dialog",

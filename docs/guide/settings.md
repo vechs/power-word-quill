@@ -30,7 +30,11 @@ Choose [Live, Deferred or Hybrid](record.md#choose-when-to-transcribe). Keep acc
 
 ### Session templates
 
-To reuse a setup, save your **Audio** settings, then choose **Capture ▾ → Session templates**. Enter a name and choose **Save**. Each template keeps the input and playback devices, input processing, transcription mode, Whisper and Rewhisper models, acceleration and ZIP mix format. Templates stay in this computer’s preferences under the current campaign. They exclude permissions, sharing choices, credentials, roster and vault.
+Open **Capture ▾ → Session templates** and enter a name. Choose **Save** to copy your saved desktop Audio settings, or **Customise…** to choose a different setup for this campaign. Use **Edit** beside an existing template to update it.
+
+The template editor has the same device, processing, transcription mode, acceleration and model controls as Audio settings. **Save template** changes only this campaign’s template. Editing the active template clears its temporary override. Choose **Use template** to apply the new values. Cancel returns to the list without changing the template.
+
+Each template keeps the input and playback devices, input processing, transcription mode, Whisper and Rewhisper models, acceleration and ZIP mix format. The ZIP mix format is saved with new recordings. Applying a different template leaves existing recordings unchanged. Templates stay in this computer’s preferences under the current campaign. They exclude permissions, sharing choices, credentials, roster and vault.
 
 Choose **Use template** to apply a saved setup. If a device is unavailable, reconnect it or explicitly choose **Use system defaults for missing devices**. That choice keeps the saved template intact. Check the input in [Sound Check](record.md#sound-check). A calibrated table still uses its own array. Select a source as usual when ready to record.
 

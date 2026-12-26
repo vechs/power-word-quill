@@ -216,6 +216,14 @@ fn zoom_row(draft: &Settings, interface: bool, cx: &Context<Desktop>) -> Div {
 impl Desktop {
     pub(super) fn dismiss_dialog(&mut self) {
         self.connected.cancel();
+        if let Some(Dialog::Settings {
+            template: Some(editor),
+            ..
+        }) = &mut self.dialog
+        {
+            self.dialog = editor.parent.take().map(|p| *p);
+            return;
+        }
         if let Some(Dialog::UpdateNames(plan)) = &mut self.dialog {
             self.dialog = plan.parent.take().map(|p| *p);
             return;
@@ -335,7 +343,12 @@ impl Desktop {
     }
 
     pub(super) fn settings_tabs(&self, cx: &Context<Self>) -> Option<Div> {
-        let Some(Dialog::Settings { page, .. }) = &self.dialog else {
+        let Some(Dialog::Settings {
+            page,
+            template: None,
+            ..
+        }) = &self.dialog
+        else {
             return None;
         };
         Some(
@@ -617,6 +630,7 @@ impl Desktop {
             custom_fields,
             recorder,
             draft,
+            template,
             ..
         }) = &self.dialog
         else {
@@ -690,11 +704,12 @@ impl Desktop {
                         })),
                 ),
             SettingsPage::Audio => form
+                .when(template.is_some(),|form|form.child(label(tr("Save this campaign template without changing desktop defaults. Choose Use template to apply it.")).whitespace_normal()))
                 .child(
                     setting_group(tr("Audio devices"))
                         .child(self.device_picker(true, draft, cx))
                         .child(self.device_picker(false, draft, cx))
-                        .when_some(self.device_prompt().filter(|_|self.dismissed_device.is_none()), |g, error| {
+                        .when_some(self.device_prompt().filter(|_|template.is_none() && self.dismissed_device.is_none()), |g, error| {
                             g.child(Banner::render("dismiss-settings-device",&error,true,cx,|v| {
                                 v.dismissed_device = v.device_prompt();
                             }))
@@ -709,7 +724,7 @@ impl Desktop {
                         ))
                         .child(label(tr("Output selects the playback device. The mix format applies to ZIP exports of new sessions.")).whitespace_normal()),
                 )
-                .child(
+                .when(template.is_none(), |form|form.child(
                     setting_group(tr("Playback")).child(
                         div()
                             .flex()
@@ -723,7 +738,7 @@ impl Desktop {
                             .child(input("playback-forward", forward, "30").w(px(58.)))
                             .child(label("s")),
                     ).child(self.waveform_delay(draft, cx)),
-                )
+                ))
                 .child(
                     setting_group("Whisper")
                         .child(self.mode_settings(draft,cx))

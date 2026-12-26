@@ -33,7 +33,7 @@ impl Desktop {
         self.status = tr("Deferred").into();
         self.menu = None;
         self.error = None;
-        let settings = self.audio_settings().clone();
+        let settings = self.job_settings();
         let source = library.clone();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let job = self.runtime.spawn_blocking(move || {

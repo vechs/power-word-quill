@@ -428,7 +428,7 @@ impl Desktop {
         {
             return;
         }
-        let settings = self.audio_settings().clone();
+        let settings = self.job_settings();
         let plan = match draft.plan(&settings, cx) {
             Ok(plan) => plan,
             Err(error) => {
