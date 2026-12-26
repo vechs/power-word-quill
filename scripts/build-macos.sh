@@ -55,6 +55,7 @@ swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$buil
     platform/macos/MacMedia.swift platform/macos/AudioNormalizer.swift platform/macos/Playback.swift -o "$app/Contents/MacOS/power-word-quill-media"
 codesign --force --sign "$identity" --identifier local.powerwordquill.media "$app/Contents/MacOS/power-word-quill-media"
 codesign --force --sign "$identity" "$app/Contents/MacOS/ffmpeg"
+codesign --force --sign "$identity" "$app/Contents/MacOS/ffprobe"
 codesign --force --sign "$identity" "$app/Contents/Frameworks/libCallWhisper.dylib"
 codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"

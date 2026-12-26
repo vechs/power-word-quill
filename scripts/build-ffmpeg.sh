@@ -32,7 +32,7 @@ fetch "$ogg_archive" "https://downloads.xiph.org/releases/ogg/$ogg_archive" \
 fetch "$vorbis_archive" "https://downloads.xiph.org/releases/vorbis/$vorbis_archive" \
     b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b
 
-if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
+if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -x "$build/$ffmpeg/ffprobe" || ! -f "$build/config.sha256" || \
       $(cat "$build/config.sha256") != "$config_hash" ]]; then
     export MACOSX_DEPLOYMENT_TARGET=15.0
     export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig"
@@ -62,16 +62,16 @@ if [[ ! -x "$build/$ffmpeg/ffmpeg" || ! -f "$build/config.sha256" || \
         cd "$build/$ffmpeg"
         ./configure --arch=arm64 --cpu=apple-m1 --cc=clang --disable-autodetect --disable-everything \
             --disable-network --disable-doc --disable-debug --disable-shared --enable-static \
-            --disable-ffprobe --disable-ffplay --disable-avdevice --disable-swscale \
+            --enable-ffprobe --disable-ffplay --disable-avdevice --disable-swscale \
             --enable-optimizations --enable-lto=thin --pkg-config-flags=--static \
             --extra-cflags="-O3 -mcpu=apple-m1 -I$prefix/include" --extra-ldflags="-L$prefix/lib" \
             --enable-libmp3lame --enable-libvorbis --enable-protocol=file,pipe \
-            --enable-demuxer=aac,aiff,flac,mov,mp3,ogg,pcm_s16le,wav \
+            --enable-demuxer=aac,aiff,flac,matroska,mov,mp3,ogg,pcm_s16le,wav \
             --enable-muxer=adts,aiff,flac,ipod,mp3,ogg,pcm_s16le,wav \
-            --enable-decoder=aac,alac,flac,mp3,opus,vorbis,pcm_s16be,pcm_s16le \
+            --enable-decoder=aac,alac,flac,mp3,opus,vorbis,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pcm_f32be,pcm_f32le,pcm_u8 \
             --enable-encoder=aac,flac,libmp3lame,libvorbis,pcm_s16be,pcm_s16le \
             --enable-parser=aac,mpegaudio,flac,opus,vorbis --enable-filter=aresample,atempo
-        make -j "$jobs" ffmpeg
+        make -j "$jobs" ffmpeg ffprobe
     )
     printf '%s\n' "$config_hash" > "$build/config.sha256"
 fi
@@ -81,7 +81,7 @@ fi
 
 resources="$app/Contents/Resources/FFmpeg"
 mkdir -p "$app/Contents/MacOS" "$resources"
-cp "$build/$ffmpeg/ffmpeg" "$app/Contents/MacOS/ffmpeg"
+cp "$build/$ffmpeg/"{ffmpeg,ffprobe} "$app/Contents/MacOS/"
 cp "$archives/"{"$ffmpeg_archive","$lame_archive","$ogg_archive","$vorbis_archive"} "$resources/"
 cp scripts/build-ffmpeg.sh scripts/downloads.sh "$resources/"
 cp "$build/$ffmpeg/COPYING.LGPLv2.1" "$resources/FFmpeg-LGPL-2.1.txt"

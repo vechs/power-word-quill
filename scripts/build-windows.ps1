@@ -116,7 +116,7 @@ try {
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
-foreach ($program in 'ffmpeg.exe', 'tesseract.exe', 'pdftotext.exe') {
+foreach ($program in 'ffmpeg.exe', 'ffprobe.exe', 'tesseract.exe', 'pdftotext.exe') {
     if (!(Get-Command $program -ErrorAction SilentlyContinue)) { Write-Warning "Add $program to PATH before use." }
 }
 Write-Output "Built $dest"

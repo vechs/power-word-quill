@@ -1,0 +1,530 @@
+//! Pick, audition and map local recordings before creating a historical session.
+use super::*;
+use chrono::{Local, NaiveDateTime};
+use media::import::{self, Assignment, Plan, Progress, Track};
+use std::sync::atomic::Ordering;
+
+const DATE: &str = "%Y-%m-%d %H:%M";
+const OFFSET: &str = "Enter an offset in milliseconds between −3600000 and 3600000.";
+
+struct Row {
+    track: Track,
+    assignment: Assignment,
+    offset: Field,
+}
+
+pub(super) struct Draft {
+    id: Uuid,
+    campaign: Campaign,
+    name: Field,
+    date: Field,
+    rows: Vec<Row>,
+    preview: Option<(Uuid, usize)>,
+    player: Option<(media::Player, tempfile::TempDir)>,
+    running: Option<Arc<Progress>>,
+}
+
+impl Drop for Draft {
+    fn drop(&mut self) {
+        if let Some(job) = &self.running {
+            job.cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+fn local_start(value: &str) -> Option<f64> {
+    let date = NaiveDateTime::parse_from_str(value.trim(), DATE)
+        .ok()?
+        .and_local_timezone(Local)
+        .single()?;
+    Some(date.timestamp() as f64 - 978_307_200.)
+}
+
+impl Draft {
+    fn new(id: Uuid, campaign: Campaign, tracks: Vec<Track>, cx: &mut Context<Desktop>) -> Self {
+        Self {
+            id,
+            campaign,
+            name: field("", cx),
+            date: field(Local::now().format(DATE).to_string(), cx),
+            rows: tracks
+                .into_iter()
+                .enumerate()
+                .map(|(i, track)| Row {
+                    offset: field(track.offset_ms.to_string(), cx),
+                    track,
+                    assignment: if i == 0 {
+                        Assignment::Mix
+                    } else {
+                        Assignment::Skip
+                    },
+                })
+                .collect(),
+            preview: None,
+            player: None,
+            running: None,
+        }
+    }
+
+    fn plan(&self, settings: &Settings, cx: &Context<Desktop>) -> io::Result<Plan> {
+        let plan = Plan {
+            campaign: self.campaign.clone(),
+            name: self.name.read(cx).as_str().trim().to_owned(),
+            start: local_start(self.date.read(cx).as_str()).ok_or_else(|| {
+                io::Error::other(tr(
+                    "Enter an unambiguous local date and time in YYYY-MM-DD HH:MM format.",
+                ))
+            })?,
+            tracks: self
+                .rows
+                .iter()
+                .filter(|r| r.assignment != Assignment::Skip)
+                .map(|row| {
+                    let mut track = row.track.clone();
+                    track.offset_ms = row
+                        .offset
+                        .read(cx)
+                        .as_str()
+                        .trim()
+                        .parse()
+                        .map_err(|_| io::Error::other(tr(OFFSET)))?;
+                    Ok((track, row.assignment.clone()))
+                })
+                .collect::<io::Result<_>>()?,
+        };
+        plan.validate(settings)?;
+        Ok(plan)
+    }
+}
+
+impl Desktop {
+    fn import_dialog(&mut self) -> Option<&mut Dialog> {
+        match self.dialog.as_mut()? {
+            Dialog::Shortcuts(guide) => guide.parent.as_deref_mut(),
+            other => Some(other),
+        }
+    }
+
+    fn replace_import_dialog(&mut self, next: Option<Dialog>) {
+        if let Some(Dialog::Shortcuts(guide)) = &mut self.dialog {
+            guide.parent = next.map(Box::new);
+        } else {
+            self.dialog = next;
+        }
+    }
+
+    pub(super) fn inspect_recording(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
+        let Some(campaign) = self.current_campaign().cloned() else {
+            self.inform(tr("Create or choose a campaign first."), cx);
+            return;
+        };
+        if self.live.is_some()
+            || !self.feeds_idle()
+            || self.merging
+            || self.importing_zip
+            || self.rewhispering.is_some()
+            || self.emptying_bin
+            || self.archive_load.is_some()
+        {
+            self.inform(
+                tr("Finish recording and saving before importing audio."),
+                cx,
+            );
+            return;
+        }
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(tr("Import recording").into()),
+        });
+        self.pause_playback();
+        let runtime = self.runtime.clone();
+        let id = Uuid::new_v4();
+        self.dialog = Some(Dialog::InspectRecording(id));
+        self.error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = match prompt
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|p| p.map_err(|e| e.to_string()))
+            {
+                Ok(Some(paths)) if !paths.is_empty() => runtime
+                    .spawn_blocking(move || import::inspect(&paths).map_err(|e| e.to_string()))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r)
+                    .map(Some),
+                Ok(_) => Ok(None),
+                Err(error) => Err(error),
+            };
+            let _ = this.update(cx, |v, cx| {
+                if !matches!(v.import_dialog(),Some(Dialog::InspectRecording(token)) if *token==id)
+                {
+                    return;
+                }
+                let next = match result {
+                    Ok(Some(tracks)) if v.current_campaign() == Some(&campaign) => Some(
+                        Dialog::ImportRecording(Box::new(Draft::new(id, campaign, tracks, cx))),
+                    ),
+                    Err(error) => {
+                        v.error = Some(error);
+                        None
+                    }
+                    _ => None,
+                };
+                v.replace_import_dialog(next);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn track_choices(&self, index: usize) -> Vec<pickers::Choice> {
+        let Some(Dialog::ImportRecording(draft)) = &self.dialog else {
+            return Vec::new();
+        };
+        let Some(row) = draft.rows.get(index) else {
+            return Vec::new();
+        };
+        let id = draft.id;
+        [Assignment::Skip, Assignment::Mix]
+            .into_iter()
+            .chain(
+                draft
+                    .campaign
+                    .channel_members
+                    .iter()
+                    .filter(|name| {
+                        !self
+                            .settings
+                            .ignored
+                            .iter()
+                            .any(|s| s.trim().eq_ignore_ascii_case(name))
+                    })
+                    .cloned()
+                    .map(Assignment::Speaker),
+            )
+            .map(|assignment| {
+                let current = assignment == row.assignment;
+                pickers::Choice::new(assignment.label().to_owned(), move |v, _, cx| {
+                    if let Some(Dialog::ImportRecording(draft)) = &mut v.dialog
+                        && draft.id == id
+                        && draft.running.is_none()
+                    {
+                        draft.rows[index].assignment = assignment;
+                        cx.notify();
+                    }
+                })
+                .current(current)
+            })
+            .collect()
+    }
+
+    fn listen_to_import(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(Dialog::ImportRecording(draft)) = &mut self.dialog else {
+            return;
+        };
+        draft.player = None;
+        if draft.preview.take().is_some_and(|(_, i)| i == index) {
+            cx.notify();
+            return;
+        }
+        let token = (Uuid::new_v4(), index);
+        draft.preview = Some(token);
+        let track = draft.rows[index].track.clone();
+        let job = self
+            .runtime
+            .spawn_blocking(move || track.preview().map_err(|e| e.to_string()));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let preview = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |v, cx| {
+                let visible = matches!(v.dialog, Some(Dialog::ImportRecording(_)));
+                let output = v.settings.output_device.clone();
+                let Some(Dialog::ImportRecording(draft)) = v.import_dialog() else {
+                    return;
+                };
+                if !visible && draft.preview == Some(token) {
+                    draft.preview = None;
+                    return;
+                }
+                if draft.preview != Some(token) {
+                    return;
+                }
+                match preview.and_then(|(dir, path)| {
+                    media::play(
+                        &path,
+                        0.,
+                        output.as_deref(),
+                        Default::default(),
+                        Default::default(),
+                    )
+                    .map(|p| (p, dir))
+                    .map_err(|e| e.to_string())
+                }) {
+                    Ok(player) => draft.player = Some(player),
+                    Err(error) => {
+                        draft.preview = None;
+                        v.error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                if !this
+                    .update(cx, |v, cx| {
+                        let Some(Dialog::ImportRecording(draft)) = v.import_dialog() else {
+                            return false;
+                        };
+                        if draft.preview != Some(token) {
+                            return false;
+                        }
+                        let Some((player, _)) = &mut draft.player else {
+                            return false;
+                        };
+                        let result = player.finished();
+                        if matches!(result, Ok(false)) {
+                            return true;
+                        }
+                        draft.player = None;
+                        draft.preview = None;
+                        if let Err(error) = result {
+                            v.error = Some(error.to_string());
+                        }
+                        cx.notify();
+                        false
+                    })
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn import_recording(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::ImportRecording(draft)) = &self.dialog else {
+            return;
+        };
+        if draft.running.is_some()
+            || self.importing_zip
+            || self.live.is_some()
+            || self.current_campaign() != Some(&draft.campaign)
+        {
+            return;
+        }
+        let plan = match draft.plan(&self.settings, cx) {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        let Some(Dialog::ImportRecording(draft)) = &mut self.dialog else {
+            return;
+        };
+        let id = draft.id;
+        let campaign = plan.campaign.id;
+        let settings = self.settings.clone();
+        let progress = Arc::new(Progress::default());
+        draft.running = Some(Arc::clone(&progress));
+        draft.preview = None;
+        draft.player = None;
+        self.importing_zip = true;
+        self.error = None;
+        self.status = tr("Importing recording…").into();
+        cx.notify();
+        let job = self.runtime.spawn_blocking(move || {
+            import::run(&plan, &settings, &progress).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            while !job.is_finished() {
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            }
+            let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |v, cx| {
+                v.importing_zip = false;
+                v.status = "Ready".into();
+                let visible =
+                    matches!(v.import_dialog(),Some(Dialog::ImportRecording(draft)) if draft.id==id);
+                match result {
+                    Ok(session) => {
+                        if visible {
+                            v.replace_import_dialog(None);
+                        }
+                        if v.active == Some(campaign) {
+                            if visible {
+                                v.set_search("", cx);
+                                v.pick_session(Some(session), cx);
+                            }
+                            v.load_archive(cx);
+                        }
+                        v.inform(tr("Recording imported into a new session."), cx);
+                    }
+                    Err(error) if visible => {
+                        if let Some(Dialog::ImportRecording(draft)) = v.import_dialog() {
+                            draft.running = None;
+                        }
+                        v.error = Some(error);
+                    }
+                    _ => (),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn recording_import_dialog(
+        &self,
+        draft: &Draft,
+        cx: &Context<Self>,
+    ) -> (String, Div, Option<Stateful<Div>>) {
+        let title = format!("{} · {}", tr("Import recording"), draft.campaign.name);
+        if let Some(job) = &draft.running {
+            return (
+                title,
+                div().child(format!(
+                    "{}   {}",
+                    tr("Importing recording…"),
+                    playback::clock(job.seconds.load(Ordering::Relaxed) as f64)
+                )),
+                None,
+            );
+        }
+        let fields = div()
+            .flex()
+            .gap_2()
+            .child(div().flex_1().child(label(tr("Session name"))).child(input(
+                "recording-name",
+                &draft.name,
+                tr("Session name"),
+            )))
+            .child(
+                div()
+                    .flex_1()
+                    .child(label(tr("Local start · YYYY-MM-DD HH:MM")))
+                    .child(input(
+                        "recording-date",
+                        &draft.date,
+                        tr("Local start · YYYY-MM-DD HH:MM"),
+                    )),
+            );
+        let consent = tr(
+            "Only import recordings you have permission to use. Linked campaigns may sync new sessions.",
+        );
+        let mapping = tr(
+            "Choose one shared mix or assign each included track to a different campaign speaker.",
+        );
+        let suppress_mix = self.settings.skip_unidentified
+            && !self.settings.ignored.is_empty()
+            && draft
+                .rows
+                .iter()
+                .any(|row| row.assignment == Assignment::Mix);
+        let form = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(label(consent).whitespace_normal())
+            .child(fields)
+            .child(label(mapping).whitespace_normal())
+            .child(
+                label(tr(
+                    "Positive offsets delay audio. Negative offsets trim the start.",
+                ))
+                .whitespace_normal(),
+            )
+            .when(suppress_mix, |form| {
+                form.child(
+                    label(tr(
+                        "Your ignore settings keep the shared mix as audio only.",
+                    ))
+                    .whitespace_normal()
+                    .text_color(color(ACCENT)),
+                )
+            })
+            .children(draft.rows.iter().enumerate().map(|(i, row)| {
+                let listening = draft.preview.is_some_and(|(_, index)| index == i);
+                let title = if listening {
+                    tr("Stop")
+                } else {
+                    tr("Preview 10 s")
+                };
+                let control = button(("listen-track", i), title)
+                    .aria_label(format!("{} · {}", title, row.track.description))
+                    .on_click(cx.listener(move |v, _, _, cx| v.listen_to_import(i, cx)));
+                let assign = self.picker(
+                    Menu::ImportTrack(i),
+                    picker_button(("map-track", i), row.assignment.label().to_owned())
+                        .aria_label(format!(
+                            "{} · {}",
+                            row.track.description,
+                            row.assignment.label()
+                        ))
+                        .max_w(px(240.)),
+                    cx,
+                );
+                let controls = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(control)
+                    .child(assign)
+                    .when(row.assignment != Assignment::Skip, |el| {
+                        el.child(label(tr("Offset (ms)")))
+                            .child(div().w(px(112.)).child(input(
+                                ("track-offset", i),
+                                &row.offset,
+                                tr("Offset (ms)"),
+                            )))
+                    });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .border_t_1()
+                    .border_color(color(BORDER))
+                    .pt_2()
+                    .child(
+                        div()
+                            .whitespace_normal()
+                            .text_size(px(13.))
+                            .child(row.track.description.clone()),
+                    )
+                    .child(controls)
+            }));
+        (
+            title,
+            form,
+            Some(
+                button("confirm-import-recording", tr("Import recording"))
+                    .on_click(cx.listener(|v, _, _, cx| v.import_recording(cx))),
+            ),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_dates_use_the_archive_epoch_and_reject_bad_input() {
+        let start = local_start("2023-05-08 18:15").expect("ordinary local time");
+        assert_eq!(store::clock(start), "18:15:00");
+        assert_eq!(store::day(start).to_string(), "2023-05-08");
+        assert!(local_start("2023-02-29 25:00").is_none());
+    }
+}

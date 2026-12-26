@@ -7,7 +7,7 @@ Use an amd64 or arm64 glibc desktop with a Wayland session. Discord itself can u
 | Startup and keyboard | glibc 2.28 or newer, Wayland client and cursor, libxkbcommon, XKB data, compose locale data, Fontconfig, FreeType and installed fonts |
 | GPU | Vulkan loader (`libvulkan.so.1`) and a working vendor driver/ICD, plus Wayland EGL and libEGL for the GL fallback. The packaged Whisper adapter loads Vulkan even with CPU inference selected. |
 | Screen and audio | User D-Bus session, xdg-desktop-portal with the compositor's ScreenCast backend, PipeWire library and services, a session manager such as WirePlumber, `pw-dump`, `pw-record` and `pw-play` |
-| Media and references | FFmpeg with MP3 and Vorbis encoders, Tesseract with English language data, Poppler utilities (`pdftotext`) |
+| Media and references | FFmpeg with MP3 and Vorbis encoders, FFprobe for recording imports, Tesseract with English language data, Poppler utilities (`pdftotext`) |
 | Optional cloud assistant | A desktop Secret Service, such as an unlocked GNOME Keyring |
 
 For example, on Debian 13 with GNOME, install these packages alongside the appropriate GPU driver. On arm64, replace `amd64` with `arm64` in the archive and directory names below. Substitute your compositor's portal backend on other desktops. A tiling compositor may also require a separate file chooser portal.

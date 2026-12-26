@@ -24,6 +24,7 @@ mod palette;
 mod permissions;
 mod pickers;
 mod playback;
+mod recording_import;
 mod references;
 mod refresh;
 mod rename;
@@ -123,6 +124,7 @@ enum Menu {
     Sessions,
     SavedSearches,
     Sources,
+    ImportTrack(usize),
     TranscriptActions,
     Export,
     OpenBrowser,
@@ -154,6 +156,8 @@ enum Dialog {
     PreparingCopy(Uuid),
     MutedCopy(Arc<exports::MutePreview>),
     ShareCopy(Box<exports::Preview>),
+    InspectRecording(Uuid),
+    ImportRecording(Box<recording_import::Draft>),
     Room(Box<room::Editor>),
     SoundCheck(Box<sound_check::Panel>),
     Obsidian(chapters::Popup),
@@ -400,6 +404,7 @@ pub struct Desktop {
     expanded_references: BTreeSet<Uuid>,
     reference_reader: references::Reader,
     importing_references: bool,
+    // Shared by ZIP restore and recording import during campaign writes.
     importing_zip: bool,
     workspace: Workspace,
     nav: shell::Navigation,
@@ -4557,6 +4562,7 @@ impl Desktop {
             | Dialog::Marker { .. } => 400.,
             Dialog::Settings { .. }
             | Dialog::Statistics(_)
+            | Dialog::ImportRecording(_)
             | Dialog::ShareCopy(_)
             | Dialog::Shortcuts(_)
             | Dialog::Room(_)
@@ -4577,6 +4583,8 @@ impl Desktop {
             Dialog::PreparingCopy(_) => (tr("Preview").into(), div().child(tr("Loading…")), None),
             Dialog::ShareCopy(preview) => preview.dialog(cx),
             Dialog::MutedCopy(preview) => preview.dialog(cx),
+            Dialog::InspectRecording(_) => (tr("Import recording").into(), div().child(tr("Loading…")), None),
+            Dialog::ImportRecording(draft) => self.recording_import_dialog(draft, cx),
             Dialog::About(about) => (tr("About").into(), about.form(cx), None),
             Dialog::Obsidian(popup) => self.obsidian_dialog(popup, cx),
             Dialog::Shortcuts(guide) => (tr("Keyboard shortcuts").into(), self.shortcut_guide(guide,cx), None),
@@ -4987,7 +4995,13 @@ impl Desktop {
                                         "close-dialog",
                                         if matches!(dialog, Dialog::UpdateNames(_)) {
                                             tr("Keep earlier labels")
-                                        } else if action.is_some() {
+                                        } else if action.is_some()
+                                            || matches!(
+                                                dialog,
+                                                Dialog::ImportRecording(_)
+                                                    | Dialog::InspectRecording(_)
+                                            )
+                                        {
                                             tr("Cancel")
                                         } else {
                                             tr("Close")

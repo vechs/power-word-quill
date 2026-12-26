@@ -67,10 +67,11 @@ if set(access) != {"microphone"} or not isinstance(access["microphone"], bool):
     for notice in "$scratch/expected"/{Handy,Earshot}.txt; do
         cmp "$notice" "$app/Contents/Resources/Licenses/${notice##*/}"
     done
-    for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/power-word-quill-media,MacOS/ffmpeg,Frameworks/libCallWhisper.dylib}; do
+    for binary in "$app/Contents/"{MacOS/PowerWordQuill,MacOS/power-word-quill-media,MacOS/ffmpeg,MacOS/ffprobe,Frameworks/libCallWhisper.dylib}; do
         [[ $(lipo -archs "$binary") == arm64 ]] || { echo "Expected only arm64 in $binary" >&2; exit 1; }
     done
     "$app/Contents/MacOS/ffmpeg" -version >/dev/null
+    "$app/Contents/MacOS/ffprobe" -version >/dev/null
     # Playback seeks into a file and streams decoded samples through stdout. A
     # file-only FFmpeg passes version checks and can encode recordings, but cannot play them.
     python3 - "$app/Contents/MacOS/ffmpeg" <<'PYTHON'
@@ -88,6 +89,12 @@ with tempfile.TemporaryDirectory() as temp:
     for extension in ["aiff", "wav", "mp3", "flac", "ogg", "aac", "m4a"]:
         path = str(Path(temp) / f"fixture.{extension}")
         subprocess.run(ffmpeg + pcm + ["-i", "pipe:0", path], input=tone, check=True)
+        stream = subprocess.check_output([
+            str(Path(sys.argv[1]).with_name("ffprobe")), "-v", "error", "-protocol_whitelist", "file",
+            "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path
+        ])
+        if stream.strip() != b"0":
+            raise SystemExit(f"Could not find {extension} audio for import")
         audio = subprocess.check_output(
             ffmpeg + ["-ss", "0.25", "-i", path, "-t", "0.5"] + pcm + ["pipe:1"]
         )

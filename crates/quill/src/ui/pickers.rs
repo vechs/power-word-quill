@@ -1355,7 +1355,11 @@ impl Desktop {
                 choices.push(Choice::new(tr("Import from ZIP…"), |v, _, cx| {
                     v.import_zip(cx)
                 }));
+                choices.push(Choice::new(tr("Import recording…"), |v, _, cx| {
+                    v.inspect_recording(cx)
+                }));
             }
+            Menu::ImportTrack(index) => choices.extend(self.track_choices(*index)),
             Menu::ActorGroup(actor) => {
                 if let Some(cast) = &self.cast {
                     let current = cast

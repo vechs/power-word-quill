@@ -16,6 +16,27 @@ The documentation check validates links in the workspace APIs. The standalone Pi
 
 The default suites skip the disk-intensive 12-hour recording test and three integration tests that open local sockets. Run the accelerated recording check with `cargo test --locked -p quill_core twelve_hour_dual_capture -- --ignored` with at least 6 GB of temporary space. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
+## Check recording import
+
+With FFmpeg and FFprobe on PATH, run the synthetic import tests. The container test needs a full host FFmpeg with AAC, MP3 and Opus encoders. The reduced Mac bundle only needs to decode these fixtures.
+
+```sh
+cargo test --locked -p power-word-quill -- import::tests --include-ignored
+```
+
+For an end-to-end local decode on a Mac with the Whisper adapter and Small English model built, generate a short synthetic line and run the opt-in test.
+
+```sh
+say -o .build/import-test.aiff "A lantern lights the way to the river and the captain waits by the bridge."
+export PWQ_IMPORT_FIXTURE="$PWD/.build/import-test.aiff"
+export PWQ_FIXTURE_MODEL="$PWD/.build/ggml-small.en-q5_1.bin"
+export CALL_NOTES_WHISPER_LIB_DIR="$PWD/.build/whisper-adapter"
+export DYLD_LIBRARY_PATH="$CALL_NOTES_WHISPER_LIB_DIR"
+cargo test --locked -p power-word-quill --features live-whisper synthetic_speech_through_whisper -- --ignored
+```
+
+In a temporary preview home, [import a recording](../guide/library.md#import-an-existing-recording). Check stream selection, offset signs, ignored names, cancellation, repeated imports, restarting and seeking. Confirm that a skipped OBS mix contributes no sound and that the source files have not changed.
+
 ## Compare archive reads
 
 Use a release build and Python 3. The driver starts with three synthetic sessions and grows the same campaign to five. Each completed session contains 1,000 six-word lines with word timings and 100 actor corrections. Adjust the binary path for a custom Cargo target directory or the Windows `.exe` suffix.

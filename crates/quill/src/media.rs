@@ -1,4 +1,5 @@
 mod backlog;
+pub(crate) mod import;
 pub(crate) mod sound_check;
 mod space;
 use crate::store::{self, Library, Line, Settings};
@@ -1106,6 +1107,50 @@ fn discord_node() -> StorageResult<Option<String>> {
 type DecodeJob = (Source, SpeechPacket, f64, f64);
 type Decoder = (mpsc::SyncSender<DecodeJob>, JoinHandle<()>);
 
+fn phrase_line(
+    session: Uuid,
+    started: f64,
+    paused: f64,
+    source: &Source,
+    packet: SpeechPacket,
+    text: String,
+    words: Vec<quill_core::timing::Word>,
+) -> (Line, Option<String>) {
+    let durations = packet.metadata.speaker_counts;
+    let winner = durations
+        .iter()
+        .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| b.cmp(a)))
+        .map(|(name, _)| name.clone())
+        .filter(|name| *name != packet.metadata.speaker);
+    let line = Line {
+        id: Uuid::new_v4(),
+        session,
+        session_start: started,
+        time: started + packet.metadata.time.max(0.),
+        source: source.name().into(),
+        foundry: None,
+        speaker: packet.metadata.speaker,
+        text,
+        duration_ms: Some((packet.samples.len() / 16) as u64),
+        speaker_durations_ms: Some(
+            durations
+                .into_iter()
+                .map(|(name, count)| (name, count / 16))
+                .collect(),
+        ),
+        original_text: None,
+        actor: None,
+        audio_session_id: None,
+        recording_offset: recording_offset(packet.metadata.time, paused),
+        origin_line_id: None,
+        words,
+        tag: quill_core::classification::unclassified(),
+        indexed_confidence: None,
+        absorbed_ids: Vec::new(),
+    };
+    (line, winner)
+}
+
 #[cfg(feature = "live-whisper")]
 fn decoder(
     plan: &Plan,
@@ -1166,42 +1211,13 @@ fn decoder(
                 skipped("Possible speech without text");
                 continue;
             }
-            let durations = packet.metadata.speaker_counts;
-            let winner = durations
-                .iter()
-                .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| b.cmp(a)))
-                .map(|(name, _)| name.clone())
-                .filter(|name| *name != packet.metadata.speaker);
-            let line = Line {
-                id: Uuid::new_v4(),
-                session,
-                session_start: started,
-                time: started + packet.metadata.time.max(0.),
-                source: source.name().into(),
-                foundry: None,
-                speaker: packet.metadata.speaker,
-                text,
-                duration_ms: Some((packet.samples.len() / 16) as u64),
-                speaker_durations_ms: Some(
-                    durations
-                        .into_iter()
-                        .map(|(name, count)| (name, count / 16))
-                        .collect(),
-                ),
-                original_text: None,
-                actor: None,
-                audio_session_id: None,
-                recording_offset: recording_offset(packet.metadata.time, paused),
-                origin_line_id: None,
-                words,
-                tag: quill_core::classification::unclassified(),
-                indexed_confidence: None,
-                absorbed_ids: Vec::new(),
-            };
+            let voiced_at = packet.metadata.voiced_at;
+            let (line, winner) =
+                phrase_line(session, started, paused, &source, packet, text, words);
             let _ = events.send(Event::Text {
                 line: Box::new(line),
                 dominant: winner,
-                voiced_at: Some(packet.metadata.voiced_at),
+                voiced_at: Some(voiced_at),
             });
         }
     });
@@ -1220,7 +1236,6 @@ fn decoder(_: &Plan, _: &UnboundedSender<Event>, _: Option<usize>) -> StorageRes
     .into())
 }
 
-#[cfg(any(test, feature = "live-whisper"))]
 fn recording_offset(time: f64, paused: f64) -> Option<f64> {
     (paused > 0.).then_some((time - paused).max(0.))
 }

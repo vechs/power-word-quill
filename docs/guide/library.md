@@ -7,6 +7,24 @@
 - **Empty the Bin.** Confirming **Empty** permanently removes all binned entries and sessions in this campaign from Power Word Quill. For individual entries, published JSONL and the underlying recording remain intact. Their words can still appear in the complete JSONL included in ZIP exports. For whole sessions the feed and session files are deleted. Audio still used by a surviving text-only merge is kept. This action cannot be undone.
 - **Merge sessions.** Choose **Merge** beside **Sessions**, name the new session and select at least two source sessions. Select **Merge audio** to join their recordings in capture order, with gaps between sessions removed. The new session keeps original entry timestamps and uses the latest original transcription date for sorting. It appears above regular sessions from that date. The originals stay in the campaign. Merging separate tracks preserves both sources, with silence on Discord during microphone-only sections. Merging only microphone recordings keeps just the microphone. Including an older mixed-only source produces a mixed-only recording. A text-only merge can still play entries from their source recordings.
 
+## Import an existing recording
+
+Use **Transcript actions (…) → Import recording** to add a historical game to the selected campaign. Only use recordings you have permission to import. Check [who can read the campaign](../reference/privacy.md) first. Existing Local Sync and PWQ Server links can include the new session.
+
+1. Add the people you want to identify to the [campaign roster](campaigns.md). Finish any recording or pending saves.
+2. Select one or more WAV, FLAC, MP3, AIFF, M4A, MP4, MKV or WebM files with up to 16 audio streams in total. For an authorised Craig export, extract the aligned audio files first and select them together. Use [Import from ZIP](#transfer-sessions-between-computers) for Power Word Quill transfer archives.
+3. Enter the session name and **local start** in 24-hour time, for example `2025-04-21 19:30`. An empty name uses the date. If a daylight saving transition makes a time ambiguous, choose a unique local time.
+4. Use **Preview 10 s** to hear the beginning of a stream. Check filenames and track labels before choosing speakers. These are hints only. Power Word Quill never assigns identities from file metadata.
+5. Choose **Shared mix** for one combined recording, or assign each isolated track to a different speaker. The first stream starts as a mix and the rest start skipped. For OBS with a combined track and two individual tracks, choose **Skip track** on the combined track and assign the two individuals. Stereo channels inside a stream are combined to mono.
+6. Check each offset in milliseconds. Streams in a file start relative to its first audio stream. Separate files start together. Set `250` to delay a track by a quarter of a second or `-250` to trim that much from its start. The range is one hour either way. Preview plays the original beginning.
+7. Choose **Import recording**. Local English Whisper uses the primary model and Discord input processing. **Cancel** stops the job before publication. For a long game, allow space for the temporary recording and the final tracks.
+
+Each successful import creates a new session. It preserves the original files and existing history. Power Word Quill keeps the selected audio at 16 kHz, excludes video and skipped tracks, and creates a public JSONL feed when it transcribes speech. Named tracks use roster defaults and stay available locally for isolated Rewhisper. The **Discord** playback channel carries the entire imported mix. The microphone lane is silent.
+
+Ignored speakers are unavailable for assignment. A shared mix has no speaker identification. If **Skip unidentified Discord audio** is on and your ignore list is nonempty, the app keeps that mix as audio only. Skipping a stream cannot remove a voice heard on another stream. The normal ZIP includes the combined audio and omits private speaker tracks.
+
+The Mac app includes FFmpeg and FFprobe. Install both on Linux and Windows. Codec support depends on the installation. If a file cannot be read, try converting a copy to WAV first.
+
 ## Export transcripts and audio
 
 Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Standard transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.

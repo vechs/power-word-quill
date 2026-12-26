@@ -10,7 +10,7 @@
 
 Use the ZIP or tarball for your operating system and CPU. The five packages share the GPUI interface. Windows support remains experimental. Each archive includes the English Whisper model and a matching `.sha256` file is provided separately. On macOS or Linux, keep the two downloads together and run `shasum -a 256 -c <archive>.sha256`. In Windows PowerShell use `Get-FileHash <archive>.zip -Algorithm SHA256` and compare the result with the checksum file. Extract the entire archive.
 
-- **macOS arm64** includes FFmpeg. Automated builds are ad hoc signed and have no Apple notarization. See [Mac signing](development/signing.md) for local development builds and permissions.
+- **macOS arm64** includes FFmpeg and FFprobe. Automated builds are ad hoc signed and have no Apple notarization. See [Mac signing](development/signing.md) for local development builds and permissions.
 - **Linux amd64 and arm64** require a Wayland desktop and the [Linux runtime dependencies](platforms/linux.md).
 - **Windows amd64 and arm64** require the [Windows runtime tools](#windows-preview).
 
@@ -20,7 +20,7 @@ Use the [signed APK and installation guide](development/android.md#install-a-rel
 
 ## Windows preview
 
-Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Install FFmpeg, Tesseract with English data and Poppler’s `pdftotext` on PATH. MSVC builds also need the matching Visual C++ runtime. Allow desktop microphone access. Discord audio stays scoped to its process tree even if capture fails.
+Extract the ZIP with `CallWhisper.dll` and `models/` beside the executable. Install FFmpeg with FFprobe, Tesseract with English data and Poppler’s `pdftotext` on PATH. MSVC builds also need the matching Visual C++ runtime. Allow desktop microphone access. Discord audio stays scoped to its process tree even if capture fails.
 
 ## Before your first call
 
