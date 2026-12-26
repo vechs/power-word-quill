@@ -209,10 +209,20 @@ impl Reader {
                 .take_while(|(a, b)| a == b)
                 .count();
             if prefix < lines.len() || prefix < old.lines.len() {
+                // Preserve measured rows after a small correction. GPUI adjusts
+                // the scroll anchor automatically when it lies in that suffix.
+                let suffix = old.lines[prefix..]
+                    .iter()
+                    .rev()
+                    .zip(lines[prefix..].iter().rev())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let replaced = prefix..old.lines.len() - suffix;
+                let anchor_replaced = replaced.contains(&anchor.item_ix);
                 self.transcript
-                    .splice(prefix..old.lines.len(), lines.len() - prefix);
+                    .splice(replaced, lines.len() - prefix - suffix);
                 if !self.transcript.is_following_tail()
-                    && prefix <= anchor.item_ix
+                    && anchor_replaced
                     && let Some(before) = old.lines.get(anchor.item_ix)
                     && let Some(index) = lines.iter().position(|line| line.id == before.id)
                 {

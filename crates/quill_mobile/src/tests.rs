@@ -245,3 +245,28 @@ fn mobile_reader_benchmark() {
         report("append", rows, appends);
     }
 }
+
+#[test]
+fn insert_remove_and_replace_preserve_an_anchor_in_the_unchanged_suffix() {
+    let mut reader = live();
+    reader.reveal(1);
+    reader.transcript.scroll_to(ListOffset {
+        item_ix: 1,
+        offset_in_item: px(6.),
+    });
+    for (ids, position) in [
+        (&["x", "b", "y", "z"][..], 2),
+        (&["y", "z"], 0),
+        (&["d", "e", "y", "z"], 2),
+        (&["x", "y", "z"], 1),
+    ] {
+        let mut update = reader.state.as_ref().clone();
+        update.lines = Arc::new(ids.iter().map(|id| line(id)).collect());
+        reader.apply(Arc::new(update));
+        let anchor = reader.transcript.logical_scroll_top();
+        assert_eq!(reader.transcript.item_count(), ids.len());
+        assert_eq!(anchor.item_ix, position);
+        assert_eq!(anchor.offset_in_item, px(6.));
+        assert_eq!(reader.state.lines[anchor.item_ix].id, "y");
+    }
+}
