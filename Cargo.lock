@@ -4272,6 +4272,7 @@ dependencies = [
  "httparse",
  "libc",
  "objc2-app-kit 0.3.2",
+ "oo7",
  "png",
  "qrcode",
  "quill-wayland",

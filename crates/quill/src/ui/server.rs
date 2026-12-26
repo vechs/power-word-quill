@@ -228,12 +228,24 @@ impl Desktop {
         self.server.status = "Waiting for the keyring…";
         let key = crate::server::credential(&url);
         let existing = self.server.client_for(&url, &self.server.stop);
-        let prompt = interactive || !cfg!(target_os = "macos");
+        let prompt = interactive || !cfg!(any(target_os = "macos", target_os = "linux"));
         let read = (existing.is_none() && prompt).then(|| cx.read_credentials(&key));
         #[cfg(target_os = "macos")]
         let silent = (existing.is_none() && !prompt).then(|| {
             self.runtime
                 .spawn_blocking(move || crate::server::keychain::silent_read(&key))
+        });
+        #[cfg(target_os = "linux")]
+        let silent = (existing.is_none() && !prompt).then(|| {
+            self.runtime.spawn(async move {
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    crate::server::keyring::silent_read(&key),
+                )
+                .await
+                .ok()
+                .flatten()
+            })
         });
         let stop = Arc::clone(&self.server.stop);
         cx.spawn(async move |this, cx| {
@@ -242,12 +254,12 @@ impl Desktop {
             } else {
                 let bytes = match read {
                     Some(job) => job.await.ok().flatten().map(|(_, bytes)| bytes),
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", target_os = "linux"))]
                     None => match silent {
                         Some(task) => task.await.ok().flatten(),
                         None => None,
                     },
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
                     None => None,
                 };
                 bytes

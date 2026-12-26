@@ -23,6 +23,8 @@ use uuid::Uuid;
 mod audio;
 #[cfg(target_os = "macos")]
 pub(crate) mod keychain;
+#[cfg(target_os = "linux")]
+pub(crate) mod keyring;
 mod review;
 pub(crate) use review::Review;
 
