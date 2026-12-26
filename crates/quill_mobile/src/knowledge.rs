@@ -159,6 +159,8 @@ pub(super) struct Knowledge {
     audience: usize,
     confirming_audience: bool,
     recipients: Vec<String>,
+    recipient_query: String,
+    recipient_page: usize,
     input: Option<(u64, Input)>,
     transfer: Transfer,
     world: world::World,

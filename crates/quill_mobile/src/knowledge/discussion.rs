@@ -20,6 +20,43 @@ fn audience_changed(before: &SharedMaterial, after: &SharedMaterial) -> bool {
                     .any(|id| !after.recipients.contains(id))))
 }
 
+struct Candidate<'a> {
+    id: &'a str,
+    caption: String,
+    selected: bool,
+}
+
+fn candidates<'a>(shared: &'a SharedMaterials, selected: &[String]) -> Vec<Candidate<'a>> {
+    let mut counts = std::collections::HashMap::new();
+    let chosen: std::collections::HashSet<_> = selected.iter().collect();
+    let mut members: Vec<_> = shared
+        .members
+        .iter()
+        .filter(|m| m.user_id != shared.user_id)
+        .map(|m| {
+            let key = m.name.trim().to_lowercase();
+            *counts.entry(key.clone()).or_insert(0usize) += 1;
+            (key, m)
+        })
+        .collect();
+    members.sort_unstable_by(|(key, a), (other, b)| {
+        key.cmp(other).then_with(|| a.user_id.cmp(&b.user_id))
+    });
+    members
+        .into_iter()
+        .map(|(key, m)| Candidate {
+            id: &m.user_id,
+            caption: if counts[&key] > 1 || key.is_empty() {
+                // Display the full ID for ambiguous accounts. A short suffix can collide.
+                format!("{} · {}", m.name, m.user_id)
+            } else {
+                m.name.clone()
+            },
+            selected: chosen.contains(&m.user_id),
+        })
+        .collect()
+}
+
 fn author(shared: &SharedMaterials, id: &str) -> String {
     if id == shared.user_id {
         return "You".into();
@@ -418,6 +455,8 @@ impl Reader {
         k.secret_confirmation = None;
         k.covers.borrow_mut().remove("shared:preview");
         k.sharing = true;
+        k.recipient_page = 0;
+        k.recipient_query.clear();
         k.audience = index;
         k.confirming_audience = false;
         k.recipients = item.recipients.clone();
@@ -441,6 +480,82 @@ impl Reader {
             recipients: item.recipients.clone(),
             ..Default::default()
         });
+    }
+
+    fn recipient_picker(&self, cx: &Context<Self>) -> Div {
+        const PER_PAGE: usize = 10;
+        let k = &self.knowledge;
+        let mut all = candidates(&self.state.shared, &k.recipients);
+        let query = k.recipient_query.to_lowercase();
+        let mut panel = stack().child(label("Choose one or more members."));
+        if all.len() > PER_PAGE || !query.is_empty() {
+            let search = format!(
+                "⌕  {}",
+                if query.is_empty() {
+                    tr("Campaign members")
+                } else {
+                    &k.recipient_query
+                }
+            );
+            panel = panel.child(
+                row()
+                    .child(action("find-recipient", search, false, cx, |r| {
+                        r.prompt(Input::RecipientQuery)
+                    }))
+                    .when(!query.is_empty(), |v| {
+                        v.child(action("clear-search", tr("Clear search"), false, cx, |r| {
+                            r.knowledge.recipient_query.clear();
+                            r.knowledge.recipient_page = 0;
+                        }))
+                    }),
+            );
+            all.retain(|m| m.caption.to_lowercase().contains(&query));
+        }
+        let pages = all.len().div_ceil(PER_PAGE);
+        let page = k.recipient_page.min(pages.saturating_sub(1));
+        if pages > 1 {
+            panel = panel.child(
+                row()
+                    .when(page > 0, |v| {
+                        v.child(action(
+                            "recipients-prev",
+                            tr("Previous"),
+                            false,
+                            cx,
+                            move |r| r.knowledge.recipient_page = page - 1,
+                        ))
+                    })
+                    .child(label(format!("{} / {pages}", page + 1)))
+                    .when(page + 1 < pages, |v| {
+                        v.child(action("recipients-next", tr("Next"), false, cx, move |r| {
+                            r.knowledge.recipient_page = page + 1
+                        }))
+                    }),
+            );
+        }
+        if all.is_empty() {
+            return panel.child(label(format!("{} · 0", tr("Members"))));
+        }
+        panel.child(
+            row().children(
+                all.into_iter()
+                    .skip(page * PER_PAGE)
+                    .take(PER_PAGE)
+                    .enumerate()
+                    .map(|(index, m)| {
+                        let id = m.id.to_owned();
+                        let caption = if m.selected {
+                            format!("✓ {}", m.caption)
+                        } else {
+                            m.caption
+                        };
+                        action(("recipient", index), caption, m.selected, cx, move |r| {
+                            r.knowledge.confirming_audience = false;
+                            toggle(&mut r.knowledge.recipients, &id)
+                        })
+                    }),
+            ),
+        )
     }
 
     pub(super) fn share_panel(&self, e: &Entry, cx: &Context<Self>) -> Div {
@@ -496,10 +611,12 @@ impl Reader {
                         .enumerate()
                         .filter(|(_, (_, v))| *v != "gm" || shared.role == "gm")
                         .map(|(i, (name, _))| {
-                            action(("audience", i), *name, k.audience == i, cx, move |r| {
+                            action(("audience", i), tr(name), k.audience == i, cx, move |r| {
                                 if r.knowledge.audience != i {
                                     r.knowledge.confirming_audience = false;
                                     r.knowledge.audience = i;
+                                    r.knowledge.recipient_page = 0;
+                                    r.knowledge.recipient_query.clear();
                                     r.knowledge.recipients.clear();
                                 }
                             })
@@ -507,36 +624,7 @@ impl Reader {
                 ),
             );
         if k.audience == 2 {
-            panel = panel.child(label("Choose one or more members.")).child(
-                row().children(
-                    shared
-                        .members
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, m)| m.user_id != shared.user_id)
-                        .map(|(i, m)| {
-                            let id = m.user_id.clone();
-                            let selected = k.recipients.contains(&m.user_id);
-                            let name = if shared
-                                .members
-                                .iter()
-                                .any(|other| other.name == m.name && other.user_id != m.user_id)
-                            {
-                                format!(
-                                    "{} · {}",
-                                    m.name,
-                                    m.user_id.get(28..).unwrap_or(&m.user_id)
-                                )
-                            } else {
-                                m.name.clone()
-                            };
-                            action(("recipient", i), name, selected, cx, move |r| {
-                                r.knowledge.confirming_audience = false;
-                                toggle(&mut r.knowledge.recipients, &id)
-                            })
-                        }),
-                ),
-            );
+            panel = panel.child(self.recipient_picker(cx));
         }
         if k.audience == 2
             && k.recipients
@@ -675,6 +763,21 @@ impl Reader {
         if !valid {
             return panel.child(cancel);
         }
+        if k.audience == 2 {
+            let chosen = candidates(shared, &k.recipients)
+                .into_iter()
+                .filter(|m| m.selected)
+                .map(|m| m.caption)
+                .collect::<Vec<_>>();
+            panel = panel.child(
+                card()
+                    .child(
+                        label(format!("{} · {}", tr("Selected members"), chosen.len()))
+                            .text_color(rgb(GOLD)),
+                    )
+                    .child(chosen.join(", ")),
+            );
+        }
         let mut item = k.update.clone().unwrap_or_else(|| SharedMaterial {
             title: e.title.clone(),
             text: e.text.clone(),
@@ -758,6 +861,29 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_orders_and_disambiguates_members_and_keeps_selection_by_identity() {
+        let members = serde_json::from_value(serde_json::json!([
+            {"name":"Self","user_id":"self","role":"editor"},
+            {"name":"Robin","user_id":"other","role":"player"},
+            {"name":"robin","user_id":"selected","role":"player"},
+            {"name":"Ash","user_id":"alpha","role":"player"}
+        ]))
+        .expect("fixture");
+        let shared = SharedMaterials {
+            members,
+            user_id: "self".into(),
+            ..Default::default()
+        };
+        let options = candidates(&shared, &["selected".into()]);
+        assert_eq!(options.len(), 3);
+        assert_eq!(options[0].caption, "Ash");
+        assert_eq!(options[1].caption, "Robin · other");
+        assert_eq!(options[2].caption, "robin · selected");
+        assert!(options[2].selected);
+        assert!(!options[1].selected);
+    }
 
     #[test]
     fn audience_warning_only_for_effective_changes() {

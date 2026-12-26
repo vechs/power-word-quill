@@ -19,6 +19,7 @@ pub(super) enum Input {
     Relay,
     Token,
     SourceQuery,
+    RecipientQuery,
 }
 
 fn valid_date(value: &str) -> bool {
@@ -145,6 +146,9 @@ impl Reader {
         let d = k.draft.as_ref();
         let success = match &op {
             Input::Search => native::edit(token, "Search campaign", &k.query, false),
+            Input::RecipientQuery => {
+                native::edit(token, tr("Campaign members"), &k.recipient_query, false)
+            }
             Input::SourceQuery => native::edit(token, "Search sources", &k.source_query, false),
             Input::ServerTitle => k
                 .update
@@ -191,6 +195,12 @@ impl Reader {
         let k = &mut self.knowledge;
         match op {
             Input::Search => self.search_book(clean.to_owned()),
+            Input::RecipientQuery => {
+                if k.sharing && k.audience == 2 {
+                    k.recipient_query = clean.to_string();
+                    k.recipient_page = 0;
+                }
+            }
             Input::SourceQuery => {
                 k.source_query = clean.into();
                 k.source_offset = 0;
