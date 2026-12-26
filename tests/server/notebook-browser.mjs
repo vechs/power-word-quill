@@ -52,6 +52,30 @@ async function probe(){
     check(loads.length===2 && loads.every(path=>path.endsWith('?base=3')),'Image revision')
     check(page.querySelector('.note-prose>figure:nth-child(2) img')?.alt==='The pier','inline placement')
     await materialForm(data,entry)
+    const key=(target,key,options={})=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}))
+    const body=form.querySelector('textarea')
+    body.focus()
+    body.setSelectionRange(3,7)
+    key(body,'b',{ctrlKey:true})
+    check(body.value.startsWith('At **dusk**'),'bold shortcut')
+    key(body,'i',{metaKey:true})
+    check(body.value.startsWith('At ***dusk***'),'italic shortcut')
+    key(body,'F10',{altKey:true})
+    check(document.activeElement.getAttribute('aria-label')==='Heading','toolbar focus')
+    key(document.activeElement,'ArrowRight')
+    check(document.activeElement.getAttribute('aria-label')==='Bold','toolbar arrow')
+    key(document.activeElement,'End')
+    check(document.activeElement.textContent==='Preview','toolbar end')
+    await click('Preview')
+    const preview=form.querySelector('.note-preview')
+    check(document.activeElement===preview && preview.querySelector('strong em')?.textContent==='dusk','formatted preview')
+    key(preview,'Enter',{metaKey:true})
+    check(document.activeElement===body && body.value.slice(body.selectionStart,body.selectionEnd)==='dusk','restore selection')
+    key(body,'Enter',{ctrlKey:true})
+    $('popup').dispatchEvent(new Event('cancel',{cancelable:true}))
+    check(preview.hidden && document.activeElement===body,'Escape returns to editing')
+    $('close').click()
+    check($('popup').open && warnings.pop()?.includes('Discard'),'cancel unsaved close')
     const gallery=form.querySelector('.illustrations')
     await click('Add illustration')
     const row=gallery.querySelector('.image-list fieldset:last-child')
@@ -96,6 +120,25 @@ async function probe(){
     materialEditor.onRefresh({...entry,version:4})
     await submit()
     check(uploads.length===2 && $('popup').open,'stale revision kept')
+    $('popup').close()
+    await wait(()=>!materialEditor,'close stale note')
+    const proposals=[]
+    request=async(path,method,body)=>{
+        if(method==='PUT'){proposals.push(body);return}
+        if(path.includes('/images/'))return png
+        return {proposals:[]}
+    }
+    await materialReview(materialsPath(),{...entry,author:'other',secrets:[{text:'Forbidden'}]})
+    const suggestion=form.querySelector('textarea')
+    suggestion.focus()
+    suggestion.setSelectionRange(3,7)
+    key(suggestion,'i',{ctrlKey:true})
+    await click('Preview')
+    check(!form.querySelector('.note-preview').textContent.includes('Forbidden'),'no secret preview')
+    await click('Edit')
+    await click('Send to author')
+    check(proposals.length===1 && proposals[0].text.startsWith('At *dusk*') &&
+        Object.keys(proposals[0]).sort().join(',')==='action,base,text','proposal sends changed text only')
 }
 
 const web=new URL('../../crates/quill_server/web/',import.meta.url)

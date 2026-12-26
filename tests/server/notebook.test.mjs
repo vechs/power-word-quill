@@ -36,3 +36,24 @@ test('resolve standalone markers from this entry once and append the remaining i
     assert.equal(body.children[1],images[1])
     assert.equal(body.children[4].children[0],imageMarker('../private'))
 })
+
+test('body formatting respects UTF-16 selections, whole paragraphs and image boundaries',()=>{
+    const format=runInNewContext(source+'\n;formatRange',{
+        sessionStorage:{getItem:()=>null},fetch:async()=>({ok:false}),document:{getElementById:()=>({})}
+    })
+    const apply=(value,start,end,mark)=>{
+        const e=format(value,start,end,mark)
+        return value.slice(0,e.start)+e.result+value.slice(e.end)
+    }
+    assert.equal(apply('⚓🌊 Tide',4,8,'**'),'⚓🌊 **Tide**')
+    assert.equal(apply('⚓🌊 **Tide**',6,10,'**'),'⚓🌊 Tide')
+    assert.equal(apply('Ferry\nPier\nMoon',2,11,'- '),'- Ferry\n- Pier\nMoon')
+    assert.equal(apply('- Ferry\n- Pier',2,14,'- '),'Ferry\nPier')
+    assert.equal(apply('- Ferry\n- Pier',2,14,'> '),'> Ferry\n> Pier')
+    assert.equal(apply('Ferry\nPier',8,8,'## '),'Ferry\n## Pier')
+    assert.equal(format('![[image:abc]]',4,9,'*'),null)
+    const bold=apply('Tide\nMoon',0,9,'**')
+    assert.equal(bold,'**Tide**\n**Moon**')
+    assert.equal(apply(bold,2,bold.length-2,'**'),'Tide\nMoon')
+    assert.equal(apply('\nPier',0,0,'> '),'> Text\nPier')
+})

@@ -124,3 +124,15 @@ dialog:has(.note-fields){width:min(94vw,48rem)}
 .image-list .actions{margin:0}
 .image-thumb img{display:block;max-height:9rem;object-fit:contain}
 .image-thumb :fullscreen img{max-height:none}
+dialog:has(.note-toolbar){width:min(94vw,48rem)}
+#draft .note-toolbar{margin:.85rem 0 .25rem}
+.note-toolbar button{min-width:2.5rem;min-height:2.5rem;padding:.3rem .65rem}
+.note-toolbar button:first-child,.note-toolbar button:nth-child(2){font-weight:bold}
+.note-toolbar button:nth-child(3){font-family:Georgia,serif;font-style:italic}
+.note-toolbar button:last-child{margin-left:auto;color:var(--gold)}
+#format-help{display:block;margin-top:.45rem}
+#draft .note-preview{padding:1rem;background:var(--bg);margin:1rem 0;border-radius:.7rem;max-height:50vh;overflow:auto}
+.note-preview:not([hidden]) ~ .note-fields{display:none}
+.note-preview .note-prose{overflow-wrap:anywhere}
+.note-preview .note-prose p{margin:.6rem 0}
+#draft:has(.note-preview:not([hidden])) .primary{display:none}

@@ -98,8 +98,19 @@ $('login').onsubmit = async event => {
     } catch(e) {report(e)}
 }
 $('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
-$('close').onclick=()=>$('popup').close()
-$('popup').onclose=()=>{discussion=null; materialEditor=null; $('draft').replaceChildren(); $('problem').textContent=''}
+function mayClose(){
+    if(materialEditor?.tools && !materialEditor.tools.editing())return false
+    return !materialEditor?.revision || materialEditor.saved || confirm('Discard your unsaved changes?')
+}
+$('close').onclick=()=>{if(mayClose())$('popup').close()}
+$('popup').oncancel=event=>{if(!mayClose())event.preventDefault()}
+$('popup').onclose=()=>{
+    if($('popup').open)return
+    discussion=materialEditor=null
+    $('draft').oninput=$('draft').onsubmit=null
+    $('draft').replaceChildren()
+    $('problem').textContent=''
+}
 function modal(title, action, save) {
     $('heading').textContent = title
     materialEditor=null
@@ -741,6 +752,7 @@ async function materialForm(data,item,line,copy){
     if(item && !entries.some(entry=>entry.id===item.id && entry.author===workspace.user_id && entry.version===item.version))
         throw Error('This entry changed. Reload the Notebook.')
     const add=modal(item?'Edit material':'New material','Save material',async()=>{
+        if(!editing.tools.editing())return false
         const selectedIds=[...people.querySelectorAll('input:checked')].map(box=>box.value)
         const quote=source.value
         const recipients=audience.value==='selected'?selectedIds:[]
@@ -788,7 +800,6 @@ async function materialForm(data,item,line,copy){
             }
         }}
     const valid=()=>accountNumber===account && selected && path===materialsPath() && materialEditor===editing && $('popup').open && effectiveRole()===editing.role
-    $('draft').oninput=()=>editing.revision++
     const kinds=['note','knowledge']
     if(editor())kinds.push('handout')
     const kind=add('Type',item?.kind||'note','select',kinds)
@@ -796,6 +807,8 @@ async function materialForm(data,item,line,copy){
     const title=add('Title',item?.title??copy?.title)
     const text=add('Text',item?.text??copy?.text,'textarea')
     const notebook=noteFields(item,text,entries,path,valid)
+    watchDraft(editing,notebook.tools)
+    title.focus()
     if(copy)title.parentElement.before(el('p','This is an independent copy. Check its contents before sharing.','muted'))
     title.required=text.required=true
     const statuses=['unverified','theory','statement','contradiction']
@@ -808,6 +821,7 @@ async function materialForm(data,item,line,copy){
     const source=add('Source transcript',item?.line||line?.id||'','select',options)
     kind.onchange=()=>{
         const knowledge=kind.value==='knowledge'
+        notebook.tools.editing()
         notebook.panel.hidden=knowledge
         for(const input of notebook.panel.querySelectorAll('input,textarea'))input.disabled=knowledge
         status.parentElement.hidden=category.parentElement.hidden=!knowledge
@@ -1584,8 +1598,7 @@ function illustrationEditor(panel,text,item,path,valid){
     }
     for(const entry of item?.images||[])append(entry)
     return {
-        snapshot:()=>rows.map(({id,alt,file})=>({id,alt:alt.value,file:file.files[0]})),
-        setPreview:active=>{gallery.hidden=active}
+        snapshot:()=>rows.map(({id,alt,file})=>({id,alt:alt.value,file:file.files[0]}))
     }
 }
 
@@ -1604,9 +1617,14 @@ function noteProse(value,illustrations=[],render){
         const [,prefix='',body]=line.match(/^(#{1,3} |> |- )?(.*)$/s)
         if(prefix!=='- ') list=null
         if(prefix==='- '&&!list){list=el('ul');prose.append(list)}
-        const paragraph=el(prefix.startsWith('#')?'h2':prefix==='> '?'blockquote':list?'li':'p')
-        for(const part of body.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)){
-            if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)paragraph.append(el('strong',part.slice(2,-2)))
+        const paragraph=el(prefix.startsWith('#')?(prefix==='### '?'h3':'h2'):prefix==='> '?'blockquote':list?'li':'p')
+        for(const part of body.split(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*)/g)){
+            if(part.startsWith('***')&&part.endsWith('***')&&part.length>6){
+                const bold=el('strong')
+                bold.append(el('em',part.slice(3,-3)))
+                paragraph.append(bold)
+            }
+            else if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)paragraph.append(el('strong',part.slice(2,-2)))
             else if(part.startsWith('*')&&part.endsWith('*')&&part.length>2)paragraph.append(el('em',part.slice(1,-1)))
             else paragraph.append(part)
         }
@@ -1617,41 +1635,175 @@ function noteProse(value,illustrations=[],render){
     return prose
 }
 
+// Textarea offsets are UTF-16, just like slice and setRangeText. Format whole
+// paragraphs for block commands. Image placement markers always stand alone.
+function formatRange(value,start,end,mark){
+    const inline=mark==='*'||mark==='**'
+    const from=start?value.lastIndexOf('\n',start-1)+1:0
+    const next=value.indexOf('\n',end>start?end-1:end)
+    const to=next<0?value.length:next
+    const marker=/^\s*!\[\[image:[^\]]+\]\]\s*$/
+    if(value.slice(from,to).split('\n').some(line=>marker.test(line)))return null
+    if(!inline){
+        const lines=value.slice(from,to).split('\n')
+        const remove=lines.every(line=>!line || line.startsWith(mark)) && lines.some(Boolean)
+        const result=lines.map(line=>{
+            if(!line && lines.length>1)return ''
+            if(remove)return line.slice(mark.length)
+            return mark+(line.replace(/^(?:#{1,3}|-|>) /,'')||'Text')
+        }).join('\n')
+        return {start:from,end:to,result,left:remove?0:mark.length,right:result.length}
+    }
+    const before=value.slice(0,start).match(/\*{1,3}$/)?.[0].length||0
+    const after=value.slice(end).match(/^\*{1,3}/)?.[0].length||0
+    const active=before===after && (before===3 || before===mark.length)
+    const body=value.slice(start,end)||'Text'
+    if(active){
+        const result=body.split('\n').map((line,i,lines)=>{
+            if(i && line.startsWith(mark))line=line.slice(mark.length)
+            if(i<lines.length-1 && line.endsWith(mark))line=line.slice(0,-mark.length)
+            return line
+        }).join('\n')
+        return {start:start-mark.length,end:end+mark.length,result,left:0,right:result.length}
+    }
+    const result=body.split('\n').map(line=>line?mark+line+mark:line).join('\n')
+    return {start,end,result,left:body.startsWith('\n')?0:mark.length,
+        right:result.length-(body.endsWith('\n')?0:mark.length)}
+}
+
+function noteToolbar(text,renderPreview){
+    const bar=el('div',null,'actions note-toolbar')
+    bar.setAttribute('role','toolbar')
+    bar.setAttribute('aria-label','Text formatting')
+    const help=el('small','Ctrl or ⌘ + B for bold, I for italic, Enter for preview. Alt + F10 focuses the toolbar. Use arrow keys to move.')
+    help.id='format-help'
+    text.setAttribute('aria-describedby',help.id)
+    text.setAttribute('aria-keyshortcuts','Alt+F10')
+    text.parentElement.before(bar,help)
+    const preview=el('section',null,'note-preview')
+    preview.id='body-preview'
+    preview.tabIndex=0
+    preview.hidden=true
+    preview.setAttribute('aria-label','Body preview')
+    text.parentElement.after(preview)
+    const format=mark=>{
+        const edit=formatRange(text.value,text.selectionStart,text.selectionEnd,mark)
+        if(!edit){
+            $('problem').textContent='Select text without image markers to apply formatting.'
+            text.focus()
+            return
+        }
+        text.setRangeText(edit.result,edit.start,edit.end,'select')
+        text.setSelectionRange(edit.start+edit.left,edit.start+edit.right)
+        text.dispatchEvent(new Event('input',{bubbles:true}))
+        text.focus()
+    }
+    const tools=[]
+    for(const [name,mark,symbol,key] of [['Heading','## ','H'],['Bold','**','B','B'],['Italic','*','I','I'],['List','- ','• ≡'],['Callout','> ','❝']]){
+        const tool=button(symbol,()=>format(mark))
+        tool.title=key?name+' (Ctrl or ⌘ + '+key+')':name
+        tool.setAttribute('aria-label',name)
+        if(key)tool.setAttribute('aria-keyshortcuts','Control+'+key+' Meta+'+key)
+        tools.push(tool)
+    }
+    let cursor=0
+    function select(index){
+        cursor=index
+        tools.forEach((tool,i)=>tool.tabIndex=i===index?0:-1)
+    }
+    const show=active=>{
+        preview.replaceChildren()
+        text.parentElement.hidden=active
+        preview.hidden=!active
+        toggle.textContent=active?'Edit':'Preview'
+        toggle.setAttribute('aria-expanded',String(active))
+        for(const tool of tools)if(tool!==toggle)tool.disabled=active
+        if(active){
+            select(tools.length-1)
+            preview.append(el('small','Body preview · excludes secret blocks'))
+            renderPreview(preview)
+            preview.focus()
+        }else{
+            select(0)
+            text.focus()
+        }
+    }
+    const toggle=button('Preview',()=>show(preview.hidden))
+    toggle.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter')
+    toggle.setAttribute('aria-controls',preview.id)
+    toggle.setAttribute('aria-expanded','false')
+    tools.push(toggle)
+    bar.append(...tools)
+    select(0)
+    tools.forEach((tool,i)=>tool.onfocus=()=>select(i))
+    bar.onkeydown=e=>{
+        if(e.key==='Escape'){
+            e.preventDefault()
+            show(false)
+            return
+        }
+        const n=tools.length
+        const target={ArrowLeft:(cursor+n-1)%n, ArrowRight:(cursor+1)%n,Home:0,End:n-1}[e.key]
+        if(typeof target!=='number')return
+        e.preventDefault()
+        if(preview.hidden)tools[target].focus()
+    }
+    text.onkeydown=preview.onkeydown=e=>{
+        if(e.isComposing || e.shiftKey)return
+        if(e.altKey && e.key==='F10'){
+            e.preventDefault()
+            tools[cursor].focus()
+            return
+        }
+        if(e.altKey || !(e.ctrlKey||e.metaKey))return
+        const key=e.key.toLowerCase()
+        if(key==='enter'){
+            e.preventDefault()
+            if(!e.repeat)show(preview.hidden)
+        }else if(preview.hidden && (key==='b'||key==='i')){
+            e.preventDefault()
+            if(!e.repeat)format(key==='b'?'**':'*')
+        }
+    }
+    return {
+        editing(){
+            if(preview.hidden)return true
+            show(false)
+            return false
+        }
+    }
+}
+
+function watchDraft(editor,tools){
+    editor.tools=tools
+    editor.revision=0
+    $('draft').oninput=()=>editor.revision++
+    const unload=event=>{
+        if(editor===materialEditor && editor.revision && !editor.saved && $('popup').open){
+            event.preventDefault()
+            event.returnValue=true
+        }
+    }
+    window.addEventListener('beforeunload',unload)
+    $('popup').addEventListener('close',()=>window.removeEventListener('beforeunload',unload),{once:true})
+}
+
 function noteFields(item,text,entries,path,valid){
     const panel=el('section',null,'note-fields')
-    const bar=el('div',null,'actions')
-    text.parentElement.before(bar)
     text.parentElement.after(panel)
-    for(const [name,start,end=''] of [['Heading','## '],['Bold','**','**'],['Italic','*','*'],['List','- '],['Callout','> ']]){
-        bar.append(button(name,()=>{
-            const a=text.selectionStart,b=text.selectionEnd
-            const content=text.value.slice(a,b)||'Text'
-            const newline=(!end&&a&&text.value[a-1]!=='\n')?'\n':''
-            const replacement=newline+start+(end?content:content.replaceAll('\n','\n'+start))+end
-            text.setRangeText(replacement,a,b,'select')
-            text.focus()
-            text.setSelectionRange(a+newline.length+start.length,a+replacement.length-end.length)
-        }))
-    }
-    const preview=el('div',null,'note-preview')
-    text.parentElement.after(preview)
-    const toggle=button('Preview',()=>{
-        text.hidden=!text.hidden
-        gallery.setPreview(text.hidden)
-        preview.replaceChildren()
-        if(text.hidden){
-            const active=()=>valid() && text.hidden
-            const file=image.files[0]
-            if(file || (item?.has_image && !remove.checked))preview.append(picture(path,item,null,active,file))
-            preview.append(noteProse(text.value,gallery.snapshot(),entry=>{
-                if(!entry.file && !item?.images?.some(i=>i.id===entry.id))return el('small','Choose a PNG to preview this illustration.')
-                return picture(path,item,entry,active,entry.file)
-            }))
+    const tools=noteToolbar(text,preview=>{
+        if(panel.hidden){
+            preview.append(noteProse(text.value))
+            return
         }
-        toggle.textContent=text.hidden?'Edit':'Preview'
-        for(const tool of bar.children)if(tool!==toggle)tool.disabled=text.hidden
+        const active=()=>valid() && !preview.hidden
+        const file=image.files[0]
+        if(file || (item?.has_image && !remove.checked))preview.append(picture(path,item,null,active,file))
+        preview.append(noteProse(text.value,gallery.snapshot(),entry=>{
+            if(!entry.file && !item?.images?.some(i=>i.id===entry.id))return el('small','Choose a PNG to preview this illustration.')
+            return picture(path,item,entry,active,entry.file)
+        }))
     })
-    bar.append(toggle)
     const field=(title,input)=>{
         const label=el('label',title)
         label.append(input)
@@ -1692,12 +1844,20 @@ function noteFields(item,text,entries,path,valid){
             input.setAttribute('aria-label','Secret block')
             blocks.set(id,input)
             box.append(el('strong','Secret block'),el('p',revealed?'Visible to readers until edited':'Hidden from players','muted'),input,
-                button('Remove',()=>{blocks.delete(id);box.remove()}))
+                button('Remove',()=>{
+                    blocks.delete(id)
+                    box.remove()
+                    group.dispatchEvent(new Event('input',{bubbles:true}))
+                }))
         }
         for(const secret of item?.secrets||[])appendSecret(secret)
-        panel.append(button('Add secret block',()=>appendSecret()),el('small',' New or edited secrets start hidden.'))
+        panel.append(button('Add secret block',()=>{
+            appendSecret()
+            group.dispatchEvent(new Event('input',{bubbles:true}))
+            group.lastElementChild.querySelector('textarea').focus()
+        }),el('small',' New or edited secrets start hidden.'))
     }
-    return {panel,async value(){
+    return {panel,tools,async value(){
         const file=image.files[0]
         const fields={
             tags:[...new Set(tags.value.split(',').map(t=>t.trim()).filter(Boolean))],
@@ -1787,8 +1947,14 @@ async function materialReview(path,item){
                 label.append(input)
                 form.append(label)
             }
+            const tools=noteToolbar(body,preview=>{
+                preview.append(noteProse(body.value,item.images,entry=>picture(path,item,entry,()=>active(ticket)&&!preview.hidden)))
+            })
+            watchDraft(review,tools)
+            title.focus()
             form.append(el('p','Only the author can publish your suggestions. A new version expires pending suggestions.','muted'))
             form.append(button('Send to author',()=>{
+                if(!tools.editing())return
                 const patch=proposalPatch(item,title.value,body.value)
                 if(!title.value.trim() || !body.value.trim())throw Error('Title and text are required.')
                 if(!patch.title && !patch.text)throw Error('Make a change first.')

@@ -148,6 +148,21 @@ Mark a claim as unverified, a theory, a character statement or a contradiction. 
 
 Only the author can edit or remove their material. Changing the audience changes who can read it next. The original transcript is still visible to everyone with access to that campaign. Use private materials for secrets and keep secrets out of session text, highlights and audio.
 
+### Format and preview in the browser
+
+The Notebook editor and **Suggest changes** use the same toolbar. **Heading**, **List** and **Callout** apply to whole lines. Choose a command again to remove it. **Bold** and **Italic** apply to the selection. Keep image markers on their own lines outside the selection.
+
+| Action | macOS | Windows and Linux |
+| --- | --- | --- |
+| Bold or italic | ⌘B or ⌘I | Ctrl+B or Ctrl+I |
+| Preview the body or return to editing | ⌘Enter | Ctrl+Enter |
+| Focus the toolbar | Option+F10 | Alt+F10 |
+| Choose a tool | Left or Right, Home or End | Left or Right, Home or End |
+| Use a focused tool | Enter or Space | Enter or Space |
+| Return from preview or the toolbar | Escape | Escape |
+
+**Preview** shows the formatted body and illustrations. It excludes secret blocks. Return to **Edit** and review those separately before choosing **Save material** or **Send to author**. The browser warns before discarding an unsaved edit when you close the dialog. Drafts stay in memory only. If access is revoked, the dialog closes immediately.
+
 ### Illustrate a note or handout
 
 1. In the server browser, open **New material** or **Edit**. Choose a **Cover PNG** if you want a picture at the top.
