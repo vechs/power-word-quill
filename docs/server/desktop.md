@@ -34,7 +34,9 @@ Select your initials in the top right to open Connected Devices. **Sign out** st
 
 ## Test with a disposable server
 
-Use an empty local workspace and its owner’s temporary device token. The integration test writes a synthetic campaign, edits its transcript, uploads a synthetic audio fixture and exercises Bin and restore. It leaves the synthetic session on the disposable server.
+For an isolated run, build the server and put its debug binary, PostgreSQL tools and Cargo on your path. Run `python3 tests/server/desktop.py` from the checkout. The test creates its own temporary local database, access token and desktop settings, then shuts down and removes the fixture.
+
+To use an existing disposable server instead, use an empty local workspace and its owner’s temporary device token. The integration test writes a synthetic campaign, edits its transcript, uploads a synthetic audio fixture and exercises Bin and restore. It leaves the synthetic session on the disposable server.
 
 ```sh
 CALL_NOTES_PREVIEW_HOME="$(mktemp -d)" \
