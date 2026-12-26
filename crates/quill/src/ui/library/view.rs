@@ -11,7 +11,7 @@ fn primary(id: &'static str, title: &'static str) -> Stateful<Div> {
         .bg(color(ACCENT))
         .text_color(color(BACKGROUND))
 }
-fn chip(title: impl Into<SharedString>) -> Div {
+pub(super) fn chip(title: impl Into<SharedString>) -> Div {
     label(title)
         .bg(color(SELECTED))
         .text_color(color(TEXT))

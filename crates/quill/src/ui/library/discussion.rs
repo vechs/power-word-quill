@@ -24,6 +24,48 @@ struct Comment {
     mentioned: bool,
 }
 
+impl Comment {
+    fn header(&self, author: &str) -> Div {
+        let date = chrono::DateTime::parse_from_rfc3339(&self.created_at)
+            .map(|d| {
+                d.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            })
+            .unwrap_or_default();
+        row().child(label(format!("#{} · {author} · {date}", self.seq)).whitespace_normal())
+    }
+    fn container(&self, author: &str, show_avatar: bool) -> Div {
+        let initials: String = author
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .take(2)
+            .flat_map(char::to_uppercase)
+            .collect();
+
+        div()
+            .flex()
+            .gap_2()
+            .when(self.reply_to.is_some(), |s| s.pl_5())
+            .when(show_avatar, |r| {
+                r.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(28.))
+                        .rounded_full()
+                        .bg(color(SECONDARY).alpha(0.2))
+                        .text_color(color(SECONDARY))
+                        .text_size(ui_px(11.))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .child(initials),
+                )
+            })
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 struct Reaction {
     emoji: String,
@@ -348,26 +390,49 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Div {
         let panel = &self.materials.discussion;
-        let mut view = stack().child(heading(tr("Discussion")));
+        let mut view = stack().pt_3().border_t_1().border_color(color(BORDER));
+        let title = heading(tr("Discussion"));
         if self.materials.busy() {
-            return view.child(label(tr("Loading…")));
+            return view.child(title).child(label(tr("Loading…")));
         }
         let Some(thread) = panel
             .page
             .as_ref()
             .filter(|_| panel.active == Some(item.key()))
         else {
-            return view.child(label(tr("Could not load the discussion.")));
+            return view
+                .child(title)
+                .child(label(tr("Could not load the discussion.")));
         };
-        for comment in &thread.comments {
-            view = view
-                .child(label(data.name(comment.author).to_owned()))
-                .child(div().child(comment.text.clone()).whitespace_normal());
-        }
-        let mut footer = row().child(label(thread.total.to_string()));
+        let mut header = row()
+            .child(title)
+            .child(view::chip(thread.total.to_string()));
         for reaction in &thread.reactions {
-            footer = footer.child(label(format!("{} {}", reaction.emoji, reaction.count)));
+            header = header.child(label(format!("{} {}", reaction.emoji, reaction.count)));
         }
+        view = view.child(header);
+        for comment in &thread.comments {
+            let author = data.name(comment.author);
+            let mut meta = comment.header(author);
+            if let Some(parent) = comment.reply_to_seq {
+                meta = meta.child(label(format!("{} #{parent}", tr("Replying to"))));
+            }
+            // A preview is read-only. Never reuse the author's unread,
+            // mention, follow or reply controls for the chosen reader.
+            view = view.child(
+                comment.container(author, true).child(
+                    stack()
+                        .flex_1()
+                        .gap_1()
+                        .child(meta)
+                        .child(div().whitespace_normal().child(comment.text.clone())),
+                ),
+            );
+        }
+        if thread.total <= PAGE {
+            return view;
+        }
+        let mut footer = row();
         let key = item.key();
         for (id, offset, title) in [
             (
@@ -727,14 +792,7 @@ impl Desktop {
             } else {
                 tr("You")
             };
-            let date = chrono::DateTime::parse_from_rfc3339(&c.created_at)
-                .map(|d| {
-                    d.with_timezone(&chrono::Local)
-                        .format("%Y-%m-%d %H:%M")
-                        .to_string()
-                })
-                .unwrap_or_default();
-            let mut meta = row().child(label(format!("#{} · {author} · {date}", c.seq)));
+            let mut meta = c.header(author);
             if !key.0 && !c.id.is_nil() {
                 let comment = c.id;
                 meta = meta.child(
@@ -793,33 +851,8 @@ impl Desktop {
                     ),
                 );
             }
-            let initials: String = author
-                .split_whitespace()
-                .filter_map(|w| w.chars().next())
-                .take(2)
-                .flat_map(char::to_uppercase)
-                .collect();
             body = body.child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .when(c.reply_to.is_some(), |s| s.pl_5())
-                    .when(journal, |r| {
-                        r.child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .justify_center()
-                                .size(px(28.))
-                                .rounded_full()
-                                .bg(color(SECONDARY).alpha(0.2))
-                                .text_color(color(SECONDARY))
-                                .text_size(ui_px(11.))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .child(initials),
-                        )
-                    })
+                c.container(author, journal)
                     .child(panel.anchor(key, version, c, text)),
             );
         }

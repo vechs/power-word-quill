@@ -82,9 +82,13 @@ The server withholds hidden text from non-GM readers. A GM also needs permission
 
 ## Preview a reader’s copy
 
-During desktop review, set the audience and select a non-GM member under **Preview as**. The preview shows the proposed text, tags, shared image and unchanged, previously revealed secrets. Your draft stays on this device. When the audience stays the same, you can page through the server discussion. Select **Back** to return to review. Nothing is saved by previewing.
+During desktop review, set the audience and select a non-GM member under **Preview as**. The preview shows the proposed text, tags, shared image and unchanged, previously revealed secrets. Your draft stays on this device. When the audience stays the same, you can page through the server discussion. Use the back arrow beside the reader’s name to return to review. Nothing is saved by previewing.
 
-For an existing shared citation, select **Check shared source** to request its timestamp and up to 500 characters from the server. The server checks the saved note and session revisions, the current audience and both accounts’ transcript and copy permissions. Neither your local transcript nor unsaved edits are sent. If the reader is new, the source has changed or verification fails, the preview omits the excerpt. Check again after refreshing.
+For an existing shared citation, select **Check shared source** to request its timestamp and up to 500 characters from the server. The server checks the saved note and session revisions, the current audience and both accounts’ transcript and copy permissions. Neither your local transcript nor unsaved edits are sent. If the reader is new, the source has changed or verification fails, the preview omits the excerpt. Select the circular arrow to check again. Refreshing the note clears the excerpt.
+
+[![Preview as Finch showing a verified timestamp and quote, the discussion, a reply and a reaction count](../images/server-reader-preview.png)](../images/server-reader-preview.png)
+
+The preview shows comment authors, dates, reply numbers and reaction totals. It omits personal indicators such as unread messages, your own mentions and the reactions you chose.
 
 The preview omits private links, Knowledge covers and relations where the reader’s access cannot be verified. It uses the latest available membership list and leaves the surrounding editor visible. Keep your screen private. The server checks permissions again at access time.
 

@@ -117,9 +117,15 @@ impl Verification {
 }
 
 fn source_preview(app: &Desktop, citation: Option<Citation>, cx: &Context<Desktop>) -> Div {
-    let mut section = stack().child(heading(tr("Source transcript")));
+    let title = heading(tr("Source transcript"));
+    let mut section = stack()
+        .gap_2()
+        .p_3()
+        .bg(color(SIDEBAR))
+        .border_l_2()
+        .border_color(color(ACCENT));
     let Some(citation) = citation else {
-        return section.child(
+        return section.child(title).child(
             label(tr(
                 "Only saved sources with verified reader access can be previewed.",
             ))
@@ -127,41 +133,55 @@ fn source_preview(app: &Desktop, citation: Option<Citation>, cx: &Context<Deskto
         );
     };
     if app.materials.busy() {
-        return section.child(label(tr("Loading…")));
+        return section.child(title).child(label(tr("Loading…")));
     }
-    if let Some(checked) = app
+    let checked = app
         .materials
         .verified_citation
-        .as_ref()
-        .filter(|v| v.citation == citation)
-    {
-        if let Some(excerpt) = &checked.excerpt {
+        .as_deref()
+        .filter(|v| v.citation == citation);
+    let button = if checked.is_some() {
+        tool_button(
+            "preview-shared-source",
+            "refresh.svg",
+            tr("Check shared source"),
+        )
+    } else {
+        button("preview-shared-source", tr("Check shared source"))
+    };
+    let mut header = row().child(title);
+    if let Some(excerpt) = checked.and_then(|v| v.excerpt.as_ref()) {
+        header = header.child(label(excerpt.time.clone()).text_color(color(ACCENT)));
+    }
+    section = section.child(
+        header.child(button.on_click(cx.listener(move |app, _, _, cx| {
+            let check = Verification {
+                citation,
+                excerpt: None,
+            };
+            let m = &app.materials;
+            if m.server()
+                .is_some_and(|data| check.current(m.share.as_ref(), m.preview_recipient, data))
+            {
+                app.request_materials(Action::Verify(Box::new(check)), cx);
+            }
+        }))),
+    );
+    match checked {
+        Some(Verification {
+            excerpt: Some(excerpt),
+            ..
+        }) => {
             let ending = if excerpt.truncated { "…" } else { "" };
-            section = section.child(label(excerpt.time.clone())).child(
+            section.child(
                 div()
                     .whitespace_normal()
                     .child(format!("{}{ending}", excerpt.text)),
-            );
-        } else {
-            section = section.child(label(tr("Source unavailable")));
+            )
         }
+        Some(_) => section.child(label(tr("Source unavailable"))),
+        None => section,
     }
-    section.child(
-        button("preview-shared-source", tr("Check shared source")).on_click(cx.listener(
-            move |app, _, _, cx| {
-                let check = Verification {
-                    citation,
-                    excerpt: None,
-                };
-                let m = &app.materials;
-                if m.server()
-                    .is_some_and(|data| check.current(m.share.as_ref(), m.preview_recipient, data))
-                {
-                    app.request_materials(Action::Verify(Box::new(check)), cx);
-                }
-            },
-        )),
-    )
 }
 
 impl Desktop {
@@ -199,15 +219,17 @@ impl Desktop {
     }
 
     pub(super) fn reader_preview(&self, item: &Material, reader: Uuid, cx: &Context<Self>) -> Div {
-        let mut pane = stack().child(row().child(
-            button("return-to-sharing", tr("Back")).on_click(cx.listener(|app, _, _, cx| {
+        let back = tool_button("return-to-sharing", "back.svg", tr("Back")).on_click(cx.listener(
+            |app, _, _, cx| {
                 app.materials.preview_recipient = None;
                 app.materials.verified_citation = None;
                 cx.notify();
-            })),
+            },
         ));
         let Some(data) = self.materials.server() else {
-            return pane.child(label(tr("Source unavailable")));
+            return stack()
+                .child(row().child(back))
+                .child(label(tr("Source unavailable")));
         };
         let saved = data
             .items
@@ -223,10 +245,18 @@ impl Desktop {
                     && (item.author.is_none() || saved.is_some())
             })
         else {
-            return pane.child(label(tr("Source unavailable")));
+            return stack()
+                .child(row().child(back))
+                .child(label(tr("Source unavailable")));
         };
-        pane = pane
-            .child(label(format!("{} · {}", tr("Preview as"), member.name)))
+        let mut pane = stack()
+            .child(
+                row().child(back).child(
+                    label(format!("{} · {}", tr("Preview as"), member.name))
+                        .whitespace_normal()
+                        .text_color(color(ACCENT)),
+                ),
+            )
             .child(heading(item.title.clone()));
         if item.kind == Kind::Knowledge {
             pane = pane.child(label(format!(
@@ -239,7 +269,13 @@ impl Desktop {
                 pane = pane.child(self.material_image(item, cx));
             }
             if !item.tags.is_empty() {
-                pane = pane.child(label(item.tags.join(", ")).whitespace_normal());
+                pane = pane.child(
+                    row().children(
+                        item.tags
+                            .iter()
+                            .map(|tag| view::chip(tag.clone()).whitespace_normal()),
+                    ),
+                );
             }
         }
         // No local book links, source labels, secret blocks or image data may
