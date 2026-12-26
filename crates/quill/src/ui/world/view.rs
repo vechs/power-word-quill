@@ -737,12 +737,9 @@ impl Desktop {
         if !self.world.back.is_empty() {
             strip = strip.child(icon_button("world-back", "back.svg", tr("Back")).on_click(
                 cx.listener(|v, _, _, cx| {
-                    if v.world.pending.is_none()
-                        && let Some(id) = v.world.back.pop()
-                    {
-                        v.world.open(&id, false, cx);
+                    if v.world.go_back(cx) {
+                        cx.notify();
                     }
-                    cx.notify();
                 }),
             ));
         }
@@ -1167,6 +1164,7 @@ impl Desktop {
                     continue;
                 };
                 let uuid = pin.uuid.clone();
+                let title = format!("{} · {} · {}", i + 1, target.parent, target.name);
                 map = map.child(
                     control(("scene-pin", i))
                         .absolute()
@@ -1183,7 +1181,8 @@ impl Desktop {
                         .bg(color(ACCENT))
                         .text_color(color(BACKGROUND))
                         .child((i + 1).to_string())
-                        .aria_label(target.name.clone())
+                        .aria_label(title.clone())
+                        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into())
                         .on_click(cx.listener(move |v, _, _, cx| {
                             v.world.open(&uuid, true, cx);
                             cx.notify();
@@ -1221,7 +1220,7 @@ impl Desktop {
                 }
                 let mut title = doc.name.clone();
                 if let Some(numbers) = pin_numbers.get(id.as_str()) {
-                    title = format!("{} · {title}", numbers.join(", "));
+                    title = format!("{} · {} · {title}", numbers.join(", "), doc.parent);
                 }
                 related = related.child(link(
                     id,

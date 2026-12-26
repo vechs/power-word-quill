@@ -37,8 +37,30 @@ enum Response {
     },
 }
 
+// Store identifiers only. Returning to a scene always asks the live GM
+// browser for a new, permission-checked projection of that level.
+struct History {
+    id: String,
+    level: Option<String>,
+}
+
+impl History {
+    fn destination(self, catalog: &Catalog) -> Option<(String, Intent)> {
+        let doc = catalog.get(&self.id)?;
+        let intent = match self.level {
+            Some(level) if doc.kind == Kind::Scene && catalog.gm && !catalog.offline => {
+                Intent::ReturnLevel(level)
+            }
+            Some(_) => return None,
+            None => Intent::Open,
+        };
+        Some((self.id, intent))
+    }
+}
+
 enum Intent {
     Open,
+    ReturnLevel(String),
     Link,
     Copy,
     Scene { level: Option<String>, copy: bool },
@@ -94,7 +116,7 @@ pub(super) struct World {
     expanded_books: BTreeSet<String>,
     search_collapsed: BTreeSet<String>,
     selected: BTreeMap<Kind, String>,
-    back: Vec<String>,
+    back: Vec<History>,
     page: Option<Page>,
     importing: bool,
     reveal: bool,
@@ -208,7 +230,10 @@ impl World {
         }
         if let Some(catalog) = &self.catalog {
             self.selected.retain(|_, id| catalog.get(id).is_some());
-            self.back.retain(|id| catalog.get(id).is_some());
+            self.back.retain(|target| {
+                catalog.get(&target.id).is_some()
+                    && (target.level.is_none() || !changed.contains(&target.id))
+            });
             if self.offset >= catalog.docs.len()
                 && self.tab != Kind::Packs
                 && self.tab != Kind::Events
@@ -223,6 +248,9 @@ impl World {
             return;
         }
         let mut request = json!({"op":"read", "uuid":id});
+        if let Intent::ReturnLevel(level) = &intent {
+            request["level"] = json!(level);
+        }
         if let Intent::Scene { level, copy } = &intent {
             let Some(page) = &self.page else { return };
             if page.doc.uuid != id
@@ -249,7 +277,27 @@ impl World {
         self.request(Pending::Read(id.to_owned(), intent), request);
     }
 
+    fn go_back(&mut self, cx: &mut Context<Desktop>) -> bool {
+        if self.pending.is_some() {
+            return false;
+        }
+        let Some(catalog) = &self.catalog else {
+            return false;
+        };
+        while let Some(target) = self.back.pop() {
+            if let Some((id, intent)) = target.destination(catalog) {
+                self.navigate(&id, false, intent, cx);
+                return true;
+            }
+        }
+        false
+    }
+
     fn open(&mut self, id: &str, remember: bool, cx: &mut Context<Desktop>) {
+        self.navigate(id, remember, Intent::Open, cx);
+    }
+
+    fn navigate(&mut self, id: &str, remember: bool, intent: Intent, cx: &mut Context<Desktop>) {
         if self.pending.is_some() {
             return;
         }
@@ -260,7 +308,13 @@ impl World {
             && let Some(page) = &self.page
             && page.doc.uuid != id
         {
-            self.back.push(page.doc.uuid.clone());
+            if self.back.len() >= 64 {
+                self.back.remove(0);
+            }
+            self.back.push(History {
+                id: page.doc.uuid.clone(),
+                level: page.level.clone(),
+            });
         }
         self.tab = doc.tab();
         self.draft = None;
@@ -274,7 +328,7 @@ impl World {
         if remember {
             self.clear_search(cx);
         }
-        self.read(id, Intent::Open);
+        self.read(id, intent);
     }
 
     fn clear_search(&mut self, cx: &mut Context<Desktop>) {
@@ -590,13 +644,14 @@ impl Desktop {
                     return true;
                 }
                 if matches!(&intent, Intent::Scene { level, .. } if *level != doc.level)
+                    || matches!(&intent, Intent::ReturnLevel(level) if Some(level) != doc.level.as_ref())
                     || !rich::validate(&mut doc, catalog)
                 {
                     self.world.document_unavailable(false);
                     return true;
                 }
                 match intent {
-                    Intent::Open => {}
+                    Intent::Open | Intent::ReturnLevel(_) => {}
                     Intent::Link if doc.doc.kind.destination().is_some() => {
                         self.world.notice = Some(
                             if self.world.links.as_mut().is_some_and(|file| {
@@ -699,11 +754,7 @@ impl Desktop {
             self.open_notebook(cx);
         } else if self.world.reveal {
             self.world.reveal = false;
-        } else if self.world.pending.is_none()
-            && let Some(id) = self.world.back.pop()
-        {
-            self.world.open(&id, false, cx);
-        } else {
+        } else if !self.world.go_back(cx) {
             return false;
         }
         cx.notify();

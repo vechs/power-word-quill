@@ -516,6 +516,10 @@ impl Catalog {
                 page.doc.kind == Kind::Scene
                     && (0.0..=1.0).contains(&pin.x)
                     && (0.0..=1.0).contains(&pin.y)
+                    && !self.offline
+                    && self
+                        .get(&pin.uuid)
+                        .is_some_and(|target| target.tab() == Kind::Journal)
                     && page.doc.links.contains(&pin.uuid)
             })
     }
@@ -990,6 +994,37 @@ mod tests {
                 .saved
                 .is_empty()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn foundry_map_history_requires_live_gm_and_a_matching_scene() -> StorageResult<()> {
+        let mut c = listed();
+        let id = c.docs[0].uuid.clone();
+        let mut data = json!({"uuid":"Scene.beacon","kind":"scene","name":"Beacon","parent":"",
+            "links":[id, "Scene.beacon"],"access":"observer","managed":false,"revision":"a".repeat(64)});
+        c.docs.push(serde_json::from_value(data.clone())?);
+        assert!(c.validate());
+        let history = |id: &str| History {
+            id: id.into(),
+            level: Some("cellar".into()),
+        };
+        assert!(history("Scene.beacon").destination(&c).is_none());
+        c.gm = true;
+        assert!(
+            matches!(history("Scene.beacon").destination(&c), Some((_, Intent::ReturnLevel(l))) if l == "cellar")
+        );
+        assert!(history(&id).destination(&c).is_none());
+        assert!(history("Scene.other").destination(&c).is_none());
+        data["text"] = json!("Visible page");
+        data["secret"] = json!("");
+        data["pins"] = json!([{"uuid":id, "x":0.5, "y":0.0}]);
+        let mut page: Page = serde_json::from_value(data)?;
+        assert!(c.matches("Scene.beacon", &page));
+        page.pins[0].uuid = "Scene.beacon".into();
+        assert!(!c.matches("Scene.beacon", &page));
+        c.offline = true;
+        assert!(history("Scene.beacon").destination(&c).is_none());
         Ok(())
     }
 
