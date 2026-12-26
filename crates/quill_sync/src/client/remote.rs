@@ -191,6 +191,7 @@ impl Client {
 struct Remote {
     reader: Worker,
     playback: Option<Arc<()>>,
+    review: Option<Box<materials::peer::Lease>>,
     http: ureq::Agent,
     account: Option<Account>,
     pending: Option<(String, String)>,
@@ -240,6 +241,7 @@ impl Remote {
         Ok(Self {
             reader: worker,
             playback: None,
+            review: None,
             http: agent(),
             account,
             pending: None,
@@ -260,12 +262,17 @@ impl Remote {
                 self.refresh.saturating_duration_since(Instant::now())
             };
             let result = match rx.recv_timeout(timeout) {
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.stop_review(None);
+                    break;
+                }
                 Ok(action) => self.action(action),
                 Err(mpsc::RecvTimeoutError::Timeout) if online => self.tick(),
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
             };
-            if let Err(error) = result {
+            if let Err(error) = result.and_then(|()| self.renew_review(Instant::now())) {
+                // A transport error ends presence. Never renew after recovery.
+                self.review = None;
                 self.playback = None;
                 self.reader.ui.edits = None;
                 self.socket = None;
@@ -301,8 +308,11 @@ impl Remote {
             self.playback = None;
             self.reader.ui.edits = None;
             self.reader.ui.access = None;
+            self.stop_review(None);
         }
         match action {
+            Action::JoinReview(lease) => self.join_review(lease)?,
+            Action::LeaveReview(id) => self.stop_review(Some(id)),
             Action::Correct(request) => self.submit_correction(&request)?,
             Action::Audio(request) => self.authorise_playback(&request),
             Action::Materials(request) => self.material_request(*request)?,

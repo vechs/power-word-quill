@@ -17,6 +17,10 @@ enum Action {
     #[cfg(feature = "server-client")]
     Materials(Box<remote::materials::Request>),
     #[cfg(feature = "server-client")]
+    JoinReview(Box<remote::materials::peer::Lease>),
+    #[cfg(feature = "server-client")]
+    LeaveReview(uuid::Uuid),
+    #[cfg(feature = "server-client")]
     Audio(remote::audio::Request),
     #[cfg(feature = "server-client")]
     Correct(Box<remote::edits::Request>),
@@ -262,6 +266,8 @@ impl Worker {
         match a {
             #[cfg(feature = "server-client")]
             Action::Materials(_)
+            | Action::JoinReview(_)
+            | Action::LeaveReview(_)
             | Action::Audio(_)
             | Action::Correct(_)
             | Action::Login(..)

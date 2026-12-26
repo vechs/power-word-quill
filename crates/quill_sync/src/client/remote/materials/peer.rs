@@ -266,6 +266,10 @@ private_debug!(
     Anchor, ActionKind, Proposal, Revision, Listing, Content, Answer
 );
 
+mod presence;
+pub(crate) use presence::Lease;
+pub use presence::{Count, ReviewCount};
+
 pub(super) struct Job {
     anchor: Anchor,
     action: ActionKind,
@@ -399,6 +403,26 @@ mod tests {
         let anchor = Anchor::new(&state, &id, 7).expect("anchor");
         (state, anchor)
     }
+    #[test]
+    fn count_is_never_available_for_unknown_private_or_stale_publications() {
+        let (mut state, anchor) = fixture(true);
+        for (audience, allowed) in [
+            ("", false),
+            ("private", false),
+            ("gm", false),
+            ("campaign", true),
+            ("selected", true),
+        ] {
+            Arc::make_mut(&mut state.shared).items[0].visibility = audience.into();
+            assert_eq!(anchor.allows_count(&state), allowed);
+        }
+        state.status = Status::Offline;
+        assert!(!anchor.allows_count(&state));
+        state.status = Status::Connected;
+        Arc::make_mut(&mut state.shared).items[0].version += 1;
+        assert!(!anchor.allows_count(&state));
+    }
+
     #[test]
     fn joint_publication_requires_author_write_permission_and_an_exact_pair() {
         let pair = [Uuid::new_v4(), Uuid::new_v4()];

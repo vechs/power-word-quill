@@ -3,7 +3,7 @@
 use super::*;
 use quill_sync::{
     SharedMaterial,
-    peer::{ActionKind, Anchor, Answer, Content, Listing, Target},
+    peer::{ActionKind, Anchor, Answer, Content, Count, Listing, ReviewCount, Target},
 };
 use std::{
     ops::Range,
@@ -23,6 +23,7 @@ pub(super) struct Panel {
     page: usize,
     proposals: u64,
     chosen: Vec<(Uuid, String)>,
+    presence: Option<(ReviewCount, Count)>,
 }
 
 enum View {
@@ -342,6 +343,7 @@ impl Reader {
             discarding: false,
             page: 0,
             chosen: vec![],
+            presence: None,
             proposals: anchor.current(&self.state).map_or(0, |m| m.pending_edits),
         });
         if !joint {
@@ -363,7 +365,48 @@ impl Reader {
         };
         self.request_peer(&panel.anchor.clone(), command);
     }
+    fn toggle_count(&mut self, anchor: &Anchor) {
+        self.validate_peer();
+        let Some(p) = self
+            .knowledge
+            .review
+            .as_mut()
+            .filter(|p| &p.anchor == anchor)
+        else {
+            return;
+        };
+        if p.presence.take().is_some() {
+            return;
+        }
+        self.knowledge.notice.clear();
+        if let Some(count) = self.client.as_ref().and_then(|c| c.join_review(anchor)) {
+            p.presence = Some((count, Count::Joining));
+        } else {
+            self.knowledge.notice =
+                tr("Review count unavailable. You can continue editing.").into();
+        }
+    }
+    fn poll_count(&mut self) -> bool {
+        let Some(p) = &mut self.knowledge.review else {
+            return false;
+        };
+        let Some((handle, last)) = &mut p.presence else {
+            return false;
+        };
+        let next = handle.poll();
+        if next == Count::Ended {
+            p.presence = None;
+            self.knowledge.notice =
+                tr("Review count unavailable. You can continue editing.").into();
+            return true;
+        }
+        std::mem::replace(last, next) != next
+    }
     pub(super) fn poll_peer(&mut self) -> bool {
+        let changed = self.poll_count();
+        self.poll_decision() || changed
+    }
+    fn poll_decision(&mut self) -> bool {
         let Some(p) = &mut self.knowledge.review else {
             return false;
         };
@@ -462,6 +505,34 @@ impl Reader {
             }));
         }
         panel = panel.child(controls);
+        if p.anchor.allows_count(&self.state) {
+            let (caption, message) = if let Some((_, count)) = &p.presence {
+                let others = match count {
+                    Count::Others(n) => format!("{} · {n}", tr("Other reviewers")),
+                    _ => tr("Connecting…").into(),
+                };
+                ("Leave review count", others)
+            } else {
+                ("Review together", tr("Others see a count only.").to_owned())
+            };
+            let a = p.anchor.clone();
+            panel = panel.child(
+                row()
+                    .child(action(
+                        "peer-count",
+                        tr(caption),
+                        p.presence.is_some(),
+                        cx,
+                        move |r| r.toggle_count(&a),
+                    ))
+                    .child(
+                        label(message.clone())
+                            .id("peer-count-status")
+                            .role(Role::Status)
+                            .aria_label(message),
+                    ),
+            );
+        }
         match &p.view {
             View::Loading => panel,
             View::Suggest([heading, text]) => panel
@@ -763,6 +834,7 @@ mod tests {
             discarding: false,
             page: 0,
             chosen: vec![],
+            presence: None,
             proposals: item.pending_edits,
         });
         r

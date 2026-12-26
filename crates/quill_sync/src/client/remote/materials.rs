@@ -577,11 +577,29 @@ impl Account {
         } else {
             ""
         };
-        let mut response = http
-            .put(format!(
-                "{}/api/v1/workspaces/{}/{}{suffix}",
-                self.origin, self.workspace.id, path
-            ))
+        let result = self.send_material(http, &format!("{path}{suffix}"), body, None)?;
+        let version = result["version"].as_u64().ok_or_else(invalid)?;
+        if version == 0 || version != expected_version {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn send_material(
+        &self,
+        http: &ureq::Agent,
+        path: &str,
+        body: &Value,
+        timeout: Option<Duration>,
+    ) -> io::Result<Value> {
+        let mut request = http.put(format!(
+            "{}/api/v1/workspaces/{}/{}",
+            self.origin, self.workspace.id, path
+        ));
+        if let Some(limit) = timeout {
+            request = request.config().timeout_global(Some(limit)).build();
+        }
+        let mut response = request
             .header(
                 "Authorization",
                 crate::signin::device_authorization(&self.token)?,
@@ -602,12 +620,7 @@ impl Account {
             .limit(8192)
             .read_to_vec()
             .map_err(|_| invalid())?;
-        let result: Value = serde_json::from_slice(&bytes)?;
-        let version = result["version"].as_u64().ok_or_else(invalid)?;
-        if version == 0 || version != expected_version {
-            return Err(invalid());
-        }
-        Ok(())
+        Ok(serde_json::from_slice(&bytes)?)
     }
 
     fn read_discussion(

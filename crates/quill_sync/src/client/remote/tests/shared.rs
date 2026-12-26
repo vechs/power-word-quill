@@ -111,7 +111,18 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         let review = format!("{list}/{DOC}/review");
         let member = format!("members?campaign_id={C}");
         let ok = json!({"ok":true,"version":3});
+        let mut lease_id = None;
+        let count = format!("{review}/presence");
+        let join = json!({"base":3,"active":true});
+        let leave = json!({"base":3,"active":false});
         for (path, body, response) in [
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
+            (count.clone(), Some(join.clone()), json!({"others":1})),
+            (count.clone(), Some(join.clone()), json!({"others":2})),
+            (count.clone(), Some(leave.clone()), json!({})),
+            (count.clone(), Some(join), json!({"others":0})),
+            (count, Some(leave), json!({})),
             (member.clone(), None, members.clone()),
             (list.clone(), None, materials.clone()),
             (
@@ -262,10 +273,21 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
                     .expect("body size");
                 let mut data = vec![0; size];
                 req.read_exact(&mut data).expect("payload");
-                assert_eq!(
-                    serde_json::from_slice::<Value>(&data).expect("JSON body"),
-                    expected
-                );
+                let mut received = serde_json::from_slice::<Value>(&data).expect("JSON body");
+                if path.ends_with("/review/presence") {
+                    let id = received
+                        .as_object_mut()
+                        .expect("body")
+                        .remove("lease")
+                        .expect("lease");
+                    assert!(uuid(id.as_str().expect("uuid")));
+                    if received["active"] == true {
+                        assert_eq!(lease_id.get_or_insert_with(|| id.clone()), &id);
+                    } else {
+                        assert_eq!(lease_id.take(), Some(id));
+                    }
+                }
+                assert_eq!(received, expected);
             }
             let data = response.to_string();
             write!(
@@ -322,6 +344,43 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     assert!(client.state().shared.items[0].image.is_none());
     use crate::peer::{ActionKind, Anchor, Answer, Target};
     let anchor = Anchor::new(&client.state(), DOC, 3).expect("available");
+    use crate::peer::Count;
+    // Cancel before the request reaches the worker, without a spurious pulse.
+    drop(client.join_review(&anchor).expect("queue"));
+    run(&mut server);
+    run(&mut server);
+    let mut count = client.join_review(&anchor).expect("join");
+    assert_eq!(count.poll(), Count::Joining);
+    run(&mut server);
+    assert_eq!(count.poll(), Count::Others(1));
+    assert!(!client.state().shared.busy);
+    server.renew_review(Instant::now()).expect("not due");
+    server
+        .renew_review(Instant::now() + Duration::from_secs(16))
+        .expect("pulse");
+    assert_eq!(count.poll(), Count::Others(2));
+    // A replacement releases the old lease. A delayed close must not
+    // remove the replacement, even on the same device and document.
+    let mut next = client.join_review(&anchor).expect("replacement");
+    run(&mut server);
+    assert_eq!(count.poll(), Count::Ended);
+    drop(count);
+    run(&mut server);
+    assert_eq!(next.poll(), Count::Others(0));
+    client.set_active(false);
+    run(&mut server);
+    assert_eq!(next.poll(), Count::Ended);
+    assert!(client.join_review(&anchor).is_none());
+    assert!(server.review.is_none());
+    client.set_active(true);
+    run(&mut server);
+    server.reader.ui.status = Status::Connected;
+    server.refresh_materials().expect("reconnected");
+    server.reader.publish();
+    assert_eq!(next.poll(), Count::Ended);
+    drop(next);
+    run(&mut server);
+    assert!(server.review.is_none());
     let mut read = |action| {
         let reply = client.material_review(&anchor, action);
         run(&mut server);
