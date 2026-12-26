@@ -192,7 +192,7 @@ Whisper and Rewhisper process a complete uploaded track or selected range in Eng
 
 If you replace the track, PWQ keeps the original suggestions and disables playback from that result. Check any warning about the transcript revision before editing. Jobs never overwrite transcripts automatically. Open **Full text** to fetch the complete result for one job, including plain-text results from older workers and language models. Closing this section clears its text and cancels an unfinished request. If a fetch fails, close and reopen it to retry.
 
-To apply individual corrections, open the session in the [browser editor](readers.md#review-worker-suggestions) and choose **Review speech**. You can edit a suggestion before staging it. Publishing the draft requires a separate save.
+To apply individual corrections, choose **Review in editor** on the job. This link appears for timed microphone or speaker jobs when the editor is installed and the recording and session revision still match. The [browser editor](readers.md#review-worker-suggestions) rechecks the job and never substitutes another result if that job becomes unavailable. You can also open the session and choose **Review speech**. You can edit a suggestion before staging it. Publishing the draft requires a separate save.
 
 #### Compare two speech runs
 

@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
-export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en'}={}){
+export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',editor=false}={}){
     const web=new URL('../../crates/quill_server/web/',import.meta.url)
     const assets=new Map()
     for(const name of ['index.html','app.js','style.css',...extra]){
@@ -30,6 +30,8 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en'}
                     let text=''
                     req.on('data',chunk=>{if(text.length<500)text+=chunk})
                     req.on('end',()=>{res.writeHead(204).end();if(text==='ok')resolve();else reject(Error(text||'Empty test result'))})
+                }else if(editor && req.url==='/editor/index.html' && req.method==='HEAD'){
+                    res.writeHead(200).end()
                 }else if(assets.has(req.url)){
                     const mime={js:'text/javascript',css:'text/css',html:'text/html'}[req.url.split('.').pop()]
                     res.setHeader('Content-Type',mime+';charset=utf-8')

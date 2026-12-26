@@ -286,6 +286,11 @@ async function openServer() {
         readable.disabled = false
         status("")
         ready(true)
+        const review = new URLSearchParams(location.hash.slice(1)).get("review")
+        if (review) {
+            history.replaceState(null,"",location.pathname+location.search)
+            void showProposals(review)
+        }
     } catch {
         status("Could not open this session. Return to the server to sign in or choose another session.")
         ready(false)
@@ -318,7 +323,8 @@ reload.onclick = async () => {
     }
 }
 
-proposals.onclick = async () => {
+proposals.onclick = () => showProposals()
+async function showProposals(requested) {
     if (!server || !remote || saving || dirty || reviewing()) return
     const snapshot = remote
     try {
@@ -338,7 +344,7 @@ proposals.onclick = async () => {
             if (remote!==snapshot || saving || dirty) throw Error("Session changed")
             mountRemote(next)
             status("Review before sharing")
-        },holdReview)
+        },holdReview,requested)
     } catch { status("Review failed. Check access and compare the latest version.") }
 }
 publish.onclick = async () => {

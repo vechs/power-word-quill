@@ -1184,6 +1184,8 @@
   "Job changed. Reload the session.": "ジョブが変更されました。セッションを再読み込みしてください。",
   "Full text": "全文",
   "Result unavailable. Close and reopen to retry.": "結果を取得できません。一度閉じて開き直してください。",
+  "Review in editor": "エディターで確認",
+  "This result is no longer available. Return to Jobs and check the session.": "この結果は現在利用できません。ジョブに戻ってセッションを確認してください。",
   "Update draft": "下書きを更新",
   "Saved to server.": "サーバーに保存しました。",
   "Unable to save. Your edits are still open. Retry or save a copy.": "保存できません。編集内容は残っています。再試行するかコピーを保存してください。",

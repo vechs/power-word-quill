@@ -1184,6 +1184,8 @@
   "Job changed. Reload the session.": "La tâche a changé. Rechargez la session.",
   "Full text": "Texte intégral",
   "Result unavailable. Close and reopen to retry.": "Résultat indisponible. Fermez et rouvrez pour réessayer.",
+  "Review in editor": "Vérifier dans l’éditeur",
+  "This result is no longer available. Return to Jobs and check the session.": "Ce résultat n’est plus disponible. Retournez aux tâches et vérifiez la session.",
   "Update draft": "Mettre à jour le brouillon",
   "Saved to server.": "Enregistré sur le serveur.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "Échec de l’enregistrement. Vos modifications sont conservées. Réessayez ou enregistrez une copie.",

@@ -1184,6 +1184,8 @@
   "Job changed. Reload the session.": "Job changed. Reload the session.",
   "Full text": "Full text",
   "Result unavailable. Close and reopen to retry.": "Result unavailable. Close and reopen to retry.",
+  "Review in editor": "Review in editor",
+  "This result is no longer available. Return to Jobs and check the session.": "This result is no longer available. Return to Jobs and check the session.",
   "Update draft": "Update draft",
   "Saved to server.": "Saved to server.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "Unable to save. Your edits are still open. Retry or save a copy.",

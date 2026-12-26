@@ -374,8 +374,9 @@ async function draw(focusLine){
         tabs.append(button(t==='Materials'?tr('Notebook'):t==='Jobs'?tr('Jobs'):t==='Audio'?tr('Audio'):tr('Transcript'),()=>{tab=t;return draw()},tab===t?'active':''))
     }
     const [cid,sid]=selected.id.split('/')
-    if(views.includes('Transcript') && access?.copy!==false && await editorAvailable)
-        tabs.append(link(tr('Open editor'),'/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid})))
+    const reader=views.includes('Transcript') && access?.copy!==false && await editorAvailable
+        ? '/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid}) : null
+    if(reader)tabs.append(link(tr('Open editor'),reader))
     if(epoch!==generation)return
     if(tab!=='Materials' && access?.copy===false)tabs.append(el('small',tr('Browser access only')))
     const data=views.includes('Transcript') && !['Jobs','Audio'].includes(tab) && (tab!=='Materials'||access?.copy!==false)
@@ -384,7 +385,7 @@ async function draw(focusLine){
     if(tab==='Transcript') transcript(page,data,path,focusLine)
     if(tab==='Materials')await materials(page,data)
     if(tab==='Audio')await recordings(page,path)
-    if(tab==='Jobs')await jobs(page,path,Number(selected.revision),access)
+    if(tab==='Jobs')await jobs(page,path,Number(selected.revision),access,reader)
     if(epoch===generation){
         stopAudio()
         const search=page.querySelector('input[type=search]')
@@ -1228,7 +1229,7 @@ function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled
     }
     return job
 }
-async function jobs(page,path,version,access){
+async function jobs(page,path,version,access,reader){
     if(!Number.isSafeInteger(version)||version<1)throw Error(tr('Job changed. Reload the session.'))
     // Preserve the selected page, comparison and playback when other
     // changes arrive. Never reuse a card with stale recording permissions.
@@ -1265,7 +1266,10 @@ async function jobs(page,path,version,access){
         const entries=history.map(job=>{
             const matches=job.has_speech ? history.filter(other=>comparableSpeech(job,other)).map(j=>j.id) : []
             const upload=tracks.find(t=>t.track===job.track)?.upload_id
-            return {job,key:JSON.stringify([job,matches,upload])}
+            const review=reader && job.has_speech && job.version===version && job.status==='completed' &&
+                ['microphone','speaker'].includes(job.track) && upload && upload===job.upload_id
+                ? reader+'#review='+encodeURIComponent(job.id) : null
+            return {job,key:JSON.stringify([job,matches,upload]),review}
         })
         const keys=new Map(entries.map(({job,key})=>[job.id,key]))
         for(const [id,record] of records){
@@ -1276,10 +1280,10 @@ async function jobs(page,path,version,access){
         }
         // New and retried jobs move to the front. Insert only the changed
         // nodes so the browser never detaches a retained audio element.
-        for(const [index,{job,key}] of entries.entries()){
+        for(const [index,{job,key,review}] of entries.entries()){
             let record=records.get(job.id)
             if(!record){
-                const card=jobCard(path,version,job,history,update)
+                const card=jobCard(path,version,job,history,update,review)
                 record={key,card}
                 records.set(job.id,record)
             }
@@ -1328,7 +1332,7 @@ async function jobs(page,path,version,access){
     page.append(list)
     await update(true)
 }
-function jobCard(path,version,job,history,update){
+function jobCard(path,version,job,history,update,review){
     const card=el('article')
     card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
     const plan=[job.model,job.compute?.toUpperCase()]
@@ -1342,6 +1346,7 @@ function jobCard(path,version,job,history,update){
     if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
     if(job.status==='completed')fullResult(card,path,job)
     if(job.has_speech)timedReview(card,path,job,history)
+    if(review)card.append(link(tr('Review in editor'),review))
     const running=['queued','running'].includes(job.status)
     const control=action=>async()=>{
         const messages={cancel:'Cancel this job? The worker may have received its input already.',

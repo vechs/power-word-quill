@@ -53,7 +53,7 @@ export function proposals(lines, track, segments) {
 
 const uncertain = word=>Number.isFinite(word.confidence) && word.confidence<0.65
 
-export function reviewSpeech(remote, tr, stage, pause) {
+export function reviewSpeech(remote, tr, stage, pause, requested) {
     const el = (tag,text)=>{
         const node = document.createElement(tag)
         if (text!=null) node.textContent = text
@@ -262,6 +262,11 @@ export function reviewSpeech(remote, tr, stage, pause) {
             message.textContent=tr("No matching worker results. Check Jobs in the server library.")
             return
         }
+        const target=requested ? items.findIndex(item=>item.id===requested) : 0
+        if (target<0) {
+            message.textContent=tr("This result is no longer available. Return to Jobs and check the session.")
+            return
+        }
         jobs=items
         for(const item of jobs) {
             const preset = item.model ? item.model[0].toUpperCase()+item.model.slice(1) : tr("Worker default")
@@ -271,6 +276,7 @@ export function reviewSpeech(remote, tr, stage, pause) {
             const span = item.start_ms==null ? "" : " · "+item.start_ms/1000+"–"+item.end_ms/1000+" s"
             job.add(new Option([task,preset,track,when].join(" · ")+span))
         }
+        job.selectedIndex=target
         job.hidden=false
         void job.onchange()
     }).catch(failure)

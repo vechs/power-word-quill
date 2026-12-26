@@ -50,6 +50,9 @@ async function probe(){
     await draw()
     check(!reads,'Eager result body')
     const card=query('article')
+    const review=card.querySelector('a')
+    check(review.hash==='#review='+speech.id && new URL(review.href).searchParams.get('session')===session,'Review link identity')
+    check(review.textContent===tr('Review in editor'),'Review link label')
     const full=card.querySelector('details')
     const toggle=card.querySelector('.primary')
     full.open=true
@@ -79,6 +82,7 @@ async function probe(){
     tracks[0].upload_id=uid()
     await refresh()
     check(!row.isConnected && !playing,'Kept stale audio')
+    check(!query('article a'),'Retained review link after upload changed')
     finish([])
     await older
     check(query('article'),'Late response superseded active list')
@@ -93,4 +97,4 @@ async function probe(){
     check(tab!=='Jobs' && !query('.speech-review'),'Kept revoked Jobs tab')
 }
 
-await checkBrowser('Jobs',probe,{options:['--window-size=390,740']})
+await checkBrowser('Jobs',probe,{editor:true,options:['--window-size=390,740']})

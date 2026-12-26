@@ -1184,6 +1184,8 @@
   "Job changed. Reload the session.": "La tarea ha cambiado. Vuelve a cargar la sesión.",
   "Full text": "Texto completo",
   "Result unavailable. Close and reopen to retry.": "Resultado no disponible. Cierra y vuelve a abrir para reintentar.",
+  "Review in editor": "Revisar en el editor",
+  "This result is no longer available. Return to Jobs and check the session.": "Este resultado ya no está disponible. Vuelve a Tareas y comprueba la sesión.",
   "Update draft": "Actualizar borrador",
   "Saved to server.": "Guardado en el servidor.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "No se pudo guardar. Los cambios siguen abiertos. Vuelve a intentarlo o guarda una copia.",

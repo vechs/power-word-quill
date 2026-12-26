@@ -1184,6 +1184,8 @@
   "Job changed. Reload the session.": "任务已更改。请重新加载会话。",
   "Full text": "全文",
   "Result unavailable. Close and reopen to retry.": "结果不可用。请关闭后重新打开以重试。",
+  "Review in editor": "在编辑器中审核",
+  "This result is no longer available. Return to Jobs and check the session.": "该结果已不可用。请返回任务列表并检查会话。",
   "Update draft": "更新草稿",
   "Saved to server.": "已保存到服务器。",
   "Unable to save. Your edits are still open. Retry or save a copy.": "无法保存。编辑内容仍保留。请重试或保存副本。",
