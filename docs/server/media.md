@@ -55,9 +55,9 @@ PWQ_S3_BUCKET=example-private-pwq-audio
 AWS_REGION=us-east-1
 ```
 
-Allow object reads and writes under `audio/`. The audit command also needs permission to list that prefix. Grant object deletion only to the process running explicit cleanup. Keep the bucket private. All playback requests go through the server’s session permission check. The server operator and storage administrator can access the recordings. Enable encryption at rest in the storage layer.
+Allow object reads and writes under `audio/`. The audit command also needs permission to list that prefix. Restrict object deletion to `audio/` for server replicas completing approved campaign deletions and for explicit cleanup. Bound stores also require read access under `pwq/probe/`. Keep the bucket private. All playback requests go through the server’s session permission check. The server operator and storage administrator can access the recordings. Enable encryption at rest in the storage layer.
 
-Back up both PostgreSQL and the media directory or bucket. The database contains the ordered chunk manifest. Switching storage settings does not copy existing objects. Copy the complete `audio/` tree while the server is stopped before switching backends. Incomplete uploads, replaced tracks and deleted sessions may retain stored objects. Collection is manual. Keep the storage root dedicated to one PWQ database. On Linux and macOS the server opens chunk directories relative to the configured root and refuses symbolic links below it. Use a private volume with file locking, atomic rename and directory sync support.
+Back up both PostgreSQL and the media directory or bucket. The database contains the ordered chunk manifest. Switching storage settings does not copy existing objects. Copy the complete `audio/` tree while the server is stopped before switching backends. A bound database requires S3 and its matching `pwq/probe/` marker, including after a migration. Incomplete uploads, replaced tracks and deleted sessions may retain stored objects. Collection is manual. Keep the storage root dedicated to one PWQ database. On Linux and macOS the server opens chunk directories relative to the configured root and refuses symbolic links below it. Use a private volume with file locking, atomic rename and directory sync support.
 
 ## Workspace recording limits
 

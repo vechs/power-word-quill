@@ -31,6 +31,11 @@ def offline_schema():
             "Stop every PWQ server and disconnect other clients first.")
     version = sql("SELECT max(version) FROM schema_versions")
     require(version.isdecimal(), "Expected an initialised PWQ database.")
+    # A maintenance shell may not inherit the server's S3 environment.
+    # A bound database requires the same marker even with zero recordings.
+    if sql("SELECT to_regclass('media_probe') IS NOT NULL") == "t":
+        require(sql("SELECT NOT EXISTS (SELECT FROM media_probe)") == "t",
+                "Database bound to S3. Back up audio/ and pwq/probe/ with the database.")
     return int(version)
 
 

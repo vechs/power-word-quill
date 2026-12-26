@@ -105,7 +105,15 @@ def exercise(env):
     tool("verify", backup, success=False)
     next((media / "audio" / first).iterdir()).write_bytes(b"damaged")
     assert "damaged" in tool("create", "--media", media, root / "corrupt", success=False)
-    print("Private backup, isolated restore, resumable recording and damage checks passed")
+    # The backup operator has no media settings. Refuse a bound database
+    # before creating a directory, even if every chunk exists locally.
+    process.pop("PWQ_S3_BUCKET", None)
+    process["PGDATABASE"] = "recovered"
+    subprocess.run(["psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", "-c",
+                    "INSERT INTO media_probe (marker) VALUES (gen_random_uuid())"], check=True, env=process)
+    assert "bound to S3" in tool("create", "--media", target, root / "bound", success=False)
+    assert not (root / "bound").exists()
+    print("Private backup, isolated restore, resumable recording, S3 binding and damage checks passed")
 
 
 if __name__ == "__main__":
