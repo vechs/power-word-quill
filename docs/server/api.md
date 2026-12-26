@@ -19,11 +19,12 @@ python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/failover.py  # Requires pg_basebackup and psql
 python3 tests/server/media.py
+python3 tests/server/worker.py --slow  # Stalled transfers and lease cancellation
 python3 tests/server/microphone.py
 node --test tests/server/microphone.test.mjs
 node tests/server/microphone-browser.mjs  # Disposable Chrome profile, mocked microphone
 python3 tests/server/consistency.py
-python3 tests/server/shared_media.py  # Requires curl with AWS SigV4 support
+python3 tests/server/shared_media.py  # Requires curl with AWS SigV4, pg_dump and pg_restore
 # Optional integration on a machine with an installed MinIO binary
 python3 tests/server/shared_media.py --minio
 python3 tests/server/recovery.py  # Requires pg_dump and pg_restore
@@ -33,6 +34,12 @@ node --test tests/web/*.test.mjs tests/server/*.test.mjs
 ```
 
 See [desktop integration testing](desktop.md#test-with-a-disposable-server) and the [worker fixture](media.md#test-in-isolation) for optional checks. Apply new database migrations in order inside the server startup transaction. Keep existing migrations immutable.
+
+## Versioned recording recovery test
+
+The `shared_media.py` fixture runs two server replicas against PostgreSQL and a synthetic S3 endpoint. Use `--minio` to run the same checks against a locally installed MinIO binary in a temporary directory. Both modes generate private credentials, bind to loopback and ignore external S3 settings.
+
+With both replicas stopped, the fixture records the latest object versions and takes a database dump. It then retires an interrupted upload in the original bucket and verifies that a second cleanup leaves a single delete marker. It restores the database and matching object versions into separate destinations. The audit must reject a missing marker, a missing chunk and a same-length damaged chunk. The final checks play back the completed recording and resume the original upload. Repeat a [recovery drill](deploy.md) with your own provider’s retention and permission policies before relying on a backup.
 
 ## Multi-device lifecycle test
 

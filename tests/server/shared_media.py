@@ -9,26 +9,11 @@ import subprocess
 import threading
 import time
 import urllib.request
-from urllib.parse import urlsplit
 
 from accounts import api
-from consistency import Bucket
+from bucket_versions import ENABLE, Storage, restore
 from media import database, server, uid
 from replicas import probe
-
-
-class Storage(Bucket):
-    def do_PUT(self):
-        if self.path in ["/synthetic", "/different"]:
-            self.answer()
-        else:
-            super().do_PUT()
-
-    def do_GET(self):
-        if 'list-type' in self.path or urlsplit(self.path).path in self.objects:
-            super().do_GET()
-        else:
-            self.answer(status=404)
 
 
 @contextmanager
@@ -77,19 +62,23 @@ def minio(env):
 def exercise(env, origin):
     env.update(AWS_ENDPOINT=origin, PWQ_METRICS_LISTEN="127.0.0.1:0")
 
-    def put(name, payload):
+    def control(name, payload=None):
         # The control client is independent of the Rust S3 client. Always
         # use loopback, per-test credentials and an isolated bucket.
         auth = env["AWS_ACCESS_KEY_ID"] + ":" + env["AWS_SECRET_ACCESS_KEY"]
         data = Path(env["PWQ_MEDIA_DIR"]).parent / "payload"
-        data.write_bytes(payload)
-        subprocess.run(["curl", "-q", "--noproxy", "*", "--config", "-", "--fail", "--silent",
-                        "--aws-sigv4", "aws:amz:us-east-1:s3", "--upload-file", data,
-                        origin + "/" + name], input=f'user = "{auth}"\n', text=True,
-                       stdout=subprocess.DEVNULL, timeout=8, check=True)
+        options = []
+        if payload is not None:
+            data.write_bytes(payload)
+            options = ["--upload-file", data]
+        return subprocess.run(["curl", "-q", "--noproxy", "*", "--config", "-", "--fail", "--silent",
+                        "--aws-sigv4", "aws:amz:us-east-1:s3", *options,
+                        origin + "/" + name], input=f'user = "{auth}"\n'.encode(),
+                       stdout=subprocess.PIPE, timeout=8, check=True).stdout
 
     for bucket in ["synthetic", "different"]:
-        put(bucket, b"")
+        control(bucket, b"")
+    control("synthetic?versioning=", ENABLE)
 
     def command(action, success=True, **changes):
         result = subprocess.run(["quill_server", action], env=dict(env, **changes),
@@ -121,6 +110,11 @@ def exercise(env, origin):
                 "Content-Range": f"bytes {start}-{start + 7}/16"})
             assert probe(req) == status
 
+        unfinished = uid()
+        req = urllib.request.Request(primary + track + "-2", b"A"*8, method="PUT", headers={
+            **headers, "Upload-Id": unfinished, "Content-Type": "audio/wav",
+            "Content-Range": "bytes 0-7/16"})
+        assert probe(req) == 200
         chunk(wrong, 0, 503)
         chunk(primary, 0)
         with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as second:
@@ -132,7 +126,7 @@ def exercise(env, origin):
                 req = urllib.request.Request(primary + track, headers={**headers, "Range": "bytes=6-9"})
                 with urllib.request.urlopen(req, timeout=5) as result:
                     assert result.status == 206 and result.read() == bytes([0, 0, 8, 8])
-                put(key, b"X"*16)
+                control(key, b"X"*16)
                 wait(lambda: probe(replica + "/ready") == 503)
                 assert probe(replica + "/health") == 204
                 with urllib.request.urlopen(monitor + "/metrics", timeout=5) as result:
@@ -141,7 +135,7 @@ def exercise(env, origin):
                     assert "pwq_media_probe_failures_total 0" not in text
                     assert not any(value in text for value in [marker, admin, sid, upload, origin])
                 command("--init-media-probe", False)
-                put(key, bytes.fromhex(marker.replace("-", "")))
+                control(key, bytes.fromhex(marker.replace("-", "")))
                 wait(lambda: probe(replica + "/ready") == 204 and probe(primary + "/ready") == 204)
                 # Drain the complete range before terminating replicas. A
                 # headers-only probe can interrupt the second S3 chunk.
@@ -150,7 +144,8 @@ def exercise(env, origin):
             finally:
                 second.terminate()
     report = command("--audit-media")
-    assert "Verified chunks: 2, invalid: 0" in report and "untracked objects: 0" in report
+    assert "Verified chunks: 3, invalid: 0" in report and "untracked objects: 0" in report
+    restore(env, control, command, track, unfinished)
     print("Shared media identity, wrong bucket, resumed upload, readiness and recovery passed")
 
 
