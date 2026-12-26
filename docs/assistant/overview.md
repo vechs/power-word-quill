@@ -18,6 +18,12 @@ Local transcription, search and **Review Queue** work without an API key. Use th
 
 Try “How many lines were attributed to each actor?” or “Find the scene where the first public check occurred and quote the following dialogue.” The Assistant can count speech, find chapter and scene boundaries, and look up recorded Foundry events within its permitted sessions. Word counts use whitespace and speaking times are estimates from timed transcript entries.
 
+## Include individual notes
+
+Open a saved local Notebook or Knowledge entry. Choose the sparkle icon **Tool access → Allow Assistant** to let the Assistant search its title and text, including any excerpts you pasted. For Knowledge, the category and claim status are included. This applies to the Assistant provider selected when you ask a question, even if you switch providers later. Leave it off for private information.
+
+Select **All Sessions** or enable **Include other sessions**. Ask “Compare the accounts of the lighthouse in approved notes and the transcript. Which are theories?” The Assistant can request excerpts. Separate secret blocks, images, discussions and drafts stay private. Saving an edit clears permission. Use **Revoke Assistant** to stop future access without editing. External MCP clients have a [separate permission](mcp.md#search-approved-notes).
+
 ## Ask for changes
 
 Try “Identify in-character lines where the actor is missing. Suggest the tag and the character together only when you have evidence.” The Assistant can propose a classification and fill a missing in-character role from Current Actors or campaign defaults. It can include a text correction in the same proposal. It cannot replace an existing actor or change the speaker.

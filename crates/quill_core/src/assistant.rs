@@ -13,6 +13,25 @@ mod review;
 mod tools;
 mod usage;
 
+/// Bind tool access to the exact local material fields available for retrieval.
+/// Callers pass empty category and status for ordinary notes and handouts.
+pub fn material_revision(
+    id: uuid::Uuid,
+    kind: &str,
+    title: &str,
+    body: &str,
+    category: &str,
+    status: &str,
+) -> String {
+    use std::fmt::Write;
+    let bytes = serde_json::json!([id, kind, title, body, category, status]).to_string();
+    let mut out = String::with_capacity(64);
+    for byte in ring::digest::digest(&ring::digest::SHA256, bytes.as_bytes()).as_ref() {
+        write!(&mut out, "{byte:02x}").expect("writing to a string");
+    }
+    out
+}
+
 /// Default number of tool calls per assistant question.
 pub const DEFAULT_TOOL_LIMIT: usize = 8;
 /// Upper bound on the number of tool calls per assistant question.

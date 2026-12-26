@@ -1500,5 +1500,11 @@
   "Swap source and destination": "コピー元とコピー先を入れ替える",
   "This is a snapshot. Changes here leave the original untouched.": "これはスナップショットです。ここでの変更は元の項目に影響しません。",
   "Title and body text only. Private links, comments and reactions stay behind.": "タイトルと本文のみ。非公開のリンク、コメント、リアクションは元の項目に残ります。",
-  "Transfer": "転送"
+  "Transfer": "転送",
+  "Tool access": "ツールのアクセス",
+  "Allow Assistant": "アシスタントに許可",
+  "Revoke Assistant": "アシスタントの許可を取り消す",
+  "Allow MCP": "MCP に許可",
+  "Revoke MCP": "MCP の許可を取り消す",
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "選択中のアシスタントの提供元または接続中の MCP クライアントに、保存済みのタイトル、本文、分類、状態の読み取りを許可します。貼り付けた抜粋も含みます。編集を保存すると許可は取り消されます。"
 }

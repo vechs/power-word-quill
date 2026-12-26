@@ -239,12 +239,42 @@ pub(super) fn source_digest(speaker: &str, text: &str, actor: Option<&str>, tag:
     quill_sync::digest(json!([speaker, text, actor, tag]).to_string().as_bytes())
 }
 
+#[derive(Default, Deserialize, Serialize)]
+pub(super) struct ToolAccess {
+    pub assistant: Option<String>,
+    pub mcp: Option<String>,
+}
+
+impl Material {
+    pub(super) fn tool_revision(&self) -> String {
+        let (kind, category, status) = match self.kind {
+            Kind::Knowledge => (
+                "knowledge",
+                self.category.as_str(),
+                Status::WIRE[self.status as usize],
+            ),
+            Kind::Handout => ("handout", "", ""),
+            Kind::Note => ("note", "", ""),
+        };
+        quill_core::assistant::material_revision(
+            self.id,
+            kind,
+            &self.title,
+            &self.text,
+            category,
+            status,
+        )
+    }
+}
+
 // A generation prevents stale writes after another session of PWQ has modified
 // this file. Never substitute an empty notebook for a damaged one.
 #[derive(Default, Deserialize, Serialize)]
 pub(super) struct Book {
     generation: u64,
     pub items: Vec<Material>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tool_access: BTreeMap<Uuid, ToolAccess>,
     // Private annotations never form part of a share, draft, or copied item.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub discussions: BTreeMap<Uuid, discussion::Thread>,
@@ -292,6 +322,31 @@ impl Book {
         lock.unlock()?;
         Ok(())
     }
+    pub fn set_tool_access(
+        &mut self,
+        path: &std::path::Path,
+        id: Uuid,
+        mcp: bool,
+        allow: bool,
+    ) -> StorageResult<()> {
+        let item = self
+            .items
+            .iter()
+            .find(|i| i.id == id && i.author.is_none())
+            .ok_or_else(|| io::Error::other("Entry unavailable"))?;
+        let value = allow.then(|| item.tool_revision());
+        self.change(path, |book| {
+            let grants = book.tool_access.entry(id).or_default();
+            if mcp {
+                grants.mcp = value;
+            } else {
+                grants.assistant = value;
+            }
+            if grants.assistant.is_none() && grants.mcp.is_none() {
+                book.tool_access.remove(&id);
+            }
+        })
+    }
     pub fn save(
         &mut self,
         path: &std::path::Path,
@@ -300,6 +355,7 @@ impl Book {
     ) -> StorageResult<()> {
         self.change(path, |book| {
             let item = item.into_private();
+            book.tool_access.remove(&item.id);
             book.items.retain(|v| v.id != item.id);
             book.items.insert(0, item);
             book.drafts[slot] = None;
@@ -337,6 +393,26 @@ mod tests {
         assert_eq!(Book::read(&file)?.items[0].text, "The ferry");
         std::fs::write(&file, b"notebook?")?;
         assert!(Book::read(&file).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn grants_require_the_saved_revision_and_are_independent() -> StorageResult<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join("Notebook.json");
+        let mut book = Book::default();
+        let note = Material::new(Kind::Knowledge, "Lantern".into(), "Light".into());
+        let id = note.id;
+        book.save(&path, note.clone(), 1)?;
+        let mut stale = Book::read(&path)?;
+        book.set_tool_access(&path, id, true, true)?;
+        assert!(stale.set_tool_access(&path, id, false, true).is_err());
+        book.set_tool_access(&path, id, false, true)?;
+        book.set_tool_access(&path, id, true, false)?;
+        assert!(book.tool_access[&id].mcp.is_none());
+        assert_eq!(book.tool_access[&id].assistant, Some(note.tool_revision()));
+        book.save(&path, note, 1)?;
+        assert!(Book::read(&path)?.tool_access.is_empty());
         Ok(())
     }
 

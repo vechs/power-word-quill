@@ -469,7 +469,68 @@ impl Desktop {
                 );
             }
         }
-        let mut detail = stack().child(actions);
+        let mut detail = stack();
+        if !key.0 && m.edit.is_none() && m.share.is_none() {
+            let id = key.1;
+            let open = m.tool_access_panel == Some(id);
+            let grants = m.book.tool_access.get(&id);
+            actions = actions.child(
+                tool_button(("material-tools", index), "spark.svg", tr("Tool access"))
+                    .when(open || grants.is_some(), |b| b.bg(color(SELECTED)))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.materials.tool_access_panel = (!open).then_some(id);
+                        cx.notify();
+                    })),
+            );
+            if let Some(grants) = grants {
+                if grants.assistant.is_some() {
+                    actions = actions.child(chip(tr("Assistant")));
+                }
+                if grants.mcp.is_some() {
+                    actions = actions.child(chip("MCP"));
+                }
+            }
+            if open {
+                let mut controls = row();
+                for mcp in [false, true] {
+                    let active = grants.is_some_and(|g| {
+                        if mcp {
+                            g.mcp.is_some()
+                        } else {
+                            g.assistant.is_some()
+                        }
+                    });
+                    let (button_id, title) = match (mcp, active) {
+                        (true, true) => ("disable-mcp", tr("Revoke MCP")),
+                        (true, false) => ("allow-mcp", tr("Allow MCP")),
+                        (false, true) => ("disable-assistant", tr("Revoke Assistant")),
+                        (false, false) => ("allow-assistant", tr("Allow Assistant")),
+                    };
+                    controls = controls.child(choice((button_id, index), title, active).on_click(
+                        cx.listener(move |app, _, _, cx| {
+                            let m = &mut app.materials;
+                            if m.tool_access_panel != Some(id) {
+                                return;
+                            }
+                            if let Some(path) = &m.path
+                                && m.book.set_tool_access(path, id, mcp, !active).is_err()
+                            {
+                                app.error = Some(
+                                    tr("Could not save the draft. Check the campaign folder.")
+                                        .into(),
+                                );
+                            }
+                            cx.notify();
+                        }),
+                    ));
+                }
+                detail=detail.child(actions).child(stack().p_2().rounded_md().bg(color(SIDEBAR)).child(label(tr("Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.")).whitespace_normal()).child(controls));
+            } else {
+                detail = detail.child(actions);
+            }
+        } else {
+            detail = detail.child(actions);
+        }
         if let Some((_, _, unshare)) = m.confirm.filter(|(k, v, _)| *k == key && *v == version) {
             detail = detail.child(
                 row()

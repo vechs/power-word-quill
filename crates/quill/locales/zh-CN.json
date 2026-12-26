@@ -1500,5 +1500,11 @@
   "Swap source and destination": "交换来源和目标",
   "This is a snapshot. Changes here leave the original untouched.": "这是快照。此处的更改不会影响原件。",
   "Title and body text only. Private links, comments and reactions stay behind.": "仅复制标题和正文。私密链接、评论和表情回应保留在原件中。",
-  "Transfer": "传输"
+  "Transfer": "传输",
+  "Tool access": "工具访问权限",
+  "Allow Assistant": "允许助手访问",
+  "Revoke Assistant": "撤销助手访问",
+  "Allow MCP": "允许 MCP",
+  "Revoke MCP": "撤销 MCP",
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "允许所选助手提供商或已连接的 MCP 客户端读取已保存的标题、正文、类别及状态，包括粘贴的摘录。保存修改后会撤销访问权限。"
 }

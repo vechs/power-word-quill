@@ -1500,5 +1500,11 @@
   "Swap source and destination": "Inverser la source et la destination",
   "This is a snapshot. Changes here leave the original untouched.": "Ceci est un instantané. Les modifications laissent l’original intact.",
   "Title and body text only. Private links, comments and reactions stay behind.": "Titre et texte uniquement. Les liens privés, commentaires et réactions restent dans l’original.",
-  "Transfer": "Transfert"
+  "Transfer": "Transfert",
+  "Tool access": "Accès des outils",
+  "Allow Assistant": "Autoriser l’assistant",
+  "Revoke Assistant": "Révoquer l’assistant",
+  "Allow MCP": "Autoriser MCP",
+  "Revoke MCP": "Révoquer MCP",
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "Autorisez le fournisseur de l’assistant ou les clients MCP connectés à lire le titre, le texte, la catégorie et le statut enregistrés, extraits collés inclus. Enregistrer des modifications révoque l’accès."
 }

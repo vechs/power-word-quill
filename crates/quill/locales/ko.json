@@ -1500,5 +1500,11 @@
   "Swap source and destination": "출처와 대상 바꾸기",
   "This is a snapshot. Changes here leave the original untouched.": "이 사본을 변경해도 원본은 그대로 유지됩니다.",
   "Title and body text only. Private links, comments and reactions stay behind.": "제목과 본문만 복사합니다. 비공개 링크, 댓글과 반응은 원본에 남습니다.",
-  "Transfer": "전송"
+  "Transfer": "전송",
+  "Tool access": "도구 접근",
+  "Allow Assistant": "어시스턴트 허용",
+  "Revoke Assistant": "어시스턴트 권한 취소",
+  "Allow MCP": "MCP 허용",
+  "Revoke MCP": "MCP 권한 취소",
+  "Allow the selected Assistant provider or connected MCP clients to read this saved title, body, category and status. Includes pasted excerpts. Saving edits revokes access.": "선택한 어시스턴트 제공업체 또는 연결된 MCP 클라이언트가 저장된 제목, 본문, 분류 및 상태를 읽도록 허용합니다. 붙여넣은 인용문도 포함됩니다. 수정 내용을 저장하면 권한이 취소됩니다."
 }

@@ -1,4 +1,5 @@
 //! A capability bound to a campaign by the caller, never by tool arguments.
+mod notebook;
 mod session;
 mod transcript;
 use super::{campaign, excerpts, proposals::propose_highlights, propose, rows};
@@ -12,6 +13,7 @@ pub(super) struct Registry<'a> {
     only: Option<Uuid>,
     references: bool,
     local: bool,
+    external: bool,
 }
 
 impl<'a> Registry<'a> {
@@ -22,6 +24,7 @@ impl<'a> Registry<'a> {
             only: None,
             references: true,
             local: false,
+            external: true,
         }
     }
 
@@ -32,6 +35,7 @@ impl<'a> Registry<'a> {
             only: session.filter(|_| input["history"] != true),
             references: input["references"] == true,
             local: super::local_request(input),
+            external: false,
         })
     }
 
@@ -83,6 +87,10 @@ impl<'a> Registry<'a> {
                 json!(["query"]),
             ));
         }
+        if self.only.is_none() {
+            tools.push(schema("search_materials","Find excerpts from individual Notebook and Knowledge entries explicitly approved for this client. Query title, body, category or status. Use an empty string to browse and follow nextOffset. Missing results do not prove absence.",
+                json!({"query":{"type":"string","maxLength":1024},"offset":{"type":"integer","minimum":0}}),json!(["query"])));
+        }
         tools
     }
 
@@ -93,6 +101,9 @@ impl<'a> Registry<'a> {
         }
         match name {
             "list_sessions" => self.sessions(),
+            "search_materials" if self.only.is_none() && session.is_none() => {
+                notebook::search(self, args)
+            }
             "session_statistics" | "list_markers" | "list_foundry_events" => {
                 session::call(self, name, session, args)
             }

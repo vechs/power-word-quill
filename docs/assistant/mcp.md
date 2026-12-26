@@ -53,3 +53,11 @@ For example, a single correction can propose both a classification and a charact
 ```
 
 Proposals wait for approval in the Assistant panel. These tools cannot publish files to Obsidian or directly edit the transcript.
+
+## Search approved notes
+
+In Notebook or Knowledge, open a saved private entry and choose the sparkle icon **Tool access → Allow MCP**. This allows any authenticated MCP client for the campaign to read this revision. Clients can pass the result to other services. The built-in Assistant has a separate permission.
+
+Call `search_materials` with `{"query":"lighthouse"}` to search titles, bodies, categories and claim status. An empty query browses approved entries. Use `nextOffset` for more results. Each result has an ID, title, kind and text excerpt. Knowledge entries also carry category and status. A truncated excerpt is marked with `truncated`. Missing results can mean a note was never shared with tools.
+
+**Revoke MCP** stops future reads. Saving an edited entry revokes both permissions. Stopping a client or rotating a token does not change approved entries. Drafts, separate secret blocks, attachments, discussion, source metadata, related IDs, tags and server copies stay out of the tool. Text and links written in the ordinary body can be read, including pasted excerpts. Previously retrieved results cannot be recalled.

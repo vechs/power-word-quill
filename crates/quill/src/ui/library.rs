@@ -56,6 +56,7 @@ pub(super) struct Materials {
     filters: [Filter; 2],
     edit: Option<Editor>,
     share: Option<Material>,
+    tool_access_panel: Option<Uuid>,
     secret_confirmation: Option<(Key, u64, Uuid)>,
     confirm: Option<(Key, u64, bool)>,
     selection: Option<Uuid>,
@@ -454,6 +455,7 @@ impl Desktop {
                 .book
                 .change(path, |b| {
                     b.items.retain(|v| v.id != id);
+                    b.tool_access.remove(&id);
                     b.discussions.remove(&id);
                 })
                 .is_err()
