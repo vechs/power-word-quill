@@ -83,6 +83,10 @@ pub struct SharedMaterial {
     /// Authorised server-only blocks, kept outside searchable or transferable text.
     #[serde(default)]
     pub secrets: Vec<material_protocol::SecretBlock>,
+    /// Explicitly edit the authorised GM's blocks. Otherwise omit the field
+    /// entirely, preserving any blocks the current member cannot see.
+    #[serde(skip)]
+    pub replace_secrets: bool,
 }
 
 impl std::fmt::Debug for SharedMaterial {
@@ -381,14 +385,40 @@ impl Client {
 
     /// Update only the author’s reviewed server note or handout, pinned to
     /// its existing version. No automatic fallback to a fresh publication.
-    pub fn update_material(&self, item: SharedMaterial) {
-        self.material_action(None, Operation::Update(Box::new(item)));
+    pub fn update_material(&self, reviewed: &ClientState, item: SharedMaterial) -> bool {
+        item.version > 0 && self.reviewed_write(reviewed, Operation::Update(Box::new(item)))
     }
 
     /// Create a reviewed text copy in the watched server campaign. No source
     /// identifiers, private assets, local history or discussions are uploaded.
-    pub fn share_material(&self, item: SharedMaterial) {
-        self.material_action(None, Operation::Share(Box::new(item)));
+    pub fn share_material(&self, reviewed: &ClientState, item: SharedMaterial) -> bool {
+        item.version == 0 && self.reviewed_write(reviewed, Operation::Share(Box::new(item)))
+    }
+
+    // Do not bind a reviewed copy (especially hidden text) to whichever
+    // account happens to be active when the network worker receives it.
+    fn reviewed_write(&self, reviewed: &ClientState, operation: Operation) -> bool {
+        let current = self.state();
+        if reviewed.status != Status::Connected
+            || current.status != Status::Connected
+            || reviewed.account_id.is_empty()
+            || current.account_id != reviewed.account_id
+            || !reviewed.shared.writable
+            || !current.shared.writable
+            || current.shared.busy
+            || current.shared.campaign != reviewed.shared.campaign
+            || current.shared.user_id != reviewed.shared.user_id
+            || current.shared.role != reviewed.shared.role
+        {
+            return false;
+        }
+        self.actions
+            .send(Action::Materials(Box::new(Request {
+                account: reviewed.account_id.clone(),
+                campaign: reviewed.shared.campaign.clone(),
+                operation,
+            })))
+            .is_ok()
     }
 }
 
@@ -437,6 +467,34 @@ impl SharedMaterials {
             })
     }
 
+    /// Authoritative baseline for a GM's server draft. An unpublished
+    /// Notebook copy always starts empty. Other roles can never replace
+    /// blocks based on a filtered view of the document.
+    pub fn secret_baseline(
+        &self,
+        item: &SharedMaterial,
+    ) -> Option<&[material_protocol::SecretBlock]> {
+        if !self.writable || self.role != "gm" || !matches!(item.kind.as_str(), "note" | "handout")
+        {
+            return None;
+        }
+        if item.version == 0 {
+            return Some(&[]);
+        }
+        if !self.can_update(&item.id, item.version) {
+            return None;
+        }
+        self.items
+            .iter()
+            .find(|i| {
+                i.id == item.id
+                    && i.kind == item.kind
+                    && i.version == item.version
+                    && i.author == self.user_id
+            })
+            .map(|i| i.secrets.as_slice())
+    }
+
     pub(super) fn revision(&self, item: &SharedMaterial) -> io::Result<Value> {
         if !self.can_update(&item.id, item.version) {
             return Err(invalid());
@@ -453,8 +511,8 @@ impl SharedMaterials {
             body["line"] = json!(original.line);
             body["source_version"] = json!(original.source_version);
         }
-        // Omit tags, relations, secrets and attachments to preserve the
-        // authoritative values even if a field was filtered in the reader.
+        // Omit tags and relations. Secrets and attachments are included
+        // only on explicit replacement, never from a filtered snapshot.
         Ok(body)
     }
 
@@ -484,6 +542,29 @@ impl SharedMaterials {
         // Construct a fresh document, never serialise the selected material.
         let mut body = json!({"base":0,"kind":item.kind,"title":item.title,"text":item.text,
             "visibility":item.visibility,"recipients":item.recipients});
+        if item.replace_secrets {
+            self.secret_baseline(item).ok_or_else(invalid)?;
+            let mut ids = std::collections::HashSet::new();
+            if item.secrets.len() > 32
+                || item.secrets.iter().any(|v| {
+                    v.id.is_nil()
+                        || !ids.insert(v.id)
+                        || v.text.trim().is_empty()
+                        || v.text.len() > 16_384
+                        || v.text.contains('\0')
+                })
+            {
+                return Err(invalid());
+            }
+            // Visibility is always decided separately by the server. It
+            // preserves unchanged reveals and hides new or changed blocks.
+            body["secrets"] = Value::Array(
+                item.secrets
+                    .iter()
+                    .map(|v| json!({"id":v.id,"text":v.text}))
+                    .collect(),
+            );
+        }
         if item.replace_images {
             let original = self
                 .items

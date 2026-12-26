@@ -8,6 +8,7 @@ pub(super) enum Input {
     ServerTitle,
     ServerBody,
     ServerCover,
+    Secret(secrets::Edit),
     Illustration,
     Description(String),
     Placement(String),
@@ -213,6 +214,9 @@ impl Reader {
                 .update
                 .as_ref()
                 .is_some_and(|v| native::edit(token, tr("Title"), &v.title, false)),
+            Input::Secret(key) => self
+                .secret_value(key)
+                .is_some_and(|body| native::edit(token, tr("Secret block"), body, true)),
             Input::ServerBody => k
                 .update
                 .as_ref()
@@ -276,6 +280,7 @@ impl Reader {
                 k.source_query = clean.into();
                 k.source_offset = 0;
             }
+            Input::Secret(key) => self.stage_secret(&key, Some(value)),
             Input::ServerTitle | Input::ServerBody => {
                 if let Some(item) = &mut k.update
                     && k.sharing

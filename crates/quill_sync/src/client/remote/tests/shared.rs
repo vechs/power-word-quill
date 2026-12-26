@@ -473,7 +473,15 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     item.replace_images = true;
     item.visibility = "private".into();
     assert!(other.shared.revision(&item).is_err());
-    client.update_material(item.clone());
+    let mut stale = client.state().as_ref().clone();
+    stale.account_id = "different".into();
+    assert!(!client.update_material(&stale, item.clone()));
+    stale.account_id = client.state().account_id.clone();
+    Arc::make_mut(&mut stale.shared).campaign = W.into();
+    assert!(!client.update_material(&stale, item.clone()));
+    assert!(!client.share_material(&client.state(), item.clone()));
+    assert!(rx.try_recv().is_err());
+    assert!(client.update_material(&client.state(), item.clone()));
     run(&mut server);
     assert_eq!(client.state().shared.items[0].title, "Daybreak");
     assert!(client.state().shared.revision(&item).is_err());
@@ -585,5 +593,73 @@ fn illustrated_publications_validate_names_count_and_explicit_uploads() {
             ..Default::default()
         });
     }
+    assert!(shared.publication(&item).is_err());
+}
+
+#[test]
+fn secret_sets_are_omitted_unless_the_gm_author_explicitly_changes_them() {
+    let mut item = SharedMaterial {
+        id: DOC.into(),
+        version: 4,
+        author: USER.into(),
+        title: "Signal".into(),
+        text: "Public".into(),
+        kind: "handout".into(),
+        visibility: "campaign".into(),
+        secrets: vec![crate::material_protocol::SecretBlock {
+            text: "Tower".into(),
+            id: Uuid::new_v4(),
+            revealed: true,
+        }],
+        ..Default::default()
+    };
+    let mut shared = SharedMaterials {
+        user_id: USER.into(),
+        role: "gm".into(),
+        writable: true,
+        items: vec![item.clone()],
+        ..Default::default()
+    };
+    assert!(
+        shared
+            .revision(&item)
+            .expect("untouched")
+            .get("secrets")
+            .is_none()
+    );
+    item.replace_secrets = true;
+    item.secrets[0].text = "Beacon".into();
+    let change = shared.revision(&item).expect("GM edit");
+    assert_eq!(
+        change["secrets"],
+        json!([{"text":"Beacon","id":item.secrets[0].id}])
+    );
+    assert_eq!(change["base"], 4);
+    assert_eq!(change["text"], "Public");
+    shared.role = "owner".into();
+    assert!(shared.revision(&item).is_err());
+    shared.role = "gm".into();
+    shared.items[0].version = 5;
+    assert!(shared.revision(&item).is_err());
+    shared.items[0].version = 4;
+    shared.items[0].author = PARENT.into();
+    assert!(shared.revision(&item).is_err());
+    shared.items[0].author = USER.into();
+    item.secrets.clear();
+    assert_eq!(shared.revision(&item).expect("clear")["secrets"], json!([]));
+    item.version = 0;
+    item.secrets.push(crate::material_protocol::SecretBlock {
+        id: Uuid::new_v4(),
+        text: "Hidden".into(),
+        revealed: true,
+    });
+    let new = shared.publication(&item).expect("new");
+    assert!(new["secrets"][0].get("revealed").is_none());
+    item.secrets.push(item.secrets[0].clone());
+    assert!(shared.publication(&item).is_err());
+    item.secrets.pop();
+    item.secrets[0].text = " ".into();
+    assert!(shared.publication(&item).is_err());
+    item.secrets[0].text = "海".repeat(5500);
     assert!(shared.publication(&item).is_err());
 }

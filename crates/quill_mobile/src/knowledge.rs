@@ -12,6 +12,7 @@ mod journal;
 mod mentions;
 mod pages;
 mod peer;
+mod secrets;
 mod transfer;
 mod world;
 use edit::Input;
@@ -323,9 +324,10 @@ impl Reader {
             // Hide the draft until the same version and author are verified again.
             let suspended = self.state.status == Status::Offline && k.update.is_some();
             if !suspended
-                && k.update
-                    .as_ref()
-                    .is_some_and(|item| item.version > 0 && !s.can_update(&item.id, item.version))
+                && k.update.as_ref().is_some_and(|item| {
+                    (item.version > 0 && !s.can_update(&item.id, item.version))
+                        || (item.replace_secrets && s.secret_baseline(item).is_none())
+                })
             {
                 k.update = None;
                 k.input = None;

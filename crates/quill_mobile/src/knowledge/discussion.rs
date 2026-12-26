@@ -763,6 +763,9 @@ impl Reader {
             }
         }
         if let Some(item) = &k.update {
+            if let Some(blocks) = self.secret_editor(item, cx) {
+                panel = panel.child(blocks);
+            }
             panel = panel.child(self.edit_illustrations(item, cx));
             if !illustrations::described(&item.images) {
                 return panel
@@ -852,6 +855,16 @@ impl Reader {
                     && r.knowledge.selected.as_ref() == Some(&id)
                     && let Some(c) = &r.client
                 {
+                    if item.replace_secrets
+                        && (r.state.shared.secret_baseline(&item).is_none()
+                            || r.knowledge.update.is_none())
+                        || r.knowledge.update.as_ref().is_some_and(|current| {
+                            current.replace_secrets != item.replace_secrets
+                                || current.secrets != item.secrets
+                        })
+                    {
+                        return;
+                    }
                     if item.version > 0 {
                         if !r.state.shared.can_update(&item.id, item.version)
                             || r.knowledge.update.is_none()
@@ -865,11 +878,16 @@ impl Reader {
                             return;
                         }
                         r.knowledge.confirming_audience = false;
-                        c.update_material(item.clone());
+                        if !c.update_material(&r.state, item.clone()) {
+                            r.knowledge.notice =
+                                tr("This entry changed. Review the current version.").into();
+                        }
                         // Retain the draft on failure while this exact revision remains authorised.
                         return;
-                    } else {
-                        c.share_material(item.clone());
+                    } else if !c.share_material(&r.state, item.clone()) {
+                        r.knowledge.notice =
+                            tr("This entry changed. Review the current version.").into();
+                        return;
                     }
                     r.knowledge.sharing = false;
                     r.knowledge.update = None;
@@ -883,7 +901,7 @@ impl Reader {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -927,7 +945,7 @@ mod tests {
         assert!(audience_changed(&original, &draft));
     }
 
-    fn editing_note() -> (Reader, String) {
+    pub(in crate::knowledge) fn editing_note() -> (Reader, String) {
         let id = Uuid::new_v4().to_string();
         let user = Uuid::new_v4().to_string();
         let recipient = Uuid::new_v4().to_string();
