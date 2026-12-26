@@ -83,6 +83,12 @@ Pins follow the image when the window changes size. Replacing or removing the co
 
 Select a map title in the trail above the entry to retrace your steps. PWQ keeps up to 16 stops in memory. Choosing an earlier map again shortens the trail. If you opened an entry directly, **Pinned on** lists maps that point to it.
 
+### Read a busy map
+
+Use **Layers** above the map to hide or show collections of pins. Choose a tag to isolate matching targets within the visible collections. For instance, turn off **Characters** and select **#dock** to find tagged locations and quests. Tags come from the pinned entries. The count shows visible pins over total pins. **Reset** restores all pins. These controls also filter the numbered key under the map without renumbering it.
+
+**Pin labels** adds titles to the image. Select **2×** or **3×** and scroll the enlarged map to see details. Choose **1×** to fit the image again. PWQ remembers these view choices in memory for up to 16 maps per campaign. Editing always shows the full map with all linked targets.
+
 ### Compare accounts
 
 In **Journal → Evidence**, expand a comparison to see two private accounts, their review statuses and their sources side by side. PWQ finds titles or aliases that match in the same collection, including across sessions. **Possible duplicate** indicates matching text and private fields. **Different details** means a field such as Owner has different values. Both accounts could be true at different times.

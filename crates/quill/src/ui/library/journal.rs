@@ -6,6 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Journal {
     pub(super) trail: map::Trail,
+    pub(super) maps: map::Views,
     pub(super) sources: bool,
     pub(super) history: Option<(Uuid, usize)>,
     pub(super) pair: Option<(Uuid, Uuid)>,

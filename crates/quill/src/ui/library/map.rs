@@ -1,7 +1,9 @@
 //! Numbered hotspots are private annotations on a journal cover. A pin only
 //! points at a linked private record and never contains a URL or a file path.
+mod layers;
 use super::*;
 use gpui::{Bounds, Pixels, Point, relative};
+pub(super) use layers::Views;
 use serde::{Deserialize, Serialize};
 use view::{row, stack};
 
@@ -199,6 +201,16 @@ impl Desktop {
         let ratio = ratio(&image)?;
         let editing = editor.is_some();
         let id = item.id;
+        let defaults = layers::View::default();
+        let view = self
+            .materials
+            .journal
+            .maps
+            .get(id)
+            .filter(|_| !editing)
+            .unwrap_or(&defaults);
+        let zoom = f32::from(view.zoom.max(1));
+        let mut legend = layers::Legend::default();
         let selected = editor
             .and_then(|e| e.pin_target)
             .filter(|target| item.links.contains(target));
@@ -207,9 +219,9 @@ impl Desktop {
         let mut map = div()
             .id("journal-map")
             .relative()
-            .w_full()
+            .w(relative(zoom))
             .aspect_ratio(ratio)
-            .max_w(px(470. * ratio))
+            .max_w(px(470. * ratio * zoom))
             .flex_none()
             .my_3()
             .self_center()
@@ -252,6 +264,9 @@ impl Desktop {
                 continue;
             }
             count = i + 1;
+            if !editing && !legend.add(link, view) {
+                continue;
+            }
             let title = link.title.clone();
             let choose = || {
                 cx.listener(move |app, _: &ClickEvent, _, cx| {
@@ -277,7 +292,16 @@ impl Desktop {
                         .top(relative(y))
                         .mt(px(-12.))
                         .ml(px(-12.))
-                        .size(px(24.))
+                        .h(px(24.))
+                        .when(!view.labels, |v| v.w(px(24.)))
+                        .when(view.labels, |v| {
+                            v.min_w(px(24.)).max_w(px(140.)).when(x > 0.5, |v| {
+                                v.ml(px(0.))
+                                    .left(gpui::auto())
+                                    .right(relative(1. - x))
+                                    .mr(px(-12.))
+                            })
+                        })
                         .p_0()
                         .rounded_full()
                         .flex()
@@ -295,6 +319,11 @@ impl Desktop {
                         .font_weight(gpui::FontWeight::BOLD)
                         .aria_label(format!("{count} · {title}"))
                         .child(count.to_string())
+                        .when(view.labels, |v| {
+                            v.px_2()
+                                .gap_1()
+                                .child(div().min_w_0().truncate().child(title.clone()))
+                        })
                         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(tip.clone())).into())
                         .on_click(choose()),
                 );
@@ -316,7 +345,24 @@ impl Desktop {
         if count == 0 && !editing {
             return None;
         }
-        let mut pane = stack().gap_1().child(map);
+        let mut pane = stack().gap_1();
+        if !editing {
+            pane = pane.child(legend.controls(id, view, cx));
+        }
+        pane = if zoom > 1. {
+            pane.child(
+                div()
+                    .id(SharedString::from(format!("atlas-zoom-{id}")))
+                    .overflow_scroll()
+                    .min_w_0()
+                    .w_full()
+                    .max_h(px(498.))
+                    .px_3()
+                    .child(map),
+            )
+        } else {
+            pane.child(map)
+        };
         if editing {
             pane = pane.child(
                 label(if count == 0 {

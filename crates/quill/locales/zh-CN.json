@@ -1776,6 +1776,7 @@
   "Atlas": "地图集",
   "Pinned on": "已标记于",
   "No matching maps.": "没有匹配的地图。",
+  "Pin labels": "图钉标签",
   "Private details": "私密详情",
   "Aliases (comma-separated)": "别名（以英文逗号分隔）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "每行一个字段，例如“所有者：米拉”或“奖励：30 金币”。",

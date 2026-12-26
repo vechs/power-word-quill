@@ -1776,6 +1776,7 @@
   "Atlas": "地図帳",
   "Pinned on": "ピンのある地図",
   "No matching maps.": "一致する地図がありません。",
+  "Pin labels": "ピンのラベル",
   "Private details": "非公開の詳細",
   "Aliases (comma-separated)": "別名（半角コンマ区切り）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "1 行に 1 項目を入力します。例：所有者：ミラ、報酬：金貨30枚。",
