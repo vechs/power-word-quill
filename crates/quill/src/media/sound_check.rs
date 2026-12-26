@@ -1,7 +1,31 @@
 //! A bounded microphone sample goes straight to memory, never through the recorder.
 use super::*;
 use std::io::Write;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, AtomicUsize};
+
+#[derive(Default)]
+pub(crate) struct Progress {
+    stopped: AtomicBool,
+    frames: AtomicUsize,
+}
+
+impl Progress {
+    pub(crate) fn cancel(&self) {
+        self.stopped.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn cancelled(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
+    pub(super) fn received(&self, frames: usize) {
+        self.frames.store(frames, Ordering::Release);
+    }
+
+    pub(crate) fn seconds(&self) -> f32 {
+        self.frames.load(Ordering::Acquire) as f32 * CHUNK as f32 / RATE as f32
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Meters {
@@ -127,20 +151,25 @@ impl Sample {
 
 pub(crate) fn test_microphone(
     target: Option<&str>,
-    cancel: &AtomicBool,
+    progress: &Progress,
     meters: &Meters,
 ) -> Option<Sample> {
-    if cancel.load(Ordering::Acquire) {
+    if progress.cancelled() {
         return None;
     }
     let (tx, rx) = mpsc::channel();
     let _input = AudioInput::open(Source::Microphone, target, tx, None).ok()?;
-    collect(&rx, cancel, meters, Instant::now() + Duration::from_secs(8))
+    collect(
+        &rx,
+        progress,
+        meters,
+        Instant::now() + Duration::from_secs(8),
+    )
 }
 
 fn collect(
     rx: &mpsc::Receiver<Block>,
-    cancel: &AtomicBool,
+    progress: &Progress,
     meters: &Meters,
     deadline: Instant,
 ) -> Option<Sample> {
@@ -148,12 +177,13 @@ fn collect(
     let mut pcm = Vec::with_capacity(BYTES);
     let mut peak = 0_f32;
     while pcm.len() < BYTES {
-        if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
+        if progress.cancelled() || Instant::now() >= deadline {
             return None;
         }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(block) => {
                 peak = peak.max(meters.update(true, &block.samples));
+                progress.received(pcm.len() / (2 * CHUNK) + 1);
                 for sample in block.samples {
                     pcm.extend_from_slice(
                         &((sample * i16::MAX as f32).round() as i16).to_le_bytes(),
@@ -261,7 +291,7 @@ mod tests {
     #[test]
     fn disposable_pcm_stops_at_three_seconds_and_rejects_incomplete_tests() {
         let (tx, rx) = mpsc::channel();
-        let cancel = AtomicBool::new(false);
+        let progress = Progress::default();
         let meters = Meters::default();
         let deadline = Instant::now() + Duration::from_secs(5);
         for i in 0..151 {
@@ -274,16 +304,18 @@ mod tests {
             .expect("test receiver");
         }
         drop(tx);
-        assert!(collect(&rx, &cancel, &meters, Instant::now()).is_none());
-        let test = collect(&rx, &cancel, &meters, deadline).expect("three second sample");
+        assert!(collect(&rx, &progress, &meters, Instant::now()).is_none());
+        let test = collect(&rx, &progress, &meters, deadline).expect("three second sample");
         assert_eq!(test.peak, 0.5);
         assert_eq!(test.pcm.len(), 96_000);
         assert_eq!(test.pcm[..2], (-16384_i16).to_le_bytes());
-        cancel.store(true, Ordering::Release);
-        assert!(collect(&rx, &cancel, &meters, deadline).is_none());
+        assert_eq!(progress.seconds(), 3.);
+        progress.cancel();
+        assert!(collect(&rx, &progress, &meters, deadline).is_none());
         assert_eq!(meters.read(), [Some(0.5), None]);
-        cancel.store(false, Ordering::Release);
-        assert!(collect(&rx, &cancel, &meters, deadline).is_none());
+        let progress = Progress::default();
+        assert!(collect(&rx, &progress, &meters, deadline).is_none());
+        assert_eq!(progress.seconds(), 0.02);
     }
 
     #[cfg(unix)]

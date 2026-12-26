@@ -1,29 +1,9 @@
 //! Bounded, disposable table checks. Only measurements cross the worker boundary.
+pub(crate) use super::sound_check::Progress;
 use super::*;
 use quill_core::spatial::{CalibrationReport, DirectionCheck};
-use std::sync::atomic::AtomicUsize;
 
 const FRAMES: usize = 150;
-
-#[derive(Default)]
-pub(crate) struct Progress {
-    stopped: AtomicBool,
-    frames: AtomicUsize,
-}
-
-impl Progress {
-    pub(crate) fn cancel(&self) {
-        self.stopped.store(true, Ordering::Release);
-    }
-
-    pub(crate) fn cancelled(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn seconds(&self) -> f32 {
-        self.frames.load(Ordering::Acquire) as f32 * CHUNK as f32 / RATE as f32
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
@@ -87,7 +67,7 @@ fn collect(
         match recv.recv_timeout(Duration::from_millis(80)) {
             Ok(block) => {
                 frames.push(*block.raw.ok_or(Failure::Interrupted)?);
-                progress.frames.store(frames.len(), Ordering::Release);
+                progress.received(frames.len());
             }
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Failure::Interrupted),

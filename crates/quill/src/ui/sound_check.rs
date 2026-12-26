@@ -2,8 +2,7 @@
 //! During a session this panel reads the recorder's meters only.
 mod comparison;
 use super::*;
-use crate::media::sound_check::{self as audio, Audition, Meters};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::media::sound_check::{self as audio, Audition, Meters, Progress};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Playback {
@@ -29,7 +28,7 @@ pub(super) struct Panel {
     meters: Arc<Meters>,
     levels: [Option<f32>; 2],
     rings: Option<(String, bool)>,
-    testing: Option<Arc<AtomicBool>>,
+    testing: Option<Arc<Progress>>,
     sample: Option<Audition>,
     playing: Playback,
     comparison: Option<comparison::Trial>,
@@ -37,11 +36,31 @@ pub(super) struct Panel {
     player: Option<media::Player>,
 }
 
+impl Panel {
+    fn discard_sample(&mut self) {
+        if let Some(test) = self.testing.take() {
+            test.cancel();
+        }
+        self.player = None;
+        self.sample = None;
+        self.comparison = None;
+        self.levels = [None; 2];
+    }
+
+    fn finish_test(&mut self, test: &Arc<Progress>, active: Option<Uuid>, recording: bool) -> bool {
+        self.testing
+            .take_if(|pending| Arc::ptr_eq(pending, test))
+            .is_some()
+            && !test.cancelled()
+            && self.campaign == active
+            && self.recording.is_none()
+            && !recording
+    }
+}
+
 impl Drop for Panel {
     fn drop(&mut self) {
-        if let Some(cancel) = &self.testing {
-            cancel.store(true, Ordering::Release);
-        }
+        self.discard_sample();
     }
 }
 
@@ -124,7 +143,9 @@ impl Desktop {
                             return false;
                         };
                         if p.campaign != v.active || p.recording != v.live.as_ref().map(|l| l.id) {
-                            // The silent preview can auto-select another campaign.
+                            // The silent preview can auto-select another campaign even
+                            // while the keyboard guide temporarily covers this panel.
+                            p.discard_sample();
                             if matches!(v.dialog, Some(Dialog::SoundCheck(_))) {
                                 v.show_sound_check(cx);
                                 return false;
@@ -150,7 +171,7 @@ impl Desktop {
                                 }
                             }
                         }
-                        if changed {
+                        if changed || p.testing.is_some() {
                             cx.notify();
                         }
                         true
@@ -179,30 +200,32 @@ impl Desktop {
         let Some(Dialog::SoundCheck(p)) = &mut self.dialog else {
             return;
         };
-        if p.testing.is_some() || p.recording.is_some() {
+        if p.testing.is_some() || p.recording.is_some() || p.campaign != self.active {
             return;
         }
         let id = p.id;
-        let cancel = Arc::new(AtomicBool::new(false));
-        p.testing = Some(Arc::clone(&cancel));
-        p.sample = None;
-        p.comparison = None;
-        p.player = None;
+        p.discard_sample();
+        let test = Arc::new(Progress::default());
+        let worker = Arc::clone(&test);
+        p.testing = Some(Arc::clone(&test));
 
         let meters = Arc::clone(&p.meters);
         self.pause_playback();
         self.error = None;
         let job = self.runtime.spawn_blocking(move || {
-            audio::test_microphone(device.as_deref(), &cancel, &meters).map(|s| s.audition(filters))
+            audio::test_microphone(device.as_deref(), &worker, &meters)
+                .filter(|_| !worker.cancelled())
+                .map(|s| s.audition(filters))
         });
         cx.spawn(async move |this, cx| {
             let sample = job.await.ok().flatten();
             let _ = this.update(cx, |v, cx| {
                 if let Some(p) = panel(&mut v.dialog, id) {
-                    p.testing = None;
-                    p.sample = sample;
-                    if p.sample.is_none() {
-                        v.error = Some(tr("Microphone did not start. Check microphone access and the selected input.").into());
+                    if p.finish_test(&test, v.active, v.live.is_some()) {
+                        p.sample = sample;
+                        if p.sample.is_none() {
+                            v.error = Some(tr("Microphone did not start. Check microphone access and the selected input.").into());
+                        }
                     }
                     cx.notify();
                 }
@@ -304,7 +327,22 @@ impl Desktop {
             .items_center()
             .flex_wrap()
             .gap_2()
-            .when(p.testing.is_some(), |d| d.child(label(tr("Speak now…"))))
+            .when_some(p.testing.as_ref(), |d, test| {
+                let progress = Arc::clone(test);
+                let message = if test.cancelled() {
+                    tr("Stopping…").to_owned()
+                } else {
+                    format!("{} · {:.1}/3 s", tr("Speak now…"), test.seconds())
+                };
+                d.child(label(message)).when(!test.cancelled(), |d| {
+                    d.child(button("cancel-sample", tr("Cancel")).on_click(cx.listener(
+                        move |_, _, _, cx| {
+                            progress.cancel();
+                            cx.notify();
+                        },
+                    )))
+                })
+            })
             .when(allowed && p.testing.is_none(), |d| {
                 d.child(
                     button("sample-mic", tr("Test microphone · 3 s"))
@@ -576,8 +614,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_result_is_bound_to_one_live_request_campaign_and_idle_panel() {
+        let mut panel = Panel::default();
+        let campaign = Some(Uuid::new_v4());
+        panel.campaign = campaign;
+        let start = |p: &mut Panel| {
+            let test = Arc::new(Progress::default());
+            p.testing = Some(Arc::clone(&test));
+            test
+        };
+        let cancelled = start(&mut panel);
+        cancelled.cancel();
+        assert!(!panel.finish_test(&cancelled, campaign, false));
+        assert!(panel.testing.is_none());
+        let stale = start(&mut panel);
+        panel.discard_sample();
+        assert!(stale.cancelled());
+        let current = start(&mut panel);
+        assert!(!panel.finish_test(&stale, campaign, false));
+        assert!(panel.finish_test(&current, campaign, false));
+        assert!(!panel.finish_test(&current, campaign, false));
+        let changed = start(&mut panel);
+        assert!(!panel.finish_test(&changed, None, false));
+        let recording = start(&mut panel);
+        assert!(!panel.finish_test(&recording, campaign, true));
+    }
+
+    #[test]
     fn closing_cancels_sample_and_reopen_rejects_previous_result() {
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(Progress::default());
         let mut old = Panel::default();
         old.id = Uuid::new_v4();
         old.testing = Some(Arc::clone(&cancel));
@@ -585,7 +650,7 @@ mod tests {
         let mut dialog = Some(Dialog::SoundCheck(Box::new(old)));
         assert!(panel(&mut dialog, id).is_some());
         dialog = Some(Dialog::SoundCheck(Box::default()));
-        assert!(cancel.load(Ordering::Acquire));
+        assert!(cancel.cancelled());
         assert!(panel(&mut dialog, id).is_none());
     }
 
