@@ -1,8 +1,10 @@
 //! Local bindings for reviewed roster labels. Provider IDs never enter the feed.
-use crate::i18n::tr;
+use crate::{i18n::tr, store::Settings};
+use quill_core::campaigns::Campaign;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
+    path::PathBuf,
 };
 pub(crate) type Bindings = BTreeMap<String, Vec<String>>;
 
@@ -58,6 +60,99 @@ pub(crate) fn validate(members: &[String], bindings: &Bindings) -> io::Result<()
     Ok(())
 }
 
+/// Existing bindings are editable only from the campaign editor. An import may
+/// add an unclaimed account to a member who has no Discord account yet.
+pub(crate) fn unbound(
+    campaign: &Campaign,
+    settings: &Settings,
+    speaker: &str,
+    display: &str,
+    id: &str,
+) -> bool {
+    let members = &campaign.channel_members;
+    let account = format!("discord:{id}");
+    if !discord_id(id)
+        || display.trim().is_empty()
+        || key(display).starts_with("discord:")
+        || !members.iter().any(|n| n == speaker)
+        || members.iter().any(|n| key(n) == account)
+        || settings.ignored.iter().any(|s| {
+            [speaker, display, &account]
+                .iter()
+                .any(|n| key(n) == key(s))
+        })
+    {
+        return false;
+    }
+    let empty = Bindings::new();
+    let bindings = settings
+        .speaker_bindings
+        .get(&campaign.id)
+        .unwrap_or(&empty);
+    !bindings.get(speaker).is_some_and(|names| {
+        names.len() >= 24 || names.iter().any(|name| key(name).starts_with("discord:"))
+    }) && !bindings.values().flatten().any(|name| key(name) == account)
+        && resolve(members, bindings, None, display).is_none_or(|owner| owner == speaker)
+}
+
+/// Do not carry the worker's audio overrides or a stale settings snapshot back
+/// into preferences after an import.
+pub(crate) struct Reviewed {
+    root: PathBuf,
+    campaign: Campaign,
+    ignored: Vec<String>,
+    before: Option<Bindings>,
+    after: Bindings,
+}
+
+impl Reviewed {
+    pub(crate) fn prepare(
+        campaign: &Campaign,
+        settings: &Settings,
+        additions: Vec<(String, String)>,
+    ) -> io::Result<Option<Self>> {
+        if additions.is_empty() {
+            return Ok(None);
+        }
+        let before = settings.speaker_bindings.get(&campaign.id).cloned();
+        let mut after = before.clone().unwrap_or_default();
+        for (speaker, id) in additions {
+            let aliases = after.entry(speaker).or_default();
+            if aliases.iter().any(|a| key(a).starts_with("discord:")) {
+                return Err(io::Error::other(tr(
+                    "Use unique aliases and a numeric Discord user ID.",
+                )));
+            }
+            aliases.push(format!("discord:{id}"));
+        }
+        validate(&campaign.channel_members, &after)?;
+        Ok(Some(Self {
+            root: settings.root.clone(),
+            campaign: campaign.clone(),
+            ignored: settings.ignored.clone(),
+            before,
+            after,
+        }))
+    }
+
+    pub(crate) fn updated(
+        self,
+        current: Option<&Campaign>,
+        settings: &Settings,
+    ) -> Option<Settings> {
+        if current != Some(&self.campaign)
+            || self.root != settings.root
+            || self.ignored != settings.ignored
+            || self.before.as_ref() != settings.speaker_bindings.get(&self.campaign.id)
+        {
+            return None;
+        }
+        let mut next = settings.clone();
+        next.speaker_bindings.insert(self.campaign.id, self.after);
+        Some(next)
+    }
+}
+
 /// For an explicitly selected roster only. Do not guess across aliases.
 pub(crate) fn resolve<'a>(
     members: &'a [String],
@@ -67,7 +162,7 @@ pub(crate) fn resolve<'a>(
 ) -> Option<&'a str> {
     let lookup = |needle: &str| {
         let mut found = members.iter().filter(|member| {
-            key(member) == needle
+            (!needle.starts_with("discord:") && key(member) == needle)
                 || bindings
                     .get(*member)
                     .is_some_and(|v| v.iter().any(|s| key(s) == needle))
@@ -102,6 +197,75 @@ pub(crate) fn resolve<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn account_choices_are_local_additive_and_require_the_current_campaign() -> io::Result<()> {
+        let campaign = Campaign {
+            id: uuid::Uuid::new_v4(),
+            name: "Bay".into(),
+            server_name: "Table".into(),
+            channel_members: vec!["Robin".into(), "Fern".into()],
+            gm: None,
+            default_actors: Default::default(),
+        };
+        let id = "123456789012345678";
+        let mut settings = Settings::default();
+        settings
+            .speaker_bindings
+            .insert(campaign.id, [("Robin".into(), vec!["Pine".into()])].into());
+        assert!(unbound(&campaign, &settings, "Robin", "Pine", id));
+        assert!(!unbound(&campaign, &settings, "Fern", "Pine", id));
+        assert!(!unbound(&campaign, &settings, "Visitor", "Pine", id));
+        assert!(!unbound(
+            &campaign,
+            &settings,
+            "Robin",
+            "Pine",
+            "0123456789123456"
+        ));
+        assert!(Reviewed::prepare(&campaign, &settings, Vec::new())?.is_none());
+        assert!(
+            Reviewed::prepare(
+                &campaign,
+                &settings,
+                vec![("Robin".into(), id.into()), ("Fern".into(), id.into())]
+            )
+            .is_err()
+        );
+        let pending = || {
+            Reviewed::prepare(&campaign, &settings, vec![("Robin".into(), id.into())])
+                .expect("valid assignment")
+                .expect("checked box")
+        };
+        let mut next = settings.clone();
+        next.light_mode = !settings.light_mode;
+        let saved = pending()
+            .updated(Some(&campaign), &next)
+            .expect("same roster");
+        assert_eq!(saved.light_mode, next.light_mode);
+        assert_eq!(
+            saved.speaker_bindings[&campaign.id]["Robin"],
+            ["Pine", "discord:123456789012345678"]
+        );
+        assert_eq!(settings.speaker_bindings[&campaign.id]["Robin"], ["Pine"]);
+        assert!(!unbound(&campaign, &saved, "Fern", "Other", id));
+        assert!(!unbound(
+            &campaign,
+            &saved,
+            "Robin",
+            "Other",
+            "123456789012345679"
+        ));
+        assert!(pending().updated(Some(&campaign), &saved).is_none());
+        assert!(pending().updated(None, &settings).is_none());
+        let mut renamed = campaign.clone();
+        renamed.channel_members.clear();
+        assert!(pending().updated(Some(&renamed), &settings).is_none());
+        next.ignored.push("PINE".into());
+        assert!(!unbound(&campaign, &next, "Robin", "Pine", id));
+        assert!(pending().updated(Some(&campaign), &next).is_none());
+        Ok(())
+    }
+
     #[test]
     fn id_precedes_alias_and_unknown_accounts_cannot_impersonate_known_users() -> io::Result<()> {
         let members = vec!["Robin".into(), "Fern".into()];

@@ -38,6 +38,20 @@ impl Hint {
             .map(|time| time.with_timezone(&chrono::Local))
     }
 
+    pub(crate) fn binding<'a>(
+        &'a self,
+        assignment: &Assignment,
+        campaign: &Campaign,
+        settings: &Settings,
+    ) -> Option<&'a str> {
+        let Assignment::Speaker(speaker) = assignment else {
+            return None;
+        };
+        let id = self.id.as_deref()?;
+        (self.suggest && crate::identity::unbound(campaign, settings, speaker, &self.display, id))
+            .then_some(id)
+    }
+
     pub(crate) fn suggestion<'a>(
         &self,
         campaign: &'a Campaign,
@@ -236,6 +250,13 @@ pub(crate) fn inspect(path: &Path) -> StorageResult<Vec<Track>> {
             .start_time
             .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok()),
     });
+    let mut accounts = BTreeSet::new();
+    let mut ambiguous = BTreeSet::new();
+    for id in info.tracks.values().filter_map(|u| u.id.as_ref()) {
+        if !accounts.insert(id.clone()) {
+            ambiguous.insert(id.clone());
+        }
+    }
     let mut tracks = Vec::new();
     for (number, (index, ext, size)) in audio {
         let path = source.files.path().join(format!("{number}.{ext}"));
@@ -264,7 +285,10 @@ pub(crate) fn inspect(path: &Path) -> StorageResult<Vec<Track>> {
         let suggest = !user.bot
             && !user.unknown
             && display == user.username
-            && user.id.as_deref().is_none_or(crate::identity::discord_id);
+            && user
+                .id
+                .as_deref()
+                .is_none_or(|id| crate::identity::discord_id(id) && !ambiguous.contains(id));
         let id = user.id.filter(|id| crate::identity::discord_id(id));
         track.description = format!(
             "Craig · {number} · {display} · {} · {ext}",
@@ -360,11 +384,27 @@ binary"#;
             gm: None,
             default_actors: Default::default(),
         };
+        assert!(
+            first
+                .binding(&Assignment::Skip, &campaign, &settings)
+                .is_none()
+        );
+        assert!(
+            first
+                .binding(&Assignment::Guest("Visitor".into()), &campaign, &settings)
+                .is_none()
+        );
+        let assignment = Assignment::Speaker("Guide".into());
+        assert_eq!(
+            first.binding(&assignment, &campaign, &settings),
+            Some("123456789012345678")
+        );
         settings.speaker_bindings.insert(
             campaign.id,
             [("Guide".into(), vec!["discord:123456789012345678".into()])].into(),
         );
         assert_eq!(first.suggestion(&campaign, &settings), Some("Guide"));
+        assert!(first.binding(&assignment, &campaign, &settings).is_none());
         assert_eq!(
             tracks[1]
                 .craig
@@ -375,6 +415,20 @@ binary"#;
         );
         settings.ignored.push("Guide".into());
         assert_eq!(first.suggestion(&campaign, &settings), None);
+        settings.ignored.clear();
+        settings.speaker_bindings.clear();
+        let repeated = root.path().join("repeated.zip");
+        let header = br#"{"tracks":{"1":{"username":"Harbour","id":"123456789012345678"},"2":{"username":"Guide","id":"123456789012345678"}}}
+"#;
+        archive(
+            &repeated,
+            &[("01.wav", &audio), ("02.wav", &audio), ("raw.dat", header)],
+        )?;
+        for duplicate in inspect(&repeated)? {
+            let hint = duplicate.craig.expect("repeated account");
+            assert!(hint.binding(&assignment, &campaign, &settings).is_none());
+            assert!(hint.suggestion(&campaign, &settings).is_none());
+        }
         let staged = tracks[0].path.clone();
         assert!(staged.is_file());
         assert_eq!(fs::read(&staged)?, audio);

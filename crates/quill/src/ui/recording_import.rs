@@ -1,5 +1,6 @@
 //! Pick, audition and map local recordings before creating a historical session.
 use super::*;
+use crate::identity::Reviewed;
 use chrono::{Local, NaiveDateTime};
 use media::import::{self, Alignment, Assignment, Plan, Progress, Track};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,8 +18,23 @@ pub(super) enum Source {
 struct Row {
     track: Track,
     assignment: Assignment,
+    remember: bool,
     guest: Field,
     offset: Field,
+}
+
+impl Row {
+    fn assign(&mut self, next: Assignment) {
+        self.remember = false;
+        self.assignment = next;
+    }
+
+    fn account(&self, campaign: &Campaign, settings: &Settings) -> Option<&str> {
+        self.track
+            .craig
+            .as_ref()?
+            .binding(&self.assignment, campaign, settings)
+    }
 }
 
 pub(super) struct Draft {
@@ -84,6 +100,7 @@ impl Draft {
                 .map(|(i, track)| Row {
                     offset: field(track.offset_ms.to_string(), cx),
                     guest: field(track.guest_hint().unwrap_or_default(), cx),
+                    remember: false,
                     assignment: if i == 0 && matches!(source, Source::Files) {
                         Assignment::Mix
                     } else {
@@ -137,7 +154,11 @@ impl Draft {
         Ok(Alignment { start, lanes })
     }
 
-    fn plan(&self, settings: &Settings, cx: &Context<Desktop>) -> io::Result<Plan> {
+    fn plan(
+        &self,
+        settings: &Settings,
+        cx: &Context<Desktop>,
+    ) -> io::Result<(Plan, Option<Reviewed>)> {
         let plan = Plan {
             campaign: self.campaign.clone(),
             name: self.name.read(cx).as_str().trim().to_owned(),
@@ -168,7 +189,19 @@ impl Draft {
                 .collect::<io::Result<_>>()?,
         };
         plan.validate(settings)?;
-        Ok(plan)
+        let mut additions = Vec::new();
+        for row in self.rows.iter().filter(|r| r.remember) {
+            let id = row.account(&self.campaign, settings).ok_or_else(|| {
+                io::Error::other(tr(
+                    "The recording or campaign changed. Choose the files again.",
+                ))
+            })?;
+            additions.push((row.assignment.label().to_owned(), id.to_owned()));
+        }
+        Ok((
+            plan,
+            Reviewed::prepare(&self.campaign, settings, additions)?,
+        ))
     }
 }
 
@@ -314,7 +347,7 @@ impl Desktop {
                         .settings
                         .ignored
                         .iter()
-                        .any(|s| s.trim().eq_ignore_ascii_case(name))
+                        .any(|s| crate::identity::key(s) == crate::identity::key(name))
                 })
                 .cloned()
                 .map(Assignment::Speaker),
@@ -326,7 +359,7 @@ impl Desktop {
                     && draft.id == id
                     && draft.running.is_none()
                 {
-                    draft.rows[index].assignment = assignment;
+                    draft.rows[index].assign(assignment);
                     cx.notify();
                 }
             })
@@ -460,7 +493,7 @@ impl Desktop {
             return;
         }
         let settings = self.job_settings();
-        let plan = match draft.plan(&settings, cx) {
+        let (plan, reviewed) = match draft.plan(&settings, cx) {
             Ok(plan) => plan,
             Err(error) => {
                 self.error = Some(error.to_string());
@@ -498,6 +531,16 @@ impl Desktop {
                     matches!(v.import_dialog(),Some(Dialog::ImportRecording(draft)) if draft.id==id);
                 match result {
                     Ok(session) => {
+                        let saved = reviewed.is_none_or(|changes| {
+                            if visible
+                                && let Some(next) = changes.updated(v.current_campaign(), &v.settings)
+                                && next.save().is_ok()
+                            {
+                                v.settings.speaker_bindings = next.speaker_bindings;
+                                return true;
+                            }
+                            false
+                        });
                         if visible {
                             v.replace_import_dialog(None);
                         }
@@ -508,7 +551,11 @@ impl Desktop {
                             }
                             v.load_archive(cx);
                         }
-                        v.inform(tr("Recording imported into a new session."), cx);
+                        v.inform(if saved {
+                            tr("Recording imported into a new session.")
+                        } else {
+                            tr("Recording imported. Discord IDs were not saved. Check the aliases in Campaign Settings.")
+                        }, cx);
                     }
                     Err(error) if visible => {
                         if let Some(Dialog::ImportRecording(draft)) = v.import_dialog() {
@@ -686,8 +733,7 @@ impl Desktop {
                                             && draft.id == id
                                             && draft.running.is_none()
                                         {
-                                            draft.rows[i].assignment =
-                                                Assignment::Speaker(name.clone());
+                                            draft.rows[i].assign(Assignment::Speaker(name.clone()));
                                             cx.notify();
                                         }
                                     },
@@ -695,6 +741,30 @@ impl Desktop {
                             )
                         },
                     )
+                    .when_some(row.account(&draft.campaign, &self.settings), |el, account| {
+                        let id = draft.id;
+                        let title = tr("Remember Discord ID on this device");
+                        let speaker = row.assignment.label().to_owned();
+                        el.child(
+                            button(("remember-discord", i), title)
+                                .role(Role::CheckBox)
+                                .aria_toggled(row.remember.into())
+                                .aria_label(format!("{title} · {speaker} · {account}"))
+                                .when(row.remember, |b| b.bg(color(SELECTED)).child(glyph("check.svg", 14., ACCENT)))
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    if let Some(Dialog::ImportRecording(draft)) = &mut v.dialog
+                                        && draft.id == id
+                                        && draft.running.is_none()
+                                        && let Some(r) = draft.rows.get_mut(i)
+                                        && matches!(&r.assignment, Assignment::Speaker(n) if *n == speaker)
+                                        && r.account(&draft.campaign,&v.settings).is_some()
+                                    {
+                                        r.remember = !r.remember;
+                                        cx.notify();
+                                    }
+                                }))
+                        )
+                    })
                     .when(matches!(row.assignment, Assignment::Guest(_)), |el| {
                         el.child(div().w(px(154.)).child(input(
                             ("guest-name", i),

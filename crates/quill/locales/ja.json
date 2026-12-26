@@ -1727,6 +1727,8 @@
   "Collection": "コレクション",
   "Tags": "タグ",
   "Import recording": "録音を読み込む",
+  "Remember Discord ID on this device": "この端末で Discord ID を記憶",
+  "Recording imported. Discord IDs were not saved. Check the aliases in Campaign Settings.": "録音をインポートしました。Discord ID は保存されませんでした。キャンペーン設定で別名を確認してください。",
   "Transcribe speaker tracks…": "話者別トラックを文字起こし…",
   "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.": "選択した各トラックに別々の話者またはゲストを割り当ててください。新しいセッションには、ゴミ箱に移した発言も含め、選択したトラックの全音声が保存されます。元のセッションは変更されません。",
   "Import Craig ZIP…": "Craig ZIP を読み込む…",

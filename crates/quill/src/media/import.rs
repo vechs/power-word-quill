@@ -460,7 +460,7 @@ impl Plan {
                     } && !settings
                         .ignored
                         .iter()
-                        .any(|n| n.trim().eq_ignore_ascii_case(name))
+                        .any(|n| crate::identity::key(n) == crate::identity::key(name))
                         && names.insert(name.to_lowercase()) => {}
                 _ => return Err(invalid()),
             }

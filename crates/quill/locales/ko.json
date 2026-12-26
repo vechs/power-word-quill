@@ -1727,6 +1727,8 @@
   "Collection": "컬렉션",
   "Tags": "태그",
   "Import recording": "녹음 가져오기",
+  "Remember Discord ID on this device": "이 기기에 Discord ID 기억",
+  "Recording imported. Discord IDs were not saved. Check the aliases in Campaign Settings.": "녹음을 가져왔습니다. Discord ID가 저장되지 않았습니다. 캠페인 설정에서 별칭을 확인하세요.",
   "Transcribe speaker tracks…": "화자별 트랙 전사…",
   "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.": "선택한 각 트랙에 서로 다른 화자 또는 게스트를 지정하세요. 새 세션에는 휴지통으로 옮긴 발언까지 포함하여 선택한 트랙 전체가 저장됩니다. 원본은 그대로 유지됩니다.",
   "Import Craig ZIP…": "Craig ZIP 가져오기…",

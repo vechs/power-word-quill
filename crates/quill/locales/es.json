@@ -1727,6 +1727,8 @@
   "Collection": "Colección",
   "Tags": "Etiquetas",
   "Import recording": "Importar grabación",
+  "Remember Discord ID on this device": "Recordar el ID de Discord en este dispositivo",
+  "Recording imported. Discord IDs were not saved. Check the aliases in Campaign Settings.": "Grabación importada. No se guardaron los ID de Discord. Revisa los alias en los ajustes de campaña.",
   "Transcribe speaker tracks…": "Transcribir pistas de hablantes…",
   "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.": "Asigna un hablante o invitado diferente a cada pista incluida. La nueva sesión contendrá las pistas seleccionadas completas, incluso las intervenciones en la papelera. El original se conservará sin cambios.",
   "Import Craig ZIP…": "Importar ZIP de Craig…",

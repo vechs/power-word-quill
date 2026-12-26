@@ -1727,6 +1727,8 @@
   "Collection": "集合",
   "Tags": "标签",
   "Import recording": "导入录音",
+  "Remember Discord ID on this device": "在此设备上记住 Discord ID",
+  "Recording imported. Discord IDs were not saved. Check the aliases in Campaign Settings.": "录音已导入。Discord ID 未保存。请检查战役设置中的别名。",
   "Transcribe speaker tracks…": "转录说话人音轨…",
   "Assign a different speaker or guest to each included track. A new session will contain the full selected tracks, including binned speech. The original stays unchanged.": "为每条选中的音轨分配不同的说话人或访客。新会话将包含所选音轨的全部内容，包括已移至回收站的发言。原始会话保持不变。",
   "Import Craig ZIP…": "导入 Craig ZIP…",
