@@ -2135,5 +2135,9 @@
   "Leave review count": "Quitter le décompte",
   "Other reviewers": "Autres relecteurs",
   "Others see a count only.": "Seul le nombre est visible pour les autres.",
-  "Review count unavailable. You can continue editing.": "Décompte indisponible. Vous pouvez continuer la modification."
+  "Review count unavailable. You can continue editing.": "Décompte indisponible. Vous pouvez continuer la modification.",
+  "Compare together": "Comparer ensemble",
+  "Publish together": "Publier ensemble",
+  "Select two suggestions to compare together.": "Sélectionnez deux suggestions à comparer ensemble.",
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Impossible de combiner ces suggestions. Vérifiez les chevauchements ou examinez chaque suggestion séparément."
 }

@@ -2135,5 +2135,9 @@
   "Leave review count": "Leave review count",
   "Other reviewers": "Other reviewers",
   "Others see a count only.": "Others see a count only.",
-  "Review count unavailable. You can continue editing.": "Review count unavailable. You can continue editing."
+  "Review count unavailable. You can continue editing.": "Review count unavailable. You can continue editing.",
+  "Compare together": "Compare together",
+  "Publish together": "Publish together",
+  "Select two suggestions to compare together.": "Select two suggestions to compare together.",
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Could not combine these suggestions. Check for overlapping edits or review each separately."
 }

@@ -46,6 +46,7 @@ struct Prior {
     name: Option<String>,
     at: String,
     restored_from: Option<u64>,
+    also: Option<String>,
 }
 #[derive(Deserialize)]
 struct Index {
@@ -54,6 +55,7 @@ struct Index {
 }
 #[derive(Deserialize)]
 struct Changes {
+    pair: Option<[Uuid; 2]>,
     title: Option<String>,
     text: Option<String>,
 }
@@ -62,6 +64,7 @@ struct Changes {
 enum Page {
     Index(Option<u64>),
     Proposal(Uuid),
+    Joint([Uuid; 2]),
     Revision(u64),
 }
 enum Response {
@@ -76,6 +79,15 @@ pub(super) struct Job {
 }
 
 impl Job {
+    pub(super) fn failed_message(&self) -> &'static str {
+        if matches!(self.page, Page::Joint(_)) {
+            tr(
+                "Could not combine these suggestions. Check for overlapping edits or review each separately.",
+            )
+        } else {
+            tr("Review failed. Check access and compare the latest version.")
+        }
+    }
     pub(super) fn id(&self) -> Uuid {
         self.anchor.id
     }
@@ -101,6 +113,16 @@ impl Job {
                 Response::Index(api.get(&format!("{path}&before={before}"))?)
             }
             Page::Proposal(id) => Response::Detail(api.get(&format!("{path}&proposal={id}"))?),
+            Page::Joint(pair) => {
+                let [first, second] = pair;
+                let changes: Changes =
+                    api.get(&format!("{path}&proposal={first}&alongside={second}"))?;
+                // Older servers ignore the second parameter.
+                if changes.pair != Some(pair) || !self.anchor.owner() || first == second {
+                    return Err(std::io::Error::other("Missing joint review").into());
+                }
+                Response::Detail(changes)
+            }
             Page::Revision(v) => Response::Detail(api.get(&format!("{path}&revision={v}"))?),
         });
         Ok(())
@@ -134,6 +156,7 @@ pub(super) struct Panel {
     take: [bool; 2],
     confirm: bool,
     presence: presence::Presence,
+    chosen: Vec<Uuid>,
 }
 
 fn patch(item: &Material, title: &str, text: &str) -> Option<Value> {
@@ -177,6 +200,7 @@ impl Panel {
             take: [false; 2],
             confirm: false,
             presence: Default::default(),
+            chosen: vec![],
         })
     }
 
@@ -189,6 +213,9 @@ impl Panel {
             }
             Page::Proposal(proposal) => {
                 json!({"action":"decide","base":base,"proposal":proposal,"title":title,"text":text})
+            }
+            Page::Joint(pair) if self.anchor.owner() && pair[0] != pair[1] => {
+                json!({"action":"combine","base":base,"pair":pair})
             }
             Page::Revision(revision) if self.anchor.owner() && (title || text) => {
                 json!({"action":"restore","base":base,"revision":revision,"title":title,"text":text})
@@ -283,11 +310,54 @@ impl Desktop {
                     tr("Review"),
                     list.proposals.len()
                 )));
+                let may_combine =
+                    anchor.owner() && snapshot.may_edit(item) && list.proposals.len() > 1;
+                if may_combine {
+                    view = view.child(
+                        label(tr("Select two suggestions to compare together."))
+                            .whitespace_normal(),
+                    );
+                }
                 for p in &list.proposals {
-                    view = view.child(page_button(
+                    let id = p.id;
+                    let mut entry = row();
+                    if may_combine {
+                        let chosen = panel.chosen.contains(&id);
+                        let toggle = checkbox(
+                            SharedString::from(format!("combine-{id}")),
+                            format!("{} · {}", tr("Compare together"), p.name),
+                            chosen,
+                        );
+                        entry = entry.child(if chosen || panel.chosen.len() < 2 {
+                            toggle.on_click(cx.listener(move |app, _, _, cx| {
+                                if let Some(active) =
+                                    app.materials.review.as_mut().filter(|p| p.anchor == anchor)
+                                    && let Content::Index(list) = &active.content
+                                    && list.proposals.iter().any(|p| p.id == id)
+                                {
+                                    if active.chosen.contains(&id) {
+                                        active.chosen.retain(|x| *x != id);
+                                    } else if active.chosen.len() < 2 {
+                                        active.chosen.push(id);
+                                    }
+                                    cx.notify();
+                                }
+                            }))
+                        } else {
+                            toggle.opacity(0.4).aria_disabled(true)
+                        });
+                    }
+                    view = view.child(entry.child(page_button(
                         format!("proposal-{}", p.id).into(),
                         format!("{} · {}", p.name, p.at),
                         Page::Proposal(p.id),
+                    )));
+                }
+                if may_combine && let [first, second] = panel.chosen.as_slice() {
+                    view = view.child(page_button(
+                        "review-joint".into(),
+                        tr("Compare together").into(),
+                        Page::Joint([*first, *second]),
                     ));
                 }
                 if anchor.owner() {
@@ -297,6 +367,9 @@ impl Desktop {
                         let mut name = format!("v{rev} · {}", prior.at);
                         if let Some(user) = &prior.name {
                             name.push_str(&format!(" · {user}"))
+                        }
+                        if let Some(user) = &prior.also {
+                            name.push_str(&format!(" + {user}"))
                         }
                         if let Some(from) = prior.restored_from {
                             name.push_str(&format!(" · ↶ v{from}"))
@@ -362,13 +435,14 @@ impl Desktop {
             }
             Content::Compare(changes) => {
                 let restoring = matches!(panel.page, Page::Revision(_));
+                let joint = matches!(panel.page, Page::Joint(_));
                 for (i, field) in changes.iter().enumerate() {
                     let Some(ComparedField { comparison, after }) = field else {
                         continue;
                     };
                     let name = if i == 0 { tr("Title") } else { tr("Text") };
                     let mut title = row().child(heading(name));
-                    if anchor.owner() && snapshot.may_edit(item) {
+                    if !joint && anchor.owner() && snapshot.may_edit(item) {
                         title = title.child(
                             choice(("select-field", i), tr("Use this change"), panel.take[i])
                                 .on_click(cx.listener(move |app, _, _, cx| {
@@ -409,6 +483,8 @@ impl Desktop {
                 if panel.decision().is_some() {
                     let caption = if !anchor.owner() {
                         tr("Withdraw")
+                    } else if joint {
+                        tr("Publish together")
                     } else if restoring {
                         tr("Restore")
                     } else if panel.take == [false; 2] {
@@ -427,7 +503,7 @@ impl Desktop {
                         }),
                     ));
                     if panel.confirm {
-                        if panel.take != [false; 2] {
+                        if joint || panel.take != [false; 2] {
                             controls=controls.child(label(tr("Publish to the current audience and clear outstanding suggestions?")).whitespace_normal());
                         }
                         controls = controls.child(button("peer-confirm", tr("Confirm")).on_click(
@@ -526,6 +602,7 @@ mod tests {
             take: [false; 2],
             confirm: false,
             presence: Default::default(),
+            chosen: vec![],
         };
         assert!(panel.decision().is_none());
         panel.take[0] = true;
@@ -539,7 +616,15 @@ mod tests {
             panel.decision(),
             Some(json!({"action":"decide","base":7,"proposal":proposal,"title":true,"text":false}))
         );
+        let pair = [proposal, Uuid::new_v4()];
+        panel.page = Page::Joint(pair);
+        assert_eq!(
+            panel.decision(),
+            Some(json!({"action":"combine","base":7,"pair":pair}))
+        );
         panel.anchor.user = Uuid::new_v4();
+        assert!(panel.decision().is_none());
+        panel.page = Page::Proposal(proposal);
         assert_eq!(
             panel.decision(),
             Some(json!({"action":"withdraw","base":7,"proposal":proposal}))

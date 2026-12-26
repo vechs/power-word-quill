@@ -566,6 +566,27 @@ fn speaker_button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>
         .child(div().min_w_0().truncate().child(label.into()))
 }
 
+fn checkbox(
+    id: impl Into<gpui::ElementId>,
+    name: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    control(id)
+        .role(Role::CheckBox)
+        .aria_toggled(selected.into())
+        .aria_label(name)
+        .size(px(18.))
+        .p_0()
+        .rounded_sm()
+        .flex()
+        .justify_center()
+        .items_center()
+        .border_1()
+        .border_color(color(if selected { ACCENT } else { MUTED }))
+        .bg(color(if selected { ACCENT } else { BACKGROUND }))
+        .when(selected, |b| b.child(glyph("check.svg", 14., BACKGROUND)))
+}
+
 fn icon_button(
     id: impl Into<gpui::ElementId>,
     icon: &'static str,
@@ -4975,15 +4996,7 @@ impl Desktop {
                                     .child({
                                         let selected=gm.as_ref()==Some(member);
                                         div().w(px(34.)).flex_none().flex().justify_center().child(
-                                            control(SharedString::from(format!("gm-{index}")))
-                                                .role(Role::CheckBox)
-                                                .aria_toggled(selected.into())
-                                                .aria_label(crate::i18n::tr_format!("GM · {member}", [member]))
-                                                .size(px(18.)).p_0().rounded_sm()
-                                                .flex().justify_center().items_center()
-                                                .border_1().border_color(color(if selected {ACCENT} else {MUTED}))
-                                                .bg(color(if selected {ACCENT} else {BACKGROUND}))
-                                                .when(selected, |b| b.child(glyph("check.svg",14.,BACKGROUND)))
+                                            checkbox(SharedString::from(format!("gm-{index}")),crate::i18n::tr_format!("GM · {member}", [member]),selected)
                                                 .on_click(cx.listener(move |v,_,_,cx| {
                                                     if let Some(Dialog::Campaign{gm,members,..})=&mut v.dialog
                                                         && let Some(row)=members.get(index) {

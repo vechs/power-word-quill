@@ -2135,5 +2135,9 @@
   "Leave review count": "Teilnahme beenden",
   "Other reviewers": "Weitere Prüfer",
   "Others see a count only.": "Andere sehen nur die Anzahl.",
-  "Review count unavailable. You can continue editing.": "Anzahl nicht verfügbar. Du kannst weiter bearbeiten."
+  "Review count unavailable. You can continue editing.": "Anzahl nicht verfügbar. Du kannst weiter bearbeiten.",
+  "Compare together": "Zusammen vergleichen",
+  "Publish together": "Zusammen veröffentlichen",
+  "Select two suggestions to compare together.": "Wähle zwei Vorschläge zum gemeinsamen Vergleich.",
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Diese Vorschläge lassen sich nicht verbinden. Prüfe Überschneidungen oder sieh dir die Änderungen einzeln an."
 }

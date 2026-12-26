@@ -2135,5 +2135,9 @@
   "Leave review count": "Salir del recuento",
   "Other reviewers": "Otros revisores",
   "Others see a count only.": "Los demás solo ven el número.",
-  "Review count unavailable. You can continue editing.": "El recuento no está disponible. Puedes seguir editando."
+  "Review count unavailable. You can continue editing.": "El recuento no está disponible. Puedes seguir editando.",
+  "Compare together": "Comparar juntas",
+  "Publish together": "Publicar juntas",
+  "Select two suggestions to compare together.": "Selecciona dos sugerencias para compararlas juntas.",
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "No se pudieron combinar las sugerencias. Comprueba si los cambios se solapan o revísalos por separado."
 }

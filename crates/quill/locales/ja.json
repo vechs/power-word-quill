@@ -2135,5 +2135,9 @@
   "Leave review count": "人数表示から抜ける",
   "Other reviewers": "他の確認者",
   "Others see a count only.": "他の人には人数だけが表示されます。",
-  "Review count unavailable. You can continue editing.": "人数を取得できません。編集は続けられます。"
+  "Review count unavailable. You can continue editing.": "人数を取得できません。編集は続けられます。",
+  "Compare together": "まとめて比較",
+  "Publish together": "まとめて公開",
+  "Select two suggestions to compare together.": "まとめて比較する提案を2件選んでください。",
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "提案をまとめられませんでした。編集箇所の重複を確認するか、個別に確認してください。"
 }
