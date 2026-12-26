@@ -104,6 +104,11 @@ impl Desktop {
             .child(
                 div()
                     .id(("material-reading", slot))
+                    .when_some(
+                        m.discussion
+                            .jump_handle(item.and_then(|v| self.discussion_key(v.key()))),
+                        |d, scroll| d.track_scroll(scroll),
+                    )
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -198,6 +203,7 @@ impl Desktop {
                 }),
             ),
         );
+        top = top.children(self.unread_toggle(slot, cx));
         if let Some(draft) = m.book.drafts[slot].as_ref()
             && m.edit.is_none()
         {
@@ -246,6 +252,7 @@ impl Desktop {
                             .child(v.title.clone()),
                     )
                     .child(label(caption).truncate())
+                    .children(v.unread_label())
                     .on_click(cx.listener(move |app, _, _, cx| app.select_material(slot, key, cx)))
             }))
             .when(visible.is_empty(), |d| {

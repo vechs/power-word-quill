@@ -294,6 +294,9 @@ impl Desktop {
         let remote = &mut self.materials.remote;
         if !matches!((&remote,&target),(Some(r),Some(t)) if r.target.same(t)) {
             if remote.is_some() {
+                for f in &mut self.materials.filters {
+                    f.unread = false;
+                }
                 self.materials.discussion.disconnect();
                 self.materials.review = None;
                 self.materials.secret_confirmation = None;
@@ -496,6 +499,9 @@ impl Desktop {
             }
             m.share = None;
             m.confirm = None;
+            for f in &mut m.filters {
+                f.unread = false;
+            }
             m.discussion.disconnect();
             m.review = None;
         }

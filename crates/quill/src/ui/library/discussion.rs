@@ -1,8 +1,10 @@
 //! A local thread is independent of any server copy with the same material ID.
 //! Remote threads stay in memory and are only requested while expanded.
+mod alerts;
 use super::view::{choice, row, stack};
 use super::*;
 use crate::server::Api;
+pub(super) use alerts::Alert;
 use serde::{Deserialize, Serialize};
 
 use quill_sync::material_protocol::{COMMENT_PAGE as PAGE, REACTIONS, valid_comment};
@@ -16,6 +18,10 @@ struct Comment {
     reply_to: Option<Uuid>,
     reply_to_seq: Option<usize>,
     created_at: String,
+    #[serde(default, skip_serializing)]
+    unread: bool,
+    #[serde(default, skip_serializing)]
+    mentioned: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -27,6 +33,8 @@ struct Reaction {
 
 #[derive(Default, Deserialize, Serialize)]
 pub(super) struct Thread {
+    #[serde(default, skip_serializing)]
+    following: Option<bool>,
     comments: Vec<Comment>,
     pub(super) total: usize,
     reactions: Vec<Reaction>,
@@ -99,11 +107,14 @@ fn page_start(index: usize) -> usize {
 }
 
 pub(super) enum Change {
+    Follow(bool),
+    ReadThrough(Uuid),
     React(&'static str, bool),
     Comment {
         id: Uuid,
         text: String,
         reply_to: Option<Uuid>,
+        mention: Option<Uuid>,
     },
 }
 
@@ -122,11 +133,29 @@ impl Change {
                     &json!({"base":base,"emoji":emoji,"active":active}),
                 )?;
             }
-            Self::Comment { id, text, reply_to } => {
+            Self::Follow(active) => {
                 api.put(
-                    &format!("{path}/comments/{id}"),
-                    &json!({"base":base,"text":text,"reply_to":reply_to}),
+                    &format!("{path}/preferences"),
+                    &json!({"base":base,"following":active}),
                 )?;
+            }
+            Self::ReadThrough(id) => {
+                api.put(
+                    &format!("{path}/preferences"),
+                    &json!({"base":base,"through":id}),
+                )?;
+            }
+            Self::Comment {
+                id,
+                text,
+                reply_to,
+                mention,
+            } => {
+                let mut body = json!({"base":base,"text":text,"reply_to":reply_to});
+                if let Some(person) = mention {
+                    body["mention"] = json!(person);
+                }
+                api.put(&format!("{path}/comments/{id}"), &body)?;
             }
         }
         Ok(())
@@ -146,7 +175,10 @@ impl Thread {
                     });
                 }
             }
-            Change::Comment { id, text, reply_to } => {
+            Change::Follow(_) | Change::ReadThrough(_) => {}
+            Change::Comment {
+                id, text, reply_to, ..
+            } => {
                 if self.comments.iter().any(|c| c.id == *id) {
                     return;
                 }
@@ -160,6 +192,8 @@ impl Thread {
                     reply_to: *reply_to,
                     reply_to_seq,
                     created_at: chrono::Utc::now().to_rfc3339(),
+                    unread: false,
+                    mentioned: false,
                 });
                 self.total = self.comments.len();
             }
@@ -167,13 +201,25 @@ impl Thread {
     }
 }
 
+struct Retry {
+    id: Uuid,
+    text: String,
+    reply_to: Option<Uuid>,
+    mention: Option<Uuid>,
+}
+impl Retry {
+    fn matches(&self, text: &str, reply_to: Option<Uuid>, mention: Option<Uuid>) -> bool {
+        self.text == text && self.reply_to == reply_to && self.mention == mention
+    }
+}
 struct Composer {
+    mention: Option<Uuid>,
     base: u64,
     field: Field,
     parent: Option<(Uuid, usize)>,
     // A lost acknowledgement can be retried with the same id. A changed
-    // comment or reply target is a new operation.
-    retry: Option<(Uuid, String, Option<Uuid>)>,
+    // comment, mention or reply target is a new operation.
+    retry: Option<Retry>,
 }
 
 #[derive(Default)]
@@ -181,6 +227,8 @@ pub(super) struct Panel {
     active: Option<Key>,
     pub(super) highlight: Option<Uuid>,
     picker: bool,
+    mention_picker: bool,
+    jump: Option<alerts::Jump>,
     drafts: BTreeMap<Key, Composer>,
     after: usize,
     page: Option<Thread>,
@@ -190,12 +238,14 @@ impl Panel {
     pub fn forget(&mut self, key: Key) {
         if self.active == Some(key) {
             self.active = None;
+            self.jump = None;
             self.page = None;
         }
         self.drafts.remove(&key);
     }
 
     pub fn disconnect(&mut self) {
+        self.jump = None;
         self.drafts.retain(|key, _| !key.0);
         if self.active.is_some_and(|key| key.0) {
             self.active = None;
@@ -237,13 +287,20 @@ impl Panel {
     }
 
     pub fn acknowledge(&mut self, key: Key, change: &Change, cx: &mut Context<Desktop>) {
-        if let Change::Comment { text, reply_to, .. } = change
+        if let Change::Comment {
+            text,
+            reply_to,
+            mention,
+            ..
+        } = change
             && let Some(draft) = self.drafts.get_mut(&key)
             && draft.field.read(cx).as_str().trim() == text
             && draft.parent.map(|p| p.0) == *reply_to
+            && draft.mention == *mention
         {
             draft.field.update(cx, |v, cx| v.emplace("", cx));
             draft.retry = None;
+            draft.mention = None;
             draft.parent = None;
         }
     }
@@ -328,11 +385,15 @@ impl Desktop {
             return;
         }
         let panel = &mut self.materials.discussion;
-        panel
-            .drafts
-            .retain(|_, d| d.parent.is_some() || !d.field.read(cx).as_str().trim().is_empty());
+        panel.drafts.retain(|_, d| {
+            d.mention.is_some()
+                || d.parent.is_some()
+                || !d.field.read(cx).as_str().trim().is_empty()
+        });
         panel.active = Some(key);
         panel.highlight = None;
+        panel.jump = None;
+        panel.mention_picker = false;
         panel.picker = false;
         panel.after = after;
         panel.page = None;
@@ -341,6 +402,7 @@ impl Desktop {
             field: field("", cx),
             parent: None,
             retry: None,
+            mention: None,
         });
         if key.0 {
             self.request_materials(Action::Load, cx);
@@ -349,6 +411,7 @@ impl Desktop {
     }
 
     fn post_comment(&mut self, key: Key, version: u64, cx: &mut Context<Self>) {
+        let members = self.materials.remote.as_ref().and_then(|r| r.data.as_ref());
         let Some(draft) = self.materials.discussion.drafts.get_mut(&key) else {
             return;
         };
@@ -362,13 +425,40 @@ impl Desktop {
             return;
         }
         let reply_to = draft.parent.map(|p| p.0);
+        let mention = draft.mention;
+        if key.0
+            && (draft.base != version
+                || mention.is_some_and(|id| {
+                    !members.is_some_and(|m| m.members.iter().any(|u| u.user_id == id))
+                }))
+        {
+            self.error =
+                Some(tr("The server copy changed. Review the audience before posting.").into());
+            cx.notify();
+            return;
+        }
         let id = draft
             .retry
             .as_ref()
-            .filter(|(_, previous, reply)| previous == &text && reply == &reply_to)
-            .map_or_else(Uuid::new_v4, |(id, _, _)| *id);
-        draft.retry = Some((id, text.clone(), reply_to));
-        self.write_discussion(key, version, Change::Comment { id, text, reply_to }, cx);
+            .filter(|r| r.matches(&text, reply_to, mention))
+            .map_or_else(Uuid::new_v4, |r| r.id);
+        draft.retry = Some(Retry {
+            id,
+            text: text.clone(),
+            reply_to,
+            mention,
+        });
+        self.write_discussion(
+            key,
+            version,
+            Change::Comment {
+                id,
+                text,
+                reply_to,
+                mention,
+            },
+            cx,
+        );
     }
 
     fn write_discussion(&mut self, key: Key, version: u64, change: Change, cx: &mut Context<Self>) {
@@ -380,7 +470,8 @@ impl Desktop {
             return;
         }
         if key.0 {
-            if m.server().is_some_and(Snapshot::may_discuss)
+            if (matches!(change, Change::Follow(_) | Change::ReadThrough(_))
+                || m.server().is_some_and(Snapshot::may_discuss))
                 && let Some(cursor) = m.discussion.cursor(m.server())
                 && cursor.base == version
             {
@@ -445,6 +536,7 @@ impl Desktop {
         } else {
             stack().pt_3().border_t_1().border_color(color(BORDER))
         };
+        let body = body.children(self.alert_buttons(item, cx));
         if !open {
             return body.child(head);
         }
@@ -476,6 +568,9 @@ impl Desktop {
                 tr("PWQ Server"),
                 data.audience(item)
             )));
+        }
+        if key.0 && !busy {
+            head = head.children(self.follow_controls(key, version, thread, cx));
         }
         for (i, emoji) in REACTIONS.into_iter().enumerate() {
             let reaction = thread.reactions.iter().find(|x| x.emoji == emoji);
@@ -555,12 +650,17 @@ impl Desktop {
                                 cx.listener(move |app, _, _, cx| {
                                     if let Some(d) = app.materials.discussion.drafts.get_mut(&key) {
                                         d.base = version;
+                                        d.mention = None;
+                                        d.retry = None;
                                         d.parent = None;
                                     }
                                     cx.notify();
                                 }),
                             )),
                     );
+            }
+            if key.0 && !stale && !busy && thread.following.is_some() {
+                composer = composer.children(self.mention_controls(key, draft, cx));
             }
             composer = composer.child(
                 card()
@@ -622,6 +722,16 @@ impl Desktop {
                 })
                 .unwrap_or_default();
             let mut meta = row().child(label(format!("#{} · {author} · {date}", c.seq)));
+            if key.0 && c.unread {
+                meta = meta.child(
+                    label(if c.mentioned {
+                        tr("@You")
+                    } else {
+                        tr("Unread")
+                    })
+                    .text_color(color(ACCENT)),
+                );
+            }
             if let Some(parent) = c.reply_to_seq {
                 let caption = format!("{} #{parent}", tr("Replying to"));
                 let offset = page_start(parent.saturating_sub(1));
@@ -688,7 +798,7 @@ impl Desktop {
                                 .child(initials),
                         )
                     })
-                    .child(text),
+                    .child(panel.anchor(key, version, c, text)),
             );
         }
         body.child(composer)
@@ -712,6 +822,7 @@ mod tests {
             let thread = book.discussions.entry(key).or_default();
             let post = Change::Comment {
                 id: first,
+                mention: None,
                 text: "Private detail".into(),
                 reply_to: None,
             };
@@ -721,6 +832,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 text: "Another thought".into(),
                 reply_to: Some(first),
+                mention: None,
             });
             thread.apply(&Change::React("🎉", true));
             thread.apply(&Change::React("🎉", true));
@@ -753,6 +865,8 @@ mod tests {
                 reply_to: None,
                 reply_to_seq: None,
                 created_at: String::new(),
+                unread: false,
+                mentioned: false,
             });
         }
         m.book.discussions.insert(local, t);

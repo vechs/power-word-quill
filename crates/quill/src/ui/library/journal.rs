@@ -9,7 +9,7 @@ pub(super) struct Journal {
     pub(super) history: Option<(Uuid, usize)>,
     pub(super) pair: Option<(Uuid, Uuid)>,
     pub(super) notebook: bool,
-    expanded: bool,
+    pub(super) expanded: bool,
 }
 
 fn section(title: &str) -> Div {
@@ -68,7 +68,8 @@ impl Desktop {
         let entries: Vec<_> = m
             .all()
             .filter(|v| {
-                v.matches(&query)
+                (!m.filters[1].unread || m.server().is_none() || v.unread > 0)
+                    && v.matches(&query)
                     && m.filters[1]
                         .status
                         .is_none_or(|s| v.kind == Kind::Knowledge && v.status == s)
@@ -113,6 +114,7 @@ impl Desktop {
                     })),
             );
         }
+        left = left.children(self.unread_toggle(1, cx));
         for i in 0usize..=10 {
             let filter = i.checked_sub(1usize);
             let (name, icon, n) = if let Some(g) = filter {
@@ -170,6 +172,7 @@ impl Desktop {
                                     SIDEBAR
                                 }))
                                 .child(div().truncate().child(item.title.clone()))
+                                .children(item.unread_label())
                                 .child(
                                     label(if key.0 {
                                         self.audience_label(item)
@@ -238,6 +241,10 @@ impl Desktop {
         if compact && let Some(panel) = right.take() {
             article = article.child(panel.bg(color(SIDEBAR)).p_4());
         }
+        let jump = m
+            .discussion
+            .jump_handle(selected.and_then(|k| self.discussion_key(k)))
+            .filter(|_| reading && !m.journal.sources);
         let scroll_id = if reading {
             format!("reading-{selected:?}")
         } else {
@@ -264,6 +271,7 @@ impl Desktop {
             .child(
                 div()
                     .id(SharedString::from(scroll_id))
+                    .when_some(jump.filter(|_| compact), |d, scroll| d.track_scroll(scroll))
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -280,6 +288,7 @@ impl Desktop {
                 page.child(
                     div()
                         .id("journal-aside")
+                        .when_some(jump, |d, scroll| d.track_scroll(scroll))
                         .w(px(308.))
                         .h_full()
                         .overflow_y_scroll()

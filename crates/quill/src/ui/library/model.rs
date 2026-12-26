@@ -142,6 +142,10 @@ pub(super) struct Material {
     pub changed_at: Option<String>,
     #[serde(default, skip_serializing)]
     pub pending_edits: usize,
+    #[serde(default, skip_serializing)]
+    pub unread: usize,
+    #[serde(default, skip_serializing)]
+    pub alerts: Vec<discussion::Alert>,
     pub version: u64,
     pub author: Option<Uuid>,
     pub visibility: Audience,
@@ -190,6 +194,8 @@ impl Material {
             has_image: false,
             changed_at: None,
             pending_edits: 0,
+            unread: 0,
+            alerts: vec![],
             version: 0,
             author: None,
             visibility: Audience::Private,
@@ -299,6 +305,8 @@ impl Material {
             self.version = 0;
             self.changed_at = None;
             self.pending_edits = 0;
+            self.unread = 0;
+            self.alerts.clear();
         }
         self.set_audience(Audience::Private);
         self

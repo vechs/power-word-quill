@@ -62,6 +62,7 @@ struct Editor {
 
 #[derive(Default)]
 struct Filter {
+    unread: bool,
     query: Option<(Field, Subscription)>,
     kind: Option<Kind>,
     status: Option<Status>,
@@ -103,6 +104,7 @@ impl Materials {
         self.remote = None;
         self.image = None;
         self.gallery = gallery::Gallery::default();
+        self.clear_server_filters();
         self.discussion.disconnect();
         self.review = None;
         self.share = None;
@@ -112,6 +114,11 @@ impl Materials {
         self.confirm = None;
     }
 
+    fn clear_server_filters(&mut self) {
+        for f in &mut self.filters {
+            f.unread = false;
+        }
+    }
     fn begin_share(&mut self, proposal: Material) {
         self.preview_recipient = None;
         self.audience_confirmation = None;
@@ -190,7 +197,8 @@ impl Materials {
             .unwrap_or_default();
         self.all()
             .filter(|item| {
-                item.kind != Kind::Knowledge
+                (!filter.unread || self.server().is_none() || item.unread > 0)
+                    && item.kind != Kind::Knowledge
                     && filter.kind.is_none_or(|k| k == item.kind)
                     && item.matches(&needle)
             })
