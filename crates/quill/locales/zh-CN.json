@@ -79,7 +79,7 @@
   "Next GM actor": "下一个 GM 角色",
   "No quick markers yet.": "暂无快速标记。",
   "Global while recording": "录制时的全局快捷键",
-  "Global shortcuts use Ctrl+Shift+A–Z. Leave unassigned to disable. Changes apply to the next recording.": "全局快捷键使用 Ctrl+Shift+A–Z。不分配即停用。更改从下次录制开始生效。",
+  "Global shortcuts use Ctrl+Shift+A–Y. Leave unassigned to disable. Changes apply to the next recording.": "全局快捷键使用 Ctrl+Shift+A–Y。不分配即停用。更改从下次录制开始生效。",
   "A global shortcut is unavailable. Check Settings → Hotkeys and system shortcuts.": "全局快捷键不可用。请检查设置 → 快捷键及系统快捷键。",
   "Sound Check": "声音检查",
   "Session templates": "会话模板",

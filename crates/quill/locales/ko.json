@@ -79,7 +79,7 @@
   "Next GM actor": "다음 GM 배역",
   "No quick markers yet.": "빠른 마커가 아직 없습니다.",
   "Global while recording": "녹음 중 전역 단축키",
-  "Global shortcuts use Ctrl+Shift+A–Z. Leave unassigned to disable. Changes apply to the next recording.": "전역 단축키는 Ctrl+Shift+A–Z입니다. 할당하지 않으면 비활성화됩니다. 다음 녹음부터 적용됩니다.",
+  "Global shortcuts use Ctrl+Shift+A–Y. Leave unassigned to disable. Changes apply to the next recording.": "전역 단축키는 Ctrl+Shift+A–Y입니다. 할당하지 않으면 비활성화됩니다. 다음 녹음부터 적용됩니다.",
   "A global shortcut is unavailable. Check Settings → Hotkeys and system shortcuts.": "전역 단축키를 사용할 수 없습니다. 설정 → 단축키 및 시스템 단축키를 확인하세요.",
   "Sound Check": "사운드 체크",
   "Session templates": "세션 템플릿",

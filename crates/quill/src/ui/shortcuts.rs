@@ -61,6 +61,7 @@ shortcuts! {
         MarkHighlight: "Highlight", "", "";
         MarkReview: "Review later", "", "";
         CycleActor: "Next GM actor", "", "";
+        ClearActor: "Clear GM actor", "", "";
         PauseRecording: "Pause", "", "";
         ResumeRecording: "Resume", "", "";
     }
@@ -888,6 +889,7 @@ impl Desktop {
             | Command::MarkHighlight
             | Command::MarkReview
             | Command::CycleActor
+            | Command::ClearActor
             | Command::PauseRecording
             | Command::ResumeRecording => return false,
             Command::Help | Command::Highlight => unreachable!(),

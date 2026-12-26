@@ -4,11 +4,12 @@ use super::*;
 use crate::ui::quick::Action;
 
 pub(super) const GROUP: &str = "Global while recording";
-pub(super) const HINT: &str = "Global shortcuts use Ctrl+Shift+A–Z. Leave unassigned to disable. Changes apply to the next recording.";
+pub(super) const HINT: &str = "Global shortcuts use Ctrl+Shift+A–Y. Leave unassigned to disable. Changes apply to the next recording.";
 
 pub(super) fn letter(chord: &str) -> Option<u8> {
     match chord.strip_prefix("ctrl-shift-")?.as_bytes() {
-        &[key @ b'a'..=b'z'] => Some(key - b'a'),
+        // Reserve Ctrl+Shift+Z for editing, even for a hand-edited preference.
+        &[key @ b'a'..=b'y'] => Some(key - b'a'),
         _ => None,
     }
 }
@@ -20,6 +21,7 @@ impl Command {
             Self::MarkHighlight => Action::Highlight,
             Self::MarkReview => Action::Review,
             Self::CycleActor => Action::Actor,
+            Self::ClearActor => Action::ClearActor,
             Self::PauseRecording => Action::Pause,
             Self::ResumeRecording => Action::Resume,
             _ => return None,
@@ -27,38 +29,116 @@ impl Command {
     }
 }
 
-fn bindings(settings: &Settings) -> Vec<(Action, u8)> {
-    COMMANDS
-        .iter()
-        .flat_map(|b| {
-            b.assigned(settings)
-                .split_whitespace()
-                .filter_map(|chord| Some((b.command.global()?, letter(chord)?)))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Assignment {
+    action: Action,
+    key: u8,
+    command: &'static str,
+}
+
+impl Assignment {
+    #[cfg(any(target_os = "linux", test))]
+    fn portal_id(self) -> String {
+        // Portal approvals can persist between sessions. Never turn a former
+        // marker into a resume command by reusing a letter as its identity.
+        format!("capture-{}-{}", self.command, char::from(b'a' + self.key))
+    }
+}
+
+#[derive(Default)]
+struct Plan {
+    keys: Vec<Assignment>,
+    invalid: bool,
+}
+
+fn bindings(settings: &Settings, gm: bool) -> Plan {
+    let mut plan = Plan::default();
+    for binding in COMMANDS {
+        let Some(action) = binding.command.global() else {
+            continue;
+        };
+        if !gm && matches!(action, Action::Actor | Action::ClearActor) {
+            continue;
+        }
+        for (slot, chord) in binding.assigned(settings).split(' ').enumerate() {
+            if chord.is_empty() {
+                continue;
+            }
+            let key = letter(chord);
+            // Recheck older settings after upgrades and across platforms.
+            // Conflicts must never be decided by native registration order.
+            if let Some(key) = key
+                && slot < 2
+                && COMMANDS
+                    .iter()
+                    .flat_map(|b| b.assigned(settings).split_whitespace())
+                    .filter(|other| *other == chord)
+                    .count()
+                    == 1
+            {
+                plan.keys.push(Assignment {
+                    action,
+                    key,
+                    command: binding.id,
+                });
+            } else {
+                plan.invalid = true;
+            }
+        }
+    }
+    plan
+}
+
+fn allowed(action: Action, assigning: bool, contexts: &[gpui::KeyContext]) -> bool {
+    !assigning
+        && (action == Action::Pause
+            || !contexts
+                .iter()
+                .any(|scope| scope.contains("Input") || scope.contains("PickerTrigger")))
+}
+
+fn can_dispatch(action: Action, view: &Desktop, cx: &mut Context<Desktop>) -> bool {
+    // Global notifications bypass GPUI's keyboard dispatch. Ignore focus
+    // retained by an inactive window while Foundry or Discord is in front.
+    let Some(handle) = cx.active_window() else {
+        return true;
+    };
+    let assigning =
+        matches!(&view.dialog,Some(Dialog::Settings { recorder, .. }) if recorder.active.is_some());
+    handle
+        .update(cx, |_, window, _| {
+            allowed(action, assigning, &window.context_stack())
         })
-        .collect()
+        .unwrap_or(false)
 }
 
 pub(in crate::ui) fn listen(
     settings: &Settings,
     session: Uuid,
+    gm: bool,
     _runtime: &Handle,
     cx: &Context<Desktop>,
 ) -> Option<Task<()>> {
-    let keys = bindings(settings);
-    if keys.is_empty() || std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_some() {
+    let Plan { keys, invalid } = bindings(settings, gm);
+    if (keys.is_empty() && !invalid) || std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_some() {
         return None;
     }
     let (tx, mut rx) = mpsc::unbounded_channel();
+    if invalid {
+        let _ = tx.send(None);
+    }
     #[cfg(target_os = "macos")]
-    let guard = native::listen(keys, tx, cx);
+    let guard = (!keys.is_empty()).then(|| native::listen(keys, tx, cx));
     #[cfg(target_os = "linux")]
     _runtime.spawn(async move {
-        if native::listen(&keys, &tx).await.is_err() {
+        if !keys.is_empty() && native::listen(&keys, &tx).await.is_err() {
             let _ = tx.send(None);
         }
     });
     #[cfg(windows)]
-    std::thread::spawn(move || native::listen(&keys, &tx));
+    if !keys.is_empty() {
+        std::thread::spawn(move || native::listen(&keys, &tx));
+    }
     Some(cx.spawn(async move |this, cx| {
         #[cfg(target_os = "macos")]
         let _guard = guard;
@@ -68,7 +148,9 @@ pub(in crate::ui) fn listen(
                     return;
                 }
                 if let Some(action) = command {
-                    v.capture_action(session, action, cx);
+                    if can_dispatch(action, v, cx) {
+                        v.capture_action(session, action, cx);
+                    }
                 } else {
                     v.error = Some(tr("A global shortcut is unavailable. Check Settings → Hotkeys and system shortcuts.").into());
                     cx.notify();
@@ -107,16 +189,25 @@ mod native {
             };
         }
     }
-    pub(super) fn listen(
-        keys: Vec<(Action, u8)>,
-        tx: Sender,
-        cx: &Context<Desktop>,
-    ) -> Registration {
-        for (i, &(_, key)) in keys.iter().enumerate() {
+    pub(super) fn listen(keys: Vec<Assignment>, tx: Sender, cx: &Context<Desktop>) -> Registration {
+        // An old Carbon event can reach the application target after Stop.
+        // Allocate fresh IDs even when the next recording uses the same keys.
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+        let mut registered = BTreeMap::new();
+        for Assignment { action, key, .. } in keys {
+            let Ok(id) =
+                NEXT_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            else {
+                let _ = tx.send(None);
+                continue;
+            };
             // SAFETY: Main thread, A–Z index, unique nonzero action ID.
             #[expect(unsafe_code)]
-            let installed = unsafe { pwq_register_key(i as u32 + 1, key) };
-            if !installed {
+            let installed = unsafe { pwq_register_key(id, key) };
+            if installed {
+                registered.insert(id, action);
+            } else {
                 let _ = tx.send(None);
             }
         }
@@ -130,10 +221,10 @@ mod native {
                         // SAFETY: Foreground task with a live registration.
                         #[expect(unsafe_code)]
                         let id = unsafe { pwq_next_key() };
-                        let Some(index) = id.checked_sub(1) else {
+                        if id == 0 {
                             break;
-                        };
-                        if let Some((action, _)) = keys.get(index as usize) {
+                        }
+                        if let Some(action) = registered.get(&id) {
                             let _ = tx.send(Some(*action));
                         }
                     }
@@ -152,9 +243,12 @@ mod native {
         },
         WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, WM_HOTKEY},
     };
-    pub(super) fn listen(keys: &[(Action, u8)], tx: &Sender) {
+    pub(super) fn listen(keys: &[Assignment], tx: &Sender) {
         let mut registered = BTreeMap::new();
-        for (i, &(action, key)) in keys.iter().enumerate() {
+        for (i, &Assignment { action, key, .. }) in keys.iter().enumerate() {
+            if tx.is_closed() {
+                break;
+            }
             let id = i as i32 + 1;
             // SAFETY: Thread registrations use no HWND and have distinct IDs.
             #[expect(unsafe_code)]
@@ -167,19 +261,25 @@ mod native {
                 )
             };
             if result.is_ok() {
-                registered.insert(id, action);
+                registered.insert(id, (action, key));
             } else {
                 let _ = tx.send(None);
             }
         }
-        while !tx.is_closed() {
+        while !registered.is_empty() && !tx.is_closed() {
             let mut message = MSG::default();
             // SAFETY: The dedicated thread owns the queue and writable MSG.
             #[expect(unsafe_code)]
             let received =
                 unsafe { PeekMessageW(&mut message, None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) };
             if received.as_bool() {
-                if let Some(&action) = registered.get(&(message.wParam.0 as i32)) {
+                if message.message != WM_HOTKEY {
+                    break;
+                }
+                if let Some(&(action, key)) = registered.get(&(message.wParam.0 as i32))
+                    && message.lParam.0 as u32
+                        == (u32::from(b'A' + key) << 16 | (MOD_SHIFT | MOD_CONTROL).0)
+                {
                     let _ = tx.send(Some(action));
                 }
             } else {
@@ -200,17 +300,38 @@ mod native {
     use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
     use futures_util::StreamExt;
 
-    pub(super) async fn listen(keys: &[(Action, u8)], tx: &Sender) -> Result<(), ashpd::Error> {
+    fn active(
+        actions: &BTreeMap<String, Action>,
+        assigned: &[ashpd::desktop::global_shortcuts::Shortcut],
+        tx: &Sender,
+    ) -> BTreeSet<String> {
+        let keys: BTreeSet<String> = assigned
+            .iter()
+            .filter(|s| actions.contains_key(s.id()) && !s.trigger_description().trim().is_empty())
+            .map(|s| s.id().to_owned())
+            .collect();
+        if keys.len() != actions.len() {
+            let _ = tx.send(None);
+        }
+        keys
+    }
+
+    pub(super) async fn listen(keys: &[Assignment], tx: &Sender) -> Result<(), ashpd::Error> {
         let portal = GlobalShortcuts::new().await?;
+        if tx.is_closed() {
+            return Ok(());
+        }
         let session = portal.create_session(Default::default()).await?;
         let request = async {
             let mut activated = std::pin::pin!(portal.receive_activated().await?);
             let mut closed = std::pin::pin!(session.receive_closed().await?);
+            let mut changed = std::pin::pin!(portal.receive_shortcuts_changed().await?);
             let mut actions = BTreeMap::new();
             let mut shortcuts = Vec::new();
-            for &(action, key) in keys {
+            for &assignment in keys {
+                let Assignment { action, key, .. } = assignment;
                 let letter = char::from(b'a' + key);
-                let id = format!("capture-{letter}");
+                let id = assignment.portal_id();
                 let trigger = format!("CTRL+SHIFT+{letter}");
                 shortcuts.push(
                     NewShortcut::new(id.clone(), action.title())
@@ -222,18 +343,22 @@ mod native {
                 .bind_shortcuts(&session, &shortcuts, None, Default::default())
                 .await?
                 .response()?;
-            let registered = response.shortcuts();
-            if registered.len() != actions.len() {
-                let _ = tx.send(None);
-            }
+            let mut registered = active(&actions, response.shortcuts(), tx);
             let handle = json!(&session);
             loop {
                 tokio::select! {
+                    biased;
                     _ = closed.next() => break,
+                    update = changed.next() => {
+                        let Some(update) = update else { break };
+                        if handle == update.session_handle().as_str() {
+                            registered = active(&actions, update.shortcuts(), tx);
+                        }
+                    }
                     event = activated.next() => {
                         let Some(event) = event else { break };
                         if handle == event.session_handle().as_str()
-                            && registered.iter().any(|r| r.id() == event.shortcut_id())
+                            && registered.contains(event.shortcut_id())
                             && let Some(&action) = actions.get(event.shortcut_id()) {
                             let _ = tx.send(Some(action));
                         }
@@ -243,7 +368,8 @@ mod native {
             let _ = tx.send(None);
             Ok(())
         };
-        let result = tokio::select! { _ = tx.closed() => Ok(()), result = request => result };
+        let result =
+            tokio::select! { biased; _ = tx.closed() => Ok(()), result = request => result };
         let _ = session.close().await;
         result
     }
@@ -255,7 +381,7 @@ mod tests {
     #[test]
     fn globals_require_explicit_nonconflicting_assignments() {
         let mut settings = Settings::default();
-        assert!(bindings(&settings).is_empty());
+        assert!(bindings(&settings, true).keys.is_empty());
         let binding = COMMANDS
             .iter()
             .find(|b| b.command == Command::MarkScene)
@@ -264,9 +390,72 @@ mod tests {
         binding
             .set(&mut settings, 0, Some("ctrl-shift-q"))
             .expect("assign");
-        assert_eq!(bindings(&settings), [(Action::Scene, 16)]);
+        assert_eq!(
+            bindings(&settings, true).keys,
+            [Assignment {
+                action: Action::Scene,
+                key: 16,
+                command: "MarkScene"
+            }]
+        );
         assert!(binding.set(&mut settings, 1, Some("ctrl-shift-q")).is_err());
         binding.set(&mut settings, 0, None).expect("reset");
-        assert!(bindings(&settings).is_empty());
+        assert!(bindings(&settings, true).keys.is_empty());
+    }
+
+    #[test]
+    fn loaded_preferences_do_not_bypass_conflicts_slots_or_reserved_editing() {
+        let mut settings = Settings::default();
+        for (id, keys) in [
+            ("ResumeRecording", "ctrl-shift-p"),
+            ("PauseRecording", "ctrl-shift-p"),
+            ("MarkScene", "ctrl-shift-z"),
+            ("MarkHighlight", "ctrl-shift-w"),
+            ("Find", "ctrl-shift-w"),
+            ("MarkReview", "  ctrl-shift-q"),
+        ] {
+            settings.hotkeys.insert(id.to_owned(), keys.to_owned());
+        }
+        let plan = bindings(&settings, true);
+        assert!(plan.invalid && plan.keys.is_empty());
+        settings
+            .hotkeys
+            .insert("MarkReview".into(), " ctrl-shift-q".into());
+        assert_eq!(bindings(&settings, true).keys[0].action, Action::Review);
+    }
+
+    #[test]
+    fn portal_identity_follows_the_action_and_gm_shortcuts_require_a_gm() {
+        let mut settings = Settings::default();
+        settings
+            .hotkeys
+            .insert("ClearActor".into(), "ctrl-shift-q".into());
+        assert!(bindings(&settings, false).keys.is_empty());
+        let reset = bindings(&settings, true).keys[0];
+        assert_eq!(reset.action, Action::ClearActor);
+        settings.hotkeys.clear();
+        settings
+            .hotkeys
+            .insert("ResumeRecording".into(), "ctrl-shift-q ctrl-shift-w".into());
+        let keys = bindings(&settings, false).keys;
+        assert_ne!(reset.portal_id(), keys[0].portal_id());
+        assert_ne!(keys[0].portal_id(), keys[1].portal_id());
+    }
+
+    #[test]
+    fn focused_controls_protect_edits_and_pause_is_available_while_typing() {
+        for input in ["Input", "PickerTrigger"] {
+            let contexts = [
+                gpui::KeyContext::parse("PowerWordQuill").expect("root"),
+                gpui::KeyContext::parse(input).expect("control"),
+            ];
+            for action in [Action::Scene, Action::Review, Action::Actor, Action::Resume] {
+                assert!(!allowed(action, false, &contexts));
+                assert!(allowed(action, false, &contexts[..1]));
+            }
+            assert!(allowed(Action::Pause, false, &contexts));
+            assert!(!allowed(Action::Pause, true, &contexts));
+        }
+        assert!(!allowed(Action::Resume, true, &[]));
     }
 }

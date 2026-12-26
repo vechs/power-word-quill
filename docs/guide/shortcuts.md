@@ -20,11 +20,13 @@ Press **Backspace** to clear the selected shortcut or **Escape** to cancel. The 
 
 ## Global shortcuts during recording
 
-Under **Settings → Hotkeys → Global while recording**, assign **Ctrl+Shift** and a letter A–Z to **Mark scene**, **Highlight**, **Review later**, **Next GM actor**, **Pause** or **Resume**. Use Control on Mac too. All start unassigned. Changes take effect at the next recording. Clear both slots to disable an action.
+Under **Settings → Hotkeys → Global while recording**, assign **Ctrl+Shift** and a letter A–Y to **Mark scene**, **Highlight**, **Review later**, **Next GM actor**, **Clear GM actor**, **Pause** or **Resume**. Use Control on Mac too. Ctrl+Shift+Z is reserved for editing. All start unassigned. Changes take effect at the next recording. Clear both slots to disable an action.
 
 These combinations are reserved during recording, even while Discord or Foundry has focus. Choose combinations you do not use elsewhere. On macOS, letters use the physical US key positions. Wayland requires a desktop with a Global Shortcuts portal and may ask you to approve or change assignments. If a key is unavailable, use the controls beside the recording timer.
 
-**Pause** and **Resume** are separate commands. **Next GM actor** cycles from GM through the live cast and back to the campaign default. [Quick markers](record.md#quick-markers) work before the first transcript line arrives.
+**Pause** and **Resume** are separate commands. While editing text or focused on a picker in PWQ, only **Pause** works. While assigning a key in Hotkeys, all global actions are ignored. An editor left open behind Foundry or Discord does not block your shortcuts.
+
+**Next GM actor** cycles from GM through the live cast and back to the campaign default. **Clear GM actor** returns directly to that default. These two shortcuts register only when the campaign has a GM. [Quick markers](record.md#quick-markers) work before the first transcript line arrives.
 
 ## Default bindings
 

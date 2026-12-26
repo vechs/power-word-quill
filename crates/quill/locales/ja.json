@@ -79,7 +79,7 @@
   "Next GM actor": "次の GM の役",
   "No quick markers yet.": "クイックマーカーはまだありません。",
   "Global while recording": "録音中のグローバルキー",
-  "Global shortcuts use Ctrl+Shift+A–Z. Leave unassigned to disable. Changes apply to the next recording.": "グローバルキーは Ctrl+Shift+A–Z です。未割り当てで無効になります。次の録音から適用されます。",
+  "Global shortcuts use Ctrl+Shift+A–Y. Leave unassigned to disable. Changes apply to the next recording.": "グローバルキーは Ctrl+Shift+A–Y です。未割り当てで無効になります。次の録音から適用されます。",
   "A global shortcut is unavailable. Check Settings → Hotkeys and system shortcuts.": "グローバルキーが使えません。設定 → ホットキーとシステムのショートカットを確認してください。",
   "Sound Check": "サウンドチェック",
   "Session templates": "セッションテンプレート",

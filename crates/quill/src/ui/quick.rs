@@ -12,6 +12,8 @@ pub(super) enum Action {
     #[serde(skip)]
     Actor,
     #[serde(skip)]
+    ClearActor,
+    #[serde(skip)]
     Pause,
     #[serde(skip)]
     Resume,
@@ -24,6 +26,7 @@ impl Action {
             Self::Highlight => "Highlight",
             Self::Review => "Review later",
             Self::Actor => "Next GM actor",
+            Self::ClearActor => "Clear GM actor",
             Self::Pause => "Pause",
             Self::Resume => "Resume",
         })
@@ -88,6 +91,7 @@ impl Desktop {
                     self.mic_voice = None;
                 }
             }
+            Action::ClearActor => self.set_gm_actor(id, None),
             Action::Actor => {
                 let Some(gm) = &live.gm_actor else { return };
                 let current = gm.current().map(str::to_owned);

@@ -1404,8 +1404,13 @@ impl Desktop {
                 // the worker has confirmed the audio sources are ready.
                 live.started = true;
                 if !live.stopping {
-                    live.global_keys =
-                        shortcuts::global::listen(&self.settings, id, &self.runtime, cx);
+                    live.global_keys = shortcuts::global::listen(
+                        &self.settings,
+                        id,
+                        campaign().is_some_and(|c| c.gm.is_some()),
+                        &self.runtime,
+                        cx,
+                    );
                 }
                 live.timer.start(anchor, live.control.paused);
                 self.nav.forget_source();
