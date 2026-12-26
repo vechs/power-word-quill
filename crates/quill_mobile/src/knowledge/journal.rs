@@ -497,7 +497,7 @@ fn without_entry(entries: &[Entry], id: &str) -> Vec<Entry> {
         .collect()
 }
 
-fn page_controls(
+pub(super) fn page_controls(
     page: usize,
     count: usize,
     cx: &Context<Reader>,
@@ -522,7 +522,7 @@ fn page_controls(
 
 // Bound each render even for a large import consisting of a single paragraph.
 // Break between lines when practical and always at a UTF-8 boundary.
-fn sections(mut text: &str) -> Vec<&str> {
+pub(super) fn sections(mut text: &str) -> Vec<&str> {
     const LIMIT: usize = 10_000;
     let mut pages = Vec::new();
     while !text.is_empty() {

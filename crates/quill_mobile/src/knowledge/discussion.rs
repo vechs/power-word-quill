@@ -449,6 +449,10 @@ impl Reader {
         let cancel = action("cancel-sharing", "Cancel", false, cx, |r| {
             r.knowledge.sharing = false;
             r.knowledge.update = None;
+            r.knowledge
+                .covers
+                .borrow_mut()
+                .retain(|key, _| !key.starts_with("shared:preview"));
             r.knowledge.input = None;
             r.knowledge.audience = 0;
             r.knowledge.recipients.clear();
@@ -572,7 +576,7 @@ impl Reader {
                 .child(action("change-body", tr("Text"), false, cx, |r| {
                     r.prompt(Input::ServerBody)
                 }))
-                .child(item.text.clone())
+                .child(self.review_text(item, cx))
                 .child(label(
                     "Review who can read the text, images and revealed secrets.",
                 ));
@@ -588,7 +592,11 @@ impl Reader {
                     .child(cancel);
             }
         } else {
-            panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(k.update.as_ref().map_or_else(||e.text.clone(),|v|v.text.clone())))
+            let preview = k
+                .update
+                .as_ref()
+                .map_or_else(|| div().child(e.text.clone()), |v| self.review_text(v, cx));
+            panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(preview))
                 .child(label("Creates a separate copy. Dates, links, sources, comments and reactions stay on this phone."));
         }
         if let Some(item) = k.update.as_ref().filter(|item| item.version > 0) {
@@ -599,12 +607,7 @@ impl Reader {
                 if encoded.is_empty() {
                     panel = panel.child(label("Image will be removed."));
                 } else {
-                    let preview = Entry {
-                        id: "shared:preview".into(),
-                        png: encoded.clone(),
-                        ..Default::default()
-                    };
-                    panel = panel.children(self.cover(&preview, 150.));
+                    panel = panel.children(self.preview_png("shared:preview".into(), encoded));
                 }
                 panel = panel.child(action("undo-image", tr("Undo"), false, cx, |r| {
                     if let Some(item) = &mut r.knowledge.update {

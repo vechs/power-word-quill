@@ -188,7 +188,72 @@ pub(super) fn described(images: &[MaterialImage]) -> bool {
         })
 }
 
+// Number real paragraphs the same way as the placement control, including
+// after page breaks in a single very long paragraph.
+fn numbered_text(text: &str, offset: usize, length: usize, images: &[MaterialImage]) -> String {
+    use std::fmt::Write;
+    let prefix = &text[..offset];
+    let mut number = prefix.lines().filter(|line| paragraph(line)).count();
+    let mut result = String::new();
+    for (index, line) in text[offset..offset + length].lines().enumerate() {
+        if let Some(id) = marker(line)
+            && let Some((slot, image)) = images.iter().enumerate().find(|(_, i)| i.id == id)
+        {
+            let desc = if image.alt.is_empty() {
+                tr("Image description")
+            } else {
+                &image.alt
+            };
+            writeln!(result, "▧ {} · {}", slot + 1, desc).expect("String");
+        } else if paragraph(line) && (index > 0 || offset == 0 || prefix.ends_with('\n')) {
+            number += 1;
+            writeln!(result, "{number}  {line}").expect("String");
+        } else {
+            writeln!(result, "{line}").expect("String");
+        }
+    }
+    result
+}
+
 impl Reader {
+    pub(super) fn preview_png(&self, key: String, png: &str) -> Option<AnyElement> {
+        let mut cache = self.knowledge.covers.borrow_mut();
+        if !cache.contains_key(&key) {
+            let bytes = STANDARD.decode(png).ok()?;
+            cache.insert(
+                key.clone(),
+                Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)),
+            );
+        }
+        Some(
+            gpui::img(Arc::clone(cache.get(&key)?))
+                .w_full()
+                .h(px(150.))
+                .object_fit(gpui::ObjectFit::Contain)
+                .rounded_lg()
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn review_text(&self, item: &quill_sync::SharedMaterial, cx: &Context<Self>) -> Div {
+        let pages = journal::sections(&item.text);
+        let page = self.knowledge.body_page.min(pages.len().saturating_sub(1));
+        let Some(section) = pages.get(page) else {
+            return div();
+        };
+        let preview = if item.images.is_empty() {
+            (*section).to_owned()
+        } else {
+            let offset = pages[..page].iter().map(|p| p.len()).sum();
+            numbered_text(&item.text, offset, section.len(), &item.images)
+        };
+        stack()
+            .children(journal::page_controls(page, pages.len(), cx, |k, page| {
+                k.body_page = page
+            }))
+            .child(preview)
+    }
+
     pub(super) fn edit_illustrations(
         &self,
         item: &quill_sync::SharedMaterial,
@@ -201,12 +266,18 @@ impl Reader {
         for (index, image) in item.images.iter().enumerate() {
             let mut section = card();
             if let Some(png) = &image.png {
-                let preview = Entry {
-                    id: format!("shared:preview:{}", image.id),
-                    png: png.as_ref().clone(),
-                    ..Default::default()
-                };
-                section = section.children(self.cover(&preview, 150.));
+                section =
+                    section.children(self.preview_png(format!("shared:preview:{}", image.id), png));
+            } else if let Some(entry) = self.selected_entry().filter(|e| e.shared)
+                && let Some(source) = self
+                    .state
+                    .shared
+                    .items
+                    .iter()
+                    .find(|m| m.id == item.id && m.version == item.version)
+                && let Some(existing) = source.images.iter().find(|i| i.id == image.id)
+            {
+                section = section.child(self.illustration(entry, index, existing, cx));
             }
             let key = image.id.clone();
             let pos = position(&item.text, &key);
@@ -357,6 +428,25 @@ impl Reader {
 #[cfg(test)]
 mod position_tests {
     use super::*;
+    #[test]
+    fn paragraph_numbers_survive_page_and_unicode_breaks() {
+        let first = "Prologue\n\n![[image:one]]\n海";
+        let text = format!("{first}港\nFinale\n");
+        let images = [MaterialImage {
+            id: "one".into(),
+            alt: "A map".into(),
+            ..Default::default()
+        }];
+        assert_eq!(
+            numbered_text(&text, 0, first.len(), &images),
+            "1  Prologue\n\n▧ 1 · A map\n2  海\n"
+        );
+        assert_eq!(
+            numbered_text(&text, first.len(), text.len() - first.len(), &images),
+            "港\n3  Finale\n"
+        );
+    }
+
     #[test]
     fn placement_preserves_unrelated_text_and_allows_removal() {
         let mut text = String::from("# 港\r\n\r\nAdventure\n![[image:other]]\nLast");
