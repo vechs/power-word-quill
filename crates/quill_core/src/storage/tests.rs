@@ -20,6 +20,40 @@ fn check(folder: &Path) -> StorageResult<()> {
 }
 
 #[test]
+fn review_anchor_requires_visibility_and_a_clear_gap_in_the_same_session() -> StorageResult<()> {
+    let temp = tempfile::tempdir()?;
+    let folder = temp.path();
+    let session = Uuid::new_v4();
+    let package = archive::prepare_package(folder, session)?;
+    let path = package.join("feed-journal.jsonl");
+    let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    append(&path, &speech(session, a, 1, 1))?;
+    append(&path, &speech(session, b, 2, 5))?;
+    let gap = Some((b, 5.));
+    {
+        let index = Index::open_session(folder, session)?;
+        assert_eq!(
+            index.review_anchor(session, a, gap)?.expect("visible")["words"][0]["text"],
+            "harbour"
+        );
+        assert!(index.review_anchor(session, a, Some((b, 4.)))?.is_none());
+        assert!(index.review_anchor(Uuid::new_v4(), a, None).is_err());
+    }
+    let bin = package.join("binned-entries.json");
+    archive::write_json(&bin, &json!([b]))?;
+    assert!(Index::open_session(folder, session)?
+        .review_anchor(session, a, gap)?
+        .is_none());
+    append(&path, &speech(session, c, 3, 3))?;
+    archive::write_json(&bin, &json!([c]))?;
+    let index = Index::open_session(folder, session)?;
+    assert!(index.review_anchor(session, a, gap)?.is_none());
+    assert!(index.review_anchor(session, a, None)?.is_some());
+    assert!(index.review_anchor(session, c, None)?.is_none());
+    Ok(())
+}
+
+#[test]
 fn incremental_rows_words_search_and_partial_tail_match_replay() -> StorageResult<()> {
     let tmp = tempfile::tempdir()?;
     let folder = tmp.path();

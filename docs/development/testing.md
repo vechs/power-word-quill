@@ -86,6 +86,27 @@ bash tests/microphone/check.sh --metal
 
 [Capture and inference probes](../platforms/probes.md)
 
+## Measure Rewhisper review latency
+
+Run this ignored probe in the default debug test profile.
+
+```sh
+cargo test --locked -p power-word-quill review_latency -- --ignored --nocapture
+```
+
+The probe builds one temporary session of 1,000 three-word entries and 1,000 private replacements. After warming the index it restores the drafts and repeatedly validates the first proposal at four queue sizes. Each size gets 40 checks. Between checks it times 100 lookups of the current words and playback offset, each with one 20 ms synthetic PCM mix. The mix column reports the 95th percentile of the per-block batch means.
+
+On the development Mac the following single before-and-after comparison used the same debug profile. The old check loaded every entry in the session. The new one reads only the relevant indexed source with the same stale-edit protections.
+
+| Pending proposals | Previous check p95 | Scoped check p95 | Checks over 20 ms, before → after | Mix p95 after |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 28.30 ms | 0.71 ms | 21 → 0 | 0.0044 ms |
+| 876 | 21.91 ms | 0.50 ms | 7 → 0 | 0.0045 ms |
+| 100 | 26.98 ms | 0.59 ms | 13 → 0 | 0.0045 ms |
+| 1 | 18.54 ms | 0.65 ms | 0 → 0 | 0.0042 ms |
+
+Restoring all 1,000 proposals took 730 ms before and 429 ms after. The 20 ms cutoff is a comparison point. This probe excludes GPUI rendering, decoder work, saving accepted edits, operating system audio buffers and physical output. Confirm audible playback separately on each target.
+
 ## Verify confidence and alternatives
 
 Rebuild the native Whisper adapter and the desktop app together after changing the decoder interface. With a synthetic recording, use **Show confidence** in the transcript menu. Compare the highlighted span with the actual spelling, click it, choose an alternative and verify that Undo and Redo preserve the audio waypoint. In a Rewhisper batch, changing a draft must leave the saved transcript alone until approval. Test the [browser build](browser.md) separately.

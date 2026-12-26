@@ -171,36 +171,33 @@ impl Proposal {
         patch
     }
 
+    #[cfg(test)]
     fn matches_archive(&self, data: &Transcript) -> bool {
-        if data.binned.contains(&self.before.id)
-            || !data.lines.iter().any(|line| self.unchanged(line))
-        {
-            return false;
-        }
-        if let Change::Gap { next, time, .. } = self.change {
-            // Another editor may already have inserted a row in this gap.
-            !data.binned.contains(&next)
-                && data.lines.iter().any(|line| {
-                    line.session == self.before.session && line.id == next && line.time == time
-                })
-                && !data.lines.iter().any(|line| {
-                    line.session == self.before.session
-                        && line.time > self.before.time
-                        && line.time < time
-                })
-        } else {
-            true
-        }
+        Anchors::new(data, self.before.session)
+            .source(self)
+            .is_some()
     }
 
-    fn timings_match(&self, library: &Library, data: &Transcript) -> StorageResult<bool> {
-        if self.selection_start_ms.is_none() {
-            return Ok(true);
-        }
-        let Some(line) = data.lines.iter().find(|l| l.id == self.before.id) else {
-            return Ok(false);
+    fn revalidate(&self, library: &Library) -> StorageResult<bool> {
+        // Rechecking the head of the queue must not materialise every line
+        // during playback. Keep the same fail-closed checks on archive fallback.
+        let session = self.before.session;
+        let next = match self.change {
+            Change::Text(_) => None,
+            Change::Gap { next, time, .. } => Some((next, time)),
         };
-        Ok(library.timed_line(line)?.words == self.before.words)
+        quill_core::storage::Index::open_session(&library.folder, session)
+            .and_then(|index| index.review_anchor(session, self.before.id, next))
+            .and_then(|value| {
+                let Some(value) = value else { return Ok(false) };
+                let line: Line = serde_json::from_value(value)?;
+                Ok(self.unchanged(&line)
+                    && (self.selection_start_ms.is_none() || self.before.words == line.words))
+            })
+            .or_else(|_| {
+                let data = library.load_session_view(session)?;
+                Anchors::new(&data, session).matches(self, library)
+            })
     }
 
     fn unchanged(&self, current: &Line) -> bool {
@@ -239,6 +236,49 @@ pub(super) struct Batch {
     proposals: VecDeque<Proposal>,
 }
 
+// Build once for the entire restore pass, or on archive fallback. Hidden
+// entries cannot anchor a draft but still occupy space between two anchors.
+struct Anchors<'a> {
+    visible: std::collections::HashMap<Uuid, &'a Line>,
+    times: Vec<f64>,
+}
+
+impl<'a> Anchors<'a> {
+    fn new(data: &'a Transcript, session: Uuid) -> Self {
+        let rows = data.lines.iter().filter(|line| line.session == session);
+        let visible = rows
+            .clone()
+            .filter(|line| !data.binned.contains(&line.id))
+            .map(|line| (line.id, line))
+            .collect();
+        let mut times: Vec<_> = rows.map(|line| line.time).collect();
+        times.sort_by(f64::total_cmp);
+        Self { visible, times }
+    }
+
+    fn source(&self, draft: &Proposal) -> Option<&'a Line> {
+        let &line = self.visible.get(&draft.before.id)?;
+        if !draft.unchanged(line) {
+            return None;
+        }
+        if let Change::Gap { next, time, .. } = draft.change {
+            let after = self.times.partition_point(|&t| t <= line.time);
+            if self.visible.get(&next)?.time != time || self.times.get(after) != Some(&time) {
+                return None;
+            }
+        }
+        Some(line)
+    }
+
+    fn matches(&self, draft: &Proposal, library: &Library) -> StorageResult<bool> {
+        let Some(line) = self.source(draft) else {
+            return Ok(false);
+        };
+        Ok(draft.selection_start_ms.is_none()
+            || library.timed_line(line)?.words == draft.before.words)
+    }
+}
+
 fn restore(library: &Library) -> StorageResult<VecDeque<Proposal>> {
     let mut drafts = VecDeque::new();
     for package in archive::list_packages(&library.folder)? {
@@ -258,8 +298,13 @@ fn restore(library: &Library) -> StorageResult<VecDeque<Proposal>> {
         {
             continue;
         }
+        let mut entries = std::fs::read_dir(&folder)?.peekable();
+        if entries.peek().is_none() {
+            continue;
+        }
         let data = library.load_session_view(session)?;
-        for entry in std::fs::read_dir(&folder)? {
+        let anchors = Anchors::new(&data, session);
+        for entry in entries {
             let path = entry?.path();
             if path.is_symlink()
                 || !path.is_file()
@@ -270,8 +315,7 @@ fn restore(library: &Library) -> StorageResult<VecDeque<Proposal>> {
             if let Some(proposal) = store::read::<Proposal>(&path)?
                 && proposal.before.session == session
                 && proposal.path(&library.folder)? == path
-                && proposal.matches_archive(&data)
-                && proposal.timings_match(library, &data)?
+                && anchors.matches(&proposal, library)?
             {
                 drafts.push_back(proposal);
             }
@@ -740,7 +784,12 @@ impl Desktop {
         self.menu = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            while let Some(progress) = rx.recv().await {
+            while let Some(mut progress) = rx.recv().await {
+                // Coalesce pending updates when decoding outruns the UI.
+                // Always include the last counts before publishing results.
+                while let Ok(newer) = rx.try_recv() {
+                    progress = newer;
+                }
                 if this
                     .update(cx, |v, cx| {
                         if v.rewhispering == Some(token) && v.batch.running {
@@ -841,13 +890,11 @@ impl Desktop {
     fn proposal_library(&mut self, key: (Uuid, bool), cx: &mut Context<Self>) -> Option<Library> {
         let proposal = self.batch.proposals.front().filter(|p| p.key() == key)?;
         let library = self.library()?;
-        let fresh = library
-            .load_session_view(proposal.before.session)
-            .and_then(|data| {
-                Ok(self.batch.folder.as_ref() == Some(&library.folder)
-                    && proposal.matches_archive(&data)
-                    && proposal.timings_match(&library, &data)?)
-            });
+        let fresh = if self.batch.folder.as_ref() == Some(&library.folder) {
+            proposal.revalidate(&library)
+        } else {
+            Ok(false)
+        };
         if !self.result(fresh, cx)? {
             self.discard_proposals(false, cx);
             self.dialog = None;
@@ -1043,6 +1090,8 @@ impl Desktop {
 mod tests {
     use super::*;
 
+    mod benchmark;
+
     fn line(session: Uuid, time: f64) -> Line {
         Line {
             session,
@@ -1126,6 +1175,7 @@ mod tests {
         assert_eq!(rx.try_recv()?.total, 1);
         assert_eq!(rx.try_recv()?.boundaries, 0);
         let draft = restore(&library)?.pop_front().expect("range restored");
+        assert!(draft.revalidate(&library)?);
         assert_eq!(draft.playback_offset(), 0.251);
         assert_eq!(draft.draft.text, "Élan  waded through   water.");
         assert_eq!(
@@ -1142,6 +1192,7 @@ mod tests {
             .correct_entry(&draft.before, draft.replacement_patch())?
             .expect("edit");
         let data = library.load(false)?;
+        assert!(!draft.revalidate(&library)?);
         let updated = &data.lines[0];
         assert_eq!(updated.actor, row.actor);
         assert_eq!(updated.tag, row.tag);
@@ -1484,6 +1535,7 @@ mod tests {
         assert_eq!(proposals[1].playback_offset(), 0.);
         let mut data = library.load(false)?;
         assert!(proposals[0].matches_archive(&data));
+        assert!(proposals[0].revalidate(&library)?);
         data.lines.push(line(session, 2.));
         assert!(!proposals[0].matches_archive(&data));
         data.binned.insert(first.id);

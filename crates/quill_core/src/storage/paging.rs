@@ -150,6 +150,48 @@ impl Index {
         Ok(result)
     }
 
+    /// Read one visible proposal anchor with timings. For a recovery gap,
+    /// require the original next visible anchor and an unchanged empty interval.
+    /// Binned rows inside the gap still prevent an accidental reinsertion.
+    ///
+    /// # Errors
+    /// Fails on an invalid session scope, database error or malformed record.
+    pub fn review_anchor(
+        &self,
+        session: Uuid,
+        id: Uuid,
+        next: Option<(Uuid, f64)>,
+    ) -> StorageResult<Option<Value>> {
+        let scope = self.scope(Some(session))?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT data, words, time FROM entries WHERE id=?1 AND session=?2 AND binned=0",
+        )?;
+        let mut rows = stmt.query(params![id.to_string(), scope])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        if let Some((next_id, next_time)) = next {
+            let start: f64 = row.get(2)?;
+            if next_time <= start
+                || !self
+                    .conn
+                    .prepare_cached(
+                        "SELECT 1 FROM entries
+                 WHERE id=?1 AND session=?2 AND time=?3 AND binned=0
+                   AND NOT EXISTS (SELECT 1 FROM entries WHERE session=?2 AND time>?4 AND time<?3)",
+                    )?
+                    .exists(params![next_id.to_string(), scope, next_time, start])?
+            {
+                return Ok(None);
+            }
+        }
+        let line = decode(row, true)?;
+        if archive::line_id(&line, "id") != Some(id) {
+            return Err(invalid("Unexpected timeline row."));
+        }
+        Ok(Some(line))
+    }
+
     /// Stream editable dialogue in timeline order to a literal find/replace
     /// scan. The callback receives session ID, entry ID and text. The caller
     /// decides which merged copies are visible in the selected view.
