@@ -91,6 +91,7 @@ After building the web target, run these commands with Node.js 22.12 or later an
 
 ```sh
 node tests/web/text-browser.mjs
+node tests/web/recovery-browser.mjs
 node tests/web/speech-browser.mjs --locales
 node tests/web/profile.mjs 3600 3
 node tests/web/profile.mjs 36000 3
@@ -99,6 +100,8 @@ node tests/web/profile.mjs 36000 3 --audio
 ```
 
 The Text view check verifies a correction and its preserved JSONL history in a standalone file and a temporary desktop share. Both use synthetic data with no real files or downloads.
+
+The recovery check simulates a lost save response. It verifies that reverting a possibly saved field still requires confirmation, cancellation keeps the draft, retrying preserves the operation ID and resolving a conflict requires a separate save.
 
 The speech review check uses the built editor and simulated API responses. It verifies the server badge, translated controls, a narrow layout, Text view headings and button names, filtered corrections, keyboard focus, UTF-16 word selections, dirty-state protection, staging and the final job-bound request in each language. Omit `--locales` for a single desktop run in English. It does not test real server credentials or font coverage.
 

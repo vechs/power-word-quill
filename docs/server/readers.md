@@ -71,6 +71,8 @@ Edit the dialogue, speaker, actor or classification in a speech row and choose *
 
 **Save copy** downloads the current transcript as a local JSONL file. It does not update the server or the original desktop archive. The **Unsaved changes** indicator stays visible until you publish or revert your edits. Closing an edited row without saving asks for confirmation. Your browser may also warn before navigating away. Save a copy before leaving the tab, especially on mobile. Drafts live in memory only.
 
+**Save unconfirmed** means the connection failed before PWQ could confirm the outcome. The server may already have accepted your edits. Once connected, choose **Save to server** again. Retrying an unchanged draft uses the original operation ID so the server can recognise the same save. If you change or revert a field after losing the reply, the draft stays pending until you save or resolve a conflict.
+
 When someone else changes the transcript, **Review server edits** compares your draft with the latest version by entry ID. Changes to different fields can coexist. For each conflicting field, choose **Keep draft** or **Server copy**. If an entry disappeared or became read-only, save a copy before discarding that change. **Cancel** keeps the original draft intact. **Update draft** rebuilds the local preview. Check it before choosing **Save to server** again.
 
 For sessions with uploaded recordings, select a timestamp to play from the recorded offset. **Auto** uses the matching microphone or speaker track, then a mixed recording if available. Choose a specific uploaded track to override it. Playback requires current server access. If a track is replaced, reopen the session to use the new recording. Entries without a recording offset cannot seek.

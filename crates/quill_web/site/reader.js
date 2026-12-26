@@ -191,6 +191,7 @@ async function openShare() {
 }
 function markDirty(value) {
     dirty = value
+    byId("dirty").textContent = remote?.unconfirmed ? tr("Save unconfirmed") : tr("Unsaved changes")
     byId("dirty").hidden = !value
     publish.disabled = saving || !value
     proposals.disabled = saving || value
@@ -295,6 +296,7 @@ proposals.onclick = async () => {
 }
 publish.onclick = async () => {
     if (saving || !remote || !dirty || byId("entry")?.open || byId("speech")) return
+    ++editRequest
     publish.disabled = saving = true
     status("Saving…")
     try {
@@ -311,11 +313,11 @@ publish.onclick = async () => {
             status("No edit access. Save a copy before returning to the server.")
         } else throw Error()
     } catch {
-        status("Unable to save. Your edits are still open. Retry or save a copy.")
+        status(remote.unconfirmed ? "Save unconfirmed. Retry or save a copy." :
+            "Unable to save. Your edits are still open. Retry or save a copy.")
     } finally {
         saving = false
-        publish.disabled = !dirty
-        proposals.disabled = dirty
+        markDirty(remote.dirty)
     }
 }
 

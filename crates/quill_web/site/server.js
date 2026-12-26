@@ -29,19 +29,28 @@ export function feed(lines) {
 
 export function corrections(lines) {
     const pending = new Map()
+    // A missing reply can mean the server committed the patch. Reverting a
+    // field locally must still express the user's intended value on retry.
+    const unconfirmed = new Map()
     let operation
     return {
         edit(index, speaker, actor, text, tag) {
             const row = lines[index]
             if (!row || event(row)) throw Error("Read-only event")
             const values = {speaker:speaker.trim(), actor:actor.trim() || null, text:text.trim(), tag}
-            for (const key of Object.keys(values)) if (values[key] === row[key]) delete values[key]
+            for (const key of Object.keys(values)) {
+                if (values[key] === (row[key] ?? null) && !unconfirmed.get(index)?.has(key)) delete values[key]
+            }
             if (Object.keys(values).length) pending.set(index, {id:row.id, ...values})
             else pending.delete(index)
             operation = undefined
             return pending.size > 0
         },
         get dirty() { return pending.size > 0 },
+        get unconfirmed() { return unconfirmed.size > 0 },
+        lostReply() {
+            for (const [index, patch] of pending) unconfirmed.set(index, new Set(Object.keys(patch)))
+        },
         request(base) {
             // Reuse the operation ID if the server committed but its response was lost.
             operation ??= crypto.randomUUID()
@@ -56,6 +65,7 @@ export function corrections(lines) {
                 }
             }
             pending.clear()
+            unconfirmed.clear()
             operation = undefined
         }
     }
@@ -96,6 +106,8 @@ function connection(url, token) {
             options.method = "POST"
             options.body = JSON.stringify(post)
         }
+        // An offline server must not keep the draft locked indefinitely.
+        if (post && typeof AbortSignal.timeout === "function") options.signal = AbortSignal.timeout(30000)
         const response = await fetch(url + suffix, options)
         if (!valid()) return new Response(null, {status:401})
         return response
@@ -195,9 +207,9 @@ function session(request, {name, lines, version}, review = [], speech) {
             }
         }
     }
-    let dirty = false
+    let saving = false
     display.forEach((line, index) => {
-        if (line !== lines[index]) dirty = edits.edit(index, line.speaker, line.actor ?? "", line.text, line.tag)
+        if (line !== lines[index]) edits.edit(index, line.speaker, line.actor ?? "", line.text, line.tag)
     })
     let base = version
     let tracks
@@ -209,8 +221,11 @@ function session(request, {name, lines, version}, review = [], speech) {
         return tracks
     }
     return {
-        name, text:feed(display), dirty,
+        name, text:feed(display),
+        get dirty() { return edits.dirty },
+        get unconfirmed() { return edits.unconfirmed },
         edit(...values) {
+            if (saving) throw Error("Save in progress")
             const changed = edits.edit(...values)
             if (!changed) speech = undefined
             return changed
@@ -270,14 +285,26 @@ function session(request, {name, lines, version}, review = [], speech) {
             return {fields, resolve:() => session(request, latest, fields)}
         },
         async save() {
-            const result = await request(speech ? "/edit/speech" : "/edit", {...edits.request(base),...speech})
-            if (!result.ok) return speech && result.status===409 ? 412 : result.status
-            const saved = await result.json()
-            if (!Number.isSafeInteger(saved.version)) throw Error("Unknown revision")
-            base = saved.version
-            speech = undefined
-            edits.commit()
-            return 200
+            if (saving || !edits.dirty) throw Error("No pending save")
+            saving = true
+            try {
+                const result = await request(speech ? "/edit/speech" : "/edit", {...edits.request(base),...speech})
+                if (!result.ok) {
+                    if (result.status >= 500 || result.status === 408) edits.lostReply()
+                    return speech && result.status===409 ? 412 : result.status
+                }
+                const saved = await result.json()
+                if (!Number.isSafeInteger(saved.version) || saved.version !== base+1) throw Error("Unknown revision")
+                base = saved.version
+                speech = undefined
+                edits.commit()
+                return 200
+            } catch (error) {
+                edits.lostReply()
+                throw error
+            } finally {
+                saving = false
+            }
         }
     }
 }

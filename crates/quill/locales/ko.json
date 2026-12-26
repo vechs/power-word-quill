@@ -1146,6 +1146,8 @@
   "Previous page": "이전 페이지",
   "Next page": "다음 페이지",
   "Foundry event": "Foundry 이벤트",
+  "Save unconfirmed": "저장 미확인",
+  "Save unconfirmed. Retry or save a copy.": "저장이 확인되지 않았습니다. 다시 시도하거나 사본을 저장하세요.",
   "Update draft": "초안 업데이트",
   "Saved to server.": "서버에 저장했습니다.",
   "Unable to save. Your edits are still open. Retry or save a copy.": "저장할 수 없습니다. 편집 내용이 남아 있습니다. 다시 시도하거나 사본을 저장하세요.",

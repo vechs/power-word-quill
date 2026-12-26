@@ -201,3 +201,66 @@ test("mixed score coverage survives an actor-only save while old revisions canno
     segment.text="Try once"
     assert.equal(await remote.confidence(),"")
 })
+
+test('a lost acknowledgement protects reverted fields and compares the server copy', async t=>{
+    globalThis.sessionStorage={getItem:()=>'test'}
+    t.after(()=>delete globalThis.sessionStorage)
+    const lines=sample(), sent=[]
+    let version=4
+    t.mock.method(globalThis,'fetch',async(url,init)=>{
+        if(!init.body)return Response.json({name:'Trial',version,lines})
+        const data=JSON.parse(init.body)
+        sent.push(data)
+        if(sent.length===1){
+            lines[0].actor='Pilot'
+            version++
+            throw Error('Connection interrupted after commit')
+        }
+        if(data.base!==version)return Response.json({version},{status:409})
+        return Response.json({version:++version})
+    })
+    const remote=await openRemote(link)
+    remote.edit(0,'Leo','Pilot','Try again','ic')
+    await assert.rejects(remote.save)
+    assert.ok(remote.unconfirmed && remote.dirty)
+    assert.ok(remote.edit(0,'Leo','Mayor','Try again','ic'))
+    assert.equal(await remote.save(),409)
+    assert.notEqual(sent[0].operation_id,sent[1].operation_id)
+    assert.deepEqual(sent[1].changes,[{id:'row',actor:'Mayor'}])
+    const review=await remote.review()
+    assert.equal(review.fields[0].theirs,'Pilot')
+    assert.equal(review.fields[0].mine,'Mayor')
+    assert.throws(review.resolve)
+    review.fields[0].keep=true
+    const draft=review.resolve()
+    assert.equal(sent.length,2)
+    assert.equal(await draft.save(),200)
+    assert.ok(!draft.dirty && !draft.unconfirmed)
+})
+
+test('unchanged retries reuse the operation even after a timeout or malformed reply', async t=>{
+    globalThis.sessionStorage={getItem:()=>'test'}
+    t.after(()=>delete globalThis.sessionStorage)
+    const sent=[]
+    t.mock.method(globalThis,'fetch',async(url,init)=>{
+        if(!init.body)return Response.json({name:'Trial',version:4,lines:sample()})
+        sent.push(init.body)
+        if(sent.length===1)return new Response(null,{status:504})
+        if(sent.length===2)return Response.json({version:4})
+        return Response.json({version:5})
+    })
+    const remote=await openRemote(link)
+    remote.edit(0,'Leo','Pilot','Try again','ic')
+    const saving=remote.save()
+    assert.throws(()=>remote.edit(0,'Leo','Mayor','Try again','ic'))
+    await assert.rejects(remote.save)
+    assert.equal(await saving,504)
+    assert.ok(remote.unconfirmed)
+    await assert.rejects(remote.save)
+    assert.ok(remote.dirty && remote.unconfirmed)
+    assert.equal(await remote.save(),200)
+    assert.ok(!remote.dirty && !remote.unconfirmed)
+    assert.equal(sent.length,3)
+    assert.equal(new Set(sent).size,1)
+    await assert.rejects(remote.save)
+})
