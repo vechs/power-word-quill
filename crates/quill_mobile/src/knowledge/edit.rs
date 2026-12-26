@@ -431,6 +431,7 @@ impl Reader {
                         d.category = c.into()
                     }
                 })
+                .aria_selected(e.category == c)
             })));
         if e.category != "Notebook" {
             v = v.child(label(tr("Status"))).child(row().children(
@@ -440,6 +441,7 @@ impl Reader {
                             d.status = s.into()
                         }
                     })
+                    .aria_selected(e.status == s)
                 }),
             ));
         }
@@ -479,13 +481,20 @@ impl Reader {
                     |controls| {
                         let id = e.id.clone();
                         let category = e.category.clone();
-                        controls.child(action(
-                            "insert-outline",
-                            tr("Insert outline"),
-                            false,
-                            cx,
-                            move |r| r.insert_outline(&id, &category),
-                        ))
+                        controls.child(
+                            action(
+                                "insert-outline",
+                                tr("Insert outline"),
+                                false,
+                                cx,
+                                move |r| r.insert_outline(&id, &category),
+                            )
+                            .aria_label(format!(
+                                "{} · {}",
+                                tr("Insert outline"),
+                                tr(CATEGORIES[rules::collection_index(&e.category)])
+                            )),
+                        )
                     },
                 ),
         )

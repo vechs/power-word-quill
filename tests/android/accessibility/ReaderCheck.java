@@ -110,7 +110,9 @@ public final class ReaderCheck extends Instrumentation {
             expect("Use as template", false);
             expect("New entry", true);
             expect("Quest", true);
-            expect("Insert outline", true);
+            // Await the new collection's accessibility tree. The old button
+            // may still be visible briefly and belongs to a different outline.
+            expect("Insert outline · Quest", true);
             expect("## Objectives", false);
             expect("Discard", true);
             expect("Captain Lark raises", false);
