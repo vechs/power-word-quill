@@ -20,7 +20,7 @@ for (const file of ['reader.css','reader.js','server.js','editor.js','speech.js'
     files.set(file,[types[file.split('.').at(-1)],await readFile(new URL(file,bundle))])
 }
 
-export async function browser(files,{path='/'+randomUUID()+'/',query='',rejectEarly=[]}={}){
+export async function browser(files,{path='/'+randomUUID()+'/',query='',rejectEarly=[],compact=false}={}){
 
     const profile = await mkdtemp(join(tmpdir(),'pwq-profile-'))
     let browser, timeout, origin
@@ -53,7 +53,8 @@ export async function browser(files,{path='/'+randomUUID()+'/',query='',rejectEa
         server.listen(0,'127.0.0.1')
         await once(server,'listening')
         origin='http://127.0.0.1:'+server.address().port
-        browser=spawn(chrome,['--headless','--disable-background-networking','--disable-extensions',
+        const windowSize = compact ? ['--window-size=390,844'] : []
+        browser=spawn(chrome,['--headless',...windowSize,'--disable-background-networking','--disable-extensions',
             '--disable-sync','--no-first-run','--no-default-browser-check','--user-data-dir='+profile,origin+path+query],{stdio:'ignore'})
         const exited=once(browser,'exit')
         const result=await Promise.race([results,exited.then(()=>{throw Error('Browser exited before reporting')})])

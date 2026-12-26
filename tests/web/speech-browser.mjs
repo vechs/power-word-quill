@@ -4,7 +4,8 @@ import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {browser,bundle,files} from './harness.mjs'
 
-async function probe(id) {
+async function probe(id,lang,labels) {
+    Object.defineProperty(navigator,'language',{value:lang})
     const $=selector=>document.querySelector(selector)
     const check=(ok,message)=>{if (!ok)throw Error(message)}
     const until=async(predicate,step)=>{
@@ -43,9 +44,16 @@ async function probe(id) {
     }
     try {
         await until(()=>$('#publish')&&!$('#publish').hidden,'open server editor')
+        check(document.documentElement.lang===lang && $('#mode').textContent===labels.mode,'Wrong mode or language')
+        check($('#publish').textContent===labels.publish && $('#proposals').textContent===labels.review,'Untranslated toolbar')
+        await until(()=>!$('#track').hidden,'track picker')
+        check($('#track').options[1].text===labels.track,'Untranslated track name')
+        const fits=node=>node.scrollWidth<=node.clientWidth+1
+        check(fits($('header')) && fits($('section')),'Toolbar overflow')
         check(!examined && $('#publish').disabled && $('#dirty').hidden,'Unrequested data or dirty draft')
         $('#proposals').click()
         await until(()=>$('#speech textarea'),'speech review')
+        check($('#speech h2').textContent===labels.review && fits($('#speech')),'Wrong dialog title or overflow')
         check($('#speech textarea').value==='The ferry' && $('#speech .primary').disabled,'Suggestion already selected')
         check($('#speech article small').textContent.includes('44%'),'Missing confidence')
         const proposal=$('#speech textarea')
@@ -70,6 +78,11 @@ const id=randomUUID()
 const page=(await readFile(new URL('index.html',bundle),'utf8'))
     .replace('</head>','<script src="./probe.js"></script></head>')
 files.set('', ['text/html',page])
-files.set('probe.js',['text/javascript','('+probe.toString()+')('+JSON.stringify(id)+')'])
 const query='?workspace='+id+'&campaign='+id+'&session='+id
-console.log(await browser(files,{path:'/editor/',query}))
+const languages=process.argv.includes('--locales')?['en','de','fr','es','ja','ko','zh-CN']:['en']
+for(const lang of languages) {
+    const words=JSON.parse(files.get('locales/'+lang+'.json')[1])
+    const labels={mode:words['Server editor'],publish:words['Save to server'],review:words['Review speech'],track:words['Speaker audio']}
+    files.set('probe.js',['text/javascript','('+probe.toString()+')(...'+JSON.stringify([id,lang,labels])+')'])
+    console.log(await browser(files,{path:'/editor/',query,compact:languages.length>1}))
+}

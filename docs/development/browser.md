@@ -2,6 +2,16 @@
 
 Review a single Power Word Quill session locally in a browser. The `quill_web` crate runs GPUI and the transcript reader in WebAssembly. It uses the browser's file picker, audio player and editing controls. The desktop app still handles capture, Whisper, campaigns, ZIP transfers and integrations.
 
+Check the badge next to the title before editing.
+
+| Badge | Where your changes go |
+| --- | --- |
+| **Local JSONL** | **Save copy** downloads a new file. Your original stays intact. |
+| **Desktop share** | **Save copy** downloads a new file. Edits do not flow back to the sharing computer. |
+| **Server editor** | **Save copy** is private. [Save to server](../server/readers.md#browser-editor) publishes staged changes to the session if you have edit access. |
+
+The browser language selects the toolbar, playback choices, dialogs and status messages. PWQ leaves custom track names and transcript wording unchanged.
+
 ## Open from Power Word Quill
 
 With one finished session selected, choose [Export → Open in Browser](../guide/library.md#share-one-session-in-a-browser). PWQ starts a temporary static server and opens a loading screen while preparing a session snapshot. Skip the build steps and **Open JSONL** below. Browser edits affect the in-memory copy only.
@@ -74,10 +84,12 @@ Run `cargo test --locked -p power-word-quill store::exports` after building the 
 After building the web target, run these commands with Node.js 22.12 or later and an installed Chrome or Chromium. Set `PWQ_CHROME` to the executable path if the default for your OS differs.
 
 ```sh
-node tests/web/speech-browser.mjs
+node tests/web/speech-browser.mjs --locales
 node tests/web/profile.mjs 3600 3
 node tests/web/profile.mjs 36000 3
 ```
+
+The speech review check uses the built editor and simulated API responses. It verifies the server badge, translated controls, a narrow layout, dirty-state protection, staging and the final job-bound request in each language. Omit `--locales` for a single desktop run in English. It does not test real server credentials or font coverage.
 
 The arguments are the number of synthetic rows and the number of runs. A temporary loopback site serves the release editor and a generated feed. Every run uses a new headless browser profile. The check fails on an incomplete feed, missing startup marks, incorrect search counts or eager requests for confidence, search metadata, flags or the editor dialog. It prints JSON measurements in milliseconds. Compare the median for each field on the same machine and browser.
 

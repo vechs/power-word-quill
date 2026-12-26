@@ -12,6 +12,7 @@ h1,h2 { margin:0; font:bold 1.55rem Georgia, serif }
 h1 { display:flex; gap:.7rem; align-items:center }
 h1 img { width:2.65rem }
 small,output,a { color:var(--muted); font-size:.92rem }
+#mode { padding:.2rem .5rem; border-radius:.4rem; background:var(--panel); color:var(--gold) }
 .spacer { flex:1 }
 button,input,textarea,select { font:inherit; color:inherit; background:var(--panel); border-radius:7px; border:1px solid var(--line); padding:.45rem .72rem; accent-color:var(--gold) }
 button,select { cursor:pointer }
@@ -38,6 +39,17 @@ dialog { width:min(28rem,85%); color:inherit; background:var(--paper); border:1p
 dialog::backdrop { background:#100511aa }
 dialog label { display:grid; gap:.4rem; margin:1rem 0 }
 textarea { resize:vertical }
+dialog label { grid-template-columns:minmax(0,1fr) }
+dialog input, dialog textarea, select { min-width:0; max-width:100%; box-sizing:border-box }
+dialog { overflow-wrap:anywhere }
+@media (max-width:42rem) {
+  header,section { gap:.45rem; padding:.5rem .7rem }
+  header h1,section h2 { font-size:1.2rem }
+  h1 img { width:1.8rem }
+  header button,section select { padding:.4rem .5rem }
+  header .spacer { display:none }
+  dialog { padding:1rem }
+}
 #error { color:var(--gold); margin-bottom:.7rem }
 
 #splash:not([hidden]) {

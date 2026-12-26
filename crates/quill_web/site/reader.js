@@ -34,6 +34,11 @@ const words = await fetch("./locales/" + locale + ".json").then(r => r.json()).c
 const tr = key => words[key] || key
 const status = key => { byId("status").textContent = key ? tr(key) : "" }
 document.documentElement.lang = locale
+const mode = byId("mode")
+mode.textContent = server ? tr("Server editor") : hosted ? tr("Desktop share") : tr("Local JSONL")
+mode.title = server ? tr("Only Save to server publishes your edits.") : tr("Edits stay in this tab until you save a copy.")
+mode.setAttribute("aria-description", mode.title)
+document.title = mode.textContent + " · Power Word Quill"
 for (const e of document.querySelectorAll("[data-tr]")) e.textContent = tr(e.textContent)
 find.placeholder = tr("Search dialogue, speakers or references") + "  ·  ?"
 find.setAttribute("aria-label", find.placeholder)
@@ -180,7 +185,11 @@ function mountRemote(next) {
     trackPicker.replaceChildren(new Option(tr("Auto"),""))
     next.recordings().then(items=>{
         if (remote !== next) return
-        for (const item of items) trackPicker.add(new Option(item.track, item.track))
+        for (const {track} of items) {
+            const label = track === "microphone" ? tr("Microphone") : track === "speaker" ? tr("Speaker audio") :
+                track === "mixed" ? tr("Mixed recording") : track
+            trackPicker.add(new Option(label, track))
+        }
         trackPicker.hidden = !items.length
     }).catch(()=>{})
     confidenceRequest = undefined

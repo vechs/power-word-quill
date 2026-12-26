@@ -196,9 +196,9 @@ export function reviewSpeech(remote, tr, stage) {
         jobs=items
         for(const item of jobs) {
             const preset = item.model ? item.model[0].toUpperCase()+item.model.slice(1) : tr("Worker default")
-            const when = item.started_ms ? new Date(item.started_ms).toLocaleString() : item.id.slice(0,8)
+            const when = item.started_ms ? new Date(item.started_ms).toLocaleString(document.documentElement.lang) : item.id.slice(0,8)
             const task = item.kind==="whisper" ? "Whisper" : "Rewhisper"
-            const track = tr(item.track==="microphone" ? "Microphone" : "Speaker")
+            const track = item.track==="microphone" ? tr("Microphone") : tr("Speaker audio")
             const span = item.start_ms==null ? "" : " · "+item.start_ms/1000+"–"+item.end_ms/1000+" s"
             job.add(new Option([task,preset,track,when].join(" · ")+span))
         }
