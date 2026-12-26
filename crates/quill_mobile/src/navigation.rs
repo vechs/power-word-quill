@@ -5,12 +5,42 @@ const MENU: &[u8] = br#"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/s
 const SETTINGS: &[u8] = br#"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="black" stroke-width="1.8" stroke-linejoin="round"><path d="M10 2h4l.6 2.5 2.4 1.4 2.6-.8 2 3.6-2 1.8v3l2 1.8-2 3.6-2.6-.8-2.4 1.4L14 22h-4l-.6-2.5L7 18.1l-2.6.8-2-3.6 2-1.8v-3l-2-1.8 2-3.6 2.6.8 2.4-1.4Z"/><circle cx="12" cy="12" r="3.5"/></g></svg>"#;
 
 impl Reader {
+    /// The phone journal can be open while an authenticated client is still
+    /// connected. Label the displayed data, not the background transport.
+    pub(super) fn library_label(&self) -> Option<String> {
+        if self.page == Page::Knowledge && self.campaign.is_none() {
+            return Some(tr("On this phone").into());
+        }
+        if !self.state.paired {
+            return None;
+        }
+        let source = if self.remote {
+            tr("PWQ Server")
+        } else {
+            tr("Paired desktop")
+        };
+        let status = match self.state.status {
+            Status::Connected => tr("Connected"),
+            Status::Connecting | Status::AwaitingApproval => tr("Connecting…"),
+            _ => tr("Offline"),
+        };
+        Some(format!("{source} · {status}"))
+    }
+
+    pub(super) fn campaign_label(&self) -> Option<String> {
+        let campaign = self.campaign_name()?;
+        match self.state.workspace.as_ref().filter(|_| self.remote) {
+            Some(workspace) => Some(format!("{} · {}", campaign, workspace.name)),
+            None => Some(campaign.clone()),
+        }
+    }
+
     pub(super) fn header(&self, cx: &Context<Self>) -> Div {
         let icon = |name: &'static str, data: &'static [u8], action: fn(&mut Self)| {
             div()
                 .id(name)
                 .role(Role::Button)
-                .aria_label(name)
+                .aria_label(tr(name))
                 .size(px(48.))
                 .flex_none()
                 .flex()
@@ -30,7 +60,8 @@ impl Reader {
                 .size_full()
                 .text_color(rgb(color))
         };
-        let online = self.state.status == Status::Connected;
+        let online = self.state.status == Status::Connected
+            && (self.page != Page::Knowledge || self.campaign.is_some());
         div()
             .flex()
             .flex_none()
@@ -60,17 +91,15 @@ impl Reader {
                             .text_size(px(18.))
                             .child("Power Word Quill"),
                     )
-                    .when(self.state.paired, |bar| {
+                    .when_some(self.library_label(), |bar, status| {
                         bar.child(
                             div()
+                                .id("reader-source")
+                                .role(Role::Status)
+                                .aria_label(status.clone())
                                 .text_size(px(12.))
                                 .text_color(rgb(if online { MINT } else { MUTED }))
-                                .child(match (self.remote, online) {
-                                    (true, true) => "PWQ Server · Connected",
-                                    (true, false) => "PWQ Server · Offline",
-                                    (false, true) => "Connected",
-                                    (false, false) => "Offline",
-                                }),
+                                .child(status),
                         )
                     }),
             )
@@ -151,7 +180,7 @@ impl Reader {
                 .aria_selected(active)
                 .flex()
                 .items_center()
-                .h(px(48.))
+                .min_h(px(48.))
                 .px_3()
                 .rounded_lg()
                 .flex_none()
@@ -189,11 +218,18 @@ impl Reader {
                                     .flex()
                                     .items_center()
                                     .justify_between()
-                                    .child(title("Menu"))
-                                    .child(Self::button("close-menu", "Close", false, cx, |s| {
-                                        s.drawer = false
-                                    })),
+                                    .child(title(tr("Menu")))
+                                    .child(Self::button(
+                                        "close-menu",
+                                        tr("Close"),
+                                        false,
+                                        cx,
+                                        |s| s.drawer = false,
+                                    )),
                             )
+                            .when_some(self.library_label(), |panel, source| {
+                                panel.child(label(source).px_3().pb_1())
+                            })
                             .when(catalog.is_some(), |panel| {
                                 panel.child(button(Page::Campaigns))
                             })
@@ -203,7 +239,7 @@ impl Reader {
                                 |panel| {
                                     panel.child(Self::button(
                                         "phone-journal",
-                                        "On this phone",
+                                        tr("On this phone"),
                                         false,
                                         cx,
                                         |r| {
@@ -221,9 +257,9 @@ impl Reader {
                                     ))
                                 },
                             )
-                            .when_some(self.campaign_name(), |panel, name| {
+                            .when_some(self.campaign_label(), |panel, name| {
                                 panel
-                                    .child(label(name.clone()).pt_2().pb_1())
+                                    .child(label(name).pt_2().pb_1())
                                     .child(button(Page::Sessions))
                                     .child(button(Page::References))
                             })
@@ -287,7 +323,7 @@ impl Reader {
                 })
                 .child(Self::button(
                     "server-campaigns",
-                    "View campaigns",
+                    tr("View campaigns"),
                     true,
                     cx,
                     |s| s.goto(Page::Campaigns),
@@ -337,7 +373,7 @@ impl Reader {
                             }
                         }))
                 }))
-                .child(Self::button("cancel-login", "Cancel", false, cx, |s| {
+                .child(Self::button("cancel-login", tr("Cancel"), false, cx, |s| {
                     if let Some(c) = &s.client {
                         c.forget()
                     }
@@ -346,13 +382,19 @@ impl Reader {
         if state.status == Status::Connecting {
             return body
                 .child(label("Checking server access…"))
-                .child(Self::button("cancel-sign-in", "Cancel", false, cx, |s| {
-                    #[cfg(target_os = "android")]
-                    android::cancel_sign_in();
-                    if let Some(client) = &s.client {
-                        client.forget();
-                    }
-                }));
+                .child(Self::button(
+                    "cancel-sign-in",
+                    tr("Cancel"),
+                    false,
+                    cx,
+                    |s| {
+                        #[cfg(target_os = "android")]
+                        android::cancel_sign_in();
+                        if let Some(client) = &s.client {
+                            client.forget();
+                        }
+                    },
+                ));
         }
         body.child(card().child("Read your campaigns from anywhere")
             .child(label("Sign in to PWQ Cloud or your own server. Your Local Sync pairing stays separate.")))
@@ -389,41 +431,51 @@ impl Reader {
                 "On your desktop, open Settings → Connected Devices and choose Pair Device."
             }
         };
-        body = body.child(card().child(info).when(!state.fingerprint.is_empty(), |d| {
-            d.child(label(format!("Device ID   {}", state.fingerprint)).text_color(rgb(GOLD)))
-        }));
+        body = body.child(
+            card()
+                .child(tr(info))
+                .when(!state.fingerprint.is_empty(), |d| {
+                    d.child(
+                        label(format!("Device ID   {}", state.fingerprint)).text_color(rgb(GOLD)),
+                    )
+                }),
+        );
         if self.invitation_error {
             body = body.child(label("Could not open the pairing dialog."));
         }
         if state.paired {
-            body.child(Self::button("sessions", "View campaigns", true, cx, |s| {
-                s.goto(Page::Campaigns)
-            }))
+            body.child(Self::button(
+                "sessions",
+                tr("View campaigns"),
+                true,
+                cx,
+                |s| s.goto(Page::Campaigns),
+            ))
             .child(label(format!(
                 "{} sessions saved on this device",
                 state.cached.len()
             )))
             .child(Self::button(
                 "forget-device",
-                "Forget desktop",
+                tr("Forget desktop"),
                 false,
                 cx,
                 |s| s.dialog = Some(Dialog::Forget),
             ))
         } else if matches!(state.status, Status::AwaitingApproval | Status::Connecting) {
-            body.child(Self::button("cancel", "Cancel", false, cx, |s| {
+            body.child(Self::button("cancel", tr("Cancel"), false, cx, |s| {
                 if let Some(c) = &s.client {
                     c.forget();
                 }
             }))
         } else {
-            body.child(Self::button("scan", "Scan QR code", true, cx, |s| s.invite(true)))
-                .child(Self::button("code", "Enter pairing code", false, cx, |s| s.invite(false)))
-                .child(label("Only pair with a desktop you trust. Opened sessions are saved for offline reading."))
-                .child(Self::button("switch-server","Connect to PWQ Server",false,cx,|s|s.goto(Page::Server)))
-                .child(Self::button("phone-knowledge","Open Knowledge on this phone",false,cx,|s|s.goto(Page::Knowledge)))
-                .child(label("NEARBY DESKTOPS").pt_2().text_color(rgb(GOLD)))
-                .when(state.nearby.is_empty(), |d| d.child(label("Searching on this network…")))
+            body.child(Self::button("scan", tr("Scan QR code"), true, cx, |s| s.invite(true)))
+                .child(Self::button("code", tr("Enter pairing code"), false, cx, |s| s.invite(false)))
+                .child(label(tr("Only pair with a desktop you trust. Opened sessions are saved for offline reading.")))
+                .child(Self::button("switch-server",tr("Connect to PWQ Server"),false,cx,|s|s.goto(Page::Server)))
+                .child(Self::button("phone-knowledge",tr("Open Knowledge on this phone"),false,cx,|s|s.goto(Page::Knowledge)))
+                .child(label(tr("Nearby desktops")).pt_2().text_color(rgb(GOLD)))
+                .when(state.nearby.is_empty(), |d| d.child(label(tr("Searching on this network…"))))
                 .children(state.nearby.iter().map(|host| card().child(host.clone())))
         }
     }

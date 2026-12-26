@@ -190,6 +190,7 @@ fn action(
         .items_center()
         .justify_center()
         .min_h(px(48.))
+        .min_w(px(48.))
         .rounded_lg()
         .px_2()
         .text_size(px(14.))
@@ -547,48 +548,55 @@ impl Reader {
         let top = stack()
             .px_3()
             .pt_2()
-            .child(row().child(title("Knowledge").flex_1()).when(
+            .child(row().child(title(tr("Knowledge")).flex_auto()).when(
                 !editing && k.update.is_none(),
                 |v| {
                     v.child(action(
                         "search-journal",
-                        "Search",
+                        tr("Search"),
                         !k.query.is_empty(),
                         cx,
                         |r| r.prompt(Input::Search),
                     ))
                     .child(action(
                         "new-entry",
-                        "+ New entry",
+                        format!("+ {}", tr("New entry")),
                         true,
                         cx,
                         |r| r.new_entry("Lore", "Unverified"),
                     ))
                 },
             ))
-            .child(
-                label(
-                    self.campaign_name()
-                        .cloned()
-                        .unwrap_or_else(|| "On this phone".into()),
+            .when_some(self.campaign_label(), |body, name| {
+                body.child(
+                    label(name.clone())
+                        .id("journal-scope")
+                        .role(Role::Label)
+                        .aria_label(name)
+                        .line_clamp(2),
                 )
-                .truncate(),
-            )
+            })
             .when(!editing && k.update.is_none(), |v| {
                 v.child(
                     row().children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
-                        action(("tab", i), name, k.tab == tab, cx, move |r| r.set_tab(tab))
-                            .into_any_element()
+                        action(("tab", i), tr(name), k.tab == tab, cx, move |r| {
+                            r.set_tab(tab)
+                        })
+                        .aria_selected(k.tab == tab)
+                        .into_any_element()
                     })),
                 )
                 .when(!k.query.is_empty(), |v| {
-                    v.child(action(
-                        "clear-query",
-                        format!("×   {}", k.query),
-                        false,
-                        cx,
-                        |r| r.search_book(String::new()),
-                    ))
+                    v.child(
+                        action("clear-query", format!("×   {}", k.query), false, cx, |r| {
+                            r.search_book(String::new())
+                        })
+                        .aria_label(format!(
+                            "{} · {}",
+                            tr("Clear search"),
+                            k.query
+                        )),
+                    )
                 })
             });
         let panel = if editing {

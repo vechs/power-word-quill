@@ -153,6 +153,39 @@ fn sticky_note_numbers_match_the_desktop_in_every_display_profile() {
 }
 
 #[test]
+fn library_context_tracks_the_visible_data_and_workspace_even_when_offline() {
+    let mut reader = live();
+    assert_eq!(
+        reader.library_label().as_deref(),
+        Some("Paired desktop · Connected")
+    );
+    assert_eq!(reader.campaign_label().as_deref(), Some("North"));
+    reader.remote = true;
+    let update = Arc::make_mut(&mut reader.state);
+    update.workspace = Some(quill_sync::Workspace {
+        id: "id".into(),
+        name: "Night watch".into(),
+        role: "player".into(),
+        user_id: "uid".into(),
+    });
+    update.status = Status::Offline;
+    assert_eq!(
+        reader.library_label().as_deref(),
+        Some("PWQ Server · Offline")
+    );
+    assert_eq!(
+        reader.campaign_label().as_deref(),
+        Some("North · Night watch")
+    );
+    reader.campaign = None;
+    reader.goto(Page::Knowledge);
+    assert_eq!(reader.library_label().as_deref(), Some("On this phone"));
+    assert_eq!(reader.campaign_label(), None);
+    reader.goto(Page::Sync);
+    assert!(reader.library_label().is_none());
+}
+
+#[test]
 fn switching_library_clears_selected_session_and_navigation() {
     let mut reader = live();
     reader.goto(Page::Highlights);

@@ -44,7 +44,7 @@ enum Page {
 
 impl Page {
     fn title(self) -> &'static str {
-        match self {
+        tr(match self {
             Self::Sync => "Local Sync",
             Self::Server => "PWQ Server",
             Self::Campaigns => "Campaigns",
@@ -55,7 +55,7 @@ impl Page {
             Self::Actors => "Actors",
             Self::References => "References",
             Self::Settings => "Settings",
-        }
+        })
     }
 
     fn needs_session(self) -> bool {
@@ -359,6 +359,7 @@ impl Reader {
             .items_center()
             .justify_center()
             .min_h(px(48.))
+            .min_w(px(48.))
             .rounded_lg()
             .px_3()
             .font_weight(FontWeight::SEMIBOLD)

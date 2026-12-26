@@ -1,8 +1,16 @@
 //! Campaign journal and Notebook in a single phone-sized reading column.
 use super::*;
 
+fn ownership(e: &Entry) -> &'static str {
+    if e.shared {
+        tr("Server copy")
+    } else {
+        tr("Private on this device")
+    }
+}
+
 fn metadata(e: &Entry) -> Div {
-    let state = if e.shared { "Server" } else { "Private" };
+    let state = ownership(e);
     let day = if e.date.is_empty() {
         &e.created
     } else {
@@ -215,7 +223,7 @@ impl Reader {
                     card()
                         .id(("journal-reader", i))
                         .role(Role::Button)
-                        .aria_label(e.title.clone())
+                        .aria_label(format!("{} · {}", e.title, ownership(e)))
                         .children(self.cover(e, 94.))
                         .child(metadata(e))
                         .child(title(e.title.clone()).text_size(px(19.)).line_clamp(2))
