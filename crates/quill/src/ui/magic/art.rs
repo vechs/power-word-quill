@@ -335,6 +335,8 @@ impl Magic {
                 let face = self.face;
                 let message = if !landed {
                     "Rolling…".to_string()
+                } else if self.foundry {
+                    format!("Foundry VTT  ·  d20  ·  {face}")
                 } else if self.streak.ones == 3 {
                     "1  ·  Perhaps today is a good day to take notes instead.".to_string()
                 } else if face == 20 {

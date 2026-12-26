@@ -123,6 +123,15 @@ pub(super) struct Document {
 }
 
 impl Document {
+    pub(super) fn group_key(&self) -> &str {
+        if self.tab() == Kind::Journal
+            && let Some((id, _)) = self.uuid.split_once(".JournalEntryPage.")
+        {
+            return id;
+        }
+        &self.parent
+    }
+
     pub(super) fn tab(&self) -> Kind {
         if self.uuid.starts_with("Compendium.") {
             Kind::Packs
@@ -146,6 +155,11 @@ pub(super) struct Page {
     pub reader: super::rich::Reader,
     #[serde(default)]
     pub pins: Vec<Pin>,
+    #[serde(default)]
+    pub pages: Vec<usize>,
+    pub map: Option<String>,
+    #[serde(skip)]
+    pub image: Option<(std::sync::Arc<gpui::Image>, f32)>,
 }
 
 #[derive(Deserialize)]
@@ -275,8 +289,16 @@ impl Catalog {
         {
             return false;
         }
-        self.docs
-            .sort_by_cached_key(|d| (d.tab(), d.parent.to_lowercase(), d.name.to_lowercase()));
+        self.docs.sort_by_cached_key(|d| {
+            // Stable sort preserves Foundry page order inside a book.
+            // Two journals with the same name remain separate.
+            let key = if d.tab() == Kind::Journal {
+                d.group_key().to_owned()
+            } else {
+                d.name.to_lowercase()
+            };
+            (d.tab(), d.parent.to_lowercase(), key)
+        });
         self.by_uuid.extend(0..self.docs.len());
         self.by_uuid.sort_unstable_by_key(|&i| &self.docs[i].uuid);
         if self

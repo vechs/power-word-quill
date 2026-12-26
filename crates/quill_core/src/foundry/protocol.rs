@@ -63,12 +63,18 @@ pub(super) fn handshake(
     req.headers_mut().insert(AUTHORIZATION, header);
     req.headers_mut()
         .insert(PROTOCOL, HeaderValue::from_static(version));
-    if version == "2" {
+    if version == "1" {
+        req.headers_mut()
+            .insert("x-pwq-rolls", HeaderValue::from_static("1"));
+    } else if version == "2" {
         req.headers_mut()
             .insert("x-pwq-library", HeaderValue::from_static("sync1"));
         if offline {
             req.headers_mut()
                 .insert("x-pwq-offline", HeaderValue::from_static("1"));
+        } else {
+            req.headers_mut()
+                .insert("x-pwq-documents", HeaderValue::from_static("1"));
         }
     }
     Some(req)
@@ -123,9 +129,12 @@ mod tests {
         assert!(endpoint(&url, &token, "v2/library").is_err());
         assert!(encode(&json!({"text":token}), &token).is_err());
         let uri = endpoint("https://relay.invalid", &token, "v2/library").expect("valid endpoint");
+        let live = handshake(uri.clone(), &token, "2", false).expect("live headers");
+        assert_eq!(live.headers()["x-pwq-documents"], "1");
         let req = handshake(uri, &token, "2", true).expect("valid headers");
         assert!(req.headers()[AUTHORIZATION].is_sensitive());
         assert_eq!(req.headers()["x-pwq-offline"], "1");
+        assert!(!req.headers().contains_key("x-pwq-documents"));
     }
 
     #[test]

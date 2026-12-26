@@ -41,7 +41,13 @@ fn project(turn: f32) -> [[f32; 3]; 12] {
     })
 }
 
-pub(super) fn paint(w: &mut Window, center: Point<Pixels>, radius: f32, turn: f32, color: Rgba) {
+pub(in crate::ui) fn paint(
+    w: &mut Window,
+    center: Point<Pixels>,
+    radius: f32,
+    turn: f32,
+    color: Rgba,
+) {
     let vertices = project(turn);
     let mut edges = PathBuilder::stroke(px(0.8));
     for indices in FACES {

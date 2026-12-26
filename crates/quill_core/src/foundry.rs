@@ -36,6 +36,9 @@ pub struct Event {
     /// Roll result when visible and applicable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<i32>,
+    /// A single kept, public d20 face, independent of any modifiers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d20: Option<u8>,
 }
 
 const GROUPS: &[&str] = &[
@@ -54,6 +57,14 @@ const GROUPS: &[&str] = &[
 ];
 
 impl Event {
+    /// Returns the natural face, net adjustment and final result when unambiguous.
+    /// A total alone is never a reliable indication of what the die showed.
+    pub fn roll(&self) -> Option<(u8, i64, i32)> {
+        let face = self.d20.filter(|n| (1..=20).contains(n))?;
+        let total = self.total?;
+        Some((face, i64::from(total) - i64::from(face), total))
+    }
+
     fn group(&self) -> &str {
         match self.kind.as_str() {
             "encounter_start" | "encounter_end" | "round" | "turn" => "encounter",
@@ -100,6 +111,7 @@ impl Event {
                     .any(|part| part.len() >= 64)
         };
         self.valid_kind()
+            && (self.d20.is_none() || self.roll().is_some())
             && (1..=64).contains(&self.id.len())
             && self
                 .id
@@ -556,6 +568,32 @@ pub fn request(input: &Value) -> StorageResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_d20_requires_an_explicit_face_and_total() -> StorageResult<()> {
+        let mut event: Event = serde_json::from_value(json!({
+            "id":"check", "kind":"check", "user":"Taylor", "text":"Check · 19", "total":19
+        }))?;
+        assert!(event.valid());
+        assert!(event.roll().is_none());
+        assert!(serde_json::to_value(&event)?.get("d20").is_none());
+        event.d20 = Some(13);
+        event.total = Some(43);
+        assert!(event.valid());
+        assert_eq!(event.roll(), Some((13, 30, 43)));
+        event.total = Some(-3);
+        assert_eq!(event.roll(), Some((13, -16, -3)));
+        for n in [0, 21, 43] {
+            event.d20 = Some(n);
+            assert!(!event.valid());
+            assert!(event.roll().is_none());
+        }
+        event.d20 = Some(20);
+        event.total = None;
+        assert!(!event.valid());
+        assert!(event.roll().is_none());
+        Ok(())
+    }
 
     #[test]
     fn relay_errors_are_distinct_from_proxy_errors_and_respect_retry_after() {

@@ -468,6 +468,10 @@ impl Desktop {
             .filter_map(|event| live.foundry.line(id, event))
             .collect();
         for line in lines {
+            if let Some((face, _, _)) = line.foundry.as_ref().and_then(Event::roll) {
+                self.magic.foundry_roll(face);
+                cx.notify();
+            }
             self.handle_recording(
                 id,
                 media::Event::Text {
@@ -563,8 +567,72 @@ impl Desktop {
                         )
                     }),
             )
-            .child(div().whitespace_normal().child(line.text.clone()))
+            .child(event_body(&line.text, event.roll()))
     }
+}
+
+/// The live and archived readers share the same result. Only incoming events animate.
+pub(super) fn event_body(text: &str, roll: Option<(u8, i64, i32)>) -> Div {
+    let Some((face, modifier, total)) = roll else {
+        return div().whitespace_normal().child(text.to_owned());
+    };
+    let sign = if modifier < 0 { "−" } else { "+" };
+    let tone = color(FOUNDRY);
+    let die = div()
+        .relative()
+        .flex_none()
+        .size(px(58.))
+        .child(
+            gpui::canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    magic::die::paint(window, bounds.center(), 28., 0., tone);
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(if face < 10 { 15. } else { 12. }))
+                .line_height(px(16.))
+                .text_color(color(BACKGROUND))
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(face.to_string()),
+        );
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .flex_wrap()
+        .text_size(px(19.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .child(die)
+        .child(div().text_color(color(MUTED)).child(sign))
+        .child(modifier.unsigned_abs().to_string())
+        .child(div().text_color(color(MUTED)).child("="))
+        .child(
+            div()
+                .rounded_lg()
+                .px_3()
+                .py_1()
+                .border_1()
+                .border_color(tone.opacity(0.4))
+                .bg(tone.opacity(0.1))
+                .text_color(tone)
+                .text_size(px(24.))
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(total.to_string()),
+        )
+        .when_some(text.rsplit_once(" · "), |row, (title, _)| {
+            row.child(label(format!("d20  ·  {title}")))
+        })
 }
 
 #[cfg(test)]
@@ -573,7 +641,7 @@ mod tests {
 
     fn receipt(id: &str, received: f64) -> Value {
         json!({"id":id, "received":received, "kind":"hero_point", "user":"Taylor",
-            "token":"Marigold","text":"Reroll with Hero Point · 19", "total":19})
+            "token":"Marigold","text":"Reroll with Hero Point · 14 + 5 = 19", "total":19, "d20":14})
     }
 
     #[test]
@@ -697,6 +765,7 @@ mod tests {
         let row: Value = serde_json::from_str(&rows[0])?;
         assert_eq!(row["foundry"]["kind"], "hero_point");
         assert_eq!(row["foundry"]["total"], 19);
+        assert_eq!(row["foundry"]["d20"], 14);
         assert_eq!(row["type"], "foundry");
         assert_eq!(row["start_ms"], 3500);
         assert_eq!(row["recording_offset_ms"], 3500);

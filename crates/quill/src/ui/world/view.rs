@@ -40,6 +40,60 @@ fn link(
         }))
 }
 
+impl World {
+    fn group_closed(&self, doc: &catalog::Document, searching: bool) -> bool {
+        if searching {
+            self.search_collapsed.contains(doc.group_key())
+        } else if doc.tab() == Kind::Journal {
+            !self.expanded_books.contains(doc.group_key())
+        } else {
+            self.collapsed.contains(doc.group_key())
+        }
+    }
+
+    fn toggle_books(&mut self, searching: bool, collapse: bool) {
+        self.offset = 0;
+        let groups = if searching {
+            &mut self.search_collapsed
+        } else {
+            &mut self.expanded_books
+        };
+        groups.clear();
+        if searching == collapse
+            && let Some(catalog) = &self.catalog
+        {
+            groups.extend(
+                catalog
+                    .docs
+                    .iter()
+                    .filter(|d| d.tab() == Kind::Journal)
+                    .map(|d| d.group_key().to_owned()),
+            );
+        }
+    }
+
+    // Paginate visible rows, not the underlying pages. A collapsed
+    // 300-page journal should occupy one row on one screen.
+    fn directory_rows<'a>(
+        &self,
+        docs: &[&'a catalog::Document],
+        searching: bool,
+    ) -> Vec<(&'a catalog::Document, usize)> {
+        let mut rows = Vec::new();
+        for group in docs.chunk_by(|a, b| a.group_key() == b.group_key()) {
+            let doc = group[0];
+            if !doc.parent.is_empty() {
+                rows.push((doc, group.len()));
+                if self.group_closed(doc, searching) {
+                    continue;
+                }
+            }
+            rows.extend(group.iter().map(|&d| (d, 0)));
+        }
+        rows
+    }
+}
+
 impl Desktop {
     pub(in crate::ui) fn world_links(&self, section: &str, cx: &Context<Self>) -> AnyElement {
         let mut links = div().flex().flex_col().gap_1().min_w_0();
@@ -319,7 +373,32 @@ impl Desktop {
             .p_3()
             .gap_2()
             .when_some(self.world.search.as_ref(), |body, (field, _)| {
-                body.child(input("world-search", field, tr("Search…")).flex_none())
+                let search = input("world-search", field, tr("Search…"));
+                if self.world.tab != Kind::Journal {
+                    return body.child(search.flex_none());
+                }
+                let filtering = !field.read(cx).as_str().trim().is_empty();
+                let expanded = self.world.catalog.as_ref().is_some_and(|c| {
+                    c.docs.iter().any(|d| {
+                        d.tab() == Kind::Journal
+                            && !d.parent.is_empty()
+                            && !self.world.group_closed(d, filtering)
+                    })
+                });
+                body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .flex_none()
+                        .child(div().flex_1().min_w_0().child(search))
+                        .child(collapse_button("journal-collapse", !expanded).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.world.toggle_books(filtering, expanded);
+                                cx.notify();
+                            }),
+                        )),
+                )
             })
             .when(self.world.tab == Kind::Events, |body| {
                 body.child(row().child(label(tr("Recorded events")).flex_1()).child(
@@ -423,12 +502,12 @@ impl Desktop {
                             .is_some_and(|k| k.label().to_lowercase().contains(query)))
             })
             .collect();
-        let mut last = "";
-        for d in docs.iter().skip(w.offset).take(PAGE) {
-            let collapsed = query.is_empty() && w.collapsed.contains(&d.parent);
-            if !d.parent.is_empty() && last != d.parent {
-                let group = d.parent.clone();
-                last = &d.parent;
+        let searching = !query.is_empty();
+        let rows = w.directory_rows(&docs, searching);
+        for &(d, count) in rows.iter().skip(w.offset).take(PAGE) {
+            if count > 0 {
+                let group = d.group_key().to_owned();
+                let collapsed = w.group_closed(d, searching);
                 list = list.child(
                     control(SharedString::from(format!("world-folder-{}", d.uuid)))
                         .w_full()
@@ -446,17 +525,31 @@ impl Desktop {
                             12.,
                             MUTED,
                         ))
-                        .child(glyph("folder.svg", 14., MUTED))
-                        .child(label(d.parent.clone()).truncate())
+                        .child(glyph(
+                            if w.tab == Kind::Journal {
+                                Kind::Journal.icon()
+                            } else {
+                                "folder.svg"
+                            },
+                            14.,
+                            FOUNDRY,
+                        ))
+                        .child(label(d.parent.clone()).min_w_0().flex_1().truncate())
+                        .child(label(count.to_string()).text_size(px(11.)))
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            if !v.world.collapsed.remove(&group) {
-                                v.world.collapsed.insert(group.clone());
+                            let groups = if searching {
+                                &mut v.world.search_collapsed
+                            } else if v.world.tab == Kind::Journal {
+                                &mut v.world.expanded_books
+                            } else {
+                                &mut v.world.collapsed
+                            };
+                            if !groups.remove(&group) {
+                                groups.insert(group.clone());
                             }
                             cx.notify();
                         })),
                 );
-            }
-            if collapsed {
                 continue;
             }
             let uuid = d.uuid.clone();
@@ -534,7 +627,7 @@ impl Desktop {
             .child(list.when(docs.is_empty(), |list| {
                 list.child(label(tr("No accessible documents.")))
             }))
-            .child(self.world_pagination(docs.len(), cx))
+            .child(self.world_pagination(rows.len(), cx))
             .when(index.map_or(catalog.truncated, |i| i.truncated), |d| {
                 d.child(label(tr("The world list is incomplete.")).whitespace_normal())
             })
@@ -588,6 +681,88 @@ impl Desktop {
                 .text_color(color(FOUNDRY)),
             );
         let local = !d.uuid.starts_with("Compendium.");
+        if d.kind == Kind::Journal
+            && let Some(catalog) = &self.world.catalog
+        {
+            let siblings: Vec<_> = catalog
+                .docs
+                .iter()
+                .filter(|candidate| {
+                    local
+                        && candidate.tab() == Kind::Journal
+                        && candidate.group_key() == d.group_key()
+                })
+                .collect();
+            let count = siblings.len().max(page.pages.len());
+            if count > 1 {
+                let position = if local {
+                    siblings
+                        .iter()
+                        .position(|item| item.uuid == d.uuid)
+                        .unwrap_or(0)
+                } else {
+                    let top = page.reader.scroll.logical_scroll_top().item_ix;
+                    page.pages
+                        .partition_point(|&row| row <= top)
+                        .saturating_sub(1)
+                };
+                for (id, icon, title, index) in [
+                    (
+                        "journal-prev",
+                        "previous.svg",
+                        tr("Previous"),
+                        position.checked_sub(1),
+                    ),
+                    (
+                        "journal-next",
+                        "next.svg",
+                        tr("Next"),
+                        (position + 1 < count).then_some(position + 1),
+                    ),
+                ] {
+                    if id == "journal-next" {
+                        strip = strip.child(label(format!("{} / {count}", position + 1)));
+                    }
+                    if let Some(i) = index {
+                        let target = siblings.get(i).map(|doc| doc.uuid.clone());
+                        let row = page.pages.get(i).copied();
+                        strip = strip.child(icon_button(id, icon, title).on_click(cx.listener(
+                            move |v, _, _, cx| {
+                                if let Some(uuid) = &target {
+                                    v.world.open(uuid, false, cx);
+                                } else if let Some(row) = row
+                                    && let Some(page) = &v.world.page
+                                {
+                                    page.reader.scroll.scroll_to(gpui::ListOffset {
+                                        item_ix: row,
+                                        offset_in_item: px(0.),
+                                    });
+                                }
+                                cx.notify();
+                            },
+                        )));
+                    }
+                }
+            }
+        }
+        if page.image.is_some() && self.can_import_scene() {
+            let uuid = d.uuid.clone();
+            strip = strip.child(
+                action_button("copy-scene", "import.svg", tr("Copy to Notebook")).on_click(
+                    cx.listener(move |v, _, _, cx| {
+                        if v.can_import_scene()
+                            && v.world
+                                .page
+                                .as_ref()
+                                .is_some_and(|p| p.doc.uuid == uuid && p.image.is_some())
+                        {
+                            v.world.read(&uuid, Intent::Map);
+                        }
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
         if local
             && d.kind != Kind::Scene
             && self
@@ -770,7 +945,8 @@ impl Desktop {
         }
         if page.blocks.is_empty()
             && !page.text.is_empty()
-            && matches!(d.kind, Kind::Journal | Kind::Item)
+            && (matches!(d.kind, Kind::Journal | Kind::Item)
+                || d.kind == Kind::Actor && d.links.is_empty())
         {
             article = article.child(
                 div()
@@ -823,8 +999,22 @@ impl Desktop {
                     }),
             );
         }
-        if !page.pins.is_empty() {
-            let mut map = card().relative().w_full().h(px(225.)).mt_2();
+        if page.image.is_some() || !page.pins.is_empty() {
+            let mut map = card().relative().w_full().mt_2().overflow_hidden();
+            if let Some((png, ratio)) = &page.image {
+                article = article
+                    .child(label(tr("GM only · Map preview may reveal unexplored areas.")).mt_4());
+                map = map.aspect_ratio(*ratio).child(
+                    gpui::img(std::sync::Arc::clone(png))
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Fill),
+                );
+            } else {
+                article = article.child(label(tr("Scene schematic · Select a map note")).mt_4());
+                map = map.h(px(225.));
+            }
             for (i, pin) in page.pins.iter().enumerate() {
                 let Some(target) = catalog.get(&pin.uuid) else {
                     continue;
@@ -833,8 +1023,15 @@ impl Desktop {
                 map = map.child(
                     control(("scene-pin", i))
                         .absolute()
-                        .left(gpui::relative(pin.x * 0.90))
-                        .top(gpui::relative(pin.y * 0.84))
+                        .left(gpui::relative(pin.x.clamp(0.04, 0.96)))
+                        .top(gpui::relative(pin.y.clamp(0.08, 0.92)))
+                        .ml(px(-12.))
+                        .mt(px(-12.))
+                        .min_w(px(24.))
+                        .h(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .rounded_lg()
                         .bg(color(ACCENT))
                         .text_color(color(BACKGROUND))
@@ -846,9 +1043,15 @@ impl Desktop {
                         })),
                 );
             }
-            article = article
-                .child(label(tr("Scene schematic · Select a map note")).mt_4())
-                .child(map);
+            article = article.child(map);
+        } else if d.kind == Kind::Scene {
+            article = article.child(
+                label(tr(
+                    "No visible map notes. Only the active GM can preview the full map.",
+                ))
+                .mt_4()
+                .whitespace_normal(),
+            );
         }
         let mut related = row().mt_2();
         let mut any = false;
@@ -966,6 +1169,7 @@ impl Desktop {
         if self.world.search.is_none() {
             let search = field("", cx);
             let sub = cx.subscribe(&search, |v, _, _: &TextChanged, cx| {
+                v.world.search_collapsed.clear();
                 v.world.offset = 0;
                 cx.notify();
             });
@@ -1031,5 +1235,59 @@ impl Desktop {
                     .child(body),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_journal_names_keep_separate_books_and_page_order() -> StorageResult<()> {
+        let page = |book: &str, name: &str| {
+            json!({
+                "uuid":format!("JournalEntry.{book}.JournalEntryPage.{name}"),
+                "parent":"Guide","kind":"journal","name":name,"access":"observer",
+                "managed":false,"links":[],"revision":"a".repeat(64)
+            })
+        };
+        let mut catalog: Catalog = serde_json::from_value(json!({
+            "world":"port","user":"reader","name":"Robin","gm":false,"players":[],
+            "docs":[page("A","Z"),page("B","X"),page("A","A")],"truncated":false
+        }))?;
+        assert!(catalog.validate());
+        let mut world = World {
+            catalog: Some(catalog),
+            ..World::default()
+        };
+        let visible = |world: &World, search| {
+            let docs = world
+                .catalog
+                .as_ref()
+                .expect("catalog")
+                .docs
+                .iter()
+                .collect::<Vec<_>>();
+            world
+                .directory_rows(&docs, search)
+                .into_iter()
+                .map(|(doc, count)| {
+                    if count == 0 {
+                        doc.name.clone()
+                    } else {
+                        count.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(visible(&world, false), ["2", "1"]);
+        assert_eq!(visible(&world, true), ["2", "Z", "A", "1", "X"]);
+        world.toggle_books(false, false);
+        assert_eq!(visible(&world, false), ["2", "Z", "A", "1", "X"]);
+        world.toggle_books(false, true);
+        assert_eq!(visible(&world, false), ["2", "1"]);
+        world.document_unavailable(false);
+        assert!(world.catalog.is_some() && world.notice.is_some());
+        Ok(())
     }
 }

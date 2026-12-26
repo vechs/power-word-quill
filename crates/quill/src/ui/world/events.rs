@@ -9,6 +9,7 @@ struct Event {
     who: String,
     text: String,
     kind: String,
+    roll: Option<(u8, i64, i32)>,
 }
 
 impl Event {
@@ -19,6 +20,7 @@ impl Event {
             session: line.session,
             time: line.time,
             text: line.text.clone(),
+            roll: event.roll(),
             kind: event.kind.replace('_', " "),
             who: event.token.as_ref().map_or_else(
                 || event.user.clone(),
@@ -224,7 +226,7 @@ impl Desktop {
                             .my_4()
                             .p_4()
                             .whitespace_normal()
-                            .child(event.text.clone()),
+                            .child(foundry::event_body(&event.text, event.roll)),
                     )
                     .child(
                         action_button("world-event-citation", "jump.svg", tr("Open in transcript"))

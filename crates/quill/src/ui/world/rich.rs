@@ -153,8 +153,40 @@ fn prepare_runs(runs: &mut [Run], catalog: &Catalog, budget: &mut usize) -> bool
 
 /// Validate and index a newly authorised page once, before it is displayed.
 pub(super) fn validate(page: &mut Page, catalog: &Catalog) -> bool {
+    if let Some(png) = page.map.take() {
+        if !catalog.gm || catalog.offline || page.doc.kind != Kind::Scene {
+            return false;
+        }
+        // Reuse the Notebook decoder. It rejects animation, limits the
+        // decoded size, and strips metadata before any preview or copy.
+        if let Some(image) = super::super::library::decode_image(&png) {
+            let size =
+                |i: usize| u32::from_be_bytes(std::array::from_fn(|j| image.bytes[i + j])) as f32;
+            let aspect = size(16) / size(20);
+            page.image = Some((image, aspect));
+        }
+    }
+    if !page.pages.is_empty()
+        && (catalog.offline
+            || page.doc.tab() != Kind::Packs
+            || page.doc.kind != Kind::Journal
+            || page.pages[0] != 0
+            || page.pages.len() > page.blocks.len()
+            || page.pages.windows(2).any(|pair| pair[0] >= pair[1])
+            || page.pages.iter().any(|&i| {
+                !page
+                    .blocks
+                    .get(i)
+                    .is_some_and(|b| matches!(b.kind, BlockKind::Heading))
+            }))
+    {
+        return false;
+    }
+    let actor = page.doc.kind == Kind::Actor
+        && !catalog.offline
+        && (catalog.gm || page.doc.access == Access::Owner);
     if page.details.len() > 24
-        || (!page.details.is_empty() && page.doc.kind != Kind::Item)
+        || (!page.details.is_empty() && page.doc.kind != Kind::Item && !actor)
         || !page.details.iter().all(|d| {
             readable(&d.label)
                 && d.label.chars().count() <= 80
@@ -199,6 +231,11 @@ pub(super) fn validate(page: &mut Page, catalog: &Catalog) -> bool {
                 rows.push((index, 0));
             }
         }
+    }
+    // Convert pack page boundaries from block indexes to virtual rows,
+    // including table expansion and the document title at row zero.
+    for index in &mut page.pages {
+        *index = rows.partition_point(|&(block, _)| block < *index) + 1;
     }
     page.reader.scroll.reset(rows.len() + 2);
     page.reader.rows = rows;
@@ -476,6 +513,47 @@ mod tests {
             catalog,
             serde_json::from_value(page).expect("synthetic item"),
         )
+    }
+
+    #[test]
+    fn actor_values_and_scene_images_require_live_authority() -> StorageResult<()> {
+        let (mut catalog, mut page) = item();
+        page.doc.kind = Kind::Actor;
+        page.details = serde_json::from_value(json!([{"label":"Level","value":"2"}]))?;
+        assert!(!validate(&mut page, &catalog));
+        page.doc.access = Access::Owner;
+        assert!(validate(&mut page, &catalog));
+        catalog.offline = true;
+        assert!(!validate(&mut page, &catalog));
+        catalog.offline = false;
+        page.details.clear();
+        page.doc.kind = Kind::Scene;
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        page.map = Some(png.to_owned());
+        assert!(!validate(&mut page, &catalog));
+        catalog.gm = true;
+        page.map = Some(png.to_owned());
+        assert!(validate(&mut page, &catalog));
+        assert!(page.image.is_some() && page.map.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn pack_page_navigation_accounts_for_expanded_table_rows() -> StorageResult<()> {
+        let (catalog, mut page) = item();
+        page.doc.kind = Kind::Journal;
+        page.doc.uuid = "Compendium.world.guide.JournalEntry.log".into();
+        page.blocks = serde_json::from_value(json!([
+            {"kind":"heading","level":2,"runs":[{"text":"Page one"}]},
+            {"kind":"table","rows":[[{"runs":[{"text":"A"}]}],[{"runs":[{"text":"B"}]}]]},
+            {"kind":"heading","level":2,"runs":[{"text":"Page two"}]}
+        ]))?;
+        page.pages = vec![0, 1];
+        assert!(!validate(&mut page, &catalog));
+        page.pages = vec![0, 2];
+        assert!(validate(&mut page, &catalog));
+        assert_eq!(page.pages, [1, 4]);
+        Ok(())
     }
 
     #[test]

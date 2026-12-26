@@ -41,6 +41,7 @@ enum Intent {
     Open,
     Link,
     Copy,
+    Map,
 }
 
 #[derive(Clone, Copy)]
@@ -70,6 +71,7 @@ struct Draft {
 
 #[derive(Default)]
 pub(super) struct World {
+    campaign: Option<Uuid>,
     client: Option<Client>,
     registered: bool,
     history: bool,
@@ -87,6 +89,8 @@ pub(super) struct World {
     search: Option<(Field, Subscription)>,
     offset: usize,
     collapsed: BTreeSet<String>,
+    expanded_books: BTreeSet<String>,
+    search_collapsed: BTreeSet<String>,
     selected: BTreeMap<Kind, String>,
     back: Vec<String>,
     page: Option<Page>,
@@ -117,11 +121,14 @@ impl World {
         self.back.clear();
         self.selected.clear();
         self.collapsed.clear();
+        self.expanded_books.clear();
+        self.search_collapsed.clear();
         self.offset = 0;
     }
 
     fn disconnect(&mut self, reason: Option<&'static str>) {
         self.client = None;
+        self.campaign = None;
         self.reset_access();
         self.refresh = false;
         self.stale_retries = 0;
@@ -142,6 +149,21 @@ impl World {
             } else {
                 self.disconnect(Some(tr("Foundry connection interrupted.")));
             }
+        }
+    }
+
+    fn document_unavailable(&mut self, revoked: bool) {
+        // One pack entry can be missing, unreadable, or too large. Discard
+        // the read without terminating the authenticated library socket.
+        self.leave();
+        self.selected.remove(&self.tab);
+        self.notice = Some(tr(
+            "This Foundry document is unavailable. Check access or try another entry.",
+        ));
+        if revoked {
+            // A denial can apply to the entire pack. Re-authorise the index
+            // instead of retaining names from an earlier grant.
+            self.refresh();
         }
     }
 
@@ -224,7 +246,12 @@ impl World {
         self.tab = doc.tab();
         self.draft = None;
         self.selected.insert(self.tab, id.to_owned());
-        self.collapsed.remove(&doc.parent);
+        if doc.tab() == Kind::Journal {
+            self.expanded_books.insert(doc.group_key().to_owned());
+            self.search_collapsed.remove(doc.group_key());
+        } else {
+            self.collapsed.remove(&doc.parent);
+        }
         if remember {
             self.clear_search(cx);
         }
@@ -381,6 +408,19 @@ impl Desktop {
         }
     }
 
+    fn can_import_scene(&self) -> bool {
+        self.workspace == Workspace::Foundry
+            && self.world.client.is_some()
+            && self
+                .world
+                .catalog
+                .as_ref()
+                .is_some_and(|c| c.gm && !c.offline)
+            && self
+                .current_campaign()
+                .is_some_and(|c| Some(c.id) == self.world.campaign)
+    }
+
     fn connect_world(&mut self, offline: bool, cx: &mut Context<Self>) {
         let Some(library) = self.library() else {
             return;
@@ -395,6 +435,7 @@ impl Desktop {
             cx,
         ) {
             self.world.client = Some(client);
+            self.world.campaign = self.active;
             self.world.pending = Some(Pending::List);
         }
         cx.notify();
@@ -528,7 +569,8 @@ impl Desktop {
                     return true;
                 }
                 if !rich::validate(&mut doc, catalog) {
-                    return false;
+                    self.world.document_unavailable(false);
+                    return true;
                 }
                 match intent {
                     Intent::Open => {}
@@ -553,7 +595,19 @@ impl Desktop {
                     {
                         self.import_foundry_note(doc.doc.name.clone(), doc.text.clone(), cx);
                     }
-                    Intent::Link | Intent::Copy => {}
+                    Intent::Map if doc.doc.kind == Kind::Scene && self.can_import_scene() => {
+                        use base64::{Engine, engine::general_purpose::STANDARD};
+                        if let Some((map, _)) = &doc.image {
+                            self.import_foundry_scene(
+                                doc.doc.name.clone(),
+                                STANDARD.encode(&map.bytes),
+                                cx,
+                            );
+                        } else {
+                            self.world.notice = Some(tr("Unavailable"));
+                        }
+                    }
+                    Intent::Link | Intent::Copy | Intent::Map => {}
                 }
                 if self.workspace == Workspace::Foundry {
                     self.world.page = Some(doc);
@@ -578,6 +632,11 @@ impl Desktop {
             ) if code == "stale" && self.world.stale_retries < 2 => {
                 self.world.stale_retries += 1;
                 self.world.refresh();
+            }
+            (Some(Pending::Pack(_) | Pending::Read(..)), Response::Error { code })
+                if matches!(code.as_str(), "denied" | "unavailable" | "stale") =>
+            {
+                self.world.document_unavailable(code != "unavailable");
             }
             (Some(_), Response::Error { code }) => {
                 let text = match code.as_str() {
