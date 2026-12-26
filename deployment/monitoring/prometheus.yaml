@@ -14,3 +14,16 @@ scrape_configs:
           region: local
           # Remove if PWQ_CLUSTER_METRICS_SECONDS is disabled.
           pwq_sampler: "true"
+  # Optional host checks. Un-comment for local node_exporter with the
+  # textfile collector. Replace example labels and enable only relevant checks.
+  # - job_name: pwq-host
+  #   static_configs:
+  #     - targets: ["127.0.0.1:9100"]
+  #       labels:
+  #         installation: example
+  #         region: local
+  #         pwq_volumes: "true"
+  #   metric_relabel_configs:
+  #     - source_labels: [__name__]
+  #       regex: "pwq_.*"
+  #       action: keep

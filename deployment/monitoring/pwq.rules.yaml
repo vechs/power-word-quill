@@ -66,3 +66,31 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Check worker connectivity and lease recovery before manually retrying work.
+  - name: pwq.host
+    rules:
+      - alert: PWQVolumeSamplerMissing
+        expr: |
+          up{job="pwq-host",pwq_volumes="true"} == 0
+          or (up{job="pwq-host",pwq_volumes="true"} unless
+              ((time() - pwq_volumes_checked_timestamp_seconds{job="pwq-host"} >= 0)
+               and (time() - pwq_volumes_checked_timestamp_seconds{job="pwq-host"} < 300)))
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Check the scheduled filesystem measurement and private host collector.
+      - alert: PWQVolumeUnavailable
+        expr: |
+          pwq_volume_up{job="pwq-host"} == 0
+          or pwq_volume_read_only{job="pwq-host"} == 1
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Check the affected mount and access before accepting more recordings.
+      - alert: PWQVolumePressure
+        expr: |
+          pwq_volume_available_bytes{job="pwq-host"} / pwq_volume_size_bytes{job="pwq-host"} < 0.1
+          or pwq_volume_files_available{job="pwq-host"} / pwq_volume_files{job="pwq-host"} < 0.1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Check free bytes and file slots on this host, including temporary and retained files.

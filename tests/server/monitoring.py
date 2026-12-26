@@ -3,6 +3,7 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 
 import yaml
 
@@ -87,6 +88,25 @@ def test_rules():
     for additional in [[], [series("pwq_cluster_sample_up", zero, **designated)]]:
         scenario([series("up", one, **designated), *additional],
                  {"PWQClusterSamplerUnavailable": [designated]})
+    host = dict(job="pwq-host", instance="localhost:9100", pwq_volumes="true")
+    media = dict(host, kind="media")
+    backups = dict(host, kind="backups")
+    steady = [series("up", one, **base), series("up", one, **host)]
+    fresh = [*steady, series("pwq_volumes_checked_timestamp_seconds", "0+30x20", **host)]
+    scenario([*steady, series("pwq_volumes_checked_timestamp_seconds", zero, **host)],
+             {"PWQVolumeSamplerMissing": [host]})
+    scenario(steady, {"PWQVolumeSamplerMissing": [host]})
+    scenario([*fresh, series("pwq_volume_up", one, **media), series("pwq_volume_read_only", zero, **media),
+              series("pwq_volume_size_bytes", "100x20", **media),
+              series("pwq_volume_available_bytes", "10x20", **media)], {})
+    scenario([*fresh, series("pwq_volume_up", zero, **media),
+              series("pwq_volume_read_only", one, **backups)],
+             {"PWQVolumeUnavailable": [media, backups]})
+    scenario([*fresh, series("pwq_volume_size_bytes", "100x20", **media),
+              series("pwq_volume_available_bytes", "9x20", **media),
+              series("pwq_volume_files", "100x20", **backups),
+              series("pwq_volume_files_available", zero, **backups)],
+             {"PWQVolumePressure": [media, backups]})
     assert tested == rules.keys()
     with tempfile.TemporaryDirectory() as temp:
         fixture = Path(temp) / "rules.test.yaml"
@@ -96,5 +116,49 @@ def test_rules():
         subprocess.run(["promtool", "test", "rules", fixture.name], cwd=temp, check=True)
 
 
+def check_volumes():
+    with tempfile.TemporaryDirectory() as temp:
+        collector = Path(temp) / "collector"
+        collector.mkdir()
+        output = collector / "pwq-volumes.prom"
+        private = Path(temp) / "private-example"
+        private.mkdir()
+        media = Path(temp) / "synthetic"
+        media.mkdir()
+        command = [sys.executable, root / "deployment/host_metrics.py", "--collector", collector, "volumes",
+                   "--database", private, "--media", media]
+
+        def run(success):
+            result = subprocess.run(command, text=True, capture_output=True, timeout=5)
+            assert (result.returncode == 0) == success
+            assert temp not in result.stderr + result.stdout
+            assert list(collector.iterdir()) == [output]
+            assert output.stat().st_mode & 0o777 == 0o640
+            body = output.read_text()
+            assert temp not in body and private.name not in body
+            subprocess.run(["promtool", "check", "metrics"], input=body, text=True, check=True)
+            return body
+
+        assert 'pwq_volume_up{kind="media"} 1' in run(True)
+        media.rmdir()
+        failure = run(False)
+        assert 'pwq_volume_up{kind="media"} 0' in failure
+        assert 'pwq_volume_size_bytes{kind="media"}' not in failure
+        assert 'pwq_volume_available_bytes{kind="database"}' in failure
+        media.symlink_to(private)
+        run(False)
+        media.unlink()
+        media.mkdir()
+        run(True)
+        # Never write through a link to an unrelated file.
+        output.unlink()
+        target = private / "unrelated"
+        target.write_text("preserve")
+        output.symlink_to(target)
+        assert subprocess.run(command, capture_output=True).returncode != 0
+        assert output.is_symlink() and target.read_text() == "preserve"
+
+
 if __name__ == "__main__":
     test_rules()
+    check_volumes()

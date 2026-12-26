@@ -30,3 +30,20 @@ The [metric catalogue](deploy.md#health-probes-and-monitoring) explains the read
 | Inference backlog or expired leases | Check job demand, configured models, permissions and workers assigned to the affected installation. A future scheduled job or the absence of workers alone does not trigger an alert. |
 
 All thresholds are starting points. Verify them against normal load and your own recovery goals. Keep monitoring outside the failure domain of the service where practical.
+
+## Measure filesystem capacity
+
+Logical reservations can be healthy even when a volume is full. For local media, PostgreSQL or backup storage, schedule `deployment/host_metrics.py` from the checkout once a minute on the relevant host. It uses Python 3.10+ on Unix and the textfile collector in an existing private node_exporter. No PWQ credentials or database query are needed.
+
+1. Give the check account permission to inspect the relevant directories. Choose a separate, trusted textfile directory writable only by that account. Arrange for the collector to read files owned by its group, for example with a setgid directory. The script publishes `pwq-volumes.prom` atomically with mode 0640.
+2. Point node_exporter's `--collector.textfile.directory` at the same directory. Keep its listener private. Enable the commented `pwq-host` scrape job in the [configuration](examples/prometheus.yaml). Its filter retains only PWQ metrics. Do not add paths as labels.
+3. Pass at least one of `--media`, `--database` and `--backups`. Use actual directory paths. Omit any stores elsewhere. Schedule just one volume command on each host with all its targets.
+
+```sh
+python3 deployment/host_metrics.py --collector /srv/pwq-monitor volumes \
+    --media /srv/pwq/media --backups /mnt/private-backups
+```
+
+The script reads filesystem statistics without walking the contents. It returns a nonzero exit code and reports `pwq_volume_up 0` when a directory is missing, inaccessible or a symlink. A missing mount can expose an ordinary directory on the parent filesystem. Check mount identity separately before relying on the readings.
+
+The rules warn below 10% available space or file slots, when a check is missing or stale, and when a target cannot be measured or is mounted read-only. Adjust thresholds for recording size and delivery time. Multiple paths can share the same filesystem. Never add their capacities together. For S3 and hosted databases, monitor capacity, retention and quotas with the storage provider directly.

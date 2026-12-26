@@ -180,7 +180,7 @@ histogram_quantile(0.95,
 
 Compare latency with the database pool and readiness signals. If the database is already at capacity, adding replicas can increase pressure on it. A failed-probe counter records unsuccessful probes, so its rate depends on how frequently probes run. A successful response does not establish that the client received the entire recording.
 
-Alert on increases in `pwq_media_failures_total` even if HTTP requests appear successful. Playback can fail after sending a 200 or 206 response. A read or write of an individual chunk times out after 90 seconds. If a read fails, check storage connectivity and run the [media audit](media.md#audit-and-clean-up-recordings) during maintenance. A purge failure can also indicate a database issue. PWQ retries it after 60 seconds. Server logs emit a JSON event with just the operation and cumulative count on failures 1, 2, 4, 8 and so on. Monitor the volume's free space or bucket capacity independently.
+Alert on increases in `pwq_media_failures_total` even if HTTP requests appear successful. Playback can fail after sending a 200 or 206 response. A read or write of an individual chunk times out after 90 seconds. If a read fails, check storage connectivity and run the [media audit](media.md#audit-and-clean-up-recordings) during maintenance. A purge failure can also indicate a database issue. PWQ retries it after 60 seconds. Server logs emit a JSON event with just the operation and cumulative count on failures 1, 2, 4, 8 and so on. Monitor [filesystem capacity](monitoring.md#measure-filesystem-capacity) or bucket capacity independently.
 
 ### Monitor shared recording and worker capacity
 
