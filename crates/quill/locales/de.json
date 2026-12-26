@@ -422,8 +422,6 @@
   "Type to filter actors…": "Tippen, um Figuren zu filtern…",
   "Filter · {}": "Filter · {}",
   "No matching actors": "Keine passenden Figuren",
-  "ZIP includes members, actors, full references, audio and JSONL history, ": "Das ZIP enthält Mitglieder, Figuren, vollständige Referenzen, Audio und JSONL-Verlauf, ",
-  "including hidden entries.": "einschließlich ausgeblendeter Einträge.",
   "Stop sharing": "Freigabe beenden",
   "Refresh sharing sources": "Freigabequellen aktualisieren",
   "Transcribe microphone only": "Nur Mikrofon transkribieren",
@@ -1873,7 +1871,6 @@
   "Previews cleared.": "Vorschauen gelöscht.",
   "Retained audio": "Aufbewahrte Audiodaten",
   "Search index": "Suchindex",
-  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "Sicherungen enthalten den privaten Verlauf, Referenzen und verfügbare Aufnahmen. Bewahre die ZIP-Datei geschützt auf.",
   "Total": "Gesamt",
   "Retry recovery": "Erneut retten",
   "Back up ZIP": "ZIP sichern",
@@ -2040,5 +2037,6 @@
   "Spatial audio": "Räumliches Audio",
   "Recording checkpoints": "Aufnahmeabschnitte",
   "Other session files": "Weitere Sitzungsdateien",
-  "Pending work": "Ausstehende Aufgaben"
+  "Pending work": "Ausstehende Aufgaben",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "Bewahre ZIP-Dateien geschützt auf. Sie enthalten Mitglieder, Figuren, Referenzen, Aufnahmen, lokale Markierungen, private Notizen und den JSONL-Verlauf mit ausgeblendeten Einträgen."
 }

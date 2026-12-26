@@ -851,10 +851,7 @@ impl Desktop {
             })
             .when(picker.menu == Menu::Export, |list| {
                 list.child(
-                    label(format!("{}{}",
-                        tr("ZIP includes members, actors, full references, audio and JSONL history, "),
-                        tr("including hidden entries.")
-                    ))
+                    label(exports::backup_warning())
                     .px_2()
                     .py_1()
                     .whitespace_normal(),

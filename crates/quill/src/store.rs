@@ -2651,6 +2651,9 @@ mod tests {
             false,
         )?;
         source.colour_highlight(id, note, Some(8))?;
+        source.add_local_highlight(&child, 0..7)?;
+        let private = source.load(false)?.highlights.remove(1).1;
+        source.note_highlight(id, &private, "Private reminder", "Unpublished note", true)?;
         archive::rename_session(&source.folder, id, "Opening night")?;
         let package = source.package(id)?;
         write(&package.join("recording-start.json"), &first.session_start)?;
@@ -2681,6 +2684,22 @@ mod tests {
             campaign.clone(),
             &references,
         )?;
+        {
+            use std::io::Read as _;
+            let mut zip = zip::ZipArchive::new(fs::File::open(&path)?)?;
+            let mut markdown = String::new();
+            zip.by_name(&format!("{}/transcript.md", id.to_string().to_uppercase()))?
+                .read_to_string(&mut markdown)?;
+            assert!(markdown.contains("Meet on the pier"));
+            for private in [
+                "Private reminder",
+                "Unpublished note",
+                "Check map",
+                "> Article",
+            ] {
+                assert!(!markdown.contains(private));
+            }
+        }
         let dest = root.join("fresh");
         let result = transfer::import(&dest, &path)?;
         assert_eq!(result.campaign.gm.as_deref(), Some("A"));
@@ -2700,6 +2719,11 @@ mod tests {
         assert!(data.binned.contains(&hidden.id));
         assert_eq!(data.highlights[0].1.line, first.id);
         assert_eq!(data.highlights[0].1.colour, Some(8));
+        let restored = &data.highlights[1].1;
+        assert!(restored.local_only);
+        assert_eq!(restored.id, private.id);
+        assert_eq!(restored.note.as_deref(), Some("Private reminder"));
+        assert_eq!(restored.shared_note.as_deref(), Some("Unpublished note"));
         assert_eq!(
             data.highlights[0].1.note.as_deref(),
             Some("Check map\nNext session")

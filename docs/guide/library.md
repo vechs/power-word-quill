@@ -145,6 +145,8 @@ The editor shows a snapshot of the session when sharing began. It includes curre
 
 ## Transfer sessions between computers
 
+**Keep the archive private.** The Markdown transcript omits local marks and private notes, but the ZIP index retains them for restoration. It also preserves hidden entries and revisions. For sharing, use a [reviewed copy](#review-a-copy-before-sharing).
+
 1. Finish recording and let pending JSONL writes complete. Choose one session or **All sessions** in the campaign.
 2. Choose **Export → Export to ZIP**.
 3. Send the intact ZIP to the other computer. On that computer, choose **Transcript actions (…) → Import from ZIP** and select the file. No existing campaign is required.

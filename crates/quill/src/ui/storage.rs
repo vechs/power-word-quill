@@ -91,9 +91,7 @@ impl View {
                 size(queued)
             )));
         }
-        let privacy = tr(
-            "Backups include private history, references and available recordings. Keep the ZIP somewhere private.",
-        );
+        let privacy = exports::backup_warning();
         let mut body = body
             .child(bar)
             .child(div().whitespace_normal().child(privacy));

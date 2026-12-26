@@ -422,8 +422,6 @@
   "Type to filter actors…": "입력하여 캐릭터 필터링…",
   "Filter · {}": "필터 · {}",
   "No matching actors": "일치하는 캐릭터 없음",
-  "ZIP includes members, actors, full references, audio and JSONL history, ": "ZIP에는 멤버, 캐릭터, 전체 참고 자료, 오디오 및 JSONL 기록이 포함되며, ",
-  "including hidden entries.": "숨긴 항목도 포함됩니다.",
   "Stop sharing": "공유 중지",
   "Refresh sharing sources": "공유 대상 새로 고침",
   "Transcribe microphone only": "마이크만 전사",
@@ -1873,7 +1871,6 @@
   "Previews cleared.": "미리보기를 지웠습니다.",
   "Retained audio": "보관된 오디오",
   "Search index": "검색 색인",
-  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "백업에는 비공개 기록, 참고 자료와 사용 가능한 녹음이 포함됩니다. ZIP 파일을 안전한 곳에 보관하세요.",
   "Total": "합계",
   "Retry recovery": "복구 재시도",
   "Back up ZIP": "ZIP 백업",
@@ -2040,5 +2037,6 @@
   "Spatial audio": "공간 오디오",
   "Recording checkpoints": "녹음 구간",
   "Other session files": "기타 세션 파일",
-  "Pending work": "대기 중인 작업"
+  "Pending work": "대기 중인 작업",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "ZIP은 비공개로 보관하세요. 멤버, 캐릭터, 참고 자료, 녹음, 로컬 강조 표시, 비공개 메모 및 숨겨진 항목이 포함된 JSONL 기록이 들어 있습니다."
 }

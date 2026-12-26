@@ -422,8 +422,6 @@
   "Type to filter actors…": "输入以筛选角色…",
   "Filter · {}": "筛选 · {}",
   "No matching actors": "没有匹配的角色",
-  "ZIP includes members, actors, full references, audio and JSONL history, ": "ZIP 包含成员、角色、完整参考资料、音频和 JSONL 历史记录，",
-  "including hidden entries.": "包括隐藏条目。",
   "Stop sharing": "停止共享",
   "Refresh sharing sources": "刷新共享来源",
   "Transcribe microphone only": "仅转录麦克风",
@@ -1873,7 +1871,6 @@
   "Previews cleared.": "预览已清除。",
   "Retained audio": "保留的音频",
   "Search index": "搜索索引",
-  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "备份包含私人历史记录、参考资料和可用录音。请将 ZIP 妥善保存在私密位置。",
   "Total": "总计",
   "Retry recovery": "重试恢复",
   "Back up ZIP": "备份 ZIP",
@@ -2040,5 +2037,6 @@
   "Spatial audio": "空间音频",
   "Recording checkpoints": "录音分段",
   "Other session files": "其他会话文件",
-  "Pending work": "待处理任务"
+  "Pending work": "待处理任务",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "请妥善保管 ZIP 文件。它包含成员、角色、参考资料、录音、本地高亮、私人笔记和含隐藏条目的 JSONL 历史记录。"
 }

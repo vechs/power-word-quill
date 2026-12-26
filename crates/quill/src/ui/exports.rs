@@ -3,6 +3,12 @@
 use super::*;
 use store::exports::{Format, Request};
 
+pub(super) fn backup_warning() -> &'static str {
+    tr(
+        "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.",
+    )
+}
+
 pub(super) struct WebShare {
     generation: Uuid,
     campaign: Uuid,

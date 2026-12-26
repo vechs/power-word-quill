@@ -422,8 +422,6 @@
   "Type to filter actors…": "入力してキャラクターを絞り込む…",
   "Filter · {}": "絞り込み · {}",
   "No matching actors": "一致するキャラクターがありません",
-  "ZIP includes members, actors, full references, audio and JSONL history, ": "ZIP にはメンバー、キャラクター、全資料、音声、JSONL の履歴、",
-  "including hidden entries.": "非表示の項目も含まれます。",
   "Stop sharing": "共有を停止",
   "Refresh sharing sources": "共有元を更新",
   "Transcribe microphone only": "マイクのみ文字起こし",
@@ -1873,7 +1871,6 @@
   "Previews cleared.": "プレビューを削除しました。",
   "Retained audio": "保持された音声",
   "Search index": "検索インデックス",
-  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "バックアップには非公開の履歴、参考資料、利用可能な録音が含まれます。ZIP は安全な場所に保管してください。",
   "Total": "合計",
   "Retry recovery": "復旧を再試行",
   "Back up ZIP": "ZIP に保存",
@@ -2040,5 +2037,6 @@
   "Spatial audio": "空間オーディオ",
   "Recording checkpoints": "録音セグメント",
   "Other session files": "その他のセッションファイル",
-  "Pending work": "保留中の作業"
+  "Pending work": "保留中の作業",
+  "Keep ZIPs private. They include members, actors, references, recordings, local highlights, private notes and JSONL history with hidden entries.": "ZIP は非公開で保管してください。メンバー、キャラクター、参照資料、録音、ローカルのハイライト、非公開メモ、非表示項目を含む JSONL 履歴が入っています。"
 }
