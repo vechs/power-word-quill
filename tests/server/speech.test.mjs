@@ -97,3 +97,91 @@ test('targeted speech requests use millisecond ranges and local scheduling witho
     assert.deepEqual({...spec('llm',7,track,'prompt','turbo','gpu','1','3','')},{kind:'llm',version:7,prompt:'prompt'})
     assert.throws(()=>spec('whisper',7,track,'','','','10','2',''))
 })
+
+function comparison(send){
+    return runInNewContext(app+`
+        request=send
+        ;({comparableSpeech,reviewSpeech,speechDifferences})
+    `,{
+        document:{getElementById:()=>({}),createElement:node},
+        sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
+        URL,send
+    })
+}
+const base={id:'first',kind:'whisper',track:'speaker',upload_id:'original',version:3,
+    status:'completed',has_speech:true,start_ms:1000,end_ms:2000,current_audio:true}
+const other={...base,id:'second',model:'medium',kind:'rewhisper',start_ms:null,end_ms:null}
+const span=(start_ms,end_ms,text,confidence)=>({start_ms,end_ms,text,confidence})
+const before={...span(1000,2000,'The fairy'),words:[span(1000,1300,'The'),span(1300,2000,'fairy',.35)]}
+const after={...span(1020,1990,'The ferry'),words:[span(1020,1330,'The'),span(1330,1990,'ferry',.93)]}
+
+test('comparison requires a different completed job on overlapping audio in the same revision',()=>{
+    const {comparableSpeech}=comparison()
+    assert.equal(comparableSpeech(base,other),true)
+    for(const change of [{id:base.id},{track:'microphone'},{version:4},{upload_id:'new'},{has_speech:false},
+        {status:'running'},{start_ms:2000,end_ms:4000},{start_ms:0,end_ms:1000}]){
+        assert.equal(comparableSpeech(base,{...other,...change}),false)
+    }
+})
+
+test('word comparison tolerates jitter but rejects ties, overlaps and missing time spans',()=>{
+    const {speechDifferences}=comparison()
+    const match=speechDifferences([before],[after])
+    assert.equal(match.compared,2)
+    assert.equal(match.differences.size,1)
+    assert.equal(match.differences.get(before)[0][1].text,'ferry')
+    const ambiguous=[span(1300,1650,'fer'),span(1650,2000,'ry')]
+    for(const words of [ambiguous,[span(1300,1300,'untimed')],[span(1200,1950,'ferry'),span(1400,1700,'overlap')]]){
+        assert.equal(speechDifferences([before],[{...after,words}]).compared,0)
+    }
+    assert.equal(speechDifferences([{...before,words:[]}],[{...after,words:[]}]).compared,1)
+    assert.equal(speechDifferences([before],[{...after,words:[]}]).compared,0)
+})
+
+test('explicit comparison reads one job and plays a different word without rewriting either result',async()=>{
+    const calls=[]
+    const {reviewSpeech}=comparison(async(...args)=>{
+        calls.push(args)
+        if(args.length===1)return {...other,segments:[after]}
+    })
+    const panel=node('section')
+    const close=reviewSpeech(panel,'/session',{...base,segments:[before]},[other])
+    const [audio,controls,,status,rows]=panel.children
+    const [,count,,,selector,differences]=controls.children
+    assert.equal(calls.length,0)
+    selector.selectedIndex=1
+    await selector.onchange()
+    assert.match(status.textContent,/Compared 2 matching time spans/)
+    assert.equal(differences.hidden,false)
+    await differences.onclick()
+    assert.equal(count.textContent,'1–1 of 1')
+    const [left,,right]=rows.children[0].children[1].children.at(-1).children
+    assert.equal(left.textContent,'fairy · 35% confidence')
+    assert.equal(right.textContent,'ferry · 93% confidence')
+    await right.onclick()
+    assert.equal(audio.currentTime,1.33)
+    assert.deepEqual(calls,[['/session/jobs/second'],['/session/audio/speaker/listen','POST']])
+    close()
+})
+
+test('stale comparisons cannot appear after closing, changing selection or receiving a different revision',async()=>{
+    let resolve
+    const {reviewSpeech}=comparison(()=>new Promise(done=>resolve=done))
+    for(const mode of ['closed','cleared','stale']){
+        const panel=node('section')
+        const close=reviewSpeech(panel,'/session',{...base,segments:[before]},[other])
+        const [,controls,,status]=panel.children
+        const [,,,,selector,differences]=controls.children
+        selector.selectedIndex=1
+        const pending=selector.onchange()
+        if(mode==='closed')close()
+        if(mode==='cleared'){
+            selector.selectedIndex=0
+            await selector.onchange()
+        }
+        resolve({...other,segments:[after],version:mode==='stale'?8:3})
+        await pending
+        assert.equal(differences.hidden,true)
+        if(mode==='stale')assert.match(status.textContent,/unavailable/)
+    }
+})

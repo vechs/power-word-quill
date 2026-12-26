@@ -100,6 +100,8 @@ button.primary.destructive{color:#2e1218;background:#ff9a94}
 .note-fields details{margin:.75rem 0;max-height:13rem;overflow:auto}
 dialog:has(.note-fields){width:min(94vw,48rem)}
 @media(max-width:960px){.notebook{display:block}.note-index{max-height:12rem;border-right:0;border-bottom:1px solid var(--edge);margin-bottom:1rem}}
+.speech-difference{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;padding:.4rem .6rem;border-left:2px solid var(--gold);margin:.4rem 0;background:var(--bg)}
+.speech-difference button{padding:.22rem .4rem;font-size:.9rem;overflow-wrap:anywhere;text-align:left}
 .speech-review{margin:.85rem 0}
 .speech-review audio{width:100%;max-width:38rem}
 .speech-review .muted{margin:.5rem 0;min-height:1.5em}

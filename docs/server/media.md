@@ -184,6 +184,14 @@ Whisper and Rewhisper process a complete uploaded track or selected range in Eng
 
 If you replace the track, PWQ keeps the original suggestions and disables playback from that result. Check any warning about the transcript revision before editing. Jobs never overwrite transcripts automatically. **Full text** shows the complete result. Older workers and jobs without usable timings show plain text directly.
 
+#### Compare two speech runs
+
+If two completed results use the same session revision, recording and track, open **Review segments** and choose **Compare another result**. The list includes recent runs with overlapping ranges. For example, you can compare a whole session decoded with Small against a short passage you asked Turbo to check. Opening the list does not send another job.
+
+Choose **Differences** to see only passages with different wording. Each pair shows the first reading on the left and the other run on the right. Select either reading to play from its original timestamp. The comparison shows words returned by the two workers. It cannot recover alternatives that neither worker reported.
+
+PWQ requires a match to cover more than half of each time span. It skips ambiguous or missing timings. If both runs provide only segment times for a passage, it compares whole segments. Word scores are estimates from separate decodes. Listen before deciding which reading to use. A comparison never applies a correction.
+
 ### Job API
 
 `GET` on the jobs route lists the requesting user's 25 most recent jobs. An LLM receives only the supplied prompt, up to 128 KiB. The `result` text limit is 512 KiB. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.

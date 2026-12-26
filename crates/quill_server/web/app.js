@@ -928,7 +928,64 @@ function speechTime(ms) {
     return [Math.floor(total/3600),Math.floor(total/60)%60,total%60].map(n=>String(n).padStart(2,'0')).join(':')
 }
 const uncertain=word=>word.confidence!=null && word.confidence<0.65
-function reviewSpeech(panel,path,detail){
+function comparableSpeech(job,other){
+    return other.id!==job.id && other.has_speech && other.status==='completed' &&
+        job.upload_id && other.upload_id===job.upload_id && job.track===other.track &&
+        job.version===other.version &&
+        Math.max(job.start_ms??0,other.start_ms??0)<Math.min(job.end_ms??Infinity,other.end_ms??Infinity)
+}
+async function loadSpeech(path,job){
+    const detail=await request(path+'/jobs/'+job.id)
+    if(detail.id!==job.id || detail.track!==job.track ||
+       detail.upload_id!==job.upload_id || detail.version!==job.version)
+        throw Error('Job changed. Reload the session.')
+    return detail
+}
+// Compare decoder output only. Require a majority of both durations and
+// skip ambiguous overlaps, including when a run split one word in two.
+function speechDifferences(primary,other){
+    function spans(segments){
+        const items=[]
+        for(const segment of segments){
+            const units=segment.words.length?segment.words:[segment]
+            for(const unit of units){
+                if(unit.end_ms>unit.start_ms)items.push({segment,unit})
+            }
+        }
+        // Different segments can overlap, even with sorted segment starts.
+        items.sort((a,b)=>a.unit.start_ms-b.unit.start_ms)
+        let end=0
+        return items.filter(({unit},i)=>{
+            const unique=unit.start_ms>=end && unit.end_ms<=(items[i+1]?.unit.start_ms??Infinity)
+            end=Math.max(end,unit.end_ms)
+            return unique
+        })
+    }
+    const alternatives=spans(other)
+    const differences=new Map()
+    let cursor=0,compared=0
+    for(const {segment,unit} of spans(primary)){
+        while(cursor<alternatives.length && alternatives[cursor].unit.end_ms<=unit.start_ms)cursor++
+        for(let index=cursor;index<alternatives.length;index++){
+            const candidate=alternatives[index].unit
+            if(candidate.start_ms>=unit.end_ms)break
+            if(!!candidate.words!==!!unit.words)continue
+            const overlap=Math.min(unit.end_ms,candidate.end_ms)-Math.max(unit.start_ms,candidate.start_ms)
+            if(2*overlap<=Math.max(unit.end_ms-unit.start_ms,candidate.end_ms-candidate.start_ms))continue
+            compared++
+            if(unit.text.trim()!==candidate.text.trim()){
+                if(!differences.has(segment))differences.set(segment,[])
+                differences.get(segment).push([unit,candidate])
+            }
+            break
+        }
+    }
+    return {differences,compared}
+}
+function speechScore(word){
+    return word.confidence==null?'No confidence estimate':Math.round(word.confidence*100)+'% confidence'
+}
+function reviewSpeech(panel,path,detail,alternatives=[]){
     const {segments,upload_id,current_audio}=detail
     const source=path+'/audio/'+encodeURIComponent(detail.track)
     const audio=el('audio')
@@ -963,20 +1020,67 @@ function reviewSpeech(panel,path,detail){
     const previous=button('Previous',()=>{offset-=size; render()})
     const next=button('Next',()=>{offset+=size; render()})
     controls.append(previous,count,next)
+    const toggle=button('Uncertain passages ('+low.length+')',()=>{
+        shown=shown===low?segments:low
+        offset=0
+        render()
+    })
     if(low.length){
-        const toggle=button('Uncertain passages ('+low.length+')',()=>{
-            shown=shown===segments?low:segments
-            toggle.setAttribute('aria-pressed',String(shown===low))
-            toggle.classList.toggle('active',shown===low)
-            offset=0
-            render()
-        })
-        toggle.setAttribute('aria-pressed','false')
         controls.append(toggle)
         panel.append(el('small','Underlined words have a token confidence below 65%. Select a word to inspect its estimate.'))
     }
+    let comparison=0,differences=new Map(),different=[]
+    const changed=button('',()=>{
+        shown=shown===different?segments:different
+        offset=0
+        render()
+    })
+    if(alternatives.length){
+        const selector=el('select')
+        selector.setAttribute('aria-label','Compare another speech result')
+        selector.append(el('option','Compare another result…'))
+        for(const job of alternatives){
+            const range=job.start_ms==null?'Whole track':job.start_ms/1000+'–'+job.end_ms/1000+' s'
+            const date=job.started_ms?new Date(job.started_ms).toLocaleString():job.id.slice(0,8)
+            selector.append(el('option',[job.kind,job.model||'Worker default',range,date].join(' · ')))
+        }
+        changed.hidden=true
+        controls.append(selector,changed)
+        selector.onchange=async()=>{
+            const ticket=++comparison
+            const job=alternatives[selector.selectedIndex-1]
+            differences=new Map()
+            changed.hidden=true
+            shown=segments
+            offset=0
+            status.textContent=job?'Comparing timed results…':''
+            render()
+            if(!job)return
+            try{
+                const other=await loadSpeech(path,job)
+                if(ticket!==comparison || !panel.isConnected)return
+                const match=speechDifferences(segments,other.segments)
+                differences=match.differences
+                different=[...differences.keys()]
+                changed.textContent='Differences ('+different.length+')'
+                changed.hidden=!different.length
+                status.textContent=match.compared?
+                    'Compared '+match.compared+' matching time spans. Ambiguous timings are skipped.':
+                    'No matching time spans. Try another result.'
+                render()
+            }catch(error){
+                if(ticket!==comparison || !panel.isConnected)return
+                selector.selectedIndex=0
+                status.textContent='Comparison unavailable. Refresh the session to check access.'
+            }
+        }
+    }
     panel.append(status,rows)
     function render(){
+        for(const [button,list] of [[toggle,low],[changed,different]]){
+            button.setAttribute('aria-pressed',String(shown===list))
+            button.classList.toggle('active',shown===list)
+        }
         previous.disabled=offset===0
         next.disabled=offset+size>=shown.length
         count.textContent=(offset+1)+'–'+Math.min(offset+size,shown.length)+' of '+shown.length
@@ -991,19 +1095,28 @@ function reviewSpeech(panel,path,detail){
             row.append(seek,phrase)
             if(!segment.words.length)phrase.textContent=segment.text
             for(const word of segment.words){
-                const score=word.confidence==null?'No confidence estimate':Math.round(word.confidence*100)+'% confidence'
+                const score=speechScore(word)
                 const hint=word.text+' · '+score+' · '+speechTime(word.start_ms)
                 const target=button(word.text,()=>play(word.start_ms,hint),uncertain(word)?'speech-word uncertain':'speech-word')
                 target.title=hint
                 target.setAttribute('aria-label',hint)
                 phrase.append(target,' ')
             }
+            for(const [left,right] of differences.get(segment)??[]){
+                const pair=el('span',null,'speech-difference')
+                const describe=word=>word.text+(word.words?'':' · '+speechScore(word))
+                const original=button(describe(left),()=>play(left.start_ms,describe(left)))
+                const alternate=button(describe(right),()=>play(right.start_ms,describe(right)))
+                original.disabled=alternate.disabled=!current_audio
+                pair.append(original,el('small','Other run'),alternate)
+                phrase.append(pair)
+            }
         }
     }
     render()
-    return ()=>{seekNumber++; if(playing===audio)stopAudio()}
+    return ()=>{comparison++; seekNumber++; if(playing===audio)stopAudio()}
 }
-function timedReview(card,path,job){
+function timedReview(card,path,job,history){
     const panel=el('section',null,'speech-review')
     panel.hidden=true
     let close
@@ -1015,11 +1128,9 @@ function timedReview(card,path,job){
         }else{
             open.disabled=true
             try{
-                const data=await request(path+'/jobs/'+job.id)
+                const data=await loadSpeech(path,job)
                 if(!card.isConnected)return
-                if(data.id!==job.id || data.track!==job.track || data.upload_id!==job.upload_id || data.version!==job.version)
-                    throw Error('Job changed. Reload the session.')
-                close=reviewSpeech(panel,path,data)
+                close=reviewSpeech(panel,path,data,history.filter(other=>comparableSpeech(job,other)))
                 panel.hidden=false
             }finally{open.disabled=false}
         }
@@ -1085,7 +1196,8 @@ async function jobs(page,path,version){
         },'primary'))
     }
     page.append(el('p','Only you can see your results. Review them before editing the transcript.','muted'))
-    for(const job of await request(path+'/jobs')){
+    const history=await request(path+'/jobs')
+    for(const job of history){
         const card=el('article')
         card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
         const plan=[job.model,job.compute?.toUpperCase()]
@@ -1097,7 +1209,7 @@ async function jobs(page,path,version){
         if(job.estimate_seconds)plan.push('Estimated processing time '+speechTime(job.estimate_seconds*1000))
         if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
         if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
-        if(job.has_speech)timedReview(card,path,job)
+        if(job.has_speech)timedReview(card,path,job,history)
         else if(job.result)card.append(el('p',typeof job.result==='string'?job.result:JSON.stringify(job.result,null,2)))
         const running=['queued','running'].includes(job.status)
         const control=action=>async()=>{
