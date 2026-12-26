@@ -64,6 +64,13 @@ impl Policy {
         }
         Ok(())
     }
+    pub(crate) fn new_track(&self) -> ApiResult<()> {
+        if self.audio && self.tracks.is_none() {
+            Ok(())
+        } else {
+            Err(DENIED)
+        }
+    }
     pub(crate) fn track(&self, name: &str) -> ApiResult<()> {
         if self.audio
             && self

@@ -358,6 +358,14 @@ async fn mutate(
         WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND status IN ('running','queued')")
         .bind(wid).bind(cid).bind(sid).execute(&mut *tx).await?;
     if removed {
+        sqlx::query(
+            "DELETE FROM microphone_rooms WHERE (workspace_id,campaign_id,session_id)=($1,$2,$3)",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(sid)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("UPDATE audio_uploads SET retired=true WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND received<size")
             .bind(wid).bind(cid).bind(sid).execute(&mut *tx).await?;
     }

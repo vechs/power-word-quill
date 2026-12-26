@@ -19,6 +19,7 @@ mod jobs;
 mod maintenance;
 pub(crate) mod probe;
 pub(crate) mod quota;
+mod rooms;
 mod storage;
 pub(crate) use maintenance::{maintain, request_purge, schedule_purge};
 
@@ -48,6 +49,7 @@ fn checksum(data: &[u8]) -> String {
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(rooms::routes())
         .route("/workspaces/{wid}/usage", get(quota::usage).put(quota::set))
         .route("/workspaces/{wid}/sessions/{cid}/{sid}/audio", get(tracks))
         .route(
@@ -151,7 +153,10 @@ async fn tracks(
     Path((w, c, t)): Path<Session>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
-    let mut items=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id) FROM audio_tracks a JOIN audio_uploads u ON a.upload_id=u.id WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 ORDER BY a.track")
+    let mut items=sqlx::query_scalar::<_,Value>("SELECT jsonb_strip_nulls(jsonb_build_object(
+        'track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id,
+        'room',m.room,'opened_ms',m.opened_ms)) FROM audio_tracks a
+        JOIN audio_uploads u ON a.upload_id=u.id LEFT JOIN microphone_clocks m ON m.upload_id=u.id WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 ORDER BY a.track")
         .bind(w).bind(c).bind(t).fetch_all(&mut *tx).await?;
     items.retain(|row| {
         row["track"]
@@ -170,6 +175,7 @@ async fn progress(
 ) -> ApiResult<Json<Value>> {
     let (mut tx, policy) = user.session(&s.pool, w, c, t, true).await?;
     policy.track(&track)?;
+    rooms::guard(&mut tx, &user, (w, c, t), &track, id).await?;
     let (offset,size,retired,base):(i64,i64,bool,Option<Uuid>)=sqlx::query_as("SELECT received,size,retired,base_upload FROM audio_uploads WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND track=$4 AND id=$5 AND uploader=$6")
         .bind(w).bind(c).bind(t).bind(&track).bind(id).bind(user.id).fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
     if retired {
@@ -240,6 +246,7 @@ async fn upload(
     }
     let (start, total) =
         parse_upload(header(&headers, "content-range")?, body.len()).ok_or_else(bad)?;
+    rooms::validate(&track, mime, start, total, &body)?;
     let digest = checksum(&body);
     let length = body.len() as i64;
     let mut tx = upload_lock(&s.pool, id).await?;
@@ -249,6 +256,7 @@ async fn upload(
     policy.track(&track)?;
     sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted FOR SHARE")
         .bind(w).bind(c).bind(t).fetch_one(&mut *tx).await?;
+    rooms::guard(&mut tx, &user, (w, c, t), &track, id).await?;
     let head = current(&mut tx, (w, c, t), &track).await?;
     if start == 0 {
         let inserted = sqlx::query("INSERT INTO audio_uploads(id,workspace_id,campaign_id,session_id,track,uploader,content_type,size,base_upload)
@@ -312,6 +320,7 @@ async fn upload(
         let policy = crate::auth::access::Policy::load(&mut tx, w, c, user.id).await?;
         policy.session(t, true)?;
         policy.track(&track)?;
+        rooms::guard(&mut tx, &user, (w, c, t), &track, id).await?;
         let same:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM audio_chunks WHERE upload_id=$1 AND start_byte=$2 AND digest=$3)")
             .bind(id).bind(start).bind(&digest).fetch_one(&mut *tx).await?;
         if same
@@ -336,6 +345,7 @@ async fn upload(
     policy.track(&track)?;
     sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted FOR UPDATE")
         .bind(w).bind(c).bind(t).fetch_one(&mut *tx).await?;
+    rooms::guard(&mut tx, &user, (w, c, t), &track, id).await?;
     if current(&mut tx, (w, c, t), &track).await? != base {
         return Err(conflict());
     }
@@ -362,6 +372,7 @@ async fn upload(
         .await?;
     let end = start + length;
     if end == total {
+        rooms::finish(&mut tx, &track, id).await?;
         if let Some(previous) = base {
             sqlx::query(
                 "UPDATE inference_jobs SET status='cancelled',lease=NULL,prompt=NULL

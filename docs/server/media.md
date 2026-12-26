@@ -2,6 +2,20 @@
 
 Recording uploads and remote inference are optional. A server session can contain text alone. Before enabling uploads, check consent for the entire recording, including any voices you chose to ignore in the transcript. By default members can play all tracks in visible sessions. A campaign owner can [restrict session and track access](api.md#session-permissions). Speech jobs require permission to copy and edit the transcript and hear the requested track. Changing access cancels affected pending jobs and revokes existing browser playback grants.
 
+## Microphone rooms
+
+For a distributed game, start with a shared session. The owner or GM opens **Audio → Microphone room → Open room for 24 hours** and sends **Copy link** to participants. The link identifies the room. It contains no credential and grants no rights. Everyone must sign in with an existing browser account that can edit the session and access new recording tracks. A track allowlist excludes new tracks. Check session membership and the recording audience first. Editors can also edit the transcript.
+
+1. Use the HTTPS link in a current desktop browser. Keep the tab active. Choose a public track label with up to 24 letters, digits, hyphens or underscores. Others see the label and status. Get permission from everyone in microphone range.
+2. Confirm consent and click **Start microphone**. Grant the browser microphone request. Watch the recording indicator. Only your microphone is requested. The browser saves encrypted one-second blocks locally. Allow about 115 MB per hour plus overhead. Use headphones and keep the browser open.
+3. Click **Stop microphone**. Check saved time, the offset from room opening and any gaps. **Discard take** abandons this attempt. **Upload saved audio** asks for confirmation before sharing the saved portion with everyone who can play this track. You can share one completed take per room.
+4. If disconnected, return to the same room in the same browser profile and account before the room closes. A failed permission check or a prolonged loss of contact stops recording. The last unsaved portion may be lost. A saved draft can be uploaded without opening the microphone again. A retry continues from the confirmed upload offset. Partial uploads never appear in playback.
+5. Reopen **Audio** to play a finished track. Wait for everyone to upload before choosing **Revoke room**. Revocation stops new requests and makes unfinished drafts unrecoverable. Existing shared tracks remain accessible under normal permissions.
+
+Every participant gets an independent mono 16 kHz WAV. The browser estimates time from server round trips, pads late starts with silence, adjusts small rate differences and leaves gaps after long interruptions. This aligns tracks approximately to **room opening**, independently of any earlier desktop recording. Network jitter, device latency, tab suspension and sleep can degrade alignment. Check a shared audible cue before relying on timings. The room performs no automatic transcription.
+
+The draft key comes from the server. It is available to the same authorised account until upload, discard, expiry or revocation. The server can read uploaded audio. Clearing site data or losing the original browser profile loses pending drafts. The browser removes encrypted blocks after successful upload or discard and checks for stale local drafts when reopening the feature. Unfinished server uploads are subject to normal quota and cleanup rules. Expired room rows are removed when a new room opens.
+
 ## When do I need a worker?
 
 Use the [base Compose file](deploy.md#compose-reference) for publishing and editing sessions, sharing notes and handouts, uploading recordings and playing them back. The desktop runs its own live transcription and local Rewhisper. None of these tasks requires a server worker or GPU.

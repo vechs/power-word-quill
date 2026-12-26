@@ -54,6 +54,7 @@ function block(parent, cls = 'row') {
     return div
 }
 function reset() {
+    microphoneModule?.leave()
     refreshNumber++
     accountNumber++
     sessionStorage.removeItem('pwq.token')
@@ -79,10 +80,10 @@ async function request(path, method='GET', body, options={}) {
         headers.set('Content-Type','application/json')
         body=JSON.stringify(body)
     }
-    const response=await fetch('/api/v1'+path,{method,body,headers,mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store'})
+    const response=await fetch('/api/v1'+path,{method,body,headers,signal:options.signal,mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store'})
     if(secret!==token()) throw Error('Your session changed.')
     if(response.status===401 && secret) reset()
-    if(!response.ok) throw Error((await response.json().catch(()=>({}))).error || 'Request failed ('+response.status+')')
+    if(!response.ok) throw Object.assign(Error((await response.json().catch(()=>({}))).error || 'Request failed ('+response.status+')'),{status:response.status})
     if(options.blob) return response.blob()
     return response.status===204 ? null : response.json()
 }
@@ -149,6 +150,16 @@ function showKey(title, value) {
     field.readOnly=true
     field.select()
 }
+let microphoneModule
+async function microphone(path,expected){
+    const space=workspace, session=selected.id, epoch=accountNumber, title=selected.campaign+' · '+selected.name
+    const valid=()=>space===workspace&&epoch===accountNumber&&session===selected?.id&&tab==='Audio'&&editor()&&selected?.access?.edit!==false&&selected?.access?.audio!==false
+    microphoneModule??=await import('/microphone.js')
+    if(valid()){
+        stopAudio()
+        await microphoneModule.show({path,title,request,button,el,expected,valid,refresh:()=>draw()})
+    }
+}
 async function start(preferred) {
     const epoch=++accountNumber
     const spaces=await request('/workspaces')
@@ -163,9 +174,24 @@ async function start(preferred) {
     $('library').hidden=$('account').hidden=false
     $('workspace').replaceChildren(...spaces.map(w=>new Option(w.name,w.id)))
     $('workspace').onchange=()=>switchTo(spaces[$('workspace').selectedIndex]).catch(report)
-    await switchTo(spaces.find(w=>w.id===preferred) || spaces[0])
+    const hash=globalThis.location?.hash || ''
+    const ids=hash.startsWith('#mic=')?hash.slice(5).split('/'):[]
+    const invite=ids.length===4 && ids.every(id=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id))
+    const space=spaces.find(w=>w.id===(invite?ids[0]:preferred)) || spaces[0]
+    await switchTo(space)
+    if(invite && workspace===space){
+        const session=workspace?.id===ids[0]&&catalog?.sessions.find(s=>s.id===ids[1]+'/'+ids[2])
+        if(!session){notice('This microphone invitation is unavailable to this account.');return}
+        selected=session
+        if(!editor()||session.access?.edit===false||session.access?.audio===false){notice('This invitation requires session recording access.');return}
+        tab='Audio'
+        renderSessions()
+        await draw()
+        if(selected===session)await microphone(sessionPath(),ids[3])
+    }
 }
 async function switchTo(space) {
+    microphoneModule?.leave()
     refreshNumber++
     accountNumber++
     generation++
@@ -849,6 +875,7 @@ async function recordings(page,path){
     const tracks=await request(path+'/audio')
     if(!tracks.length)page.append(el('p','No recordings are available to you for this session.','muted'))
     if(editor() && selected?.access?.edit!==false){
+        page.append(button('Microphone room',()=>microphone(path)))
         const form=block(page,'card')
         form.append(el('strong','Share a recording with this campaign'))
         const file=el('input'),name=el('input'),progress=el('p')

@@ -136,3 +136,9 @@ dialog:has(.note-toolbar){width:min(94vw,48rem)}
 .note-preview .note-prose{overflow-wrap:anywhere}
 .note-preview .note-prose p{margin:.6rem 0}
 #draft:has(.note-preview:not([hidden])) .primary{display:none}
+dialog[aria-label="Microphone room"]{line-height:1.5}
+dialog[aria-label="Microphone room"] .kicker{margin:1rem 0 .45rem;letter-spacing:.04em}
+dialog[aria-label="Microphone room"] input[type=checkbox]{width:1.1rem;height:1.1rem;accent-color:var(--gold)}
+dialog[aria-label="Microphone room"] button{margin:.45rem .4rem 0 0}
+dialog[aria-label="Microphone room"] input{margin-top:.5rem}
+dialog[aria-label="Microphone room"] label{display:flex;align-items:baseline;gap:.55rem}

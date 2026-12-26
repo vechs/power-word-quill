@@ -175,6 +175,8 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         (18, include_str!("../migrations/0018_campaign_access.sql")),
         (19, include_str!("../migrations/0019_invitation_scope.sql")),
         (20, include_str!("../migrations/0020_media_probe.sql")),
+        (21, include_str!("../migrations/0021_microphone_rooms.sql")),
+        (22, include_str!("../migrations/0022_microphone_clocks.sql")),
     ] {
         if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(version)
@@ -272,6 +274,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 (
                     [(header::CONTENT_TYPE, "text/css")],
                     include_str!("../web/style.css"),
+                )
+            }),
+        )
+        .route(
+            "/microphone.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/microphone.js"),
+                )
+            }),
+        )
+        .route(
+            "/pcm.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/pcm.js"),
                 )
             }),
         )

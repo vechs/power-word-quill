@@ -19,6 +19,9 @@ python3 tests/server/access.py
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/failover.py  # Requires pg_basebackup and psql
 python3 tests/server/media.py
+python3 tests/server/microphone.py
+node --test tests/server/microphone.test.mjs
+node tests/server/microphone-browser.mjs  # Disposable Chrome profile, mocked microphone
 python3 tests/server/consistency.py
 python3 tests/server/shared_media.py  # Requires curl with AWS SigV4 support
 # Optional integration on a machine with an installed MinIO binary
@@ -160,3 +163,10 @@ Deletion keeps the last material version keyed by workspace, campaign and materi
 A note or handout may include `tags` (32 labels of up to 64 UTF-8 bytes), `related` (64 visible material UUIDs in this campaign), `png` (one base64 PNG, 512 KiB and 2048 × 2048 maximum) and, for GMs, `secrets` (32 objects with a UUID `id` and up to 16 KiB of nonempty `text`). Omission preserves existing fields. Empty arrays remove entries. Use an empty string to detach the PNG. The material list removes invisible targets, omits image bytes and withholds unrevealed blocks from non-GMs.
 
 Send `PUT /api/v1/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block}` as the GM author with `{"base":4,"revealed":true}`. Use the current revision and confirm the audience before submitting. Send `false` to hide the block. The response includes the new version. Reload after a conflict. A regular material save cannot reveal a new or edited block.
+
+
+## Distributed microphone API
+
+Use a browser login with session edit and unrestricted recording access. Under `/workspaces/{w}/sessions/{c}/{s}/microphone`, GET returns the active room ID, opening and current server times in Unix milliseconds, and consent statuses. Owner or GM POST opens a room for 24 hours. DELETE on `/{room}` revokes it. The browser invitation fragment is `#mic={w}/{c}/{s}/{room}`. Keep credentials in the authorization header.
+
+POST on `/{room}` with `{"action":"consent","consent":true,"label":"River"}` creates a take. Keep the returned draft key out of logs and URLs. Use the returned take ID in the actions `tick`, `stop`, `approve` and `discard`. A stopped, approved take can upload only to its assigned `pwq-mic-` name with the take ID as Upload-Id. Use the standard audio chunk protocol with a canonical 16 kHz mono PCM16 WAV. The first chunk must contain the entire 44-byte header. A completed track adds `room` and `opened_ms` to the audio manifest. Sample zero represents that room clock. Access is rechecked on every chunk and after storage I/O.
