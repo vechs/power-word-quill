@@ -189,12 +189,7 @@ impl Desktop {
         let page = &folder.pages[folder.current];
         let plan = Plan::new(&page.item, state.route, &self.materials.book);
         let duplicate = folder.pages.iter().any(|other| {
-            other.index != page.index
-                && other
-                    .item
-                    .title
-                    .trim()
-                    .eq_ignore_ascii_case(page.item.title.trim())
+            other.index != page.index && plan::matching_titles(&other.item.title, &page.item.title)
         });
         let entries = div()
             .id("vault-page-list")

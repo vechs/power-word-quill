@@ -28,6 +28,16 @@ impl Material {
     }
 }
 
+// This is a warning only. A title never establishes the source identity
+// required to update or link an earlier copy.
+pub(super) fn matching_titles(first: &str, second: &str) -> bool {
+    let first = first.trim();
+    let second = second.trim();
+    first.eq_ignore_ascii_case(second)
+        || ((!first.is_ascii() || !second.is_ascii())
+            && first.to_lowercase() == second.to_lowercase())
+}
+
 pub(super) struct Plan<'a> {
     item: &'a Material,
     kind: Option<Kind>,
@@ -71,7 +81,7 @@ impl<'a> Plan<'a> {
                 duplicated.insert(entry.id);
             }
             if Some(entry.kind) == kind {
-                same_title |= entry.title.trim().eq_ignore_ascii_case(item.title.trim());
+                same_title |= matching_titles(&entry.title, &item.title);
                 if origin.is_some() && entry.transfer_origin == origin {
                     ambiguous |= previous.replace(entry).is_some();
                 }
@@ -351,6 +361,25 @@ mod tests {
                 .lines()
                 .all(|line| gallery::marker(line).is_none())
         );
+    }
+
+    #[test]
+    fn matching_unicode_titles_warn_without_selecting_any_update() {
+        let mut book = Book::default();
+        book.items.push(note("  Côte du Phare "));
+        let incoming = Material::new(Kind::Note, "CÔTE DU PHARE".into(), "New text".into());
+        let plan = Plan::new(
+            &incoming,
+            Route {
+                from: Notebook,
+                to: Journal,
+            },
+            &book,
+        );
+        assert!(plan.same_title);
+        assert!(plan.previous.is_none() && plan.update().is_none());
+        assert!(!matching_titles("Côte", "Cote"));
+        assert!(matching_titles(" ΣΤΟΑ ", "στοα"));
     }
 
     #[test]
