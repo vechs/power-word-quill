@@ -217,7 +217,8 @@ impl Event {
         }
     }
 
-    pub(crate) fn valid(&self) -> bool {
+    /// Checks the public event allowlist, display fields and evaluated dice ranges.
+    pub fn valid(&self) -> bool {
         let plain = |s: &str, n| {
             !s.trim().is_empty()
                 && s.chars().count() <= n

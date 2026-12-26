@@ -1888,7 +1888,7 @@
   "Wait for session changes to finish and try again.": "Wait for session changes to finish and try again.",
   "Loading shared sessions…": "Loading shared sessions…",
   "Recover from server": "Recover from server",
-  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.": "Creates a new local campaign from completed sessions. Private notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.",
   "Download available recordings": "Download available recordings",
   "Microphone room": "Microphone room",
   "Recover microphone rooms as separate audio sessions": "Recover microphone rooms as separate audio sessions",

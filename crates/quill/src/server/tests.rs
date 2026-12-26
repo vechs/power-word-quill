@@ -514,12 +514,29 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     second.time += 4.;
     second.text = "Cross it.".into();
     Feed::open(&f.library, f.session)?.speech(&second, 0.)?;
+    let event: store::Line = serde_json::from_value(json!({
+        "id":Uuid::new_v4(),"session":f.session,"sessionStart":100.,"time":108.,
+        "speaker":"Taylor","actor":"Guide","text":"Check","tag":"unclassified","source":"Foundry",
+        "recordingOffset":7.5, "foundry":{
+            "id":"synthetic-relay-identifier","kind":"check","user":"Taylor","token":"Guide",
+            "text":"Check","total":43,"d20":13,"dieStyle":{"body":123456},
+            "dice":{"keep":"highest","faces":[{"sides":20,"value":13,"state":"kept"},
+                {"sides":20,"value":6,"state":"dropped"}]}
+        }
+    }))?;
+    Feed::open(&f.library, f.session)?.speech(&event, 0.)?;
     drop(engine);
     let mut engine = Engine::new(profile, connect()?)?;
     assert!(matches!(engine.cycle(None)?, Update::Uploaded));
     let second = engine.api.get::<Remote>(&path)?;
     assert_eq!(second.version, 2);
-    assert_eq!(second.lines.len(), 2);
+    assert_eq!(second.lines.len(), 3);
+    assert_eq!(second.lines[2]["event_details"]["total"], 43);
+    assert!(
+        !second.lines[2]
+            .to_string()
+            .contains("synthetic-relay-identifier")
+    );
     let earlier = Review::new(f.snapshot()?, &second, &[])?;
     assert!(matches!(
         earlier.recheck(&engine)(),
@@ -697,7 +714,13 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         folder: destination.path().join(&copy.name).join(".callnotes"),
     };
     let transcript = recovered.load(false)?;
-    assert_eq!(transcript.lines.len(), 2);
+    assert_eq!(transcript.lines.len(), 3);
+    let roll = transcript.lines[2].foundry.as_ref().ok_or_else(invalid)?;
+    assert_eq!(roll.id, event.id.to_string());
+    assert_eq!(roll.roll(), Some((13, 30, 43)));
+    assert_eq!(roll.dice, event.foundry.as_ref().ok_or_else(invalid)?.dice);
+    assert_eq!(roll.die_style.map(|s| s.body), Some(123456));
+    assert_eq!(transcript.lines[2].recording_offset, Some(7.5));
     assert_eq!(transcript.lines[0].id, f.line.id);
     assert_eq!(transcript.lines[0].time, f.line.time);
     assert_eq!(transcript.lines[0].recording_offset, Some(1.25));

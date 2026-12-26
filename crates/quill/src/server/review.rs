@@ -133,6 +133,9 @@ impl Snapshot {
                 "actor":line.actor,"text":line.text,"tag":line.tag,"notes":highlights,
                 "foundry":line.foundry.is_some(),"source":line.source,"start_ms":start,
             });
+            if let Some(event) = line.foundry.as_ref().filter(|e| e.valid()) {
+                row["event_details"] = super::recovery::publish_event(event)?;
+            }
             if let Some(duration) = line.duration_ms {
                 row["duration_ms"] = json!(duration);
             }

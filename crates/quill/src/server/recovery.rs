@@ -1,6 +1,7 @@
 //! Restore a reviewed, completed server snapshot into a fresh local campaign.
 //! Server data never supplies paths, prior revisions, credentials or access rights.
 use super::*;
+use quill_core::foundry::{Dice, DieStyle, Event};
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -269,6 +270,73 @@ impl Published {
     }
 }
 
+// Keep the legacy boolean usable by existing clients. Do not copy relay IDs,
+// duplicate speaker labels or accept an arbitrary nested event document.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventDetails {
+    kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    d20: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dice: Option<Box<Dice>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    die_style: Option<DieStyle>,
+}
+
+pub(super) fn publish_event(event: &Event) -> StorageResult<Value> {
+    let details = EventDetails {
+        kind: event.kind.clone(),
+        total: event.total,
+        d20: event.d20,
+        dice: event.dice.clone(),
+        die_style: event.die_style,
+    };
+    Ok(serde_json::to_value(details)?)
+}
+
+fn restore_event(
+    row: &Value,
+    id: Uuid,
+    speaker: &str,
+    actor: Option<&str>,
+    text: &str,
+) -> StorageResult<Option<Event>> {
+    let marker = serde_json::from_value::<Option<bool>>(row["foundry"].clone())?;
+    let from_foundry = row["source"] == "Foundry";
+    if !marker.unwrap_or(from_foundry) {
+        if from_foundry || !row["event_details"].is_null() {
+            return Err(invalid().into());
+        }
+        return Ok(None);
+    }
+    let mut event = Event {
+        id: id.to_string(),
+        kind: "chat".into(),
+        user: speaker.to_owned(),
+        token: actor.map(str::to_owned),
+        text: text.to_owned(),
+        total: None,
+        d20: None,
+        die_style: None,
+        dice: None,
+    };
+    if !row["event_details"].is_null() {
+        let details: EventDetails = serde_json::from_value(row["event_details"].clone())?;
+        event.kind = details.kind;
+        event.total = details.total;
+        event.d20 = details.d20;
+        event.dice = details.dice;
+        event.die_style = details.die_style;
+        if !from_foundry || !event.valid() {
+            return Err(invalid().into());
+        }
+    }
+    Ok(Some(event))
+}
+
 fn recover_line(session: Uuid, start: f64, row: &Value) -> StorageResult<store::Line> {
     let id = Uuid::parse_str(row["id"].as_str().ok_or_else(invalid)?)?;
     let required = |k: &str| {
@@ -292,19 +360,7 @@ fn recover_line(session: Uuid, start: f64, row: &Value) -> StorageResult<store::
     let actor: Option<String> = serde_json::from_value(row["actor"].clone())?;
     let text = required("text")?;
     let speaker = required("speaker")?;
-    // Older servers retain a public description but not the original roll
-    // fields. Never invent a natural die face, critical result or modifier.
-    let foundry = (row["foundry"] == true).then(|| quill_core::foundry::Event {
-        id: id.to_string(),
-        kind: "chat".into(),
-        user: speaker.clone(),
-        token: actor.clone(),
-        text: text.clone(),
-        total: None,
-        d20: None,
-        die_style: None,
-        dice: None,
-    });
+    let foundry = restore_event(row, id, &speaker, actor.as_deref(), &text)?;
     Ok(store::Line {
         id,
         session,
@@ -349,6 +405,30 @@ mod tests {
         track.track = "mixed".into();
         track.content_type = "text/html".into();
         assert!(track.filename().is_err());
+    }
+
+    #[test]
+    fn invalid_events_cannot_supply_formulas_or_reclassify_speech() {
+        let session = Uuid::new_v4();
+        let mut row = json!({
+            "id":Uuid::new_v4(), "speaker":"Taylor", "tag":"unclassified", "text":"Check",
+            "source":"Foundry","foundry":true,
+        });
+        for bad in [
+            json!({"kind":"check","d20":21,"total":25}),
+            json!({"kind":"roll","formula":"2d6"}),
+            json!({"kind":"chat","total":8}),
+            json!({"kind":"attack","dice":{"faces":[]}}),
+            json!({"kind":"turn"}),
+            json!({"kind":"roll","d20":10,"total":12,"die_style":{"body":16777216}}),
+        ] {
+            row["event_details"] = bad;
+            assert!(recover_line(session, 1., &row).is_err());
+        }
+        row["source"] = json!("Discord");
+        row["foundry"] = json!(false);
+        row["event_details"] = json!({"kind":"roll","d20":10,"total":12});
+        assert!(recover_line(session, 1., &row).is_err());
     }
 
     #[test]

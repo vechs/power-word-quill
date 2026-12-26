@@ -1888,7 +1888,7 @@
   "Wait for session changes to finish and try again.": "Attendez la fin des modifications de la session et réessayez.",
   "Loading shared sessions…": "Chargement des sessions partagées…",
   "Recover from server": "Restaurer depuis le serveur",
-  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "Crée une campagne locale à partir des sessions terminées. Les notes privées, l’historique, les participants, les fichiers de référence et le détail des jets sont indisponibles. Les anciennes sessions peuvent utiliser la date de restauration.",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.": "Crée une campagne locale à partir des sessions terminées. Les notes privées, l’historique, les participants, et les fichiers de référence sont indisponibles. Les anciennes sessions peuvent utiliser la date de restauration.",
   "Download available recordings": "Télécharger les enregistrements disponibles",
   "Microphone room": "Salon de micros",
   "Recover microphone rooms as separate audio sessions": "Récupérer les salons de micros en tant que sessions audio distinctes",

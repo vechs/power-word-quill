@@ -42,7 +42,7 @@ impl Desktop {
         if let Some(plan) = state.selected.and_then(|i| state.plans.get(i)) {
             let id = plan.id;
             let summary = tr(
-                "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.",
+                "Creates a new local campaign from completed sessions. Private notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.",
             );
             let download = option_switch(
                 "restore-recordings",

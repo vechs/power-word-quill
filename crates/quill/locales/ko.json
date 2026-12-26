@@ -1888,7 +1888,7 @@
   "Wait for session changes to finish and try again.": "세션 변경이 완료될 때까지 기다렸다가 다시 시도하세요.",
   "Loading shared sessions…": "공유 세션을 불러오는 중…",
   "Recover from server": "서버에서 복구",
-  "Creates a new local campaign from completed sessions. Private notes, history, roster, reference files and original roll details are unavailable. Older sessions may use the recovery date.": "완료된 세션으로 새 로컬 캠페인을 만듭니다. 비공개 메모, 기록, 명단, 참고 파일 및 원래 주사위 세부 정보는 포함되지 않습니다. 이전 세션에는 복구 날짜가 사용될 수 있습니다.",
+  "Creates a new local campaign from completed sessions. Private notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.": "완료된 세션으로 새 로컬 캠페인을 만듭니다. 비공개 메모, 기록, 명단, 참고 파일는 포함되지 않습니다. 이전 세션에는 복구 날짜가 사용될 수 있습니다.",
   "Download available recordings": "사용 가능한 녹음 다운로드",
   "Microphone room": "마이크 방",
   "Recover microphone rooms as separate audio sessions": "마이크 방을 별도의 오디오 세션으로 복구",
