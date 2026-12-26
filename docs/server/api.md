@@ -74,6 +74,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `PUT /workspaces/{w}/publish` | Owner or delegated publisher submits a snapshot or replaces a range of rows |
 | `/workspaces/{w}/sessions/{c}/{s}` | Fetch the session or withdraw it with DELETE and a base revision |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
+| `POST /workspaces/{w}/sessions/{c}/{s}/edit/speech` | Save explicitly reviewed speech corrections against one completed job and current recording |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible note or handout’s PNG as a base64 JSON string after checking access and revision |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/images/{image}?base={version}` | Read a single illustration under the same visibility and revision checks as the cover |
@@ -85,6 +86,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 
 Connect to `/api/v1/events` over WSS. Send a first JSON message containing `token` and `wid` within five seconds. Treat change notifications as hints. Refetch the authorised catalogue after a notification or reconnect. The server does not stream private payloads on the event channel. All replicas subscribe to the same PostgreSQL channel. A committed change carries only a workspace or account UUID inside the database. Every socket rechecks the device and membership before sending the generic refresh hint. A listener interruption triggers a fresh read on reconnect. See [replica deployment](deploy.md#run-multiple-server-replicas).
+
+For a correction based on a timed speech job, send the normal edit fields (`operation_id`, `base` and `changes`) plus `job_id`, `track` and `upload_id` to `/edit/speech`. The caller must own the job and still have access to the transcript and track. The same transaction checks the original recording and session version before writing. HTTP 412 means the job or its source is unavailable. On a stale version (409), fetch the current session and review again. Never retry a failed speech save through the ordinary edit endpoint. Older servers do not support this route.
 
 Publish and edit requests include a base version and a fresh operation UUID. Retry an identical request with its original ID. On HTTP 409, fetch the latest state before reconciling. A publish can provide `prefix` and `suffix` counts of unchanged rows plus replacement `lines`. Server revisions retain operations. The desktop still owns the local journal, public feed ordering and playback offsets. The executable examples in `tests/server/library.py` cover retries, competing writes, invitations and isolation.
 

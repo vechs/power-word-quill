@@ -265,6 +265,52 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
         assert stream.read(1) == bytes(1)
         time.sleep(5.2)
         assert sum(len(data) for data in iter(lambda: stream.read(len(part)), b"")) == size - 1
+    # A draft from reviewed worker speech must still match that job and
+    # exact track when saved. Other editors cannot use the requester's job.
+    row = dict(id=uid(), speaker="Alex", text="The fairy", time="12:00", source="Microphone",
+               recording_offset_ms=200, duration_ms=650, tag="ic", notes=[])
+    sid = uid()
+    call(ws+"/publish","PUT",dict(id=sid,campaign_id=cid,campaign="Harbour",name="Review",
+         live=False, revision="1", operation_id=uid(),base=0,references=[],lines=[row]))
+    session = ws+"/sessions/"+cid+"/"+sid
+    track = session+"/audio/microphone"
+    upload = uid()
+    put(0,blob)
+    reviewer = register(["whisper"])["token"]
+
+    def propose():
+        call(session+"/jobs","POST",dict(kind="whisper",track="microphone"))
+        job = call("/worker/claim","POST",token=reviewer)
+        patch = dict(result="The ferry",speech=dict(upload_id=upload,segments=[
+            dict(start_ms=205,end_ms=850,text="The ferry",words=[])]))
+        call("/worker/"+job["id"]+"/complete","POST",patch,headers={"Job-Lease":job["lease"]},
+             token=reviewer,status=204)
+        return dict(base=call(session)["version"],operation_id=uid(),job_id=job["id"],track="microphone",
+                    upload_id=upload,changes=[dict(id=row["id"],text="The ferry")])
+
+    submit = session+"/edit/speech"
+    draft = propose()
+    assert call(session)["lines"] == [row]
+    for bad in [dict(job_id=uid()),dict(upload_id=uid()),dict(track="mixed")]:
+        call(submit,"POST",{**draft,**bad},status=412)
+    invitation=call(ws+"/invitations","POST",dict(role="editor",campaign_id=cid))
+    editor=call("/register","POST",dict(invitation,username="guest",password=password))["token"]
+    call(submit,"POST",draft,token=editor,status=412)
+    stale = propose()
+    assert call(submit,"POST",draft) == {"version":2}
+    assert call(submit,"POST",draft) == {"version":2}
+    assert call(session)["lines"] == [dict(row,text="The ferry")]
+    call(submit,"POST",stale,status=409)
+
+    obsolete = propose()
+    previous,upload = upload, uid()
+    call(track,"PUT",blob,headers={"Upload-Id":upload, "Content-Type":"audio/wav",
+        "Content-Range":f"bytes 0-{len(blob)-1}/{len(blob)}", "If-Match":f'"{previous}"'})
+    call(submit,"POST",obsolete,status=412)
+    removed = propose()
+    call(session+"/jobs/"+removed["job_id"],"DELETE",status=204)
+    call(submit,"POST",removed,status=412)
+    assert call(session)["version"] == 2
     print("Resumable recording, range playback, scoped leases, revocation and inference passed")
 
 

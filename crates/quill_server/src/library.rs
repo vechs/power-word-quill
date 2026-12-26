@@ -17,6 +17,10 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/workspaces/{wid}/sessions/{cid}/{sid}/edit", post(edit))
         .route(
+            "/workspaces/{wid}/sessions/{cid}/{sid}/edit/speech",
+            post(edit_speech),
+        )
+        .route(
             "/workspaces/{wid}/publish",
             put(publish).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
         )
@@ -241,6 +245,7 @@ struct Base {
 enum Action {
     Publish,
     Edit,
+    Speech,
     Remove,
 }
 async fn publish(
@@ -265,6 +270,14 @@ async fn edit(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     mutate(state, user, key, body, Action::Edit).await
+}
+async fn edit_speech(
+    State(state): State<AppState>,
+    user: User,
+    Path(key): Path<Key>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    mutate(state, user, key, body, Action::Speech).await
 }
 async fn remove(
     State(state): State<AppState>,
@@ -308,6 +321,10 @@ async fn mutate(
         Action::Publish => "publish",
         Action::Remove => "remove",
         Action::Edit => "edit",
+        Action::Speech => {
+            access.job(Some(string(&body["track"])?))?;
+            "speech"
+        }
     };
     let operation = json!({"kind":kind,"payload":body});
     let hash = Sha256::digest(serde_json::to_vec(&operation).map_err(|_| INVALID)?).to_vec();
@@ -342,7 +359,33 @@ async fn mutate(
     }
     let mut updated = match action {
         Action::Publish => splice(body, &mut prior)?,
-        Action::Edit => {
+        Action::Edit | Action::Speech => {
+            if action == Action::Speech {
+                // Upload replacement and removal also lock this session.
+                // Refuse a stale review instead of reinterpreting it as a manual edit.
+                sqlx::query(
+                    "SELECT 1 FROM inference_jobs j JOIN audio_tracks a
+                    USING(workspace_id,campaign_id,session_id,track,upload_id)
+                    WHERE (j.workspace_id,j.campaign_id,j.session_id) = ($1,$2,$3)
+                    AND j.id=$4 AND j.requester=$5 AND j.version=$6 AND j.track=$7
+                    AND j.upload_id=$8 AND j.status='completed' AND j.speech IS NOT NULL
+                    FOR SHARE OF j,a",
+                )
+                .bind(wid)
+                .bind(cid)
+                .bind(sid)
+                .bind(uuid(&body["job_id"])?)
+                .bind(user.id)
+                .bind(version)
+                .bind(string(&body["track"])?)
+                .bind(uuid(&body["upload_id"])?)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(ApiError(
+                    StatusCode::PRECONDITION_FAILED,
+                    "Review input unavailable",
+                ))?;
+            }
             apply(&mut prior, &body["changes"])?;
             prior
         }
