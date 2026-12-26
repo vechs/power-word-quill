@@ -191,7 +191,7 @@ function results(deliver){
     return runInNewContext(app+`
         request=deliver
         workspace={role:'editor'}
-        ;({jobs,fullResult})
+        ;({jobs,fullResult,jobHint})
     `,{
         document:{getElementById:()=>({}),createElement:node},
         sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
@@ -249,4 +249,15 @@ test('a closed, stale or mismatched result cannot populate a reopened disclosure
     pending[2].resolve({...base,result:'current result'})
     await retry
     assert.equal(body.textContent,'current result')
+})
+
+test('queue hints explain worker interruptions without replaying prompts',()=>{
+    const {jobHint}=results()
+    const interrupted={queue_state:'expired',attempts:2,kind:'rewhisper'}
+    assert.equal(jobHint({}),'')
+    assert.equal(jobHint({queue_state:'scheduled'}),'')
+    assert.match(jobHint({queue_state:'waiting'}),/compatible worker/)
+    assert.match(jobHint(interrupted),/retry this recording/)
+    assert.match(jobHint({...interrupted,attempts:3}),/exhausted/)
+    assert.match(jobHint({...interrupted,kind:'llm'}),/new prompt/)
 })

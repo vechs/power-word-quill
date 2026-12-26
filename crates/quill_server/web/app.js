@@ -34,7 +34,7 @@ const el = (tag, text, cls) => {
 }
 const token = () => sessionStorage.getItem('pwq.token')
 const uid = () => crypto.randomUUID()
-let refreshNumber=0, accountNumber=0
+let refreshNumber=0, accountNumber=0, jobsCheck
 let workspace, catalog, selected, socket, tab = 'Transcript', generation = 0, timer, playing
 let discussion, openEntry, materialEditor, unreadPath
 const root = () => '/workspaces/' + workspace.id
@@ -81,6 +81,7 @@ function block(parent, cls = 'row') {
     return div
 }
 function reset() {
+    stopJobCheck()
     microphoneModule?.leave()
     refreshNumber++
     accountNumber++
@@ -222,6 +223,7 @@ async function start(preferred) {
     }
 }
 async function switchTo(space) {
+    stopJobCheck()
     microphoneModule?.leave()
     refreshNumber++
     accountNumber++
@@ -358,6 +360,7 @@ function sessionViews(access,canEdit){
     return tabs
 }
 async function draw(focusLine){
+    stopJobCheck()
     if(!selected)return
     const epoch=++generation, path=sessionPath(), access=selected.access
     const views=sessionViews(access,editor())
@@ -1266,6 +1269,33 @@ function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled
     }
     return job
 }
+function stopJobCheck(){
+    if(jobsCheck!=null)clearTimeout(jobsCheck)
+    jobsCheck=undefined
+}
+function scheduleJobCheck(history,active,update){
+    stopJobCheck()
+    if(document.hidden)return
+    const delay=Math.min(...history.map(job=>job.check_after_ms).filter(ms=>Number.isFinite(ms)&&ms>=0))
+    if(!Number.isFinite(delay))return
+    // Check only when the server expects a transition without an event,
+    // e.g. a disconnected worker cannot announce that its lease expired.
+    jobsCheck=setTimeout(()=>{
+        jobsCheck=undefined
+        if(active()&&!document.hidden)update().catch(report)
+    },Math.min(86_400_000,Math.max(1000,delay+250)))
+}
+document.addEventListener?.('visibilitychange',()=>{
+    if(document.hidden)stopJobCheck()
+    else if(tab==='Jobs')$('view').firstElementChild?.refreshJobs?.().catch(report)
+})
+function jobHint(job){
+    if(job.queue_state==='waiting')return tr('Waiting for a compatible worker. Check its connection and settings.')
+    if(job.queue_state!=='expired')return ''
+    if(job.kind==='llm')return tr('The lease expired. Submit a new prompt.')
+    if(job.attempts>=3)return tr('The lease expired. Automatic retries are exhausted.')
+    return tr('The lease expired. A compatible worker can retry this recording.')
+}
 async function jobs(page,path,version,access,reader){
     if(!Number.isSafeInteger(version)||version<1)throw Error(tr('Job changed. Reload the session.'))
     // Preserve the selected page, comparison and playback when other
@@ -1282,7 +1312,7 @@ async function jobs(page,path,version,access,reader){
     const update=async(initial=false)=>{
         if(!initial&&!active())return
         const ticket=++round
-        const current=()=>ticket===round && (initial||active())
+        const current=()=>ticket===round && epoch===generation && (initial||active())
         let tracks,history
         try{
             [tracks,history]=await Promise.all([
@@ -1299,8 +1329,9 @@ async function jobs(page,path,version,access,reader){
             throw error
         }
         if(!current())return
+        scheduleJobCheck(history,active,update)
         available=tracks
-        const entries=history.map(job=>{
+        const entries=history.map(({check_after_ms,...job})=>{
             const matches=job.has_speech ? history.filter(other=>comparableSpeech(job,other)).map(j=>j.id) : []
             const upload=tracks.find(t=>t.track===job.track)?.upload_id
             const review=reader && job.has_speech && job.version===version && job.status==='completed' &&
@@ -1372,7 +1403,9 @@ async function jobs(page,path,version,access,reader){
 function jobCard(path,version,job,history,update,review){
     const card=el('article',null,'job')
     card.id='job-'+job.id
-    const heading=el('h2',[taskLabel(job.kind),trackLabel(job.track),jobLabel(job.status),
+    const state=job.queue_state==='expired'?tr('Interrupted'):
+        job.queue_state==='scheduled'?tr('Scheduled'):jobLabel(job.status)
+    const heading=el('h2',[taskLabel(job.kind),trackLabel(job.track),state,
         tr('Revision {version}').replace('{version}',job.version)].filter(Boolean).join(' · '))
     heading.id=card.id+'-heading'
     card.setAttribute('aria-labelledby',heading.id)
@@ -1382,10 +1415,16 @@ function jobCard(path,version,job,history,update,review){
     if(job.start_ms!=null)plan.push(job.start_ms/1000+'–'+job.end_ms/1000+' s')
     if(job.not_before_ms)plan.push(tr('Scheduled for {time}').replace('{time}',new Date(job.not_before_ms).toLocaleString(language)))
     if(job.status==='queued' && job.earlier>0)plan.push(tr('Earlier jobs in this session')+' · '+job.earlier)
-    if(job.phase)plan.push(jobLabel(job.phase)+' · '+tr('Attempt {count}').replace('{count}',job.attempts))
+    if(job.phase && job.queue_state!=='expired')plan.push(jobLabel(job.phase)+' · '+tr('Attempt {count}').replace('{count}',job.attempts))
     if(job.started_ms && job.status==='running')plan.push(tr('Started {time}').replace('{time}',new Date(job.started_ms).toLocaleTimeString(language)))
     if(job.estimate_seconds)plan.push(tr('Estimated processing time')+' · '+speechTime(job.estimate_seconds*1000))
     if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
+    const hint=jobHint(job)
+    if(hint){
+        const notice=el('p',hint,'job-warning')
+        notice.setAttribute('role','status')
+        card.append(notice)
+    }
     if(job.version!==version)card.append(el('p',tr('This result belongs to an earlier transcript revision.'),'muted'))
     if(job.status==='completed')fullResult(card,path,job)
     if(job.has_speech)timedReview(card,path,job,history)
@@ -1682,6 +1721,7 @@ function recordingUsage(view,space,data){
     }),button('Refresh usage',settings))
 }
 async function settings(){
+    stopJobCheck()
     tab='Settings'
     const epoch=++generation
     stopAudio()

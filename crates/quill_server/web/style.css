@@ -102,6 +102,7 @@ dialog:has(.note-fields){width:min(94vw,48rem)}
 @media(max-width:960px){.notebook{display:block}.note-index{max-height:12rem;border-right:0;border-bottom:1px solid var(--edge);margin-bottom:1rem}}
 .speech-difference{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;padding:.4rem .6rem;border-left:2px solid var(--gold);margin:.4rem 0;background:var(--bg)}
 .speech-difference button{padding:.22rem .4rem;font-size:.9rem;overflow-wrap:anywhere;text-align:left}
+.job .job-warning{border-left:2px solid var(--gold);padding:.3rem .75rem}
 .job h2{font:650 1.06rem/1.4 system-ui,sans-serif}
 .job summary{cursor:pointer;color:var(--gold);padding:.35rem 0}
 .job>a,.job>button{display:inline-block;padding:.46rem .7rem;margin:.4rem .4rem 0 0;vertical-align:middle}

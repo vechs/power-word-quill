@@ -26,7 +26,18 @@ SELECT jsonb_build_object(
             ORDER BY a.created_at DESC LIMIT 8
         ) AS samples HAVING count(*)>0
     ) END
-) || CASE WHEN $5 THEN '{}'::jsonb ELSE jsonb_build_object('result',j.result) END
+) || CASE
+    WHEN NOT $5 THEN jsonb_build_object('result',j.result)
+    WHEN j.status='running' AND j.expires<=now() THEN jsonb_build_object('queue_state','expired')
+    WHEN j.status='running' THEN jsonb_build_object('check_after_ms',ceil(extract(epoch FROM j.expires-now())*1000))
+    WHEN j.status='queued' AND j.not_before>now() THEN jsonb_build_object(
+        'queue_state','scheduled','check_after_ms',ceil(extract(epoch FROM j.not_before-now())*1000))
+    WHEN j.status='queued' AND greatest(j.created_at,j.not_before)+interval '2 minutes'<=now()
+        THEN jsonb_build_object('queue_state','waiting')
+    WHEN j.status='queued' THEN jsonb_build_object(
+        'check_after_ms',ceil(extract(epoch FROM greatest(j.created_at,j.not_before)+interval '2 minutes'-now())*1000))
+    ELSE '{}'::jsonb
+END
 FROM inference_jobs j
 WHERE j.workspace_id=$1 AND j.campaign_id=$2 AND j.session_id=$3 AND j.requester=$4 AND pwq_job_access($1,$2,$4,$3,j.track)
 ORDER BY j.created_at DESC,j.id DESC LIMIT 25

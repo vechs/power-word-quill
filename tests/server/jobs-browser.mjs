@@ -5,7 +5,7 @@ async function probe(){
     const check=(ok,reason)=>{if(!ok)throw Error(reason)}
     const query=selector=>$('view').querySelector(selector)
     const until=async(predicate,step)=>{
-        for(let i=0;i<120;i++){
+        for(let i=0;i<300;i++){
             if(predicate())return
             await new Promise(resolve=>requestAnimationFrame(resolve))
         }
@@ -86,8 +86,19 @@ async function probe(){
     check(document.activeElement===stamp,'Focus changed')
     check(query('article')!==card,'Newer job should be first')
     unrelated.status='running'
+    unrelated.check_after_ms=1
     await refresh()
     check(row.isConnected && playing===audio && reads===2,'Progress update interrupted review')
+    const pending=query('article')
+    unrelated.check_after_ms=2
+    await refresh()
+    check(pending.isConnected,'Drifting lease countdown rebuilt a card')
+    unrelated.queue_state='expired'
+    delete unrelated.check_after_ms
+    await until(()=>query('article .job-warning'),'expired worker lease')
+    check(query('article h2').textContent.includes(tr('Interrupted')) &&
+        query('article .job-warning').textContent===tr('The lease expired. Submit a new prompt.'),'Job interruption recovery')
+    check(row.isConnected && playing===audio && document.activeElement===stamp,'Deadline interrupted review')
     const submit=query('button.primary')
     check(submit.textContent===tr('Submit a job'),'Missing job control')
     await submit.onclick()

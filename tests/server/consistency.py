@@ -189,6 +189,15 @@ def test(base, password, env):
     other = api(ws + "/workers", dict(name="Standby", capabilities=["llm", "whisper"]))["token"]
     owner = api(ws + "/workers", dict(name="Lab", capabilities=["llm"]))["token"]
     prompt = api(jobs, dict(kind="llm", prompt="Summarise a synthetic crossing."))["id"]
+    summary=jobs+"?summary=true"
+    assert 0 < api(summary)[0]["check_after_ms"] <= 120000
+    sql(f"UPDATE inference_jobs SET created_at=now()-interval '3 minutes' WHERE id='{prompt}'")
+    assert api(summary)[0]["queue_state"] == "waiting"
+    sql(f"UPDATE inference_jobs SET not_before=now()+interval '1 hour' WHERE id='{prompt}'")
+    later=api(summary)[0]
+    assert later["queue_state"] == "scheduled" and later["check_after_ms"] > 120000
+    sql(f"UPDATE inference_jobs SET not_before=now()-interval '5 seconds' WHERE id='{prompt}'")
+    assert 0 < api(summary)[0]["check_after_ms"] <= 115000
     with ThreadPoolExecutor(2) as tasks:
         replies = list(tasks.map(lambda token:api("/worker/claim", method="POST", token=token), [owner,other]))
     assert replies.count(None) == 1
@@ -196,13 +205,20 @@ def test(base, password, env):
     assert issued["id"] == prompt and issued["prompt"] == "Summarise a synthetic crossing."
     assert sql(f"SELECT prompt IS NULL FROM inference_jobs WHERE id='{prompt}'") == "t"
     sql(f"UPDATE inference_jobs SET expires=now()-interval '1 second' WHERE id='{prompt}'")
+    expired=api(summary)[0]
+    assert expired["status"] == "running" and expired["queue_state"] == "expired"
+    assert not ({"prompt","lease","worker_id","check_after_ms"} & expired.keys())
     assert api("/worker/claim", method="POST", token=other) is None
     assert api(jobs)[0]["status"] == "failed"
     api(jobs+"/"+prompt+"/retry", method="POST", status=409)
 
     job, old = claim(next_id, version)
     sql("UPDATE inference_jobs SET expires=now()-interval '1 second' WHERE status='running'")
+    assert api(summary)[0]["queue_state"] == "expired"
     retry = api("/worker/claim", method="POST", token=other)
+    active=api(summary)[0]
+    assert active["attempts"] == 2 and 0 < active["check_after_ms"] <= 120000
+    assert "queue_state" not in active
     assert job == "/worker/"+retry["id"] and retry["lease"] != old["Job-Lease"]
     api(job+"/heartbeat", method="POST", token=worker, headers=old, status=401)
     api(job+"/complete", dict(result="Recovered"), token=other,

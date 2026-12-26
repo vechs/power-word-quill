@@ -184,6 +184,10 @@ An unrelated queue update leaves your open review, playback and keyboard focus i
 
 **Jobs** shows your earlier tasks for this session that are running or ready to start. Other workers can pick them up concurrently. If you have completed comparable work, PWQ estimates processing time from your last eight successful runs on the same recording, task, model setting, hardware preference and range length. This excludes time waiting for a worker. Your first run has no estimate.
 
+A scheduled job becomes eligible at its start time. If it still waits two minutes later, check that a connected worker supports its model and hardware settings. Other work can also delay a job. While **Jobs** is visible, PWQ checks at the next expected change and on return from a hidden tab.
+
+**Interrupted** means the worker missed its deadline to check in. A compatible worker can claim a speech job again, up to three attempts in total. Once those are exhausted, or if the worker was processing a prompt, the next worker check marks the job failed. If no worker checks in, you can still cancel it. PWQ discards the original prompt when a worker accepts it, so a new language job needs a fresh prompt.
+
 During processing the worker reports downloading, preparing audio or transcribing. Language model jobs show generating. **Cancel** retires the lease immediately. Work may continue briefly and cancellation cannot recall data already sent. **Retry now** queues a failed or cancelled speech job immediately with the same settings, even if originally scheduled for later. A changed recording, changed transcript or loss of edit access blocks the retry. Submit a new job after reviewing the new inputs. For language jobs, enter a fresh prompt. **Remove** deletes a finished job and its result.
 
 ### Review a speech result
@@ -207,6 +211,8 @@ PWQ requires a match to cover more than half of each time span. It skips ambiguo
 `GET` on the jobs route lists the requesting user's 25 most recent jobs. An LLM receives only the supplied prompt, up to 128 KiB. The `result` text limit is 512 KiB. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
 
 The server library uses `GET jobs?summary=true` to omit result bodies from the job list. Request `GET jobs/{job-id}?result=true` for one completed job’s text, ID, version, track and upload ID. Both requests check the requesting account and its current permissions. The default list still includes `result` for existing clients.
+
+Only the summary adds optional `queue_state` hints. Values are `scheduled` before eligibility, `waiting` after two eligible minutes and `expired` for an overdue lease. When present, `check_after_ms` is a relative delay from the database clock to the next expected change. These values are advisory. Refresh current status and permissions before acting.
 
 The browser editor uses `GET jobs?speech=true` to list metadata for the latest 25 completed, timed speech results the requester can still access on the current revision and uploads. This omits result text, timing bodies and unrelated jobs. Keep checking the revision, upload, task and track before opening results, as older servers may ignore the query option.
 
