@@ -346,6 +346,19 @@ async function materials(page,data) {
         cards.push([card,[item.kind,item.title,item.text,item.status,item.visibility].join(' ').toLowerCase()])
         card.append(el('small',[item.kind,item.visibility,item.status].filter(Boolean).join(' · ')),el('h3',item.title),el('p',item.text))
         const actions=block(card,'actions')
+        if(item.has_image) {
+            const image=el('img')
+            image.alt=item.title
+            image.style.maxWidth='100%'
+            const show=button('View image',async()=>{
+                const png=await request(path+'/'+item.id+'/image?base='+item.version)
+                if(!card.isConnected || path!==materialsPath())return
+                image.src='data:image/png;base64,'+png
+                show.remove()
+                card.append(image)
+            })
+            actions.append(show)
+        }
         if(item.session)actions.append(button('Source · '+item.time,async()=>{
             selected=catalog.sessions.find(s=>s.id===item.session||s.id===data.campaign_id+'/'+item.session) || selected
             if(!selected.id.endsWith('/'+item.session))throw Error('Source no longer available.')
@@ -354,6 +367,12 @@ async function materials(page,data) {
             await draw(item.line)
         }))
         if(item.author===workspace.user_id&&workspace.role!=='viewer'){
+            if(item.visibility!=='private')actions.append(button('Stop sharing',async()=>{
+                if(confirm('Make this material private again?')){
+                    await request(path+'/'+item.id+'/unshare','PUT',{base:item.version})
+                    await draw()
+                }
+            }))
             actions.append(button('Edit',()=>materialForm(data,item)),button('Remove',async()=>{
                 if(confirm('Remove this material for everyone who can see it?')){
                     await request(path+'/'+item.id+'?base='+item.version,'DELETE')

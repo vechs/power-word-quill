@@ -39,8 +39,13 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/workspaces/{w}/sessions/{c}/{s}` | Fetch the session or withdraw it with DELETE and a base revision |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
+| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible handout’s PNG as a base64 JSON string after checking access and revision |
+| `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/unshare` | Author sends `{"base":version}` to withdraw access without changing cited sources |
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 
 Connect to `/api/v1/events` over WSS. Send a first JSON message containing `token` and `wid` within five seconds. Treat change notifications as hints. Refetch the authorised catalogue after a notification or reconnect. The server does not stream private payloads on the event channel.
 
 Publish and edit requests include a base version and a fresh operation UUID. Retry an identical request with its original ID. On HTTP 409, fetch the latest state before reconciling. A publish can provide `prefix` and `suffix` counts of unchanged rows plus replacement `lines`. Server revisions retain operations. The desktop still owns the local journal, public feed ordering and playback offsets. The executable examples in `tests/server/library.py` cover retries, competing writes, invitations and isolation.
+
+
+A material write uses `base: 0` on creation and the current material version on updates. Knowledge requires a session and line. Pass the published `source_version` to detect a changed source. Optional knowledge categories are `Character`, `Location`, `Faction`, `Item`, `Quest`, `Event`, `Lore` and `Monster`. An optional handout `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` only. Readers must validate the image before rendering it.

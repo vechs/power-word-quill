@@ -101,7 +101,26 @@ def test(base, password):
     call(materials + "/" + uid(), gm, dict(item, visibility="gm"), method="PUT")
     handout = materials + "/" + uid()
     share = dict(item, kind="handout", visibility="selected", recipients=[player["user_id"]])
-    call(handout, gm, share, method="PUT")
+    png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+           "/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+    call(handout, gm, dict(share, png="not an image"), method="PUT", status=400)
+    call(handout, gm, dict(share, png=png), method="PUT")
+    image = handout + "/image?base="
+    assert call(image+"1", player["token"]) == png
+    call(image+"1", admin, status=404)
+    call(image+"1", viewer, status=404)
+    assert all("png" not in m for m in call(materials, gm))
+    call(handout, gm, dict(share, base=1), method="PUT")
+    call(image+"1", player["token"], status=404)
+    assert call(image+"2", player["token"]) == png
+    revoke = handout + "/unshare"
+    call(revoke, admin, dict(base=2), method="PUT", status=404)
+    call(revoke, gm, dict(base=1), method="PUT", status=404)
+    assert call(revoke, gm, dict(base=2), method="PUT") == {"version":3}
+    call(image+"3", player["token"], status=404)
+    assert len(call(materials, player["token"])) == 1
+    call(handout, gm, dict(share, base=3, png=""), method="PUT")
+    call(image+"4", gm, status=404)
     call(handout, admin, dict(share, base=1), method="PUT", status=409)
     assert not call(materials, admin) and not call(materials, viewer)
     assert len(call(materials, player["token"])) == 2
@@ -109,8 +128,13 @@ def test(base, password):
     claim = dict(item, kind="knowledge", visibility="campaign", session=sid,
                  line=entry["id"], status="confirmed")
     call(materials + "/" + uid(), player["token"], claim, method="PUT", status=403)
-    call(materials + "/" + uid(), player["token"], dict(claim, status="theory"), method="PUT")
-    assert call(materials, viewer)[0]["time"] == entry["time"]
+    claim_path = materials + "/" + uid()
+    theory = dict(claim, status="theory")
+    call(claim_path, player["token"], dict(theory, category="Hidden"), method="PUT", status=400)
+    call(claim_path, player["token"], dict(theory, category="Item"), method="PUT")
+    call(claim_path, player["token"], dict(theory, base=1), method="PUT")
+    visible = call(materials, viewer)[0]
+    assert visible["time"] == entry["time"] and visible["category"] == "Item"
     call(ws + "/members/" + player["user_id"], admin, method="DELETE", status=204)
     call(materials, player["token"], status=404)
     code = call(ws + "/invitations", admin, dict(role="player", campaign_id=cid))

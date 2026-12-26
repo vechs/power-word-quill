@@ -4,6 +4,7 @@ use axum::{
     extract::{Path, Query},
     routing::put,
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -11,6 +12,14 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}",
             put(save).delete(remove),
+        )
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/image",
+            get(image),
+        )
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/unshare",
+            put(unshare),
         )
 }
 async fn allowed(
@@ -36,9 +45,43 @@ async fn list(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
-    Ok(Json(sqlx::query_scalar("SELECT body || jsonb_build_object('id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
+    Ok(Json(sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object('has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
         WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
         .bind(wid).bind(cid).bind(user.id).bind(role).fetch_all(&mut *tx).await?))
+}
+
+// Keep image payloads out of the list, and check both current access and
+// the exact revision again when a reader opens a handout.
+async fn image(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
+    Query(q): Query<Base>,
+) -> ApiResult<Json<String>> {
+    let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
+    Ok(Json(sqlx::query_scalar("SELECT body->>'png' FROM materials
+        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients)))
+        AND id=$5 AND version=$6 AND body ? 'png' FOR SHARE")
+        .bind(wid).bind(cid).bind(user.id).bind(role).bind(id).bind(q.base).fetch_one(&mut *tx).await?))
+}
+
+// Withdrawing access must still work after the cited line was changed or
+// removed. This never changes attribution, status or transcript references.
+async fn unshare(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(q): Json<Base>,
+) -> ApiResult<Json<Value>> {
+    let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
+    if role == "viewer" {
+        return Err(DENIED);
+    }
+    let version:i64 = sqlx::query_scalar("UPDATE materials SET visibility='private', recipients='{}', version=version+1 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND version=$5 RETURNING version")
+        .bind(wid).bind(cid).bind(id).bind(user.id).bind(q.base).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    state.changed(wid);
+    Ok(Json(json!({"version":version})))
 }
 
 #[derive(Deserialize)]
@@ -54,6 +97,10 @@ struct Material {
     session: Option<Uuid>,
     line: Option<Uuid>,
     source_version: Option<i64>,
+    category: Option<String>,
+    // Older clients omit this, preserving the current attachment. Send
+    // an empty string to explicitly clear it.
+    png: Option<String>,
 }
 async fn save(
     State(state): State<AppState>,
@@ -91,7 +138,43 @@ async fn save(
         return Err(INVALID);
     }
     let mut body = json!({"title":item.title,"text":item.text});
+    if let Some(encoded) = item.png.as_deref().filter(|s| !s.is_empty()) {
+        if item.kind != "handout" || encoded.len() > 699_052 {
+            return Err(INVALID);
+        }
+        // The server stores opaque bytes, never opens a path or decodes
+        // pixels. Clients must decode as PNG with their own resource limits.
+        let bytes = STANDARD.decode(encoded).map_err(|_| INVALID)?;
+        if bytes.len() > 512 * 1024
+            || bytes.len() < 45
+            || !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+            || !bytes[16..24]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|n| (1..=2048).contains(&u32::from_be_bytes(*n)))
+        {
+            return Err(INVALID);
+        }
+        body["png"] = json!(encoded);
+    }
     if item.kind == "knowledge" {
+        if let Some(category) = &item.category {
+            if !matches!(
+                category.as_str(),
+                "Character"
+                    | "Location"
+                    | "Faction"
+                    | "Item"
+                    | "Quest"
+                    | "Event"
+                    | "Lore"
+                    | "Monster"
+            ) {
+                return Err(INVALID);
+            }
+            body["category"] = json!(category);
+        }
         let status = item.status.as_deref().unwrap_or("unverified");
         if !matches!(
             status,
@@ -141,8 +224,28 @@ async fn save(
         .execute(&mut *tx)
         .await?
     } else {
-        sqlx::query("UPDATE materials SET body=$8, visibility=$6, recipients=$7, version=version+1 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9")
-        .bind(wid).bind(cid).bind(id).bind(user.id).bind(&item.kind).bind(item.visibility).bind(item.recipients).bind(body).bind(item.base).execute(&mut *tx).await?
+        // The original browser editor sends neither category nor image. Keep
+        // these fields in the same revision-checked write, without retaining
+        // a stale citation if the author explicitly removed it.
+        sqlx::query(
+            "UPDATE materials SET body =
+                (CASE WHEN $10 AND body ? 'png' THEN jsonb_build_object('png',body->'png') ELSE '{}'::jsonb END)
+                || (CASE WHEN body ? 'category' THEN jsonb_build_object('category',body->'category') ELSE '{}'::jsonb END)
+                || $8::jsonb, visibility=$6, recipients=$7, version=version+1
+             WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(id)
+        .bind(user.id)
+        .bind(&item.kind)
+        .bind(item.visibility)
+        .bind(item.recipients)
+        .bind(body)
+        .bind(item.base)
+        .bind(item.png.is_none())
+        .execute(&mut *tx)
+        .await?
     };
     if affected.rows_affected() != 1 {
         return Err(ApiError(
