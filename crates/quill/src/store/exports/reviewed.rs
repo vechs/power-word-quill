@@ -11,9 +11,87 @@ pub(crate) enum Audience {
 impl Audience {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Players => tr("Player copy (.txt)"),
-            Self::Public => tr("Public copy (.txt)"),
+            Self::Players => tr("Player copy…"),
+            Self::Public => tr("Public copy…"),
         }
+    }
+}
+
+// Deliberately narrower than Format. No archive, audio or metadata options.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopyFormat {
+    Text,
+    Markdown,
+    Csv,
+    Pdf,
+    Html,
+}
+
+impl CopyFormat {
+    pub(crate) const ALL: [Self; 5] =
+        [Self::Text, Self::Markdown, Self::Csv, Self::Pdf, Self::Html];
+
+    pub(crate) fn filename(self) -> &'static str {
+        match self {
+            Self::Text => "Transcript.txt",
+            Self::Markdown => "Transcript.md",
+            Self::Csv => "Transcript.csv",
+            Self::Pdf => "Transcript.pdf",
+            Self::Html => "Transcript.html",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Text => tr("Text"),
+            Self::Markdown => tr("Markdown"),
+            Self::Csv => "CSV",
+            Self::Pdf => "PDF",
+            Self::Html => "HTML",
+        }
+    }
+}
+
+pub(crate) struct Approved<'a>(&'a str);
+
+impl Approved<'_> {
+    fn write(&self, format: CopyFormat, out: &mut impl Write) -> io::Result<()> {
+        match format {
+            CopyFormat::Text => out.write_all(self.0.as_bytes()),
+            CopyFormat::Pdf => pdf::reviewed(out, self.0),
+            CopyFormat::Html => out.write_all(self.html().as_bytes()),
+            CopyFormat::Markdown => {
+                // A literal block prevents links, embeds or raw HTML in speech
+                // from making network requests in a Markdown reader.
+                for line in self.0.lines() {
+                    writeln!(out, "    {}", line.replace('\r', "\n    "))?;
+                }
+                Ok(())
+            }
+            CopyFormat::Csv => {
+                out.write_all(b"text\r\n")?;
+                for line in self.0.lines() {
+                    csv_field(out, line)?;
+                    out.write_all(b"\r\n")?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn html(&self) -> String {
+        let text = self
+            .0
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        format!(
+            r#"<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>PWQ</title>
+<style>body{{color-scheme:light dark;background:Canvas;color:CanvasText;margin:3rem auto;max-width:44rem;padding:0 1.2rem}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;font:1.1rem/1.7 system-ui}}</style>
+</head><body><pre>{text}</pre></body></html>"#
+        )
     }
 }
 
@@ -96,20 +174,34 @@ impl Scope {
         Ok(Snapshot { pages, ids })
     }
 
-    pub(crate) fn save(
+    pub(crate) fn approve<'a>(
         &self,
         original: &Snapshot,
-        edited: &str,
-        destination: &Path,
-    ) -> StorageResult<()> {
+        edited: &'a str,
+    ) -> StorageResult<Approved<'a>> {
         if edited.trim().is_empty() || self.load()? != *original {
             return Err(
                 io::Error::other(tr("The transcript changed. Review the copy again.")).into(),
             );
         }
+        Ok(Approved(edited))
+    }
+
+    pub(crate) fn save(
+        &self,
+        original: &Snapshot,
+        edited: &str,
+        format: CopyFormat,
+        destination: &Path,
+    ) -> StorageResult<()> {
+        let approved = self.approve(original, edited)?;
         let mut temp =
             NamedTempFile::new_in(destination.parent().unwrap_or_else(|| Path::new(".")))?;
-        temp.write_all(edited.as_bytes())?;
+        {
+            let mut writer = BufWriter::new(temp.as_file_mut());
+            approved.write(format, &mut writer)?;
+            writer.flush()?;
+        }
         temp.as_file().sync_all()?;
         // Never allow a share to replace the source or an existing handout.
         temp.persist_noclobber(destination)?;

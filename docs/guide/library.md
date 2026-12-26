@@ -68,11 +68,13 @@ An HTML page with audio contains the complete referenced recordings as embedded 
 
 #### Review a copy before sharing
 
-Choose **Export to File → Player copy (.txt)** to include speaker and actor labels, or **Public copy (.txt)** to replace speaker labels with numbers and omit actor labels. Each public copy starts its own numbering. Both include only the current dialogue. They leave out binned entries, Foundry events, timestamps, IDs, notes, highlights, references, edit history and audio.
+Choose **Export to File → Player copy…** to include speaker and actor labels, or **Public copy…** to replace speaker labels with numbers and omit actor labels. Each public copy starts its own numbering. Both include only the current dialogue. They leave out binned entries, Foundry events, timestamps, IDs, notes, highlights, references, edit history and audio.
 
 1. Finish recording. Choose one session to include its whole transcript, or Shift-click to select specific entries. In **All sessions** a selection is required. Search filters alone do not limit the copy.
 2. Review each page and edit the text directly. **Check for names and secrets in the dialogue itself.** Numbered labels alone cannot anonymise spoken details. Use **Previous** to revisit a page.
-3. Choose **Save copy** on the final page and pick a new filename. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
+3. On the final page choose **Text**, **Markdown**, **CSV**, **PDF** or **HTML**. Choose **Save copy** and pick a new filename. Nothing is uploaded. Your original stays unchanged. If the included text changes while you review, reopen the preview before saving.
+
+All five formats contain only the text you approved. Markdown treats the dialogue as a literal block. CSV has one text column and a row for each line, with spreadsheet formulas escaped. HTML is a static page, so use your browser’s Find command to search. PDF uses the same font support as a full transcript.
 
 ### Export to Subtitle
 

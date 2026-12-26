@@ -268,7 +268,7 @@ impl Desktop {
     }
 }
 
-use store::exports::reviewed::{Audience, Scope, Snapshot};
+use store::exports::reviewed::{Audience, CopyFormat, Scope, Snapshot};
 
 pub(super) struct Preview {
     id: Uuid,
@@ -276,6 +276,7 @@ pub(super) struct Preview {
     original: Arc<Snapshot>,
     edits: Vec<String>,
     page: usize,
+    format: CopyFormat,
     draft: Field,
     saving: bool,
 }
@@ -327,23 +328,45 @@ impl Preview {
         let notice = tr(
             "Edit this copy only. Search filters do not apply. No audio, history, notes or events.",
         );
-        let form = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(label(format!("{scope} · {}", self.original.ids.len())))
-            .child(div().whitespace_normal().child(policy))
-            .child(label(notice).whitespace_normal())
-            .child(editor)
-            .when(self.page > 0 && !self.saving, |d| {
-                let previous = tool_button("copy-previous", "previous.svg", tr("Previous"))
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        if let Some(Dialog::ShareCopy(p)) = &mut v.dialog {
-                            p.next(false, cx);
-                        }
-                    }));
-                d.child(div().flex().child(previous))
-            });
+        let form =
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(label(format!("{scope} · {}", self.original.ids.len())))
+                .child(div().whitespace_normal().child(policy))
+                .child(label(notice).whitespace_normal())
+                .child(editor)
+                .when(self.page + 1 == self.edits.len() && !self.saving, |d| {
+                    d.child(div().flex().flex_wrap().gap_1().children(
+                        CopyFormat::ALL.into_iter().map(|format| {
+                            library::choice(
+                                format.filename(),
+                                format.label(),
+                                self.format == format,
+                            )
+                            .on_click(cx.listener(
+                                move |v, _, _, cx| {
+                                    if let Some(Dialog::ShareCopy(p)) = &mut v.dialog
+                                        && !p.saving
+                                    {
+                                        p.format = format;
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                        }),
+                    ))
+                })
+                .when(self.page > 0 && !self.saving, |d| {
+                    let previous = tool_button("copy-previous", "previous.svg", tr("Previous"))
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            if let Some(Dialog::ShareCopy(p)) = &mut v.dialog {
+                                p.next(false, cx);
+                            }
+                        }));
+                    d.child(div().flex().child(previous))
+                });
         let action = if self.saving {
             None
         } else if self.page + 1 < self.edits.len() {
@@ -434,6 +457,7 @@ impl Desktop {
                             edits: data.pages.clone(),
                             original: Arc::new(data),
                             page: 0,
+                            format: CopyFormat::Text,
                             draft,
                             saving: false,
                         })));
@@ -471,7 +495,8 @@ impl Desktop {
         let id = p.id;
         let scope = Arc::clone(&p.scope);
         let original = Arc::clone(&p.original);
-        let prompt = cx.prompt_for_new_path(&self.settings.root, Some("Transcript.txt"));
+        let format = p.format;
+        let prompt = cx.prompt_for_new_path(&self.settings.root, Some(format.filename()));
         cx.spawn(async move |this, cx| {
             let path = prompt.await;
             let Ok(Some((runtime, destination))) = this.update(cx, |v, cx| {
@@ -500,7 +525,7 @@ impl Desktop {
             let result = runtime
                 .spawn_blocking(move || {
                     scope
-                        .save(&original, &text, &destination)
+                        .save(&original, &text, format, &destination)
                         .map_err(|e| e.to_string())
                 })
                 .await

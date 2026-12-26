@@ -290,6 +290,47 @@ pub(super) fn write(out: &mut impl Write, title: &str, rows: &[Row]) -> io::Resu
                 .chain(row.line.text.chars()),
         );
     }
+    render(out, chars, |layout| {
+        let ink = "0.16 0.10 0.15";
+        let accent = "0.43 0.28 0.02";
+        layout.paragraph(title, 22, ink);
+        let mut previous = None;
+        for row in rows {
+            if previous != Some(row.line.session) {
+                if layout.y < 130. {
+                    layout.finish_page();
+                }
+                layout.y -= 10.;
+                layout.paragraph(row.session, 15, accent);
+                previous = Some(row.line.session);
+            }
+            if layout.y < 92. {
+                layout.finish_page();
+            }
+            layout.y -= 9.;
+            layout.paragraph(
+                &format!("{} · {}", clock(row.line.time), row.speaker()),
+                10,
+                accent,
+            );
+            layout.paragraph(&row.line.text, 11, ink);
+        }
+    })
+}
+
+// Build the font subset exclusively from reviewed text. Even unused glyphs
+// from the original would otherwise be present in the Unicode map.
+pub(super) fn reviewed(out: &mut impl Write, text: &str) -> io::Result<()> {
+    render(out, text.chars().chain([' ']).collect(), |layout| {
+        layout.paragraph(text, 11, "0.16 0.10 0.15");
+    })
+}
+
+fn render(
+    out: &mut impl Write,
+    mut chars: BTreeSet<char>,
+    draw: impl FnOnce(&mut Layout<'_>),
+) -> io::Result<()> {
     chars.retain(|ch| !ch.is_whitespace() || *ch == ' ');
     let mut doc = Document::default();
     doc.add(String::new()); // Forward reference from every page to its parent.
@@ -301,30 +342,7 @@ pub(super) fn write(out: &mut impl Write, title: &str, rows: &[Row]) -> io::Resu
         stream: String::new(),
         y: 800.,
     };
-    let ink = "0.16 0.10 0.15";
-    let accent = "0.43 0.28 0.02";
-    layout.paragraph(title, 22, ink);
-    let mut previous = None;
-    for row in rows {
-        if previous != Some(row.line.session) {
-            if layout.y < 130. {
-                layout.finish_page();
-            }
-            layout.y -= 10.;
-            layout.paragraph(row.session, 15, accent);
-            previous = Some(row.line.session);
-        }
-        if layout.y < 92. {
-            layout.finish_page();
-        }
-        layout.y -= 9.;
-        layout.paragraph(
-            &format!("{} · {}", clock(row.line.time), row.speaker()),
-            10,
-            accent,
-        );
-        layout.paragraph(&row.line.text, 11, ink);
-    }
+    draw(&mut layout);
     layout.finish_page();
     let pages = layout.pages;
     doc.finish(out, &pages)

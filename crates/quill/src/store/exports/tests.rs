@@ -376,7 +376,7 @@ fn measure_browser_preparation() -> StorageResult<()> {
 
 #[test]
 fn reviewed_copies_only_export_current_visible_speech_and_selected_labels() -> StorageResult<()> {
-    use reviewed::{Audience, Scope};
+    use reviewed::{Audience, CopyFormat, Scope};
     let f = Fixture::new()?;
     let mut scope = Scope {
         campaign: f.campaign.id,
@@ -406,17 +406,55 @@ fn reviewed_copies_only_export_current_visible_speech_and_selected_labels() -> S
     let players = scope.load()?;
     assert_eq!(players.pages, ["Taylor (Sailor): Café 船旅"]);
     let dest = f.root.path().join("copy.txt");
-    scope.save(&players, "Reviewed text", &dest)?;
+    scope.save(&players, "Reviewed text", CopyFormat::Text, &dest)?;
     assert_eq!(fs::read_to_string(&dest)?, "Reviewed text");
-    assert!(scope.save(&players, "Replaced", &dest).is_err());
+    assert!(
+        scope
+            .save(&players, "Replaced", CopyFormat::Text, &dest)
+            .is_err()
+    );
     assert_eq!(fs::read_to_string(&dest)?, "Reviewed text");
+    let edited = "A & B\n=42,\"test\"\n<img src=x>\r![](private)";
+    for format in CopyFormat::ALL {
+        let dest = f.root.path().join(format.filename());
+        scope.save(&players, edited, format, &dest)?;
+        let bytes = fs::read(dest)?;
+        let copy = String::from_utf8_lossy(&bytes);
+        for hidden in [
+            "Taylor",
+            "Sailor",
+            "Café",
+            "Ferry Night",
+            &f.session.to_string(),
+        ] {
+            assert!(!copy.contains(hidden));
+        }
+        match format {
+            CopyFormat::Text => assert_eq!(copy, edited),
+            CopyFormat::Html => {
+                assert!(copy.contains("A &amp; B"));
+                assert!(copy.contains("&lt;img src=x&gt;"));
+                assert!(!copy.contains("<img"));
+                assert!(!copy.contains("<script"));
+            }
+            CopyFormat::Markdown => assert!(
+                copy.lines().all(|line| line.starts_with("    ")) && copy.contains("\n    ![]")
+            ),
+            CopyFormat::Csv => assert!(copy.contains("\"'=42,\"\"test\"\"\"\r\n")),
+            CopyFormat::Pdf => {
+                assert!(copy.starts_with("%PDF-"));
+                assert!(copy.contains("> <0041>"));
+                assert!(!copy.contains("> <8239>")); // 船 was removed during review.
+            }
+        }
+    }
     scope.selection = Some(BTreeSet::new());
     assert!(scope.load().is_err());
     scope.selection = None;
     scope.audience = Audience::Public;
     let next = f.root.path().join("other.txt");
     f.library.set_line_bin(&f.entries[2], true)?;
-    assert!(scope.save(&public, &text, &next).is_err());
+    assert!(scope.save(&public, &text, CopyFormat::Text, &next).is_err());
     assert!(!next.exists());
     Ok(())
 }

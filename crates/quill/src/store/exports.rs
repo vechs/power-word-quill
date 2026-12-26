@@ -193,6 +193,18 @@ fn plain(out: &mut impl Write, title: &str, rows: &[Row]) -> io::Result<()> {
     Ok(())
 }
 
+fn csv_field(out: &mut impl Write, field: &str) -> io::Result<()> {
+    // CSV quoting alone does not neutralise spreadsheet formulas.
+    let guard = if field.trim_start().starts_with(['=', '+', '-', '@'])
+        || field.starts_with(['\t', '\r', '\n'])
+    {
+        "'"
+    } else {
+        ""
+    };
+    write!(out, "\"{guard}{}\"", field.replace('"', "\"\""))
+}
+
 fn csv(out: &mut impl Write, rows: &[Row]) -> io::Result<()> {
     write!(
         out,
@@ -220,15 +232,7 @@ fn csv(out: &mut impl Write, rows: &[Row]) -> io::Result<()> {
             if index != 0 {
                 write!(out, ",")?;
             }
-            // CSV quoting alone does not neutralise spreadsheet formulas.
-            let guard = if field.trim_start().starts_with(['=', '+', '-', '@'])
-                || field.starts_with(['\t', '\r', '\n'])
-            {
-                "'"
-            } else {
-                ""
-            };
-            write!(out, "\"{guard}{}\"", field.replace('"', "\"\""))?;
+            csv_field(out, field)?;
         }
         write!(out, "\r\n")?;
     }
