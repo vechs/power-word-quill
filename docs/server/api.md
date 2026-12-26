@@ -83,6 +83,8 @@ Each change locks the workspace before checking membership, then updates access,
 
 ## Session permissions
 
+Create a campaign invitation with `hold_sessions: true`, `campaign_id` and `role` to grant no session access at join. This includes returning members and preserves separate Notebook audiences. Workspace-wide invitations reject this flag. Older invitations retain their original behaviour.
+
 The access list returns `members` with `user_id`, `name`, effective `role` and nullable `policy`, plus `sessions` with `id`, `name` and `tracks`. Supply the returned role and the full replacement policy. Use the current policy revision or null for an unconfigured member. For example, this gives an editor browser access to a single transcript and its speaker track.
 
 ```json

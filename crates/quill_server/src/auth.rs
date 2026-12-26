@@ -471,7 +471,8 @@ async fn consume(
 ) -> ApiResult<Uuid> {
     sqlx::query("SELECT w.id FROM workspaces w JOIN invitations i ON i.workspace_id=w.id WHERE i.digest=$1 FOR SHARE OF w")
         .bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
-    let (wid,role,cid):(Uuid,String,Option<Uuid>)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>now() RETURNING workspace_id,role,campaign_id").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    let (wid,role,cid,hold):(Uuid,String,Option<Uuid>,bool)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>now() RETURNING workspace_id,role,campaign_id,hold_sessions").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    let mut rejoined = false;
     if let Some(campaign) = cid {
         // A scoped invitation can restore only a previously left campaign.
         // Joining again can never upgrade an active membership in place.
@@ -485,17 +486,24 @@ async fn consume(
         .bind(&role)
         .execute(&mut **tx)
         .await?;
-        if restored.rows_affected() == 1 {
-            return Ok(wid);
-        }
+        rejoined = restored.rows_affected() == 1;
     }
-    sqlx::query("INSERT INTO memberships VALUES ($1,$2,$3,$4)")
-        .bind(wid)
-        .bind(uid)
-        .bind(role)
-        .bind(cid)
-        .execute(&mut **tx)
-        .await?;
+    if !rejoined {
+        sqlx::query("INSERT INTO memberships VALUES ($1,$2,$3,$4)")
+            .bind(wid)
+            .bind(uid)
+            .bind(role)
+            .bind(cid)
+            .execute(&mut **tx)
+            .await?;
+    }
+    if hold {
+        sqlx::query("INSERT INTO campaign_access (workspace_id,campaign_id,user_id,revision,sessions,tracks,transcript,audio,copy,edit,publish)
+            VALUES ($1,$2,$3,gen_random_uuid(),'{}','{}',false,false,false,false,false)
+            ON CONFLICT (workspace_id,campaign_id,user_id) DO UPDATE SET
+            revision=excluded.revision, sessions='{}',tracks='{}',transcript=false,audio=false,copy=false,edit=false,publish=false")
+            .bind(wid).bind(cid).bind(uid).execute(&mut **tx).await?;
+    }
     Ok(wid)
 }
 async fn register(
@@ -658,6 +666,8 @@ async fn create_workspace(
 struct Invite {
     role: String,
     campaign_id: Option<Uuid>,
+    #[serde(default)]
+    hold_sessions: bool,
 }
 async fn invite(
     State(state): State<AppState>,
@@ -675,7 +685,9 @@ async fn invite(
     } else if m.role != "owner" {
         return Err(DENIED);
     }
-    if !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer") {
+    if body.hold_sessions && body.campaign_id.is_none()
+        || !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer")
+    {
         return Err(INVALID);
     }
     if let Some(cid) = body.campaign_id {
@@ -683,12 +695,13 @@ async fn invite(
     }
     let code = secret();
     sqlx::query(
-        "INSERT INTO invitations(digest,workspace_id,role,campaign_id) VALUES($1,$2,$3,$4)",
+        "INSERT INTO invitations(digest,workspace_id,role,campaign_id,hold_sessions) VALUES($1,$2,$3,$4,$5)",
     )
     .bind(digest(&code))
     .bind(wid)
     .bind(&body.role)
     .bind(body.campaign_id)
+    .bind(body.hold_sessions)
     .execute(&mut *tx)
     .await?;
     admin::audit(

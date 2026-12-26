@@ -141,6 +141,18 @@ def exercise(env, base, other):
     assert not policy()["publish"]
     call(member, admin, dict(policy(), role="viewer", publish=True), "PUT", 400)
     call(ws + "/publish", editor, snapshot(uid(), "Denied"), "PUT", 403)
+    # Both new and returning invitees can start with no sessions visible,
+    # including before the campaign owner finishes configuring their policy.
+    call(ws + "/invitations", admin, dict(role="viewer", hold_sessions=True), status=400)
+    def limited():
+        return call(ws + "/invitations", admin, dict(role="viewer", campaign_id=cid, hold_sessions=True))
+    guest = call("/register", body=dict(limited(), username="guest", password=password))["token"]
+    assert not api(other, ws + "/catalog?view=true", guest)["sessions"]
+    call(session, guest, status=404)
+    call(camp + "/leave", guest, dict(action="leave"), status=204)
+    call(camp + "/leave", editor, dict(action="leave"), status=204)
+    call("/join", editor, limited())
+    assert not api(other, ws + "/catalog?view=true", editor)["sessions"]
     call(camp + "/leave", admin, dict(action="transfer", successor=account["user_id"]), status=204)
     assert len(call(session + "/audio", editor)) == 2
     assert not call(access, editor)["members"]
