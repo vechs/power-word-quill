@@ -9,6 +9,8 @@ use board::{collection, collection_color, collection_icon, collection_name, entr
 mod discussion;
 mod explore;
 mod model;
+mod notebook;
+use quill_sync::material_protocol::SecretBlock;
 mod remote;
 mod sources;
 mod view;
@@ -20,7 +22,10 @@ struct Editor {
     title: Field,
     body: Field,
     date: Field,
-    _changes: [Subscription; 3],
+    tags: Field,
+    secrets: Vec<(Uuid, Field, Subscription)>,
+    preview: bool,
+    _changes: [Subscription; 4],
     dirty: bool,
     timer: Option<Task<()>>,
     source_page: Option<usize>,
@@ -51,6 +56,7 @@ pub(super) struct Materials {
     filters: [Filter; 2],
     edit: Option<Editor>,
     share: Option<Material>,
+    secret_confirmation: Option<(Key, u64, Uuid)>,
     confirm: Option<(Key, u64, bool)>,
     selection: Option<Uuid>,
     remote: Option<Remote>,
@@ -60,6 +66,19 @@ pub(super) struct Materials {
 }
 
 impl Materials {
+    pub(super) fn sign_out(&mut self) {
+        self.secret_confirmation = None;
+        self.selection = None;
+        self.remote = None;
+        self.image = None;
+        self.discussion.disconnect();
+        self.share = None;
+        if self.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
+            self.edit = None;
+        }
+        self.confirm = None;
+    }
+
     fn server(&self) -> Option<&Snapshot> {
         self.remote.as_ref()?.data.as_ref()
     }
@@ -82,6 +101,24 @@ impl Materials {
         let mut item = edit.item.clone();
         item.title = edit.title.read(cx).as_str().trim().into();
         item.text = edit.body.read(cx).as_str().into();
+        item.tags = notebook::tags(edit.tags.read(cx).as_str());
+        item.secrets = edit
+            .secrets
+            .iter()
+            .map(|(id, f, _)| {
+                let text = f.read(cx).as_str().to_owned();
+                let revealed = edit
+                    .item
+                    .secrets
+                    .iter()
+                    .any(|s| s.id == *id && s.text == text && s.revealed);
+                SecretBlock {
+                    id: *id,
+                    text,
+                    revealed,
+                }
+            })
+            .collect();
         let raw = edit.date.read(cx).as_str().trim();
         item.event_date = (!raw.is_empty()).then(|| raw.to_owned());
         Some(item)
@@ -199,6 +236,27 @@ impl Desktop {
         self.new_material(item, cx)
     }
 
+    pub(super) fn import_foundry_scene(
+        &mut self,
+        name: String,
+        png: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if decode_image(&png).is_none() {
+            self.error = Some(tr("Choose a static PNG up to 2048 × 2048 and 512 KiB.").into());
+            cx.notify();
+            return false;
+        }
+        let mut item = Material::new(Kind::Handout, name.clone(), name.clone());
+        item.sources.push(Source {
+            label: name,
+            target: SourceTarget::Foundry,
+        });
+        item.has_image = true;
+        item.png = Some(png);
+        self.new_material(item, cx)
+    }
+
     pub(super) fn import_foundry_note(
         &mut self,
         title: String,
@@ -250,7 +308,13 @@ impl Desktop {
             }
             cx.notify();
         });
-        let changes = [&title, &body, &date]
+        let tags = field(item.tags.join(", "), cx);
+        let secrets = item
+            .secrets
+            .iter()
+            .map(|s| notebook::secret_field(s.id, &s.text, cx))
+            .collect();
+        let changes = [&title, &body, &date, &tags]
             .map(|f| cx.subscribe(f, |app, _, _: &TextChanged, cx| app.material_changed(cx)));
         self.materials.edit = Some(Editor {
             item,
@@ -260,6 +324,9 @@ impl Desktop {
             search,
             _search: subscription,
             source_tab: sources::Tab::default(),
+            tags,
+            secrets,
+            preview: false,
             _changes: changes,
             dirty: false,
             timer: None,
@@ -445,8 +512,7 @@ impl Desktop {
                     return;
                 };
                 if edit.title != title
-                    || !(edit.item.kind == Kind::Handout
-                        || edit.item.kind == Kind::Knowledge && edit.item.author.is_none())
+                    || (edit.item.kind == Kind::Knowledge && edit.item.author.is_some())
                     || app.materials.share.is_some()
                 {
                     return;
@@ -467,7 +533,7 @@ impl Desktop {
     }
 }
 
-fn decode_image(s: &str) -> Option<Arc<gpui::Image>> {
+pub(super) fn decode_image(s: &str) -> Option<Arc<gpui::Image>> {
     if s.len() > 699_052 {
         return None;
     }

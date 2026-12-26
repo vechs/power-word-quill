@@ -316,7 +316,8 @@ impl Account {
         previous: &SharedMaterials,
     ) -> io::Result<SharedMaterials> {
         let campaign = &previous.campaign;
-        let mut members: Vec<SharedMember> = self.read(http, "members")?;
+        let mut members: Vec<SharedMember> =
+            self.read(http, &format!("members?campaign_id={campaign}"))?;
         members.retain(|m| {
             uuid(&m.user_id) && m.campaign_id.as_ref().is_none_or(|cid| cid == campaign)
         });

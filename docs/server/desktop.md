@@ -16,19 +16,19 @@ Optional audio includes completed microphone and Discord tracks or a supported o
 
 ## Review changes
 
-Select **Review server edits** in the desktop status bar or reopen **Connected Devices**. Switch to the linked campaign and stop recording before applying edits. Each review shows the changed fields for one session and marks conflicting values. Sync pauses until you decide.
+When the status bar shows **Review server edits**, select your initials in the top right or open **Settings → Connected Devices**. Switch to the linked campaign and stop recording before applying edits. Each review shows the changed fields for one session and marks conflicting values. Sync pauses until you decide.
 
 - **Apply server edits** accepts the listed changes to existing dialogue, speakers, actors, classifications and highlights. Independent local edits are preserved. Where the same field changed on both sides, the server value wins.
-- **Keep desktop version** retains local values and publishes them against the reviewed server version. This can replace others’ changes. Structural differences require keeping the desktop copy or disconnecting to investigate.
+- **Keep desktop version** retains local values and publishes them against the reviewed server version. This can replace others’ changes. Structural differences require keeping the desktop copy or signing out to investigate.
 - **Recheck** fetches a fresh comparison. Use it if someone edited the session while the review was open.
 
 The desktop journal remains authoritative. Remote-only sessions are not imported. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.
 
-## Offline and disconnect
+## Offline and sign-out
 
 PWQ retries while running. It compares revisions and sends only changed sessions, skipping matching rows at the beginning and end of a transcript. Unsynced edits survive restarts in your local library. Treat **Session missing on server** as a reason to check access and server history. PWQ avoids automatically recreating a remotely removed session.
 
-**Disconnect server** stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. To change the destination, rotate a token or change recording uploads, disconnect and link again.
+Select your initials in the top right to open Connected Devices. **Sign out** stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. To change the destination, rotate a token or change recording uploads, sign out and link again.
 
 ## Test with a disposable server
 

@@ -1,5 +1,5 @@
-//! Private discussions stay in the phone journal. Only an explicit share or a
-//! reply on an already visible publication can send anything to the server.
+//! While connected, write discussions only to the reviewed server publication.
+//! Keep existing local threads private across reconnects.
 use super::*;
 use quill_sync::{REACTIONS, SharedMaterial, SharedMaterials, material_protocol::COMMENT_PAGE};
 
@@ -44,6 +44,12 @@ fn comment_card(seq: u64, name: &str, date: &str, reply: Option<u64>, text: &str
         .child(text.to_owned())
 }
 
+enum WriteTarget<'a> {
+    Local,
+    Server(&'a quill_sync::Discussion),
+    Unavailable,
+}
+
 impl Reader {
     fn visible_campaign(&self) -> bool {
         self.remote
@@ -52,31 +58,105 @@ impl Reader {
             && self.knowledge.scope == self.scope()
     }
 
+    // Recheck at submission, including when a native input dialog outlives
+    // its connection. Never redirect a pending local edit to a server thread.
+    fn write_target(&self, id: &str, version: u64) -> WriteTarget<'_> {
+        let Some(entry) = self
+            .selected_entry()
+            .filter(|e| e.id == id && e.version == version)
+        else {
+            return WriteTarget::Unavailable;
+        };
+        if self.knowledge.scope != self.scope() || self.knowledge.scope.is_empty() {
+            return WriteTarget::Unavailable;
+        }
+        if !entry.shared && (!self.remote || self.state.status != Status::Connected) {
+            return WriteTarget::Local;
+        }
+        let shared = &self.state.shared;
+        if entry.shared
+            && self.visible_campaign()
+            && shared.writable
+            && !shared.busy
+            && let Some(key) = id.strip_prefix("shared:")
+            && shared
+                .items
+                .iter()
+                .any(|i| i.id == key && i.version == version)
+            && let Some(thread) = shared
+                .discussion
+                .as_ref()
+                .filter(|d| d.id == key && d.version == version)
+        {
+            return WriteTarget::Server(thread);
+        }
+        WriteTarget::Unavailable
+    }
+
     fn toggle_reaction(&mut self, id: &str, version: u64, emoji: &str) {
-        if self.knowledge.selected.as_deref() != Some(id) {
+        match (self.write_target(id, version), &self.client) {
+            (WriteTarget::Server(thread), Some(client)) => {
+                let mine = thread.reactions.iter().any(|v| v.emoji == emoji && v.mine);
+                client.react(&thread.id, version, emoji, !mine);
+            }
+            (WriteTarget::Local, _) => {
+                let mut items = self.knowledge.entries.clone();
+                if let Some(entry) = items.iter_mut().find(|v| !v.shared && v.id == id) {
+                    toggle(&mut entry.reactions, emoji);
+                    self.save_entries(items);
+                }
+            }
+            _ => self.knowledge.notice = "Reopen the discussion before reacting.".into(),
+        }
+    }
+
+    pub(super) fn submit_comment(
+        &mut self,
+        id: &str,
+        version: u64,
+        reply: Option<String>,
+        text: &str,
+    ) {
+        if !quill_sync::material_protocol::valid_comment(text) {
+            self.knowledge.notice = format!(
+                "Comments must be between 1 and {} bytes.",
+                quill_sync::material_protocol::COMMENT_BYTES
+            );
             return;
         }
-        if let Some(key) = id.strip_prefix("shared:") {
-            let shared = &self.state.shared;
-            if self.visible_campaign()
-                && shared.writable
-                && !shared.busy
-                && let Some(thread) = shared
-                    .discussion
-                    .as_ref()
-                    .filter(|t| t.id == key && t.version == version)
-                && let Some(c) = &self.client
-            {
-                let mine = thread.reactions.iter().any(|v| v.emoji == emoji && v.mine);
-                c.react(key, version, emoji, !mine);
+        match (self.write_target(id, version), &self.client) {
+            (WriteTarget::Server(thread), Some(client)) => {
+                client.comment(&thread.id, version, text.into(), reply);
             }
-        } else {
-            let mut items = self.knowledge.entries.clone();
-            if let Some(entry) = items.iter_mut().find(|v| !v.shared && v.id == id) {
-                toggle(&mut entry.reactions, emoji);
-                self.save_entries(items);
+            (WriteTarget::Local, _) => {
+                let mut items = self.knowledge.entries.clone();
+                if let Some(e) = items.iter_mut().find(|e| !e.shared && e.id == id) {
+                    self.knowledge.comment_after = 0;
+                    e.comments.push(Comment {
+                        text: text.into(),
+                        reply: reply.and_then(|s| s.parse().ok()),
+                        date: today(),
+                    });
+                    self.save_entries(items);
+                }
             }
+            _ => self.knowledge.notice = "Entry changed. Reopen it before commenting.".into(),
         }
+    }
+
+    fn browse_server_entries(&mut self) {
+        if !self.visible_campaign() {
+            return;
+        }
+        let k = &mut self.knowledge;
+        k.selected = None;
+        k.deleting = false;
+        k.sharing = false;
+        k.query.clear();
+        k.collection = None;
+        k.status = None;
+        k.offset = 0;
+        k.server_entries_only = true;
     }
 
     pub(super) fn discussion(&self, e: &Entry, cx: &Context<Self>) -> Div {
@@ -87,7 +167,7 @@ impl Reader {
             .discussion
             .as_ref()
             .filter(|t| self.visible_campaign() && e.shared && t.id == key && t.version == version);
-        let interactive = !e.shared || (shared.writable && !shared.busy);
+        let interactive = !matches!(self.write_target(&e.id, version), WriteTarget::Unavailable);
         let mut body = stack().pt_3().child(title("Discussion"));
         if e.shared {
             if !self.visible_campaign() {
@@ -130,6 +210,27 @@ impl Reader {
             if !shared.writable {
                 body = body.child(label("You can read this conversation."))
             }
+        } else if self.remote && self.state.status == Status::Connected {
+            // Share creates a distinct UUID. Never infer a destination from a
+            // matching title or body, which may belong to another audience.
+            body = body.child(label(
+                "Open the server copy to comment or react. Use Share first if this entry is private.",
+            ));
+            if self.visible_campaign() && !shared.items.is_empty() {
+                body = body.child(action(
+                    "discussion-server-entries",
+                    "Show server entries",
+                    true,
+                    cx,
+                    |r| {
+                        r.browse_server_entries();
+                    },
+                ));
+            }
+            if e.comments.is_empty() && e.reactions.is_empty() {
+                return body;
+            }
+            body = body.child(label("Previous phone discussion · Read only"));
         } else {
             body = body.child(label("Comments and reactions stay on this phone."));
         }
@@ -271,19 +372,15 @@ impl Reader {
                         c.reply.map(|n| n as u64),
                         &c.text,
                     )
-                    .child(action(
-                        ("local-reply", i),
-                        "Reply",
-                        false,
-                        cx,
-                        move |r| {
+                    .when(interactive, |card| {
+                        card.child(action(("local-reply", i), "Reply", false, cx, move |r| {
                             r.prompt(Input::Comment(
                                 id.clone(),
                                 version,
                                 Some((i + 1).to_string()),
                             ));
-                        },
-                    )),
+                        }))
+                    }),
                 );
             }
         }
@@ -412,5 +509,94 @@ impl Reader {
                 }
             },
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connected_discussions_require_the_reviewed_server_copy_and_revision() {
+        let mut reader = Reader::new(Preferences::default());
+        reader.remote = true;
+        reader.campaign = Some("harbour".into());
+        let item = SharedMaterial {
+            id: "published".into(),
+            title: "At dawn".into(),
+            version: 3,
+            ..Default::default()
+        };
+        let server_entry = Entry::server(&item, "harbour");
+        reader.state = Arc::new(ClientState {
+            paired: true,
+            account_id: "author".into(),
+            status: Status::Connected,
+            shared: Arc::new(SharedMaterials {
+                campaign: "harbour".into(),
+                writable: true,
+                items: vec![item],
+                discussion: Some(quill_sync::Discussion {
+                    id: "published".into(),
+                    version: 3,
+                    after: 0,
+                    comments: vec![],
+                    reactions: vec![],
+                    more: false,
+                    total: 0,
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        reader.knowledge.scope = reader.scope();
+        let local = Entry {
+            id: "draft".into(),
+            title: "At dawn".into(),
+            ..Default::default()
+        };
+        reader.knowledge.entries = vec![local, server_entry];
+        reader.read_entry("draft".into());
+        assert!(matches!(
+            reader.write_target("draft", 0),
+            WriteTarget::Unavailable
+        ));
+        reader.submit_comment("draft", 0, None, "A late callback");
+        reader.toggle_reaction("draft", 0, REACTIONS[0]);
+        assert!(reader.knowledge.entries[0].comments.is_empty());
+        assert!(reader.knowledge.entries[0].reactions.is_empty());
+        reader.browse_server_entries();
+        assert!(reader.knowledge.server_entries_only);
+        assert!(reader.knowledge.selected.is_none());
+        let server = "shared:published";
+        reader.read_entry(server.into());
+        assert!(matches!(
+            reader.write_target(server, 3),
+            WriteTarget::Server(_)
+        ));
+        assert!(matches!(
+            reader.write_target(server, 2),
+            WriteTarget::Unavailable
+        ));
+        Arc::make_mut(&mut Arc::make_mut(&mut reader.state).shared).writable = false;
+        assert!(matches!(
+            reader.write_target(server, 3),
+            WriteTarget::Unavailable
+        ));
+        Arc::make_mut(&mut reader.state).status = Status::Offline;
+        assert!(matches!(
+            reader.write_target(server, 3),
+            WriteTarget::Unavailable
+        ));
+        reader.read_entry("draft".into());
+        assert!(matches!(
+            reader.write_target("draft", 0),
+            WriteTarget::Local
+        ));
+        Arc::make_mut(&mut reader.state).account_id = "other".into();
+        assert!(matches!(
+            reader.write_target("draft", 0),
+            WriteTarget::Unavailable
+        ));
     }
 }

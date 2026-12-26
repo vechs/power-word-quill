@@ -52,6 +52,8 @@ struct Access {
 }
 #[derive(Deserialize)]
 pub(super) struct Member {
+    #[serde(default)]
+    role: Option<String>,
     pub user_id: Uuid,
     pub name: String,
     campaign_id: Option<Uuid>,
@@ -107,7 +109,10 @@ impl Snapshot {
                 a.id == target.workspace && a.campaign_id.is_none_or(|id| id == target.campaign)
             })?;
         let mut members: Vec<Member> = api
-            .get(&format!("workspaces/{}/members", target.workspace))
+            .get(&format!(
+                "workspaces/{}/members?campaign_id={}",
+                target.workspace, target.campaign
+            ))
             .ok()?;
         members.retain(|m| m.campaign_id.is_none_or(|id| id == target.campaign));
         let mut items: Vec<Material> = api.get(&target.path()).ok()?;
@@ -121,11 +126,16 @@ impl Snapshot {
             item.created = None;
             item.digest = None;
         }
+        let role = members
+            .iter()
+            .find(|m| m.user_id == access.user_id)
+            .and_then(|m| m.role.clone())
+            .unwrap_or(access.role);
         Some(Self {
             items,
             members,
             user: access.user_id,
-            role: access.role,
+            role,
         })
     }
 }
@@ -152,7 +162,8 @@ struct Delivery {
 pub(super) enum Action {
     Load,
     Discuss(Cursor, Change),
-    Save(Box<Material>),
+    Save(Box<Material>, bool),
+    Reveal(Uuid, u64, Uuid, bool),
     Remove(Uuid, u64),
     Unshare(Uuid, u64),
     Image(Uuid, u64),
@@ -166,7 +177,13 @@ impl Action {
         match self {
             Self::Load => {}
             Self::Discuss(cursor, change) => change.write(api, &path, *cursor)?,
-            Self::Save(item) => {
+            Self::Reveal(id, base, block, revealed) => {
+                api.put(
+                    &format!("{path}/{id}/secrets/{block}"),
+                    &json!({"base":base,"revealed":revealed}),
+                )?;
+            }
+            Self::Save(item, gm) => {
                 let mut source_version = item.source_version;
                 if let (Some(line), Some(session), Some(digest)) =
                     (item.line, item.session, &item.digest)
@@ -205,8 +222,15 @@ impl Action {
                     "base":item.version, "kind":item.kind, "title":item.title, "text":item.text,
                     "status":item.status, "visibility":item.visibility, "recipients":item.recipients,
                     "source_version":source_version, "session":item.session, "line":item.line,
-                    "png": if item.kind==Kind::Handout {item.png.as_deref()} else {None}
+                    "png": if item.kind!=Kind::Knowledge {item.png.as_deref()} else {None}
                 });
+                if item.kind != Kind::Knowledge {
+                    data["tags"] = json!(item.tags);
+                    data["related"] = json!(item.related);
+                    if *gm {
+                        data["secrets"] = json!(item.secrets);
+                    }
+                }
                 if item.kind == Kind::Knowledge && !item.category.is_empty() {
                     data["category"] = json!(item.category);
                 }
@@ -233,6 +257,7 @@ impl Desktop {
         if !matches!((&remote,&target),(Some(r),Some(t)) if r.target.same(t)) {
             if remote.is_some() {
                 self.materials.discussion.disconnect();
+                self.materials.secret_confirmation = None;
                 self.materials.share = None;
                 self.materials.confirm = None;
                 if self
@@ -370,6 +395,11 @@ impl Desktop {
             discussion,
         }) = delivery
         else {
+            if m.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
+                m.edit = None;
+            }
+            m.share = None;
+            m.secret_confirmation = None;
             remote.data = None;
             m.discussion.receive(None, None);
             m.image = None;
@@ -394,7 +424,7 @@ impl Desktop {
         } else if !matches!(action, Action::Load) {
             if ok {
                 m.confirm = None;
-                if let Action::Save(item) = action {
+                if let Action::Save(item, _) = action {
                     m.share = None;
                     m.edit = None;
                     m.selected[usize::from(item.kind == Kind::Knowledge)] = Some((true, item.id));
@@ -405,9 +435,15 @@ impl Desktop {
                 self.error=Some(tr("Could not save. Check access and compare the latest material and source before retrying.").into());
             }
         }
-        if let Some(user) = remote.data.as_ref().map(|d| d.user)
-            && data.as_ref().is_some_and(|d| user != d.user)
-        {
+        if remote.data.as_ref().is_some_and(|old| {
+            data.as_ref()
+                .is_none_or(|d| old.user != d.user || old.role != d.role)
+        }) || m.edit.as_ref().is_some_and(|e| {
+            e.item.author.is_some()
+                && data
+                    .as_ref()
+                    .is_none_or(|d| !d.items.iter().any(|i| i.id == e.item.id))
+        }) {
             if m.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
                 m.edit = None;
             }

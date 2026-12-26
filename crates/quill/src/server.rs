@@ -29,6 +29,21 @@ pub(crate) struct Workspace {
     pub id: Uuid,
     pub name: String,
     pub role: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub owned_campaigns: Vec<Uuid>,
+    #[serde(default)]
+    pub departed_campaigns: Vec<Uuid>,
+    #[serde(default)]
+    pub campaign_roles: std::collections::BTreeMap<Uuid, String>,
+}
+impl Workspace {
+    pub fn owns(&self, campaign: Uuid) -> bool {
+        !self.departed_campaigns.contains(&campaign)
+            && (self.owned_campaigns.contains(&campaign)
+                || self.role == "owner" && !self.campaign_roles.contains_key(&campaign))
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -229,7 +244,7 @@ pub(crate) enum Update {
 
 impl Engine {
     pub fn new(profile: Profile, api: Api) -> StorageResult<Self> {
-        if profile.url != api.url || profile.workspace.role != "owner" {
+        if profile.url != api.url || !profile.workspace.owns(profile.campaign) {
             return Err(invalid().into());
         }
         let dir = profile.directory()?;

@@ -131,6 +131,7 @@ pub(super) struct Knowledge {
     collection: Option<usize>,
     status: Option<usize>,
     filters: bool,
+    server_entries_only: bool,
     body_page: usize,
     comment_after: usize,
     notice: String,

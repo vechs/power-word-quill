@@ -96,7 +96,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         let list = format!("campaigns/{C}/materials");
         let thread = format!("{list}/{DOC}/discussion");
         let page = format!("{thread}?base=3&after=0");
-        let member = "members".to_owned();
+        let member = format!("members?campaign_id={C}");
         let ok = json!({"ok":true,"version":3});
         for (path, body, response) in [
             (member.clone(), None, members.clone()),

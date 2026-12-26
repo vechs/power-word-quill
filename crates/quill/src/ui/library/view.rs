@@ -277,32 +277,30 @@ impl Desktop {
             };
             bottom = bottom
                 .child(label(format!("{} · {status}", remote.target.name)))
-                .child(
-                    row()
-                        .when(!remote.busy, |d| {
-                            d.child(button("materials-refresh", tr("Refresh")).on_click(
-                                cx.listener(|app, _, _, cx| {
-                                    app.request_materials(Action::Load, cx);
-                                    cx.notify();
-                                }),
-                            ))
-                        })
-                        .when(m.selection.is_some() && !remote.busy, |d| {
-                            d.child(button("materials-disconnect", tr("Disconnect")).on_click(
-                                cx.listener(|app, _, _, cx| {
-                                    app.materials.selection = None;
-                                    cx.notify();
-                                }),
-                            ))
-                        }),
-                );
-        } else if !self.server.material_options().is_empty() {
+                .child(row().when(!remote.busy, |d| {
+                    d.child(
+                        button("materials-refresh", tr("Refresh")).on_click(cx.listener(
+                            |app, _, _, cx| {
+                                app.request_materials(Action::Load, cx);
+                                cx.notify();
+                            },
+                        )),
+                    )
+                }));
+        }
+        if m.remote.is_none() && !self.server.material_options().is_empty()
+            || self.server.material_options().len() > 1
+        {
             bottom = bottom
                 .child(label(tr("Connect materials for this campaign")))
                 .children(
                     self.server
                         .material_options()
                         .iter()
+                        .filter(|w| {
+                            self.active
+                                .is_none_or(|id| !w.departed_campaigns.contains(&id))
+                        })
                         .enumerate()
                         .map(|(i, w)| {
                             let id = w.id;
@@ -314,7 +312,7 @@ impl Desktop {
                             ))
                         }),
                 );
-        } else {
+        } else if m.remote.is_none() {
             bottom = bottom.child(label(tr("Private on this device")));
         }
         bottom
@@ -530,12 +528,8 @@ impl Desktop {
             detail = detail.child(self.material_image(item, cx));
         }
         detail
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .line_height(px(25.))
-                    .child(item.text.clone()),
-            )
+            .child(self.journal_prose(item, cx))
+            .child(self.notebook_extras(item, false, cx))
             .when_some(self.material_source(item, index, cx), |v, source| {
                 v.child(source)
             })
@@ -664,11 +658,6 @@ impl Desktop {
                             cx.listener(move |app, _, _, cx| {
                                 if let Some(e) = &mut app.materials.edit {
                                     e.item.kind = kind;
-                                    if kind != Kind::Handout {
-                                        e.item.png = None;
-                                        e.item.has_image = false;
-                                        app.materials.image = None;
-                                    }
                                     app.material_changed(cx);
                                 }
                             }),
@@ -722,13 +711,25 @@ impl Desktop {
                     ),
                 );
         }
-        page = page.child(card().p_3().min_h(px(120.)).child(field_view(
-            &edit.body,
-            if knowledge { tr("Claim") } else { tr("Text") },
-            true,
-            false,
-        )));
-        if item.kind == Kind::Handout || (knowledge && !online) {
+        if !knowledge {
+            page = page.child(self.notebook_tools(edit, cx));
+        }
+        if edit.preview && !knowledge {
+            if let Some(draft) = self.materials.current(cx) {
+                page = page.child(self.journal_prose(&draft, cx));
+            }
+        } else {
+            page = page.child(card().p_3().min_h(px(120.)).child(field_view(
+                &edit.body,
+                if knowledge { tr("Claim") } else { tr("Text") },
+                true,
+                false,
+            )));
+        }
+        if !knowledge {
+            page = page.child(self.notebook_fields(edit, cx));
+        }
+        if !knowledge || !online {
             page =
                 page.child(
                     row()
@@ -974,6 +975,16 @@ impl Desktop {
                 .child(label(tr("Unable to load shared materials.")))
                 .child(cancel);
         };
+        if item.kind != Kind::Knowledge {
+            page = page
+                .child(self.notebook_extras(item, true, cx))
+                .child(self.relation_picker(item, cx));
+            if !data.gm() && !item.secrets.is_empty() {
+                return page
+                    .child(label(tr("Only a GM can share secret blocks.")))
+                    .child(cancel);
+            }
+        }
         if !data.may_edit(item) {
             return page.child(label(tr("Read only"))).child(cancel);
         }
@@ -1063,7 +1074,8 @@ impl Desktop {
                         |app, _, _, cx| {
                             if let Some(item) = app.materials.share.clone() {
                                 // Stable IDs and base zero make a lost delivery acknowledgement safe to retry.
-                                app.request_materials(Action::Save(Box::new(item)), cx);
+                                let gm = app.materials.server().is_some_and(Snapshot::gm);
+                                app.request_materials(Action::Save(Box::new(item), gm), cx);
                                 cx.notify();
                             }
                         },

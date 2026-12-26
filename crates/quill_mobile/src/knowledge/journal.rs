@@ -47,6 +47,11 @@ impl Reader {
         }
         let k = &self.knowledge;
         let mut entries = self.filtered();
+        let server_only =
+            k.server_entries_only && self.remote && self.state.status == Status::Connected;
+        if server_only {
+            entries.retain(|e| e.shared);
+        }
         let collection = k.collection.and_then(|i| CATEGORIES.get(i));
         let status = k.status.and_then(|i| STATUSES.get(i));
         let counts = CATEGORIES.map(|name| entries.iter().filter(|e| e.category == name).count());
@@ -71,6 +76,18 @@ impl Reader {
                     r.new_entry("Notebook", STATUSES[0])
                 })),
         );
+        if server_only {
+            body = body.child(row().child(label("Server entries")).child(action(
+                "show-all-entries",
+                "Show all",
+                false,
+                cx,
+                |r| {
+                    r.knowledge.server_entries_only = false;
+                    r.knowledge.offset = 0;
+                },
+            )));
+        }
         if k.filters {
             let category = |idx: Option<usize>, count| {
                 let name = filtered_label(idx, &CATEGORIES, "All entries");

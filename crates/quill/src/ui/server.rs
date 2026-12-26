@@ -9,7 +9,7 @@ use quill_sync::signin;
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 enum Saved {
-    Publishing(Profile),
+    Publishing(Box<Profile>),
     Account { signed_in: String },
 }
 
@@ -29,7 +29,31 @@ enum Login {
     Resume(String),
 }
 
+fn initials(username: &str) -> String {
+    let name = username.split('@').next().unwrap_or_default();
+    let words: Vec<_> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let first = words.first().and_then(|s| s.chars().next());
+    let last = if words.len() > 1 {
+        words.last().and_then(|s| s.chars().next())
+    } else {
+        words.first().and_then(|s| s.chars().nth(1))
+    };
+    if first.is_none() {
+        return "PW".into();
+    }
+    first
+        .into_iter()
+        .chain(last)
+        .flat_map(char::to_uppercase)
+        .take(2)
+        .collect()
+}
+
 struct Choices {
+    username: String,
     url: String,
     token: String,
     workspaces: Vec<Workspace>,
@@ -112,6 +136,21 @@ impl Panel {
         self.password = fields::password_field(cx);
     }
 
+    pub(super) fn signed_in(&self) -> bool {
+        self.account.is_some() || self.profile.is_some()
+    }
+
+    pub(super) fn avatar(&self) -> Option<String> {
+        self.signed_in().then_some(())?;
+        let name = self
+            .choices
+            .as_ref()
+            .map(|c| c.username.as_str())
+            .or_else(|| self.profile.as_ref().map(|p| p.workspace.username.as_str()))
+            .unwrap_or_default();
+        Some(initials(name))
+    }
+
     pub(super) fn publishes(&self, campaign: Option<Uuid>) -> bool {
         self.profile
             .as_ref()
@@ -160,6 +199,7 @@ impl Desktop {
         };
         let url = match saved {
             Saved::Publishing(profile) => {
+                let profile = *profile;
                 self.server.profile = Some(profile.clone());
                 if profile.root != self.settings.root
                     || !self.campaigns.iter().any(|c| c.id == profile.campaign)
@@ -192,6 +232,34 @@ impl Desktop {
                 v.server.busy = false;
                 if let Some(token) = token {
                     if let Some(profile) = v.server.profile.clone() {
+                        if profile.workspace.username.is_empty() {
+                            // Profiles saved before initials were available need a fresh account name.
+                            let stop = Arc::clone(&v.server.stop);
+                            let runtime = v.runtime.clone();
+                            let api = Api::new(&profile.url, token.clone(), Arc::clone(&stop));
+                            cx.spawn(async move |this, cx| {
+                                let name = runtime
+                                    .spawn_blocking(move || {
+                                        api?.get::<serde_json::Value>("account").ok()?["username"]
+                                            .as_str()
+                                            .map(str::to_owned)
+                                    })
+                                    .await
+                                    .ok()
+                                    .flatten();
+                                if !stop.load(Ordering::Acquire)
+                                    && let Some(name) = name
+                                {
+                                    let _ = this.update(cx, |app, cx| {
+                                        if let Some(p) = &mut app.server.profile {
+                                            p.workspace.username = name;
+                                            cx.notify();
+                                        }
+                                    });
+                                }
+                            })
+                            .detach();
+                        }
                         v.start_server(profile, token, cx);
                     } else {
                         v.load_server_account(url, Login::Resume(token), cx);
@@ -300,18 +368,29 @@ impl Desktop {
                     Login::Scan(request) => request.wait(&cancel).ok()?,
                     Login::Qr => return None,
                 };
-                let choices = Api::new(&base, token.clone(), Arc::clone(&cancel))
-                    .and_then(|api| api.workspaces().ok());
+                let api = Api::new(&base, token.clone(), Arc::clone(&cancel));
+                let choices = api.as_ref().and_then(|api| api.workspaces().ok());
                 if choices.is_none() || cancel.load(Ordering::Acquire) {
                     if fresh {
                         let _ = signin::logout(&base, &token);
                     }
                     return None;
                 }
+                let workspaces = choices?;
+                let username = workspaces
+                    .iter()
+                    .find(|w| !w.username.is_empty())
+                    .map(|w| w.username.clone())
+                    .or_else(|| {
+                        let account = api?.get::<serde_json::Value>("account").ok()?;
+                        account["username"].as_str().map(str::to_owned)
+                    })
+                    .unwrap_or_default();
                 Some(Choices {
+                    username,
                     url: base,
                     token,
-                    workspaces: choices?,
+                    workspaces,
                 })
             });
             let result = job.await.ok().flatten();
@@ -400,7 +479,7 @@ impl Desktop {
         let Some(workspace) = choices
             .workspaces
             .iter()
-            .find(|w| w.id == workspace && w.role == "owner")
+            .find(|w| w.id == workspace && w.owns(campaign))
             .cloned()
         else {
             return;
@@ -436,7 +515,7 @@ impl Desktop {
         self.poll_server(cx);
     }
 
-    fn disconnect_server(&mut self, cx: &mut Context<Self>) {
+    fn sign_out_server(&mut self, cx: &mut Context<Self>) {
         let Some(url) = self
             .server
             .account
@@ -450,6 +529,7 @@ impl Desktop {
         let runtime = self.runtime.clone();
         let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
         self.server = Panel::new(cx);
+        self.materials.sign_out();
         self.result(result, cx);
         self.server.busy = true;
         cx.spawn(async move |this, cx| {
@@ -606,8 +686,8 @@ impl Desktop {
                     g.child(label(tr("Recording uploads enabled")))
                 })
                 .child(
-                    button("server-off", tr("Disconnect server"))
-                        .on_click(cx.listener(|v, _, _, cx| v.disconnect_server(cx))),
+                    button("server-logout", tr("Sign out"))
+                        .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
                 );
             if let Some(review) = &panel.review {
                 if self.live.is_some() {
@@ -691,8 +771,8 @@ impl Desktop {
         }
         if let Some(url) = &panel.account {
             group = group.child(label(url.clone())).child(
-                button("disconnect-account", tr("Sign out"))
-                    .on_click(cx.listener(|v, _, _, cx| v.disconnect_server(cx))),
+                button("sign-out-account", tr("Sign out"))
+                    .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
             );
             let Some(choices) = &panel.choices else {
                 return group.child(
@@ -700,7 +780,12 @@ impl Desktop {
                         .on_click(cx.listener(|v, _, _, cx| v.resume_server(cx))),
                 );
             };
-            if !choices.workspaces.iter().any(|w| w.role == "owner") {
+            if !choices.workspaces.iter().any(|w| {
+                self.active.map_or_else(
+                    || w.role == "owner" || !w.owned_campaigns.is_empty(),
+                    |cid| w.owns(cid),
+                )
+            }) {
                 return group
                     .child(
                         label(tr("Only workspace owners can publish campaigns."))
@@ -730,7 +815,7 @@ impl Desktop {
                 && let Some(destination) = choices
                     .workspaces
                     .iter()
-                    .find(|w| w.id == target && w.role == "owner")
+                    .find(|w| w.id == target && w.owns(cid))
             {
                 return group
                     .child(heading(tr("Confirm campaign sharing")))
@@ -746,7 +831,7 @@ impl Desktop {
             let targets = choices
                 .workspaces
                 .iter()
-                .filter(|w| w.role == "owner")
+                .filter(|w| w.owns(cid))
                 .enumerate()
                 .map(|(i, w)| {
                     let id = w.id;
@@ -846,12 +931,34 @@ impl Panel {
             let choices = self.choices.as_ref()?;
             (
                 &choices.url,
-                choices
-                    .workspaces
-                    .iter()
-                    .find(|w| Some(w.id) == selection)?,
+                choices.workspaces.iter().find(|w| {
+                    Some(w.id) == selection && !w.departed_campaigns.contains(&campaign)
+                })?,
             )
         };
         Some((url, workspace, Arc::clone(&self.stop)))
+    }
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+    #[test]
+    fn initials_and_ownership_follow_the_current_campaign() -> Result<(), serde_json::Error> {
+        assert_eq!(initials("robin.lark@example.test"), "RL");
+        assert_eq!(initials("林.雲"), "林雲");
+        let cid = Uuid::new_v4();
+        let mut w: Workspace = serde_json::from_value(
+            serde_json::json!({"id":Uuid::new_v4(),"name":"Harbour","role":"owner"}),
+        )?;
+        assert!(w.owns(cid));
+        w.departed_campaigns.push(cid);
+        assert!(!w.owns(cid));
+        w.departed_campaigns.clear();
+        w.campaign_roles.insert(cid, "player".to_owned());
+        assert!(!w.owns(cid));
+        w.owned_campaigns.push(cid);
+        assert!(w.owns(cid));
+        Ok(())
     }
 }

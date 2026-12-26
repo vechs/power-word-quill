@@ -433,6 +433,9 @@ impl Desktop {
         }
         page = page
             .child(self.journal_prose(item, cx))
+            .when(!knowledge, |p| {
+                p.child(self.notebook_extras(item, false, cx))
+            })
             .children(self.material_source(item, 0, cx));
         let mut heading_row = row()
             .child(heading(tr("Connections")))
@@ -484,7 +487,7 @@ impl Desktop {
         page
     }
 
-    fn journal_prose(&self, item: &Material, cx: &Context<Self>) -> Div {
+    pub(super) fn journal_prose(&self, item: &Material, cx: &Context<Self>) -> Div {
         let mut links: Vec<_> = item
             .links
             .iter()
@@ -509,6 +512,8 @@ impl Desktop {
                     )
                 } else if let Some(title) = line.strip_prefix("### ") {
                     (heading_style().mt_2(), title)
+                } else if let Some(text) = line.strip_prefix("- ") {
+                    (div().flex().gap_2().child("•"), text)
                 } else if let Some(text) = line.strip_prefix("> ") {
                     (quote(), text)
                 } else {
@@ -516,7 +521,7 @@ impl Desktop {
                 };
             let (plain, matches) = quill_sync::knowledge::inline_links(text, &links);
             if matches.is_empty() {
-                body = body.child(element.child(plain));
+                body = body.child(element.child(notebook::styled(&plain)));
                 continue;
             }
             let styled =

@@ -3388,7 +3388,35 @@ impl Desktop {
                                     )
                             })
                             .when(locked, shield),
-                    ),
+                    )
+                    .when_some(self.server.avatar(), |bar, initials| {
+                        bar.child(
+                            div()
+                                .relative()
+                                .child(
+                                    control("account-avatar")
+                                        .size(px(31.))
+                                        .flex_none()
+                                        .rounded_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .p_0()
+                                        .border_1()
+                                        .border_color(color(ACCENT))
+                                        .bg(color(ACCENT).alpha(0.16))
+                                        .text_color(color(ACCENT))
+                                        .text_size(px(12.))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .aria_label(tr("PWQ Server"))
+                                        .child(initials)
+                                        .on_click(cx.listener(|app, _, _, cx| {
+                                            app.settings_at(SettingsPage::Devices, cx)
+                                        })),
+                                )
+                                .when(locked, shield),
+                        )
+                    }),
             )
     }
 
@@ -5312,32 +5340,17 @@ impl Render for Desktop {
                                     )))
                                     .when(self.connected.running(), |row| {
                                         row.child(
-                                            button("sharing-devices", tr("Device sharing on"))
-                                                .py_0()
-                                                .text_size(px(12.))
-                                                .text_color(color(ACCENT))
-                                                .on_click(cx.listener(|v, _, _, cx| {
-                                                    v.settings_at(SettingsPage::Devices, cx);
-                                                })),
+                                            label(tr("Device sharing on")).text_color(color(MUTED)),
                                         )
                                     })
                                     .when_some(
                                         self.server.badge(self.active, &self.campaigns),
                                         |row, badge| {
                                             row.child(
-                                                button("server-badge", badge.clone())
-                                                    .max_w(px(350.))
+                                                label(badge)
+                                                    .max_w(px(290.))
                                                     .truncate()
-                                                    .tooltip(move |_, cx| {
-                                                        cx.new(|_| ReferenceTooltip(badge.clone()))
-                                                            .into()
-                                                    })
-                                                    .py_0()
-                                                    .text_size(px(12.))
-                                                    .text_color(color(ACCENT))
-                                                    .on_click(cx.listener(|v, _, _, cx| {
-                                                        v.settings_at(SettingsPage::Devices, cx);
-                                                    })),
+                                                    .text_color(color(MUTED)),
                                             )
                                         },
                                     )

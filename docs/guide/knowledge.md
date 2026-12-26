@@ -20,7 +20,7 @@ Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the 
 
 For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and player token, then choose **Connect live** or **Offline copies**. The latter still needs the relay. Only a live Foundry GM can import a journal or propose a new journal from a private entry. Review the audience and approve publication in Foundry. Leaving Transfer drops the connection. The Android app never scans a vault or a Foundry data directory.
 
-Private entries, comments, replies and reactions are stored on the phone. Local Sync does not mirror the desktop's private journal. To discuss a publication with others, open [Knowledge in a server campaign](../server/readers.md#android). Export important private entries before uninstalling or clearing app storage.
+Offline discussions stay on the phone. Local Sync does not mirror the desktop's private journal. When connected to [PWQ Server](../server/readers.md#android), open **Show server entries** from the private entry and select the published copy to comment, reply or react. If no copy exists, review the audience under **Share** before publishing one. Earlier phone discussions remain private and read-only while connected. Export important private entries before uninstalling or clearing app storage.
 
 ## Start a campaign journal
 
@@ -30,7 +30,7 @@ Choose **New entry**. Enter a subject and text. You can start before the first r
 
 To start with evidence, choose **New claim from this line** on a transcript. Entries start **Unverified**. Mark an account **Player theory**, **Character statement**, **Contradiction** or **Confirmed** as appropriate. Matching subjects within a category appear together, each with its own evidence. Use **View in transcript** to check a source. PWQ warns if the line has changed.
 
-In **Journal**, choose a collection or use the status filter beside **Collections**. You can include a local PNG cover and use headings and quotations in the body. Open **Discussion** for [reactions and replies](../server/collaboration.md#discuss-a-material) or **Sources** to check the evidence. A private entry’s discussion stays on this device.
+In **Journal**, choose a collection or use the status filter beside **Collections**. You can include a local PNG cover and use headings and quotations in the body. Open **Discussion** for [reactions and replies](../server/collaboration.md#discuss-a-material) or **Sources** to check the evidence. Offline discussions stay on this device. When signed in, reactions and replies use the matching server copy. Share the entry before starting a new server discussion.
 
 [![Journal with a lighthouse cover, linked entries and a private conversation](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
 

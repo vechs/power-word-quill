@@ -98,6 +98,12 @@ pub(super) struct Material {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SecretBlock>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<Source>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_date: Option<String>,
@@ -137,6 +143,9 @@ impl Material {
             source_version: None,
             digest: None,
             links: vec![],
+            tags: vec![],
+            related: vec![],
+            secrets: vec![],
             sources: vec![],
             event_date: None,
             created: Some(chrono::Utc::now().timestamp()),
@@ -156,6 +165,16 @@ impl Material {
     pub fn valid(&self) -> bool {
         !self.title.trim().is_empty()
             && self.title.len() <= 240
+            && self.tags.len() <= 32
+            && self
+                .tags
+                .iter()
+                .all(|v| v.len() <= 64 && !v.contains(char::is_control))
+            && self.secrets.len() <= 32
+            && self
+                .secrets
+                .iter()
+                .all(|v| !v.text.trim().is_empty() && v.text.len() <= 16384)
             && !self.text.trim().is_empty()
             && self.line.is_some() == self.session.is_some()
             && self
@@ -183,6 +202,10 @@ impl Material {
 
     pub fn matches(&self, query: &str) -> bool {
         query.is_empty()
+            || self
+                .tags
+                .iter()
+                .any(|tag| tag.to_lowercase().contains(query))
             || [&self.title[..], &self.text, self.kind.label()]
                 .iter()
                 .any(|s| s.to_lowercase().contains(query))
@@ -202,6 +225,8 @@ impl Material {
     pub fn into_private(mut self) -> Self {
         if self.author.take().is_some() {
             self.id = Uuid::new_v4();
+            self.secrets.clear();
+            self.related.clear();
             self.source_version = None;
             self.version = 0;
         }
@@ -262,6 +287,9 @@ impl Book {
             .ok_or_else(|| io::Error::other("Invalid notebook generation"))?;
         store::write(path, &book)?;
         *self = book;
+        // A child process started concurrently can briefly hold a duplicate
+        // descriptor. End this write lock before the next edit starts.
+        lock.unlock()?;
         Ok(())
     }
     pub fn save(

@@ -226,41 +226,7 @@ impl Reader {
                 }
             }
             Input::Token => k.world.token = clean.into(),
-            Input::Comment(id, ver, reply) => {
-                if !quill_sync::material_protocol::valid_comment(clean) {
-                    k.notice = format!(
-                        "Comments must be between 1 and {} bytes.",
-                        quill_sync::material_protocol::COMMENT_BYTES
-                    );
-                    return;
-                }
-                if k.selected.as_ref() != Some(&id) {
-                    return;
-                }
-                let Some(entry) = k.entries.iter().find(|e| e.id == id && e.version == ver) else {
-                    k.notice = "Entry changed. Reopen it before commenting.".into();
-                    return;
-                };
-                if entry.shared {
-                    if let Some(c) = &self.client
-                        && self.remote
-                        && self.state.shared.writable
-                    {
-                        c.comment(id.trim_start_matches("shared:"), ver, clean.into(), reply);
-                    }
-                } else {
-                    let mut items = k.entries.clone();
-                    if let Some(e) = items.iter_mut().find(|e| e.id == id) {
-                        k.comment_after = 0;
-                        e.comments.push(Comment {
-                            text: clean.into(),
-                            reply: reply.and_then(|s| s.parse().ok()),
-                            date: today(),
-                        });
-                        self.save_entries(items);
-                    }
-                }
-            }
+            Input::Comment(id, ver, reply) => self.submit_comment(&id, ver, reply, clean),
         }
     }
 

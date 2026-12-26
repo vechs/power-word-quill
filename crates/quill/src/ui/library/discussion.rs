@@ -223,8 +223,23 @@ impl Panel {
 }
 
 impl Desktop {
+    fn discussion_key(&self, key: Key) -> Option<Key> {
+        let m = &self.materials;
+        if key.0 || (m.remote.is_none() && !self.server.signed_in()) {
+            return Some(key);
+        }
+        let data = m.server()?;
+        let local = m.find(key)?;
+        data.items
+            .iter()
+            .find(|i| i.id == key.1 && i.author == Some(data.user) && i.kind == local.kind)
+            .map(Material::key)
+    }
+
     pub(super) fn prepare_journal_discussion(&mut self, key: Key, cx: &mut Context<Self>) {
-        if self.materials.discussion.active != Some(key) {
+        if let Some(key) = self.discussion_key(key)
+            && self.materials.discussion.active != Some(key)
+        {
             self.show_discussion(key, 0, cx);
         }
     }
@@ -280,6 +295,9 @@ impl Desktop {
     }
 
     fn write_discussion(&mut self, key: Key, version: u64, change: Change, cx: &mut Context<Self>) {
+        if self.discussion_key(key) != Some(key) {
+            return;
+        }
         let m = &mut self.materials;
         if m.discussion.active != Some(key) || m.find(key).is_none() {
             return;
@@ -316,7 +334,15 @@ impl Desktop {
         index: usize,
         cx: &Context<Self>,
     ) -> Div {
-        let key = item.key();
+        let Some(key) = self.discussion_key(item.key()) else {
+            return stack().child(
+                label(tr("Open or share the server copy to discuss this entry."))
+                    .whitespace_normal(),
+            );
+        };
+        let Some(item) = self.materials.find(key) else {
+            return stack();
+        };
         let version = item.version;
         let m = &self.materials;
         let panel = &m.discussion;
@@ -365,6 +391,15 @@ impl Desktop {
             head.child(label(thread.total.to_string()))
                 .child(div().flex_1())
         };
+        if key.0
+            && let Some(data) = m.server()
+        {
+            head = head.child(label(format!(
+                "{} · {}",
+                tr("PWQ Server"),
+                data.audience(item)
+            )));
+        }
         for (i, emoji) in REACTIONS.into_iter().enumerate() {
             let reaction = thread.reactions.iter().find(|x| x.emoji == emoji);
             let mine = reaction.is_some_and(|r| r.mine);
