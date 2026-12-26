@@ -1631,5 +1631,12 @@
   "Possible duplicate": "重複の可能性",
   "Different details": "詳細に相違あり",
   "Combine in new draft": "新しい下書きにまとめる",
-  "Keeps both originals and their evidence.": "元の2件とその根拠を保持します。"
+  "Keeps both originals and their evidence.": "元の2件とその根拠を保持します。",
+  "Private note": "非公開メモ",
+  "Shared note": "共有メモ",
+  "This highlight changed. Reopen the note.": "ハイライトが変更されました。メモを開き直してください。",
+  "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "共有メモは同期セッションと Markdown に表示されます。ZIP バックアップには両方のメモが含まれます。",
+  "Copy to shared note": "共有メモにコピー",
+  "Add shared note": "共有メモを追加",
+  "Save both notes": "両方のメモを保存"
 }

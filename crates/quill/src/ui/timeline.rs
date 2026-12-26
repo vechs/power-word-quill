@@ -960,6 +960,8 @@ mod tests {
                 location: 0,
                 quote: None,
                 note: None,
+                shared_note: None,
+                local_only: false,
             },
         ));
         let mut timeline = Timeline {

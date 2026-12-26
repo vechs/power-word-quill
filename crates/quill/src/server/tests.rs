@@ -255,6 +255,46 @@ fn simultaneous_text_and_note_edits_anchor_to_the_server_quote() -> StorageResul
 }
 
 #[test]
+fn server_highlights_cannot_overwrite_or_republish_private_annotations() -> StorageResult<()> {
+    let f = Fixture::new()?;
+    let mut engine = test_engine(&f)?;
+    let mark = f.library.load(false)?.highlights.remove(0).1;
+    f.library
+        .note_highlight(f.session, &mark, "private detail", "public clue")?;
+    let mut lines = f.snapshot()?.lines;
+    assert!(!serde_json::to_string(&lines)?.contains("private detail"));
+    assert_eq!(lines[0]["notes"][0]["text"], "public clue");
+    let base = review::rows(&lines)?;
+    lines[0]["notes"][0]["text"] = json!("new clue");
+    let mut remote = Remote {
+        version: 2,
+        campaign_id: f.campaign,
+        id: f.session,
+        lines,
+    };
+    Review::new(f.snapshot()?, &remote, &base)?.resolve(&mut engine, &f.library)?;
+    let saved = f.library.load(false)?.highlights.remove(0).1;
+    assert_eq!(saved.note.as_deref(), Some("private detail"));
+    assert_eq!(saved.shared_note.as_deref(), Some("new clue"));
+    let base = review::rows(&remote.lines)?;
+    remote.version += 1;
+    remote.lines[0]["notes"] = json!([]);
+    Review::new(f.snapshot()?, &remote, &base)?.resolve(&mut engine, &f.library)?;
+    assert_eq!(f.snapshot()?.lines[0]["notes"], json!([]));
+    let retained = f.library.load(false)?.highlights.remove(0).1;
+    assert!(retained.local_only);
+    assert_eq!(retained.note.as_deref(), Some("private detail"));
+    assert!(retained.shared_note.is_none());
+    f.library
+        .note_highlight(f.session, &retained, "private detail", "explicitly shared")?;
+    assert_eq!(
+        f.snapshot()?.lines[0]["notes"][0]["text"],
+        "explicitly shared"
+    );
+    Ok(())
+}
+
+#[test]
 #[ignore = "needs a disposable local PWQ Server workspace and PWQ_TEST_TOKEN_FILE"]
 fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert!(std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_some());

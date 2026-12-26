@@ -101,6 +101,18 @@ struct Highlight {
     colour: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
+    #[serde(
+        default,
+        rename = "sharedNote",
+        skip_serializing_if = "Option::is_none"
+    )]
+    shared_note: Option<String>,
+    #[serde(
+        default,
+        rename = "localOnly",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    local_only: bool,
 }
 
 #[derive(Serialize, Deserialize)]

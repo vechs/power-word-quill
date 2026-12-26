@@ -1631,5 +1631,12 @@
   "Possible duplicate": "중복 가능성",
   "Different details": "세부 정보가 다름",
   "Combine in new draft": "새 초안으로 합치기",
-  "Keeps both originals and their evidence.": "두 원본과 근거를 모두 유지합니다."
+  "Keeps both originals and their evidence.": "두 원본과 근거를 모두 유지합니다.",
+  "Private note": "비공개 메모",
+  "Shared note": "공유 메모",
+  "This highlight changed. Reopen the note.": "강조 표시가 변경되었습니다. 메모를 다시 여세요.",
+  "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "공유 메모는 동기화된 세션과 Markdown에 표시됩니다. ZIP 백업에는 두 메모가 모두 포함됩니다.",
+  "Copy to shared note": "공유 메모에 복사",
+  "Add shared note": "공유 메모 추가",
+  "Save both notes": "두 메모 저장"
 }

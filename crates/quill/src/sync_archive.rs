@@ -322,10 +322,11 @@ fn visible_lines(id: Uuid, data: store::Transcript) -> Vec<Line> {
                 .remove(&line.id)
                 .into_iter()
                 .flatten()
+                .filter(|item| !item.local_only)
                 .filter_map(|mut item| {
                     // Never publish an old quoted passage after a correction.
                     let text = item
-                        .note
+                        .shared_note
                         .take()
                         .filter(|n| !n.trim().is_empty())
                         .or_else(|| item.bytes(&line).map(|r| line.text[r].to_owned()))?;

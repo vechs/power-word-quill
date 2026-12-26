@@ -87,7 +87,7 @@ impl Snapshot {
                 let range = h.bytes(&line);
                 let excerpt = range.as_ref().map(|r| &line.text[r.clone()]);
                 let text = h
-                    .note
+                    .shared_note
                     .as_deref()
                     .filter(|n| !n.trim().is_empty())
                     .or(excerpt)?;
@@ -102,6 +102,7 @@ impl Snapshot {
                 .remove(&line.id)
                 .into_iter()
                 .flatten()
+                .filter(|h| !h.local_only)
                 .filter_map(make_note)
                 .collect::<Vec<_>>();
             let start = ((line.time - line.session_start) * 1000.).round() as u64;
@@ -426,11 +427,28 @@ fn merge_notes(
             location,
             length,
             quote,
-            note,
+            note: values
+                .iter()
+                .find(|old| old.id == id)
+                .and_then(|old| old.note.clone()),
+            shared_note: note,
+            local_only: false,
             colour: data.colour.checked_sub(1),
         });
     }
-    values.retain(|v| v.line != line);
+    // A remote deletion may remove the shared mark but never a private
+    // annotation. Retain a detached copy without republishing the deletion.
+    values.retain_mut(|old| {
+        if old.line != line {
+            return true;
+        }
+        if old.note.is_none() || incoming.iter().any(|h| h.id == old.id) {
+            return false;
+        }
+        old.shared_note = None;
+        old.local_only = true;
+        true
+    });
     values.extend(incoming);
     Ok(())
 }

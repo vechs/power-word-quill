@@ -1631,5 +1631,12 @@
   "Possible duplicate": "Possible duplicate",
   "Different details": "Different details",
   "Combine in new draft": "Combine in new draft",
-  "Keeps both originals and their evidence.": "Keeps both originals and their evidence."
+  "Keeps both originals and their evidence.": "Keeps both originals and their evidence.",
+  "Private note": "Private note",
+  "Shared note": "Shared note",
+  "This highlight changed. Reopen the note.": "This highlight changed. Reopen the note.",
+  "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.",
+  "Copy to shared note": "Copy to shared note",
+  "Add shared note": "Add shared note",
+  "Save both notes": "Save both notes"
 }

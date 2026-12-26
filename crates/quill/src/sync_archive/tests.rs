@@ -72,13 +72,28 @@ fn live_corrections_notes_and_deletions_follow_the_private_archive() -> StorageR
     assert_eq!(opened[0].tag, "ic");
     assert_eq!(opened[0].notes[0].text, "river");
     assert_eq!(opened[0].notes[0].colour, 0);
-    assert_eq!(opened[0].notes[1].text, "Clue");
+    assert_eq!(opened[0].notes[1].text, "A");
     assert_eq!(opened[0].notes[1].colour, 10);
     assert_eq!(current, f.shared.catalog()?);
     assert!(Arc::ptr_eq(&opened, &f.shared.transcript(&key)?));
     assert!(!index.exists());
     assert!(!f.store.feed_path(id).exists());
 
+    let private = f
+        .store
+        .load(false)?
+        .highlights
+        .into_iter()
+        .map(|(_, h)| h)
+        .find(|h| h.note.as_deref() == Some("Clue"))
+        .expect("private annotation");
+    f.store
+        .note_highlight(id, &private, "Clue", "Visible clue")?;
+    assert!(
+        f.store
+            .note_highlight(id, &private, "Clue", "Stale")
+            .is_err()
+    );
     // A stale SQLite projection must not leak superseded dialogue or a quote.
     drop(storage::Index::open_session(&f.store.folder, id)?);
     feed.correct(line.id, json!({"text":"A boat", "actor":null, "tag":"ooc"}))?;
@@ -92,7 +107,7 @@ fn live_corrections_notes_and_deletions_follow_the_private_archive() -> StorageR
     let revision = f.shared.transcript(&key)?;
     assert_eq!(revision[0].text, "A boat");
     assert_eq!(revision[0].notes.len(), 1);
-    assert_eq!(revision[0].notes[0].text, "Clue");
+    assert_eq!(revision[0].notes[0].text, "Visible clue");
     assert_eq!(revision[0].actor, None);
     assert_eq!(revision[0].tag, "ooc");
     archive::move_session(&f.store.folder, id, true)?;

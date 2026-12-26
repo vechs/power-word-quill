@@ -436,7 +436,7 @@ impl Line {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Highlight {
     pub id: Uuid,
     #[serde(rename = "lineID")]
@@ -448,6 +448,18 @@ pub struct Highlight {
     pub colour: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(
+        default,
+        rename = "sharedNote",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub shared_note: Option<String>,
+    #[serde(
+        default,
+        rename = "localOnly",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub local_only: bool,
 }
 
 impl Highlight {
@@ -840,6 +852,8 @@ impl Library {
             quote: Some(quote),
             colour,
             note: note.map(str::to_owned),
+            shared_note: None,
+            local_only: false,
         });
         write(&file, &values)
     }
@@ -853,11 +867,28 @@ impl Library {
         self.edit_highlight(session, id, |item| item.colour = colour)
     }
 
-    pub fn note_highlight(&self, session: Uuid, id: Uuid, text: &str) -> StorageResult<()> {
-        let text = text.trim();
-        self.edit_highlight(session, id, |item| {
-            item.note = (!text.is_empty()).then(|| text.to_owned())
-        })
+    pub fn note_highlight(
+        &self,
+        session: Uuid,
+        original: &Highlight,
+        private: &str,
+        shared: &str,
+    ) -> StorageResult<()> {
+        let file = self.package(session)?.join("highlights.json");
+        let mut values: Vec<Highlight> = read(&file)?.unwrap_or_default();
+        let item = values
+            .iter_mut()
+            .find(|item| *item == original)
+            .ok_or_else(|| {
+                io::Error::other(crate::i18n::tr("This highlight changed. Reopen the note."))
+            })?;
+        let nonempty = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_owned());
+        item.note = nonempty(private);
+        item.shared_note = nonempty(shared);
+        if item.shared_note.is_some() {
+            item.local_only = false;
+        }
+        write(&file, &values)
     }
 
     fn edit_highlight(
@@ -1147,7 +1178,7 @@ pub fn markdown(
     let known: BTreeMap<_, _> = lines.iter().map(|line| (line.id, *line)).collect();
     let highlights: Vec<_> = highlights
         .iter()
-        .filter_map(|(_, h)| Some((h.excerpt(known.get(&h.line)?)?, h.note.as_deref())))
+        .filter_map(|(_, h)| Some((h.excerpt(known.get(&h.line)?)?, h.shared_note.as_deref())))
         .collect();
     if !highlights.is_empty() {
         result.push_str("## Highlights\n\n");
@@ -2245,8 +2276,14 @@ mod tests {
         feed.publish_due(now())?;
         source.set_line_bin(&hidden, true)?;
         source.add_highlight(&first, 0..7)?;
-        let note = source.load(false)?.highlights[0].1.id;
-        source.note_highlight(id, note, "  Check map\nNext session  ")?;
+        let original = source.load(false)?.highlights.remove(0).1;
+        let note = original.id;
+        source.note_highlight(
+            id,
+            &original,
+            "  Check map\nNext session  ",
+            "Meet on the pier",
+        )?;
         source.colour_highlight(id, note, Some(8))?;
         archive::rename_session(&source.folder, id, "Opening night")?;
         let package = source.package(id)?;
@@ -2302,8 +2339,9 @@ mod tests {
             Some("Check map\nNext session")
         );
         let export = markdown("Notes", &[&data.lines[0]], &data.highlights, &references);
-        assert!(export.contains("Check map\nNext session"));
-        imported.note_highlight(id, note, "  ")?;
+        assert!(!export.contains("Check map"));
+        assert!(export.contains("Meet on the pier"));
+        imported.note_highlight(id, &data.highlights[0].1, "  ", "")?;
         assert!(imported.load(false)?.highlights[0].1.note.is_none());
         assert_eq!(
             imported

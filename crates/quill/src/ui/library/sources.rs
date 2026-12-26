@@ -129,7 +129,7 @@ impl Desktop {
                                         .quote
                                         .as_deref()
                                         .filter(|s| !s.is_empty())
-                                        .or(h.note.as_deref())
+                                        .or(h.shared_note.as_deref())
                                         .unwrap_or_else(|| tr("Highlight"));
                                     let name = data
                                         .sessions

@@ -442,15 +442,18 @@ impl Desktop {
         let Some(quote) = mark.excerpt(&line) else {
             return;
         };
+        let original = Box::new(mark.clone());
         let text = field(mark.note.as_deref().unwrap_or_default(), cx);
+        let shared = mark.shared_note.as_deref().map(|s| field(s, cx));
         window.focus(&text.focus_handle(cx), cx);
         self.error = None;
         self.menu = None;
         self.dialog = Some(Dialog::HighlightNote {
             campaign,
             session,
-            id,
+            original,
             text,
+            shared,
             quote,
         });
         cx.notify();
@@ -460,8 +463,9 @@ impl Desktop {
         let Some(Dialog::HighlightNote {
             campaign,
             session,
-            id,
+            original,
             text,
+            shared,
             ..
         }) = &self.dialog
         else {
@@ -470,11 +474,16 @@ impl Desktop {
         if self.active != Some(*campaign) {
             return;
         }
-        let (session, id) = (*session, *id);
+        let (session, id) = (*session, original.id);
         let Some(library) = self.library() else {
             return;
         };
-        let result = library.note_highlight(session, id, text.read(cx).as_str());
+        let result = library.note_highlight(
+            session,
+            original,
+            text.read(cx).as_str(),
+            shared.as_ref().map_or("", |s| s.read(cx).as_str()),
+        );
         if self.result(result, cx).is_some() {
             self.highlight_view.collapsed.remove(&(session, id));
             self.dialog = None;
@@ -521,7 +530,7 @@ impl Desktop {
         self.highlight_view.order(&mut entries);
         let notes: Vec<_> = entries
             .iter()
-            .filter(|e| e.mark.note.is_some())
+            .filter(|e| e.mark.note.is_some() || e.mark.shared_note.is_some())
             .map(|e| (e.session.id, e.mark.id))
             .collect();
         let collapsed = !notes.is_empty()
@@ -660,7 +669,7 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .when(mark.note.is_some(), |row| {
+                    .when(mark.note.is_some() || mark.shared_note.is_some(), |row| {
                         row.child(
                             tool_button(
                                 SharedString::from(format!("fold-note-{id}")),
@@ -752,14 +761,24 @@ impl Desktop {
                     .child(quote)
                     .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(help.into())).into()),
             )
-            .when_some(mark.note.as_ref().filter(|_| opened), |card, note| {
-                card.child(div().flex_none().h(px(1.)).bg(readable).my_1())
-                    .child(
-                        div()
-                            .whitespace_normal()
-                            .text_color(color(TEXT))
-                            .child(note.clone()),
-                    )
+            .when(opened, |mut card| {
+                for (audience, body) in [
+                    ("Private note", &mark.note),
+                    ("Shared note", &mark.shared_note),
+                ] {
+                    if let Some(note) = body {
+                        card = card
+                            .child(div().flex_none().h(px(1.)).bg(readable).my_1())
+                            .child(label(tr(audience)))
+                            .child(
+                                div()
+                                    .whitespace_normal()
+                                    .text_color(color(TEXT))
+                                    .child(note.clone()),
+                            );
+                    }
+                }
+                card
             })
     }
 }
@@ -795,6 +814,8 @@ mod tests {
             length: 4,
             quote: Some("tide".into()),
             note: None,
+            shared_note: None,
+            local_only: false,
             colour: None,
         };
         assert_eq!(highlight_location(&library, &line, &mark)?, (path, 3.75));
@@ -837,6 +858,8 @@ mod tests {
             colour,
             quote: None,
             note: None,
+            shared_note: None,
+            local_only: false,
             location: 0,
             length: 1,
         });

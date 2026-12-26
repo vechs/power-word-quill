@@ -17,7 +17,7 @@ Swipe right from the left edge or tap the menu icon. **Actors** and **Highlights
 
 Long-press a highlight to pick one of ten sticky note colours from the two-row grid. Your choice stays on this phone. **Use desktop colour** restores the shared appearance. Transcript edits and recording remain on the computer.
 
-The phone saves sessions as you open them. Look for **Saved offline** before disconnecting. The reader keeps an encrypted copy on the device and refreshes when the desktop is available again. It receives text, speaker and actor labels, timestamps, classifications and highlights with their notes. Audio, previous revisions, binned entries, full reference documents and credentials stay off this connection.
+The phone saves sessions as you open them. Look for **Saved offline** before disconnecting. The reader keeps an encrypted copy on the device and refreshes when the desktop is available again. It receives text, speaker and actor labels, timestamps, classifications and highlights with their explicitly shared notes. Audio, previous revisions, binned entries, full reference documents and credentials stay off this connection.
 
 Open [Knowledge](knowledge.md#knowledge-on-android) to write in the selected campaign’s private phone journal. It stays separate from desktop files and server publications.
 

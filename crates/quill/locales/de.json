@@ -1631,5 +1631,12 @@
   "Possible duplicate": "Mögliches Duplikat",
   "Different details": "Abweichende Details",
   "Combine in new draft": "In neuem Entwurf zusammenführen",
-  "Keeps both originals and their evidence.": "Beide Originale und ihre Belege bleiben erhalten."
+  "Keeps both originals and their evidence.": "Beide Originale und ihre Belege bleiben erhalten.",
+  "Private note": "Private Notiz",
+  "Shared note": "Geteilte Notiz",
+  "This highlight changed. Reopen the note.": "Diese Markierung wurde geändert. Öffne die Notiz erneut.",
+  "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "Geteilte Notizen erscheinen in synchronisierten Sitzungen und Markdown. ZIP-Sicherungen enthalten beide Notizen.",
+  "Copy to shared note": "In geteilte Notiz kopieren",
+  "Add shared note": "Geteilte Notiz hinzufügen",
+  "Save both notes": "Beide Notizen speichern"
 }

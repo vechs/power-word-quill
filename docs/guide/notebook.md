@@ -12,7 +12,13 @@ Open **Sessions → Session tools** for these panels. To write notes or share ha
 
 ## Annotate a passage
 
-**Highlight a passage.** Select text within a transcript entry and press **H**, or right-click and choose **Highlight Selection**. In **Highlights**, select the sticky note to open a 5×2 colour grid. Click a swatch or use the arrow keys and Enter. **Reset** restores the theme’s quill colour. The passage and its card share the tint. Use the jump icon immediately left of Remove to seek to the first highlighted word, or the entry start when word timing is unavailable. This preserves the player’s play or pause state. Double-click a highlight to add or edit a note. Save an empty note to remove it. The chevron hides the note below the divider and keeps the quote visible. Notes and colours travel with ZIP exports. Markdown exports include the notes beneath their quotes.
+**Highlight a passage.** Select text within a transcript entry and press **H**, or right-click and choose **Highlight Selection**. In **Highlights**, select the sticky note to open a 5×2 colour grid. Click a swatch or use the arrow keys and Enter. **Reset** restores the theme’s quill colour. The passage and its card share the tint. Use the jump icon immediately left of Remove to seek to the first highlighted word, or the entry start when word timing is unavailable. This preserves the player’s play or pause state. Double-click a highlight to edit its **Private note**. The chevron hides notes below the divider and keeps the quote visible.
+
+**Private notes** stay off PWQ Server, paired phones and Markdown exports. This includes older notes and notes suggested by Assistant. A full ZIP backup contains both notes. Keep it private.
+
+Choose **Add shared note** to write for readers of the synced session or **Copy to shared note** to start from the private text. Check the second field before selecting **Save both notes**. The two notes are independent. Changing the private one later leaves the shared text unchanged. Clear the shared field and save to remove its text on the next sync. People can still see the highlighted excerpt and its colour. Markdown includes the shared text below the quote.
+
+Copies already downloaded, exported or synced with earlier versions can still contain old notes. Removing a shared highlight during server review keeps any private note on a local copy.
 
 **Organise highlights.** Use **Sort By** to group by session, speaker or colour. Within a group, entries follow session and timestamp order. Click the adjacent arrow to reverse the order. **Collapse All** and **Expand All** act on the notes in Highlights, documents in References, the current cast in Current Actors, or the catalogue groups in All Actors.
 

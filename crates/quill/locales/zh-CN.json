@@ -1631,5 +1631,12 @@
   "Possible duplicate": "可能重复",
   "Different details": "详情不同",
   "Combine in new draft": "合并到新草稿",
-  "Keeps both originals and their evidence.": "两个原始条目及其证据都会保留。"
+  "Keeps both originals and their evidence.": "两个原始条目及其证据都会保留。",
+  "Private note": "私人笔记",
+  "Shared note": "共享笔记",
+  "This highlight changed. Reopen the note.": "高亮已更改。请重新打开笔记。",
+  "Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.": "共享笔记会显示在同步的会话和 Markdown 中。ZIP 备份包含两种笔记。",
+  "Copy to shared note": "复制到共享笔记",
+  "Add shared note": "添加共享笔记",
+  "Save both notes": "保存两种笔记"
 }

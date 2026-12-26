@@ -254,8 +254,9 @@ enum Dialog {
     HighlightNote {
         campaign: Uuid,
         session: Uuid,
-        id: Uuid,
+        original: Box<store::Highlight>,
         text: Field,
+        shared: Option<Field>,
         quote: String,
     },
     RenameReference {
@@ -4905,14 +4906,35 @@ impl Desktop {
                         .on_click(cx.listener(|view, _, _, cx| view.rename_session(cx))),
                 ),
             ),
-            Dialog::HighlightNote { text, quote,.. } => (
+            Dialog::HighlightNote { text, shared, quote,.. } => (
                 tr("Highlight note").into(),
                 div().flex().flex_col().gap_2()
                     .child(label(quote.clone()).whitespace_normal())
+                    .child(label(tr("Private note")))
                     .child(div().id("highlight-note-editor").bg(color(BACKGROUND))
                         .border_1().border_color(color(BORDER)).rounded_md().p_2()
-                        .child(fields::highlight_note(text))),
-                Some(button("save-note",tr("Save")).on_click(cx.listener(|v,_,_,cx|v.save_note(cx)))),
+                        .child(fields::highlight_note(text)))
+                    .child(label(tr("Shared notes appear in synced sessions and Markdown. ZIP backups include both notes.")).whitespace_normal())
+                    .map(|g| if let Some(shared) = shared {
+                        g.child(label(tr("Shared note")).text_color(color(ACCENT)))
+                            .child(div().id("highlight-shared-editor").bg(color(BACKGROUND))
+                                .border_1().border_color(color(BORDER)).rounded_md().p_2()
+                                .child(fields::highlight_note(shared)))
+                    } else {
+                        g.child(div().flex().flex_wrap().gap_2().children([false,true].map(|copy| {
+                            button(("share-note",usize::from(copy)), if copy {tr("Copy to shared note")} else {tr("Add shared note")})
+                                .on_click(cx.listener(move |v,_,window,cx| {
+                                    if let Some(Dialog::HighlightNote{text,shared:slot @ None,..})=&mut v.dialog {
+                                        let value= if copy {text.read(cx).as_str().to_owned()} else {String::new()};
+                                        let input=field(value,cx);
+                                        window.focus(&input.focus_handle(cx),cx);
+                                        *slot=Some(input);
+                                        cx.notify();
+                                    }
+                                }))
+                        })))
+                    }),
+                Some(button("save-note",if shared.is_some(){tr("Save both notes")} else {tr("Save")}).on_click(cx.listener(|v,_,_,cx|v.save_note(cx)))),
             ),
             Dialog::RenameReference { title, .. } => (
                 tr("Rename reference").into(),
