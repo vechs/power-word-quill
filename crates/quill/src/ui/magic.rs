@@ -1,5 +1,6 @@
 use super::*;
 use gpui::{Pixels, Point};
+use quill_core::foundry::DieStyle;
 use std::collections::VecDeque;
 
 mod art;
@@ -117,7 +118,8 @@ pub(super) struct Magic {
     elapsed: f32,
     face: u8,
     foundry: bool,
-    queued_faces: VecDeque<u8>,
+    die_style: Option<DieStyle>,
+    queued_faces: VecDeque<(u8, Option<DieStyle>)>,
     stolen: bool,
     reduced: bool,
     ink: VecDeque<(Point<Pixels>, Instant)>,
@@ -140,6 +142,7 @@ impl Magic {
     fn clear(&mut self) {
         self.active = None;
         self.foundry = false;
+        self.die_style = None;
         self.queued_faces.clear();
         self.started = None;
         self.elapsed = 0.;
@@ -150,14 +153,14 @@ impl Magic {
     }
 
     // Playback of a received roll never rolls again or affects the local streak.
-    pub(super) fn foundry_roll(&mut self, face: u8) {
+    pub(super) fn foundry_roll(&mut self, face: u8, style: Option<DieStyle>) {
         if !(1..=20).contains(&face) {
             return;
         }
         if self.foundry {
             // Keep bursts short. All faces remain available in the transcript.
             if self.queued_faces.len() < 8 {
-                self.queued_faces.push_back(face);
+                self.queued_faces.push_back((face, style));
             }
             return;
         }
@@ -165,10 +168,11 @@ impl Magic {
         self.active = Some(Spell::Roll);
         self.foundry = true;
         self.stolen = false;
-        self.start_face(face);
+        self.start_face(face, style);
     }
 
-    fn start_face(&mut self, face: u8) {
+    fn start_face(&mut self, face: u8, style: Option<DieStyle>) {
+        self.die_style = style;
         self.face = face;
         self.elapsed = 0.;
         self.started = Some(Instant::now());
@@ -232,8 +236,8 @@ impl Magic {
             _ => f32::INFINITY,
         };
         if self.elapsed >= duration {
-            if let Some(next) = self.queued_faces.pop_front() {
-                self.start_face(next);
+            if let Some((next, style)) = self.queued_faces.pop_front() {
+                self.start_face(next, style);
             } else {
                 self.clear();
                 return;
@@ -474,19 +478,26 @@ mod tests {
     fn foundry_rolls_replay_the_kept_faces_independently_of_local_rolls() {
         let mut effect = Magic::default();
         for n in [0, 43] {
-            effect.foundry_roll(n);
+            effect.foundry_roll(n, None);
             assert_eq!(effect.active, None);
         }
-        effect.foundry_roll(13);
-        effect.foundry_roll(1);
-        effect.foundry_roll(20);
+        let style = Some(DieStyle {
+            body: 0x112233,
+            label: None,
+            edge: None,
+        });
+        effect.foundry_roll(13, style);
+        effect.foundry_roll(1, None);
+        effect.foundry_roll(20, style);
+        assert_eq!(effect.die_style, style);
         assert_eq!(effect.active, Some(Spell::Roll));
         assert_eq!(effect.face, 13);
-        assert_eq!(effect.queued_faces, [1, 20]);
+        assert_eq!(effect.queued_faces, [(1, None), (20, style)]);
         assert!(!effect.stolen);
         assert_eq!(effect.streak.ones, 0);
         effect.clear();
         assert!(effect.queued_faces.is_empty());
+        assert!(effect.die_style.is_none());
         assert!(!effect.foundry);
     }
 

@@ -41,12 +41,40 @@ fn project(turn: f32) -> [[f32; 3]; 12] {
     })
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::ui) struct Colours {
+    body: Rgba,
+    pub(in crate::ui) label: Rgba,
+    edge: Rgba,
+}
+
+impl Colours {
+    pub(in crate::ui) fn new(style: Option<DieStyle>, body: Rgba, label: Rgba) -> Self {
+        let Some(style) = style else {
+            return Self {
+                body,
+                label,
+                edge: rgb(0x160a27).alpha(0.7),
+            };
+        };
+        let body = rgb(style.body);
+        let label = style.label.map_or_else(
+            || vision::on_fill(body),
+            |ink| rgb(vision::readable(ink, style.body)),
+        );
+        let edge = style
+            .edge
+            .map_or_else(|| vision::on_fill(body).alpha(0.55), rgb);
+        Self { body, label, edge }
+    }
+}
+
 pub(in crate::ui) fn paint(
     w: &mut Window,
     center: Point<Pixels>,
     radius: f32,
     turn: f32,
-    color: Rgba,
+    colours: Colours,
 ) {
     let vertices = project(turn);
     let mut edges = PathBuilder::stroke(px(0.8));
@@ -73,17 +101,34 @@ pub(in crate::ui) fn paint(
         edges.close();
         if let Ok(path) = fill.build() {
             let shade = (0.74 - 0.31 * depth.abs()).max(0.);
-            w.paint_path(path, color.blend(rgb(0x180d31).alpha(shade)));
+            w.paint_path(path, colours.body.blend(rgb(0x180d31).alpha(shade)));
         }
     }
     if let Ok(path) = edges.build() {
-        w.paint_path(path, rgb(0x160a27).alpha(0.7));
+        w.paint_path(path, colours.edge);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn player_ink_respects_contrast_and_preserves_the_surface_and_edges() {
+        let style = DieStyle {
+            body: 0x222244,
+            label: Some(0xffcc88),
+            edge: Some(0x8888aa),
+        };
+        let render = |label| Colours::new(Some(DieStyle { label, ..style }), rgb(0), rgb(0));
+        let colours = render(style.label);
+        assert_eq!(vision::raw(colours.body), style.body);
+        assert_eq!(vision::raw(colours.label), 0xffcc88);
+        assert_eq!(vision::raw(colours.edge), 0x8888aa);
+        for label in [None, Some(style.body), Some(0)] {
+            assert!(palette::contrast(vision::raw(render(label).label), style.body) >= 4.5);
+        }
+    }
+
     #[test]
     fn all_twenty_faces_are_equilateral_during_the_tumble() {
         for rotation in [0., 0.12, 0.38, 1.] {

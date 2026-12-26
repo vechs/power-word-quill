@@ -145,17 +145,22 @@ class Desktop(test_server.Session):
             cwd=ROOT, env=dict(os.environ, CN_TEST_PORT=str(self.client.server.port),
                               CN_TEST_CERT=str(self.cert)))
         try:
-            self.assertTrue((await publisher.receive_json(timeout=120))["listening"])
+            subscription = await publisher.receive_json(timeout=120)
+            self.assertTrue(subscription["listening"])
+            event = dict(test_server.EVENT)
+            # This fixture can also run against a pre-colour companion checkout.
+            if subscription.get("dieStyle") == 1:
+                event.update(d20=11, dieStyle={"body": 0x335577, "label": 0xffffff})
             await publisher.send_json({"kind": "chat", "id": "filtered", "user": "Player", "text": "Excluded"})
             for _ in range(2):
-                await publisher.send_json(test_server.EVENT)
+                await publisher.send_json(event)
             # A lost publisher disconnects the desktop. A replacement should
             # receive a subscription automatically, with deduplication intact.
             await publisher.close()
             publisher = await self.connect(await self.ticket("player", "a", test_server.ONE))
             self.assertTrue((await publisher.receive_json(timeout=2))["ready"])
             self.assertTrue((await publisher.receive_json(timeout=8))["listening"])
-            await publisher.send_json(test_server.EVENT)
+            await publisher.send_json(event)
             await publisher.send_json({"kind": "round", "id": "round2", "user": "Encounter", "text": "Round 2"})
             self.assertEqual(await asyncio.wait_for(process.wait(), 12), 0)
         finally:

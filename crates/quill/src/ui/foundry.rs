@@ -1,7 +1,7 @@
 //! Campaign editor draft and explicit, recording-scoped Foundry connection.
 //! The shared backend owns credentials on disk, TLS and event validation.
 use super::*;
-use quill_core::foundry::{Event, request};
+use quill_core::foundry::{DieStyle, Event, request};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -468,8 +468,10 @@ impl Desktop {
             .filter_map(|event| live.foundry.line(id, event))
             .collect();
         for line in lines {
-            if let Some((face, _, _)) = line.foundry.as_ref().and_then(Event::roll) {
-                self.magic.foundry_roll(face);
+            if let Some(event) = &line.foundry
+                && let Some((face, _, _)) = event.roll()
+            {
+                self.magic.foundry_roll(face, event.die_style);
                 cx.notify();
             }
             self.handle_recording(
@@ -567,17 +569,18 @@ impl Desktop {
                         )
                     }),
             )
-            .child(event_body(&line.text, event.roll()))
+            .child(event_body(&line.text, event.roll(), event.die_style))
     }
 }
 
 /// The live and archived readers share the same result. Only incoming events animate.
-pub(super) fn event_body(text: &str, roll: Option<(u8, i64, i32)>) -> Div {
+pub(super) fn event_body(text: &str, roll: Option<(u8, i64, i32)>, style: Option<DieStyle>) -> Div {
     let Some((face, modifier, total)) = roll else {
         return div().whitespace_normal().child(text.to_owned());
     };
     let sign = if modifier < 0 { "−" } else { "+" };
     let tone = color(FOUNDRY);
+    let colours = magic::die::Colours::new(style, tone, color(BACKGROUND));
     let die = div()
         .relative()
         .flex_none()
@@ -586,7 +589,7 @@ pub(super) fn event_body(text: &str, roll: Option<(u8, i64, i32)>) -> Div {
             gpui::canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
-                    magic::die::paint(window, bounds.center(), 28., 0., tone);
+                    magic::die::paint(window, bounds.center(), 28., 0., colours);
                 },
             )
             .absolute()
@@ -602,7 +605,7 @@ pub(super) fn event_body(text: &str, roll: Option<(u8, i64, i32)>) -> Div {
                 .justify_center()
                 .text_size(px(if face < 10 { 15. } else { 12. }))
                 .line_height(px(16.))
-                .text_color(color(BACKGROUND))
+                .text_color(colours.label)
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(face.to_string()),
         );
@@ -641,7 +644,7 @@ mod tests {
 
     fn receipt(id: &str, received: f64) -> Value {
         json!({"id":id, "received":received, "kind":"hero_point", "user":"Taylor",
-            "token":"Marigold","text":"Reroll with Hero Point · 14 + 5 = 19", "total":19, "d20":14})
+            "token":"Marigold","text":"Reroll with Hero Point · 14 + 5 = 19", "total":19, "d20":14, "dieStyle":{"body":0x334455,"label":0xffffff}})
     }
 
     #[test]
@@ -766,6 +769,7 @@ mod tests {
         assert_eq!(row["foundry"]["kind"], "hero_point");
         assert_eq!(row["foundry"]["total"], 19);
         assert_eq!(row["foundry"]["d20"], 14);
+        assert_eq!(row["foundry"]["dieStyle"]["body"], 0x334455);
         assert_eq!(row["type"], "foundry");
         assert_eq!(row["start_ms"], 3500);
         assert_eq!(row["recording_offset_ms"], 3500);

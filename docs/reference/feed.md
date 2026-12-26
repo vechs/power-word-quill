@@ -35,6 +35,8 @@ Deferred mode publishes speech after capture using the original timestamps. Hybr
 
 A Foundry event uses the next sequence and one point in time. Encounter markers use `foundry.kind` values `encounter_start`, `round`, `turn` and `encounter_end`. The nested `token` is the visible tabletop character name. It is unrelated to authentication. Consumers can anchor a manual insert after a Foundry sequence. Corrections cannot change the event.
 
+When a public roll has one kept d20, `foundry.d20` is its face and `foundry.total` is the reported result. The optional `foundry.dieStyle` stores the die’s surface (`body`), optional digit (`label`) and optional `edge` as packed 24-bit RGB integers. See [event colours](../foundry/events.md).
+
 ```json
 {"seq":4,"type":"foundry","start_ms":23500,"recording_offset_ms":19500,"foundry":{"id":"msg17","kind":"hero_point","user":"Taylor","token":"Marigold","text":"Reroll with Hero Point · 17","total":17}}
 ```

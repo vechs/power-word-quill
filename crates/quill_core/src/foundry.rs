@@ -18,6 +18,29 @@ use std::{
 use tungstenite::{http::Uri, protocol::WebSocketConfig, Message};
 use uuid::Uuid;
 
+/// Optional RGB colours for one public die. Theme assets and raw settings
+/// never enter the event feed.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DieStyle {
+    /// Die surface as a packed 24-bit RGB value.
+    pub body: u32,
+    /// Optional number colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<u32>,
+    /// Optional edge colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<u32>,
+}
+
+impl DieStyle {
+    fn valid(self) -> bool {
+        self.body <= 0xffffff
+            && self.label.is_none_or(|c| c <= 0xffffff)
+            && self.edge.is_none_or(|c| c <= 0xffffff)
+    }
+}
+
 /// Public timeline event received from the Foundry relay.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +62,9 @@ pub struct Event {
     /// A single kept, public d20 face, independent of any modifiers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d20: Option<u8>,
+    /// Dice So Nice colours for this face when available.
+    #[serde(rename = "dieStyle", default, skip_serializing_if = "Option::is_none")]
+    pub die_style: Option<DieStyle>,
 }
 
 const GROUPS: &[&str] = &[
@@ -112,6 +138,9 @@ impl Event {
         };
         self.valid_kind()
             && (self.d20.is_none() || self.roll().is_some())
+            && self
+                .die_style
+                .is_none_or(|style| self.d20.is_some() && style.valid())
             && (1..=64).contains(&self.id.len())
             && self
                 .id
@@ -596,6 +625,27 @@ mod tests {
     }
 
     #[test]
+    fn die_style_is_bounded_and_only_valid_on_public_faces() -> StorageResult<()> {
+        let mut raw = json!({
+            "id":"style", "kind":"check", "user":"Taylor", "text":"Check · 19", "total":19,
+            "dieStyle": {"body":0, "edge":0xffffff}
+        });
+        let decode = |v: &Value| serde_json::from_value::<Event>(v.clone());
+        assert!(!decode(&raw)?.valid());
+        raw["d20"] = json!(13);
+        let event = decode(&raw)?;
+        assert!(event.valid());
+        assert_eq!(serde_json::to_value(event)?, raw);
+        raw["dieStyle"]["label"] = json!(0x1000000);
+        assert!(!decode(&raw)?.valid());
+        raw["dieStyle"] = json!({"body":1,"texture":"private"});
+        assert!(decode(&raw).is_err());
+        raw["dieStyle"] = json!({"body":"#123"});
+        assert!(decode(&raw).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn relay_errors_are_distinct_from_proxy_errors_and_respect_retry_after() {
         let response = |code: u16, relay: bool| {
             let mut builder = tungstenite::http::Response::builder()
@@ -709,6 +759,12 @@ mod tests {
         assert_eq!(rows[1]["kind"], "round");
         assert_eq!(rows[0]["kind"], "hero_point");
         assert_eq!(rows[0]["total"], 15);
+        if rows[0].get("d20").is_some() {
+            assert_eq!(
+                rows[0]["dieStyle"],
+                json!({"body":0x335577, "label":0xffffff})
+            );
+        }
         assert!(rows[0]["received"].is_f64());
         Ok(())
     }

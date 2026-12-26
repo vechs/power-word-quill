@@ -198,12 +198,18 @@ impl Magic {
                 } else {
                     color(ACCENT)
                 };
+                let label = if critical || failed {
+                    rgb(0x241328)
+                } else {
+                    color(BACKGROUND)
+                };
+                let colours = die::Colours::new(self.die_style, tone, label);
                 let center = offset(x, y - 3. * scale);
                 let mut mark = base().child(
                     canvas(
                         |_, _, _| (),
                         move |b, _, w, _| {
-                            die::paint(w, b.center() + center, 30. * scale, turn, tone);
+                            die::paint(w, b.center() + center, 30. * scale, turn, colours);
                         },
                     )
                     .absolute()
@@ -222,11 +228,7 @@ impl Magic {
                             .text_size(px(if face < 10 { 16. } else { 13. }))
                             .line_height(px(17.))
                             .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(if critical || failed {
-                                rgb(0x241328)
-                            } else {
-                                color(BACKGROUND)
-                            })
+                            .text_color(colours.label)
                             .child(face.to_string()),
                     );
                 }

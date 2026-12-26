@@ -66,6 +66,8 @@ pub(super) fn handshake(
     if version == "1" {
         req.headers_mut()
             .insert("x-pwq-rolls", HeaderValue::from_static("1"));
+        req.headers_mut()
+            .insert("x-pwq-die-style", HeaderValue::from_static("1"));
     } else if version == "2" {
         req.headers_mut()
             .insert("x-pwq-library", HeaderValue::from_static("sync1"));
@@ -131,6 +133,12 @@ mod tests {
         let uri = endpoint("https://relay.invalid", &token, "v2/library").expect("valid endpoint");
         let live = handshake(uri.clone(), &token, "2", false).expect("live headers");
         assert_eq!(live.headers()["x-pwq-documents"], "1");
+        assert!(!live.headers().contains_key("x-pwq-die-style"));
+        let events =
+            endpoint("https://relay.invalid", &token, "v1/events").expect("event endpoint");
+        let event_req = handshake(events, &token, "1", false).expect("event headers");
+        assert_eq!(event_req.headers()["x-pwq-rolls"], "1");
+        assert_eq!(event_req.headers()["x-pwq-die-style"], "1");
         let req = handshake(uri, &token, "2", true).expect("valid headers");
         assert!(req.headers()[AUTHORIZATION].is_sensitive());
         assert_eq!(req.headers()["x-pwq-offline"], "1");

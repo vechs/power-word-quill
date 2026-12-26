@@ -10,6 +10,7 @@ struct Event {
     text: String,
     kind: String,
     roll: Option<(u8, i64, i32)>,
+    die_style: Option<quill_core::foundry::DieStyle>,
 }
 
 impl Event {
@@ -21,6 +22,7 @@ impl Event {
             time: line.time,
             text: line.text.clone(),
             roll: event.roll(),
+            die_style: event.die_style,
             kind: event.kind.replace('_', " "),
             who: event.token.as_ref().map_or_else(
                 || event.user.clone(),
@@ -226,7 +228,11 @@ impl Desktop {
                             .my_4()
                             .p_4()
                             .whitespace_normal()
-                            .child(foundry::event_body(&event.text, event.roll)),
+                            .child(foundry::event_body(
+                                &event.text,
+                                event.roll,
+                                event.die_style,
+                            )),
                     )
                     .child(
                         action_button("world-event-citation", "jump.svg", tr("Open in transcript"))
