@@ -180,6 +180,8 @@ To queue overnight work, set **Start no earlier than** in your browser's local t
 
 ### Track, cancel or retry
 
+An unrelated queue update leaves your open review, playback and keyboard focus in place. PWQ refreshes affected cards if the recording changes or a comparison becomes unavailable. A session revision or access change can close the review.
+
 **Jobs** shows your earlier tasks for this session that are running or ready to start. Other workers can pick them up concurrently. If you have completed comparable work, PWQ estimates processing time from your last eight successful runs on the same recording, task, model setting, hardware preference and range length. This excludes time waiting for a worker. Your first run has no estimate.
 
 During processing the worker reports downloading, preparing audio or transcribing. Language model jobs show generating. **Cancel** retires the lease immediately. Work may continue briefly and cancellation cannot recall data already sent. **Retry now** queues a failed or cancelled speech job immediately with the same settings, even if originally scheduled for later. A changed recording, changed transcript or loss of edit access blocks the retry. Submit a new job after reviewing the new inputs. For language jobs, enter a fresh prompt. **Remove** deletes a finished job and its result.

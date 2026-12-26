@@ -294,8 +294,9 @@ async function refresh(){
     catalog=next
     const old=selected
     selected=catalog.sessions.find(s=>s.id===old?.id)||catalog.sessions[0]
-    const changedAccess=!!old && (old.id!==selected?.id || old.access?.revision!==selected.access?.revision)
-    if(changedAccess && tab!=='Settings'){
+    const changedAccess=!!old && (old.id!==selected?.id ||
+        ['revision','audio','transcript','copy','edit'].some(key=>old.access?.[key]!==selected?.access?.[key]))
+    if((changedAccess || (tab==='Jobs' && oldRole!==effectiveRole())) && tab!=='Settings'){
         generation++
         $('popup').close()
         $('view').replaceChildren()
@@ -316,7 +317,12 @@ async function refresh(){
         generation++
         stopAudio()
         $('view').replaceChildren(el('h1','Your library is ready'),el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
-    } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Jobs')await draw()
+    } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials')await draw()
+    else if(tab==='Jobs'){
+        const page=$('view').firstElementChild
+        if(page?.refreshJobs)await page.refreshJobs()
+        else await draw()
+    }
 }
 function renderSessions(){
     const nav=$('sessions')
@@ -1224,14 +1230,75 @@ function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled
 }
 async function jobs(page,path,version,access){
     if(!Number.isSafeInteger(version)||version<1)throw Error(tr('Job changed. Reload the session.'))
+    // Preserve the selected page, comparison and playback when other
+    // changes arrive. Never reuse a card with stale recording permissions.
+    const epoch=generation
+    const records=new Map()
+    const list=el('div')
+    const active=()=>epoch===generation && page.isConnected && tab==='Jobs'
+    let round=0, available=[]
+    function remove({card}){
+        if(playing && card.contains(playing))stopAudio()
+        card.remove()
+    }
+    const update=async(initial=false)=>{
+        if(!initial&&!active())return
+        const ticket=++round
+        const current=()=>ticket===round && (initial||active())
+        let tracks,history
+        try{
+            [tracks,history]=await Promise.all([
+                access?.audio===false ? [] : request(path+'/audio'),
+                request(path+'/jobs?summary=true')
+            ])
+        }catch(error){
+            if(!current())return
+            if([401,403,404].includes(error.status)){
+                available=[]
+                records.forEach(remove)
+                records.clear()
+            }
+            throw error
+        }
+        if(!current())return
+        available=tracks
+        const entries=history.map(job=>{
+            const matches=job.has_speech ? history.filter(other=>comparableSpeech(job,other)).map(j=>j.id) : []
+            const upload=tracks.find(t=>t.track===job.track)?.upload_id
+            return {job,key:JSON.stringify([job,matches,upload])}
+        })
+        const keys=new Map(entries.map(({job,key})=>[job.id,key]))
+        for(const [id,record] of records){
+            if(record.key!==keys.get(id)){
+                remove(record)
+                records.delete(id)
+            }
+        }
+        // New and retried jobs move to the front. Insert only the changed
+        // nodes so the browser never detaches a retained audio element.
+        for(const [index,{job,key}] of entries.entries()){
+            let record=records.get(job.id)
+            if(!record){
+                const card=jobCard(path,version,job,history,update)
+                record={key,card}
+                records.set(job.id,record)
+            }
+            const before=list.children[index]
+            if(record.card!==before)list.insertBefore(record.card,before??null)
+        }
+    }
+    page.refreshJobs=()=>update()
     if(editor()){
-        const tracks=access?.audio===false ? [] : await request(path+'/audio')
         page.append(button('Submit a job',()=>{
+            const tracks=available
             const add=modal('Send to a registered worker','Submit',async()=>{
                 const body=jobSpec(kind.value,version,tracks[track.selectedIndex],prompt.value,
                     model.value,compute.value,start.value,end.value,scheduled.value)
+                if(!active())throw Error(tr('Job changed. Reload the session.'))
                 await request(path+'/jobs','POST',body)
-                await draw()
+                // A failed refresh after a successful submission must not
+                // leave a live form that can enqueue the same request again.
+                update().catch(error=>notice(error.message))
             })
             const kind=add('Task',tracks.length?'whisper':'llm','select',tracks.length?['whisper','rewhisper','llm']:['llm'])
             const track=add(tr('Recording'),tracks[0]?.track,'select',tracks.map(t=>t.track))
@@ -1258,37 +1325,38 @@ async function jobs(page,path,version,access){
         },'primary'))
     }
     page.append(el('p','Only you can see your results. Review them before editing the transcript.','muted'))
-    const history=await request(path+'/jobs?summary=true')
-    for(const job of history){
-        const card=el('article')
-        card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
-        const plan=[job.model,job.compute?.toUpperCase()]
-        if(job.start_ms!=null)plan.push(job.start_ms/1000+'–'+job.end_ms/1000+' s')
-        if(job.not_before_ms)plan.push('Scheduled for '+new Date(job.not_before_ms).toLocaleString())
-        if(job.status==='queued' && job.earlier>0)plan.push('Your earlier jobs in this session: '+job.earlier)
-        if(job.phase)plan.push(job.phase+' · attempt '+job.attempts)
-        if(job.started_ms && job.status==='running')plan.push('Started '+new Date(job.started_ms).toLocaleTimeString())
-        if(job.estimate_seconds)plan.push('Estimated processing time '+speechTime(job.estimate_seconds*1000))
-        if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
-        if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
-        if(job.status==='completed')fullResult(card,path,job)
-        if(job.has_speech)timedReview(card,path,job,history)
-        const running=['queued','running'].includes(job.status)
-        const control=action=>async()=>{
-            const messages={cancel:'Cancel this job? The worker may have received its input already.',
-                retry:'Queue this job now with its original recording and settings?',
-                remove:'Remove this job and its result?'}
-            if(!confirm(messages[action]))return
-            const url=path+'/jobs/'+job.id
-            if(action==='remove')await request(url,'DELETE')
-            else await request(url+'/'+action,'POST')
-            await draw()
-        }
-        if(editor() && job.version===version && job.upload_id && ['cancelled','failed'].includes(job.status))
-            card.append(button('Retry now',control('retry')))
-        card.append(running?button(tr('Cancel'),control('cancel')):button(tr('Remove'),control('remove')))
-        page.append(card)
+    page.append(list)
+    await update(true)
+}
+function jobCard(path,version,job,history,update){
+    const card=el('article')
+    card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
+    const plan=[job.model,job.compute?.toUpperCase()]
+    if(job.start_ms!=null)plan.push(job.start_ms/1000+'–'+job.end_ms/1000+' s')
+    if(job.not_before_ms)plan.push('Scheduled for '+new Date(job.not_before_ms).toLocaleString())
+    if(job.status==='queued' && job.earlier>0)plan.push('Your earlier jobs in this session: '+job.earlier)
+    if(job.phase)plan.push(job.phase+' · attempt '+job.attempts)
+    if(job.started_ms && job.status==='running')plan.push('Started '+new Date(job.started_ms).toLocaleTimeString())
+    if(job.estimate_seconds)plan.push('Estimated processing time '+speechTime(job.estimate_seconds*1000))
+    if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
+    if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
+    if(job.status==='completed')fullResult(card,path,job)
+    if(job.has_speech)timedReview(card,path,job,history)
+    const running=['queued','running'].includes(job.status)
+    const control=action=>async()=>{
+        const messages={cancel:'Cancel this job? The worker may have received its input already.',
+            retry:'Queue this job now with its original recording and settings?',
+            remove:'Remove this job and its result?'}
+        if(!confirm(messages[action]))return
+        const url=path+'/jobs/'+job.id
+        if(action==='remove')await request(url,'DELETE')
+        else await request(url+'/'+action,'POST')
+        await update()
     }
+    if(editor() && job.version===version && job.upload_id && ['cancelled','failed'].includes(job.status))
+        card.append(button('Retry now',control('retry')))
+    card.append(running?button(tr('Cancel'),control('cancel')):button(tr('Remove'),control('remove')))
+    return card
 }
 async function leaveCampaign(cid,name){
     const space=workspace, path=root(), epoch=accountNumber

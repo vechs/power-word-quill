@@ -9,6 +9,7 @@ function node(tag) {
     return {
         tag, isConnected:true,children:[],attributes:{},classList:{toggle(){}},
         append(...items){this.children.push(...items)},
+        insertBefore(item,before){this.children.splice(before ? this.children.indexOf(before) : this.children.length,0,item)},
         replaceChildren(...items){this.children=items},
         setAttribute(name,value){this.attributes[name]=value},
         play(){this.plays=(this.plays??0)+1},
@@ -210,7 +211,7 @@ test('jobs for editors without audio access fetch only their own summary until a
     const page=node('div')
     await jobs(page,'/session',3,{audio:false})
     assert.deepEqual(calls,['/session/jobs?summary=true'])
-    const details=page.children.at(-1).children.find(n=>n.tag==='details')
+    const details=page.children.at(-1).children[0].children.find(n=>n.tag==='details')
     const body=details.children[1]
     details.open=true
     await details.ontoggle()
