@@ -96,7 +96,7 @@ pub(super) struct Waveform {
     editing: bool,
     peaks: Arc<Peaks>,
     preview: Option<Arc<Peaks>>,
-    cancel: Arc<AtomicBool>,
+    pub(super) cancel: Arc<AtomicBool>,
     segments: Rc<Vec<Segment>>,
     latest_end: Vec<f64>,
     // Keep a single clip in memory and at most one lookup in flight when

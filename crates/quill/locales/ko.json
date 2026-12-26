@@ -1607,5 +1607,11 @@
   "Remove this entry, its comments and reactions permanently?": "이 항목과 댓글, 반응을 영구 삭제할까요?",
   "Preview as": "미리 볼 사용자",
   "Links without verified reader access are omitted.": "독자의 접근 권한을 확인할 수 없는 링크는 표시되지 않습니다.",
-  "Readers may keep copies even after you hide or withdraw content.": "콘텐츠를 숨기거나 회수한 뒤에도 독자가 사본을 보관할 수 있습니다."
+  "Readers may keep copies even after you hide or withdraw content.": "콘텐츠를 숨기거나 회수한 뒤에도 독자가 사본을 보관할 수 있습니다.",
+  "Speaker track (.wav)": "화자 트랙 (.wav)",
+  "All tracks": "모든 트랙",
+  "Solo · {}": "단독 재생 · {}",
+  "Listen to · {}": "듣기 · {}",
+  "The speaker track changed. Select the recording again.": "화자 트랙이 변경되었습니다. 녹음을 다시 선택하세요.",
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "이 WAV에는 휴지통의 대화와 함께 녹음된 다른 목소리를 포함해 트랙 전체가 저장됩니다. 재생 음소거 및 구간 선택은 적용되지 않습니다."
 }

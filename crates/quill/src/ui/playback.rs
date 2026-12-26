@@ -91,6 +91,7 @@ impl Desktop {
         }
         self.playback = Some(Playback {
             wave: Default::default(),
+            speakers: Default::default(),
             separated: separated.is_some(),
             session,
             path,
@@ -98,6 +99,7 @@ impl Desktop {
             position: 0.,
             started: None,
         });
+        self.load_speakers(cx);
         self.load_peaks(cx);
     }
 
@@ -293,6 +295,7 @@ impl Desktop {
                 self.settings.output_device.as_deref(),
                 Arc::clone(&self.mixer),
                 self.playback_speed,
+                playback.speakers.selected.as_deref(),
             );
             self.player = self.result(result, cx);
             if self.player.is_some()
@@ -635,7 +638,26 @@ impl Desktop {
                             .flex()
                             .flex_wrap()
                             .gap_x_4()
-                            .child(self.gain_control(0, enabled, cx))
+                            .items_center()
+                            .when_some(playback.speakers.label(), |row, title| {
+                                row.child(
+                                    self.picker(
+                                        Menu::Listen,
+                                        picker_button("playback-track", title.clone())
+                                            .aria_label(i18n::tr_format!(
+                                                "Listen to · {}",
+                                                [],
+                                                title
+                                            ))
+                                            .tab_stop(enabled)
+                                            .max_w(px(180.)),
+                                        cx,
+                                    ),
+                                )
+                            })
+                            .when(playback.speakers.selected.is_none(), |row| {
+                                row.child(self.gain_control(0, enabled, cx))
+                            })
                             .child(self.gain_control(1, enabled, cx)),
                     )
                 })
@@ -716,6 +738,7 @@ mod tests {
         let start = Instant::now();
         let mut playback = Playback {
             wave: Default::default(),
+            speakers: Default::default(),
             separated: true,
             session: Uuid::nil(),
             path: PathBuf::default(),

@@ -365,7 +365,7 @@ impl Preview {
 }
 
 impl Desktop {
-    fn copy_ready(&self) -> bool {
+    pub(super) fn copy_ready(&self) -> bool {
         self.live.is_none() && self.feeds_idle() && !self.merging && !self.importing_zip
     }
     fn copy_matches(&self, scope: &Scope) -> bool {

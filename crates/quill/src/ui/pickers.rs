@@ -1284,6 +1284,8 @@ impl Desktop {
                     choices.push(Choice::submenu("Local network", &Menu::ExportLan));
                 }
             }
+            Menu::Listen => choices.extend(self.listen_choices()),
+            Menu::ExportSpeakerTrack => choices.extend(self.speaker_file_choices()),
             Menu::ExportAudio => {
                 choices.push(Choice::export(tr("Full recording"), Format::Recording));
                 choices.push(Choice::export(tr("Selected clips"), Format::Clips));
@@ -1293,6 +1295,12 @@ impl Desktop {
                         app.preview_mute(cx);
                     },
                 ));
+                if self.exportable_speakers().is_some() {
+                    choices.push(Choice::submenu(
+                        "Speaker track (.wav)",
+                        &Menu::ExportSpeakerTrack,
+                    ));
+                }
                 for (index, (id, title)) in self.chapters.audio_chapters(self.session).enumerate() {
                     let mut chapter =
                         Choice::export(format!("{} · {title}", tr("Chapter")), Format::Chapter(id));

@@ -1607,5 +1607,11 @@
   "Remove this entry, its comments and reactions permanently?": "Supprimer définitivement cette entrée, ses commentaires et ses réactions ?",
   "Preview as": "Aperçu en tant que",
   "Links without verified reader access are omitted.": "Les liens dont l’accès en lecture n’est pas vérifié sont masqués.",
-  "Readers may keep copies even after you hide or withdraw content.": "Les lecteurs peuvent conserver des copies même après le masquage ou le retrait du contenu."
+  "Readers may keep copies even after you hide or withdraw content.": "Les lecteurs peuvent conserver des copies même après le masquage ou le retrait du contenu.",
+  "Speaker track (.wav)": "Piste individuelle (.wav)",
+  "All tracks": "Toutes les pistes",
+  "Solo · {}": "Solo · {}",
+  "Listen to · {}": "Écouter · {}",
+  "The speaker track changed. Select the recording again.": "La piste individuelle a changé. Sélectionnez à nouveau l’enregistrement.",
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "Ce fichier WAV contient la piste entière, y compris les répliques dans la corbeille et les autres voix captées. Les sourdines et la sélection de plage ne s’appliquent pas."
 }

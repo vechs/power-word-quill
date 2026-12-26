@@ -261,6 +261,7 @@ impl Desktop {
                         output.as_deref(),
                         Default::default(),
                         Default::default(),
+                        None,
                     )
                     .map(|p| (p, dir))
                     .map_err(|e| e.to_string())

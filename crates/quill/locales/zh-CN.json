@@ -1607,5 +1607,11 @@
   "Remove this entry, its comments and reactions permanently?": "要永久删除此条目及其评论和回应吗？",
   "Preview as": "预览身份",
   "Links without verified reader access are omitted.": "已省略无法确认读者访问权限的链接。",
-  "Readers may keep copies even after you hide or withdraw content.": "即使隐藏或撤回内容，读者仍可能保留副本。"
+  "Readers may keep copies even after you hide or withdraw content.": "即使隐藏或撤回内容，读者仍可能保留副本。",
+  "Speaker track (.wav)": "发言人音轨 (.wav)",
+  "All tracks": "全部音轨",
+  "Solo · {}": "单独播放 · {}",
+  "Listen to · {}": "收听 · {}",
+  "The speaker track changed. Select the recording again.": "发言人音轨已更改。请重新选择录音。",
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "此 WAV 文件包含整条音轨，包括回收站中的对话以及录到的其他声音。播放静音和范围选择不适用。"
 }

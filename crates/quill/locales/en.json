@@ -1607,5 +1607,11 @@
   "Remove this entry, its comments and reactions permanently?": "Remove this entry, its comments and reactions permanently?",
   "Preview as": "Preview as",
   "Links without verified reader access are omitted.": "Links without verified reader access are omitted.",
-  "Readers may keep copies even after you hide or withdraw content.": "Readers may keep copies even after you hide or withdraw content."
+  "Readers may keep copies even after you hide or withdraw content.": "Readers may keep copies even after you hide or withdraw content.",
+  "Speaker track (.wav)": "Speaker track (.wav)",
+  "All tracks": "All tracks",
+  "Solo · {}": "Solo · {}",
+  "Listen to · {}": "Listen to · {}",
+  "The speaker track changed. Select the recording again.": "The speaker track changed. Select the recording again.",
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply."
 }

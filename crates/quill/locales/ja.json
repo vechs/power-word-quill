@@ -1607,5 +1607,11 @@
   "Remove this entry, its comments and reactions permanently?": "この項目とコメント、リアクションを完全に削除しますか？",
   "Preview as": "プレビューするユーザー",
   "Links without verified reader access are omitted.": "読者のアクセス権を確認できないリンクは省略されます。",
-  "Readers may keep copies even after you hide or withdraw content.": "非表示や公開停止の後も読者がコピーを持っている場合があります。"
+  "Readers may keep copies even after you hide or withdraw content.": "非表示や公開停止の後も読者がコピーを持っている場合があります。",
+  "Speaker track (.wav)": "話者トラック (.wav)",
+  "All tracks": "全トラック",
+  "Solo · {}": "ソロ · {}",
+  "Listen to · {}": "再生対象 · {}",
+  "The speaker track changed. Select the recording again.": "話者トラックが変更されました。録音を選び直してください。",
+  "This WAV includes the entire track, including binned dialogue and any other voices it captured. Playback mutes and range selections do not apply.": "この WAV にはゴミ箱内の台詞や録音された他の声を含むトラック全体が入ります。再生時のミュートや範囲選択は適用されません。"
 }

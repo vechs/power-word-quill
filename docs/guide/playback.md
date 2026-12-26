@@ -21,7 +21,9 @@ The first time you open a recording, Power Word Quill scans its audio and saves 
 
 New Discord sessions save two synchronized lossless WAV tracks, **Mic** and **Discord**. Microphone-only sessions save just **Mic**. The Discord track includes everyone on the call. Playback combines the tracks in memory. Adjust or mute each source independently in the main player or Review Queue. Click a source name to mute it or drag its slider. With a slider focused, arrows adjust volume by five percentage points and Home/End set the minimum or maximum. Rewhisper can isolate a source and check both sources for missed dialogue.
 
-The recorder also accepts independent speaker streams. These add a private audio file per speaker and contribute to the Discord track for playback. Rewhisper can use a unique matching speaker track for a line. Standard Discord screen sharing still supplies one remote audio stream. There is currently no multitrack import control.
+For [imported speaker tracks](library.md#import-an-existing-recording), open **All tracks** next to the gain controls in the main player or Review Queue. Choose a speaker to listen to just that input. **Discord** controls its volume and mute. Switching tracks preserves playback time and speed. Choose **All tracks** again to hear the full mix. The waveform continues to show the shared recording. Two inputs with the same name in a merge have separate numbers.
+
+The selector affects listening only. Rewhisper automatically uses a unique, available speaker track for that line and checks the mix for gaps. [Export one speaker WAV](library.md#export-audio) separately if needed. Standard Discord screen sharing still supplies one remote audio stream.
 
 **All Sessions** initially loads the latest finished recording. Older recordings play without conversion. **Mixed recording** indicates an older mix or a merge that includes mixed-only audio.
 

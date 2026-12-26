@@ -36,6 +36,7 @@ mod selection;
 mod server;
 mod shell;
 mod sound_check;
+mod speaker_tracks;
 mod world;
 use shell::Workspace;
 mod settings;
@@ -132,6 +133,8 @@ enum Menu {
     ExportFile,
     ExportSubtitle,
     ExportAudio,
+    ExportSpeakerTrack,
+    Listen,
     Provider,
     AssistantModel,
     BatchSpeaker,
@@ -180,6 +183,7 @@ enum Dialog {
         versions: Vec<quill_core::revisions::Version>,
     },
     EmptyBin(bin::Confirmation),
+    SpeakerCopy(Arc<speaker_tracks::Copy>),
     BinSession {
         campaign: Uuid,
         session: Uuid,
@@ -276,6 +280,7 @@ struct ActiveRecording {
 struct Playback {
     wave: waveform::Waveform,
     separated: bool,
+    speakers: speaker_tracks::Tracks,
     session: Uuid,
     path: PathBuf,
     duration: f64,
@@ -4584,6 +4589,7 @@ impl Desktop {
             Dialog::ShareCopy(preview) => preview.dialog(cx),
             Dialog::MutedCopy(preview) => preview.dialog(cx),
             Dialog::InspectRecording(_) => (tr("Import recording").into(), div().child(tr("Loading…")), None),
+            Dialog::SpeakerCopy(copy) => copy.dialog(cx),
             Dialog::ImportRecording(draft) => self.recording_import_dialog(draft, cx),
             Dialog::About(about) => (tr("About").into(), about.form(cx), None),
             Dialog::Obsidian(popup) => self.obsidian_dialog(popup, cx),

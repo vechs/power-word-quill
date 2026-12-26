@@ -2,6 +2,7 @@ mod backlog;
 pub(crate) mod import;
 pub(crate) mod sound_check;
 mod space;
+pub(crate) mod speakers;
 use crate::store::{self, Library, Line, Settings};
 use quill_core::{
     StorageResult,
@@ -309,6 +310,7 @@ fn render_tracks(
     mut bytes: u64,
     mixer: &Mixer,
     speed: Speed,
+    isolated: bool,
     mut output: impl io::Write,
 ) -> io::Result<()> {
     let mut mic = [0u8; 640];
@@ -332,7 +334,11 @@ fn render_tracks(
             thread::sleep(delay);
         }
         let size = bytes.min(mic.len() as u64) as usize;
-        tracks[0].read_exact(&mut mic[..size])?;
+        if isolated {
+            mic[..size].fill(0);
+        } else {
+            tracks[0].read_exact(&mut mic[..size])?;
+        }
         tracks[1].read_exact(&mut remote[..size])?;
         let levels = *mixer.lock().unwrap_or_else(|e| e.into_inner());
         let [local, discord] = [0, 1].map(|i| {
@@ -422,12 +428,14 @@ pub fn play(
     target: Option<&str>,
     mixer: Mixer,
     speed: Speed,
+    speaker: Option<&speakers::Track>,
 ) -> StorageResult<Player> {
     play_into(
         file,
         offset,
         mixer,
         speed,
+        speaker,
         &mut playback_command(target),
         Stdio::inherit(),
     )
@@ -462,6 +470,7 @@ fn play_into(
     offset: f64,
     mixer: Mixer,
     speed: Speed,
+    speaker: Option<&speakers::Track>,
     player: &mut Command,
     decoder_stderr: Stdio,
 ) -> StorageResult<Player> {
@@ -469,6 +478,16 @@ fn play_into(
         Err(error) if quill_core::recording::is_microphone(file) => return Err(error.into()),
         result => result.ok().flatten(),
     };
+    // Never play the entire call if an explicitly chosen speaker disappears.
+    let isolated = speaker.is_some();
+    if let Some(track) = speaker {
+        let (tracks, bytes) = split.as_mut().ok_or_else(|| {
+            io::Error::other(crate::i18n::tr(
+                "The speaker track changed. Select the recording again.",
+            ))
+        })?;
+        tracks[1] = track.pcm(file, *bytes)?;
+    }
     if let Some((tracks, bytes)) = &mut split {
         use std::io::{Seek, SeekFrom};
         let start = ((offset * RATE).round() as u64).min(*bytes / 2) * 2;
@@ -532,7 +551,7 @@ fn play_into(
             .stdin
             .take()
             .expect("mixer sink was piped");
-        thread::spawn(move || render_tracks(&mut tracks, bytes, &mixer, speed, sink))
+        thread::spawn(move || render_tracks(&mut tracks, bytes, &mixer, speed, isolated, sink))
     });
     Ok(Player {
         output,
@@ -2182,7 +2201,14 @@ mod tests {
             let mixer = Arc::new(Mutex::new(Levels { gain, muted }));
             let (mut files, bytes) =
                 quill_core::recording::open_tracks(&path)?.expect("both audio tracks");
-            render_tracks(&mut files, bytes, &mixer, Speed::default(), &mut output)?;
+            render_tracks(
+                &mut files,
+                bytes,
+                &mixer,
+                Speed::default(),
+                false,
+                &mut output,
+            )?;
             assert_eq!(output.len(), 3202);
             assert!(
                 output
@@ -2209,6 +2235,7 @@ mod tests {
             offset,
             mixer,
             speed,
+            None,
             Command::new("cat").stdout(Stdio::piped()),
             Stdio::inherit(),
         )?;
@@ -2305,6 +2332,7 @@ mod tests {
             0.,
             Mixer::default(),
             Speed::default(),
+            None,
             Command::new("cat").stdout(Stdio::null()),
             Stdio::null(),
         )?;
