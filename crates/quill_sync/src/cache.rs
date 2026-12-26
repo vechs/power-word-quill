@@ -97,3 +97,59 @@ impl Cache {
         atomic(&self.dir.join(name), &bytes)
     }
 }
+
+/// Encrypted device-only journal files, isolated from transcript cache eviction.
+#[cfg(feature = "server-client")]
+pub struct JournalStore(Cache);
+
+#[cfg(feature = "server-client")]
+impl std::fmt::Debug for JournalStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JournalStore").finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "server-client")]
+impl JournalStore {
+    /// Open a store with the platform-protected device key.
+    /// # Errors
+    /// Fails when the private directory or key is unavailable.
+    pub fn open(directory: &Path, key: &[u8; 32]) -> io::Result<Self> {
+        let master = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key);
+        let journal = ring::hmac::sign(&master, b"pwq-reader-v1/journal");
+        Ok(Self(Cache::new(
+            &directory.join("journals"),
+            journal.as_ref().try_into().map_err(|_| invalid())?,
+        )?))
+    }
+
+    /// Read only the requested account and campaign.
+    /// # Errors
+    /// Returns an error on authentication, format or storage failure.
+    pub fn load<T: serde::de::DeserializeOwned>(&self, scope: &str) -> io::Result<Option<T>> {
+        self.0.read(&digest(scope.as_bytes()))
+    }
+
+    /// Atomically replace one private journal.
+    /// # Errors
+    /// Returns an error if the new data cannot be encoded or persisted.
+    pub fn save(&self, scope: &str, data: &impl Serialize) -> io::Result<()> {
+        self.0.write(&digest(scope.as_bytes()), data)
+    }
+}
+
+#[cfg(all(test, feature = "server-client"))]
+#[test]
+fn private_books_are_isolated_and_authenticated() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let book = JournalStore::open(dir.path(), &[1; 32])?;
+    book.save("room/one", &"lantern")?;
+    assert_eq!(book.load::<String>("room/two")?, None);
+    assert_eq!(book.load::<String>("room/one")?.as_deref(), Some("lantern"));
+    assert!(
+        JournalStore::open(dir.path(), &[2; 32])?
+            .load::<String>("room/one")
+            .is_err()
+    );
+    Ok(())
+}

@@ -1,0 +1,229 @@
+//! Exercise the public client through the same worker and HTTPS requests as Android.
+use super::*;
+use serde_json::{Value, json};
+use std::io::Read;
+
+const W: &str = "00000000-0000-4000-8000-000000000001";
+const C: &str = "00000000-0000-4000-8000-000000000002";
+const USER: &str = "00000000-0000-4000-8000-000000000003";
+const DOC: &str = "00000000-0000-4000-8000-000000000004";
+const PARENT: &str = "00000000-0000-4000-8000-000000000005";
+
+#[test]
+fn account_scope_ignores_token_rotation_but_separates_accounts_origins_and_workspaces() {
+    let mut account = Account {
+        origin: "https://demo.invalid".into(),
+        token: "token-1".into(),
+        workspace: Workspace {
+            id: W.into(),
+            name: "Example".into(),
+            role: "player".into(),
+            user_id: USER.into(),
+        },
+    };
+    let expected = account.scope();
+    assert!(!expected.is_empty());
+    account.token = "token-2".into();
+    assert_eq!(account.scope(), expected);
+    account.workspace.user_id = PARENT.into();
+    assert_ne!(account.scope(), expected);
+    account.workspace.user_id = USER.into();
+    account.workspace.id = C.into();
+    assert_ne!(account.scope(), expected);
+    account.workspace.id = W.into();
+    account.origin = "https://other.invalid".into();
+    assert_ne!(account.scope(), expected);
+}
+
+#[test]
+fn publication_is_a_reviewed_text_snapshot_with_checked_role_and_audience() {
+    let mut shared = SharedMaterials {
+        role: "player".into(),
+        writable: true,
+        members: serde_json::from_value(json!([{"user_id":USER,"name":"Example","role":"player"}]))
+            .expect("member"),
+        ..Default::default()
+    };
+    let mut item = SharedMaterial {
+        title: "Beacon".into(),
+        text: "Dark".into(),
+        kind: "knowledge".into(),
+        status: "theory".into(),
+        category: "Location".into(),
+        author: USER.into(),
+        id: DOC.into(),
+        version: 3,
+        session: Some(W.into()),
+        line: Some(C.into()),
+        visibility: "selected".into(),
+        recipients: vec![USER.into()],
+        ..Default::default()
+    };
+    assert_eq!(
+        shared.publication(&item).expect("payload"),
+        json!({"base":0,"title":"Beacon","text":"Dark","kind":"knowledge","status":"theory","category":"Location","visibility":"selected","recipients":[USER]})
+    );
+    item.recipients.clear();
+    assert!(shared.publication(&item).is_err());
+    item.recipients.push(PARENT.into());
+    assert!(shared.publication(&item).is_err());
+    item.recipients.clear();
+    item.visibility = "gm".into();
+    assert!(shared.publication(&item).is_err());
+    item.visibility = "campaign".into();
+    item.status = "confirmed".into();
+    assert!(shared.publication(&item).is_err());
+    shared.role = "editor".into();
+    assert!(shared.publication(&item).is_ok());
+    shared.writable = false;
+    assert!(shared.publication(&item).is_err());
+}
+
+#[test]
+fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
+    let dir = tempfile::tempdir().expect("private directory");
+    let mut server = Remote::restore(dir.path(), &[32; 32]).expect("server");
+    let (base, listener, config) = test_https(&mut server);
+    let fixture = thread::spawn(move || {
+        let config = Arc::new(config);
+        let members = json!([
+            {"user_id":USER,"name":"Example","role":"player","campaign_id":C},
+            {"user_id":PARENT,"name":"Other","role":"player","campaign_id":W}
+        ]);
+        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","kind":"knowledge","visibility":"campaign","author":USER,"version":3}]);
+        let comments = json!({"total":1,"comments":[{"seq":1,"id":PARENT,"author":USER,"text":"Where?","created_at":"Today"}],
+            "reactions":[{"emoji":"👍","count":1,"mine":false}],"more":false});
+        let list = format!("campaigns/{C}/materials");
+        let thread = format!("{list}/{DOC}/discussion");
+        let page = format!("{thread}?base=3&after=0");
+        let member = "members".to_owned();
+        let ok = json!({"ok":true,"version":3});
+        for (path, body, response) in [
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
+            (page.clone(), None, comments.clone()),
+            (
+                format!("{thread}/comments/"),
+                Some(json!({"text":"Here","base":3,"reply_to":PARENT})),
+                ok.clone(),
+            ),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
+            (page.clone(), None, comments.clone()),
+            (
+                format!("{thread}/reactions"),
+                Some(json!({"emoji":"👍","active":true,"base":3})),
+                ok,
+            ),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials),
+            (page, None, comments),
+            // Stale write must only reload the current materials.
+            (member, None, members),
+            (list, None, json!([])),
+        ] {
+            let (tcp, _) = listener.accept().expect("request");
+            configure(&tcp).expect("timeouts");
+            let tls = rustls::ServerConnection::new(Arc::clone(&config)).expect("TLS");
+            let mut stream = StreamOwned::new(tls, tcp);
+            let mut req = BufReader::new(&mut stream);
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert!(req.read_line(&mut head).expect("request") > 0);
+            }
+            let method = if body.is_some() { "PUT" } else { "GET" };
+            let suffix = head
+                .strip_prefix(&format!("{method} /api/v1/workspaces/{W}/{path}"))
+                .expect("scoped route")
+                .split(' ')
+                .next()
+                .expect("suffix");
+            assert!(if path.ends_with('/') {
+                uuid(suffix)
+            } else {
+                suffix.is_empty()
+            });
+            assert!(
+                head.to_lowercase()
+                    .contains("authorization: bearer demo-token\r\n")
+            );
+            if let Some(expected) = body {
+                let size = head
+                    .to_lowercase()
+                    .lines()
+                    .find_map(|s| {
+                        s.strip_prefix("content-length: ")
+                            .map(|n| n.parse::<usize>().expect("length"))
+                    })
+                    .expect("body size");
+                let mut data = vec![0; size];
+                req.read_exact(&mut data).expect("payload");
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&data).expect("JSON body"),
+                    expected
+                );
+            }
+            let data = response.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{data}",
+                data.len()
+            )
+            .expect("response");
+        }
+    });
+    let account = Account {
+        origin: base,
+        token: "demo-token".into(),
+        workspace: Workspace {
+            id: W.into(),
+            name: "Demo".into(),
+            role: "player".into(),
+            user_id: USER.into(),
+        },
+    };
+    server.reader.ui.account_id = account.scope();
+    server.reader.ui.status = Status::Connected;
+    server.reader.ui.catalog = Some(Catalog {
+        id: W.into(),
+        sessions: vec![Session {
+            campaign_id: C.into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    server.account = Some(account);
+    server.reader.publish();
+    let (actions, rx) = mpsc::channel();
+    let client = Client {
+        state: Arc::clone(&server.reader.output),
+        actions,
+    };
+    let run = |worker: &mut Remote| {
+        worker
+            .action(rx.try_recv().expect("queued"))
+            .expect("action");
+        worker.reader.publish();
+    };
+    client.watch_materials(Some(C));
+    run(&mut server);
+    assert_eq!(client.state().shared.items.len(), 1);
+    assert_eq!(client.state().shared.members.len(), 1);
+    client.discussion(DOC, 3, 0);
+    run(&mut server);
+    let active = client.state();
+    let discussion = active.shared.discussion.as_ref().expect("thread");
+    assert_eq!(discussion.comments[0].id, PARENT);
+    client.comment(DOC, 3, "Here".into(), Some(PARENT.into()));
+    run(&mut server);
+    client.react(DOC, 3, "👍", true);
+    run(&mut server);
+    client.comment(DOC, 2, "Stale".into(), None);
+    run(&mut server);
+    assert!(client.state().shared.items.is_empty());
+    assert!(client.state().shared.discussion.is_none());
+    fixture.join().expect("requests");
+    client.watch_materials(None);
+    run(&mut server);
+    assert!(client.state().shared.campaign.is_empty());
+}

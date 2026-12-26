@@ -42,47 +42,15 @@ impl Audience {
     }
 }
 
-#[derive(Clone, Copy, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Status {
-    #[default]
-    Unverified,
-    Theory,
-    Statement,
-    Contradiction,
-    Confirmed,
+pub(super) use quill_sync::knowledge::{CATEGORIES, ClaimStatus as Status};
+pub(super) trait StatusLabel {
+    fn label(self) -> &'static str;
 }
-
-impl Status {
-    pub const ALL: [Self; 5] = [
-        Self::Unverified,
-        Self::Theory,
-        Self::Statement,
-        Self::Contradiction,
-        Self::Confirmed,
-    ];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Unverified => tr("Unverified"),
-            Self::Theory => tr("Player theory"),
-            Self::Statement => tr("Character statement"),
-            Self::Contradiction => tr("Contradiction"),
-            Self::Confirmed => tr("Confirmed"),
-        }
+impl StatusLabel for Status {
+    fn label(self) -> &'static str {
+        tr(self.label_key())
     }
 }
-
-pub(super) const CATEGORIES: [&str; 9] = [
-    "Session",
-    "Character",
-    "Monster",
-    "Lore",
-    "Location",
-    "Faction",
-    "Item",
-    "Quest",
-    "Event",
-];
 
 // Source pointers belong to the private campaign. Sharing sends only the
 // reviewed text and (if specified) the server-verifiable transcript citation.
@@ -152,18 +120,7 @@ pub(super) type Key = (bool, Uuid);
 
 impl Material {
     pub(super) fn preview_text(&self, limit: usize) -> String {
-        let line = self
-            .text
-            .lines()
-            .map(str::trim)
-            .find(|s| !s.is_empty())
-            .unwrap_or_default()
-            .trim_start_matches(['#', '>', ' ']);
-        if let Some((end, _)) = line.char_indices().nth(limit) {
-            format!("{}…", &line[..end])
-        } else {
-            line.to_owned()
-        }
+        quill_sync::knowledge::preview_text(&self.text, limit)
     }
 
     pub fn new(kind: Kind, title: String, text: String) -> Self {
@@ -201,9 +158,10 @@ impl Material {
             && self.title.len() <= 240
             && !self.text.trim().is_empty()
             && self.line.is_some() == self.session.is_some()
-            && self.event_date.as_ref().is_none_or(|date| {
-                date.len() == 10 && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
-            })
+            && self
+                .event_date
+                .as_ref()
+                .is_none_or(|date| quill_sync::knowledge::valid_date(date))
     }
 
     pub fn cite(&mut self, line: &Line) {

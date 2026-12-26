@@ -1,5 +1,6 @@
 //! Material conversations never confer additional access to a note or its source.
 use super::*;
+use crate::material_protocol::{COMMENT_PAGE, REACTIONS, valid_comment};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -97,9 +98,10 @@ async fn read(
            ON (c.workspace_id,c.campaign_id,c.material_id,c.reply_to)
             = (p.workspace_id,p.campaign_id,p.material_id,p.id)
          WHERE c.workspace_id=$1 AND c.campaign_id=$2 AND c.material_id=$3 AND c.seq>$4
-         ORDER BY c.seq LIMIT 50"
+         ORDER BY c.seq LIMIT $5"
     )
     .bind(wid).bind(cid).bind(id).bind(page.after)
+    .bind(COMMENT_PAGE as i64)
     .fetch_all(&mut *tx).await?;
     let reactions: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('emoji',emoji,'count',count(*),'mine',bool_or(author=$4))
@@ -132,11 +134,7 @@ async fn comment(
     Path((wid, cid, id, comment)): Path<(Uuid, Uuid, Uuid, Uuid)>,
     Json(body): Json<Comment>,
 ) -> ApiResult<Json<Value>> {
-    if body.text.trim().is_empty()
-        || body.text.len() > 4096
-        || body.text.contains('\0')
-        || body.reply_to == Some(comment)
-    {
+    if !valid_comment(&body.text) || body.reply_to == Some(comment) {
         return Err(INVALID);
     }
     let mut tx = Thread { wid, cid, id }
@@ -194,10 +192,7 @@ async fn react(
     Path(thread): Path<Thread>,
     Json(body): Json<Reaction>,
 ) -> ApiResult<Json<Value>> {
-    if !matches!(
-        body.emoji.as_str(),
-        "👍" | "❤️" | "😂" | "😮" | "😢" | "🎉" | "👀" | "🔥"
-    ) {
+    if !REACTIONS.contains(&body.emoji.as_str()) {
         return Err(INVALID);
     }
     let mut tx = thread.lock(&state, &user, body.base, true).await?;

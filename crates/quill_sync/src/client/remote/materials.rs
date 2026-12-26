@@ -1,0 +1,505 @@
+//! Campaign shares are volatile. LAN pairings and transcript caches never
+//! grant access to saved server discussions.
+use super::*;
+use serde_json::{Value, json};
+
+#[path = "../../../../quill_server/src/material_protocol.rs"]
+pub mod material_protocol;
+pub use material_protocol::REACTIONS;
+use material_protocol::{COMMENT_PAGE, valid_comment};
+
+/// One currently authorised campaign publication.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct SharedMaterial {
+    /// Material UUID, unique within its campaign.
+    pub id: String,
+    /// User-facing title.
+    pub title: String,
+    /// Body without the author's private links or attachments.
+    pub text: String,
+    /// Wire kind: note, knowledge or handout.
+    pub kind: String,
+    /// Knowledge category, omitted by legacy clients.
+    #[serde(default)]
+    pub category: String,
+    /// Knowledge status, absent for ordinary notes.
+    #[serde(default)]
+    pub status: String,
+    /// Audience of this revision.
+    pub visibility: String,
+    /// Server user UUID.
+    pub author: String,
+    /// Server supplies selected recipients to the author only.
+    #[serde(default)]
+    pub recipients: Vec<String>,
+    /// Exact version required to read or write its discussion.
+    pub version: u64,
+    /// Bare session UUID, scoped to this campaign.
+    pub session: Option<String>,
+    /// Optional published line UUID.
+    pub line: Option<String>,
+    /// Verified source timestamp.
+    pub time: Option<String>,
+    /// Indicates a separate handout attachment.
+    #[serde(default)]
+    pub has_image: bool,
+}
+
+/// A potential sharing recipient in this campaign.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SharedMember {
+    /// Server account UUID.
+    pub user_id: String,
+    /// Display name.
+    pub name: String,
+    campaign_id: Option<String>,
+    role: String,
+}
+
+/// Visible publication state for one selected server campaign.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SharedMaterials {
+    /// Campaign UUID, empty when nothing is watched.
+    pub campaign: String,
+    /// Currently visible notes, handouts and knowledge.
+    pub items: Vec<SharedMaterial>,
+    /// Active page of a visible discussion.
+    pub discussion: Option<Discussion>,
+    /// An explicit operation is in flight.
+    pub busy: bool,
+    /// Public feedback without server diagnostics or private text.
+    pub message: Option<String>,
+    /// Current role allows posting comments and reactions.
+    pub writable: bool,
+    /// Verified membership role.
+    pub role: String,
+    /// Current server account UUID.
+    pub user_id: String,
+    /// Names and identities scoped to the current campaign.
+    pub members: Vec<SharedMember>,
+}
+
+/// One comment and its optional parent.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SharedComment {
+    /// Comment UUID for replies.
+    pub id: String,
+    /// Thread-local display number.
+    pub seq: u64,
+    /// Server user UUID.
+    pub author: String,
+    /// Server timestamp.
+    pub created_at: String,
+    /// Comment content.
+    pub text: String,
+    /// Parent comment number, including replies to previous pages.
+    pub reply_to_seq: Option<u64>,
+}
+
+/// A nonempty reaction group.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SharedReaction {
+    /// Emoji from the fixed reaction palette.
+    pub emoji: String,
+    /// Number of participating members.
+    pub count: u64,
+    /// Current account has reacted.
+    pub mine: bool,
+}
+
+/// One page of at most fifty comments, plus reaction totals for the material.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Discussion {
+    /// Material UUID.
+    #[serde(skip)]
+    pub id: String,
+    /// Material revision shown to the user.
+    #[serde(skip)]
+    pub version: u64,
+    /// Sequence number before this page.
+    #[serde(skip)]
+    pub after: u64,
+    /// Comments in ascending sequence order.
+    pub comments: Vec<SharedComment>,
+    /// Current reaction counts.
+    pub reactions: Vec<SharedReaction>,
+    /// Another page is available.
+    pub more: bool,
+    /// Number of comments in all pages.
+    pub total: u64,
+}
+
+pub(crate) struct Request {
+    account: String,
+    campaign: String,
+    operation: Operation,
+}
+
+enum Operation {
+    Watch,
+    Open(String, u64, u64),
+    Comment(String, u64, String, Option<String>),
+    React(String, u64, String, bool),
+    Share(Box<SharedMaterial>),
+}
+
+impl Client {
+    fn material_action(&self, campaign: Option<&str>, operation: Operation) {
+        let state = self.state();
+        if state.account_id.is_empty() {
+            return;
+        }
+        let _ = self.actions.send(Action::Materials(Box::new(Request {
+            account: state.account_id.clone(),
+            campaign: campaign.unwrap_or(&state.shared.campaign).to_owned(),
+            operation,
+        })));
+    }
+
+    /// Follow one published campaign or drop its in-memory shares with None.
+    pub fn watch_materials(&self, campaign: Option<&str>) {
+        self.material_action(Some(campaign.unwrap_or_default()), Operation::Watch);
+    }
+
+    /// Read a page starting after the specified comment number, zero for the first page.
+    pub fn discussion(&self, id: &str, version: u64, after: u64) {
+        self.material_action(None, Operation::Open(id.into(), version, after));
+    }
+
+    /// Add a comment or reply to the exact reviewed version.
+    pub fn comment(&self, id: &str, version: u64, text: String, reply_to: Option<String>) {
+        self.material_action(None, Operation::Comment(id.into(), version, text, reply_to));
+    }
+
+    /// Set one reaction to an explicit desired state.
+    pub fn react(&self, id: &str, version: u64, emoji: &str, active: bool) {
+        self.material_action(
+            None,
+            Operation::React(id.into(), version, emoji.into(), active),
+        );
+    }
+
+    /// Create a reviewed text copy in the watched server campaign. No source
+    /// identifiers, private assets, local history or discussions are uploaded.
+    pub fn share_material(&self, item: SharedMaterial) {
+        self.material_action(None, Operation::Share(Box::new(item)));
+    }
+}
+
+impl SharedMaterials {
+    fn visible(&self, id: &str, version: u64) -> bool {
+        uuid(id)
+            && version > 0
+            && self
+                .items
+                .iter()
+                .any(|item| item.id == id && item.version == version)
+    }
+
+    pub(super) fn publication(&self, item: &SharedMaterial) -> io::Result<Value> {
+        let privileged = matches!(self.role.as_str(), "editor" | "owner" | "gm");
+        if !self.writable
+            || item.title.trim().is_empty()
+            || item.title.len() > 240
+            || item.text.trim().is_empty()
+            || item.text.len() > 1024 * 1024
+            || !matches!(item.kind.as_str(), "note" | "knowledge" | "handout")
+            || (item.kind == "handout" && !privileged)
+            || (!privileged && item.status == "confirmed")
+            || !matches!(
+                item.visibility.as_str(),
+                "private" | "selected" | "campaign" | "gm"
+            )
+            || (item.visibility == "gm" && self.role != "gm")
+            || (item.visibility == "selected") == item.recipients.is_empty()
+            || item
+                .recipients
+                .iter()
+                .any(|id| !self.members.iter().any(|m| &m.user_id == id))
+        {
+            return Err(invalid());
+        }
+        // Construct a fresh document, never serialise the selected material.
+        let mut body = json!({"base":0,"kind":item.kind,"title":item.title,"text":item.text,
+            "visibility":item.visibility,"recipients":item.recipients});
+        if item.kind == "knowledge" {
+            if !item.status.is_empty() {
+                body["status"] = json!(item.status);
+            }
+            if !item.category.is_empty() {
+                body["category"] = json!(item.category);
+            }
+        }
+        Ok(body)
+    }
+
+    fn reviewed(&self, id: &str, version: u64) -> io::Result<&Discussion> {
+        self.discussion
+            .as_ref()
+            .filter(|p| {
+                self.writable && p.id == id && p.version == version && self.visible(id, version)
+            })
+            .ok_or_else(invalid)
+    }
+}
+
+impl Account {
+    fn put_material(&self, http: &ureq::Agent, path: &str, body: &Value) -> io::Result<()> {
+        let mut response = http
+            .put(format!(
+                "{}/api/v1/workspaces/{}/{}",
+                self.origin, self.workspace.id, path
+            ))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", "application/json")
+            .send(serde_json::to_vec(body)?)
+            .map_err(|err| match err {
+                ureq::Error::StatusCode(401) => io::ErrorKind::PermissionDenied.into(),
+                ureq::Error::StatusCode(409) => io::ErrorKind::AlreadyExists.into(),
+                _ => invalid(),
+            })?;
+        if !response.status().is_success() {
+            return Err(invalid());
+        }
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(8192)
+            .read_to_vec()
+            .map_err(|_| invalid())?;
+        let result: Value = serde_json::from_slice(&bytes)?;
+        let version = result["version"].as_u64().ok_or_else(invalid)?;
+        if version == 0 || (body["base"] != 0 && body["base"] != version) {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn read_discussion(
+        &self,
+        http: &ureq::Agent,
+        shared: &SharedMaterials,
+        id: &str,
+        version: u64,
+        after: u64,
+    ) -> io::Result<Discussion> {
+        if !shared.visible(id, version) {
+            return Err(invalid());
+        }
+        let mut page: Discussion = self.read(
+            http,
+            &format!(
+                "campaigns/{}/materials/{id}/discussion?base={version}&after={after}",
+                shared.campaign
+            ),
+        )?;
+        if page.comments.len() > COMMENT_PAGE
+            || page.comments.iter().any(|c| {
+                !uuid(&c.id) || c.seq <= after || c.seq > page.total || !valid_comment(&c.text)
+            })
+            || page
+                .reactions
+                .iter()
+                .any(|r| !REACTIONS.contains(&r.emoji.as_str()))
+        {
+            return Err(invalid());
+        }
+        page.id = id.to_owned();
+        page.version = version;
+        page.after = after;
+        Ok(page)
+    }
+
+    fn load_materials(
+        &self,
+        http: &ureq::Agent,
+        previous: &SharedMaterials,
+    ) -> io::Result<SharedMaterials> {
+        let campaign = &previous.campaign;
+        let mut members: Vec<SharedMember> = self.read(http, "members")?;
+        members.retain(|m| {
+            uuid(&m.user_id) && m.campaign_id.as_ref().is_none_or(|cid| cid == campaign)
+        });
+        let role = members
+            .iter()
+            .find(|m| m.user_id == self.workspace.user_id)
+            .ok_or_else(invalid)?
+            .role
+            .clone();
+        let items: Vec<SharedMaterial> =
+            self.read(http, &format!("campaigns/{campaign}/materials"))?;
+        if items.iter().any(|m| {
+            !uuid(&m.id)
+                || !uuid(&m.author)
+                || m.version == 0
+                || m.session.is_some() != m.line.is_some()
+                || m.session.as_deref().is_some_and(|id| !uuid(id))
+                || m.line.as_deref().is_some_and(|id| !uuid(id))
+        }) {
+            return Err(invalid());
+        }
+        let mut shared = SharedMaterials {
+            user_id: self.workspace.user_id.clone(),
+            campaign: campaign.clone(),
+            items,
+            members,
+            writable: matches!(role.as_str(), "gm" | "owner" | "editor" | "player"),
+            role,
+            ..SharedMaterials::default()
+        };
+        if let Some(p) = &previous.discussion {
+            if shared.visible(&p.id, p.version) {
+                shared.discussion =
+                    Some(self.read_discussion(http, &shared, &p.id, p.version, p.after)?);
+            } else {
+                shared.message = Some("This entry changed. Review the current version.".into());
+            }
+        }
+        Ok(shared)
+    }
+
+    fn apply_operation(
+        &self,
+        http: &ureq::Agent,
+        shared: &mut SharedMaterials,
+        op: Operation,
+    ) -> io::Result<()> {
+        let path = format!("campaigns/{}/materials", shared.campaign);
+        match op {
+            Operation::Watch => {}
+            Operation::Open(id, version, after) => {
+                shared.discussion = Some(self.read_discussion(http, shared, &id, version, after)?);
+            }
+            Operation::Comment(id, version, text, reply_to) => {
+                let page = shared.reviewed(&id, version)?;
+                if !valid_comment(&text)
+                    || reply_to
+                        .as_ref()
+                        .is_some_and(|parent| !page.comments.iter().any(|c| &c.id == parent))
+                {
+                    return Err(invalid());
+                }
+                let cid = Uuid::new_v4();
+                self.put_material(
+                    http,
+                    &format!("{path}/{id}/discussion/comments/{cid}"),
+                    &json!({"base":version,"text":text,"reply_to":reply_to}),
+                )?;
+                shared.message = Some("Comment posted.".into());
+            }
+            Operation::React(id, version, emoji, active) => {
+                shared.reviewed(&id, version)?;
+                if !REACTIONS.contains(&emoji.as_str()) {
+                    return Err(invalid());
+                }
+                self.put_material(
+                    http,
+                    &format!("{path}/{id}/discussion/reactions"),
+                    &json!({"base":version,"emoji":emoji,"active":active}),
+                )?;
+            }
+            Operation::Share(item) => {
+                let body = shared.publication(&item)?;
+                self.put_material(http, &format!("{path}/{}", Uuid::new_v4()), &body)?;
+                shared.message = Some("Copy shared on PWQ Server.".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Remote {
+    pub(super) fn suspend_materials(&mut self) {
+        self.reader.ui.shared = Arc::new(SharedMaterials {
+            campaign: self.reader.ui.shared.campaign.clone(),
+            ..SharedMaterials::default()
+        });
+    }
+
+    fn campaign_visible(&self, id: &str) -> bool {
+        uuid(id)
+            && self
+                .reader
+                .ui
+                .catalog
+                .as_ref()
+                .is_some_and(|c| c.sessions.iter().any(|s| s.campaign_id == id))
+    }
+
+    pub(super) fn refresh_materials(&mut self) -> io::Result<()> {
+        let current = &self.reader.ui.shared;
+        if current.campaign.is_empty() {
+            return Ok(());
+        }
+        if !self.campaign_visible(&current.campaign) {
+            self.reader.ui.shared = Arc::default();
+            return Ok(());
+        }
+        let account = self.account.as_ref().ok_or_else(invalid)?;
+        match account.load_materials(&self.http, current) {
+            Ok(updated) => self.reader.ui.shared = Arc::new(updated),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+            Err(_) => {
+                self.suspend_materials();
+                Arc::make_mut(&mut self.reader.ui.shared).message =
+                    Some("Could not refresh shared entries.".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn material_request(&mut self, request: Request) -> io::Result<()> {
+        if request.account.is_empty() || request.account != self.reader.ui.account_id {
+            return Ok(());
+        }
+        let watch = matches!(request.operation, Operation::Watch);
+        if watch {
+            if !self.campaign_visible(&request.campaign) {
+                self.reader.ui.shared = Arc::default();
+                return Ok(());
+            }
+            if request.campaign != self.reader.ui.shared.campaign {
+                self.reader.ui.shared = Arc::new(SharedMaterials {
+                    campaign: request.campaign,
+                    ..SharedMaterials::default()
+                });
+            }
+        } else if request.campaign != self.reader.ui.shared.campaign
+            || !self.campaign_visible(&request.campaign)
+        {
+            return Ok(());
+        }
+        if !self.reader.network.active || self.reader.ui.status != Status::Connected {
+            self.suspend_materials();
+            return Ok(());
+        }
+        let activity = Arc::make_mut(&mut self.reader.ui.shared);
+        activity.busy = true;
+        activity.message = None;
+        self.reader.publish();
+        if watch {
+            return self.refresh_materials();
+        }
+        let account = self.account.as_ref().ok_or_else(invalid)?;
+        let open = matches!(request.operation, Operation::Open(..));
+        let shared = Arc::make_mut(&mut self.reader.ui.shared);
+        let result = account.apply_operation(&self.http, shared, request.operation);
+        shared.busy = false;
+        let message = match result {
+            Ok(()) if open => return Ok(()),
+            Ok(()) => shared.message.take(),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(e),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                Some("This entry changed. Review the current version.".into())
+            }
+            Err(_) => Some(
+                "Could not confirm the request. Check the shared entry before retrying.".into(),
+            ),
+        };
+        self.refresh_materials()?;
+        if self.reader.ui.shared.message.is_none() {
+            Arc::make_mut(&mut self.reader.ui.shared).message = message;
+        }
+        Ok(())
+    }
+}

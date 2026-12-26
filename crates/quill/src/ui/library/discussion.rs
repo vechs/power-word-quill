@@ -5,8 +5,7 @@ use super::*;
 use crate::server::Api;
 use serde::{Deserialize, Serialize};
 
-const REACTIONS: [&str; 8] = ["👍", "❤️", "😂", "😮", "😢", "🎉", "👀", "🔥"];
-const PAGE: usize = 50;
+use quill_sync::material_protocol::{COMMENT_PAGE as PAGE, REACTIONS, valid_comment};
 
 #[derive(Deserialize, Serialize)]
 struct Comment {
@@ -265,7 +264,7 @@ impl Desktop {
         if text.is_empty() {
             return;
         }
-        if text.len() > 4096 {
+        if !valid_comment(&text) {
             self.error = Some(tr("Comments are limited to 4096 bytes.").into());
             cx.notify();
             return;

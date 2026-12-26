@@ -1,6 +1,7 @@
 //! Knowledge collections share visual identity and cards across views.
 use super::*;
 use chrono::{DateTime, Local, NaiveDate};
+use quill_sync::knowledge as rules;
 use std::cell::RefCell;
 use view::{row, stack};
 
@@ -20,17 +21,18 @@ impl Board {
 }
 
 pub(super) fn collection(i: usize) -> (&'static str, &'static str, u32) {
-    let (name, icon, tint) = match i {
-        0 => ("Sessions", "audio-bars.svg", 0xaacaff),
-        1 => ("Characters", "group.svg", 0xffab96),
-        2 => ("Monsters", "die.svg", 0xffada2),
-        3 => ("Lore", "book.svg", 0xd6b7ff),
-        4 => ("Locations", "pin.svg", 0xffda76),
-        5 => ("Factions", "flag.svg", 0x8ae1c8),
-        6 => ("Items", "bookmark.svg", 0xb5d2ff),
-        7 => ("Quests", "spark.svg", 0xffda76),
-        8 => ("Timeline", "clock.svg", 0x8ae1c8),
-        _ => ("Notebook", "note.svg", 0xd6b7ff),
+    let tint = rules::collection_tint(i);
+    let (name, icon) = match i {
+        0 => ("Sessions", "audio-bars.svg"),
+        1 => ("Characters", "group.svg"),
+        2 => ("Monsters", "die.svg"),
+        3 => ("Lore", "book.svg"),
+        4 => ("Locations", "pin.svg"),
+        5 => ("Factions", "flag.svg"),
+        6 => ("Items", "bookmark.svg"),
+        7 => ("Quests", "spark.svg"),
+        8 => ("Timeline", "clock.svg"),
+        _ => ("Notebook", "note.svg"),
     };
     let bg = u32::from(color(PANEL)) >> 8;
     let foreground = u32::from(color(TEXT)) >> 8;
@@ -46,10 +48,10 @@ pub(super) fn collection_index(item: &Material) -> usize {
     if item.kind != Kind::Knowledge {
         CATEGORIES.len()
     } else {
-        CATEGORIES
-            .iter()
-            .position(|&c| item.category == c)
-            .unwrap_or(3)
+        match rules::collection_index(&item.category) {
+            i if i < CATEGORIES.len() => i,
+            _ => 3, // A legacy claim can never enter the Notebook filter.
+        }
     }
 }
 pub(super) fn collection_name(item: &Material) -> &'static str {
@@ -73,14 +75,6 @@ pub(super) fn entry_origin(item: &Material) -> &'static str {
             _ => None,
         })
         .unwrap_or("PWQ")
-}
-
-fn lane(status: Status) -> usize {
-    match status {
-        Status::Confirmed => 0,
-        Status::Theory => 2,
-        Status::Statement | Status::Unverified | Status::Contradiction => 1,
-    }
 }
 
 fn caption(item: &Material) -> String {
@@ -224,7 +218,7 @@ impl Desktop {
             let i = if by_category {
                 collection_index(item)
             } else {
-                lane(item.status)
+                item.status.lane()
             };
             columns[i].push(item);
         }
@@ -260,11 +254,11 @@ impl Desktop {
                     let (name, _, tint) = collection(i);
                     (name, tint, Status::Unverified)
                 } else {
-                    match i {
-                        0 => (tr("Confirmed"), collection(5).2, Status::Confirmed),
-                        1 => (tr("Open questions"), collection(0).2, Status::Unverified),
-                        _ => (tr("Player theories"), collection(3).2, Status::Theory),
-                    }
+                    (
+                        tr(Status::LANES[i]),
+                        collection([5, 0, 3][i]).2,
+                        Status::DEFAULTS[i],
+                    )
                 };
                 let category = if by_category {
                     CATEGORIES.get(i).copied()
@@ -379,8 +373,8 @@ mod tests {
     #[test]
     fn an_open_question_never_counts_as_confirmation() {
         for status in Status::ALL {
-            assert_eq!(lane(status) == 0, status == Status::Confirmed);
+            assert_eq!(status.lane() == 0, status == Status::Confirmed);
         }
-        assert_eq!(lane(Status::Theory), 2);
+        assert_eq!(Status::Theory.lane(), 2);
     }
 }

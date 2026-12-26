@@ -11,9 +11,11 @@ use std::{
 use tungstenite::WebSocket;
 
 #[cfg(feature = "server-client")]
-mod remote;
+pub(crate) mod remote;
 
 enum Action {
+    #[cfg(feature = "server-client")]
+    Materials(Box<remote::materials::Request>),
     #[cfg(feature = "server-client")]
     Login(String, String),
     #[cfg(feature = "server-client")]
@@ -51,6 +53,7 @@ impl Client {
         let mut ui = ClientState::default();
         if let Some(pair) = &pair {
             ui.paired = true;
+            ui.desktop_id = digest(&pair.endpoint.cert);
             ui.fingerprint = digest(&pair.identity.cert)[..8].to_owned();
             ui.catalog = index.catalog.clone();
             if let Some(c) = &ui.catalog {
@@ -254,8 +257,11 @@ impl Worker {
     fn action(&mut self, a: Action) -> io::Result<()> {
         match a {
             #[cfg(feature = "server-client")]
-            Action::Login(..) | Action::Workspace(..) | Action::Approve(..) | Action::SigningIn => {
-            }
+            Action::Materials(_)
+            | Action::Login(..)
+            | Action::Workspace(..)
+            | Action::Approve(..)
+            | Action::SigningIn => {}
             Action::Active(active) => {
                 self.network.active = active;
                 self.network.next = Instant::now();
@@ -383,6 +389,7 @@ impl Worker {
                 cert: identity.cert.clone(),
             },
         )?;
+        self.ui.desktop_id = digest(&endpoint.cert);
         self.ui.fingerprint = digest(&identity.cert)[..8].into();
         self.network.enrollment = Some(Pair { endpoint, identity });
         self.network.socket = Some(ws);

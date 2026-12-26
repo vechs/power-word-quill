@@ -1,6 +1,7 @@
 //! Headless Power Word Quill server. The desktop archive remains independent.
 mod auth;
 mod library;
+mod material_protocol;
 mod materials;
 mod media;
 

@@ -41,6 +41,8 @@ def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor
     assert mine["total"] == 1 and not mine["more"]
     assert mine["reactions"] == [dict(emoji="👍", count=2, mine=True)]
     assert mine["comments"][0]["author"] == player["user_id"]
+    assert isinstance(mine["comments"][0]["created_at"], str)
+    assert mine["comments"][0]["id"] == first
     assert mine["comments"][0]["reply_to_seq"] is None
     assert call(thread + "?base=1", viewer)["reactions"] == [dict(emoji="👍", count=2, mine=False)]
     for _ in range(2):
@@ -149,6 +151,13 @@ def test(base, password):
     gm = invite("gm")["token"]
     editor = invite("editor")["token"]
     assert len(call(ws + "/catalog", viewer)["sessions"]) == 1
+    # Android identifies the current account via the workspaces endpoint and
+    # restricts selected recipients to members of this published campaign.
+    access = call("/workspaces", player["token"])[0]
+    assert access["user_id"] == player["user_id"] and access["campaign_id"] == cid
+    members = call(ws + "/members", player["token"])
+    me = next(row for row in members if row["user_id"] == access["user_id"])
+    assert me["name"] == "player" and me["role"] == "player" and me["campaign_id"] == cid
     call(ws + "/sessions/" + other + "/" + sid, viewer, status=404)
     call(ws + "/invitations", gm, {"role": "gm"}, status=403)
     call(ws + "/publish", editor, initial, method="PUT", status=403)
@@ -233,10 +242,29 @@ def test(base, password):
     thread = handout + "/discussion"
     call(thread + "/comments/" + uid(), player["token"], dict(base=4, text="Selected only"), method="PUT")
     call(thread + "?base=4", admin, status=404)
-    call(ws + "/members/" + player["user_id"], admin, method="DELETE", status=204)
+    # Race a member's reaction with their removal. A previously authorised
+    # write may win the lock, but no reaction may outlive the old audience.
+    def race_revoke():
+        request = urllib.request.Request(base + "/api/v1" + thread + "/reactions",
+            json.dumps(dict(base=4, emoji="❤️", active=True)).encode(), method="PUT",
+            headers={"Content-Type":"application/json", "Authorization":"Bearer "+player["token"]})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    with ThreadPoolExecutor(3) as pool:
+        writes = [pool.submit(race_revoke) for _ in range(2)]
+        call(ws + "/members/" + player["user_id"], admin, method="DELETE", status=204)
+        assert all(w.result() in (200, 404) for w in writes)
+    assert race_revoke() == 404
+    assert call("/workspaces", player["token"]) == []
+    call(ws + "/catalog", player["token"], status=404)
     call(materials, player["token"], status=404)
     call(thread + "?base=4", player["token"], status=404)
-    assert call(thread + "?base=5", gm)["total"] == 0
+    after_revocation = call(thread + "?base=5", gm)
+    assert after_revocation["total"] == 0 and after_revocation["reactions"] == []
     code = call(ws + "/invitations", admin, dict(role="player", campaign_id=cid))
     call("/join", player["token"], code)
     assert all(m["kind"] != "handout" for m in call(materials, player["token"]))

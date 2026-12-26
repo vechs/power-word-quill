@@ -1,6 +1,7 @@
 //! Server mode has a separate encrypted cache and credentials from Local Sync.
 //! Only the user-selected HTTPS origin can receive a device token. Service
 //! discovery and desktop pairing are deliberately unavailable on this client.
+pub(crate) mod materials;
 use super::*;
 use std::net::ToSocketAddrs;
 use tungstenite::Message;
@@ -66,6 +67,7 @@ fn fetch<T: serde::de::DeserializeOwned>(
         .header("Authorization", format!("Bearer {token}"))
         .call()
         .map_err(|error| match error {
+            ureq::Error::StatusCode(404) => io::ErrorKind::NotFound.into(),
             ureq::Error::StatusCode(401 | 403) => io::ErrorKind::PermissionDenied.into(),
             _ => invalid(),
         })?;
@@ -82,6 +84,14 @@ fn fetch<T: serde::de::DeserializeOwned>(
 }
 
 impl Account {
+    fn scope(&self) -> String {
+        let workspace = &self.workspace;
+        if !uuid(&workspace.user_id) {
+            return String::new();
+        }
+        digest(format!("{}/{}/{}", self.origin, workspace.id, workspace.user_id).as_bytes())
+    }
+
     fn read<T: serde::de::DeserializeOwned>(
         &self,
         http: &ureq::Agent,
@@ -196,6 +206,7 @@ impl Remote {
             if origin(&saved.origin)? != saved.origin || !uuid(&saved.workspace.id) {
                 return Err(invalid());
             }
+            ui.account_id = saved.scope();
             ui.paired = true;
             ui.workspace = Some(saved.workspace.clone());
             index = cache.read("index")?.unwrap_or_default();
@@ -249,6 +260,7 @@ impl Remote {
                 self.socket = None;
                 self.refresh = Instant::now() + Duration::from_secs(6);
                 self.reader.ui.loading = false;
+                self.suspend_materials();
                 if self.reader.ui.status != Status::StorageError {
                     if error.kind() == io::ErrorKind::PermissionDenied && self.account.is_some() {
                         // Do not mistake a transient connection failure for revocation.
@@ -272,6 +284,7 @@ impl Remote {
 
     fn action(&mut self, action: Action) -> io::Result<()> {
         match action {
+            Action::Materials(request) => self.material_request(*request)?,
             Action::SigningIn if self.account.is_none() => {
                 self.reader.ui.status = Status::Connecting;
             }
@@ -324,6 +337,7 @@ impl Remote {
                     .clear()
                     .and_then(|_| self.reader.cache.write("account", &account))
                     .inspect_err(|_| self.reader.ui.status = Status::StorageError)?;
+                self.reader.ui.account_id = account.scope();
                 self.reader.ui.workspace = Some(account.workspace.clone());
                 self.reader.ui.paired = true;
                 self.reader.ui.status = Status::Connecting;
@@ -349,6 +363,7 @@ impl Remote {
             }
             Action::Active(active) => {
                 if !active {
+                    self.suspend_materials();
                     self.socket = None;
                 }
                 self.reader.action(Action::Active(active))?;
@@ -388,8 +403,33 @@ impl Remote {
                 }
             }
         }
-        let account = self.account.as_ref().ok_or_else(invalid)?;
-        let catalog: Catalog = account.read(&self.http, "catalog")?;
+        let account = self.account.as_mut().ok_or_else(invalid)?;
+        // Upgrade pre-material logins without tying device-private notes to
+        // a workspace shared by multiple accounts.
+        if account.workspace.user_id.is_empty() {
+            let options: Vec<Workspace> =
+                fetch(&self.http, &account.origin, &account.token, "workspaces")?;
+            account.workspace = options
+                .into_iter()
+                .find(|w| w.id == account.workspace.id && uuid(&w.user_id))
+                .ok_or(io::ErrorKind::PermissionDenied)?;
+            self.reader.cache.write("account", account)?;
+            self.reader.ui.account_id = account.scope();
+            self.reader.ui.workspace = Some(account.workspace.clone());
+        }
+        let catalog: Catalog = match account.read(&self.http, "catalog") {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                // A hidden workspace and an unavailable catalog can both yield 404.
+                // Only forget the cached account on confirmed revocation.
+                let options: Vec<Workspace> =
+                    fetch(&self.http, &account.origin, &account.token, "workspaces")?;
+                if !options.iter().any(|w| w.id == account.workspace.id) {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                return Err(err);
+            }
+            other => other?,
+        };
         if catalog.id != account.workspace.id {
             return Err(invalid());
         }
@@ -424,6 +464,8 @@ impl Remote {
                 .receive(Ok(Received::Data(Event::Commit(doc.version.to_string()))))?;
         }
         self.reader.ui.loading = false;
+        self.refresh_materials()?;
+        let account = self.account.as_ref().ok_or_else(invalid)?;
         self.reader.publish();
         // HTTP recovery also covers a reverse proxy without WebSocket support.
         if self.socket.is_none() {
@@ -445,6 +487,8 @@ mod tests {
         net::TcpListener,
     };
 
+    mod shared;
+
     #[test]
     fn requires_a_bare_https_origin() {
         assert_eq!(
@@ -462,14 +506,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn encrypted_download_survives_offline_restart_and_stays_separate_from_lan() {
-        use serde_json::json;
-        let dir = tempfile::tempdir().expect("cache");
-        let key = [23; 32];
-        let lan = Cache::new(dir.path(), &key).expect("LAN");
-        lan.write("index", &"paired").expect("paired");
-        let mut server = Remote::restore(dir.path(), &key).expect("server");
+    fn test_https(server: &mut Remote) -> (String, TcpListener, rustls::ServerConfig) {
         let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).expect("fixture");
         let trusted = ureq::tls::Certificate::from_der(cert.cert.der()).to_owned();
         server.http = ureq::Agent::config_builder()
@@ -495,6 +532,18 @@ mod tests {
             .expect("TLS");
         let listener = TcpListener::bind("127.0.0.1:0").expect("local HTTPS");
         let base = format!("https://{}", listener.local_addr().expect("address"));
+        (base, listener, config)
+    }
+
+    #[test]
+    fn encrypted_download_survives_offline_restart_and_stays_separate_from_lan() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().expect("cache");
+        let key = [23; 32];
+        let lan = Cache::new(dir.path(), &key).expect("LAN");
+        lan.write("index", &"paired").expect("paired");
+        let mut server = Remote::restore(dir.path(), &key).expect("server");
+        let (base, listener, config) = test_https(&mut server);
         let wid = "00000000-0000-4000-8000-000000000001";
         let cid = "00000000-0000-4000-8000-000000000002";
         let sid = "00000000-0000-4000-8000-000000000003";
@@ -516,7 +565,7 @@ mod tests {
             for (path, data) in [
                 (
                     "workspaces".into(),
-                    json!([{"id":wid,"name":"Example","role":"player"}]),
+                    json!([{"id":wid,"name":"Example","role":"player","user_id":cid}]),
                 ),
                 (format!("workspaces/{wid}/catalog"), catalog),
                 (format!("workspaces/{wid}/sessions/{cid}/{sid}"), snapshot),

@@ -2,6 +2,7 @@
 //! archive layout nor the UI. A standalone host can implement [Library].
 use serde::{Deserialize, Serialize};
 use std::{io, sync::Arc};
+pub mod knowledge;
 
 /// SHA-256 as lowercase hex for opaque revisions and certificate identifiers.
 pub fn digest(bytes: &[u8]) -> String {
@@ -136,11 +137,21 @@ pub struct Workspace {
     pub name: String,
     /// Access level on this server.
     pub role: String,
+    /// Server account identifier. Older stored logins refresh this on reconnect.
+    #[serde(default)]
+    pub user_id: String,
 }
 
 /// Snapshot for a read-only companion UI.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
+    /// Account scope for device-only data, including origin, user and workspace.
+    /// Empty without a verified server identity.
+    #[cfg(feature = "server-client")]
+    pub account_id: String,
+    /// Volatile campaign publications, never part of the offline transcript cache.
+    #[cfg(feature = "server-client")]
+    pub shared: Arc<SharedMaterials>,
     /// Outcome of the last explicit desktop sign-in approval.
     pub approved_desktop: Option<bool>,
     /// Server workspaces available during sign-in.
@@ -151,6 +162,8 @@ pub struct ClientState {
     pub status: Status,
     /// Credentials are stored locally.
     pub paired: bool,
+    /// Stable identifier of this desktop for scoping phone-only journals.
+    pub desktop_id: String,
     /// Short device fingerprint for visual confirmation.
     pub fingerprint: String,
     /// Most recently received session list.
@@ -173,7 +186,15 @@ mod client;
 pub mod signin;
 mod wire;
 pub use client::Client;
+#[cfg(feature = "server-client")]
+pub use client::remote::materials::{
+    Discussion, REACTIONS, SharedComment, SharedMaterial, SharedMaterials, SharedMember,
+    SharedReaction, material_protocol,
+};
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
 pub use host::{Host, revoke_device, trust_devices};
+
+#[cfg(feature = "server-client")]
+pub use cache::JournalStore;

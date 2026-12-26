@@ -490,8 +490,9 @@ impl Desktop {
             .iter()
             .filter_map(|&id| self.materials.find((false, id)))
             .filter(|v| !v.title.is_empty())
+            .map(|v| (v.title.as_str(), v.key()))
             .collect();
-        links.sort_by_key(|v| std::cmp::Reverse(v.title.len()));
+        links.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
         let mut body = stack().gap_3().text_size(px(16.)).line_height(px(27.));
         for (i, line) in item.text.lines().enumerate() {
             if line.trim().is_empty() {
@@ -513,25 +514,13 @@ impl Desktop {
                 } else {
                     (div(), line)
                 };
-            let mut matches = Vec::new();
-            let mut cursor = 0;
-            while cursor < text.len() {
-                let Some((start, v)) = links
-                    .iter()
-                    .filter_map(|v| text[cursor..].find(&v.title).map(|pos| (pos + cursor, v)))
-                    .min_by_key(|(pos, _)| *pos)
-                else {
-                    break;
-                };
-                cursor = start + v.title.len();
-                matches.push((start..cursor, v.key()));
-            }
+            let (plain, matches) = quill_sync::knowledge::inline_links(text, &links);
             if matches.is_empty() {
-                body = body.child(element.child(text.to_owned()));
+                body = body.child(element.child(plain));
                 continue;
             }
-            let styled = gpui::StyledText::new(text.to_owned()).with_highlights(
-                matches.iter().map(|(range, _)| {
+            let styled =
+                gpui::StyledText::new(plain).with_highlights(matches.iter().map(|(range, _)| {
                     (
                         range.clone(),
                         gpui::HighlightStyle {
@@ -544,8 +533,7 @@ impl Desktop {
                             ..Default::default()
                         },
                     )
-                }),
-            );
+                }));
             body = body.child(element.child(
                 gpui::InteractiveText::new(("journal-inline", i), styled).on_click(
                     matches.iter().map(|(r, _)| r.clone()).collect(),
