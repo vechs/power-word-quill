@@ -2124,5 +2124,10 @@
   "Open full session": "Ouvrir toute la session",
   "Open muted recording": "Ouvrir l’enregistrement masqué",
   "Share muted audio": "Partager l’audio masqué",
-  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Seul l’audio traité est partagé, sans transcription. Toute personne y ayant accès peut télécharger l’intégralité de la copie masquée."
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Seul l’audio traité est partagé, sans transcription. Toute personne y ayant accès peut télécharger l’intégralité de la copie masquée.",
+  "Review together": "Relire ensemble",
+  "Leave review count": "Quitter le décompte",
+  "Other reviewers": "Autres relecteurs",
+  "Others see a count only.": "Seul le nombre est visible pour les autres.",
+  "Review count unavailable. You can continue editing.": "Décompte indisponible. Vous pouvez continuer la modification."
 }

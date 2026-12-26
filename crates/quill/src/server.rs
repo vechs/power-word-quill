@@ -248,6 +248,14 @@ impl Api {
     }
 
     pub(crate) fn put(&self, path: &str, data: &Value) -> StorageResult<u64> {
+        Ok(self.put_json::<Committed>(path, data)?.version)
+    }
+
+    pub(crate) fn put_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        data: &Value,
+    ) -> StorageResult<T> {
         let payload = serde_json::to_vec(data)?;
         if payload.len() > 64 * 1024 * 1024 {
             return Err(invalid().into());
@@ -259,7 +267,7 @@ impl Api {
             .header("Content-Type", "application/json")
             .send(&payload)
             .inspect_err(|e| self.observe_error(e))?;
-        Ok(Self::decode::<Committed>(response)?.version)
+        Self::decode(response)
     }
 
     pub(crate) fn remove_material(&self, path: &str) -> StorageResult<()> {

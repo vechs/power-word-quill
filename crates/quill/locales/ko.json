@@ -2124,5 +2124,10 @@
   "Open full session": "전체 세션 열기",
   "Open muted recording": "일부 음소거된 녹음 열기",
   "Share muted audio": "일부 음소거된 오디오 공유",
-  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "처리한 오디오만 공유하고 녹취록은 포함하지 않습니다. 접근 권한이 있는 사람은 누구나 일부 음소거된 사본 전체를 다운로드할 수 있습니다."
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "처리한 오디오만 공유하고 녹취록은 포함하지 않습니다. 접근 권한이 있는 사람은 누구나 일부 음소거된 사본 전체를 다운로드할 수 있습니다.",
+  "Review together": "함께 검토",
+  "Leave review count": "인원 집계에서 나가기",
+  "Other reviewers": "다른 검토자",
+  "Others see a count only.": "다른 사람에게는 인원수만 표시됩니다.",
+  "Review count unavailable. You can continue editing.": "검토 인원수를 확인할 수 없습니다. 편집은 계속할 수 있습니다."
 }

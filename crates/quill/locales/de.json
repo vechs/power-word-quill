@@ -2124,5 +2124,10 @@
   "Open full session": "Ganze Sitzung öffnen",
   "Open muted recording": "Stummgeschaltete Aufnahme öffnen",
   "Share muted audio": "Stummgeschaltete Aufnahme teilen",
-  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Nur die bearbeitete Aufnahme wird geteilt. Das Transkript ist nicht enthalten. Alle mit Zugriff können die vollständige Kopie mit stummgeschalteten Bereichen herunterladen."
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Nur die bearbeitete Aufnahme wird geteilt. Das Transkript ist nicht enthalten. Alle mit Zugriff können die vollständige Kopie mit stummgeschalteten Bereichen herunterladen.",
+  "Review together": "Gemeinsam prüfen",
+  "Leave review count": "Teilnahme beenden",
+  "Other reviewers": "Weitere Prüfer",
+  "Others see a count only.": "Andere sehen nur die Anzahl.",
+  "Review count unavailable. You can continue editing.": "Anzahl nicht verfügbar. Du kannst weiter bearbeiten."
 }

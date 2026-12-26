@@ -2124,5 +2124,10 @@
   "Open full session": "Abrir sesión completa",
   "Open muted recording": "Abrir la grabación con silencios",
   "Share muted audio": "Compartir audio con silencios",
-  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Solo se comparte el audio procesado, sin transcripción. Cualquiera con acceso puede descargar la copia completa con silencios."
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Solo se comparte el audio procesado, sin transcripción. Cualquiera con acceso puede descargar la copia completa con silencios.",
+  "Review together": "Revisar juntos",
+  "Leave review count": "Salir del recuento",
+  "Other reviewers": "Otros revisores",
+  "Others see a count only.": "Los demás solo ven el número.",
+  "Review count unavailable. You can continue editing.": "El recuento no está disponible. Puedes seguir editando."
 }

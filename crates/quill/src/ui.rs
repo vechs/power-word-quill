@@ -5426,6 +5426,8 @@ impl Render for Desktop {
                     .unwrap_or_else(|| self.content(self.page, cx).into_any_element()),
             }
         };
+        self.materials
+            .finish_review_frame(window.is_window_active() && self.dialog.is_none());
         let warning = self.device_prompt();
         if self.dismissed_device != warning {
             self.dismissed_device = None;

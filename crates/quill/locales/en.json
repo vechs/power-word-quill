@@ -2124,5 +2124,10 @@
   "Open full session": "Open full session",
   "Open muted recording": "Open muted recording",
   "Share muted audio": "Share muted audio",
-  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy."
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.",
+  "Review together": "Review together",
+  "Leave review count": "Leave review count",
+  "Other reviewers": "Other reviewers",
+  "Others see a count only.": "Others see a count only.",
+  "Review count unavailable. You can continue editing.": "Review count unavailable. You can continue editing."
 }

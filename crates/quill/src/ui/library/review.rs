@@ -1,5 +1,6 @@
 //! Peer edits and private author history. Requests use the same authenticated
 //! snapshot and workspace-specific worker as publishing and discussion.
+mod presence;
 use super::*;
 use crate::server::Api;
 use serde::Deserialize;
@@ -117,6 +118,7 @@ pub(super) struct Panel {
     content: Content,
     take: [bool; 2],
     confirm: bool,
+    presence: presence::Presence,
 }
 
 fn patch(item: &Material, title: &str, text: &str) -> Option<Value> {
@@ -156,6 +158,7 @@ impl Panel {
             content,
             take: [false; 2],
             confirm: false,
+            presence: Default::default(),
         })
     }
 
@@ -252,6 +255,9 @@ impl Desktop {
             ));
         }
         view = view.p_3().rounded_lg().bg(color(SIDEBAR)).child(nav);
+        if item.visibility != Audience::Private {
+            view = view.child(panel.presence_controls(cx));
+        }
         match &panel.content {
             Content::Index(list) => {
                 view = view.child(heading(format!(
@@ -506,6 +512,7 @@ mod tests {
             }),
             take: [false; 2],
             confirm: false,
+            presence: Default::default(),
         };
         assert!(panel.decision().is_none());
         panel.take[0] = true;

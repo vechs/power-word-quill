@@ -2124,5 +2124,10 @@
   "Open full session": "打开整个会话",
   "Open muted recording": "打开已静音处理的录音",
   "Share muted audio": "分享已静音处理的音频",
-  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "仅分享处理后的音频，不含转录文本。任何有权访问的人都能下载整份已静音处理的副本。"
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "仅分享处理后的音频，不含转录文本。任何有权访问的人都能下载整份已静音处理的副本。",
+  "Review together": "共同审阅",
+  "Leave review count": "退出统计",
+  "Other reviewers": "其他审阅者",
+  "Others see a count only.": "其他人只能看到人数。",
+  "Review count unavailable. You can continue editing.": "无法获取审阅人数。可继续编辑。"
 }

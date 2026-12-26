@@ -2124,5 +2124,10 @@
   "Open full session": "セッション全体を開く",
   "Open muted recording": "一部を消音した録音を開く",
   "Share muted audio": "一部を消音した音声を共有",
-  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "処理した音声のみを共有し、文字起こしは含みません。アクセスできる人は、一部を消音したコピー全体をダウンロードできます。"
+  "Only the rendered audio is shared. No transcript is included. Anyone with access can download the entire muted copy.": "処理した音声のみを共有し、文字起こしは含みません。アクセスできる人は、一部を消音したコピー全体をダウンロードできます。",
+  "Review together": "一緒に確認",
+  "Leave review count": "人数表示から抜ける",
+  "Other reviewers": "他の確認者",
+  "Others see a count only.": "他の人には人数だけが表示されます。",
+  "Review count unavailable. You can continue editing.": "人数を取得できません。編集は続けられます。"
 }

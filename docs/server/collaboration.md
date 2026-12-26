@@ -104,6 +104,8 @@ Open a **server copy** in Notebook or the Knowledge Journal. Choose **Suggest ch
 
 On your own entry, **Review & history** shows pending suggestions and saved text revisions. Open one to compare its title and text with the current copy. Select **Use this change** separately for each field, then **Apply selected** or **Restore** and **Confirm**. To decline an entire suggestion, leave all fields unselected and choose **Reject** then **Confirm**. Publication clears other pending suggestions. Recheck the audience before restoring an earlier version. Only the title and body are restored.
 
+For an optional count of other people reviewing this version, choose [Review together](#review-together). Switching away from the window or leaving the current review panel stops your participation.
+
 ## Suggest and review edits in the browser
 
 Open **Notebook**, choose another member’s entry and select **Suggest changes**. Edit the title or text and select **Send to author**. The browser keeps your unsent draft in memory while the dialog is open. Only you and the author can see your pending suggestion. To replace it, withdraw it first. Viewers cannot propose edits.
@@ -112,9 +114,9 @@ As the author, choose **Review & history**, open a suggestion and compare it wit
 
 ### Review together
 
-In a shared entry’s **Review & history** or **Suggest changes** dialog, choose **Review together** to join a count for that version. Each participant sees how many **other accounts** joined. Two devices belonging to one person count once. The count never displays names, selections or unsent drafts. In a small group, people may still infer who is present. The server needs the account and device IDs to apply access and count each participant once.
+On desktop or in the browser, in a shared entry’s **Review & history** or **Suggest changes** dialog, choose **Review together** to join a count for that version. Each participant sees how many **other accounts** joined. Two devices belonging to one person count once. The count never displays names, selections or unsent drafts. In a small group, people may still infer who is present. The server needs the account and device IDs to apply access and count each participant once.
 
-Select **Leave review count** to stop. Hiding the browser tab, closing the review or changing the version ends participation. After a lost connection the count expires within 45 seconds. You can still edit independently when the count is unavailable. The author can refresh new suggestions without closing the review.
+Select **Leave review count** to stop. Hiding the browser tab, closing the review or changing the version ends participation. After a lost connection the count expires within 45 seconds. You can still edit independently when the count is unavailable. In the browser, the author can refresh new suggestions without closing the review.
 
 The author’s private text history starts with the version present at upgrade or creation. Compare an older version, select the fields to restore and confirm publication to the **current** audience. Restoration creates a new version. It leaves secret blocks, access settings, images, citations, tags and links alone. Check older wording for anything you no longer want to share. Removing a material deletes its history.
 

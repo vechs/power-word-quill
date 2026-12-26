@@ -35,7 +35,7 @@ impl Target {
             && self.url == other.url
             && self.campaign == other.campaign
     }
-    fn path(&self) -> String {
+    pub(super) fn path(&self) -> String {
         format!(
             "workspaces/{}/campaigns/{}/materials",
             self.workspace, self.campaign
