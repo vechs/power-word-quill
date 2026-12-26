@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {arch,platform} from 'node:os'
 import {browser,bundle,files} from './harness.mjs'
 
+const withAudio = process.argv[4] === '--audio'
 const count = Number(process.argv[2] ?? 3600)
 const runs = Number(process.argv[3] ?? 3)
 if (!Number.isInteger(count) || count < 32 || count > 100000 ||
@@ -12,16 +13,35 @@ const page = (await readFile(new URL('index.html',bundle),'utf8'))
     .replace('<html ','<html data-hosted ')
     .replace('</head>','<script src="./profile.js"></script></head>')
 files.set('', ['text/html',page])
-files.set('session.json',['application/json',JSON.stringify({count,audio:[],references:false,title:'Test voyage'})])
+// A one-second mono 16 kHz PCM fixture. Never start playback, just wait
+// for the browser to decode the first frame on explicit request.
+if (withAudio) {
+    const data = Buffer.alloc(44 + 32000)
+    data.write('RIFF')
+    data.writeUInt32LE(data.length-8,4)
+    data.write('WAVEfmt ',8)
+    data.writeUInt32LE(16,16)
+    data.writeUInt16LE(1,20)
+    data.writeUInt16LE(1,22)
+    data.writeUInt32LE(16000,24)
+    data.writeUInt32LE(32000,28)
+    data.writeUInt16LE(2,32)
+    data.writeUInt16LE(16,34)
+    data.write('data',36)
+    data.writeUInt32LE(data.length-44,40)
+    files.set('audio/0.wav',['audio/wav',data])
+}
+const audio = withAudio ? Array(count).fill(0) : []
+files.set('session.json',['application/json',JSON.stringify({count,audio,references:false,title:'Test voyage'})])
 const feed = Array.from({length:count},(_,i)=>JSON.stringify({
-    seq:i+1,start_ms:4000*i,type:'speech',tag:i%3?'rules':'ic',speaker:i%2?'Robin':'Alex',
+    seq:i+1,start_ms:4000*i,recording_offset_ms:withAudio?0:undefined,type:'speech',tag:i%3?'rules':'ic',speaker:i%2?'Robin':'Alex',
     text:i%2?'The harbour bell rang at sunrise.':'Our guide unfolded the map.'
 })+'\n').join('')
 files.set('session.jsonl',['application/x-ndjson',feed])
 
 // This script exists only in the test server. Exercise the reader's actual
 // keyboard path and validate counts, including a combined tag and text search.
-async function probe(count) {
+async function probe(count,withAudio) {
     const mark = name=>performance.getEntriesByName('pwq-'+name,'mark')[0]?.startTime
     let paint = null
     if (PerformanceObserver.supportedEntryTypes.includes('element')) {
@@ -52,14 +72,34 @@ async function probe(count) {
         await frame()
     }
     samples.sort((a,b)=>a-b)
+    let audioReady
+    if (withAudio) {
+        const player=document.getElementById('player')
+        if (player.hidden || player.preload!=='none' || player.readyState!==0 || !player.src.endsWith('/audio/0.wav'))
+            return report({error:'Missing audio or eager preload'})
+        await fetch('request-audio',{method:'POST'})
+        player.muted=true
+        const ready=new Promise(resolve=>{
+            const timeout=setTimeout(()=>resolve(false),5000)
+            player.onloadeddata=()=>{clearTimeout(timeout); resolve(true)}
+            player.onerror=()=>{clearTimeout(timeout); resolve(false)}
+        })
+        const started=performance.now()
+        player.preload='auto'
+        player.load()
+        if (!await ready) return report({error:'First audio frame unavailable'})
+        audioReady=performance.now()-started
+        if (player.duration!==1 || !player.paused) return report({error:'Unexpected playback or WAV duration'})
+    }
     return report({
+        audioReady,
         chrome:navigator.userAgent.match(/Chrome\/[0-9.]+/)?.[0],
         preview:mark('first-rows'), firstPaint:paint, renderer:mark('renderer'),
         handoff:mark('searchable'), ready:mark('ready'),
         searchMedian:(samples[4]+samples[5])/2, searchMax:samples[9]
     })
 }
-files.set('profile.js',['text/javascript','('+probe.toString()+')('+count+')'])
+files.set('profile.js',['text/javascript','('+probe.toString()+')('+count+','+withAudio+')'])
 
 async function run(){
     const result=await browser(files,{rejectEarly:['confidence.jsonl','flags.json','search.json','editor.js','server.js','speech.js']})
@@ -67,5 +107,5 @@ async function run(){
     return result
 }
 console.log(JSON.stringify({platform:platform(),arch:arch(),count,wasmBytes:files.get('quill_web_bg.wasm')[1].length,
-    feedBytes:Buffer.byteLength(feed),timingUnit:'ms'}))
+    feedBytes:Buffer.byteLength(feed),audioBytes:files.get('audio/0.wav')?.[1].length,timingUnit:'ms'}))
 for(let i=0;i<runs;i++) console.log(JSON.stringify(await run(),(_,v)=>typeof v==='number'?Math.round(v*100)/100:v))

@@ -87,11 +87,13 @@ After building the web target, run these commands with Node.js 22.12 or later an
 node tests/web/speech-browser.mjs --locales
 node tests/web/profile.mjs 3600 3
 node tests/web/profile.mjs 36000 3
+node tests/web/profile.mjs 3600 3 --audio
+node tests/web/profile.mjs 36000 3 --audio
 ```
 
 The speech review check uses the built editor and simulated API responses. It verifies the server badge, translated controls, a narrow layout, dirty-state protection, staging and the final job-bound request in each language. Omit `--locales` for a single desktop run in English. It does not test real server credentials or font coverage.
 
-The arguments are the number of synthetic rows and the number of runs. A temporary loopback site serves the release editor and a generated feed. Every run uses a new headless browser profile. The check fails on an incomplete feed, missing startup marks, incorrect search counts or eager requests for confidence, search metadata, flags or the editor dialog. It prints JSON measurements in milliseconds. Compare the median for each field on the same machine and browser.
+The two numbers for `profile.mjs` specify the number of synthetic rows and the number of runs. A temporary loopback site serves the release editor and a generated feed. Every run uses a new headless browser profile. The check fails on an incomplete feed, missing startup marks, incorrect search counts or eager requests for confidence, search metadata, flags or the editor dialog. It prints JSON measurements in milliseconds. Compare the median for each field on the same machine and browser.
 
 | Field | What it measures |
 | --- | --- |
@@ -101,6 +103,9 @@ The arguments are the number of synthetic rows and the number of runs. A tempora
 | `handoff` | First batch searchable in GPUI, preview removed |
 | `ready` | All rows accounted for and editable |
 | `searchMedian`, `searchMax` | Time from Enter to updated result count for ten alternating phrase and combined classification searches |
+| `audioReady` | Time from the explicit load to the first decoded audio frame (`loadeddata`) with `--audio` |
+
+Add `--audio` to include a single second of generated silence in a 16 kHz mono WAV. This mode checks that no audio request arrives during startup or the search sequence. It then loads the fixture through the reader’s audio element without playing it. The readiness measurement includes the browser’s media initialisation, loopback request and initial decode. It excludes desktop mixing, access checks on PWQ Server, device playback and LAN conditions.
 
 Startup timings begin at browser navigation. They exclude desktop preparation, process launch, real network latency and audio decoding. Search excludes the typing debounce and subsequent paint. Headless GPU behaviour can differ from a visible window. Confirm scrolling and visual continuity separately on target hardware. Avoid universal timing thresholds.
 

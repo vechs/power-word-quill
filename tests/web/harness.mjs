@@ -23,7 +23,7 @@ for (const file of ['reader.css','reader.js','server.js','editor.js','speech.js'
 export async function browser(files,{path='/'+randomUUID()+'/',query='',rejectEarly=[],compact=false}={}){
 
     const profile = await mkdtemp(join(tmpdir(),'pwq-profile-'))
-    let browser, timeout, origin
+    let browser, timeout, origin, audioRequested=false
     const early = new Set()
     const server = createServer()
     try {
@@ -41,12 +41,28 @@ export async function browser(files,{path='/'+randomUUID()+'/',query='',rejectEa
                     })
                     return
                 }
-                if (rejectEarly.includes(name)) early.add(name)
+                if (name==='request-audio' && req.method==='POST' && req.headers.origin===origin) {
+                    audioRequested=true
+                    return res.writeHead(204).end()
+                }
+                if (rejectEarly.includes(name) || (name.startsWith('audio/') && !audioRequested)) early.add(name)
                 if(!files.has(name) || req.method!=='GET')return res.writeHead(404).end()
                 const [type,body]=files.get(name)
                 res.setHeader('Content-Type',type+'; charset=utf-8')
-                if (name.endsWith('.wasm')) res.setHeader('Content-Type',type)
                 res.setHeader('Cache-Control','no-store')
+                if (name.endsWith('.wasm') || type.startsWith('audio/')) res.setHeader('Content-Type',type)
+                if (type==='audio/wav') {
+                    res.setHeader('Accept-Ranges','bytes')
+                    if (req.headers.range) {
+                        const range = req.headers.range.match(/^bytes=(\d+)-(\d*)$/)
+                        const start = Number(range?.[1])
+                        const last = Math.min(Number(range?.[2] || body.length-1),body.length-1)
+                        if (!(start<=last)) return res.writeHead(416).end()
+                        res.setHeader('Content-Range','bytes '+start+'-'+last+'/'+body.length)
+                        res.setHeader('Content-Length',last-start+1)
+                        return res.writeHead(206).end(body.subarray(start,last+1))
+                    }
+                }
                 res.end(body)
             })
         })
