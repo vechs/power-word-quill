@@ -624,7 +624,7 @@ pub(super) struct Preview {
 impl Preview {
     fn capture(&mut self, forward: bool, cx: &mut Context<Desktop>) -> bool {
         let text = self.draft.read(cx).as_str();
-        if forward && !self.privacy.allows(text) {
+        if forward && (!self.original.valid_page(self.page, text) || !self.privacy.allows(text)) {
             cx.notify();
             return false;
         }
@@ -677,7 +677,17 @@ impl Preview {
         } else {
             editor.child(field_view(&self.draft, tr("Preview"), true, false))
         };
+        let timed = matches!(self.target, CopyTarget::File(format) if format.timed());
+        let formats = if timed {
+            CopyFormat::SUBTITLES.as_slice()
+        } else {
+            CopyFormat::DOCUMENTS.as_slice()
+        };
         let pending = self.privacy.pending(self.draft.read(cx).as_str());
+        let invalid = timed
+            && !self
+                .original
+                .valid_page(self.page, self.draft.read(cx).as_str());
         let notice = tr(
             "Edit this copy only. Search filters do not apply. No audio, history, notes or events.",
         );
@@ -689,6 +699,11 @@ impl Preview {
                 .child(label(format!("{scope} · {}", self.original.ids.len())))
                 .child(div().whitespace_normal().child(policy))
                 .child(label(notice).whitespace_normal())
+                .when(timed, |d| d.child(
+                    label(tr("Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle."))
+                        .whitespace_normal()
+                        .when(invalid, |l| l.text_color(color(DANGER)))
+                ))
                 .when(self.scope.audience == Audience::Public && self.mask.is_none() && !self.saving, |d| {
                     d.child(label(tr("Name checks are unavailable. Review names manually.")).whitespace_normal())
                 })
@@ -735,7 +750,7 @@ impl Preview {
                 })
                 .when(matches!(self.target,CopyTarget::File(_)) && self.page + 1 == self.edits.len() && !self.saving, |d| {
                     d.child(div().flex().flex_wrap().gap_1().children(
-                        CopyFormat::ALL.into_iter().map(|format| {
+                        formats.iter().copied().map(|format| {
                             library::choice(
                                 format.filename(),
                                 format.label(),
@@ -763,7 +778,7 @@ impl Preview {
                         }));
                     d.child(div().flex().child(previous))
                 });
-        let action = if self.saving || pending.is_some() {
+        let action = if self.saving || pending.is_some() || invalid {
             None
         } else if self.page + 1 < self.edits.len() {
             Some(
@@ -851,14 +866,18 @@ impl Desktop {
         self.dialog = Some(Dialog::PreparingCopy(id));
         let read = Arc::clone(&scope);
         let job = self.runtime.spawn_blocking(move || {
-            read.load()
-                .map(|data| {
-                    let mask = data
-                        .masker()
-                        .map(|matcher| PageMask::new(matcher, &data.pages[0], read.speaker_label));
-                    (data, mask)
-                })
-                .map_err(|e| e.to_string())
+            let data = if matches!(target, CopyTarget::File(format) if format.timed()) {
+                read.load_for(true)
+            } else {
+                read.load()
+            };
+            data.map(|data| {
+                let mask = data
+                    .masker()
+                    .map(|matcher| PageMask::new(matcher, &data.pages[0], read.speaker_label));
+                (data, mask)
+            })
+            .map_err(|e| e.to_string())
         });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(|e| e.to_string()).and_then(|r| r);

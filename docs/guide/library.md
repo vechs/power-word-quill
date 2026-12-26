@@ -117,7 +117,9 @@ All five formats contain only the text you approved. Markdown treats the dialogu
 
 ### Export to Subtitle
 
-Both formats follow the recording clock so pauses don’t move the cues. **All sessions** and text-only merges produce a ZIP with separate subtitle files for the source recordings. For older entries with no duration, cues last until the next cue or up to three seconds.
+Choose **SRT** or **WebVTT** for a full export. Both formats follow the recording clock so pauses don’t move the cues. **All sessions** and text-only merges produce a ZIP with separate subtitle files for the source recordings. For older entries with no duration, cues last until the next cue or up to three seconds.
+
+To share fewer lines, choose **Export to Subtitle → Player copy…** or **Public copy…**. [Review the dialogue and speaker labels](#review-a-copy-before-sharing) for one recording at a time. You can Shift-click to limit the selection. Keep the bracketed number and recording time at the start of each line, such as `[2 00:00:03.125]`. Edit the words or delete the entire line. Later cues keep their original times. Choose **SRT** or **WebVTT** on the final page. These files include relative timings and the reviewed words. They contain no recording or session identifiers.
 
 ### Export Audio
 

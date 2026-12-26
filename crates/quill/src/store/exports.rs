@@ -294,25 +294,31 @@ fn stamp(ms: u64, vtt: bool) -> String {
     )
 }
 
-fn cues(rows: &mut [&Row], vtt: bool) -> String {
+struct Caption<'a> {
+    offset: u64,
+    duration: Option<u64>,
+    text: std::borrow::Cow<'a, str>,
+}
+
+fn captions<'a>(rows: impl Iterator<Item = Caption<'a>>, vtt: bool) -> String {
     use std::fmt::Write as _;
-    rows.sort_by_key(|row| row.offset);
+    let mut rows = rows.enumerate().peekable();
     let mut text = if vtt {
         "WEBVTT\n\n".to_string()
     } else {
         String::new()
     };
-    for (i, row) in rows.iter().enumerate() {
-        let duration = row.line.duration_ms.filter(|&d| d > 0).unwrap_or_else(|| {
-            rows.get(i + 1).map_or(3000, |next| {
+    while let Some((i, row)) = rows.next() {
+        let duration = row.duration.filter(|&d| d > 0).unwrap_or_else(|| {
+            rows.peek().map_or(3000, |(_, next)| {
                 next.offset.saturating_sub(row.offset).clamp(1, 3000)
             })
         });
-        let content = format!("{}: {}", row.speaker(), row.line.text)
+        let content = row
+            .text
             .split_whitespace()
             .collect::<Vec<_>>()
-            .join(" ");
-        let content = content
+            .join(" ")
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
@@ -326,6 +332,16 @@ fn cues(rows: &mut [&Row], vtt: bool) -> String {
         .expect("String");
     }
     text
+}
+
+fn cues(rows: &mut [&Row], vtt: bool) -> String {
+    rows.sort_by_key(|row| row.offset);
+    let captions_to_write = rows.iter().map(|row| Caption {
+        offset: row.offset,
+        duration: row.line.duration_ms,
+        text: format!("{}: {}", row.speaker(), row.line.text).into(),
+    });
+    captions(captions_to_write, vtt)
 }
 
 fn subtitles(rows: &[Row], vtt: bool, archive: bool, destination: PathBuf) -> StorageResult<()> {

@@ -47,6 +47,8 @@ impl FileConsent {
             Format::Csv => CopyFormat::Csv,
             Format::Html(_) => CopyFormat::Html,
             Format::Pdf => CopyFormat::Pdf,
+            Format::Srt => CopyFormat::Srt,
+            Format::WebVtt => CopyFormat::WebVtt,
             _ => CopyFormat::Text,
         };
         let mut form = div()

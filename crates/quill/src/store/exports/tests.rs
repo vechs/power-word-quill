@@ -764,7 +764,7 @@ fn reviewed_copies_only_export_current_visible_speech_and_selected_labels() -> S
     );
     assert_eq!(fs::read_to_string(&dest)?, "Reviewed text");
     let edited = "A & B\n=42,\"test\"\n<img src=x>\r![](private)";
-    for format in CopyFormat::ALL {
+    for format in CopyFormat::DOCUMENTS {
         let dest = f.root.path().join(format.filename());
         scope.save(&players, edited, format, &dest)?;
         let bytes = fs::read(dest)?;
@@ -779,6 +779,7 @@ fn reviewed_copies_only_export_current_visible_speech_and_selected_labels() -> S
             assert!(!copy.contains(hidden));
         }
         match format {
+            CopyFormat::Srt | CopyFormat::WebVtt => unreachable!("document only"),
             CopyFormat::Text => assert_eq!(copy, edited),
             CopyFormat::Html => {
                 assert!(copy.contains("A &amp; B"));
@@ -1138,5 +1139,55 @@ fn ordinary_exports_protect_recordings_feeds_and_campaign_files() -> StorageResu
     fs::write(&ordinary, b"earlier copy")?;
     export(&ordinary)?;
     assert!(fs::read(ordinary)?.starts_with(b"RIFF"));
+    Ok(())
+}
+
+#[test]
+fn reviewed_captions_preserve_waypoints_after_deletion_and_only_use_approved_words()
+-> StorageResult<()> {
+    use reviewed::{Audience, CopyFormat, Scope};
+    let f = Fixture::new()?;
+    let mut scope = Scope {
+        campaign: f.campaign.id,
+        library: f.library.clone(),
+        session: Some(f.session),
+        selection: None,
+        audience: Audience::Public,
+        speaker_label: "Speaker",
+    };
+    let public = scope.load_for(true)?;
+    let page = &public.pages[0];
+    assert_eq!(page.lines().count(), 3);
+    assert!(!page.contains("Taylor"));
+    assert!(page.contains("[2 00:00:00.625] Speaker 1: Café 船旅"));
+    let approved = "[2 00:00:00.625] Speaker 1: Over <water> & land";
+    assert!(public.valid_page(0, approved));
+    assert!(!public.valid_page(1, approved));
+    assert!(!public.valid_page(0, &approved.replace("625", "626")));
+    assert!(!public.valid_page(0, &format!("{approved}\n{approved}")));
+    assert!(!public.valid_page(0, "No timing"));
+    for format in CopyFormat::SUBTITLES {
+        let dest = f.root.path().join(format.filename());
+        assert!(scope.save(&public, "No timing", format, &dest).is_err());
+        assert!(!dest.exists());
+        scope.save(&public, approved, format, &dest)?;
+        let text = fs::read_to_string(dest)?;
+        let expected =
+            "1\n00:00:00,625 --> 00:00:00,725\nSpeaker 1: Over &lt;water&gt; &amp; land\n\n";
+        if format == CopyFormat::Srt {
+            assert_eq!(text, expected);
+        } else {
+            assert_eq!(text, format!("WEBVTT\n\n{}", expected.replace(',', ".")));
+        }
+    }
+    scope.audience = Audience::Players;
+    scope.selection = Some([f.entries[2].id].into_iter().collect());
+    let selected = scope.load_for(true)?;
+    assert_eq!(
+        selected.pages,
+        ["[1 00:00:00.625] Taylor (Sailor): Café 船旅"]
+    );
+    f.library.set_line_bin(&f.entries[2], true)?;
+    assert!(scope.approve(&selected, &selected.pages[0]).is_err());
     Ok(())
 }

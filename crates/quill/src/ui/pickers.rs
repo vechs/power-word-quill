@@ -145,6 +145,8 @@ fn export_choices(menu: &Menu) -> Vec<Choice> {
         Menu::ExportSubtitle => vec![
             Choice::export(tr("SRT (.srt)"), Format::Srt),
             Choice::export(tr("WebVTT (.vtt)"), Format::WebVtt),
+            reviewed_choice(Audience::Players, CopyTarget::File(CopyFormat::Srt)),
+            reviewed_choice(Audience::Public, CopyTarget::File(CopyFormat::Srt)),
         ],
         _ => unreachable!("not a static export menu"),
     }
@@ -1788,17 +1790,13 @@ mod tests {
             (Menu::ExportSubtitle, &[Format::Srt, Format::WebVtt][..]),
         ] {
             let choices = export_choices(&menu);
-            if menu == Menu::ExportFile {
-                assert_eq!(choices.len(), formats.len() + 2);
-                assert!(choices[formats.len()].separator);
-                assert!(
-                    choices[formats.len()..]
-                        .iter()
-                        .all(|c| matches!(c.pick, Pick::Run(_)))
-                );
-            } else {
-                assert_eq!(choices.len(), formats.len());
-            }
+            assert_eq!(choices.len(), formats.len() + 2);
+            assert!(choices[formats.len()].separator);
+            assert!(
+                choices[formats.len()..]
+                    .iter()
+                    .all(|c| matches!(c.pick, Pick::Run(_)))
+            );
             for (choice, expected) in choices.iter().zip(formats) {
                 assert!(matches!(choice.pick, Pick::Export(format) if format == *expected));
             }

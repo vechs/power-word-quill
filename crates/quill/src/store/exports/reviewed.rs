@@ -25,11 +25,19 @@ pub(crate) enum CopyFormat {
     Csv,
     Pdf,
     Html,
+    Srt,
+    WebVtt,
 }
 
 impl CopyFormat {
-    pub(crate) const ALL: [Self; 5] =
+    pub(crate) const DOCUMENTS: [Self; 5] =
         [Self::Text, Self::Markdown, Self::Csv, Self::Pdf, Self::Html];
+
+    pub(crate) const SUBTITLES: [Self; 2] = [Self::Srt, Self::WebVtt];
+
+    pub(crate) fn timed(self) -> bool {
+        matches!(self, Self::Srt | Self::WebVtt)
+    }
 
     pub(crate) fn filename(self) -> &'static str {
         match self {
@@ -38,6 +46,8 @@ impl CopyFormat {
             Self::Csv => "Transcript.csv",
             Self::Pdf => "Transcript.pdf",
             Self::Html => "Transcript.html",
+            Self::Srt => "Transcript.srt",
+            Self::WebVtt => "Transcript.vtt",
         }
     }
 
@@ -48,11 +58,66 @@ impl CopyFormat {
             Self::Csv => "CSV",
             Self::Pdf => "PDF",
             Self::Html => "HTML",
+            Self::Srt => "SRT",
+            Self::WebVtt => "WebVTT",
         }
     }
 }
 
-pub(crate) struct Approved<'a>(&'a str);
+pub(crate) struct Approved<'a> {
+    text: &'a str,
+    timings: &'a [Timing],
+}
+
+// Identifiers in the review editor are local to this copy. Keep recordings,
+// timings and page identity outside the editable text.
+#[derive(PartialEq)]
+struct Timing {
+    recording: Uuid,
+    offset: u64,
+    duration: Option<u64>,
+    page: usize,
+}
+
+impl Timing {
+    fn prefix(&self, index: usize) -> String {
+        format!("[{} {}]", index + 1, stamp(self.offset, true))
+    }
+}
+
+// A deleted line omits just that cue. Require unmodified, increasing keys
+// so deleting a line never shifts the remaining speech to a different time.
+fn checked_captions<'a>(
+    timings: &[Timing],
+    page: Option<usize>,
+    text: &'a str,
+) -> Option<Vec<Caption<'a>>> {
+    let mut result = Vec::new();
+    let mut next = 0;
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let index = line
+            .strip_prefix('[')?
+            .split_once(' ')?
+            .0
+            .parse::<usize>()
+            .ok()?
+            .checked_sub(1)?;
+        let timing = timings.get(index)?;
+        if index < next || page.is_some_and(|p| p != timing.page) {
+            return None;
+        }
+        next = index + 1;
+        let body = line.strip_prefix(&timing.prefix(index))?.trim();
+        if !body.is_empty() {
+            result.push(Caption {
+                offset: timing.offset,
+                duration: timing.duration,
+                text: body.into(),
+            });
+        }
+    }
+    Some(result)
+}
 
 // Only the approved renderer can construct a browser page.
 pub(crate) struct Page(String);
@@ -65,21 +130,34 @@ impl Page {
 
 impl Approved<'_> {
     fn write(&self, format: CopyFormat, out: &mut impl Write) -> io::Result<()> {
+        let has_timing = !self.timings.is_empty();
+        if format.timed() != has_timing {
+            return Err(io::Error::other(tr(
+                "The transcript changed. Review the copy again.",
+            )));
+        }
         match format {
-            CopyFormat::Text => out.write_all(self.0.as_bytes()),
-            CopyFormat::Pdf => pdf::reviewed(out, self.0),
+            CopyFormat::Srt | CopyFormat::WebVtt => {
+                let mut rows = checked_captions(self.timings, None, self.text)
+                    .filter(|rows| !rows.is_empty())
+                    .ok_or_else(|| io::Error::other(tr("The copy is empty.")))?;
+                rows.sort_by_key(|row| row.offset);
+                out.write_all(captions(rows.into_iter(), format == CopyFormat::WebVtt).as_bytes())
+            }
+            CopyFormat::Text => out.write_all(self.text.as_bytes()),
+            CopyFormat::Pdf => pdf::reviewed(out, self.text),
             CopyFormat::Html => out.write_all(self.html().bytes()),
             CopyFormat::Markdown => {
                 // A literal block prevents links, embeds or raw HTML in speech
                 // from making network requests in a Markdown reader.
-                for line in self.0.lines() {
+                for line in self.text.lines() {
                     writeln!(out, "    {}", line.replace('\r', "\n    "))?;
                 }
                 Ok(())
             }
             CopyFormat::Csv => {
                 out.write_all(b"text\r\n")?;
-                for line in self.0.lines() {
+                for line in self.text.lines() {
                     csv_field(out, line)?;
                     out.write_all(b"\r\n")?;
                 }
@@ -90,7 +168,7 @@ impl Approved<'_> {
 
     pub(crate) fn html(&self) -> Page {
         let text = self
-            .0
+            .text
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
@@ -119,11 +197,16 @@ pub(crate) struct Snapshot {
     // Never written out. Invalidate review even if another row with the
     // exact same dialogue has replaced a binned or merged entry.
     pub ids: Vec<Uuid>,
-    // Only held in memory during local review. Approved and Page are text-only.
+    // Names stay private. Only reviewed subtitle copies include relative timing.
     names: BTreeSet<String>,
+    timings: Vec<Timing>,
 }
 
 impl Snapshot {
+    pub(crate) fn valid_page(&self, page: usize, text: &str) -> bool {
+        self.timings.is_empty() || checked_captions(&self.timings, Some(page), text).is_some()
+    }
+
     pub(crate) fn masker(&self) -> Option<quill_core::replace::NameMask> {
         quill_core::replace::NameMask::new(self.names.iter().map(String::as_str))
     }
@@ -131,6 +214,10 @@ impl Snapshot {
 
 impl Scope {
     pub(crate) fn load(&self) -> StorageResult<Snapshot> {
+        self.load_for(false)
+    }
+
+    pub(crate) fn load_for(&self, timed: bool) -> StorageResult<Snapshot> {
         let transcript = match self.session {
             Some(id) => self.library.load_session_view(id)?,
             None if self.selection.is_some() => self.library.load_view()?,
@@ -141,6 +228,8 @@ impl Scope {
             }
         };
         let mut pages = Vec::new();
+        let mut timings: Vec<Timing> = Vec::new();
+        let mut lookup = self.library.audio_lookup(false);
         let mut page = String::new();
         let mut ids = Vec::new();
         let mut aliases = BTreeMap::new();
@@ -181,9 +270,42 @@ impl Scope {
             if !page.is_empty() {
                 page.push('\n');
             }
-            page.push_str(&name);
-            page.push_str(": ");
-            page.push_str(&line.text);
+            if timed {
+                let recording = line.audio_session_id.unwrap_or(line.session);
+                if timings
+                    .first()
+                    .is_some_and(|first| first.recording != recording)
+                {
+                    return Err(io::Error::other(tr(
+                        "Select entries from one recording for reviewed subtitles.",
+                    ))
+                    .into());
+                }
+                let seconds = lookup
+                    .locate(line)?
+                    .map(|(_, position)| position)
+                    .or(line.recording_offset)
+                    .unwrap_or_else(|| (line.time - line.session_start).max(0.));
+                let timing = Timing {
+                    recording,
+                    offset: (seconds * 1000.).round() as u64,
+                    duration: line.duration_ms,
+                    page: pages.len(),
+                };
+                page.push_str(&timing.prefix(timings.len()));
+                page.push(' ');
+                timings.push(timing);
+                page.push_str(
+                    &format!("{name}: {}", line.text)
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
+            } else {
+                page.push_str(&name);
+                page.push_str(": ");
+                page.push_str(&line.text);
+            }
             ids.push(line.id);
         }
         if ids.is_empty() {
@@ -207,20 +329,28 @@ impl Scope {
                 }
             }
         }
-        Ok(Snapshot { pages, ids, names })
+        Ok(Snapshot {
+            pages,
+            ids,
+            names,
+            timings,
+        })
     }
 
     pub(crate) fn approve<'a>(
         &self,
-        original: &Snapshot,
+        original: &'a Snapshot,
         edited: &'a str,
     ) -> StorageResult<Approved<'a>> {
-        if edited.trim().is_empty() || self.load()? != *original {
+        if edited.trim().is_empty() || self.load_for(!original.timings.is_empty())? != *original {
             return Err(
                 io::Error::other(tr("The transcript changed. Review the copy again.")).into(),
             );
         }
-        Ok(Approved(edited))
+        Ok(Approved {
+            text: edited,
+            timings: &original.timings,
+        })
     }
 
     pub(crate) fn save(

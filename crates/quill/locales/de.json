@@ -2329,5 +2329,7 @@
   "Current entry": "Aktueller Eintrag",
   "Job received": "Auftrag empfangen",
   "No receipt available yet. Check again before creating another job.": "Noch keine Bestätigung verfügbar. Prüfe erneut, bevor du einen weiteren Auftrag erstellst.",
-  "Choose a workspace to see more than 50 matches.": "Wähle einen Arbeitsbereich, um mehr als 50 Treffer zu sehen."
+  "Choose a workspace to see more than 50 matches.": "Wähle einen Arbeitsbereich, um mehr als 50 Treffer zu sehen.",
+  "Keep the number and time in brackets. Edit the words or delete a whole line to omit a subtitle.": "Lass Nummer und Zeit in Klammern stehen. Ändere den Text oder lösche eine ganze Zeile, um einen Untertitel auszulassen.",
+  "Select entries from one recording for reviewed subtitles.": "Wähle für geprüfte Untertitel Einträge aus einer einzigen Aufnahme aus."
 }
