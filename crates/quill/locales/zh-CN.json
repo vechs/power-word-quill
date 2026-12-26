@@ -1749,5 +1749,15 @@
   "Current copy": "当前副本",
   "Update only the title and body. Keep local details and reset verification and tool access on save.": "仅更新标题和正文。保存时保留本地详情，重置验证状态和工具访问权限。",
   "Already copied with the same title and body.": "已有标题和正文相同的副本。",
-  "Possible duplicates. Only a new copy is available.": "可能存在重复项。只能新建副本。"
+  "Possible duplicates. Only a new copy is available.": "可能存在重复项。只能新建副本。",
+  "Saved answers": "已保存的回答",
+  "Save answer": "保存回答",
+  "Save as a private note draft": "保存为私人笔记草稿",
+  "Private to this campaign. Keeps up to 20 answers on this device.": "此战役的私人记录。在此设备上最多保留 20 条回答。",
+  "7 days": "7 天",
+  "30 days": "30 天",
+  "New question": "新问题",
+  "Follow up": "追问",
+  "Check the original session, model, sharing settings and source access.": "请检查原始场次、模型、共享设置和来源访问权限。",
+  "Ask will include the previous question and answer.": "提问时将附上上一次提问和回答。"
 }

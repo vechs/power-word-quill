@@ -1749,5 +1749,15 @@
   "Current copy": "Current copy",
   "Update only the title and body. Keep local details and reset verification and tool access on save.": "Update only the title and body. Keep local details and reset verification and tool access on save.",
   "Already copied with the same title and body.": "Already copied with the same title and body.",
-  "Possible duplicates. Only a new copy is available.": "Possible duplicates. Only a new copy is available."
+  "Possible duplicates. Only a new copy is available.": "Possible duplicates. Only a new copy is available.",
+  "Saved answers": "Saved answers",
+  "Save answer": "Save answer",
+  "Save as a private note draft": "Save as a private note draft",
+  "Private to this campaign. Keeps up to 20 answers on this device.": "Private to this campaign. Keeps up to 20 answers on this device.",
+  "7 days": "7 days",
+  "30 days": "30 days",
+  "New question": "New question",
+  "Follow up": "Follow up",
+  "Check the original session, model, sharing settings and source access.": "Check the original session, model, sharing settings and source access.",
+  "Ask will include the previous question and answer.": "Ask will include the previous question and answer."
 }

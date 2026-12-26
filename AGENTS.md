@@ -280,6 +280,7 @@ The main view and Review Queue share a single player, recording identity and pos
 
 ## Optional assistant and MCP
 
+- Save Assistant answers only by explicit choice in the private campaign folder. Exclude keys, raw results, server sync, MCP and ZIPs. Recheck the provider, current scope, excerpts and read-only lookups before reuse. Never replay a proposal or make a provider call to validate a bookmark. Only an explicit follow-up sends the last exchange.
 - Keep the GPUI Assistant gear linked to its Settings tab. Enter adds a line in the question. Command+Enter on macOS or Ctrl+Enter elsewhere submits only from the focused composer. Keep sharing scope, cost disclosure and progress visible. Offer selectable answers and collapsible tool names. Credentials are changed immediately through the platform credential store, separately from the preferences draft.
 
 - Local features must keep working with no network, provider key, keyring or MCP listener. The left assistant panel offers OpenAI, Gemini, Claude, Grok and local Ollama, llama.cpp and vLLM model choices and editable IDs. Keep both menus in sync via `assistant::PROVIDERS`. The OpenAI adapter uses Responses with `store` disabled. Store credentials only in the Apple Keychain, Windows Credential Manager or GPUI’s Linux desktop keyring. Never echo secrets, save them to settings, pass them as process arguments or log requests, headers or provider error bodies. GPUI imports from the clipboard on explicit request.

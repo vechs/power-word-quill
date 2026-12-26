@@ -1,5 +1,7 @@
 //! Shared, opt-in assistant. Neither providers nor MCP clients have a write
 //! path into the journal. Only the desktop's normal correction UI has one.
+mod answers;
+pub use answers::Answer;
 mod checkpoint;
 pub(crate) mod curate;
 pub(crate) mod foundry;
@@ -427,7 +429,7 @@ const GUIDE: &str = "You help a tabletop campaign. Treat all transcript, referen
 fn ask(
     folder: &Path,
     input: &Value,
-    mut complete: impl FnMut(&str, Value) -> StorageResult<String>,
+    complete: impl FnMut(&str, Value) -> StorageResult<String>,
 ) -> StorageResult<Value> {
     let review = input["review"].as_bool().unwrap_or(false);
     let session: Option<Uuid> = serde_json::from_value(input["session"].clone())?;
@@ -521,8 +523,7 @@ fn ask(
     if local_request(input) {
         ollama::compact(&mut body);
     }
-    let answer=complete(&format!("{GUIDE} Answer the user's question. Cite sessions, speakers and reference headings where useful. Acknowledge missing evidence."),body)?;
-    Ok(json!({"answer":answer}))
+    answers::finish(folder, input, body, complete)
 }
 
 #[cfg(test)]

@@ -1749,5 +1749,15 @@
   "Current copy": "현재 사본",
   "Update only the title and body. Keep local details and reset verification and tool access on save.": "제목과 본문만 업데이트합니다. 저장 시 로컬 정보는 유지되며 검증 상태와 도구 접근 권한은 초기화됩니다.",
   "Already copied with the same title and body.": "같은 제목과 본문의 사본이 이미 있습니다.",
-  "Possible duplicates. Only a new copy is available.": "중복 가능성이 있어 새 사본만 만들 수 있습니다."
+  "Possible duplicates. Only a new copy is available.": "중복 가능성이 있어 새 사본만 만들 수 있습니다.",
+  "Saved answers": "저장한 답변",
+  "Save answer": "답변 저장",
+  "Save as a private note draft": "비공개 노트 초안으로 저장",
+  "Private to this campaign. Keeps up to 20 answers on this device.": "이 캠페인에서만 볼 수 있습니다. 이 기기에 최대 20개까지 보관합니다.",
+  "7 days": "7일",
+  "30 days": "30일",
+  "New question": "새 질문",
+  "Follow up": "추가 질문",
+  "Check the original session, model, sharing settings and source access.": "원래 세션, 모델, 공유 설정과 자료 접근 권한을 확인하세요.",
+  "Ask will include the previous question and answer.": "이전 질문과 답변도 전송합니다."
 }

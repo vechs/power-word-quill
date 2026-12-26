@@ -252,6 +252,45 @@ impl Desktop {
         self.new_material(item, cx)
     }
 
+    pub(super) fn draft_answer(
+        &mut self,
+        answer: &quill_core::assistant::Answer,
+        cx: &mut Context<Self>,
+    ) {
+        let mut title = answer
+            .question
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        title.truncate(title.floor_char_boundary(240));
+        let mut item = Material::new(Kind::Note, title, answer.answer.clone());
+        item.tags.push("assistant".into());
+        for (number, &(session, line)) in answer.citations.iter().enumerate() {
+            if let Some(row) = self.line(line).filter(|r| r.session == session) {
+                item.sources.push(Source {
+                    label: format!(
+                        "[{}] {} · {}",
+                        number + 1,
+                        row.speaker,
+                        store::clock(row.time)
+                    ),
+                    target: SourceTarget::Passage {
+                        session,
+                        line,
+                        digest: Some(source_digest(
+                            &row.speaker,
+                            &row.text,
+                            row.actor.as_deref(),
+                            &row.tag,
+                        )),
+                    },
+                });
+            }
+        }
+        self.new_material(item, cx);
+    }
+
     pub(super) fn import_foundry_note(
         &mut self,
         title: String,

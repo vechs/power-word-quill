@@ -1,4 +1,5 @@
 use super::*;
+mod saved;
 
 use quill_core::assistant::{MAX_TOOL_LIMIT, PROVIDERS, Suggestion, is_local, request};
 use serde::Deserialize;
@@ -35,6 +36,7 @@ pub(super) struct Panel {
     force_review: bool,
     folder: Option<PathBuf>,
     result: Option<Field>,
+    saved: saved::History,
     tools: Vec<String>,
     show_tools: bool,
     _prompt_changes: Subscription,
@@ -61,6 +63,7 @@ impl Panel {
             force_review: false,
             folder: None,
             result: None,
+            saved: saved::History::default(),
             key_status: None,
             suggestions: vec![],
             next_poll: Instant::now(),
@@ -119,6 +122,7 @@ impl Desktop {
             panel.progress = None;
             panel.folder = folder;
             panel.result = None;
+            panel.saved = saved::History::default();
             panel.tools.clear();
             panel.show_tools = false;
             panel.review_plan = None;
@@ -346,7 +350,7 @@ impl Desktop {
     }
 
     fn ask(&mut self, review: bool, cx: &mut Context<Self>) {
-        if self.assistant.busy {
+        if self.assistant.busy || self.assistant.saved.checking {
             return;
         }
         let Some(folder) = self.assistant.folder.clone() else {
@@ -387,6 +391,15 @@ impl Desktop {
              "provider":self.settings.assistant_provider,"model":self.settings.assistant_model,
              "review":false,"prompt":prompt,"references":self.settings.assistant_references,"history":self.settings.assistant_history})
         };
+        if !review {
+            input["bookmarkable"] = true.into();
+            if self.assistant.saved.follow {
+                input["previous"] = json!(self.assistant.saved.current);
+            }
+        }
+        self.assistant.saved.current = None;
+        self.assistant.saved.open = false;
+        self.assistant.saved.follow = false;
         self.assistant.busy = true;
         self.assistant.refresh();
         self.assistant.result = None;
@@ -422,6 +435,8 @@ impl Desktop {
                 if view.assistant.folder.as_ref() == Some(&folder) {
                     let text = match result {
                         Ok(value) => {
+                            view.assistant.saved.current =
+                                serde_json::from_value(value["bookmark"].clone()).ok();
                             view.assistant.tools = value["tools"]
                                 .as_array()
                                 .into_iter()
@@ -979,6 +994,7 @@ impl Desktop {
         );
         let can_ask = panel.folder.is_some()
             && !panel.busy
+            && !panel.saved.checking
             && !panel.prompt.read(cx).as_str().trim().is_empty();
         let composer = div()
             .flex_none()
@@ -992,6 +1008,7 @@ impl Desktop {
                     .gap_1()
                     .child(self.magic.raven())
                     .child(self.section_title(tr("Assistant")).ml_1().flex_1())
+                    .child(self.saved_button(cx))
                     .child(
                         tool_button("ai-settings", "settings.svg", tr("Assistant settings"))
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -1052,6 +1069,13 @@ impl Desktop {
                     ),
             )
             .child(label(disclosure).whitespace_normal())
+            .when(panel.saved.follow, |body| {
+                body.child(
+                    label(tr("Ask will include the previous question and answer."))
+                        .text_color(color(ACCENT))
+                        .whitespace_normal(),
+                )
+            })
             .children(self.assistant_activity("stop-assistant", cx));
         let tools = &panel.tools;
         let body = div()
@@ -1062,8 +1086,9 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap_3()
+            .children(self.saved_view(cx))
             .when(
-                panel.result.is_none() && !panel.busy && panel.suggestions.is_empty(),
+                !panel.saved.open && panel.result.is_none() && !panel.busy && panel.suggestions.is_empty(),
                 |body| {
                     body.child(
                     label(if panel.folder.is_some() {
@@ -1075,7 +1100,7 @@ impl Desktop {
                 )
                 },
             )
-            .when_some(panel.result.as_ref(), |body, answer| {
+            .when_some(panel.result.as_ref().filter(|_| !panel.saved.open), |body, answer| {
                 body.child(
                     div()
                         .flex_none()

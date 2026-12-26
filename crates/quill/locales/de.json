@@ -1749,5 +1749,15 @@
   "Current copy": "Aktuelle Kopie",
   "Update only the title and body. Keep local details and reset verification and tool access on save.": "Nur Titel und Text aktualisieren. Lokale Details bleiben erhalten. Beim Speichern werden Bestätigung und Werkzeugzugriff zurückgesetzt.",
   "Already copied with the same title and body.": "Eine Kopie mit demselben Titel und Text ist bereits vorhanden.",
-  "Possible duplicates. Only a new copy is available.": "Mögliche Duplikate. Nur eine neue Kopie ist möglich."
+  "Possible duplicates. Only a new copy is available.": "Mögliche Duplikate. Nur eine neue Kopie ist möglich.",
+  "Saved answers": "Gespeicherte Antworten",
+  "Save answer": "Antwort speichern",
+  "Save as a private note draft": "Als privaten Notizentwurf speichern",
+  "Private to this campaign. Keeps up to 20 answers on this device.": "Privat für diese Kampagne. Bis zu 20 Antworten auf diesem Gerät.",
+  "7 days": "7 Tage",
+  "30 days": "30 Tage",
+  "New question": "Neue Frage",
+  "Follow up": "Nachfragen",
+  "Check the original session, model, sharing settings and source access.": "Ursprüngliche Sitzung, Modell, Freigaben und Quellenzugriff prüfen.",
+  "Ask will include the previous question and answer.": "Die vorherige Frage und Antwort werden mitgesendet."
 }
