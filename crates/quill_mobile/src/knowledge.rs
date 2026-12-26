@@ -285,9 +285,13 @@ impl Reader {
             let s = &self.state.shared;
             let k = &mut self.knowledge;
             k.secret_confirmation = None;
-            if k.update
-                .as_ref()
-                .is_some_and(|item| !s.can_update(&item.id, item.version))
+            // Android pauses the Activity while its native file picker is open.
+            // Hide the draft until the same version and author are verified again.
+            let suspended = self.state.status == Status::Offline && k.update.is_some();
+            if !suspended
+                && k.update
+                    .as_ref()
+                    .is_some_and(|item| item.version > 0 && !s.can_update(&item.id, item.version))
             {
                 k.update = None;
                 k.input = None;
@@ -313,9 +317,10 @@ impl Reader {
                 k.entries
                     .extend(s.items.iter().map(|v| Entry::server(v, &s.campaign)));
             }
-            if k.selected
-                .as_ref()
-                .is_some_and(|id| !k.entries.iter().any(|e| &e.id == id))
+            if !suspended
+                && k.selected
+                    .as_ref()
+                    .is_some_and(|id| !k.entries.iter().any(|e| &e.id == id))
             {
                 k.selected = None;
                 k.sharing = false;

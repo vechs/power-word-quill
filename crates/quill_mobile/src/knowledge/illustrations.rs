@@ -136,3 +136,240 @@ mod tests {
         );
     }
 }
+
+// A paragraph is a non-empty source line other than an image placement. The
+// editor never rewrites other lines or changes their original line endings.
+fn paragraph(line: &str) -> bool {
+    !line.trim().is_empty() && marker(line).is_none()
+}
+
+fn position(text: &str, id: &str) -> Option<usize> {
+    let mut n = 0;
+    for line in text.lines() {
+        if marker(line) == Some(id) {
+            return Some(n);
+        }
+        n += usize::from(paragraph(line));
+    }
+    None
+}
+
+fn place(text: &mut String, id: &str, after: Option<usize>) -> bool {
+    let mut updated = String::new();
+    let mut n = 0;
+    let mut placed = false;
+    for line in text.split_inclusive('\n') {
+        if marker(line) == Some(id) {
+            continue;
+        }
+        updated.push_str(line);
+        if paragraph(line) {
+            n += 1;
+            if Some(n) == after {
+                if !line.ends_with('\n') {
+                    updated.push('\n');
+                }
+                updated.push_str(&format!("![[image:{id}]]\n"));
+                placed = true;
+            }
+        }
+    }
+    if after.is_some() && !placed {
+        return false;
+    }
+    *text = updated;
+    true
+}
+
+pub(super) fn described(images: &[MaterialImage]) -> bool {
+    images.len() <= 4
+        && images.iter().all(|v| {
+            !v.alt.trim().is_empty() && v.alt.len() <= 240 && !v.alt.chars().any(char::is_control)
+        })
+}
+
+impl Reader {
+    pub(super) fn edit_illustrations(
+        &self,
+        item: &quill_sync::SharedMaterial,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut panel = stack();
+        if !item.images.is_empty() {
+            panel = panel.child(label(tr("All readers can see every attached image.")));
+        }
+        for (index, image) in item.images.iter().enumerate() {
+            let mut section = card();
+            if let Some(png) = &image.png {
+                let preview = Entry {
+                    id: format!("shared:preview:{}", image.id),
+                    png: png.as_ref().clone(),
+                    ..Default::default()
+                };
+                section = section.children(self.cover(&preview, 150.));
+            }
+            let key = image.id.clone();
+            let pos = position(&item.text, &key);
+            let name = if image.alt.is_empty() {
+                tr("Image description")
+            } else {
+                &image.alt
+            };
+            let heading = format!("{} · {}", index + 1, name);
+            let alt = key.clone();
+            let place_id = key.clone();
+            let position_label = match pos {
+                Some(n) => format!("{} · {n}", tr("Place after paragraph")),
+                None => tr("Place after paragraph").to_owned(),
+            };
+            panel = panel.child(
+                section.child(label(heading).text_color(rgb(INK))).child(
+                    row()
+                        .child(
+                            action(
+                                ("describe-picture", index),
+                                tr("Image description"),
+                                image.alt.is_empty(),
+                                cx,
+                                move |r| r.prompt(Input::Description(alt.clone())),
+                            )
+                            .aria_label(format!(
+                                "{} {}",
+                                tr("Image description"),
+                                index + 1
+                            )),
+                        )
+                        .child(action(
+                            ("place-picture", index),
+                            position_label,
+                            false,
+                            cx,
+                            move |r| r.prompt(Input::Placement(place_id.clone())),
+                        ))
+                        .child(
+                            action(
+                                ("remove-picture", index),
+                                tr("Remove image"),
+                                false,
+                                cx,
+                                move |r| {
+                                    if let Some(draft) = &mut r.knowledge.update
+                                        && draft.images.iter().any(|i| i.id == key)
+                                    {
+                                        draft.images.retain(|i| i.id != key);
+                                        draft.replace_images = true;
+                                        place(&mut draft.text, &key, None);
+                                        r.knowledge
+                                            .covers
+                                            .borrow_mut()
+                                            .remove(&format!("shared:preview:{key}"));
+                                    }
+                                },
+                            )
+                            .aria_label(format!(
+                                "{} {}",
+                                tr("Remove image"),
+                                index + 1
+                            )),
+                        ),
+                ),
+            );
+        }
+        if item.images.len() < 4 {
+            panel = panel.child(action(
+                "add-illustration",
+                format!("{} · {}/4", tr("Add inline PNG"), item.images.len()),
+                false,
+                cx,
+                |r| r.prompt(Input::Illustration),
+            ));
+        }
+        panel
+    }
+
+    pub(super) fn illustration_prompt(&self, op: &Input) -> Option<(&'static str, String)> {
+        let item = self.knowledge.update.as_ref()?;
+        match op {
+            Input::Description(id) => Some((
+                tr("Image description"),
+                item.images.iter().find(|v| &v.id == id)?.alt.clone(),
+            )),
+            Input::Placement(id) => Some((
+                tr("Place after paragraph"),
+                position(&item.text, id)
+                    .map(|n| n.to_string())
+                    .unwrap_or_default(),
+            )),
+            _ => None,
+        }
+    }
+
+    pub(super) fn stage_illustration(&mut self, op: Input, value: &str, bytes: Vec<u8>) {
+        let k = &mut self.knowledge;
+        if !k.sharing || k.scope.is_empty() {
+            return;
+        }
+        let Some(item) = &mut k.update else { return };
+        if item.version > 0
+            && self.state.status != Status::Offline
+            && !self.state.shared.can_update(&item.id, item.version)
+        {
+            return;
+        }
+        match op {
+            Input::Illustration => {
+                if item.images.len() >= 4 || bytes.is_empty() || bytes.len() > 512 * 1024 {
+                    k.notice = tr("Choose a static PNG up to 2048 × 2048 and 512 KiB.").into();
+                    return;
+                }
+                item.images.push(MaterialImage {
+                    id: Uuid::new_v4().to_string(),
+                    png: Some(Arc::new(STANDARD.encode(bytes))),
+                    ..Default::default()
+                });
+                item.replace_images = true;
+            }
+            Input::Description(id) => {
+                if let Some(image) = item.images.iter_mut().find(|i| i.id == id) {
+                    image.alt = value.to_owned();
+                    item.replace_images = true;
+                }
+            }
+            Input::Placement(id) => {
+                let count = item.text.lines().filter(|line| paragraph(line)).count();
+                if !item.images.iter().any(|i| i.id == id) {
+                    return;
+                }
+                let after = if value.is_empty() {
+                    None
+                } else {
+                    Some(value.parse::<usize>().unwrap_or_default())
+                };
+                if !place(&mut item.text, &id, after) {
+                    k.notice = format!("{} · 1–{count}", tr("Place after paragraph"));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::*;
+    #[test]
+    fn placement_preserves_unrelated_text_and_allows_removal() {
+        let mut text = String::from("# 港\r\n\r\nAdventure\n![[image:other]]\nLast");
+        let original = text.clone();
+        assert!(!place(&mut text, "one", Some(4)));
+        assert_eq!(text, original);
+        assert!(place(&mut text, "one", Some(1)));
+        assert_eq!(position(&text, "one"), Some(1));
+        assert!(place(&mut text, "one", Some(2)));
+        assert_eq!(position(&text, "one"), Some(2));
+        assert_eq!(position(&text, "other"), Some(2));
+        assert_eq!(text.matches("![[image:one]]").count(), 1);
+        assert!(place(&mut text, "one", None));
+        assert_eq!(text, original);
+    }
+}

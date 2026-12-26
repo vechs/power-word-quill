@@ -7,6 +7,9 @@ pub(super) enum Input {
     ServerTitle,
     ServerBody,
     ServerCover,
+    Illustration,
+    Description(String),
+    Placement(String),
     Body,
     Date,
     Cover,
@@ -156,7 +159,10 @@ impl Reader {
             Input::Date => {
                 d.is_some_and(|v| native::edit(token, "Event date · YYYY-MM-DD", &v.date, false))
             }
-            Input::Cover | Input::ServerCover => native::pick_cover(token),
+            Input::Cover | Input::ServerCover | Input::Illustration => native::pick_cover(token),
+            Input::Description(_) | Input::Placement(_) => self
+                .illustration_prompt(&op)
+                .is_some_and(|(name, content)| native::edit(token, name, &content, false)),
             Input::Markdown => native::import_markdown(token),
             Input::Export(name, body) => native::export_markdown(token, name, body),
             Input::Relay => native::edit(token, "HTTPS relay URL", &k.world.url, false),
@@ -172,6 +178,7 @@ impl Reader {
                 true,
             ),
         };
+        let k = &mut self.knowledge;
         if success {
             k.input = Some((token, op));
         } else {
@@ -221,10 +228,14 @@ impl Reader {
                     k.notice = "Enter a valid date as YYYY-MM-DD.".into()
                 }
             }
+            Input::Illustration | Input::Description(_) | Input::Placement(_) => {
+                self.stage_illustration(op, clean, bytes)
+            }
             Input::ServerCover => {
                 if let Some(item) = &mut k.update
                     && k.sharing
-                    && self.state.shared.can_update(&item.id, item.version)
+                    && (self.state.status == Status::Offline
+                        || self.state.shared.can_update(&item.id, item.version))
                     && !bytes.is_empty()
                     && bytes.len() <= 512 * 1024
                 {

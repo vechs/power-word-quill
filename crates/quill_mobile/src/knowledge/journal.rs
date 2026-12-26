@@ -40,6 +40,21 @@ fn clear_selection(r: &mut Reader) {
 
 impl Reader {
     pub(super) fn journal(&self, cx: &Context<Self>) -> Div {
+        if self.knowledge.update.is_some() && !self.visible_campaign() {
+            return stack()
+                .child(label("Reconnect to review this server copy."))
+                .child(action(
+                    "discard-update",
+                    tr("Discard draft"),
+                    false,
+                    cx,
+                    |r| {
+                        r.knowledge.update = None;
+                        r.knowledge.input = None;
+                        clear_selection(r);
+                    },
+                ));
+        }
         if let Some(entry) = self.selected_entry() {
             if self.knowledge.sharing {
                 return self.share_panel(entry, cx);
@@ -257,6 +272,17 @@ impl Reader {
         }
         if !entry.shared && same_campaign && server.writable {
             toolbar = toolbar.child(action("journal-share", "Share", true, cx, |r| {
+                // Stage edits to a private note only on a separate outbound copy.
+                r.knowledge.update = r
+                    .selected_entry()
+                    .filter(|e| !e.shared && e.category == "Notebook")
+                    .map(|e| quill_sync::SharedMaterial {
+                        id: e.id.clone(),
+                        kind: "note".into(),
+                        title: e.title.clone(),
+                        text: e.text.clone(),
+                        ..Default::default()
+                    });
                 r.knowledge.sharing = true;
                 r.knowledge.include_cover = false;
                 r.knowledge.handout = false;

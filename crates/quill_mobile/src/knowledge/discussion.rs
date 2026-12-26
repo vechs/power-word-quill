@@ -428,6 +428,15 @@ impl Reader {
             title: item.title.clone(),
             text: item.text.clone(),
             has_image: item.has_image,
+            images: item
+                .images
+                .iter()
+                .map(|i| quill_sync::MaterialImage {
+                    id: i.id.clone(),
+                    alt: i.alt.clone(),
+                    ..Default::default()
+                })
+                .collect(),
             visibility: item.visibility.clone(),
             recipients: item.recipients.clone(),
             ..Default::default()
@@ -445,11 +454,15 @@ impl Reader {
             r.knowledge.recipients.clear();
         });
         let mut panel = stack().child(title("Review server copy"));
-        if e.shared != k.update.is_some()
+        if e.shared != k.update.as_ref().is_some_and(|v| v.version > 0)
             || k.update.as_ref().is_some_and(|v| {
-                e.id.strip_prefix("shared:") != Some(v.id.as_str())
-                    || e.version != v.version
-                    || !shared.can_update(&v.id, v.version)
+                if v.version == 0 {
+                    e.id != v.id || e.shared
+                } else {
+                    e.id.strip_prefix("shared:") != Some(v.id.as_str())
+                        || e.version != v.version
+                        || !shared.can_update(&v.id, v.version)
+                }
             })
             || !self.visible_campaign()
             || !shared.writable
@@ -549,7 +562,7 @@ impl Reader {
         } else {
             format!("{}  ·  {}", e.category, STATUSES[status])
         };
-        if let Some(item) = &k.update {
+        if let Some(item) = k.update.as_ref().filter(|item| item.version > 0) {
             panel = panel
                 .child(label(format!("{} · v{}", tr("Server copy"), item.version)))
                 .child(action("change-title", tr("Title"), false, cx, |r| {
@@ -575,10 +588,10 @@ impl Reader {
                     .child(cancel);
             }
         } else {
-            panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(e.text.clone()))
+            panel=panel.child(card().child(label(kind).text_color(rgb(e.tint()))).child(title(&e.title)).child(k.update.as_ref().map_or_else(||e.text.clone(),|v|v.text.clone())))
                 .child(label("Creates a separate copy. Dates, links, sources, comments and reactions stay on this phone."));
         }
-        if let Some(item) = &k.update {
+        if let Some(item) = k.update.as_ref().filter(|item| item.version > 0) {
             panel = panel.child(action("choose-image", tr("Choose image"), false, cx, |r| {
                 r.prompt(Input::ServerCover)
             }));
@@ -634,6 +647,17 @@ impl Reader {
                 }
             }
         }
+        if let Some(item) = &k.update {
+            panel = panel.child(self.edit_illustrations(item, cx));
+            if !illustrations::described(&item.images) {
+                return panel
+                    .child(
+                        label(tr("Describe each image in up to 240 UTF-8 bytes."))
+                            .text_color(rgb(GOLD)),
+                    )
+                    .child(cancel);
+            }
+        }
         let valid = match k.audience {
             0 | 1 => true,
             2 => {
@@ -651,28 +675,24 @@ impl Reader {
         let mut item = k.update.clone().unwrap_or_else(|| SharedMaterial {
             title: e.title.clone(),
             text: e.text.clone(),
-            kind: if note && k.handout {
-                "handout"
-            } else if note {
-                "note"
-            } else {
-                "knowledge"
-            }
-            .into(),
-            replace_png: (note && k.include_cover && !e.png.is_empty() && e.png.len() <= 699_052)
-                .then(|| e.png.clone()),
+            kind: "knowledge".into(),
             category: e.category.clone(),
             status: WIRE[status].into(),
             ..Default::default()
         });
+        if note && !e.shared {
+            item.kind = if k.handout { "handout" } else { "note" }.into();
+            item.replace_png = (k.include_cover && !e.png.is_empty() && e.png.len() <= 699_052)
+                .then(|| e.png.clone());
+        }
         item.visibility = AUDIENCES[k.audience].1.into();
         item.recipients = k.recipients.clone();
         let scope = k.scope.clone();
         let id = e.id.clone();
-        let changes_audience = k
-            .update
-            .as_ref()
-            .is_some_and(|before| audience_changed(before, &item));
+        let changes_audience = e.shared
+            && k.update
+                .as_ref()
+                .is_some_and(|before| audience_changed(before, &item));
         if changes_audience {
             panel = panel.child(
                 label(tr(
@@ -754,8 +774,7 @@ mod tests {
         assert!(audience_changed(&original, &draft));
     }
 
-    #[test]
-    fn editing_published_notes_preserves_the_audience_and_rejects_late_inputs() {
+    fn editing_note() -> (Reader, String) {
         let id = Uuid::new_v4().to_string();
         let user = Uuid::new_v4().to_string();
         let recipient = Uuid::new_v4().to_string();
@@ -793,6 +812,50 @@ mod tests {
         assert!(r.knowledge_dirty());
         assert_eq!(r.knowledge.audience, 2);
         assert_eq!(r.knowledge.recipients, [recipient]);
+        (r, id)
+    }
+
+    #[test]
+    fn native_picker_preserves_private_draft_but_reauthorises_before_display() {
+        for revoke in [false, true] {
+            let (mut r, id) = editing_note();
+            let original = Arc::clone(&r.state);
+            let paused = Arc::make_mut(&mut r.state);
+            paused.status = Status::Offline;
+            paused.shared = Arc::default();
+            r.update_knowledge(&original);
+            assert!(r.selected_entry().is_none());
+            assert!(r.knowledge_dirty());
+            assert!(!r.visible_campaign());
+            r.accept_input(Input::Illustration, "discard-filename.png".into(), vec![1]);
+            let paused = std::mem::replace(&mut r.state, original);
+            if revoke {
+                Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).writable = false;
+            }
+            r.update_knowledge(&paused);
+            if revoke {
+                assert!(r.knowledge.update.is_none());
+                continue;
+            }
+            assert_eq!(
+                r.selected_entry().expect("restored").id,
+                format!("shared:{id}")
+            );
+            let images = &r.knowledge.update.as_ref().expect("draft").images;
+            assert_eq!(images.len(), 1);
+            assert!(!illustrations::described(images));
+            let key = images[0].id.clone();
+            r.accept_input(Input::Description(key), "A lantern".into(), vec![]);
+            assert!(illustrations::described(
+                &r.knowledge.update.as_ref().expect("draft").images
+            ));
+            assert!(r.state.shared.items[0].images.is_empty());
+        }
+    }
+
+    #[test]
+    fn editing_published_notes_preserves_the_audience_and_rejects_late_inputs() {
+        let (mut r, _) = editing_note();
         r.accept_input(Input::ServerTitle, "Dawn".into(), vec![]);
         assert_eq!(r.knowledge.entries[0].title, "Beacon");
         assert_eq!(r.knowledge.update.as_ref().expect("draft").title, "Dawn");
