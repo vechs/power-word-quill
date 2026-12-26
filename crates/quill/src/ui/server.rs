@@ -115,7 +115,13 @@ impl Drop for Panel {
     }
 }
 
+const EXPIRED: &str = "Your server session ended. Sign out, then sign in again.";
+
 impl Panel {
+    fn rejected(&self) -> bool {
+        self.client.as_ref().is_some_and(Api::rejected)
+    }
+
     pub(super) fn new(cx: &mut Context<Desktop>) -> Self {
         Self {
             current: Publication::default(),
@@ -208,7 +214,9 @@ impl Panel {
             .iter()
             .find(|c| c.id == p.campaign)
             .map_or_else(|| tr("Campaign unavailable"), |c| c.name.as_str());
-        let status = if p.scope.paused {
+        let status = if self.rejected() {
+            tr(EXPIRED)
+        } else if p.scope.paused {
             tr("Sync paused")
         } else if self.current.review.is_some() {
             tr("Review server edits")
@@ -339,7 +347,8 @@ impl Desktop {
                         v.load_server_account(url, Login::Resume(api), cx);
                     }
                 } else {
-                    v.server.current.status = "Unlock your desktop keyring and try again.";
+                    v.server.current.status =
+                        "Saved login unavailable. Choose Recheck to allow keyring access.";
                 }
                 cx.notify();
             });
@@ -603,7 +612,7 @@ impl Desktop {
         let client = self.server.client_for(&url, &self.server.stop);
         // A user-initiated logout may still need the saved credential if the
         // OS refused automatic access on launch. Never re-read a live session.
-        let read = client.is_none().then(|| cx.read_credentials(&key));
+        let read = (client.is_none() && !self.server.rejected()).then(|| cx.read_credentials(&key));
         let runtime = self.runtime.clone();
         let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
         self.server = Panel::new(cx);
@@ -633,6 +642,17 @@ impl Desktop {
     }
 
     pub(super) fn poll_server(&mut self, cx: &mut Context<Self>) {
+        if self.server.rejected() {
+            if !self.server.stop.swap(true, Ordering::AcqRel) {
+                self.materials.sign_out();
+                self.server.syncing = false;
+                self.server.busy = false;
+                self.server.choices = None;
+                self.server.current.status = EXPIRED;
+                cx.notify();
+            }
+            return;
+        }
         if !self.showing_devices() && self.server.current.profile.is_none() {
             if self.server.cancellable {
                 self.server.cancel(cx);
@@ -1020,6 +1040,18 @@ impl Desktop {
     pub(super) fn server_settings(&self, cx: &Context<Self>) -> Div {
         let panel = &self.server;
         let mut group = setting_group(tr("PWQ Server"));
+        if panel.rejected() {
+            return group
+                .child(
+                    label(tr(EXPIRED))
+                        .whitespace_normal()
+                        .text_color(color(ACCENT)),
+                )
+                .child(
+                    button("expired-logout", tr("Sign out"))
+                        .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
+                );
+        }
         if panel
             .current
             .profile
@@ -1029,7 +1061,11 @@ impl Desktop {
         {
             group = group.child(label(tr("Sync paused")).text_color(color(ACCENT)));
         } else if !panel.current.status.is_empty() {
-            group = group.child(label(tr(panel.current.status)).text_color(color(ACCENT)));
+            group = group.child(
+                label(tr(panel.current.status))
+                    .whitespace_normal()
+                    .text_color(color(ACCENT)),
+            );
         }
         if let Some(profile) = &panel.current.profile {
             let campaign = self

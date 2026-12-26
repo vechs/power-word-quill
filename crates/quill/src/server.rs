@@ -116,6 +116,7 @@ pub(crate) struct Api {
     agent: ureq::Agent,
     url: String,
     token: Arc<str>,
+    rejected: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
 }
 
@@ -132,6 +133,7 @@ impl Api {
         Some(Self {
             url: origin(url)?,
             token: token.into(),
+            rejected: Arc::default(),
             stop,
             agent: ureq::Agent::config_builder()
                 .max_redirects(0)
@@ -142,7 +144,22 @@ impl Api {
     }
 
     pub(crate) fn active_for(&self, url: &str, stop: &Arc<AtomicBool>) -> bool {
-        self.url == url && Arc::ptr_eq(&self.stop, stop) && !stop.load(Ordering::Acquire)
+        !self.rejected()
+            && self.url == url
+            && Arc::ptr_eq(&self.stop, stop)
+            && !stop.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn rejected(&self) -> bool {
+        self.rejected.load(Ordering::Acquire)
+    }
+
+    // A workspace denial or a network outage says nothing about this login.
+    // A 401 from our own origin ends retries across all copies of this client.
+    fn observe_error(&self, error: &ureq::Error) {
+        if matches!(error, ureq::Error::StatusCode(401)) {
+            self.rejected.store(true, Ordering::Release);
+        }
     }
 
     pub(crate) fn credential_bytes(&self) -> &[u8] {
@@ -154,7 +171,7 @@ impl Api {
     }
 
     fn request(&self, path: &str) -> io::Result<String> {
-        if self.stop.load(Ordering::Acquire) {
+        if self.rejected() || self.stop.load(Ordering::Acquire) {
             return Err(invalid());
         }
         Ok(format!("{}/api/v1/{path}", self.url))
@@ -183,7 +200,8 @@ impl Api {
             self.agent
                 .get(self.request(path)?)
                 .header("Authorization", self.bearer())
-                .call()?,
+                .call()
+                .inspect_err(|e| self.observe_error(e))?,
         )
     }
 
@@ -201,7 +219,8 @@ impl Api {
             .put(self.request(path)?)
             .header("Authorization", self.bearer())
             .header("Content-Type", "application/json")
-            .send(&payload)?;
+            .send(&payload)
+            .inspect_err(|e| self.observe_error(e))?;
         Ok(Self::decode::<Committed>(response)?.version)
     }
 
@@ -210,7 +229,8 @@ impl Api {
             .agent
             .delete(self.request(path)?)
             .header("Authorization", self.bearer())
-            .call()?;
+            .call()
+            .inspect_err(|e| self.observe_error(e))?;
         if response.status() != ureq::http::StatusCode::NO_CONTENT {
             return Err(invalid().into());
         }
@@ -222,7 +242,8 @@ impl Api {
             .agent
             .delete(self.request(path)?)
             .header("Authorization", self.bearer())
-            .call()?;
+            .call()
+            .inspect_err(|e| self.observe_error(e))?;
         Ok(Self::decode::<Committed>(response)?.version)
     }
 }

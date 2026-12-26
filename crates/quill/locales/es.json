@@ -2001,5 +2001,7 @@
   "File description": "Descripción del archivo",
   "Read file": "Leer archivo",
   "Unlink file": "Desvincular archivo",
-  "Linked files stay on this device.": "Los archivos enlazados se quedan en este dispositivo."
+  "Linked files stay on this device.": "Los archivos enlazados se quedan en este dispositivo.",
+  "Your server session ended. Sign out, then sign in again.": "La sesión del servidor ha terminado. Cierra sesión y vuelve a iniciarla.",
+  "Saved login unavailable. Choose Recheck to allow keyring access.": "No se puede acceder a la sesión guardada. Elige «Volver a comprobar» para permitir el acceso al llavero."
 }

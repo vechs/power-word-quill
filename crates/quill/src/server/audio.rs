@@ -163,7 +163,7 @@ pub(super) fn step(
                 Some(id) => request.header("If-Match", format!("\"{id}\"")),
                 None => request.header("If-None-Match", "*"),
             };
-            let answer = match request.send(&bytes) {
+            let answer = match request.send(&bytes).inspect_err(|e| api.observe_error(e)) {
                 Err(ureq::Error::StatusCode(409)) => {
                     result = Update::AudioConflict;
                     continue;

@@ -70,6 +70,8 @@ cargo test --locked -p power-word-quill hosted_sync_roundtrip -- --ignored
 
 PWQ stores the device token in the operating system keyring. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation.
 
+If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. In **Connected Devices**, choose **Sign out** and sign in again. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.
+
 On macOS, startup requests a non-interactive Keychain read. If the item needs your approval, open **Settings → Connected Devices → Recheck**. Your link stays saved while access is unavailable. If you recognise the signed PWQ app and the server item, macOS can remember your choice with [Always Allow](https://support.apple.com/guide/mac-help/kychn002/mac). Keep access limited to the app. A locked keychain, a changed signing identity or a revoked token can still require attention. For local builds, [reuse the same signing identity](../development/signing.md).
 
 On Linux, PWQ checks for the existing server credential in an already unlocked desktop keyring. If the keyring is locked or unavailable, automatic sign-in pauses. Choose **Recheck** in Connected Devices to allow an unlock request. Sandboxed installations using the secret portal also need **Recheck**. Your desktop environment controls whether the keyring unlocks when you sign in to Linux. Leave keyring protection enabled.

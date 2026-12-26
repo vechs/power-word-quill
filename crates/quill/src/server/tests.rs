@@ -603,6 +603,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
             ));
             engine.api.revoke()?;
             assert!(matches!(latest.recheck(&engine)(), Verification::Changed));
+            assert!(engine.api.rejected());
         }
     }
     Ok(())
@@ -620,6 +621,22 @@ fn live_server_credentials_are_scoped_to_origin_and_login_generation() {
     assert!(!notebook.active_for(url, &Arc::default()));
     stop.store(true, Ordering::Release);
     assert!(!notebook.active_for(url, &stop));
+    assert!(notebook.request("account").is_err());
+}
+
+#[test]
+fn only_a_rejected_login_stops_all_cached_clients() {
+    let url = "https://quill.example.org";
+    let stop = Arc::default();
+    let api = Api::new(url, "ab".repeat(32), Arc::clone(&stop)).expect("synthetic token");
+    let notebook = api.clone();
+    for code in [403, 404, 409, 429, 503] {
+        api.observe_error(&ureq::Error::StatusCode(code));
+        assert!(notebook.active_for(url, &stop));
+    }
+    notebook.observe_error(&ureq::Error::StatusCode(401));
+    assert!(!api.active_for(url, &stop));
+    assert!(api.request("workspaces").is_err());
     assert!(notebook.request("account").is_err());
 }
 

@@ -2001,5 +2001,7 @@
   "File description": "파일 설명",
   "Read file": "파일 읽기",
   "Unlink file": "파일 연결 해제",
-  "Linked files stay on this device.": "연결된 파일은 이 기기에만 남습니다."
+  "Linked files stay on this device.": "연결된 파일은 이 기기에만 남습니다.",
+  "Your server session ended. Sign out, then sign in again.": "서버 세션이 종료되었습니다. 로그아웃한 후 다시 로그인하세요.",
+  "Saved login unavailable. Choose Recheck to allow keyring access.": "저장된 로그인 정보를 가져올 수 없습니다. ‘다시 확인’을 선택해 키 모음 접근을 허용하세요."
 }

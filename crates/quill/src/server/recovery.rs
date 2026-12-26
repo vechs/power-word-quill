@@ -80,7 +80,8 @@ impl Track {
                 .header("Authorization", api.bearer())
                 .header("If-Match", &etag)
                 .header("Range", format!("bytes={start}-{}", end - 1))
-                .call()?;
+                .call()
+                .inspect_err(|e| api.observe_error(e))?;
             if response.status() != 206
                 || response
                     .headers()
