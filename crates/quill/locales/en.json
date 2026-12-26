@@ -2380,5 +2380,7 @@
   "This also ends any QR logins approved by this device.": "This also ends any QR logins approved by this device.",
   "Your latest 50 successful sign-ins and security changes on this server, across all workspaces.": "Your latest 50 successful sign-ins and security changes on this server, across all workspaces.",
   "Your session changed.": "Your session changed.",
-  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices."
+  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.",
+  "Copy login reference": "Copy login reference",
+  "Login reference copied": "Login reference copied"
 }

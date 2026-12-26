@@ -2380,5 +2380,7 @@
   "This also ends any QR logins approved by this device.": "Alle mit diesem Gerät genehmigten QR-Anmeldungen enden ebenfalls.",
   "Your latest 50 successful sign-ins and security changes on this server, across all workspaces.": "Die letzten 50 erfolgreichen Anmeldungen und Sicherheitsänderungen in allen Arbeitsbereichen dieses Servers.",
   "Your session changed.": "Deine Sitzung hat sich geändert.",
-  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "Andere Browser, App-Token und QR-Sitzungen werden abgemeldet. Passwort und verknüpfte Anbieter bleiben unverändert. Heruntergeladene Kopien bleiben auf den Geräten."
+  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "Andere Browser, App-Token und QR-Sitzungen werden abgemeldet. Passwort und verknüpfte Anbieter bleiben unverändert. Heruntergeladene Kopien bleiben auf den Geräten.",
+  "Copy login reference": "Anmeldekennung kopieren",
+  "Login reference copied": "Anmeldekennung kopiert"
 }

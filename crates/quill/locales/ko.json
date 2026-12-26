@@ -2380,5 +2380,7 @@
   "This also ends any QR logins approved by this device.": "이 기기로 승인한 QR 로그인도 모두 종료됩니다.",
   "Your latest 50 successful sign-ins and security changes on this server, across all workspaces.": "이 서버의 모든 작업 공간에서 최근에 로그인에 성공하거나 보안을 변경한 기록 50건입니다.",
   "Your session changed.": "세션이 변경되었습니다.",
-  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "다른 브라우저, 앱 토큰 및 QR 세션에서 로그아웃합니다. 비밀번호와 연결된 제공업체는 변경되지 않습니다. 내려받은 사본은 각 기기에 남습니다."
+  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "다른 브라우저, 앱 토큰 및 QR 세션에서 로그아웃합니다. 비밀번호와 연결된 제공업체는 변경되지 않습니다. 내려받은 사본은 각 기기에 남습니다.",
+  "Copy login reference": "로그인 참조번호 복사",
+  "Login reference copied": "로그인 참조번호를 복사했습니다"
 }

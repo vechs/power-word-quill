@@ -2380,5 +2380,7 @@
   "This also ends any QR logins approved by this device.": "通过此设备批准的二维码登录也会失效。",
   "Your latest 50 successful sign-ins and security changes on this server, across all workspaces.": "此服务器所有工作区最近 50 条成功登录和安全变更记录。",
   "Your session changed.": "会话已更改。",
-  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "其他浏览器、应用令牌和二维码会话将退出登录。密码和已关联的服务商不变。已下载的副本仍保留在相应设备上。"
+  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "其他浏览器、应用令牌和二维码会话将退出登录。密码和已关联的服务商不变。已下载的副本仍保留在相应设备上。",
+  "Copy login reference": "复制登录编号",
+  "Login reference copied": "已复制登录编号"
 }

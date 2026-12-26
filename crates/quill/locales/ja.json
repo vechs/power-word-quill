@@ -2380,5 +2380,7 @@
   "This also ends any QR logins approved by this device.": "このデバイスで承認した QR ログインもすべて終了します。",
   "Your latest 50 successful sign-ins and security changes on this server, across all workspaces.": "このサーバーの全ワークスペースでのログイン成功とセキュリティ変更の最新 50 件です。",
   "Your session changed.": "セッションが変更されました。",
-  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "他のブラウザー、アプリトークン、QR セッションからログアウトします。パスワードと連携先は変わりません。ダウンロードしたコピーは各デバイスに残ります。"
+  "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "他のブラウザー、アプリトークン、QR セッションからログアウトします。パスワードと連携先は変わりません。ダウンロードしたコピーは各デバイスに残ります。",
+  "Copy login reference": "ログイン識別番号をコピー",
+  "Login reference copied": "ログイン識別番号をコピーしました"
 }

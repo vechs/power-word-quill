@@ -40,6 +40,15 @@ fn browser_url(origin_url: &str) -> Option<String> {
     (origin(origin_url).as_deref() == Some(origin_url)).then(|| format!("{origin_url}/#account"))
 }
 
+impl Inspection {
+    fn copy_reference(&self) -> Option<String> {
+        match self {
+            Self::Checked(Some(info)) if info.valid() => Some(format!("#{}", info.reference)),
+            _ => None,
+        }
+    }
+}
+
 impl Desktop {
     fn inspect_login(&mut self, cx: &mut Context<Self>) {
         let panel = &mut self.server;
@@ -125,7 +134,34 @@ impl Desktop {
                     .format("%Y-%m-%d %H:%M %:z")
             ),
         };
-        group.child(label(text).whitespace_normal())
+        let Some(reference) = panel.inspection.copy_reference() else {
+            return group.child(label(text).whitespace_normal());
+        };
+        let stop = Arc::clone(&panel.stop);
+        let copy = tool_button(
+            "copy-login-reference",
+            "copy.svg",
+            tr("Copy login reference"),
+        )
+        .on_click(cx.listener(move |app, _, _, cx| {
+            let panel = &app.server;
+            if Arc::ptr_eq(&stop, &panel.stop)
+                && !stop.load(Ordering::Acquire)
+                && !panel.rejected()
+                && panel.inspection.copy_reference().as_ref() == Some(&reference)
+            {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(reference.clone()));
+                app.inform(tr("Login reference copied"), cx);
+            }
+        }));
+        group.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(label(text).min_w_0().whitespace_normal())
+                .child(copy),
+        )
     }
 }
 
@@ -147,6 +183,32 @@ mod tests {
         ] {
             assert!(browser_url(input).is_none());
         }
+    }
+
+    #[test]
+    fn clipboard_only_contains_the_verified_reference_for_device_search() {
+        let checked = |reference: &str| {
+            Inspection::Checked(Some(LoginInfo {
+                reference: reference.into(),
+                expires: Utc::now(),
+                delegated: false,
+            }))
+        };
+        for state in [
+            Inspection::Pending,
+            Inspection::Idle,
+            Inspection::Unavailable,
+            Inspection::Checked(None),
+        ] {
+            assert!(state.copy_reference().is_none());
+        }
+        for bad in ["1234567!", "123456789", "unverified", ""] {
+            assert!(checked(bad).copy_reference().is_none());
+        }
+        assert_eq!(
+            checked("1234abcd").copy_reference().as_deref(),
+            Some("#1234abcd")
+        );
     }
 
     #[test]
