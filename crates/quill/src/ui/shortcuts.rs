@@ -374,7 +374,7 @@ fn guide_slot(key: String) -> Div {
     let empty = key == tr("Unassigned");
     div()
         .rounded_md()
-        .text_size(px(12.))
+        .text_size(ui_px(12.))
         .text_center()
         .whitespace_normal()
         .px_2()

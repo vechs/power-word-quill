@@ -398,11 +398,11 @@ impl About {
                                 .rounded_md()
                                 .overflow_y_scroll()
                                 .p_3()
-                                .text_size(px(12.))
-                                .line_height(px(17.))
+                                .text_size(ui_px(12.))
+                                .line_height(ui_px(17.))
                                 .child(
                                     div()
-                                        .text_size(px(14.))
+                                        .text_size(ui_px(14.))
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .child(item.name.clone()),
                                 )

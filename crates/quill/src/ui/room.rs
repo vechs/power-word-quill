@@ -213,7 +213,7 @@ impl Editor {
                 .justify_center()
                 .bg(color(tint))
                 .text_color(color(BACKGROUND))
-                .text_size(px(12.))
+                .text_size(ui_px(12.))
                 .child(name)
         };
         div()

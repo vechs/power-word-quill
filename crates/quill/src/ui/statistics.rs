@@ -163,7 +163,7 @@ impl View {
             .flex()
             .flex_col()
             .gap_2()
-            .text_size(px(13.))
+            .text_size(ui_px(13.))
             .child(bar)
             .child(line(
                 "",

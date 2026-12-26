@@ -519,8 +519,8 @@ fn control(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
         .rounded_md()
         .px_2()
         .py(px(3.))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(ui_px(13.))
+        .line_height(ui_px(18.))
         .cursor_pointer()
         .bg(color(PANEL))
         .hover(|style| style.opacity(0.8))
@@ -576,7 +576,7 @@ fn icon_button(
         .focus_visible(|style| style.border_1().border_color(color(ACCENT)))
         .child(glyph(
             icon,
-            15.,
+            f32::from(ui_px(15.)),
             if icon == "play.svg" { ACCENT } else { MUTED },
         ))
 }
@@ -601,8 +601,8 @@ fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> 
         .rounded_sm()
         .px_2()
         .py(px(3.))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(ui_px(13.))
+        .line_height(ui_px(18.))
         .hover(|style| style.bg(color(BORDER)))
         .focus_visible(|style| style.bg(color(BORDER)))
         .child(label.into())
@@ -634,8 +634,8 @@ fn heading_style() -> Div {
         } else {
             "Georgia"
         })
-        .text_size(px(19.))
-        .line_height(px(23.))
+        .text_size(ui_px(19.))
+        .line_height(ui_px(23.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
 }
 
@@ -651,8 +651,8 @@ fn heading(title: impl Into<SharedString>) -> Div {
 
 fn label(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(ui_px(12.))
+        .line_height(ui_px(16.))
         .text_color(color(MUTED))
         .child(text.into())
 }
@@ -672,8 +672,8 @@ impl Render for ReferenceTooltip {
             .max_w(px(320.))
             .px_2()
             .py_1()
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_size(ui_px(12.))
+            .line_height(ui_px(16.))
             .text_color(color(TEXT))
             .child(self.0.clone())
     }
@@ -3379,7 +3379,7 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(label("Power Word Quill").text_size(px(12.))),
+                            .child(label("Power Word Quill").text_size(ui_px(12.))),
                         window,
                     ))
                     .children(self.caption_controls(layout.right, window, cx)),
@@ -3408,12 +3408,12 @@ impl Desktop {
                                         self.picker(
                                             Menu::Campaigns,
                                             picker_button("campaign", campaign.to_owned())
-                                                .text_size(px(16.))
+                                                .text_size(ui_px(16.))
                                                 .font_weight(gpui::FontWeight::BOLD)
                                                 .rounded_r_none()
-                                                .h(px(28.))
+                                                .h(ui_px(28.))
                                                 .max_w(
-                                                    if window.viewport_size().width < px(1200.) {
+                                                    if window.viewport_size().width < ui_px(1200.) {
                                                         px(128.)
                                                     } else {
                                                         px(205.)
@@ -3435,7 +3435,7 @@ impl Desktop {
                                             .flex_none()
                                             .rounded_l_none()
                                             .w(px(27.))
-                                            .h(px(28.))
+                                            .h(ui_px(28.))
                                             .p_0()
                                             .flex()
                                             .items_center()
@@ -3545,7 +3545,7 @@ impl Desktop {
                                     self.picker(
                                         Menu::Sources,
                                         control("capture-options")
-                                            .h(px(24.))
+                                            .h(ui_px(18.) + px(6.))
                                             .flex()
                                             .items_center()
                                             .ml(px(-6.))
@@ -3632,7 +3632,7 @@ impl Desktop {
                                         .border_color(color(ACCENT))
                                         .bg(color(ACCENT).alpha(0.16))
                                         .text_color(color(ACCENT))
-                                        .text_size(px(12.))
+                                        .text_size(ui_px(12.))
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .aria_label(tr("PWQ Server"))
                                         .child(initials)
@@ -3687,8 +3687,8 @@ impl Desktop {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(25.))
-                        .line_height(px(30.))
+                        .text_size(ui_px(25.))
+                        .line_height(ui_px(30.))
                         .font_weight(gpui::FontWeight::SEMIBOLD),
                     )
                     .child(self.session_tools(cx))
@@ -3965,7 +3965,7 @@ impl Desktop {
                             .flex_1()
                             .px_0()
                             .text_center()
-                            .text_size(px(13.))
+                            .text_size(ui_px(13.))
                             .bg(color(BACKGROUND))
                             .text_color(color(MUTED))
                             .when(self.inspector == page, |tab| {
@@ -4171,7 +4171,7 @@ impl Desktop {
                                             } else {
                                                 "DejaVu Sans Mono"
                                             })
-                                            .text_size(px(11.))
+                                            .text_size(ui_px(11.))
                                             .text_color(color(SECONDARY)),
                                     )
                                     .on_click(cx.listener(move |view, _, window, cx| {
@@ -4705,7 +4705,7 @@ impl Desktop {
                     )
                     .px_0()
                     .py_0()
-                    .text_size(px(14.))
+                    .text_size(ui_px(14.))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(
                         self.highlight_view
@@ -5247,8 +5247,8 @@ impl Desktop {
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(px(18.))
-                                .line_height(px(23.))
+                                .text_size(ui_px(18.))
+                                .line_height(ui_px(23.))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(heading),
                         )
@@ -5544,8 +5544,8 @@ impl Render for Desktop {
             .flex()
             .bg(color(BACKGROUND))
             .text_color(color(TEXT))
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .text_size(ui_px(13.))
+            .line_height(ui_px(18.))
             .flex_col()
             .child(self.header(window, cx))
             .child(

@@ -973,7 +973,7 @@ impl Desktop {
                         .child(connected::pairing_qr(qr))
                         .child(
                             label(code.clone())
-                                .text_size(px(18.))
+                                .text_size(ui_px(18.))
                                 .text_color(color(ACCENT)),
                         ),
                 );

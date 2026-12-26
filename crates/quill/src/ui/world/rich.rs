@@ -416,8 +416,8 @@ fn table_row(block: &Block, n: usize, cx: &Context<Desktop>) -> AnyElement {
         .role(Role::Row)
         .when(n == 0, |d| d.pt_3())
         .when(n + 1 == block.rows.len(), |d| d.pb_2())
-        .text_size(px(14.))
-        .line_height(px(21.))
+        .text_size(ui_px(14.))
+        .line_height(ui_px(21.))
         .overflow_x_scroll()
         .track_scroll(scroll)
         .child(row)
@@ -439,7 +439,7 @@ pub(super) fn details(details: &[Detail]) -> Div {
                 .child(label(tr(&detail.label).to_owned()).whitespace_normal())
                 .child(
                     div()
-                        .text_size(px(15.))
+                        .text_size(ui_px(15.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .whitespace_normal()
                         .child(detail.value.clone()),

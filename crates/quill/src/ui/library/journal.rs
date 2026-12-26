@@ -14,7 +14,7 @@ pub(super) struct Journal {
 
 fn section(title: &str) -> Div {
     label(title.to_uppercase())
-        .text_size(px(11.))
+        .text_size(ui_px(11.))
         .font_weight(gpui::FontWeight::BOLD)
         .px_2()
         .pb_2()
@@ -134,7 +134,7 @@ impl Desktop {
                     .h(px(37.))
                     .mb(px(3.))
                     .px(px(10.))
-                    .text_size(px(14.))
+                    .text_size(ui_px(14.))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .bg(if active {
                         color(ACCENT).alpha(0.1)
@@ -427,8 +427,8 @@ impl Desktop {
         let mut page = stack().gap_5().child(
             stack().gap_2().child(bar.mb_2()).child(meta).child(
                 heading(item.title.clone())
-                    .text_size(px(36.))
-                    .line_height(px(44.))
+                    .text_size(ui_px(36.))
+                    .line_height(ui_px(44.))
                     .font_weight(gpui::FontWeight::BOLD),
             ),
         );
@@ -528,7 +528,10 @@ impl Desktop {
             .flat_map(|v| v.names().map(move |name| (name, v.key())))
             .collect();
         links.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
-        let mut body = stack().gap_3().text_size(px(16.)).line_height(px(27.));
+        let mut body = stack()
+            .gap_3()
+            .text_size(ui_px(16.))
+            .line_height(ui_px(27.));
         let mut shown = BTreeSet::new();
         for (i, line) in item.text.lines().enumerate() {
             if let Some(id) = gallery::marker(line)
@@ -547,8 +550,8 @@ impl Desktop {
                     (
                         heading_style()
                             .mt_3()
-                            .text_size(px(24.))
-                            .line_height(px(30.)),
+                            .text_size(ui_px(24.))
+                            .line_height(ui_px(30.)),
                         title,
                     )
                 } else if let Some(title) = line.strip_prefix("### ") {
@@ -604,8 +607,8 @@ impl Desktop {
 
 pub(super) fn quote() -> Div {
     heading_style()
-        .text_size(px(17.))
-        .line_height(px(24.))
+        .text_size(ui_px(17.))
+        .line_height(ui_px(24.))
         .italic()
         .font_weight(gpui::FontWeight::NORMAL)
         .border_l_2()

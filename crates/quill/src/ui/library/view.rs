@@ -626,8 +626,8 @@ impl Desktop {
         if !knowledge {
             detail = detail.child(
                 heading(item.title.clone())
-                    .text_size(px(25.))
-                    .line_height(px(32.)),
+                    .text_size(ui_px(25.))
+                    .line_height(ui_px(32.)),
             );
         }
         if item.has_image {

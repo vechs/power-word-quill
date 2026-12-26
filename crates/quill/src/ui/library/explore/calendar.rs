@@ -219,7 +219,7 @@ impl Calendar {
                             .aria_selected(current)
                             .bg(color(if current { ACCENT } else { PANEL }))
                             .text_color(color(if current { BACKGROUND } else { ACCENT }))
-                            .child(div().text_size(px(11.)).child(format!("● {count}")))
+                            .child(div().text_size(ui_px(11.)).child(format!("● {count}")))
                             .hover(|s| s.bg(color(SELECTED)).text_color(color(TEXT)))
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 let state = &mut app.materials.explore;

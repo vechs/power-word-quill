@@ -42,7 +42,7 @@ impl View {
         };
         let total = report.sessions.iter().map(|r| r.size).sum();
         let cache: u64 = report.sessions.iter().map(|r| r.cache).sum();
-        let body = div().flex().flex_col().gap_2().text_size(px(13.));
+        let body = div().flex().flex_col().gap_2().text_size(ui_px(13.));
         if self.confirming {
             let selected = report
                 .sessions

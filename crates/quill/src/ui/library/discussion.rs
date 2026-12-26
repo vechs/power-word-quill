@@ -793,7 +793,7 @@ impl Desktop {
                                 .rounded_full()
                                 .bg(color(SECONDARY).alpha(0.2))
                                 .text_color(color(SECONDARY))
-                                .text_size(px(11.))
+                                .text_size(ui_px(11.))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child(initials),
                         )

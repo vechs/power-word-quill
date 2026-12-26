@@ -1104,8 +1104,8 @@ impl Desktop {
                 body.child(
                     div()
                         .flex_none()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
+                        .text_size(ui_px(14.))
+                        .line_height(ui_px(20.))
                         .child(field_view(answer, "", true, true)),
                 )
             })

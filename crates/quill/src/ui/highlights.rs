@@ -66,8 +66,8 @@ pub(super) fn sample(index: usize, surface: gpui::Rgba) -> Div {
         .rounded(px(4.))
         .when(vision_profile() != 0, |swatch| {
             swatch
-                .text_size(px(12.))
-                .line_height(px(14.))
+                .text_size(ui_px(12.))
+                .line_height(ui_px(14.))
                 .font_weight(gpui::FontWeight::BOLD)
                 .child((index + 1).to_string())
         })

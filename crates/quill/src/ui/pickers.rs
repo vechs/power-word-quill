@@ -684,9 +684,9 @@ impl Desktop {
         }
         grid.child(div().my_1().h(px(1.)).bg(color(BORDER))).child(
             item(0)
-                .h(px(ROW_HEIGHT))
+                .h(ui_px(ROW_HEIGHT))
                 .gap_1()
-                .text_size(px(12.))
+                .text_size(ui_px(12.))
                 .text_color(color(TEXT))
                 .child(
                     glyph("note.svg", 15., SECONDARY)
@@ -707,7 +707,7 @@ impl Desktop {
         let title = choice.title.clone();
         Some(
             div()
-                .h(px(ROW_HEIGHT))
+                .h(ui_px(ROW_HEIGHT))
                 .w_full()
                 .flex()
                 .items_center()
@@ -833,7 +833,7 @@ impl Desktop {
                     )
                     .track_scroll(&picker.scroll)
                     .w_full()
-                    .h(px(ROW_HEIGHT * count.min(VISIBLE_ROWS) as f32)),
+                    .h(ui_px(ROW_HEIGHT * count.min(VISIBLE_ROWS) as f32)),
                 )
             })
             .when(picker.menu == Menu::SavedSearches && !picker.choices.iter().any(|item| item.remove.is_some()), |list| {

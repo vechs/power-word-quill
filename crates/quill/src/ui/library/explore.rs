@@ -716,7 +716,7 @@ impl Desktop {
                 .w(px(122.))
                 .text_right()
                 .pt_4()
-                .child(heading_style().text_size(px(16.)).child(day))
+                .child(heading_style().text_size(ui_px(16.)).child(day))
                 .when_some(moment.end, |el, end| {
                     el.child(label(format!("→ {end}")).text_color(tint))
                 })
@@ -791,7 +791,7 @@ impl Desktop {
             let mut inspector = sidebar(SharedString::from(format!("story-{}-{}", key.0, key.1)))
                 .child(
                     label(tr("At this point in the story").to_uppercase())
-                        .text_size(px(11.))
+                        .text_size(ui_px(11.))
                         .font_weight(gpui::FontWeight::BOLD),
                 )
                 .children(self.knowledge_cover(item, 155.))
@@ -858,16 +858,16 @@ fn distinct_neighbors<'a>(
 fn display_heading(text: impl Into<SharedString>) -> Div {
     heading(text)
         .flex_none()
-        .text_size(px(23.))
-        .line_height(px(28.))
+        .text_size(ui_px(23.))
+        .line_height(ui_px(28.))
 }
 
 fn summary(item: &Material) -> Div {
     div()
         .flex_none()
         .whitespace_normal()
-        .text_size(px(14.))
-        .line_height(px(21.))
+        .text_size(ui_px(14.))
+        .line_height(ui_px(21.))
         .line_clamp(7)
         .child(item.preview_text(600))
 }
@@ -932,8 +932,8 @@ fn collection_badge(item: &Material, text: &'static str) -> Div {
         .flex()
         .items_center()
         .gap_1()
-        .text_size(px(12.))
-        .line_height(px(17.))
+        .text_size(ui_px(12.))
+        .line_height(ui_px(17.))
         .text_color(tint)
         .child(glyph(collection_icon(item), 15., TEXT).text_color(tint))
         .child(div().min_w_0().truncate().child(text))

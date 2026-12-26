@@ -1892,5 +1892,6 @@
   "Place after paragraph": "Nach Absatz platzieren",
   "Describe each image in up to 240 UTF-8 bytes.": "Beschreibe jedes Bild mit maximal 240 UTF-8-Bytes.",
   "All readers can see every attached image.": "Alle Leser können alle angehängten Bilder sehen.",
-  "Larger classification buttons": "Größere Klassifizierungsschaltflächen"
+  "Larger classification buttons": "Größere Klassifizierungsschaltflächen",
+  "Interface text zoom": "Textgröße der Oberfläche"
 }

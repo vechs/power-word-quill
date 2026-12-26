@@ -148,6 +148,71 @@ pub(super) fn option_switch(id: &'static str, title: &'static str, enabled: bool
         )
 }
 
+fn zoom_row(draft: &Settings, interface: bool, cx: &Context<Desktop>) -> Div {
+    let (title, id, percent, min, max) = if interface {
+        (
+            tr("Interface text zoom"),
+            "interface-zoom",
+            draft.interface_percent(),
+            100,
+            130,
+        )
+    } else {
+        (
+            tr("Transcript text zoom"),
+            "dialogue-zoom",
+            draft.dialogue_zoom(),
+            75,
+            200,
+        )
+    };
+    let step = |increase: bool| {
+        let next = if increase { percent + 5 } else { percent - 5 }.clamp(min, max);
+        let help = if increase {
+            tr("Zoom in")
+        } else {
+            tr("Zoom out")
+        };
+        button(
+            (id, usize::from(increase)),
+            if increase { "+" } else { "−" },
+        )
+        .aria_label(format!("{title} · {help} · {next}%"))
+        .aria_disabled(next == percent)
+        .tab_stop(next != percent)
+        .when(next == percent, |b| b.opacity(0.45).cursor_default())
+        .when(next != percent, |b| {
+            b.on_click(cx.listener(move |app, _, _, cx| {
+                if let Some(Dialog::Settings { draft, .. }) = &mut app.dialog {
+                    if interface {
+                        draft.interface_zoom = next;
+                    } else {
+                        draft.transcript_zoom = Some(next);
+                        draft.large_dialogue = false;
+                    }
+                    cx.notify();
+                }
+            }))
+        })
+    };
+    setting_row(
+        title,
+        div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap_2()
+            .child(step(false))
+            .child(
+                div()
+                    .w(ui_px(52.))
+                    .text_center()
+                    .child(format!("{percent}%")),
+            )
+            .child(step(true)),
+    )
+}
+
 impl Desktop {
     pub(super) fn dismiss_dialog(&mut self) {
         self.connected.cancel();
@@ -353,33 +418,6 @@ impl Desktop {
                 |s| &mut s.reduce_motion,
             ),
         ];
-        let percent = draft.dialogue_zoom();
-        let zoom = |increase: bool| {
-            let limit = if increase { 200 } else { 75 };
-            let enabled = percent != limit;
-            button(
-                ("dialogue-zoom", usize::from(increase)),
-                if increase { "+" } else { "−" },
-            )
-            .aria_label(if increase {
-                tr("Zoom in")
-            } else {
-                tr("Zoom out")
-            })
-            .aria_disabled(!enabled)
-            .tab_stop(enabled)
-            .when(!enabled, |b| b.opacity(0.45).cursor_default())
-            .when(enabled, |b| {
-                b.on_click(cx.listener(move |v, _, _, cx| {
-                    if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {
-                        draft.transcript_zoom =
-                            Some(if increase { percent + 5 } else { percent - 5 }.clamp(75, 200));
-                        draft.large_dialogue = false;
-                        cx.notify();
-                    }
-                }))
-            })
-        };
         setting_group(tr("Accessibility"))
             .child(setting_row(
                 tr("Colour vision"),
@@ -390,17 +428,8 @@ impl Desktop {
                 )),
             ))
             .child(vision::preview())
-            .child(setting_row(
-                tr("Transcript text zoom"),
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .child(zoom(false))
-                    .child(div().w(px(52.)).text_center().child(format!("{percent}%")))
-                    .child(zoom(true)),
-            ))
+            .child(zoom_row(draft, true, cx))
+            .child(zoom_row(draft, false, cx))
             .children(options.into_iter().map(|(id, label, enabled, toggle)| {
                 option_switch(id, label, enabled).on_click(cx.listener(move |v, _, _, cx| {
                     if let Some(Dialog::Settings { draft, .. }) = &mut v.dialog {

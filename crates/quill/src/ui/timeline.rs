@@ -32,6 +32,7 @@ pub(super) struct Timeline {
     flagged: Option<(usize, HashSet<Uuid>)>,
     flag_refresh: Option<Uuid>,
     zoom: u16,
+    interface_zoom: u16,
     pub targets: tags::Metrics,
     pub notes: HashMap<Uuid, Vec<usize>>,
     day: Option<chrono::NaiveDate>,
@@ -542,7 +543,11 @@ impl Desktop {
         let targets = tags::Metrics {
             large: prefs.large_classification_targets,
         };
-        if timeline.zoom != zoom || timeline.targets != targets {
+        if timeline.zoom != zoom
+            || timeline.targets != targets
+            || timeline.interface_zoom != prefs.interface_percent()
+        {
+            timeline.interface_zoom = prefs.interface_percent();
             timeline.zoom = zoom;
             timeline.targets = targets;
             scroll.remeasure();

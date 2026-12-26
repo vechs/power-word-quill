@@ -4,6 +4,7 @@ use crate::store::CustomTheme;
 
 // Tooltip and text field views render on this window's GPUI thread too.
 thread_local! {
+    static INTERFACE: Cell<u16> = const {Cell::new(100)};
     static VISION: Cell<usize> = const { Cell::new(0) };
     static ACTIVE: Cell<Palette> = Cell::new(themes()[0].palette(false));
     static BASE: Cell<Option<Palette>> = const { Cell::new(None) };
@@ -31,11 +32,18 @@ pub(super) fn color(tint: Tint) -> gpui::Rgba {
     rgb(tint.0(ACTIVE.get()))
 }
 
+// Scale text and its line box together. Do not change the operating
+// system's coordinate system, native window decorations or audio geometry.
+pub(super) fn ui_px(size: f32) -> gpui::Pixels {
+    px(size * f32::from(INTERFACE.get()) / 100.)
+}
+
 pub(super) fn vision_profile() -> usize {
     VISION.get()
 }
 
 pub(super) fn sync(settings: &Settings, magic: &magic::Magic, cx: &mut gpui::App) {
+    INTERFACE.set(settings.interface_percent());
     VISION.set(
         vision::PROFILES
             .iter()
@@ -267,7 +275,7 @@ impl Desktop {
             .cursor_pointer()
             .rounded_md()
             .px_2()
-            .text_size(px(13.))
+            .text_size(ui_px(13.))
             .min_w_0()
             .flex()
             .items_center()
@@ -476,4 +484,20 @@ pub(super) fn icon_switch(
                 .when_some(icon, |knob, icon| knob.child(glyph(icon, 14., BACKGROUND))),
         )
         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.into())).into())
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+    #[test]
+    fn zoom_scales_menu_rows_and_type_together() {
+        let prior = INTERFACE.get();
+        for level in (100..=130).step_by(5) {
+            INTERFACE.set(level);
+            assert!(ui_px(26.) >= ui_px(18.) + px(6.));
+            assert!(ui_px(18.) > ui_px(13.));
+            assert_eq!(ui_px(100.), px(f32::from(level)));
+        }
+        INTERFACE.set(prior);
+    }
 }

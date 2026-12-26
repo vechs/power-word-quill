@@ -284,7 +284,7 @@ impl Desktop {
                 )
                 .child(
                     div()
-                        .text_size(px(24.))
+                        .text_size(ui_px(24.))
                         .text_color(color(ACCENT))
                         .child(short_id(device)),
                 )

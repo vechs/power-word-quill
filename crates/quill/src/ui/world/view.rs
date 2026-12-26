@@ -604,7 +604,7 @@ impl Desktop {
                             FOUNDRY,
                         ))
                         .child(label(d.parent.clone()).min_w_0().flex_1().truncate())
-                        .child(label(count.to_string()).text_size(px(11.)))
+                        .child(label(count.to_string()).text_size(ui_px(11.)))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             let groups = if searching {
                                 &mut v.world.search_collapsed
@@ -644,7 +644,7 @@ impl Desktop {
                     ))
                     .child(div().min_w_0().flex_1().truncate().child(d.name.clone()))
                     .when_some(d.subtype, |row, kind| {
-                        row.child(label(kind.label()).text_size(px(11.)).truncate())
+                        row.child(label(kind.label()).text_size(ui_px(11.)).truncate())
                     })
                     .when(
                         w.links
@@ -966,8 +966,8 @@ impl Desktop {
                 div()
                     .id(("world-line", index))
                     .whitespace_normal()
-                    .text_size(px(16.))
-                    .line_height(px(25.))
+                    .text_size(ui_px(16.))
+                    .line_height(ui_px(25.))
                     .child(body),
             );
         }
@@ -981,8 +981,8 @@ impl Desktop {
                 .id("document-title")
                 .role(Role::Heading)
                 .aria_level(1)
-                .text_size(px(25.))
-                .line_height(px(32.))
+                .text_size(ui_px(25.))
+                .line_height(ui_px(32.))
                 .whitespace_normal()
                 .child(d.name.clone()),
         );
@@ -1073,8 +1073,8 @@ impl Desktop {
                 div()
                     .mt_4()
                     .whitespace_normal()
-                    .text_size(px(16.))
-                    .line_height(px(25.))
+                    .text_size(ui_px(16.))
+                    .line_height(ui_px(25.))
                     .child(page.text.clone()),
             );
         }

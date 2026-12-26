@@ -196,8 +196,8 @@ impl Desktop {
             .child(
                 div()
                     .whitespace_normal()
-                    .text_size(px(14.))
-                    .line_height(px(22.))
+                    .text_size(ui_px(14.))
+                    .line_height(ui_px(22.))
                     .line_clamp(3)
                     .child(preview),
             )
@@ -253,8 +253,8 @@ impl Desktop {
             .flex_none()
             .child(
                 heading(name)
-                    .text_size(px(23.))
-                    .line_height(px(30.))
+                    .text_size(ui_px(23.))
+                    .line_height(ui_px(30.))
                     .flex_1(),
             )
             .child(self.knowledge_tools_button(cx))

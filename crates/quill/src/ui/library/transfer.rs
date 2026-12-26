@@ -174,7 +174,7 @@ fn transfer_button(
         .border_color(color(if primary { ACCENT } else { BORDER }))
         .bg(color(if primary { ACCENT } else { SELECTED }))
         .text_color(color(if primary { BACKGROUND } else { TEXT }))
-        .text_size(px(14.))
+        .text_size(ui_px(14.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(glyph(icon, 16., if primary { BACKGROUND } else { TEXT }))
         .child(title)
@@ -182,8 +182,8 @@ fn transfer_button(
 
 fn transfer_heading(title: impl Into<SharedString>) -> Div {
     heading_style()
-        .text_size(px(24.))
-        .line_height(px(30.))
+        .text_size(ui_px(24.))
+        .line_height(ui_px(30.))
         .child(title.into())
 }
 
@@ -196,8 +196,8 @@ fn transfer_panel() -> Div {
         .rounded(px(12.))
         .border_1()
         .border_color(color(BORDER))
-        .text_size(px(14.))
-        .line_height(px(23.))
+        .text_size(ui_px(14.))
+        .line_height(ui_px(23.))
 }
 
 impl Desktop {
@@ -229,14 +229,14 @@ impl Desktop {
             .border_1()
             .border_color(color(BORDER))
             .bg(color(SELECTED))
-            .text_size(px(14.))
+            .text_size(ui_px(14.))
             .child(current.label())
             .child(glyph("chevron-down.svg", 13., TEXT));
         stack()
             .gap(px(14.))
             .child(
                 label(title)
-                    .text_size(px(11.))
+                    .text_size(ui_px(11.))
                     .font_weight(gpui::FontWeight::BOLD),
             )
             .child(self.picker(Menu::KnowledgeProvider(source), selector, cx))

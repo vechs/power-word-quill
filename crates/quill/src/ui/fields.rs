@@ -249,8 +249,8 @@ pub(super) fn input(
         .rounded_md()
         .px_2()
         .py(px(3.))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(ui_px(13.))
+        .line_height(ui_px(18.))
         .w_full()
         .child(field_view(state, hint, false, false))
 }

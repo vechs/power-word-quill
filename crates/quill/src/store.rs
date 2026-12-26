@@ -118,6 +118,7 @@ pub struct Settings {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub large_dialogue: bool,
     pub transcript_zoom: Option<u16>,
+    pub interface_zoom: u16,
     pub large_classification_targets: bool,
     pub keep_notices: bool,
     pub reduce_motion: bool,
@@ -221,6 +222,10 @@ impl Settings {
         }
     }
 
+    pub fn interface_percent(&self) -> u16 {
+        self.interface_zoom.clamp(100, 130)
+    }
+
     pub fn dialogue_zoom(&self) -> u16 {
         self.transcript_zoom
             .unwrap_or(if self.large_dialogue { 135 } else { 100 })
@@ -241,6 +246,7 @@ impl Default for Settings {
             colour_vision: String::new(),
             large_dialogue: false,
             transcript_zoom: None,
+            interface_zoom: 100,
             large_classification_targets: false,
             keep_notices: false,
             reduce_motion: false,
@@ -1829,6 +1835,9 @@ mod tests {
     fn old_dialogue_preference_and_zoom_limits() {
         let mut old: Settings =
             serde_json::from_value(json!({"largeDialogue":true})).expect("legacy settings");
+        assert_eq!(old.interface_percent(), 100);
+        old.interface_zoom = 500;
+        assert_eq!(old.interface_percent(), 130);
         assert_eq!(old.dialogue_zoom(), 135);
         assert!(!old.large_classification_targets);
         old.transcript_zoom = Some(10);

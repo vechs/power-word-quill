@@ -138,7 +138,9 @@ impl Desktop {
     }
 
     pub(super) fn workspace_tabs(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let compact = window.viewport_size().width < px(1160.);
+        // Collapse to recognisable icons before translated tab names crowd
+        // the live timer. Keep a named tab and tooltip in both layouts.
+        let compact = window.viewport_size().width < ui_px(1160.);
         let foundry = self.workspace == Workspace::Foundry || self.world_available();
         div()
             .flex_1()
@@ -187,8 +189,10 @@ impl Desktop {
                                 } else {
                                     gpui::FontWeight::NORMAL
                                 })
-                                .when(!compact, |b| b.child(glyph(icon, 16., tint)))
-                                .child(div().min_w_0().truncate().child(name))
+                                .child(glyph(icon, if compact { 18. } else { 16. }, tint))
+                                .when(!compact, |b| {
+                                    b.child(div().min_w_0().truncate().child(name))
+                                })
                                 .tooltip(move |_, cx| {
                                     cx.new(|_| ReferenceTooltip(name.into())).into()
                                 })

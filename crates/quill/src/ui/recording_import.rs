@@ -576,7 +576,7 @@ impl Desktop {
                     .child(
                         div()
                             .whitespace_normal()
-                            .text_size(px(13.))
+                            .text_size(ui_px(13.))
                             .child(row.track.description.clone()),
                     )
                     .child(controls)

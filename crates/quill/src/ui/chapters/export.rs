@@ -465,7 +465,7 @@ impl Desktop {
                         .min_w_0()
                         .px_1()
                         .text_center()
-                        .text_size(px(12.))
+                        .text_size(ui_px(12.))
                         .aria_label(format!("{} · {} {status}", tr(section), tr("Approved")))
                         .child(div().whitespace_normal().child(tr(section)))
                         .child(label(status).when(done > 0, |l| l.text_color(color(ACCENT))))

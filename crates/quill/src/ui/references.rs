@@ -76,7 +76,7 @@ impl Desktop {
                 .tab_stop(false)
                 .cursor_default()
                 .text_color(color(MUTED))
-                .text_size(px(11.))
+                .text_size(ui_px(11.))
                 .child(glyph("history.svg", 14., MUTED))
                 .aria_label(tr("Previous edition"))
                 .tooltip(|_, cx| {
@@ -94,7 +94,7 @@ impl Desktop {
         )
         .flex_none()
         .bg(color(BACKGROUND))
-        .text_size(px(11.))
+        .text_size(ui_px(11.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(color(if document.active { ACCENT } else { MUTED }))
         .aria_toggled(document.active.into())
@@ -202,8 +202,8 @@ impl Desktop {
                             .when(!section.body.is_empty(), |card| {
                                 card.child(
                                     div()
-                                        .text_size(px(14.))
-                                        .line_height(px(21.))
+                                        .text_size(ui_px(14.))
+                                        .line_height(ui_px(21.))
                                         .child(field_view(body, "", true, true)),
                                 )
                             })

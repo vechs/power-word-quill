@@ -75,6 +75,8 @@ The numbers identify the original colour choices even if the display colours dif
 
 Enable [**Show confidence**](review.md#inspect-confidence) to inspect uncertain words and their recorded alternatives. Use **Accessibility** in the same tab for high contrast in light or dark mode, reduced motion and persistent notices. Use **−** and **+** to preview transcript and Review Queue text at 75% to 200% in 5% steps. Save to keep the size or cancel to restore it. The system's reduced motion preference at launch also applies. Disabling high contrast restores your chosen theme.
 
+Use **Interface text zoom** to enlarge menus, buttons, labels, reading panes and tooltips from 100% to 130%. Narrow windows switch workspace tabs to icons, with their names on hover. The transcript has its own text size. Native window controls, map positions and waveform coordinates stay fixed.
+
 Enable **Larger classification buttons** to give each of the six transcript tabs a 24 × 24 pixel target. PWQ reserves extra room for the controls on every speech row. Long paragraphs keep the same tab height. You can also use the classification name menu or the [classification shortcut](shortcuts.md).
 
 The six translations are AI drafts. To improve one, edit its UTF-8 JSON file in [crates/quill/locales](https://github.com/vechs/power-word-quill/tree/main/crates/quill/locales). Change only the values. Preserve the English keys and all placeholders. Named placeholders such as `{speaker}` can move within the sentence. Keep anonymous `{}` placeholders in order. Missing strings fall back to English. Run `cargo test --locked -p power-word-quill i18n` and rebuild to see changes.

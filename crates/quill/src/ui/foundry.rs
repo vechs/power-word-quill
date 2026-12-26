@@ -608,7 +608,7 @@ fn natural_face(face: u8, style: Option<DieStyle>) -> Div {
                 .items_center()
                 .justify_center()
                 .text_size(px(if face < 10 { 15. } else { 12. }))
-                .line_height(px(16.))
+                .line_height(ui_px(16.))
                 .text_color(colours.label)
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(face.to_string()),
@@ -628,7 +628,7 @@ pub(super) fn event_body(
         .items_center()
         .gap_3()
         .flex_wrap()
-        .text_size(px(19.))
+        .text_size(ui_px(19.))
         .font_weight(gpui::FontWeight::SEMIBOLD);
     let (modifier, total) = if let Some((face, modifier, total)) = roll {
         row = row.child(natural_face(face, style));
@@ -680,7 +680,7 @@ pub(super) fn event_body(
                     .border_color(tone.opacity(0.4))
                     .bg(tone.opacity(0.1))
                     .text_color(tone)
-                    .text_size(px(24.))
+                    .text_size(ui_px(24.))
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(total.to_string()),
             )
