@@ -443,7 +443,10 @@ impl Account {
                 "{}/api/v1/workspaces/{}/{}{suffix}",
                 self.origin, self.workspace.id, path
             ))
-            .header("Authorization", format!("Bearer {}", self.token))
+            .header(
+                "Authorization",
+                crate::signin::device_authorization(&self.token)?,
+            )
             .header("Content-Type", "application/json")
             .send(serde_json::to_vec(body)?)
             .map_err(|err| match err {

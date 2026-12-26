@@ -38,6 +38,21 @@ pub fn origin(input: &str) -> Option<String> {
     Some(url.origin().ascii_serialization())
 }
 
+/// Mark native device authentication as sensitive before passing it to HTTP.
+/// This also covers shared Android requests and desktop audio transfers.
+///
+/// # Errors
+/// Rejects empty tokens, spaces and control characters before sending a request.
+pub fn device_authorization(token: &str) -> io::Result<ureq::http::HeaderValue> {
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(failure());
+    }
+    let mut header =
+        ureq::http::HeaderValue::try_from(format!("Bearer {token}")).map_err(|_| failure())?;
+    header.set_sensitive(true);
+    Ok(header)
+}
+
 fn post(base: &str, route: &str, body: &Value, bearer: Option<&str>) -> io::Result<Value> {
     let base = origin(base).ok_or_else(failure)?;
     let http = ureq::Agent::config_builder()
@@ -54,7 +69,7 @@ fn post(base: &str, route: &str, body: &Value, bearer: Option<&str>) -> io::Resu
         .post(format!("{base}/api/v1/{route}"))
         .header("Content-Type", "application/json");
     if let Some(token) = bearer {
-        req = req.header("Authorization", format!("Bearer {token}"));
+        req = req.header("Authorization", device_authorization(token)?);
     }
     let mut res = req.send(serde_json::to_vec(body)?).map_err(|_| failure())?;
     if !res.status().is_success() {
@@ -313,6 +328,18 @@ pub(crate) fn approve(base: &str, bearer: &str, payload: &str) -> io::Result<()>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_authorization_redacts_debug_output() {
+        let token = "synthetic-device-token";
+        let header = super::device_authorization(token).expect("valid token");
+        assert!(header.is_sensitive());
+        assert!(!format!("{header:?}").contains(token));
+        assert_eq!(header.as_bytes(), b"Bearer synthetic-device-token");
+        for malformed in ["", " a", "a b", "a\r\nb"] {
+            assert!(super::device_authorization(malformed).is_err());
+        }
+    }
+
     use super::*;
     #[test]
     fn rejects_another_servers_qr_before_connecting() {

@@ -534,7 +534,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .api
         .agent
         .post(engine.api.request(&format!("{path}/edit"))?)
-        .header("Authorization", engine.api.bearer())
+        .header("Authorization", engine.api.bearer()?)
         .header("Content-Type", "application/json")
         .send(serde_json::to_vec(&body)?)?;
     assert_eq!(Api::decode::<Committed>(response)?.version, 3);
@@ -674,7 +674,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .api
         .agent
         .get(engine.api.request(&format!("{path}/audio/microphone"))?)
-        .header("Authorization", engine.api.bearer())
+        .header("Authorization", engine.api.bearer()?)
         .call()?
         .body_mut()
         .with_config()
@@ -873,7 +873,7 @@ fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult
         Api::decode(
             api.agent
                 .post(api.request(route)?)
-                .header("Authorization", api.bearer())
+                .header("Authorization", api.bearer()?)
                 .header("Content-Type", "application/json")
                 .send(serde_json::to_vec(&data)?)?,
         )
@@ -895,7 +895,7 @@ fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult
     let result: Value = Api::decode(
         api.agent
             .put(api.request(&format!("{path}/audio/{name}"))?)
-            .header("Authorization", api.bearer())
+            .header("Authorization", api.bearer()?)
             .header("Upload-Id", upload)
             .header("Content-Type", "audio/wav")
             .header("Content-Range", "bytes 0-3243/3244")

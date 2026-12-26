@@ -27,7 +27,7 @@ enum Method {
     Clipboard,
 }
 enum Login {
-    Password(String, String),
+    Password(String, zeroize::Zeroizing<String>),
     Browser(signin::Browser),
     Qr,
     Scan(signin::DesktopRequest),
@@ -365,7 +365,7 @@ impl Desktop {
             cx.notify();
             return;
         };
-        let password = self.server.password.read(cx).as_str().to_owned();
+        let password = zeroize::Zeroizing::new(self.server.password.read(cx).as_str().to_owned());
         self.server.password = fields::password_field(cx);
         let login = match method {
             Method::Password => Login::Password(
@@ -627,6 +627,7 @@ impl Desktop {
                 && let Some((_, bytes)) = read.await.ok().flatten()
                 && let Ok(token) = String::from_utf8(bytes)
             {
+                let token = zeroize::Zeroizing::new(token);
                 runtime.spawn_blocking(move || signin::logout(&url, &token));
             }
             let failed = cx.update(|app| app.delete_credentials(&key)).await.is_err();

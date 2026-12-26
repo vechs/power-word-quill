@@ -152,7 +152,7 @@ pub(crate) fn credential(url: &str) -> String {
 pub(crate) struct Api {
     agent: ureq::Agent,
     url: String,
-    token: Arc<str>,
+    token: Arc<zeroize::Zeroizing<String>>,
     rejected: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
 }
@@ -163,13 +163,14 @@ fn invalid() -> io::Error {
 
 impl Api {
     pub fn new(url: &str, token: String, stop: Arc<AtomicBool>) -> Option<Self> {
+        let token = zeroize::Zeroizing::new(token);
         // Reject unrelated clipboard text before sending anything to this origin.
         if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
         Some(Self {
             url: origin(url)?,
-            token: token.into(),
+            token: Arc::new(token),
             rejected: Arc::default(),
             stop,
             agent: ureq::Agent::config_builder()
@@ -214,8 +215,8 @@ impl Api {
         Ok(format!("{}/api/v1/{path}", self.url))
     }
 
-    fn bearer(&self) -> String {
-        format!("Bearer {}", self.token)
+    fn bearer(&self) -> io::Result<ureq::http::HeaderValue> {
+        quill_sync::signin::device_authorization(&self.token)
     }
 
     fn decode<T: DeserializeOwned>(
@@ -236,7 +237,7 @@ impl Api {
         Self::decode(
             self.agent
                 .get(self.request(path)?)
-                .header("Authorization", self.bearer())
+                .header("Authorization", self.bearer()?)
                 .call()
                 .inspect_err(|e| self.observe_error(e))?,
         )
@@ -254,7 +255,7 @@ impl Api {
         let response = self
             .agent
             .put(self.request(path)?)
-            .header("Authorization", self.bearer())
+            .header("Authorization", self.bearer()?)
             .header("Content-Type", "application/json")
             .send(&payload)
             .inspect_err(|e| self.observe_error(e))?;
@@ -265,7 +266,7 @@ impl Api {
         let response = self
             .agent
             .delete(self.request(path)?)
-            .header("Authorization", self.bearer())
+            .header("Authorization", self.bearer()?)
             .call()
             .inspect_err(|e| self.observe_error(e))?;
         if response.status() != ureq::http::StatusCode::NO_CONTENT {
@@ -278,7 +279,7 @@ impl Api {
         let response = self
             .agent
             .delete(self.request(path)?)
-            .header("Authorization", self.bearer())
+            .header("Authorization", self.bearer()?)
             .call()
             .inspect_err(|e| self.observe_error(e))?;
         Ok(Self::decode::<Committed>(response)?.version)

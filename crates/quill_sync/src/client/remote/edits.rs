@@ -495,7 +495,10 @@ impl Remote {
                 "{}/api/v1/workspaces/{}/sessions/{}/edit",
                 account.origin, account.workspace.id, edit.snapshot.session
             ))
-            .header("Authorization", format!("Bearer {}", account.token))
+            .header(
+                "Authorization",
+                crate::signin::device_authorization(&account.token)?,
+            )
             .header("Content-Type", "application/json")
             .send(serde_json::to_vec(&body)?);
         let outcome = match result {

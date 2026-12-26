@@ -4291,6 +4291,7 @@ dependencies = [
  "wayland-sys",
  "windows",
  "windows-core",
+ "zeroize",
  "zip",
 ]
 

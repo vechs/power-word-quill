@@ -155,7 +155,7 @@ pub(super) fn step(
             let request = api
                 .agent
                 .put(api.request(&route)?)
-                .header("Authorization", api.bearer())
+                .header("Authorization", api.bearer()?)
                 .header("Content-Type", typ)
                 .header(
                     "Content-Range",

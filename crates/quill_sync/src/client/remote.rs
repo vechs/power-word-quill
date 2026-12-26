@@ -71,7 +71,7 @@ fn fetch<T: serde::de::DeserializeOwned>(
     };
     let mut response = http
         .get(format!("{origin}/api/v1/{path}"))
-        .header("Authorization", format!("Bearer {token}"))
+        .header("Authorization", crate::signin::device_authorization(token)?)
         .call()
         .map_err(|error| match error {
             ureq::Error::StatusCode(404) => io::ErrorKind::NotFound.into(),

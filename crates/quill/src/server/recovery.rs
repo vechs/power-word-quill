@@ -77,7 +77,7 @@ impl Track {
             let mut response = api
                 .agent
                 .get(api.request(&format!("{route}/{}", self.track))?)
-                .header("Authorization", api.bearer())
+                .header("Authorization", api.bearer()?)
                 .header("If-Match", &etag)
                 .header("Range", format!("bytes={start}-{}", end - 1))
                 .call()

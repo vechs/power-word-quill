@@ -32,6 +32,7 @@ serde_json = { workspace = true, features = ["raw_value"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net", "io-util", "fs", "time", "macros"] }
 uuid.workspace = true
+zeroize = "1"
 
 [build-dependencies]
 zip = { version = "2.4.2", default-features = false }

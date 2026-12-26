@@ -209,7 +209,10 @@ impl Recordings {
                 "{}/api/v1/{}/{}",
                 self.origin, self.path, track.track
             ))
-            .header("Authorization", format!("Bearer {}", self.token))
+            .header(
+                "Authorization",
+                crate::signin::device_authorization(&self.token)?,
+            )
             .header("Range", format!("bytes={offset}-{end}"))
             .header("If-Match", &etag)
             .call()
