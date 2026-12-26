@@ -131,7 +131,7 @@ In a local draft, open **Link sources**. Cite a transcript line or link private 
 
 On desktop, filter the campaign and open **Board** or **Timeline**. Select the bookmark icon **Saved views**, give the view a unique name and choose **Save view**. Both tabs share the same private list on this device. Select a name to open that view. Remove it with the bin icon to forget the settings and leave the entries in place.
 
-For example, focus the **Blocked** column under **Quests**, type a faction name into **Search campaign** and save this view. The next time you open it, PWQ shows the current matching quests. Board views keep the grouping, focus, card density and empty-column preference. Timeline views keep the clock, date order, bars and calendar selection. A saved day without any remaining matches falls back to the month or the first available date.
+For example, focus the **Blocked** column under **Quests**, type a faction name into **Search campaign** and save this view. The next time you open it, PWQ shows the current matching quests. Board views keep the grouping, focus, card density and empty-column preference. Timeline views keep the subjects, clock, date order, bars and calendar selection. A saved day without any remaining matches falls back to the month or the first available date.
 
 Views store your search and display preferences in the private campaign folder. Opening one uses the latest entries you can access. It never restores a withdrawn server copy.
 
@@ -176,6 +176,10 @@ Layouts are private to this campaign, centre, filter, page and scale. Returning 
 [![Graph centred on the Hollow Beacon with its sources and incoming links](../images/knowledge-graph.png)](../images/knowledge-graph.png)
 
 ### Put events in order
+
+To follow a character, place, quest or private note, choose the clock beside **Connections** in Journal or next to **Read entry** in Graph. You can also choose **Filter by linked entry** directly in Timeline. Search titles and aliases to pick a subject. The timeline includes the private record itself and any private entry directly linked in either direction, even when the text omits the subject’s name.
+
+Use **Compare another entry** for a second subject. **Either subject** labels events by the subject they belong to. **Both subjects** finds intersections. For example, select a character and a port to see entries linked to both. The link records an association. Check the source before concluding who was present. A missing subject must be removed with **×** before results can reappear.
 
 On desktop, enter an optional **End date** alongside the event date to cover multiple days. Both dates use the Gregorian calendar. Select **In-world dates** for just the story or **Recording dates** for the real dates of cited passages and highlights. Neither of these filters fills missing dates with the day you wrote the entry. In the recording view, each entry appears once per cited day. Select it and click a time in the inspector to return to that line.
 

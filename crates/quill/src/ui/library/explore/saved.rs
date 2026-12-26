@@ -9,6 +9,8 @@ enum Screen {
     Board(board::BoardView),
     Timeline {
         calendar: calendar::Calendar,
+        #[serde(default)]
+        subjects: subjects::Subjects,
         newest_first: bool,
     },
 }
@@ -39,6 +41,7 @@ impl SavedView {
             Tab::Board => Screen::Board(materials.board.view.checked()),
             Tab::Timeline => Screen::Timeline {
                 calendar: materials.explore.calendar,
+                subjects: materials.explore.subjects,
                 newest_first: materials.explore.newest_first,
             },
             _ => return Err(tr("Could not save view.")),
@@ -68,9 +71,12 @@ impl SavedView {
             }
             Screen::Timeline {
                 calendar,
+                subjects,
                 newest_first,
             } => {
                 state.tab = Tab::Timeline;
+                state.subject_search = None;
+                state.subjects = subjects;
                 state.calendar = calendar;
                 state.newest_first = newest_first;
             }

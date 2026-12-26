@@ -4,6 +4,7 @@ mod arrange;
 pub(super) use arrange::Arrangement;
 mod calendar;
 mod saved;
+mod subjects;
 pub(super) use saved::SavedView;
 mod graph;
 mod network;
@@ -36,7 +37,9 @@ pub(super) struct State {
     trail: Vec<(Uuid, GraphView, usize)>,
     filters: bool,
     search: Option<(Field, Subscription)>,
-    pages: [usize; 5],
+    pages: [usize; 6],
+    subjects: subjects::Subjects,
+    subject_search: Option<(Field, Subscription)>,
     tools: bool,
     newest_first: bool,
     moment: Option<(Key, Option<NaiveDate>)>,
@@ -602,20 +605,21 @@ impl Desktop {
                     )
                 })
                 .when(view.depth() > 0, |s| s.child(ring.pager(0, cx)))
-                .child(view::row().child(read_action(key, cx)).when(
-                    center.kind == Kind::Knowledge,
-                    |r| {
-                        r.child(
-                            explore_action("graph-discuss", "note.svg", tr("Discuss")).on_click(
-                                cx.listener(move |app, _, _, cx| {
-                                    app.knowledge_read(key, cx);
-                                    app.materials.journal.sources = false;
-                                    cx.notify();
-                                }),
-                            ),
-                        )
-                    },
-                ))
+                .child(
+                    view::row()
+                        .child(read_action(key, cx))
+                        .child(self.focus_timeline_button(center, cx))
+                        .when(center.kind == Kind::Knowledge, |r| {
+                            r.child(
+                                explore_action("graph-discuss", "note.svg", tr("Discuss"))
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.knowledge_read(key, cx);
+                                        app.materials.journal.sources = false;
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
+                )
                 .child(divider())
                 .child(
                     view::row().child(heading(tr("Sources")).flex_1()).child(
@@ -753,8 +757,12 @@ impl Desktop {
             .map(|(session, h)| ((*session, h.id), h.line))
             .collect::<BTreeMap<_, _>>();
         for item in self.materials.all().filter(|item| {
-            (item.kind == Kind::Knowledge || item.author.is_none() && linked.contains(&item.id))
-                && item.matches(&query)
+            let included = if state.subjects.active() {
+                state.subjects.includes(&links, item)
+            } else {
+                item.kind == Kind::Knowledge || item.author.is_none() && linked.contains(&item.id)
+            };
+            included && item.matches(&query)
         }) {
             let sources = item
                 .session
@@ -824,10 +832,11 @@ impl Desktop {
                         ),
                     ),
             )
+            .child(self.timeline_subjects(&links, cx))
             .child(calendar);
         if events.is_empty() {
             return list
-                .child(label(if query.is_empty() {
+                .child(label(if query.is_empty() && !state.subjects.active() {
                     tr("Add a journal entry to start a timeline.")
                 } else {
                     tr("No matches")
@@ -859,6 +868,7 @@ impl Desktop {
                     cx.notify();
                 }
             });
+            list = list.children(state.subjects.badges(&links, item));
             if let Some(axis) = &scale {
                 list = list.child(axis.row(index, item, moment, current).on_click(activate));
                 continue;
@@ -950,7 +960,11 @@ impl Desktop {
                     panel.child(self.recording_links(moment, cx))
                 });
             if !key.0 {
-                inspector = inspector.child(self.linked_event(item, cx));
+                inspector = inspector.child(
+                    view::row()
+                        .child(self.linked_event(item, cx))
+                        .child(self.focus_timeline_button(item, cx)),
+                );
                 let (incoming, outgoing) = links.neighbors(item.id);
                 let related = distinct_neighbors(&incoming, &outgoing);
                 if !related.is_empty() {

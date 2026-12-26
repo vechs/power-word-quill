@@ -540,6 +540,9 @@ impl Desktop {
         let mut heading_row = row()
             .child(heading(tr("Connections")))
             .child(div().flex_1())
+            .when(!key.0, |bar| {
+                bar.child(self.focus_timeline_button(item, cx))
+            })
             .children(self.mentions_button(item, cx));
         if editable && knowledge && !key.0 {
             heading_row = heading_row.child(
