@@ -40,6 +40,8 @@ Select **All Sessions** or enable **Include other sessions**. Ask “Compare the
 
 An answer can cite the version it read with a label such as **[M1]**. Expand **Sources** to see its collection and title. Select the title to open the entry in Journal or click the link icon to copy a private PWQ link. This link grants no access to another player. PWQ verifies the exact saved version and the Assistant grant before listing sources, opening an entry, copying a link or creating a draft. A new private draft links these entries in citation order. As with any other saved link, later edits to the original entry can change what you see when following it.
 
+Try “Find confirmed events about travel that mention the beacon. List player theories separately.” The Assistant can [filter approved material](mcp.md#search-approved-notes) by kind, category, claim status and English concept. A word such as “ferry” is a clue to a topic. Check the cited passage and its status before relying on the answer.
+
 Try “Suggest a link between the lighthouse entry and the ferry log. If their accounts disagree, propose a contradiction.” Approve both notes for the same tool first. Open **Tool access** on the target note to compare the two quotations. **Reject** discards the proposal. **Open as draft** lets you edit it before saving. A link keeps the existing claim status. Adding a paragraph to a Knowledge entry resets its draft to unverified. A contradiction makes a separate disputed claim with links to both accounts. Nothing is shared automatically.
 
 Proposals wait in memory until you handle them or quit PWQ. If either source changes or you revoke its permission, discard the stale proposal. An existing draft must be finished first.

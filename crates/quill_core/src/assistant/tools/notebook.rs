@@ -138,15 +138,70 @@ pub(super) fn read(registry: &Registry<'_>, args: &Value) -> StorageResult<Value
     }
 }
 
+pub(super) const STATUSES: [&str; 5] = [
+    "unverified",
+    "theory",
+    "statement",
+    "contradiction",
+    "confirmed",
+];
+pub(super) const KINDS: [&str; 3] = ["note", "handout", "knowledge"];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    query: String,
+    kind: Option<String>,
+    category: Option<String>,
+    status: Option<String>,
+    concept: Option<String>,
+    offset: Option<usize>,
+}
+
+impl Search {
+    fn concept_filter(&self) -> StorageResult<Option<crate::search::Query>> {
+        let Some(name) = &self.concept else {
+            return Ok(None);
+        };
+        // Only schema names can enter the query grammar. The ordinary query
+        // remains literal, even when it contains a colon or Boolean syntax.
+        if !crate::search::CONCEPTS.iter().any(|group| group[0] == name) {
+            return Err(invalid("Choose a listed concept."));
+        }
+        crate::search::Query::compile(&format!("concept:{name}"))
+            .map(Some)
+            .map_err(|_| invalid("Unknown search concept."))
+    }
+
+    fn accepts(&self, kind: &str, category: &str, status: &str) -> bool {
+        self.kind.as_deref().is_none_or(|v| v == kind)
+            && self
+                .category
+                .as_deref()
+                .is_none_or(|v| v.eq_ignore_ascii_case(category))
+            && self.status.as_deref().is_none_or(|v| v == status)
+    }
+}
+
 pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
-    let query = args["query"]
-        .as_str()
-        .filter(|s| s.len() <= 1024)
-        .ok_or_else(|| invalid("Provide a search string."))?
-        .trim()
-        .to_lowercase();
-    let offset =
-        serde_json::from_value::<Option<usize>>(args["offset"].clone())?.unwrap_or_default();
+    let filters: Search = serde_json::from_value(args.clone())
+        .map_err(|_| invalid("Check the material search parameters."))?;
+    if filters.query.len() > 1024
+        || filters
+            .category
+            .as_ref()
+            .is_some_and(|v| v.trim().is_empty() || v.len() > 128)
+        || filters.kind.as_deref().is_some_and(|v| !KINDS.contains(&v))
+        || filters
+            .status
+            .as_deref()
+            .is_some_and(|v| !STATUSES.contains(&v))
+    {
+        return Err(invalid("Check the material search parameters."));
+    }
+    let query = filters.query.trim().to_lowercase();
+    let offset = filters.offset.unwrap_or_default();
+    let concept = filters.concept_filter()?;
     let data = load(registry.folder)?;
     let limit = if registry.local { 3 } else { 15 };
     let mut entries = Vec::new();
@@ -164,11 +219,20 @@ pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Val
         else {
             continue;
         };
-        if ![&item.title[..], &item.text, category, status]
-            .iter()
-            .any(|s| s.to_lowercase().contains(&query))
+        if !filters.accepts(&item.kind, category, status)
+            || ![&item.title[..], &item.text, category, status]
+                .iter()
+                .any(|s| s.to_lowercase().contains(&query))
         {
             continue;
+        }
+        let mut focus = query.as_str();
+        if let Some(filter) = &concept {
+            if let Some((_, range)) = filter.concept_cue(&item.text) {
+                focus = &item.text[range];
+            } else if filter.concept_cue(&item.title).is_none() {
+                continue;
+            }
         }
         if remaining > 0 {
             remaining -= 1;
@@ -177,10 +241,11 @@ pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Val
         if entries.len() == limit {
             return Ok(json!({"entries":entries,"nextOffset":offset+limit}));
         }
+        let focus = focus.to_lowercase();
         let mut cap = if registry.local { 200 } else { 4000 };
         let mut result;
         loop {
-            let excerpt = excerpt(&item.text, &query, cap);
+            let excerpt = excerpt(&item.text, &focus, cap);
             result = json!({"id":item.id,"kind":item.kind,"title":item.title,"category":category,"status":status,
                 "excerpt":excerpt,"truncated":excerpt.len()!=item.text.len()});
             if !registry.local {
@@ -522,6 +587,75 @@ mod tests {
             assert!(found.len() < ids.len());
         }
         assert_eq!(found, ids);
+        Ok(())
+    }
+
+    #[test]
+    fn filters_apply_only_to_authorised_claim_fields_and_keep_the_visible_cue() -> StorageResult<()>
+    {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("Notebook.json");
+        let body = format!("{} We SET SAIL today.", "İ".repeat(4000));
+        let id = Uuid::new_v4();
+        let grant = crate::assistant::material_revision(
+            id,
+            "knowledge",
+            "Beacon",
+            &body,
+            "Event",
+            "theory",
+        );
+        let mut book = json!({
+            "items":[{"id":id,"kind":"knowledge","title":"Beacon","text":body,
+                "category":"Event","status":"theory","visibility":"private",
+                "secrets":[{"text":"ambush"}],"tags":["combat"]}],
+            "tool_access":{id.to_string():{"assistant":grant,"mcp":grant}}
+        });
+        archive::write_json(&path, &book)?;
+        let input = json!({"query":"beacon", "kind":"knowledge", "category":"event", "status":"theory", "concept":"travel"});
+        for registry in [
+            Registry::assistant(root.path(), &json!({"provider":"ollama"}))?,
+            Registry::campaign(root.path()),
+        ] {
+            let result = registry.call("search_materials", &input)?;
+            assert_eq!(result["entries"][0]["id"], id.to_string());
+            assert!(result["entries"][0]["excerpt"]
+                .as_str()
+                .expect("excerpt")
+                .contains("SET SAIL"));
+            for (field, value) in [
+                ("query", "Beacon OR theory"),
+                ("kind", "note"),
+                ("category", "Lore"),
+                ("status", "confirmed"),
+                ("concept", "danger"),
+                ("concept", "combat"),
+            ] {
+                let mut args = input.clone();
+                args[field] = json!(value);
+                assert_eq!(
+                    registry.call("search_materials", &args)?["entries"],
+                    json!([])
+                );
+            }
+            for (field, value) in [
+                ("concept", "travel OR danger"),
+                ("status", "false"),
+                ("kind", "draft"),
+                ("category", ""),
+            ] {
+                let mut args = input.clone();
+                args[field] = json!(value);
+                assert!(registry.call("search_materials", &args).is_err());
+            }
+        }
+        book["items"][0]["status"] = json!("confirmed");
+        archive::write_json(&path, &book)?;
+        let args = json!({"query":"", "status":"confirmed","concept":"travel"});
+        assert_eq!(
+            Registry::campaign(root.path()).call("search_materials", &args)?["entries"],
+            json!([])
+        );
         Ok(())
     }
 

@@ -64,7 +64,7 @@ impl<'a> Registry<'a> {
             json!({"name":name,"description":description,
                 "inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
         };
-        let mut search_help = String::from("Find visible entries. Use plain words, quotes, AND/OR/NOT, parentheses, speaker: (including @gm), actor:, -actor:*, source:microphone or source:speaker, tag:(ic ooc), has:highlight, has:tag, has:actor, colour:, session:, chapter:, scene:, confidence:<0.65, is:flagged, is:unreviewed, after: or before:YYYY-MM-DD (UTC). Follow nextOffset.");
+        let mut search_help = String::from("Find visible entries. Use plain words, quotes, AND/OR/NOT, parentheses, speaker: (including @gm), concept: (English cue group, e.g. travel), actor:, -actor:*, source:microphone or source:speaker, tag:(ic ooc), has:highlight, has:tag, has:actor, colour:, session:, chapter:, scene:, confidence:<0.65, is:flagged, is:unreviewed, after: or before:YYYY-MM-DD (UTC). Follow nextOffset.");
         if self.references {
             search_help.push_str(" Use has:reference or reference: for active citations.");
         }
@@ -97,8 +97,19 @@ impl<'a> Registry<'a> {
                 json!(["target","evidence","targetQuote","evidenceQuote","reason","action"])));
             tools.push(schema("read_material","Read an approved note, handout or Knowledge entry from search_materials. Pass its id. Pass nextCursor as cursor to continue the same revision until null. Never includes separate secrets, images or discussions.",
                 json!({"id":id,"cursor":{"type":"string","maxLength":90}}),json!(["id"])));
-            tools.push(schema("search_materials","Find excerpts from individual notes, handouts and Knowledge entries explicitly approved for this client. Query title, body, category or status. Use an empty string to browse and follow nextOffset. Missing results do not prove absence.",
-                json!({"query":{"type":"string","maxLength":1024},"offset":{"type":"integer","minimum":0}}),json!(["query"])));
+            let concepts = crate::search::CONCEPTS
+                .iter()
+                .map(|group| group[0])
+                .collect::<Vec<_>>();
+            tools.push(schema("search_materials","Find approved private notes, handouts and Knowledge. Literal query matches title, body, category or status. Empty query browses. Combine exact filters with an optional English concept in title or body. Follow nextOffset with the same filters. Missing results do not prove absence.",
+                json!({
+                    "query":{"type":"string","maxLength":1024},
+                    "kind":{"type":"string","enum":notebook::KINDS},
+                    "category":{"type":"string","minLength":1,"maxLength":128,"description":"Knowledge collection in the singular, e.g. Event, Quest or Location."},
+                    "status":{"type":"string","enum":notebook::STATUSES},
+                    "concept":{"type":"string","enum":concepts},
+                    "offset":{"type":"integer","minimum":0}
+                }),json!(["query"])));
         }
         tools
     }
