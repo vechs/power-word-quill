@@ -1,6 +1,7 @@
 //! Keep transcript text selectable with the same read-only GPUI editor.
 //! Paint passages at the editor's actual bounds, including soft wraps.
 use super::*;
+mod categories;
 use std::ops::Range;
 
 // Indices are persisted in highlights.json and portable archives. None follows the theme.
@@ -317,6 +318,8 @@ impl Sort {
 
 #[derive(Default)]
 pub(super) struct View {
+    pub(super) categories: categories::Categories,
+    edit: Option<categories::Editor>,
     pub(super) sort: Sort,
     descending: bool,
     pub(super) collapsed: BTreeSet<(Uuid, Uuid)>,
@@ -564,6 +567,7 @@ impl Desktop {
                         cx.notify();
                     })),
             )
+            .child(self.category_button(cx))
             .child(
                 div()
                     .flex()
@@ -600,11 +604,17 @@ impl Desktop {
                             })),
                     ),
             );
-        div().flex().flex_col().gap_2().child(header).children(
-            entries
-                .into_iter()
-                .map(|entry| self.highlight_card(entry, cx)),
-        )
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(header)
+            .children(self.category_editor(cx))
+            .children(
+                entries
+                    .into_iter()
+                    .map(|entry| self.highlight_card(entry, cx)),
+            )
     }
 
     fn highlight_card(&self, entry: Entry<'_>, cx: &Context<Self>) -> Stateful<Div> {
@@ -633,10 +643,19 @@ impl Desktop {
         let title = format!(
             "{} · {}",
             tr("Highlight colour"),
-            colours()[number.unwrap_or(0)]
+            self.highlight_view
+                .categories
+                .label(number.unwrap_or(0), colours()[number.unwrap_or(0)])
         );
         let help = tr("Double-click to edit the highlight note");
         let mut caption = format!("{} · {}", name, store::clock(time));
+        if let Some(category) = number
+            .map(|n| &self.highlight_view.categories.names[n - 1])
+            .filter(|s| !s.is_empty())
+        {
+            caption.push_str(" · ");
+            caption.push_str(category);
+        }
         if self
             .transcript
             .as_ref()

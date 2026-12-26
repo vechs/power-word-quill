@@ -26,6 +26,8 @@ Choose **Add shared note** to write for readers of the synced session or **Copy 
 
 Copies already downloaded, exported or synced with earlier versions can still contain old notes. Removing a shared highlight during server review keeps any private note on a local copy.
 
+**Campaign colours.** Open the gear in **Highlights** and give any of the ten swatches a category name. For example, name yellow *Clue* and blue *Next step*, then search the desktop with `colour:(Clue "Next step")`. The swatch still matches its original name and number. Saved searches store the number so a later rename leaves them working. Category names stay on this desktop. Turn on **Colour speakers and actors** to give transcript labels a consistent colour based on the name. Names remain visible because different people can share a colour.
+
 **Organise highlights.** Use **Sort By** to group by session, speaker or colour. Within a group, entries follow session and timestamp order. Click the adjacent arrow to reverse the order. **Collapse All** and **Expand All** act on the notes in Highlights, documents in References, the current cast in Current Actors, or the catalogue groups in All Actors.
 
 [![Sort highlights. Group colour-coded passages by speaker, session or colour.](../images/highlights-sort.png)](../images/highlights-sort.png)

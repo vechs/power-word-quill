@@ -280,7 +280,13 @@ impl Desktop {
     }
 
     fn search_actor(&mut self, actor: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let expression = quill_core::search::with_actor(self.search.read(cx).as_str(), actor);
+        let expression = quill_core::search::with_actor(
+            &self
+                .highlight_view
+                .categories
+                .resolve(self.search.read(cx).as_str()),
+            actor,
+        );
         if self.knowledge_tool(Page::Actors) {
             self.remember_source(cx);
             self.go_to(Workspace::Sessions, cx);

@@ -168,6 +168,13 @@ impl Desktop {
                         i.to_string()
                     };
                     add(&value, label);
+                    if let Some(name) = i
+                        .checked_sub(1)
+                        .and_then(|n| self.highlight_view.categories.names.get(n))
+                        .filter(|s| !s.is_empty())
+                    {
+                        add(&quote(name), name);
+                    }
                 }
             }
             "is" => {
@@ -237,7 +244,7 @@ impl Desktop {
             cx.notify();
             return;
         }
-        if input.trim() == self.find.applied {
+        if self.highlight_view.categories.resolve(input.trim()) == self.find.applied {
             cx.notify();
             return;
         }
@@ -277,7 +284,7 @@ impl Desktop {
                             .iter()
                             .any(|(key, _)| key.trim_matches('"').eq_ignore_ascii_case(value))
                 });
-                if !partial && Query::parse(input).is_some() {
+                if !partial && Query::parse(&v.highlight_view.categories.resolve(input)).is_some() {
                     v.apply_find(cx);
                 }
             });
@@ -289,9 +296,12 @@ impl Desktop {
         self.find.delay = None;
         self.find.options.clear();
         self.find.markers = None;
-        let value = self.search.read(cx).as_str().trim();
+        let value = self
+            .highlight_view
+            .categories
+            .resolve(self.search.read(cx).as_str().trim());
         if value != "?" && value != self.find.applied {
-            self.find.applied = value.to_owned();
+            self.find.applied = value;
             self.find_result = None;
             self.selection = Default::default();
         }
@@ -311,7 +321,7 @@ impl Desktop {
         let Some(query) = completion(input, self.find.start, value) else {
             return;
         };
-        let complete = Query::parse(&query).is_some();
+        let complete = Query::parse(&self.highlight_view.categories.resolve(&query)).is_some();
         self.search
             .update(cx, |f, cx| f.complete(query, window, cx));
         window.focus(&self.search.focus_handle(cx), cx);

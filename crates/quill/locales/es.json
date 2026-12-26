@@ -1786,5 +1786,9 @@
   "Save a new Markdown file, then import it in LegendKeeper. No upload.": "Guarda un archivo Markdown nuevo e impórtalo en LegendKeeper. No se sube nada.",
   "Previous edition": "Edición anterior",
   "Import a new edition": "Importar una nueva edición",
-  "Choose one document.": "Elige un solo documento."
+  "Choose one document.": "Elige un solo documento.",
+  "Campaign colours": "Colores de campaña",
+  "Colour speakers and actors": "Colorear hablantes y personajes",
+  "Name swatches to search by category, such as colour:Clue.": "Asigna nombres para buscar por categoría, como colour:Pista.",
+  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "Usa nombres únicos de hasta 32 caracteres que empiecen por una letra. Evita colores y operadores de búsqueda."
 }

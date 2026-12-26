@@ -938,6 +938,7 @@ impl Desktop {
     }
 
     fn load_references(&mut self, cx: &mut Context<Self>) {
+        self.load_categories(cx);
         self.vault_scan.reset();
         self.expanded_references.clear();
         self.reference_reader = Default::default();
@@ -3673,7 +3674,12 @@ impl Desktop {
                             .when(
                                 !self.search.read(cx).as_str().trim().is_empty() && !in_bin,
                                 |row| {
-                                    if self.find.applied != self.search.read(cx).as_str().trim() {
+                                    if self.find.applied
+                                        != self
+                                            .highlight_view
+                                            .categories
+                                            .resolve(self.search.read(cx).as_str().trim())
+                                    {
                                         return row.child(
                                             tool_button(
                                                 "apply-find",
@@ -4071,6 +4077,12 @@ impl Desktop {
                                         actor_label,
                                     )
                                     .max_w(px(215.))
+                                    .when_some(
+                                        line.actor.as_deref().and_then(|name| {
+                                            self.highlight_view.categories.identity(name, surface)
+                                        }),
+                                        |button, ink| button.text_color(ink),
+                                    )
                                     .aria_label(tr("Change actor for this and subsequent entries")),
                                     cx,
                                 ),
@@ -4564,7 +4576,12 @@ impl Desktop {
                     .py_0()
                     .text_size(px(14.))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(color(ACCENT)),
+                    .text_color(
+                        self.highlight_view
+                            .categories
+                            .identity(&line.speaker, surface)
+                            .unwrap_or_else(|| color(ACCENT)),
+                    ),
                     cx,
                 ),
             )

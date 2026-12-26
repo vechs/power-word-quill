@@ -919,7 +919,11 @@ impl Desktop {
         let Some(saved) = self.result(quill_core::search::saved(&library.folder), cx) else {
             return Vec::new();
         };
-        let current = self.search.read(cx).as_str().trim();
+        let current = self
+            .highlight_view
+            .categories
+            .resolve(self.search.read(cx).as_str().trim());
+        let current = current.as_str();
         let mut choices = Vec::new();
         if !current.is_empty()
             && !saved.iter().any(|s| s == current)
@@ -1208,6 +1212,7 @@ impl Desktop {
                     return choices;
                 };
                 for (index, title) in highlights::colours().into_iter().enumerate() {
+                    let title = self.highlight_view.categories.label(index, title);
                     let colour = index.checked_sub(1).map(|i| i as u8);
                     choices.push(
                         Choice::new(title, move |v, _, cx| {

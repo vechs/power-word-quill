@@ -1786,5 +1786,9 @@
   "Save a new Markdown file, then import it in LegendKeeper. No upload.": "保存新的 Markdown 文件，然后在 LegendKeeper 中导入。不会上传。",
   "Previous edition": "旧版本",
   "Import a new edition": "导入新版本",
-  "Choose one document.": "请选择一个文档。"
+  "Choose one document.": "请选择一个文档。",
+  "Campaign colours": "战役颜色",
+  "Colour speakers and actors": "为发言者和角色着色",
+  "Name swatches to search by category, such as colour:Clue.": "为色块命名后即可按类别搜索，例如 colour:线索。",
+  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "名称须唯一，以字母或汉字开头，最多 32 个字符。避免使用颜色名称和搜索运算符。"
 }
