@@ -14,7 +14,7 @@ const lang = navigator.language.split("-")[0]
 const locale = lang === "zh" ? "zh-CN" : supported.includes(lang) ? lang : "en"
 const server = location.pathname === "/editor/" && new URLSearchParams(location.search).has("workspace")
 const hosted = !server && document.documentElement.hasAttribute("data-hosted")
-let remote, saving = false
+let remote, pausedReview, saving = false
 const publish = byId("publish"), proposals = byId("proposals"), reload = byId("reload")
 // Fetch the first page in parallel with locale and renderer startup.
 const data = hosted && snapshot().catch(() => null)
@@ -204,8 +204,13 @@ function markDirty(value) {
     publish.disabled = saving || !value
     proposals.disabled = saving || value
 }
+function holdReview(resume) {
+    pausedReview = resume
+    proposals.textContent = resume ? tr("Resume review") : tr("Review speech")
+}
 function mountRemote(next) {
     total = begin_session(next.text, next.name, false)
+    holdReview(undefined)
     remote = next
     unloadAudio()
     trackPicker.hidden = true
@@ -299,7 +304,7 @@ reload.onclick = async () => {
     status("Loading…")
     try {
         const next = await remote.reload()
-        if (!dirty || confirm(tr("Discard this draft and load the latest server copy?"))) {
+        if ((!dirty && !pausedReview) || confirm(tr("Discard this draft and load the latest server copy?"))) {
             mountRemote(next)
         }
         status("")
@@ -317,14 +322,21 @@ proposals.onclick = async () => {
     try {
         const {reviewSpeech} = await import("./speech.js")
         if (remote!==snapshot || saving || dirty || reviewing()) return
+        if (!remote.active) throw Error("Account changed")
         ++editRequest
         player.pause()
         ++seek
+        if (pausedReview) {
+            pausedReview()
+            holdReview(undefined)
+            status("")
+            return
+        }
         reviewSpeech(remote,tr,next=>{
             if (remote!==snapshot || saving || dirty) throw Error("Session changed")
             mountRemote(next)
             status("Review before sharing")
-        })
+        },holdReview)
     } catch { status("Review failed. Check access and compare the latest version.") }
 }
 publish.onclick = async () => {
@@ -374,6 +386,7 @@ let editor, editRequest = 0
 window.pwq_editor = async (...args) => {
     if (loading) return status("Loading…")
     if (saving || (server && !remote) || reviewing()) return
+    if (pausedReview) return status("Finish or cancel the paused review before editing.")
     const request = ++editRequest
     try {
         const {createEditor} = await import("./editor.js")
@@ -494,7 +507,7 @@ window.addEventListener("keydown", event => {
     }
 })
 window.addEventListener("beforeunload", event => {
-    if (dirty || editor?.dirty()) {
+    if (dirty || pausedReview || editor?.dirty()) {
         event.preventDefault()
         event.returnValue = true
     }

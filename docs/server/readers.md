@@ -91,8 +91,9 @@ If you submitted a [Whisper or Rewhisper job](media.md#submit-and-review-jobs), 
 
 1. Select a result. PWQ compares each segment with the speech on that track. It skips unclear matches, including overlaps, splits and lines without usable timing. The start and end must each agree within half a second and the overlap must cover more than half of both intervals. Mixed recordings and Foundry events are excluded.
 2. Use **Play recording** to check the original audio and **Previous** or **Next** to compare changes. You can edit the suggestion. Tick **Use this change** for each correction you want to keep.
-3. Choose **Update draft**. Only the checked corrections enter your private draft. The speaker, actor and classification stay as recorded unless you edit them yourself.
-4. Check the transcript before choosing **Save to server**. The server checks the job, upload and revision again. If they changed, choose **Save copy** to keep your work, then reopen the latest session and review again.
+3. To look through the transcript, choose **Pause review**. Return with **Resume review** in the same tab. Your place, selections and edited suggestions stay in memory. Finish or cancel the review before editing other lines. Closing or reloading the tab loses the review. Audio needs a connection even after you resume.
+4. Choose **Update draft**. Only the checked corrections enter your private draft. PWQ asks before discarding edits to unchecked suggestions. The speaker, actor and classification stay as recorded unless you edit them yourself.
+5. Check the transcript before choosing **Save to server**. The server checks the job, upload and revision again. If they changed, choose **Save copy** to keep your work, then reopen the latest session and review again.
 
 ### Enable the editor on a self-hosted server
 

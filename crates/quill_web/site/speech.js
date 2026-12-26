@@ -51,7 +51,7 @@ export function proposals(lines, track, segments) {
     return {changes,skipped}
 }
 
-export function reviewSpeech(remote, tr, stage) {
+export function reviewSpeech(remote, tr, stage, pause) {
     const el = (tag,text)=>{
         const node = document.createElement(tag)
         if (text!=null) node.textContent = text
@@ -80,15 +80,21 @@ export function reviewSpeech(remote, tr, stage) {
     const progress = el("output")
     const back = button("Previous",()=>{ index--; render() })
     const next = button("Next",()=>{ index++; render() })
+    const pauseButton = button("Pause review",()=>dialog.close("pause"))
     const apply = button("Update draft",()=>{
+        if ([...edited].some(c=>!c.keep) &&
+            !confirm(tr("Discard edits to unchecked suggestions?"))) return
         try {
             stage(result.stage())
             dialog.close()
         } catch { failure() }
     })
     apply.className = "primary"
-    let result, jobs, index=0, generation=0, seek=0, hasEdits=false
-    const pending = ()=>hasEdits || result?.changes.some(c=>c.keep)
+    let result, jobs, index=0, generation=0, seek=0
+    // Recalculate only the changed suggestion on input, even with thousands
+    // of segments. The final staging pass still checks every chosen value.
+    const chosen = new Set(), edited = new Set(), invalid = new Set()
+    const pending = ()=>edited.size>0 || chosen.size>0
     const discard = ()=>!pending() || confirm(tr("Discard unsaved changes?"))
     const cancel = button("Cancel",()=>{ if (discard()) dialog.close() })
     dialog.oncancel = event=>{ if(!discard())event.preventDefault() }
@@ -98,7 +104,12 @@ export function reviewSpeech(remote, tr, stage) {
             event.returnValue = true
         }
     }
-    window.addEventListener("beforeunload",unload)
+    function open() {
+        dialog.returnValue=""
+        document.body.append(dialog)
+        dialog.showModal()
+        window.addEventListener("beforeunload",unload)
+    }
     function stop() {
         seek++
         audio.pause()
@@ -111,22 +122,30 @@ export function reviewSpeech(remote, tr, stage) {
         stop()
         window.removeEventListener("beforeunload",unload)
         dialog.remove()
+        // Only the active reader retains this closure. Pausing drops the media
+        // element's source, but keeps text edits and selection in tab memory.
+        if (dialog.returnValue==="pause") pause(open)
     }
-    actions.append(back,progress,next,apply,cancel)
+    actions.append(back,progress,next,pauseButton,apply,cancel)
     dialog.append(el("h2",title),job,message,row,audio,actions)
-    document.body.append(dialog)
-    dialog.showModal()
+    open()
     const failure = ()=>{ message.textContent=tr("Review failed. Check access and compare the latest version.") }
-    const update = ()=>{
-        const selected = result?.changes.filter(c=>c.keep)??[]
-        apply.textContent=tr("Update draft")+" ("+selected.length+")"
-        apply.disabled=!selected.length || selected.some(c=>!c.text.trim() || c.text.trim()===c.original)
+    const update = change=>{
+        if (change) {
+            if (change.keep) chosen.add(change)
+            else chosen.delete(change)
+            if (change.keep && (!change.text.trim() || change.text.trim()===change.original)) invalid.add(change)
+            else invalid.delete(change)
+        }
+        apply.textContent=tr("Update draft")+" ("+chosen.size+")"
+        apply.disabled=!chosen.size || invalid.size>0
     }
     function render(){
         stop()
         row.replaceChildren()
         const change = result?.changes[index]
         progress.value = change ? (index+1)+" / "+result.changes.length : ""
+        pauseButton.disabled=!change
         back.disabled=index===0
         next.disabled=!change || index+1===result.changes.length
         update()
@@ -152,13 +171,19 @@ export function reviewSpeech(remote, tr, stage) {
         const text = el("textarea")
         text.value=change.text
         text.rows=4
-        text.oninput=()=>{change.text=text.value; hasEdits=true; update()}
+        change.suggested ??= change.text
+        text.oninput=()=>{
+            change.text=text.value
+            if (change.text===change.suggested) edited.delete(change)
+            else edited.add(change)
+            update(change)
+        }
         proposal.append(text)
         const choose = el("label")
         const tick = el("input")
         tick.type="checkbox"
         tick.checked=!!change.keep
-        tick.onchange=()=>{change.keep=tick.checked; update()}
+        tick.onchange=()=>{change.keep=tick.checked; update(change)}
         choose.append(tick," "+tr("Use this change"))
         row.append(play,el("strong",change.speaker+" · "+tr("Original")),original,proposal)
         const uncertain = change.words.filter(w=>Number.isFinite(w.confidence) && w.confidence<0.65)
@@ -171,7 +196,9 @@ export function reviewSpeech(remote, tr, stage) {
         if (!discard()) { job.selectedIndex=selected; return }
         selected=job.selectedIndex
         const ticket = ++generation
-        hasEdits=false
+        chosen.clear()
+        invalid.clear()
+        edited.clear()
         index=0
         result=undefined
         render()

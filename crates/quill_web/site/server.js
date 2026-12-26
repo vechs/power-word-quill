@@ -116,6 +116,7 @@ function connection(url, token) {
         return response
     }
     request.url = url
+    request.active = valid
     request.read = async response => {
         const value = await response.json()
         if (!valid()) throw Error("Account changed")
@@ -233,6 +234,7 @@ function session(request, {name, lines, version}, review = [], speech) {
     }
     return {
         name, text:feed(display),
+        get active() { return request.active() },
         get dirty() { return edits.dirty },
         get unconfirmed() { return edits.unconfirmed },
         edit(...values) {
@@ -264,7 +266,7 @@ function session(request, {name, lines, version}, review = [], speech) {
                 data.track!==track || data.upload_id!==upload_id) throw Error("Stale review")
             const {changes,skipped} = proposals(lines,track,data.segments)
             return {changes,skipped,stage(){
-                if (edits.dirty || base!==version) throw Error("Session changed")
+                if (!request.active() || edits.dirty || base!==version) throw Error("Session changed")
                 const fields = changes.filter(c=>c.keep && c.text.trim()!==c.original)
                     .map(c=>({index:c.index,key:"text",mine:c.text.trim(),keep:true}))
                 if (!fields.length || fields.some(f=>!f.mine)) throw Error("No changes")

@@ -98,6 +98,21 @@ async function probe(id,lang,labels) {
         proposal.value='The ferry.'
         proposal.dispatchEvent(new Event('input'))
         $('#speech input').click()
+        const button=label=>Array.from(document.querySelectorAll('#speech button')).find(e=>e.textContent===label)
+        button(labels.pause).click()
+        await until(()=>!$('#speech'),'pause review')
+        check($('#proposals').textContent===labels.resume && !sent.length && $('#dirty').hidden,'Incorrect pause state')
+        const gate=new Event('beforeunload',{cancelable:true})
+        window.dispatchEvent(gate)
+        check(gate.defaultPrevented,'Paused edits unprotected')
+        $('#result-0 button:last-child').click()
+        check(!$('#entry').open && $('#status').textContent===labels.finish,'Overlapping draft allowed')
+        sessionStorage.removeItem('pwq.token')
+        await $('#proposals').onclick()
+        check(!$('#speech') && $('#proposals').textContent===labels.resume,'Session changed during pause')
+        sessionStorage.setItem('pwq.token','synthetic')
+        await $('#proposals').onclick()
+        check($('#speech textarea').value==='The ferry.' && $('#speech input').checked,'Changes lost on resume')
         const leaving=new Event('beforeunload',{cancelable:true})
         window.dispatchEvent(leaving)
         check(leaving.defaultPrevented,'Review is unprotected')
@@ -133,6 +148,7 @@ const languages=process.argv.includes('--locales')?['en','de','fr','es','ja','ko
 for(const lang of languages) {
     const words=JSON.parse(files.get('locales/'+lang+'.json')[1])
     const labels={mode:words['Server editor'],publish:words['Save to server'],review:words['Review speech'],track:words['Speaker audio'],
+        pause:words['Pause review'],resume:words['Resume review'],finish:words['Finish or cancel the paused review before editing.'],
         text:words['Text view'],transcript:words.Transcript,play:words['Play recording'],edit:words.Edit,next:words['Next page']}
     files.set('probe.js',['text/javascript','('+probe.toString()+')(...'+JSON.stringify([id,lang,labels])+')'])
     console.log(await browser(files,{path:'/editor/',query,compact:languages.length>1}))
