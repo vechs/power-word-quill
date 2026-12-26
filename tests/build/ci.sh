@@ -68,8 +68,8 @@ STUB
 
 # A new release needs no version-only commit. Keep the source checkout intact.
 (
-    mkdir -p "$scratch/version"/{platform/macos,platform/windows,scripts}
-    for file in Cargo.toml Cargo.lock platform/windows/windows.rc platform/macos/Info.plist scripts/release-version.py; do
+    mkdir -p "$scratch/version"/{crates/quill_mobile,platform/macos,platform/windows,scripts}
+    for file in Cargo.toml Cargo.lock crates/quill_mobile/Cargo.lock platform/windows/windows.rc platform/macos/Info.plist scripts/release-version.py; do
         cp "$file" "$scratch/version/$file"
     done
     cd "$scratch/version"
@@ -81,7 +81,8 @@ STUB
     echo 'FILEVERSION 1,2,3,0' >> platform/windows/windows.rc
     if python3 scripts/release-version.py --stamp 1.2.4 >/dev/null 2>&1; then exit 1; fi
     grep -Fxq 'version = "1.23.456"' Cargo.toml
-    for name in power-word-quill quill_core; do
+    grep -Fx -A1 'name = "quill_sync"' crates/quill_mobile/Cargo.lock | grep -Fxq 'version = "1.23.456"'
+    for name in power-word-quill quill_core quill_sync quill_web; do
         grep -Fx -A1 "name = \"$name\"" Cargo.lock | grep -Fxq 'version = "1.23.456"'
     done
 )
