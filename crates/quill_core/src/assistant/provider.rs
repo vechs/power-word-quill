@@ -232,7 +232,7 @@ impl Client {
             payload["tools"] =
                 Value::Array(definitions.iter().map(|d| self.tool_schema(d)).collect());
             let mut remaining_bytes = if super::is_local(&self.provider) {
-                2200
+                super::LOCAL_TOOL_BYTES
             } else {
                 512 * 1024
             };

@@ -39,6 +39,7 @@ pub fn material_revision(
 pub const DEFAULT_TOOL_LIMIT: usize = 8;
 /// Upper bound on the number of tool calls per assistant question.
 pub const MAX_TOOL_LIMIT: usize = 32;
+const LOCAL_TOOL_BYTES: usize = 2200;
 use crate::{actors, archive, bin_cleanup, campaigns, invalid, references, StorageResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

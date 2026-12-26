@@ -74,6 +74,12 @@ fn approved<'a>(
     (grant == &version).then_some((category, status, version))
 }
 
+// A local question has a small shared result budget. Leave room for a
+// follow-on read and its citation after a search. Count encoded bytes, since
+// quotes and Markdown line breaks grow during serialisation.
+const LOCAL_SEARCH_BYTES: usize = 1000;
+const LOCAL_READ_BYTES: usize = super::super::LOCAL_TOOL_BYTES - LOCAL_SEARCH_BYTES;
+
 // Page only the text represented by the current grant. Pin the continuation
 // to this exact body even if the author edits and re-approves between reads.
 pub(super) fn read(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
@@ -107,14 +113,21 @@ pub(super) fn read(registry: &Registry<'_>, args: &Value) -> StorageResult<Value
         0
     };
     let size = if registry.local { 650 } else { 4000 };
-    let end = item
+    let mut end = item
         .text
         .floor_char_boundary(start.saturating_add(size).min(item.text.len()));
-    let next = (end < item.text.len()).then(|| format!("{revision}.{end}"));
-    Ok(
-        json!({"id":item.id,"title":item.title,"kind":item.kind,"category":category,"status":status,
-        "text":&item.text[start..end],"revision":revision,"nextCursor":next}),
-    )
+    loop {
+        let next = (end < item.text.len()).then(|| format!("{revision}.{end}"));
+        let page = json!({"id":item.id,"title":item.title,"kind":item.kind,"category":category,"status":status,
+            "text":&item.text[start..end],"revision":revision,"nextCursor":next});
+        if !registry.local || page.to_string().len() <= LOCAL_READ_BYTES {
+            return Ok(page);
+        }
+        end = item.text.floor_char_boundary(start + (end - start) / 2);
+        if end == start {
+            return Err(invalid("The material title exceeds the local tool budget."));
+        }
+    }
 }
 
 pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
@@ -130,6 +143,10 @@ pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Val
     let limit = if registry.local { 3 } else { 15 };
     let mut entries = Vec::new();
     let mut remaining = offset;
+    // Reserve the envelope and the largest possible nextOffset value.
+    let mut bytes = json!({"entries":[],"nextOffset":usize::MAX})
+        .to_string()
+        .len();
     for item in data.items {
         let Some((category, status, _)) = approved(&item, &data.tool_access, registry.external)
         else {
@@ -148,22 +165,59 @@ pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Val
         if entries.len() == limit {
             return Ok(json!({"entries":entries,"nextOffset":offset+limit}));
         }
-        let mut excerpt = &item.text[..];
-        let cap = if registry.local { 800 } else { 4000 };
-        if excerpt.len() > cap {
-            let idx = excerpt
-                .to_lowercase()
-                .find(&query)
-                .unwrap_or(0)
-                .min(excerpt.len());
-            let start = excerpt.floor_char_boundary(idx.saturating_sub(cap / 4));
-            excerpt =
-                &excerpt[start..excerpt.floor_char_boundary((start + cap).min(excerpt.len()))];
+        let mut cap = if registry.local { 200 } else { 4000 };
+        let mut result;
+        loop {
+            let excerpt = excerpt(&item.text, &query, cap);
+            result = json!({"id":item.id,"kind":item.kind,"title":item.title,"category":category,"status":status,
+                "excerpt":excerpt,"truncated":excerpt.len()!=item.text.len()});
+            if !registry.local {
+                break;
+            }
+            let encoded = result.to_string().len() + 1;
+            if bytes + encoded <= LOCAL_SEARCH_BYTES {
+                bytes += encoded;
+                break;
+            }
+            if !entries.is_empty() {
+                return Ok(json!({"entries":entries,"nextOffset":offset+entries.len()}));
+            }
+            if cap == 0 {
+                return Err(invalid("The material title exceeds the local tool budget."));
+            }
+            cap /= 2;
         }
-        entries.push(json!({"id":item.id,"kind":item.kind,"title":item.title,"category":category,"status":status,
-            "excerpt":excerpt,"truncated":excerpt.len()!=item.text.len()}));
+        entries.push(result);
     }
     Ok(json!({"entries":entries,"nextOffset":null}))
+}
+
+fn excerpt<'a>(text: &'a str, query: &str, cap: usize) -> &'a str {
+    if text.len() <= cap {
+        return text;
+    }
+    let lower = text.to_lowercase();
+    let index = lower.find(query).unwrap_or_default();
+    // Case conversion can expand one character to several. Map a match in
+    // the folded text back to the byte index in the original UTF-8 body.
+    let index = if index == 0 || text.is_ascii() {
+        index
+    } else {
+        let mut remaining = index;
+        text.char_indices()
+            .find_map(|(byte, c)| {
+                let folded = c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                if remaining < folded {
+                    Some(byte)
+                } else {
+                    remaining -= folded;
+                    None
+                }
+            })
+            .unwrap_or(0)
+    };
+    let start = text.floor_char_boundary(index.saturating_sub(cap / 4));
+    &text[start..text.floor_char_boundary((start + cap).min(text.len()))]
 }
 
 use std::sync::Mutex;
@@ -384,6 +438,50 @@ mod tests {
         revoked["tool_access"] = json!({});
         archive::write_json(&path, &revoked)?;
         assert!(ext.call(tool, &next).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn local_search_and_cited_read_fit_one_question_and_page_without_skips() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let mut book = json!({"items":[],"tool_access":{}});
+        let body = format!("{} pier {}", "İ".repeat(2000), "\n".repeat(2000));
+        let title = "A".repeat(240);
+        let mut ids = vec![];
+        for _ in 0..5 {
+            let id = Uuid::new_v4();
+            ids.push(id);
+            book["items"].as_array_mut().expect("array").push(
+                json!({"id":id,"title":title,"text":body,"kind":"note","visibility":"private"}),
+            );
+            book["tool_access"][id.to_string()] = json!({"assistant":crate::assistant::material_revision(id,"note",&title,&body,"","")});
+        }
+        archive::write_json(&root.path().join("Notebook.json"), &book)?;
+        let registry = Registry::assistant(root.path(), &json!({"provider":"ollama"}))?;
+        let mut found = vec![];
+        let mut offset = json!(0);
+        loop {
+            let result =
+                registry.call("search_materials", &json!({"query":"PIER","offset":offset}))?;
+            for entry in result["entries"].as_array().expect("entries") {
+                assert!(entry["excerpt"].as_str().expect("text").contains("pier"));
+                let id = entry["id"].clone();
+                found.push(serde_json::from_value::<Uuid>(id.clone())?);
+                let page = registry.call("read_material", &json!({"id":id}))?;
+                assert!(
+                    result.to_string().len() + page.to_string().len()
+                        <= crate::assistant::LOCAL_TOOL_BYTES
+                );
+                assert!(page["nextCursor"].is_string());
+            }
+            offset = result["nextOffset"].clone();
+            if offset.is_null() {
+                break;
+            }
+            assert_eq!(offset, found.len());
+            assert!(found.len() < ids.len());
+        }
+        assert_eq!(found, ids);
         Ok(())
     }
 
