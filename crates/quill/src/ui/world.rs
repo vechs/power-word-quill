@@ -14,10 +14,27 @@ use catalog::{Access, Catalog, Kind, LinkFile, Page, Published};
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Response {
     List(Catalog),
-    Read { doc: Page },
-    Published { uuid: String, revision: String },
-    Invalidate,
-    Error { code: String },
+    Read {
+        doc: Page,
+    },
+    Published {
+        uuid: String,
+        revision: String,
+    },
+    Invalidate {
+        #[serde(default)]
+        delta: bool,
+    },
+    Delta(catalog::Delta),
+    Pack(catalog::PackIndex),
+    Saved {
+        uuid: String,
+        expires: i64,
+    },
+    Cleared,
+    Error {
+        code: String,
+    },
 }
 
 enum Intent {
@@ -28,6 +45,10 @@ enum Intent {
 
 enum Pending {
     List,
+    Sync,
+    Pack(String),
+    Snapshot(String),
+    Clear,
     Read(String, Intent),
     Publish(String),
 }
@@ -50,6 +71,9 @@ pub(super) struct World {
     links: Option<LinkFile>,
     pending: Option<Pending>,
     refresh: bool,
+    stale_retries: u8,
+    confirming: bool,
+    saved_until: Option<i64>,
     notice: Option<&'static str>,
     tab: Kind,
     search: Option<(Field, Subscription)>,
@@ -66,6 +90,8 @@ pub(super) struct World {
 
 impl World {
     pub(super) fn leave(&mut self) {
+        self.confirming = false;
+        self.saved_until = None;
         self.page = None;
         self.importing = false;
         self.reveal = false;
@@ -89,6 +115,7 @@ impl World {
         self.client = None;
         self.reset_access();
         self.refresh = false;
+        self.stale_retries = 0;
         self.notice = if matches!(self.pending, Some(Pending::Publish(_))) {
             Some(tr(
                 "Publication status unknown. Check Foundry before trying again.",
@@ -119,10 +146,49 @@ impl World {
         }
     }
 
+    fn invalidate(&mut self, delta: bool) {
+        if delta
+            && self.pending.is_none()
+            && self.draft.is_none()
+            && let Some(seq) = self.catalog.as_ref().and_then(|c| c.seq)
+        {
+            self.request(Pending::Sync, json!({"op":"sync","since":seq}));
+        } else {
+            self.refresh();
+        }
+    }
+
+    fn update_directory(&mut self, delta: catalog::Delta) {
+        let Some(changed) = self.catalog.as_mut().and_then(|c| c.apply(delta)) else {
+            self.refresh();
+            return;
+        };
+        if self
+            .page
+            .as_ref()
+            .is_some_and(|page| rich::affected(page, &changed))
+        {
+            self.leave();
+            self.notice = Some(tr("This document changed. Open it again."));
+        }
+        if let Some(catalog) = &self.catalog {
+            self.selected.retain(|_, id| catalog.get(id).is_some());
+            self.back.retain(|id| catalog.get(id).is_some());
+            if self.offset >= catalog.docs.len()
+                && self.tab != Kind::Packs
+                && self.tab != Kind::Events
+            {
+                self.offset = 0;
+            }
+        }
+    }
+
     fn read(&mut self, id: &str, intent: Intent) {
         if self.pending.is_some() || self.catalog.as_ref().and_then(|c| c.get(id)).is_none() {
             return;
         }
+        self.confirming = false;
+        self.saved_until = None;
         self.page = None;
         self.importing = false;
         self.reveal = false;
@@ -146,9 +212,13 @@ impl World {
         {
             self.back.push(page.doc.uuid.clone());
         }
-        self.tab = doc.kind;
+        self.tab = if id.starts_with("Compendium.") {
+            Kind::Packs
+        } else {
+            doc.kind
+        };
         self.draft = None;
-        self.selected.insert(doc.kind, id.to_owned());
+        self.selected.insert(self.tab, id.to_owned());
         self.collapsed.remove(&doc.parent);
         if remember {
             self.clear_search(cx);
@@ -170,6 +240,8 @@ impl World {
         self.clear_search(cx);
         self.tab = tab;
         self.back.clear();
+        self.confirming = false;
+        self.saved_until = None;
         self.page = None;
         self.draft = None;
         self.importing = false;
@@ -230,12 +302,19 @@ impl Desktop {
         }
     }
 
-    fn connect_world(&mut self, cx: &mut Context<Self>) {
+    fn connect_world(&mut self, offline: bool, cx: &mut Context<Self>) {
         let Some(library) = self.library() else {
             return;
         };
         self.world.disconnect(None);
-        if let Some(client) = self.result(Client::connect(&library.folder), cx) {
+        if let Some(client) = self.result(
+            if offline {
+                Client::connect_offline(&library.folder)
+            } else {
+                Client::connect(&library.folder)
+            },
+            cx,
+        ) {
             self.world.client = Some(client);
             self.world.pending = Some(Pending::List);
         }
@@ -244,6 +323,14 @@ impl Desktop {
 
     pub(super) fn poll_world(&mut self, cx: &mut Context<Self>) {
         self.check_world_availability(cx);
+        if self.world.catalog.as_ref().is_some_and(|c| {
+            c.offline
+                && c.expires
+                    .is_none_or(|end| end <= chrono::Utc::now().timestamp())
+        }) {
+            self.world.disconnect(Some(tr("Offline copies expired.")));
+            cx.notify();
+        }
         while let Some(client) = &self.world.client {
             let result = match client.poll() {
                 Ok(Some(reply)) => serde_json::from_value(reply).ok(),
@@ -263,8 +350,8 @@ impl Desktop {
     }
 
     fn world_reply(&mut self, reply: Response, cx: &mut Context<Self>) -> bool {
-        if matches!(reply, Response::Invalidate) {
-            self.world.refresh();
+        if let Response::Invalidate { delta } = reply {
+            self.world.invalidate(delta);
             return true;
         }
         let pending = self.world.pending.take();
@@ -277,8 +364,38 @@ impl Desktop {
             self.world.refresh();
             return true;
         }
+        if !matches!(&reply, Response::Error { code } if code=="stale") {
+            self.world.stale_retries = 0;
+        }
         match (pending, reply) {
-            (Some(Pending::List), Response::List(mut catalog)) => {
+            (Some(Pending::Sync), Response::Delta(delta)) => self.world.update_directory(delta),
+            (Some(Pending::Pack(id)), Response::Pack(index)) => {
+                if id != index.pack
+                    || !self
+                        .world
+                        .catalog
+                        .as_mut()
+                        .is_some_and(|c| c.install(index))
+                {
+                    return false;
+                }
+                self.world.clear_search(cx);
+            }
+            (Some(Pending::Snapshot(id)), Response::Saved { uuid, expires }) if uuid == id => {
+                if self
+                    .world
+                    .page
+                    .as_ref()
+                    .is_some_and(|page| page.doc.uuid == uuid)
+                {
+                    self.world.saved_until = Some(expires);
+                }
+            }
+            (Some(Pending::Clear), Response::Cleared) => {
+                self.world.disconnect(Some(tr("Offline copies cleared.")))
+            }
+            (Some(Pending::List | Pending::Sync), Response::List(mut catalog)) => {
+                self.world.reset_access();
                 if !catalog.validate() {
                     return false;
                 }
@@ -288,6 +405,19 @@ impl Desktop {
                 let Some(client) = &self.world.client else {
                     return false;
                 };
+                if self.world.tab == Kind::Packs && catalog.packs.is_empty() {
+                    self.world.tab = Kind::Journal;
+                }
+                if catalog.offline {
+                    if catalog
+                        .expires
+                        .is_none_or(|end| end <= chrono::Utc::now().timestamp())
+                    {
+                        return false;
+                    }
+                    self.world.catalog = Some(catalog);
+                    return true;
+                }
                 self.world.links = LinkFile::load(&library.folder, client.scope(), &catalog).ok();
                 if self.world.links.is_none() {
                     self.world.notice = Some(tr("Private Foundry links could not be loaded."));
@@ -342,6 +472,19 @@ impl Desktop {
                     .remember_publication(source, Published { uuid, revision });
                 self.world.refresh();
             }
+            (
+                Some(
+                    Pending::List
+                    | Pending::Sync
+                    | Pending::Read(..)
+                    | Pending::Pack(_)
+                    | Pending::Snapshot(_),
+                ),
+                Response::Error { code },
+            ) if code == "stale" && self.world.stale_retries < 2 => {
+                self.world.stale_retries += 1;
+                self.world.refresh();
+            }
             (Some(_), Response::Error { code }) => {
                 let text = match code.as_str() {
                     "denied" => tr("Foundry access denied. Check your permissions and reconnect."),
@@ -368,7 +511,9 @@ impl Desktop {
     }
 
     pub(super) fn world_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.world.importing {
+        if self.world.confirming {
+            self.world.confirming = false;
+        } else if self.world.importing {
             self.world.importing = false;
         } else if self.world.draft.take().is_some() {
             self.open_notebook(cx);

@@ -1379,5 +1379,18 @@
   "Usage": "使い方",
   "Bulk": "バルク",
   "Weight": "重量",
-  "Price": "価格"
+  "Price": "価格",
+  "Compendiums": "コンペンディウム",
+  "Offline · Read only": "オフライン · 読み取り専用",
+  "Saved until": "保存期限",
+  "Save offline": "オフライン用に保存",
+  "Open offline copies": "オフラインのコピーを開く",
+  "Clear offline copies": "オフラインのコピーを削除",
+  "Offline copies expired.": "オフラインのコピーの有効期限が切れました。",
+  "Offline copies cleared.": "オフラインのコピーを削除しました。",
+  "Saved copies may be outdated. Access ends": "コピーは古い場合があります。アクセス期限",
+  "Remove all your saved copies for this world from the relay?": "このワールドの自分のコピーをすべてリレーから削除しますか？",
+  "Save this document on the relay for temporary offline reading?": "一時的にオフラインで読むために、この文書をリレーに保存しますか？",
+  "No offline copies are available. Check relay storage, expiry and your registration.": "オフラインのコピーがありません。リレーの保存設定、有効期限、登録情報を確認してください。",
+  "This Foundry library is already open on another connection.": "このFoundryライブラリは別の接続で既に開かれています。"
 }

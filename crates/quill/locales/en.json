@@ -1379,5 +1379,18 @@
   "Usage": "Usage",
   "Bulk": "Bulk",
   "Weight": "Weight",
-  "Price": "Price"
+  "Price": "Price",
+  "Compendiums": "Compendiums",
+  "Offline · Read only": "Offline · Read only",
+  "Saved until": "Saved until",
+  "Save offline": "Save offline",
+  "Open offline copies": "Open offline copies",
+  "Clear offline copies": "Clear offline copies",
+  "Offline copies expired.": "Offline copies expired.",
+  "Offline copies cleared.": "Offline copies cleared.",
+  "Saved copies may be outdated. Access ends": "Saved copies may be outdated. Access ends",
+  "Remove all your saved copies for this world from the relay?": "Remove all your saved copies for this world from the relay?",
+  "Save this document on the relay for temporary offline reading?": "Save this document on the relay for temporary offline reading?",
+  "No offline copies are available. Check relay storage, expiry and your registration.": "No offline copies are available. Check relay storage, expiry and your registration.",
+  "This Foundry library is already open on another connection.": "This Foundry library is already open on another connection."
 }

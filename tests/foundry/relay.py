@@ -32,8 +32,10 @@ class Desktop(test_server.Session):
             key = {**doc, "name": "Tide key", "kind": "item", "parent": "", "uuid": "Item.key"}
             listing = await publisher.receive_json(timeout=120)
             self.assertEqual(listing["request"], {"op": "list"})
+            self.assertEqual(listing["sync"], 1)
             envelope = {"library": 2, "session": listing["session"]}
             response = {"op": "list", "world": "game", "user": "a", "name": "Alex", "gm": False,
+                        "seq": 1, "packs": [{"id": "world.guide", "name": "Gear", "kind": "item"}],
                         "players": [], "docs": [doc, quest, key], "truncated": False}
             await publisher.send_json({**envelope, "last": True, "chunk": json.dumps(response)})
             for entry, text in [(doc, "The bridge is open."), (quest, "Ask the keeper."), (key, "Brass key.")]:
@@ -48,6 +50,18 @@ class Desktop(test_server.Session):
                     page["doc"]["details"] = [{"label": "Quantity", "value": "1"}]
                     page["doc"]["blocks"] = [{"kind": "paragraph", "runs": [{"text": text, "bold": True}]}]
                 await publisher.send_json({**envelope, "last": True, "chunk": json.dumps(page)})
+            await publisher.send_json({**envelope, "invalidate": True, "delta": True})
+            request = await publisher.receive_json(timeout=5)
+            self.assertEqual(request["request"], {"op": "sync", "since": 1})
+            delta = {"op": "delta", "base": 1, "seq": 2, "upsert": [], "remove": [key["uuid"]]}
+            await publisher.send_json({**envelope, "last": True, "chunk": json.dumps(delta)})
+            packed = {**key, "uuid": "Compendium.world.guide.Item.key", "parent": "Gear"}
+            for reused in (False, True):
+                request = await publisher.receive_json(timeout=5)
+                self.assertEqual(request["request"].get("revision"), "d" * 64 if reused else None)
+                index = {"op": "pack", "pack": "world.guide", "revision": "d" * 64,
+                         "docs": [] if reused else [packed], "unchanged": reused, "truncated": False}
+                await publisher.send_json({**envelope, "last": True, "chunk": json.dumps(index)})
             await publisher.send_json({**envelope, "invalidate": True})
             await asyncio.sleep(0.25)
             await publisher.close()

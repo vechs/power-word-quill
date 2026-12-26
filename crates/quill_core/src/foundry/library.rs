@@ -1,5 +1,6 @@
 //! Explicit, non-reconnecting Foundry library connection. No event subscription,
-//! cookie jar, automatic write retries or local cache of remote documents.
+//! cookie jar, automatic write retries or local cache of remote document bodies.
+mod packs;
 
 use super::*;
 use ring::digest::{digest, SHA256};
@@ -30,6 +31,18 @@ impl Client {
     /// Returns an error if registration is missing, unreadable or invalid, or
     /// if the background worker cannot start. Network errors arrive via poll.
     pub fn connect(folder: &Path) -> StorageResult<Self> {
+        Self::connect_mode(folder, false)
+    }
+
+    /// Explicitly request a read-only connection for relay snapshots.
+    ///
+    /// # Errors
+    /// Returns an error under the same conditions as [Self::connect].
+    pub fn connect_offline(folder: &Path) -> StorageResult<Self> {
+        Self::connect_mode(folder, true)
+    }
+
+    fn connect_mode(folder: &Path, offline: bool) -> StorageResult<Self> {
         let config = load(folder)?.ok_or_else(|| invalid("Register FoundryVTT first."))?;
         let scope = fingerprint(&config);
         let folder = folder.to_owned();
@@ -44,7 +57,7 @@ impl Client {
             .name("foundry-library".into())
             .spawn(move || {
                 if let Err(Failure::Stop(message) | Failure::Retry(message, _)) =
-                    serve(&config, &folder, &worker, &rx, &tx, None)
+                    serve(&config, &folder, &worker, &rx, &tx, None, offline)
                 {
                     let _ = tx.try_send(Err(message));
                 }
@@ -107,6 +120,10 @@ fn expected(request: &Value) -> Option<&'static str> {
     match request["op"].as_str()? {
         "list" => Some("list"),
         "read" => Some("read"),
+        "sync" => Some("delta"),
+        "snapshot" => Some("saved"),
+        "clear" => Some("cleared"),
+        "pack" => Some("pack"),
         "publish" => Some("published"),
         _ => None,
     }
@@ -119,9 +136,11 @@ fn serve(
     commands: &Receiver<Value>,
     replies: &SyncSender<Reply>,
     tls: Option<tungstenite::Connector>,
+    offline: bool,
 ) -> Result<(), Failure> {
     let uri = config.endpoint_for("v2/library").map_err(|_| UNAVAILABLE)?;
-    let mut ws = upgrade(config, inbox, tls, uri, "2", 4 * 1024 * 1024)?;
+    let mut ws = upgrade(config, inbox, tls, uri, "2", 4 * 1024 * 1024, offline)?;
+    let mut packs = packs::Cache::default();
     inbox
         .lock()
         .map_err(|_| LOST)?
@@ -157,7 +176,13 @@ fn serve(
             }
             check = Instant::now();
         }
-        if let Some(command) = next {
+        if let Some(mut command) = next {
+            if offline && !matches!(command["op"].as_str(), Some("list" | "read" | "clear")) {
+                return Err(Failure::Stop(BAD_REPLY));
+            }
+            if command["op"] == "pack" {
+                packs.prepare(&mut command)?;
+            }
             pending = expected(&command);
             deadline = Instant::now()
                 + Duration::from_secs(if pending == Some("published") {
@@ -196,11 +221,23 @@ fn serve(
         activity = Instant::now();
         match message {
             Message::Text(data) if !data.contains(&config.secret) => {
-                let reply: Value =
+                let mut reply: Value =
                     serde_json::from_str(&data).map_err(|_| Failure::Stop(BAD_REPLY))?;
                 match reply["op"].as_str() {
                     Some("invalidate") => {}
-                    Some(op) if pending == Some(op) || (op == "error" && pending.is_some()) => {
+                    Some(op)
+                        if pending == Some(op)
+                            || (op == "list" && pending == Some("delta"))
+                            || (op == "error" && pending.is_some()) =>
+                    {
+                        match op {
+                            "list" if reply["offline"].as_bool().unwrap_or(false) != offline => {
+                                return Err(Failure::Stop(BAD_REPLY))
+                            }
+                            "list" if !offline => packs.bind(folder, config, &reply),
+                            "pack" => packs.accept(&mut reply)?,
+                            _ => {}
+                        }
                         pending = None
                     }
                     _ => return Err(Failure::Stop(BAD_REPLY)),
@@ -288,6 +325,7 @@ mod tests {
                 &rx,
                 &out,
                 Some(tungstenite::Connector::Rustls(Arc::new(tls))),
+                false,
             )
         });
         let recv = || {
@@ -319,6 +357,13 @@ mod tests {
                 assert_eq!(read["doc"]["details"][0]["value"], "1");
                 assert_eq!(read["doc"]["blocks"][0]["runs"][0]["bold"], true);
             }
+        }
+        assert_eq!(recv()["delta"], true);
+        tx.send(json!({"op":"sync","since":1}))?;
+        assert_eq!(recv()["remove"][0], "Item.key");
+        for _ in 0..2 {
+            tx.send(json!({"op":"pack","pack":"world.guide"}))?;
+            assert_eq!(recv()["docs"][0]["uuid"], "Compendium.world.guide.Item.key");
         }
         assert_eq!(recv()["op"], "invalidate");
         assert!(worker.join().expect("worker shut down").is_err());

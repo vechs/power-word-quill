@@ -2,6 +2,16 @@ use super::*;
 
 pub(super) const PAGE: usize = 100;
 
+fn expiry(end: i64) -> String {
+    chrono::DateTime::from_timestamp(end, 0)
+        .map(|t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M %Z")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
@@ -69,7 +79,9 @@ impl Desktop {
                         "{} · {} · {}",
                         c.world,
                         c.name,
-                        if c.gm {
+                        if c.offline {
+                            tr("Offline · Read only")
+                        } else if c.gm {
                             tr("Game Master")
                         } else {
                             tr("Player")
@@ -107,7 +119,7 @@ impl Desktop {
         } else if w.registered {
             bar = bar.child(
                 action_button("world-connect", "link.svg", tr("Connect"))
-                    .on_click(cx.listener(|v, _, _, cx| v.connect_world(cx))),
+                    .on_click(cx.listener(|v, _, _, cx| v.connect_world(false, cx))),
             );
         }
         let mut tabs = row()
@@ -118,6 +130,9 @@ impl Desktop {
             .border_b_1()
             .border_color(color(BORDER));
         for kind in Kind::TABS {
+            if kind == Kind::Packs && w.catalog.as_ref().is_none_or(|c| c.packs.is_empty()) {
+                continue;
+            }
             let active = w.tab == kind;
             tabs = tabs.child(
                 control(SharedString::from(format!("world-tab-{}", kind.label())))
@@ -140,12 +155,87 @@ impl Desktop {
             );
         }
         let mut header = div().flex().flex_col().flex_none().child(bar).child(tabs);
-        if let Some(pending) = &w.pending {
+        let offline = w.catalog.as_ref().is_some_and(|c| c.offline);
+        if offline && let Some(end) = w.catalog.as_ref().and_then(|c| c.expires) {
+            header = header.child(
+                row()
+                    .px_4()
+                    .py_1()
+                    .child(
+                        label(format!(
+                            "{} · {}",
+                            tr("Saved copies may be outdated. Access ends"),
+                            expiry(end)
+                        ))
+                        .flex_1()
+                        .whitespace_normal(),
+                    )
+                    .when(!busy && !w.confirming, |r| {
+                        r.child(
+                            button("clear-offline", tr("Clear offline copies")).on_click(
+                                cx.listener(|v, _, _, cx| {
+                                    v.world.confirming = true;
+                                    cx.notify();
+                                }),
+                            ),
+                        )
+                    }),
+            );
+        }
+        if w.confirming && !busy {
+            header = header.child(
+                row()
+                    .px_4()
+                    .py_2()
+                    .bg(color(SELECTED))
+                    .child(
+                        label(if offline {
+                            tr("Remove all your saved copies for this world from the relay?")
+                        } else {
+                            tr("Save this document on the relay for temporary offline reading?")
+                        })
+                        .flex_1()
+                        .whitespace_normal(),
+                    )
+                    .child(
+                        button("snapshot-cancel", tr("Cancel")).on_click(cx.listener(
+                            |v, _, _, cx| {
+                                v.world.confirming = false;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        button("snapshot-confirm", tr("Confirm")).on_click(cx.listener(
+                            move |v, _, _, cx| {
+                                v.world.confirming = false;
+                                if offline {
+                                    v.world.request(Pending::Clear, json!({"op":"clear"}));
+                                } else if let Some(page) = &v.world.page {
+                                    let id = page.doc.uuid.clone();
+                                    v.world.request(
+                                        Pending::Snapshot(id.clone()),
+                                        json!({"op":"snapshot","uuid":id}),
+                                    );
+                                }
+                                cx.notify();
+                            },
+                        )),
+                    ),
+            );
+        }
+        if let Some(pending) = &w.pending
+            && !matches!(pending, Pending::Sync)
+        {
             header = header.child(
                 label(match pending {
                     Pending::Publish(_) => tr("Waiting for GM approval in Foundry…"),
                     Pending::Read(_, _) => tr("Checking document access…"),
-                    Pending::List => tr("Loading world library…"),
+                    Pending::List
+                    | Pending::Sync
+                    | Pending::Pack(_)
+                    | Pending::Clear
+                    | Pending::Snapshot(_) => tr("Loading world library…"),
                 })
                 .px_4()
                 .py_1(),
@@ -242,11 +332,46 @@ impl Desktop {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
-        let docs: Vec<_> = catalog
-            .docs
+        let pack = w.tab == Kind::Packs;
+        if pack && catalog.index.is_none() {
+            let packs: Vec<_> = catalog
+                .packs
+                .iter()
+                .filter(|p| {
+                    p.name.to_lowercase().contains(query) || p.id.to_lowercase().contains(query)
+                })
+                .collect();
+            for p in packs.iter().skip(w.offset).take(PAGE) {
+                let id = p.id.clone();
+                list = list.child(
+                    control(SharedString::from(format!("world-pack-{id}")))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .py_2()
+                        .bg(color(SIDEBAR))
+                        .child(glyph(p.kind.icon(), 14., FOUNDRY))
+                        .child(div().flex_1().min_w_0().truncate().child(p.name.clone()))
+                        .child(glyph("chevron-right.svg", 12., MUTED))
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            v.world
+                                .request(Pending::Pack(id.clone()), json!({"op":"pack","pack":id}));
+                            cx.notify();
+                        })),
+                );
+            }
+            return self
+                .world_index(cx)
+                .child(list)
+                .child(self.world_pagination(packs.len(), cx));
+        }
+        let index = catalog.index.as_ref().filter(|_| pack);
+        let docs: Vec<_> = index
+            .map_or(&catalog.docs, |i| &i.docs)
             .iter()
             .filter(|d| {
-                d.kind == w.tab
+                (pack || d.kind == w.tab)
                     && (query.is_empty()
                         || d.name.to_lowercase().contains(query)
                         || d.parent.to_lowercase().contains(query)
@@ -291,7 +416,7 @@ impl Desktop {
                 continue;
             }
             let uuid = d.uuid.clone();
-            let active = w.selected.get(&d.kind) == Some(&d.uuid);
+            let active = w.selected.get(&w.tab) == Some(&d.uuid);
             list = list.child(
                 control(SharedString::from(format!("world-doc-{uuid}")))
                     .w_full()
@@ -328,11 +453,27 @@ impl Desktop {
             );
         }
         self.world_index(cx)
+            .when(pack, |body| {
+                body.child(
+                    action_button("pack-back", "back.svg", tr("Compendiums")).on_click(
+                        cx.listener(|v, _, _, cx| {
+                            if v.world.pending.is_none() {
+                                if let Some(catalog) = &mut v.world.catalog {
+                                    catalog.index = None;
+                                }
+                                v.world.selected.remove(&Kind::Packs);
+                                v.world.select_tab(Kind::Packs, cx);
+                                cx.notify();
+                            }
+                        }),
+                    ),
+                )
+            })
             .child(list.when(docs.is_empty(), |list| {
                 list.child(label(tr("No accessible documents.")))
             }))
             .child(self.world_pagination(docs.len(), cx))
-            .when(catalog.truncated, |d| {
+            .when(index.map_or(catalog.truncated, |i| i.truncated), |d| {
                 d.child(label(tr("The world list is incomplete.")).whitespace_normal())
             })
     }
@@ -384,7 +525,31 @@ impl Desktop {
                 })
                 .text_color(color(FOUNDRY)),
             );
-        if let (Some(_), Some(file)) = (d.kind.destination(), self.world.links.as_ref()) {
+        let local = !d.uuid.starts_with("Compendium.");
+        if local
+            && d.kind != Kind::Scene
+            && self
+                .world
+                .catalog
+                .as_ref()
+                .is_some_and(|c| c.snapshots && !c.offline)
+        {
+            if let Some(end) = self
+                .world
+                .saved_until
+                .filter(|end| *end > chrono::Utc::now().timestamp())
+            {
+                strip = strip.child(label(format!("{} {}", tr("Saved until"), expiry(end))));
+            } else if !self.world.confirming && self.world.pending.is_none() {
+                strip = strip.child(button("save-offline", tr("Save offline")).on_click(
+                    cx.listener(|v, _, _, cx| {
+                        v.world.confirming = true;
+                        cx.notify();
+                    }),
+                ));
+            }
+        }
+        if local && let (Some(_), Some(file)) = (d.kind.destination(), self.world.links.as_ref()) {
             let linked = file.links.saved.contains(&d.uuid);
             strip = strip.child(
                 action_button(
@@ -782,6 +947,7 @@ impl Desktop {
             div().size_full().flex().items_center().justify_center().child(card().p_5().max_w(px(450.)).flex().flex_col().gap_3()
                 .child(heading_style().child(tr("World disconnected")))
                 .child(label(tr("Connect your paired Foundry account to browse accessible documents and refresh private links. Recorded events stay available offline.")).whitespace_normal())
+                .when(w.registered,|card| card.child(button("world-offline",tr("Open offline copies")).on_click(cx.listener(|v,_,_,cx|v.connect_world(true,cx)))))
                 .child(row().child(action_button("world-registration","settings.svg",tr("Campaign Settings"))
                     .on_click(cx.listener(|v,_,window,cx|v.campaign_dialog(v.active,window,cx))))
                     .child(button("world-history",tr("Events")).on_click(cx.listener(|v,_,_,cx|{v.world.select_tab(Kind::Events,cx);cx.notify();}))))).into_any_element()

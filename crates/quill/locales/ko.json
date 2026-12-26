@@ -1379,5 +1379,18 @@
   "Usage": "사용법",
   "Bulk": "부피",
   "Weight": "무게",
-  "Price": "가격"
+  "Price": "가격",
+  "Compendiums": "컴펜디엄",
+  "Offline · Read only": "오프라인 · 읽기 전용",
+  "Saved until": "저장 기한",
+  "Save offline": "오프라인 저장",
+  "Open offline copies": "오프라인 사본 열기",
+  "Clear offline copies": "오프라인 사본 삭제",
+  "Offline copies expired.": "오프라인 사본이 만료되었습니다.",
+  "Offline copies cleared.": "오프라인 사본이 삭제되었습니다.",
+  "Saved copies may be outdated. Access ends": "저장한 사본이 오래되었을 수 있습니다. 이용 기한",
+  "Remove all your saved copies for this world from the relay?": "릴레이에서 이 월드에 저장한 내 사본을 모두 삭제할까요?",
+  "Save this document on the relay for temporary offline reading?": "잠시 오프라인으로 읽을 수 있도록 이 문서를 릴레이에 저장할까요?",
+  "No offline copies are available. Check relay storage, expiry and your registration.": "오프라인 사본이 없습니다. 릴레이 저장소, 만료일 및 등록 상태를 확인하세요.",
+  "This Foundry library is already open on another connection.": "다른 연결에서 이 Foundry 라이브러리를 이미 열었습니다."
 }

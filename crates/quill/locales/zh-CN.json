@@ -1379,5 +1379,18 @@
   "Usage": "用途",
   "Bulk": "负载",
   "Weight": "重量",
-  "Price": "价格"
+  "Price": "价格",
+  "Compendiums": "合集",
+  "Offline · Read only": "离线 · 只读",
+  "Saved until": "保存至",
+  "Save offline": "离线保存",
+  "Open offline copies": "打开离线副本",
+  "Clear offline copies": "清除离线副本",
+  "Offline copies expired.": "离线副本已过期。",
+  "Offline copies cleared.": "已清除离线副本。",
+  "Saved copies may be outdated. Access ends": "副本可能不是最新版本。访问截止时间",
+  "Remove all your saved copies for this world from the relay?": "从中继服务器移除此世界中你的所有副本？",
+  "Save this document on the relay for temporary offline reading?": "将此文档保存到中继服务器以便临时离线阅读？",
+  "No offline copies are available. Check relay storage, expiry and your registration.": "没有可用的离线副本。请检查中继存储、有效期和注册信息。",
+  "This Foundry library is already open on another connection.": "此 Foundry 资料库已通过其他连接打开。"
 }

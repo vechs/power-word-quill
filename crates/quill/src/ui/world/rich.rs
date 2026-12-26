@@ -75,6 +75,18 @@ impl Default for Reader {
     }
 }
 
+pub(super) fn affected(page: &Page, changed: &BTreeSet<String>) -> bool {
+    changed.contains(&page.doc.uuid)
+        || page.doc.links.iter().any(|id| changed.contains(id))
+        || page.blocks.iter().any(|block| {
+            block
+                .runs
+                .iter()
+                .chain(block.rows.iter().flatten().flat_map(|cell| &cell.runs))
+                .any(|run| run.uuid.as_ref().is_some_and(|id| changed.contains(id)))
+        })
+}
+
 fn external_url(raw: &str) -> Option<String> {
     if raw.len() > 2048
         || !raw.starts_with("https://")

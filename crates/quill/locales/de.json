@@ -1379,5 +1379,18 @@
   "Usage": "Verwendung",
   "Bulk": "Last",
   "Weight": "Gewicht",
-  "Price": "Preis"
+  "Price": "Preis",
+  "Compendiums": "Kompendien",
+  "Offline · Read only": "Offline · Schreibgeschützt",
+  "Saved until": "Gespeichert bis",
+  "Save offline": "Offline speichern",
+  "Open offline copies": "Offline-Kopien öffnen",
+  "Clear offline copies": "Offline-Kopien löschen",
+  "Offline copies expired.": "Die Offline-Kopien sind abgelaufen.",
+  "Offline copies cleared.": "Offline-Kopien gelöscht.",
+  "Saved copies may be outdated. Access ends": "Kopien können veraltet sein. Zugriff bis",
+  "Remove all your saved copies for this world from the relay?": "Alle deine gespeicherten Kopien für diese Welt vom Relay löschen?",
+  "Save this document on the relay for temporary offline reading?": "Dieses Dokument zum vorübergehenden Offline-Lesen auf dem Relay speichern?",
+  "No offline copies are available. Check relay storage, expiry and your registration.": "Keine Offline-Kopien verfügbar. Prüfe Relay-Speicher, Ablaufzeit und Registrierung.",
+  "This Foundry library is already open on another connection.": "Diese Foundry-Bibliothek ist bereits über eine andere Verbindung geöffnet."
 }

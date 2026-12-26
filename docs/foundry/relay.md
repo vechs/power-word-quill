@@ -55,7 +55,7 @@ relay.example.org {
 }
 ```
 
-Any proxy supporting WebSocket upgrades can serve this endpoint. Preserve `Authorization`, `Origin` and `X-Call-Notes-Protocol`, forward `/v1/*` and `/v2/library` after stripping any external path prefix and keep this API separate from interactive browser login. Avoid logging headers, request bodies and WebSocket data. Set appropriate request and connection limits.
+Any proxy supporting WebSocket upgrades can serve this endpoint. Preserve `Authorization`, `Origin`, `X-Call-Notes-Protocol`, `X-PWQ-Library` and `X-PWQ-Offline`, forward `/v1/*` and `/v2/library` after stripping any external path prefix and keep this API separate from interactive browser login. Avoid logging headers, request bodies and WebSocket data. Set appropriate request and connection limits.
 
 For **direct TLS**, configure a trusted chain and key together. Paths are absolute or relative to `config.yaml`. Mount both files read-only when using a container, readable by the service user. Bind or publish the chosen port on the intended interface. Incomplete or unreadable certificate settings prevent startup.
 
@@ -77,3 +77,19 @@ python3 -m venv .venv
 ```
 
 After startup, [pair the module and desktop](pairing.md).
+
+## Optional offline copies
+
+The relay keeps no library content on disk by default. To allow [explicit offline saves](index.md#reading-without-foundry), use a private directory on an encrypted local disk. The directory must be owned by the relay user, mode `0700`. Do not mount Foundry's data directory. The SQLite database stores readable copies and scoped registration verifiers. Keep it away from web roots, source control and shared volumes.
+
+In the [Compose directory](compose.md#optional-offline-copies) run `mkdir -m 700 snapshots` as the service account. Add this top-level section to the relay’s private `config.yaml`.
+
+```yaml
+snapshots:
+  path: /snapshots/library.sqlite3
+  ttl_seconds: 86400
+```
+
+In `relay/`, run `docker compose -f compose.yaml -f compose.snapshots.yaml up -d` or the equivalent Podman Compose command. For a native service use the actual absolute path and restart the relay. The default lifetime is one day, with a maximum of seven days. Use a single relay process per database.
+
+Changes suspend offline reads until the browser confirms which documents changed. The relay discards affected copies. A full invalidation, an interrupted check or an observed revocation can clear all copies for that user and world. A relay cannot see changes while disconnected from Foundry. For immediate operator revocation and the exact retention limits, see the [snapshot administration guide](https://github.com/vechs/power-word-quill-connector/blob/main/SNAPSHOTS.md) in the connector package.

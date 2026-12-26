@@ -24,6 +24,10 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
+## Optional offline copies
+
+Use a relay build with [snapshot support](relay.md#optional-offline-copies). For an image-only deployment, download [compose.snapshots.yaml](examples/compose.snapshots.yaml) beside `compose.yaml`. Follow the storage setup instructions and use both `-f compose.yaml -f compose.snapshots.yaml` options for every Compose command. Keep the same user mapping so the relay can open its private directory.
+
 ## Updates and proxy networking
 
 Set only the variable for your runtime. In `.env` use literal values such as `RELAY_USER=1000:1000`. The image defaults to UID and GID 65532. The configuration and `.env` are excluded from the build context and distribution ZIP.

@@ -14,15 +14,18 @@ pub(super) enum Kind {
     Item,
     Scene,
     #[serde(skip)]
+    Packs,
+    #[serde(skip)]
     Events,
 }
 
 impl Kind {
-    pub(super) const TABS: [Self; 5] = [
+    pub(super) const TABS: [Self; 6] = [
         Self::Journal,
         Self::Actor,
         Self::Item,
         Self::Scene,
+        Self::Packs,
         Self::Events,
     ];
 
@@ -32,6 +35,7 @@ impl Kind {
             Self::Actor => tr("Actors"),
             Self::Item => tr("Items"),
             Self::Scene => tr("Scenes"),
+            Self::Packs => tr("Compendiums"),
             Self::Events => tr("Events"),
         }
     }
@@ -42,6 +46,7 @@ impl Kind {
             Self::Actor => "group-add.svg",
             Self::Item => "bookmark.svg",
             Self::Scene => "pin.svg",
+            Self::Packs => "folder.svg",
             Self::Events => "history.svg",
         }
     }
@@ -51,7 +56,7 @@ impl Kind {
             Self::Journal => Some("Notebook"),
             Self::Actor => Some("Cast"),
             Self::Item => Some("Knowledge"),
-            Self::Scene | Self::Events => None,
+            Self::Scene | Self::Packs | Self::Events => None,
         }
     }
 }
@@ -134,6 +139,30 @@ pub(super) struct Page {
 }
 
 #[derive(Deserialize)]
+pub(super) struct Delta {
+    pub base: u64,
+    pub seq: u64,
+    pub upsert: Vec<Document>,
+    pub remove: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Pack {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+}
+
+#[derive(Deserialize)]
+pub(super) struct PackIndex {
+    #[serde(skip)]
+    by_uuid: Vec<usize>,
+    pub pack: String,
+    pub docs: Vec<Document>,
+    pub truncated: bool,
+}
+
+#[derive(Deserialize)]
 pub(super) struct Catalog {
     pub world: String,
     pub user: String,
@@ -142,6 +171,17 @@ pub(super) struct Catalog {
     pub players: Vec<Player>,
     pub docs: Vec<Document>,
     pub truncated: bool,
+    #[serde(default)]
+    pub seq: Option<u64>,
+    #[serde(default)]
+    pub packs: Vec<Pack>,
+    #[serde(skip)]
+    pub index: Option<PackIndex>,
+    #[serde(default)]
+    pub snapshots: bool,
+    #[serde(default)]
+    pub offline: bool,
+    pub expires: Option<i64>,
     // Sorted positions avoid scanning the directory for every pin or inline link.
     #[serde(skip)]
     by_uuid: Vec<usize>,
@@ -152,8 +192,36 @@ fn opaque(id: &str) -> bool {
 }
 
 impl Catalog {
+    fn valid_world_row(&self, d: &Document) -> bool {
+        opaque(&d.uuid)
+            && !d.uuid.starts_with("Compendium.")
+            && (d.subtype.is_none()
+                || (d.kind == Kind::Journal && !d.managed && d.audience.is_empty()))
+            && (!d.managed || (d.kind == Kind::Journal && opaque(&d.revision)))
+            && (d.audience.is_empty() || self.gm && d.managed)
+    }
+
     pub(super) fn validate(&mut self) -> bool {
         let mut users = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        if self.packs.len() > 512
+            || self.seq == Some(0)
+            || (!self.packs.is_empty() && self.seq.is_none())
+            || self
+                .packs
+                .iter()
+                .any(|p| !opaque(&p.id) || !ids.insert(&p.id) || p.kind == Kind::Scene)
+            || (self.offline
+                && (!self.snapshots
+                    || self.gm
+                    || self.seq.is_some()
+                    || self.expires.is_none()
+                    || self.docs.iter().any(|doc| {
+                        doc.managed || doc.kind == Kind::Scene || !doc.links.is_empty()
+                    })))
+        {
+            return false;
+        }
         self.by_uuid.clear();
         if !opaque(&self.world)
             || !opaque(&self.user)
@@ -164,13 +232,7 @@ impl Catalog {
                 .players
                 .iter()
                 .all(|p| opaque(&p.id) && p.id != "*" && users.insert(&p.id))
-            || !self.docs.iter().all(|d| {
-                opaque(&d.uuid)
-                    && (d.subtype.is_none()
-                        || (d.kind == Kind::Journal && !d.managed && d.audience.is_empty()))
-                    && (!d.managed || (d.kind == Kind::Journal && opaque(&d.revision)))
-                    && (d.audience.is_empty() || self.gm && d.managed)
-            })
+            || !self.docs.iter().all(|d| self.valid_world_row(d))
         {
             return false;
         }
@@ -190,11 +252,100 @@ impl Catalog {
     }
 
     pub(super) fn get(&self, id: &str) -> Option<&Document> {
+        if id.starts_with("Compendium.") {
+            let index = self.index.as_ref()?;
+            let position = index
+                .by_uuid
+                .binary_search_by_key(&id, |&i| index.docs[i].uuid.as_str())
+                .ok()?;
+            return index.docs.get(index.by_uuid[position]);
+        }
         let position = self
             .by_uuid
             .binary_search_by_key(&id, |&i| self.docs[i].uuid.as_str())
             .ok()?;
         self.docs.get(self.by_uuid[position])
+    }
+
+    pub(super) fn install(&mut self, mut index: PackIndex) -> bool {
+        let Some(pack) = self.packs.iter().find(|p| p.id == index.pack) else {
+            return false;
+        };
+        let prefix = format!("Compendium.{}.", pack.id);
+        let mut ids = BTreeSet::new();
+        if index.docs.len() > 10_000
+            || index.docs.iter().any(|doc| {
+                !doc.uuid.starts_with(&prefix)
+                    || !ids.insert(&doc.uuid)
+                    || doc.kind != pack.kind
+                    || doc.managed
+                    || !doc.links.is_empty()
+                    || !doc.audience.is_empty()
+                    || doc.subtype.is_some()
+                    || doc.parent != pack.name
+            })
+        {
+            return false;
+        }
+        index.docs.sort_by_cached_key(|d| d.name.to_lowercase());
+        index.by_uuid = (0..index.docs.len()).collect();
+        index.by_uuid.sort_unstable_by_key(|&i| &index.docs[i].uuid);
+        self.index = Some(index);
+        true
+    }
+
+    /// Apply a consecutive, disjoint batch. A rejected batch requires a full
+    /// catalogue refresh before any further browsing.
+    pub(super) fn apply(&mut self, delta: Delta) -> Option<BTreeSet<String>> {
+        if self.seq != Some(delta.base)
+            || delta.base.checked_add(1) != Some(delta.seq)
+            || self.truncated
+            || delta.remove.len() + delta.upsert.len() > 10_000
+        {
+            return None;
+        }
+        let mut changed = BTreeSet::new();
+        let mut in_place = delta.remove.is_empty();
+        let mut positions = Vec::new();
+        for id in delta.remove {
+            if id.starts_with("Compendium.") || self.get(&id).is_none() || !changed.insert(id) {
+                return None;
+            }
+        }
+        for doc in &delta.upsert {
+            if !self.valid_world_row(doc) || !changed.insert(doc.uuid.clone()) {
+                return None;
+            }
+            if in_place {
+                if let Ok(i) = self
+                    .by_uuid
+                    .binary_search_by(|&j| self.docs[j].uuid.cmp(&doc.uuid))
+                    && let old = &self.docs[self.by_uuid[i]]
+                    && old.name == doc.name
+                    && old.kind == doc.kind
+                    && old.parent == doc.parent
+                {
+                    positions.push(self.by_uuid[i]);
+                } else {
+                    in_place = false;
+                }
+            }
+        }
+        // Body edits and inventory changes usually preserve directory order.
+        // Do not re-sort or recreate unrelated names for these updates.
+        if in_place {
+            for (i, row) in positions.into_iter().zip(delta.upsert) {
+                self.docs[i] = row;
+            }
+        } else {
+            self.docs.retain(|doc| !changed.contains(&doc.uuid));
+            self.docs.extend(delta.upsert);
+            if !self.validate() {
+                return None;
+            }
+        }
+        self.seq = Some(delta.seq);
+        Some(changed)
     }
 
     pub(super) fn matches(&self, id: &str, page: &Page) -> bool {
@@ -205,7 +356,9 @@ impl Catalog {
         // Gameplay can bump modifiedTime without changing the directory. Trust
         // a fresh read-only revision only when the entire projection matches.
         let same = listed == doc
-            || (doc.kind != Kind::Journal
+            || (!id.starts_with("Compendium.")
+                && !self.offline
+                && doc.kind != Kind::Journal
                 && !doc.managed
                 && !listed.managed
                 && doc.revision.len() == 64
@@ -218,7 +371,10 @@ impl Catalog {
                 && doc.access == listed.access
                 && doc.links == listed.links
                 && doc.audience == listed.audience);
-        same && ((self.gm && doc.kind == Kind::Journal && doc.subtype.is_none())
+        same && ((!id.starts_with("Compendium.")
+            && self.gm
+            && doc.kind == Kind::Journal
+            && doc.subtype.is_none())
             || page.secret.is_empty())
             && page.pins.iter().all(|pin| {
                 page.doc.kind == Kind::Scene
@@ -308,6 +464,89 @@ mod tests {
             panic!("missing catalog")
         };
         catalog
+    }
+
+    #[test]
+    fn changes_preserve_unrelated_pages_and_reject_reordered_or_ambiguous_batches()
+    -> StorageResult<()> {
+        let mut c = listed();
+        c.seq = Some(1);
+        assert!(c.validate());
+        let id = c.docs[0].uuid.clone();
+        let mut data = doc();
+        data["text"] = json!("Visit the beacon.");
+        data["secret"] = json!("");
+        let mut world = World {
+            catalog: Some(c),
+            page: Some(serde_json::from_value(data)?),
+            ..World::default()
+        };
+        let mut other = doc();
+        other["uuid"] = json!("JournalEntry.log.JournalEntryPage.second");
+        let update = |base: u64, upsert: serde_json::Value, remove: serde_json::Value| {
+            serde_json::from_value::<Delta>(json!({
+                "base":base,"seq":base+1,"upsert":upsert,"remove":remove
+            }))
+        };
+        world.update_directory(update(1, json!([other]), json!([]))?);
+        assert!(world.page.is_some());
+        let c = world.catalog.as_mut().expect("directory");
+        assert!(c.apply(update(1, json!([]), json!([]))?).is_none());
+        assert!(c.apply(update(2, json!([doc()]), json!([id]))?).is_none());
+        let mut edited = other.clone();
+        edited["revision"] = json!("e".repeat(64));
+        let names = c.docs.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+        world.update_directory(update(2, json!([edited]), json!([]))?);
+        let c = world.catalog.as_ref().expect("directory");
+        assert_eq!(
+            c.get(edited["uuid"].as_str().expect("uuid"))
+                .expect("edited row")
+                .revision,
+            edited["revision"]
+        );
+        assert_eq!(
+            names,
+            c.docs.iter().map(|d| d.name.clone()).collect::<Vec<_>>()
+        );
+        assert!(world.page.is_some());
+        world.update_directory(update(3, json!([]), json!([id]))?);
+        assert!(world.page.is_none());
+        assert!(
+            world
+                .catalog
+                .as_ref()
+                .expect("directory")
+                .get(&id)
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn offline_directories_and_packs_have_no_write_authority() -> StorageResult<()> {
+        let mut c = listed();
+        c.offline = true;
+        c.snapshots = true;
+        c.expires = Some(100);
+        assert!(c.validate());
+        c.gm = true;
+        assert!(!c.validate());
+        let mut c = listed();
+        c.seq = Some(1);
+        c.packs =
+            serde_json::from_value(json!([{"id":"world.logs","name":"Guide","kind":"journal"}]))?;
+        assert!(c.validate());
+        let mut row = doc();
+        row["uuid"] = json!("Compendium.world.logs.JournalEntry.start");
+        row["parent"] = json!("Guide");
+        let index = |pack: &str| {
+            serde_json::from_value::<PackIndex>(json!({"pack":pack,"docs":[row],"truncated":false}))
+        };
+        assert!(!c.install(index("world.other")?));
+        assert!(c.install(index("world.logs")?));
+        assert!(c.get("Compendium.world.logs.JournalEntry.start").is_some());
+        assert_eq!(c.docs.len(), 1);
+        Ok(())
     }
 
     #[test]

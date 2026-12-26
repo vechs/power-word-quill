@@ -19,9 +19,18 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 - **Journals** groups accessible text pages by journal. Choose a page to read it in your PWQ theme. GM secret blocks require a separate **Reveal** and stay out of private copies.
 - **Actors** and **Items** link visible inventory to its owner. An owned item and its world directory counterpart have different identities. The connector omits raw system data, private sheets and images.
 - **Scenes** shows a schematic of linked, visible map notes. Select a pin or the corresponding page name. Players need to be viewing the scene in Foundry to see its visible pins. **Back** returns to the previous document.
+- **Compendiums** lists visible journal, actor and item packs. Choose a pack to load its index. Search within that pack and select an entry to read it. Choose **Compendiums** above the entries to return to the pack list. Pack entries are read-only.
 - **Events** shows previous events recorded in this campaign, even while disconnected. Select an event and choose **Open in transcript** to revisit its dialogue and playback position. Use the history icon on a Foundry transcript row to inspect that event.
 
-Search by document or parent name within each tab. A document needs at least observer access. A temporary reveal in Foundry does not create a permanent grant. Refresh the library to check for changes. Disconnecting removes live documents from view and leaves any independent event recording running.
+Search by document or parent name within each tab. A document needs at least observer access. A temporary reveal in Foundry does not create a permanent grant. The paired browser batches edits and sends changes while you browse. Unrelated edits leave the open page in place. If a change affects the page or its links, select it again. Permission changes and uncertain updates can clear the view and reload the directory. Use **Refresh** to request a complete list. Disconnecting removes live documents from view and leaves any independent event recording running.
+
+## Reading without Foundry
+
+If the operator has [enabled snapshots on the relay](relay.md#optional-offline-copies), open a live world journal page, actor or item and choose **Save offline → Confirm**. PWQ checks permission again and shows the expiry time. You can save more than one document. This does not save compendiums, map pins, GM secrets, links or editing controls.
+
+Disconnect the live library and choose **Open offline copies**. You still need a connection to the relay and the same campaign registration. The header marks the view read-only. Copies can be outdated. When the first expires, reconnect to see any others. **Clear offline copies → Confirm** removes your saved pages for this world from the relay.
+
+A change to permissions can go unseen while the paired browser is disconnected. Keep lifetimes short. Logging out while the GM is online, disconnecting and forgetting the pairing, or changing permissions may remove copies early. Previously imported Notebook copies are separate.
 
 ## Standard and enhanced journals
 
@@ -36,7 +45,7 @@ Standard Foundry text pages work without additional modules. If your world runs 
 
 ### Reading formatted pages
 
-PWQ uses its own fonts and colours for headings, emphasis, lists, tables, quotes and dividers. Select a linked world document to open it and **Back** to return. Each destination requires its own permission check. PWQ asks before opening a supported HTTPS link in the browser. Labelled compendium references appear as text. PWQ does not fetch packs or run macros, rolls, scripts or embedded media.
+PWQ uses its own fonts and colours for headings, emphasis, lists, tables, quotes and dividers. Select a linked world document to open it and **Back** to return. Each destination requires its own permission check. PWQ asks before opening a supported HTTPS link in the browser. Links into the currently opened pack can be followed after an access check. Other compendium references remain labels. PWQ never runs macros, rolls, scripts or embedded media.
 
 ## Inspect an item
 

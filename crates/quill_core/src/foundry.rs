@@ -244,7 +244,7 @@ impl From<&'static str> for Failure {
     }
 }
 
-fn handshake_error(error: tungstenite::Error, version: &str) -> Failure {
+fn handshake_error(error: tungstenite::Error, version: &str, offline: bool) -> Failure {
     use Failure::{Retry, Stop};
     match error {
         tungstenite::Error::Http(response) => {
@@ -259,6 +259,8 @@ fn handshake_error(error: tungstenite::Error, version: &str) -> Failure {
                     Retry("Foundry relay rate limit reached.", wait)
                 }
                 401 => Stop("Foundry authentication failed. Check your token and the proxy Authorization header."),
+                403 if relay && offline => Stop("No offline copies are available. Check relay storage, expiry and your registration."),
+                409 if relay && version=="2" => Stop("This Foundry library is already open on another connection."),
                 403 if relay => Retry("No matching active registration. Check the GM, your Foundry login and campaign token.", 5),
                 409 if relay => Retry("Another recorder is connected. Disconnect it to use this one.", 5),
                 502 if relay && version == "2" => Stop("Open Foundry, enable the desktop library and reconnect the module."),
@@ -346,6 +348,7 @@ fn upgrade(
     uri: Uri,
     version: &'static str,
     limit: usize,
+    offline: bool,
 ) -> Result<tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>, Failure> {
     let host = uri.host().ok_or(UNAVAILABLE)?.trim_matches(['[', ']']);
     let port = uri.port_u16().unwrap_or(443);
@@ -382,13 +385,21 @@ fn upgrade(
     req.headers_mut().insert(AUTHORIZATION, header);
     req.headers_mut()
         .insert(PROTOCOL, HeaderValue::from_static(version));
+    if version == "2" {
+        req.headers_mut()
+            .insert("x-pwq-library", HeaderValue::from_static("sync1"));
+        if offline {
+            req.headers_mut()
+                .insert("x-pwq-offline", HeaderValue::from_static("1"));
+        }
+    }
     let limits = WebSocketConfig::default()
         .max_message_size(Some(limit))
         .max_frame_size(Some(limit));
     // A single handshake, no redirects which might forward Authorization.
     let (ws, response) = tungstenite::client_tls_with_config(req, socket, Some(limits), tls)
         .map_err(|error| match error {
-            tungstenite::HandshakeError::Failure(error) => handshake_error(error, version),
+            tungstenite::HandshakeError::Failure(error) => handshake_error(error, version, offline),
             _ => Failure::from(UNAVAILABLE),
         })?;
     if !response
@@ -414,6 +425,7 @@ fn listen(
         config.endpoint().map_err(|_| UNAVAILABLE)?,
         VERSION,
         16_384,
+        false,
     )?;
     {
         let mut state = inbox.lock().map_err(|_| LOST)?;
@@ -610,6 +622,7 @@ mod tests {
                     builder.body(None).expect("valid upgrade request"),
                 )),
                 VERSION,
+                false,
             )
         };
         assert_eq!(response(426, true), Failure::Stop(MISMATCH));
