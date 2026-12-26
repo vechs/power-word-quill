@@ -53,6 +53,17 @@ impl Recording {
         })))
     }
 
+    // A decoder failure does not itself mean that the owner replaced a file.
+    pub(super) async fn changed_since_open(&self) -> bool {
+        let Self::Legacy { stamp, .. } = self else {
+            return false;
+        };
+        let stamp = stamp.clone();
+        tokio::task::spawn_blocking(move || stamp.verify(None).is_err())
+            .await
+            .unwrap_or(true)
+    }
+
     // Only legacy containers need FFmpeg. Delay it until playback and share
     // the decoded file between seeks, without blocking the session or GPUI.
     pub(super) async fn stream(&self) -> io::Result<&Arc<Wave>> {
@@ -177,11 +188,18 @@ mod tests {
     #[test]
     fn replacement_before_first_play_cannot_reach_legacy_decoder() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
-        let source = dir.path().join("old.aiff");
-        std::fs::write(&source, b"original")?;
+        let source = dir.path().join("old.wav");
+        let mut original = recording::wav_header(32000);
+        original.extend([5; 32000]);
+        std::fs::write(&source, original)?;
         let recording = Recording::open(source.clone())?;
-        std::fs::write(&source, b"new content")?;
-        let result = tokio::runtime::Runtime::new()?.block_on(recording.stream());
+        let runtime = tokio::runtime::Runtime::new()?;
+        assert!(!runtime.block_on(recording.changed_since_open()));
+        let mut replacement = recording::wav_header(16000);
+        replacement.extend([1; 16000]);
+        std::fs::write(&source, replacement)?;
+        assert!(runtime.block_on(recording.changed_since_open()));
+        let result = runtime.block_on(recording.stream());
         assert_eq!(result.err().map(|e| e.kind()), Some(io::ErrorKind::Other));
         Ok(())
     }

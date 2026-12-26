@@ -2194,5 +2194,6 @@
   "Signing out…": "로그아웃 중…",
   "The session ended. The keyring could not remove the saved login.": "세션이 종료되었습니다. 키링이 저장된 로그인 정보를 삭제하지 못했습니다.",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "로컬에서 로그아웃했습니다. 브라우저에서 서버의 기기 목록을 확인하고 이 기기의 권한을 취소하세요.",
-  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "저장된 로그인 정보를 삭제하거나 권한 취소를 확인하지 못했습니다. 브라우저에서 서버에 접속하여 이 기기의 권한을 취소하세요."
+  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "저장된 로그인 정보를 삭제하거나 권한 취소를 확인하지 못했습니다. 브라우저에서 서버에 접속하여 이 기기의 권한을 취소하세요.",
+  "Session changed. Open a new link to resume sharing.": "세션이 변경되었습니다. 공유를 재개하려면 새 링크를 여세요."
 }

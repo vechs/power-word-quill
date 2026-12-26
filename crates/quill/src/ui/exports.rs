@@ -213,6 +213,7 @@ impl Desktop {
                 return;
             }
         };
+        let mut expiry = server.expiry_watch();
         cx.open_url(&server.url);
         self.clear_stale_share();
         let cache = self
@@ -233,6 +234,19 @@ impl Desktop {
             cache: Arc::clone(&cache),
         });
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            if expiry.changed().await.is_ok() {
+                let _ = this.update(cx, |v, cx| {
+                    if v.web_share
+                        .as_ref()
+                        .is_some_and(|s| s.generation == generation && s.server.is_some())
+                    {
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
         let campaign = self.current_campaign();
         let context = store::exports::web::SearchContext {
             gm: campaign.and_then(|c| c.gm.clone()),
@@ -288,7 +302,8 @@ impl Desktop {
 
     pub(super) fn web_banner(&self, cx: &Context<Self>) -> Option<Div> {
         let share = self.web_share.as_ref()?;
-        let url = share.server.as_ref()?.url.clone();
+        let server = share.server.as_ref()?;
+        let url = server.url.clone();
         let row = div()
             .flex()
             .flex_none()
@@ -298,9 +313,11 @@ impl Desktop {
             .px_4()
             .py_1()
             .bg(color(SIDEBAR));
-        let copy = url.clone();
-        let row = row
-            .child(
+        let row = if server.expired() {
+            row.child(label(tr("Session changed. Open a new link to resume sharing.")).flex_1())
+        } else {
+            let copy = url.clone();
+            row.child(
                 label(tr(if share.lan {
                     "Sharing on local network"
                 } else {
@@ -318,7 +335,8 @@ impl Desktop {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
                     v.inform(tr("Link copied"), cx);
                 },
-            )));
+            )))
+        };
         Some(row.child(
             button("stop-share", tr("Stop sharing")).on_click(cx.listener(|v, _, _, cx| {
                 // Reuse only the snapshot while the same session stays selected.

@@ -2194,5 +2194,6 @@
   "Signing out…": "正在退出…",
   "The session ended. The keyring could not remove the saved login.": "会话已结束。密钥环无法移除已保存的登录信息。",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "已在本地退出。请在浏览器打开服务器的设备列表，撤销此设备的访问权限。",
-  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "无法移除已保存的登录信息或确认撤销。请在浏览器中打开服务器，撤销此设备的访问权限。"
+  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "无法移除已保存的登录信息或确认撤销。请在浏览器中打开服务器，撤销此设备的访问权限。",
+  "Session changed. Open a new link to resume sharing.": "场次已更改。打开新链接以重新共享。"
 }

@@ -205,6 +205,14 @@ fn read_share(share: &web::Share, name: &str, extra: &str) -> StorageResult<Vec<
     Ok(result)
 }
 
+fn body_bytes(response: &[u8]) -> &[u8] {
+    let split = response
+        .windows(4)
+        .position(|s| s == b"\r\n\r\n")
+        .expect("HTTP headers");
+    &response[split + 4..]
+}
+
 #[cfg(pwq_web)]
 #[test]
 fn editor_link_denies_changed_audio_and_private_highlights_on_new_requests() -> StorageResult<()> {
@@ -221,12 +229,89 @@ fn editor_link_denies_changed_audio_and_private_highlights_on_new_requests() -> 
     assert!(audio()?.starts_with(b"HTTP/1.1 206"));
     assert!(read_share(&share, "search.json", "")?.starts_with(b"HTTP/1.1 200"));
     let (source, _) = f.library.recording(f.session, false)?.expect("source");
-    fs::write(&recording::track_paths(&source)[1], b"replacement")?;
+    let path = &recording::track_paths(&source)[1];
+    let original = fs::read(path)?;
+    assert!(!share.expired());
+    fs::write(path, b"replacement")?;
     assert!(audio()?.starts_with(b"HTTP/1.1 409"));
+    assert!(share.expired());
+    fs::write(path, original)?;
+    for name in ["", "session.jsonl", "search.json", "audio/0.wav"] {
+        let response = read_share(&share, name, "")?;
+        assert!(response.starts_with(b"HTTP/1.1 409"));
+        assert!(body_bytes(&response).is_empty());
+    }
+    let (share, publish) = web::Share::start(runtime.handle(), false)?;
+    publish.ready(web::SnapshotCache::default().prepare(
+        &f.library,
+        f.session,
+        true,
+        web::SearchContext::default(),
+    )?);
+    assert!(
+        read_share(&share, "audio/0.wav", "Range: bytes=90-99\r\n")?.starts_with(b"HTTP/1.1 206")
+    );
+    assert!(!share.expired());
     f.library.add_local_highlight(&f.entries[0], 0..1)?;
     for name in ["session.jsonl", "search.json"] {
         assert!(read_share(&share, name, "")?.starts_with(b"HTTP/1.1 409"));
     }
+    Ok(())
+}
+
+#[cfg(pwq_web)]
+#[test]
+fn stale_editor_interrupts_an_open_audio_transfer() -> StorageResult<()> {
+    use std::{io::Read, net::TcpStream, time::Duration};
+
+    let f = Fixture::new()?;
+    let (source, _) = f.library.recording(f.session, false)?.expect("source");
+    // Both sources are sparse. With the first client waiting after its
+    // header, the entire response cannot fit in the socket buffers.
+    let length = 32 << 20;
+    let header = recording::wav_header(length);
+    for path in recording::track_paths(&source) {
+        let mut file = fs::File::create(path)?;
+        file.write_all(&header)?;
+        file.set_len(length + header.len() as u64)?;
+    }
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (share, publish) = web::Share::start(runtime.handle(), false)?;
+    let expiry = share.expiry_watch();
+    publish.ready(web::SnapshotCache::default().prepare(
+        &f.library,
+        f.session,
+        true,
+        web::SearchContext::default(),
+    )?);
+    let (host, key) = share
+        .url
+        .trim_start_matches("http://")
+        .split_once('/')
+        .expect("URL");
+    let addr = host.parse::<std::net::SocketAddr>()?;
+    assert!(addr.ip().is_loopback());
+    let mut client = TcpStream::connect(addr)?;
+    client.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write!(
+        client,
+        "GET /{key}audio/0.wav HTTP/1.1\r\nHost: {host}\r\n\r\n"
+    )?;
+    let mut first = [0; 1024];
+    client.read_exact(&mut first)?;
+    assert!(first.starts_with(b"HTTP/1.1 200"));
+    assert!(body_bytes(&first).starts_with(&header));
+    assert!(!*expiry.borrow());
+
+    f.library.set_line_bin(&f.entries[2], true)?;
+    let denied = read_share(&share, "session.jsonl", "")?;
+    assert!(denied.starts_with(b"HTTP/1.1 409"));
+    assert!(*expiry.borrow());
+    let remaining = match io::copy(&mut client, &mut io::sink()) {
+        Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return Ok(()),
+        result => result?,
+    };
+    assert!(remaining + (first.len() as u64) < length);
     Ok(())
 }
 
@@ -321,7 +406,7 @@ fn muted_share_serves_only_the_approved_mix_even_across_range_boundaries() -> St
     fs::write(&source, b"private replacement")?;
     let full = read_share(&share, "muted.wav", "")?;
     assert!(full.starts_with(b"HTTP/1.1 200"));
-    assert!(full.ends_with(&expected));
+    assert_eq!(body_bytes(&full), expected);
     for index in [125, 375, 625, 750] {
         let edge = 80 + index * 32;
         let start = edge - 7;
@@ -332,7 +417,7 @@ fn muted_share_serves_only_the_approved_mix_even_across_range_boundaries() -> St
             &format!("Range: bytes={start}-{end}\r\n"),
         )?;
         assert!(partial.starts_with(b"HTTP/1.1 206"));
-        assert!(partial.ends_with(&expected[start..=end]));
+        assert_eq!(body_bytes(&partial), &expected[start..=end]);
     }
     assert!(
         expected[80 + 125 * 32..80 + 375 * 32]

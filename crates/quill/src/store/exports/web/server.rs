@@ -21,11 +21,13 @@ use uuid::Uuid;
 pub(crate) struct Share {
     pub(crate) url: String,
     task: JoinHandle<()>,
+    expired: watch::Sender<bool>,
 }
 
 impl Drop for Share {
     fn drop(&mut self) {
         // Dropping the listener task also drops its JoinSet, aborting pending streams.
+        self.expired.send_replace(true);
         self.task.abort();
     }
 }
@@ -81,6 +83,16 @@ struct Origin {
     host: String,
     prefix: String,
     content: Content,
+    expired: watch::Sender<bool>,
+}
+
+impl Origin {
+    async fn reject(&self, stream: &mut TcpStream, code: &str) -> io::Result<()> {
+        if code == "409 Conflict" {
+            self.expired.send_replace(true);
+        }
+        reply(stream, code, "").await
+    }
 }
 
 // A reviewed listener has no site channel, cached session or path to audio.
@@ -99,6 +111,14 @@ impl Publish {
 }
 
 impl Share {
+    pub(crate) fn expiry_watch(&self) -> watch::Receiver<bool> {
+        self.expired.subscribe()
+    }
+
+    pub(crate) fn expired(&self) -> bool {
+        *self.expired.borrow()
+    }
+
     pub(crate) fn start(runtime: &Handle, lan: bool) -> io::Result<(Share, Publish)> {
         if super::asset("index.html").is_none() {
             return Err(io::Error::other(tr(
@@ -133,7 +153,9 @@ impl Share {
         let host = listener.local_addr()?.to_string();
         let prefix = format!("/{}/", Uuid::new_v4().simple());
         let url = format!("http://{host}{prefix}");
+        let (expired, _) = watch::channel(false);
         let origin = Arc::new(Origin {
+            expired: expired.clone(),
             host,
             prefix,
             content,
@@ -157,7 +179,7 @@ impl Share {
                 }
             }
         });
-        Ok(Share { url, task })
+        Ok(Share { url, task, expired })
     }
 }
 
@@ -270,6 +292,11 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
             return deliver(stream, name, head, None, Body::Bytes(page.bytes())).await;
         }
     };
+    // Once a mismatch has been detected, never revive this private URL, even
+    // when a file is restored. A fresh review must create a new share.
+    if *origin.expired.borrow() {
+        return reply(&mut stream, "409 Conflict", "").await;
+    }
     // Asset requests never wait for the session. Wait only for its data
     // files and valid media paths, without polling or holding a lock across IO.
     let track = name
@@ -299,12 +326,12 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         (Some(site), "session.jsonl") => Some(site.snapshot.feed.as_slice()),
         (Some(site), "confidence.jsonl") => match site.confidence().await {
             Ok(bytes) => Some(bytes),
-            Err(code) => return reply(&mut stream, code, "").await,
+            Err(code) => return origin.reject(&mut stream, code).await,
         },
         (Some(site), "search.json" | "flags.json") => {
             match site.search_data(name == "flags.json").await {
                 Ok(bytes) => Some(bytes),
-                Err(code) => return reply(&mut stream, code, "").await,
+                Err(code) => return origin.reject(&mut stream, code).await,
             }
         }
         _ => super::asset(name),
@@ -313,7 +340,12 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         Body::Bytes(data)
     } else if let Some(source) = track.and_then(|n| site.as_ref()?.audio.get(n)) {
         let Ok(stream) = source.stream().await else {
-            return reply(&mut stream, "500 Internal Server Error", "").await;
+            let code = if source.changed_since_open().await {
+                "409 Conflict"
+            } else {
+                "500 Internal Server Error"
+            };
+            return origin.reject(&mut stream, code).await;
         };
         Body::Audio(stream)
     } else {
@@ -333,10 +365,31 @@ async fn respond(mut stream: TcpStream, origin: &Origin) -> io::Result<()> {
         .await
         .unwrap_or(false)
         {
-            return reply(&mut stream, "409 Conflict", "").await;
+            return origin.reject(&mut stream, "409 Conflict").await;
         }
     }
-    deliver(stream, name, head, requested, body).await
+    // Interrupt outstanding responses on the first mismatch, without
+    // polling the disk between writes or invalidating on a client hangup.
+    let mut expired = origin.expired.subscribe();
+    if *expired.borrow_and_update() {
+        return reply(&mut stream, "409 Conflict", "").await;
+    }
+    let wave = match body {
+        Body::Audio(wave) => Some(Arc::clone(wave)),
+        Body::Bytes(_) => None,
+    };
+    tokio::select! {
+        biased;
+        _ = expired.changed() => Ok(()),
+        result = deliver(stream, name, head, requested, body) => {
+            if result.is_err() && let Some(wave) = wave
+                && !tokio::task::spawn_blocking(move || wave.current()).await.unwrap_or(false)
+            {
+                origin.expired.send_replace(true);
+            }
+            result
+        }
+    }
 }
 
 enum Body<'a> {

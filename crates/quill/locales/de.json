@@ -2194,5 +2194,6 @@
   "Signing out…": "Abmeldung…",
   "The session ended. The keyring could not remove the saved login.": "Die Sitzung ist beendet. Der Schlüsselbund konnte die gespeicherte Anmeldung nicht entfernen.",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "Lokal abgemeldet. Widerrufe den Zugriff dieses Geräts im Browser unter „Geräte“ auf dem Server.",
-  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "Die Anmeldung konnte nicht entfernt und der Widerruf nicht bestätigt werden. Widerrufe den Gerätezugriff im Browser auf dem Server."
+  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "Die Anmeldung konnte nicht entfernt und der Widerruf nicht bestätigt werden. Widerrufe den Gerätezugriff im Browser auf dem Server.",
+  "Session changed. Open a new link to resume sharing.": "Sitzung geändert. Öffne zur erneuten Freigabe einen neuen Link."
 }

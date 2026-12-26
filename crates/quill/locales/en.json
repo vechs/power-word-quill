@@ -2194,5 +2194,6 @@
   "Signing out…": "Signing out…",
   "The session ended. The keyring could not remove the saved login.": "The session ended. The keyring could not remove the saved login.",
   "Signed out locally. Check Devices in the server browser and revoke this device.": "Signed out locally. Check Devices in the server browser and revoke this device.",
-  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "Could not remove the saved login or confirm revocation. Revoke this device in the server browser."
+  "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.": "Could not remove the saved login or confirm revocation. Revoke this device in the server browser.",
+  "Session changed. Open a new link to resume sharing.": "Session changed. Open a new link to resume sharing."
 }
